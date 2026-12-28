@@ -53,7 +53,7 @@ impl Form {
         kit::group_label(ui, "Listening", None);
         kit::panel(ui, |rows| {
             let tip =
-                "You hear each of the car's sounds from its place: the engine ahead, the exhaust behind, a wheel \
+                "You hear each of the car's sounds from its place: the engine where the car has it, the exhaust behind, a wheel \
                        at its corner. Speakers: from the left and right. Headphones: also from the front, back, above \
                        and below";
             row_tip(rows, "Listening on", tip, |ui| {

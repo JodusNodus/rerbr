@@ -34,7 +34,7 @@ use std::sync::Arc;
 
 use glam::{Mat4, Vec3};
 use rbr_formats::data::Data;
-use rbr_formats::{col, ini, mat, stage_files};
+use rbr_formats::{col, mat, stage_files};
 use rbr_recording::clock::StepClock;
 use rbr_recording::particles::{self as records, CarDamage, Event, TyreParticles};
 
@@ -716,10 +716,7 @@ fn car_point(data: &Data, car: &str, name: &str) -> Option<Vec3> {
         if !path.extension().is_some_and(|e| e.eq_ignore_ascii_case("ini")) {
             return None;
         }
-        let sections = ini::parse(&String::from_utf8_lossy(&std::fs::read(&path).ok()?)).ok()?;
-        let pos = sections.iter().find(|s| s.name.eq_ignore_ascii_case(name))?.get("Pos")?;
-        let v: Vec<f32> = pos.split_whitespace().filter_map(|t| t.parse().ok()).collect();
-        (v.len() == 3).then(|| Vec3::new(v[0], v[1], v[2]))
+        rbr_formats::cars::point(&String::from_utf8_lossy(&std::fs::read(&path).ok()?), name).map(Vec3::from)
     })
 }
 

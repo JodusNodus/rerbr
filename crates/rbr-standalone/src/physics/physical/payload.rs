@@ -233,9 +233,12 @@ impl Physical {
         // ours has no battery, so 1 while the starter turns the engine and a moment after ([`STARTER_WORD_HOLD`]); the
         // ignition sound reads its rise from 0.
         sound.drivetrain[9] = if self.starter_word > 0.0 { 1.0f32 } else { 0.0 }.to_bits();
-        let (wheels, heard, pose) = (self.car.wheels(), self.car.wheel_sounds(), self.pose());
+        // The wheels from the centre of gravity, as the pose is.
+        let (wheels, heard, pose) = (self.wheels(), self.car.wheel_sounds(), self.pose());
         for k in 0..4 {
-            let at = pose.to_world(wheels[k].pose.anchor);
+            // Where it meets the road, as NGP's block has it: the hub is half a wheel over that.
+            let [x, y, hub] = wheels[k].pose.anchor;
+            let at = pose.to_world([x, y, hub - self.car.rolling_radius(k)]);
             sound.tyres[k] = tyre_block(k as u32, &wheels[k], &heard[k], at);
             sound.dampers[k] = damper_words(k as u32, &heard[k]);
             sound.strut_velocity[k] = heard[k].strut_velocity;
@@ -363,7 +366,7 @@ const SOIL_SLIP: f32 = 2.92;
 const SOIL_LATERAL: f32 = 4.87;
 
 /// One wheel's `CSigTyreNoise` block (`rbr_recording::sound`, `tyres`) from our wheel: `slot` is the parked car's word
-/// 0, `at` the wheel's centre in the world. The words `rbr-sound` reads, with NGP's meaning and ours:
+/// 0, `at` where it meets the road, in the world. The words `rbr-sound` reads, with NGP's meaning and ours:
 /// `[4]` the scaled grip maximum `0.75 * phase + 0.5`, NGP's slip phase 1 at the friction peak and 2 sliding; ours the
 /// brush's combined slip psi (1 where the patch slides whole, the force's peak for a pure slip), so the skid fades in
 /// from psi 0.5 and is full at 1; `[5]` the tyre factor, the normal force (N); `[8]` the spin slip, rad/s;

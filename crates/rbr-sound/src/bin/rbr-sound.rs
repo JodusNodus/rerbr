@@ -58,6 +58,7 @@ use rbr_recording::{Frames, CONTROL_BYTES, HEADER_BYTES, WHEELS, WHEEL_BYTES};
 use rbr_sound::custom_codriver::{Choice, CustomCoDriver};
 use rbr_sound::data::CarBank;
 use rbr_sound::mixer::{Listening, Mixer};
+use rbr_sound::places::Points;
 use rbr_sound::reflections::{Roadside, Side};
 use rbr_sound::voice::{Command, Loop, WheelLoop};
 use rbr_sound::{Events, Models, Scene, Sky, Sphere, Volumes};
@@ -657,6 +658,10 @@ fn render(args: &Args, data: &Data, drive: Drive) -> Result<(), String> {
     models.car.synchro = args.pack_car.spec.as_deref().is_some_and(rbr_sound::car::synchro);
     models.engine =
         args.pack_car.spec.as_deref().and_then(|spec| rbr_sound::default_bank::EngineParams::for_spec_file(spec).ok());
+    // The model's own `.ini`, beside it.
+    if let Some(ini) = args.pack_car.model.as_ref().and_then(|model| std::fs::read(model.with_extension("ini")).ok()) {
+        models.set_points(Points::read(&String::from_utf8_lossy(&ini)));
+    }
     if let Some(choice) = &args.codriver_mod {
         let callout_time = rbr_gameplay::markers::MarkerSettings::default().callout_distance;
         let mut custom = CustomCoDriver::load(data, &stage, choice, callout_time)?;
