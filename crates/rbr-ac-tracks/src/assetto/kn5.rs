@@ -3,6 +3,7 @@
 //! Keeps the original AC/Direct3D frame, UVs and winding. Parent transforms are baked into vertices;
 //! markers retain their composed transforms. No car-specific axis change or mesh filtering.
 
+use rbr_formats::le;
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -111,215 +112,193 @@ pub fn placement(position: [f32; 3], rotation: [f32; 3]) -> Matrix {
     out
 }
 
-struct Reader<'a> {
-    data: &'a [u8],
-    at: usize,
+type Reader<'a> = le::Reader<'a, String>;
+
+/// The next float, which has to be a number.
+fn float(r: &mut Reader<'_>) -> Result<f32, String> {
+    let v = r.f32()?;
+    if !v.is_finite() {
+        return Err(format!("non-finite KN5 float at {}", r.pos() - 4));
+    }
+    Ok(v)
 }
 
-impl<'a> Reader<'a> {
-    fn take(&mut self, n: usize) -> Result<&'a [u8], String> {
-        let end = self.at.checked_add(n).ok_or("KN5 size overflow")?;
-        let data = self
-            .data
-            .get(self.at..end)
-            .ok_or_else(|| format!("KN5 truncated at byte {} reading {n} bytes", self.at))?;
-        self.at = end;
-        Ok(data)
+fn vector<const N: usize>(r: &mut Reader<'_>) -> Result<[f32; N], String> {
+    let mut v = [0.; N];
+    for item in &mut v {
+        *item = float(r)?;
     }
-    fn u32(&mut self) -> Result<u32, String> {
-        Ok(u32::from_le_bytes(self.take(4)?.try_into().unwrap()))
+    Ok(v)
+}
+
+/// A count of records of at least `stride` bytes, which have to fit in what remains.
+fn count(r: &mut Reader<'_>, stride: usize) -> Result<usize, String> {
+    let n = r.u32()? as usize;
+    if n > r.remaining() / stride {
+        return Err(format!("invalid KN5 count {n} at {}", r.pos() - 4));
     }
-    fn byte(&mut self) -> Result<u8, String> {
-        Ok(self.take(1)?[0])
+    Ok(n)
+}
+
+fn string(r: &mut Reader<'_>) -> Result<String, String> {
+    let n = count(r, 1)?;
+    if n > 65_536 {
+        return Err("KN5 string too long".into());
     }
-    fn float(&mut self) -> Result<f32, String> {
-        let v = f32::from_le_bytes(self.take(4)?.try_into().unwrap());
-        if !v.is_finite() {
-            return Err(format!("non-finite KN5 float at {}", self.at - 4));
-        }
-        Ok(v)
+    Ok(String::from_utf8_lossy(r.take(n)?).into_owned())
+}
+
+fn node(
+    r: &mut Reader<'_>,
+    model: &mut Model,
+    parent: &Matrix,
+    active: bool,
+    geometry: bool,
+    depth: usize,
+    helper: bool,
+) -> Result<(), String> {
+    if depth > 128 {
+        return Err("KN5 node hierarchy too deep".into());
     }
-    fn vector<const N: usize>(&mut self) -> Result<[f32; N], String> {
-        let mut v = [0.; N];
-        for item in &mut v {
-            *item = self.float()?;
-        }
-        Ok(v)
-    }
-    fn raw_vector<const N: usize>(&mut self) -> Result<[f32; N], String> {
-        let mut out = [0.; N];
-        for v in &mut out {
-            *v = f32::from_le_bytes(self.take(4)?.try_into().unwrap());
-        }
-        Ok(out)
-    }
-    fn count(&mut self, stride: usize) -> Result<usize, String> {
-        let n = self.u32()? as usize;
-        if n > (self.data.len() - self.at) / stride.max(1) {
-            return Err(format!("invalid KN5 count {n} at {}", self.at - 4));
-        }
-        Ok(n)
-    }
-    fn string(&mut self) -> Result<String, String> {
-        let n = self.count(1)?;
-        if n > 65_536 {
-            return Err("KN5 string too long".into());
-        }
-        Ok(String::from_utf8_lossy(self.take(n)?).into_owned())
-    }
-    fn node(
-        &mut self,
-        model: &mut Model,
-        parent: &Matrix,
-        active: bool,
-        geometry: bool,
-        depth: usize,
-        helper: bool,
-    ) -> Result<(), String> {
-        if depth > 128 {
-            return Err("KN5 node hierarchy too deep".into());
-        }
-        let kind = self.u32()?;
-        let name = self.string()?;
-        let helper = helper || name.starts_with("AC_");
-        let children = self.count(13)?;
-        let active = self.byte()? != 0 && active;
-        let mut transform = *parent;
-        match kind {
-            1 => {
-                transform = multiply(&self.vector::<16>()?, parent);
-                // Timing/spawn helpers commonly have Active=0 to hide their debug meshes.
-                // Their transforms still define the course.
-                if name.starts_with("AC_") {
-                    model.markers.insert(name, transform);
-                }
+    let kind = r.u32()?;
+    let name = string(r)?;
+    let helper = helper || name.starts_with("AC_");
+    let children = count(r, 13)?;
+    let active = r.u8()? != 0 && active;
+    let mut transform = *parent;
+    match kind {
+        1 => {
+            transform = multiply(&vector::<16>(r)?, parent);
+            // Timing/spawn helpers commonly have Active=0 to hide their debug meshes.
+            // Their transforms still define the course.
+            if name.starts_with("AC_") {
+                model.markers.insert(name, transform);
             }
-            2 => {
-                self.byte()?; // casts shadows
-                let visible = self.byte()? != 0;
-                self.byte()?; // transparent
-                let vertex_count = self.count(44)?;
-                let mut vertices = Vec::new();
-                let mut bad_normals = Vec::new();
-                if geometry {
-                    vertices.reserve(vertex_count);
-                    for _ in 0..vertex_count {
-                        let p = self.raw_vector::<3>()?;
-                        let n = self.raw_vector::<3>()?;
-                        let mut uv = self.raw_vector::<2>()?;
-                        if !uv.iter().all(|v| v.is_finite()) {
-                            model.repaired_uvs += 1;
-                            for v in &mut uv {
-                                if !v.is_finite() {
-                                    *v = 0.;
-                                }
-                            }
-                        }
-                        let normal = if n.iter().all(|v| v.is_finite()) && n.iter().map(|v| v * v).sum::<f32>() > 1e-12
-                        {
-                            normal(&transform, n)
-                        } else {
-                            bad_normals.push(vertices.len());
-                            model.repaired_normals += 1;
-                            [0.; 3]
-                        };
-                        self.take(12)?;
-                        vertices.push(Vertex { position: point(&transform, p), normal, uv });
-                    }
-                } else {
-                    self.take(vertex_count * 44)?;
-                }
-                let index_count = self.count(2)?;
-                if index_count % 3 != 0 {
-                    return Err(format!("mesh {name}: incomplete triangle"));
-                }
-                let mut triangles = Vec::new();
-                if geometry {
-                    triangles.reserve(index_count / 3);
-                    for _ in 0..index_count / 3 {
-                        let mut t = [0; 3];
-                        for index in &mut t {
-                            *index = u16::from_le_bytes(self.take(2)?.try_into().unwrap()) as u32;
-                            if *index as usize >= vertex_count {
-                                return Err(format!("mesh {name}: index out of bounds"));
-                            }
-                        }
-                        if determinant(&transform) < 0. {
-                            t.swap(1, 2);
-                        }
-                        if t.iter().any(|&i| !vertices[i as usize].position.iter().all(|v| v.is_finite())) {
-                            model.dropped_triangles += 1;
-                        } else {
-                            triangles.push(t);
-                        }
-                    }
-                } else {
-                    self.take(index_count * 2)?;
-                }
-                let material = self.u32()? as usize;
-                if material >= model.materials.len() {
-                    return Err(format!("mesh {name}: invalid material {material}"));
-                }
-                self.u32()?; // layer
-                let lod_in = self.float()?;
-                let lod_out = self.float()?;
-                self.take(16)?; // bounding sphere
-                let renderable = self.byte()? != 0;
-                if !bad_normals.is_empty() {
-                    let mut sum = vec![[0.; 3]; vertices.len()];
-                    for t in &triangles {
-                        let [a, b, c] = t.map(|i| vertices[i as usize].position);
-                        let u = std::array::from_fn::<_, 3, _>(|k| b[k] - a[k]);
-                        let v = std::array::from_fn::<_, 3, _>(|k| c[k] - a[k]);
-                        let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
-                        for &i in t {
-                            for (s, n) in sum[i as usize].iter_mut().zip(n) {
-                                *s += n;
+        }
+        2 => {
+            r.u8()?; // casts shadows
+            let visible = r.u8()? != 0;
+            r.u8()?; // transparent
+            let vertex_count = count(r, 44)?;
+            let mut vertices = Vec::new();
+            let mut bad_normals = Vec::new();
+            if geometry {
+                vertices.reserve(vertex_count);
+                for _ in 0..vertex_count {
+                    let p = r.f32s::<3>()?;
+                    let n = r.f32s::<3>()?;
+                    let mut uv = r.f32s::<2>()?;
+                    if !uv.iter().all(|v| v.is_finite()) {
+                        model.repaired_uvs += 1;
+                        for v in &mut uv {
+                            if !v.is_finite() {
+                                *v = 0.;
                             }
                         }
                     }
-                    for i in bad_normals {
-                        let length = sum[i].iter().map(|v| v * v).sum::<f32>().sqrt();
-                        vertices[i].normal = if length > 1e-10 { sum[i].map(|v| v / length) } else { [0., 1., 0.] };
+                    let normal = if n.iter().all(|v| v.is_finite()) && n.iter().map(|v| v * v).sum::<f32>() > 1e-12 {
+                        normal(&transform, n)
+                    } else {
+                        bad_normals.push(vertices.len());
+                        model.repaired_normals += 1;
+                        [0.; 3]
+                    };
+                    r.take(12)?;
+                    vertices.push(Vertex { position: point(&transform, p), normal, uv });
+                }
+            } else {
+                r.take(vertex_count * 44)?;
+            }
+            let index_count = count(r, 2)?;
+            if index_count % 3 != 0 {
+                return Err(format!("mesh {name}: incomplete triangle"));
+            }
+            let mut triangles = Vec::new();
+            if geometry {
+                triangles.reserve(index_count / 3);
+                for _ in 0..index_count / 3 {
+                    let mut t = [0; 3];
+                    for index in &mut t {
+                        *index = u32::from(r.u16()?);
+                        if *index as usize >= vertex_count {
+                            return Err(format!("mesh {name}: index out of bounds"));
+                        }
+                    }
+                    if determinant(&transform) < 0. {
+                        t.swap(1, 2);
+                    }
+                    if t.iter().any(|&i| !vertices[i as usize].position.iter().all(|v| v.is_finite())) {
+                        model.dropped_triangles += 1;
+                    } else {
+                        triangles.push(t);
                     }
                 }
-                model.meshes.push(Mesh {
-                    name,
-                    helper,
-                    active,
-                    visible,
-                    renderable,
-                    material,
-                    lod_in,
-                    lod_out,
-                    triangle_count: index_count / 3,
-                    vertices,
-                    triangles,
-                });
+            } else {
+                r.take(index_count * 2)?;
             }
-            3 => {
-                // Skinned meshes are animated people and props; they are read past and not drawn or collided.
-                self.take(3)?; // casts shadows, visible, transparent
-                for _ in 0..self.count(68)? {
-                    self.string()?;
-                    self.take(64)?; // bone matrix
+            let material = r.u32()? as usize;
+            if material >= model.materials.len() {
+                return Err(format!("mesh {name}: invalid material {material}"));
+            }
+            r.u32()?; // layer
+            let lod_in = float(r)?;
+            let lod_out = float(r)?;
+            r.take(16)?; // bounding sphere
+            let renderable = r.u8()? != 0;
+            if !bad_normals.is_empty() {
+                let mut sum = vec![[0.; 3]; vertices.len()];
+                for t in &triangles {
+                    let [a, b, c] = t.map(|i| vertices[i as usize].position);
+                    let u = std::array::from_fn::<_, 3, _>(|k| b[k] - a[k]);
+                    let v = std::array::from_fn::<_, 3, _>(|k| c[k] - a[k]);
+                    let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+                    for &i in t {
+                        for (s, n) in sum[i as usize].iter_mut().zip(n) {
+                            *s += n;
+                        }
+                    }
                 }
-                let vertices = self.count(76)?;
-                self.take(vertices * 76)?;
-                let indices = self.count(2)?;
-                self.take(indices * 2 + 4 + 12)?; // material, then layer and level of detail
+                for i in bad_normals {
+                    let length = sum[i].iter().map(|v| v * v).sum::<f32>().sqrt();
+                    vertices[i].normal = if length > 1e-10 { sum[i].map(|v| v / length) } else { [0., 1., 0.] };
+                }
             }
-            _ => {
-                return Err(format!(
-                    "unsupported KN5 node type {kind} ({name}); protected/new-format files are not supported"
-                ))
+            model.meshes.push(Mesh {
+                name,
+                helper,
+                active,
+                visible,
+                renderable,
+                material,
+                lod_in,
+                lod_out,
+                triangle_count: index_count / 3,
+                vertices,
+                triangles,
+            });
+        }
+        3 => {
+            // Skinned meshes are animated people and props; they are read past and not drawn or collided.
+            r.take(3)?; // casts shadows, visible, transparent
+            for _ in 0..count(r, 68)? {
+                string(r)?;
+                r.take(64)?; // bone matrix
             }
+            let vertices = count(r, 76)?;
+            r.take(vertices * 76)?;
+            let indices = count(r, 2)?;
+            r.take(indices * 2 + 4 + 12)?; // material, then layer and level of detail
         }
-        for _ in 0..children {
-            self.node(model, &transform, active, geometry, depth + 1, helper)?;
+        _ => {
+            return Err(format!(
+                "unsupported KN5 node type {kind} ({name}); protected/new-format files are not supported"
+            ))
         }
-        Ok(())
     }
+    for _ in 0..children {
+        node(r, model, &transform, active, geometry, depth + 1, helper)?;
+    }
+    Ok(())
 }
 
 pub fn read(path: &Path, geometry: bool, textures: bool, transform: &Matrix) -> Result<Model, String> {
@@ -328,7 +307,7 @@ pub fn read(path: &Path, geometry: bool, textures: bool, transform: &Matrix) -> 
 }
 
 pub fn parse(data: &[u8], geometry: bool, textures: bool, transform: &Matrix) -> Result<Model, String> {
-    let mut r = Reader { data, at: 0 };
+    let mut r = Reader::new(data);
     if r.take(6)? != b"sc6969" {
         return Err("not an ordinary KN5 file; protected files are not supported".into());
     }
@@ -349,42 +328,37 @@ pub fn parse(data: &[u8], geometry: bool, textures: bool, transform: &Matrix) ->
         repaired_uvs: 0,
         repaired_normals: 0,
     };
-    let count = r.count(12)?;
-    for _ in 0..count {
+    for _ in 0..count(&mut r, 12)? {
         r.u32()?; // active flag; a length follows even when inactive (AcTools reader/writer).
-        let name = r.string()?.to_lowercase();
-        let n = r.count(1)?;
+        let name = string(&mut r)?.to_lowercase();
+        let n = count(&mut r, 1)?;
         let data = r.take(n)?;
         if textures && !data.is_empty() {
             model.textures.insert(name, data.to_vec());
         }
     }
-    let count = r.count(18)?;
-    for _ in 0..count {
-        let name = r.string()?;
-        let shader = r.string()?;
-        let blend = r.byte()?;
-        let alpha_test = r.byte()? != 0;
+    for _ in 0..count(&mut r, 18)? {
+        let name = string(&mut r)?;
+        let shader = string(&mut r)?;
+        let blend = r.u8()?;
+        let alpha_test = r.u8()? != 0;
         r.u32()?; // depth mode
         let mut material = Material { name, shader, blend, alpha_test, ..Material::default() };
-        let count = r.count(44)?;
-        for _ in 0..count {
-            let name = r.string()?;
-            let value = r.float()?;
-            let raw = r.take(36)?;
-            let pair = std::array::from_fn(|k| f32::from_le_bytes(raw[k * 4..k * 4 + 4].try_into().unwrap()));
-            material.pairs.insert(name.clone(), pair);
+        for _ in 0..count(&mut r, 44)? {
+            let name = string(&mut r)?;
+            let value = float(&mut r)?;
+            material.pairs.insert(name.clone(), r.f32s()?);
+            r.take(28)?;
             material.properties.insert(name, value);
         }
-        let count = r.count(12)?;
-        for _ in 0..count {
-            let sampler = r.string()?;
+        for _ in 0..count(&mut r, 12)? {
+            let sampler = string(&mut r)?;
             r.u32()?;
-            material.textures.insert(sampler, r.string()?.to_lowercase());
+            material.textures.insert(sampler, string(&mut r)?.to_lowercase());
         }
         model.materials.push(material);
     }
-    r.node(&mut model, transform, true, geometry, 0, false)?;
+    node(&mut r, &mut model, transform, true, geometry, 0, false)?;
     // Custom Shaders Patch tools append per-mesh data (e.g. vertex AO) after the node tree. It is not geometry.
     Ok(model)
 }

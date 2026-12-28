@@ -6,6 +6,7 @@ use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::Path;
 
 use super::Fail;
+use rbr_formats::le::u32_at;
 
 const MAGIC: &[u8; 12] = b"NullsoftInst";
 const SIGNATURE: [u8; 4] = [0xEF, 0xBE, 0xAD, 0xDE];
@@ -57,10 +58,6 @@ fn find(file: &mut File) -> io::Result<Option<u64>> {
         }
         base += got as u64;
     }
-}
-
-fn u32_at(bytes: &[u8], at: usize) -> Option<u32> {
-    Some(u32::from_le_bytes(bytes.get(at..at + 4)?.try_into().ok()?))
 }
 
 /// Whether `peek` starts an LZMA stream as NSIS writes it: the usual properties byte and a dictionary size that is

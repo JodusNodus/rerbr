@@ -1,6 +1,7 @@
 //! The car model writer our cars' models are made with (in rerbr-cars, `notes/car-model.md`): pieces
 //! of a mesh with their materials, written over a template car's model and ini (`Cars/<name>/<name>.sgc`, `.ini`,
 //! `_shaders.ini`). The template keeps its collision hulls, helper nodes, points, cameras and shader settings.
+use rbr_formats::le::{cstr_at, f32_at};
 use rbr_formats::sgc;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -321,12 +322,12 @@ const CREW: [&str; 6] = [
 
 /// A helper node's `body` with its place mirrored across the car's middle: the translation's x and the world matrix's.
 fn mirrored(body: &[u8]) -> Option<Vec<u8>> {
-    let name = body.iter().position(|&b| b == 0)?;
+    let name = cstr_at(body, 0)?.len();
     // The name, the id and the parent, then 14 words of transform and the 3x4 world matrix, row by row.
     let transform = name + 1 + 8;
     let mut out = body.to_vec();
     for at in [transform, transform + 14 * 4 + 3 * 4] {
-        let x = f32::from_le_bytes(out.get(at..at + 4)?.try_into().ok()?);
+        let x = f32_at(&out, at)?;
         out[at..at + 4].copy_from_slice(&(-x).to_le_bytes());
     }
     Some(out)

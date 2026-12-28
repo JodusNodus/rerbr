@@ -2,6 +2,7 @@
 //! cars use) to RGBA8, and DXT1/DXT5/BC7 `.dds` encoding with mips.
 
 use rbr_formats::dds;
+use rbr_formats::le::{u16_at, u32_at};
 
 /// An image as RGBA8 texels.
 pub type Image = (u32, u32, Vec<u8>);
@@ -16,7 +17,7 @@ pub fn decode(bytes: &[u8]) -> Option<Image> {
     if bytes.get(..4) != Some(b"DDS ") {
         return decode_image(bytes);
     }
-    let word = |at: usize| bytes.get(at..at + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+    let word = |at: usize| u32_at(bytes, at);
     let (height, width) = (word(12)?, word(16)?);
     let fourcc = bytes.get(FOURCC..FOURCC + 4)?;
     let dxgi = if fourcc == b"DX10" { word(HEADER) } else { None };
@@ -439,10 +440,9 @@ pub fn decode_png(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), Box<dyn std::erro
 
 /// An uncompressed 24- or 32-bit Windows bitmap's width, height and RGBA texels; `None` for the other layouts.
 fn bmp(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
-    let u16_at = |at: usize| Some(u16::from_le_bytes(bytes.get(at..at + 2)?.try_into().ok()?));
-    let u32_at = |at: usize| Some(u32::from_le_bytes(bytes.get(at..at + 4)?.try_into().ok()?));
-    let (offset, width, height) = (u32_at(10)? as usize, u32_at(18)? as i32, u32_at(22)? as i32);
-    let (bits, compression) = (u16_at(28)?, u32_at(30)?);
+    let word = |at: usize| u32_at(bytes, at);
+    let (offset, width, height) = (word(10)? as usize, word(18)? as i32, word(22)? as i32);
+    let (bits, compression) = (u16_at(bytes, 28)?, word(30)?);
     if width <= 0 || height == 0 || compression != 0 || !matches!(bits, 24 | 32) {
         return None;
     }

@@ -6,6 +6,7 @@ use crate::coords::rgba_from_d3dcolor;
 use bytemuck::{Pod, Zeroable};
 use glam::Vec3;
 use rbr_formats::lbs;
+use rbr_formats::le::u16_at;
 use std::ops::Range;
 
 /// Which pass a mesh is drawn in. Sky first, then solid, then blended.
@@ -847,10 +848,7 @@ pub(super) fn water_mesh(item: &lbs::SurfaceItem<'_>, report: &mut LoadReport) -
         report.bad_triangles += 1;
     }
     for triangle in 0..index_count / 3 {
-        let at = triangle * 6;
-        let index =
-            |at: usize| buffers.indices.get(at..at + 2).map(|bytes| u16::from_le_bytes([bytes[0], bytes[1]]) as usize);
-        match [index(at), index(at + 2), index(at + 4)] {
+        match [0, 1, 2].map(|k| u16_at(buffers.indices, 2 * (3 * triangle + k)).map(usize::from)) {
             [Some(a), Some(b), Some(c)] if [a, b, c].into_iter().all(|i| i < vertices.len()) => {
                 indices.extend([a, b, c].map(|i| i as u32));
             }

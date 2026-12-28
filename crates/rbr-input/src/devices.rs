@@ -597,7 +597,7 @@ mod evdev {
         fn new(file: File, absbits: &[u8], keybits: &[u8], actual: bool) -> Joystick {
             let mut name = [0u8; 256];
             ioctl(&file, 0x06, &mut name);
-            let name = String::from_utf8_lossy(name.split(|&b| b == 0).next().unwrap_or(&[])).into_owned();
+            let name = rbr_formats::le::c_str(&name);
             let keys: Vec<u32> = (BTN_JOYSTICK..KEY_MAX).chain(0..BTN_JOYSTICK).filter(|&k| bit(keybits, k)).collect();
             // A pair of hat codes SDL takes for a digital hat (`GuessIfAxesAreDigitalHat`) is not an axis.
             let hat = |pair: u32| {

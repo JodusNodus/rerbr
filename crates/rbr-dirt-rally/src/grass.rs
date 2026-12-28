@@ -20,6 +20,8 @@
 //!
 //! `ground_cover.pssg` holds one quad a tuft (`RENDERNODE` `t<type>_<model>`: its size in metres, its rectangle of the
 //! area's atlas `gc_billboard_d`, 2048 x 1024 DXT5, golden grass on Greece, green on Wales).
+use rbr_formats::le;
+
 use crate::pssg::Pssg;
 use crate::{mesh, texture};
 
@@ -49,9 +51,7 @@ pub struct Cover {
 }
 
 fn u32_at(b: &[u8], at: usize) -> Result<u32, String> {
-    b.get(at..at + 4)
-        .map(|w| u32::from_le_bytes([w[0], w[1], w[2], w[3]]))
-        .ok_or_else(|| format!("grass.grs: no word at {at}"))
+    le::u32_at(b, at).ok_or_else(|| format!("grass.grs: no word at {at}"))
 }
 
 fn f32_at(b: &[u8], at: usize) -> Result<f32, String> {

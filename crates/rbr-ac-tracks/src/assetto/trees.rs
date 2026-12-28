@@ -9,6 +9,7 @@
 //! 12 bytes unread), and a 12 byte trailer. Positions are the tree scaled into `x, z` in -1..1 and `y` in 0..1;
 //! `tree.ini` `WIDTH` is its full width and `HEIGHT` its height, in metres at a `size` of 1.
 use rbr_btb_writer::trees::{self as shared, Placed, Prototype, SourcePart};
+use rbr_formats::le::Reader;
 use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::Path;
@@ -138,52 +139,43 @@ struct TreeMesh {
     parts: Vec<Part>,
 }
 
-fn parse_mesh(data: &[u8]) -> Option<TreeMesh> {
-    let mut at = 0;
-    let word = |at: &mut usize| {
-        let v = u32::from_le_bytes(data.get(*at..*at + 4)?.try_into().ok()?);
-        *at += 4;
-        Some(v)
-    };
-    (word(&mut at)? == 1).then_some(())?;
-    at += 1;
-    let mut names = Vec::new();
-    for _ in 0..word(&mut at)? {
-        word(&mut at)?;
-        let length = word(&mut at)? as usize;
-        names.push(String::from_utf8_lossy(data.get(at..at + length)?).into_owned());
-        at += length;
+fn parse_mesh(data: &[u8]) -> Result<TreeMesh, String> {
+    let mut r = Reader::<String>::new(data);
+    if r.u32()? != 1 {
+        return Err("unknown version".into());
+    }
+    r.u8()?;
+    let mut textures = Vec::new();
+    for _ in 0..r.u32()? {
+        r.u32()?;
+        let length = r.u32()? as usize;
+        textures.push(String::from_utf8_lossy(r.take(length)?).into_owned());
     }
     let mut parts = Vec::new();
     // The trailer is 12 bytes: no part is that short.
-    while data.len().saturating_sub(at) > 12 {
-        let (albedo, normal) = (word(&mut at)? as usize, word(&mut at)? as usize);
-        let count = word(&mut at)? as usize;
-        let indices: Vec<u16> =
-            data.get(at..at + count * 2)?.chunks_exact(2).map(|b| u16::from_le_bytes([b[0], b[1]])).collect();
-        at += count * 2;
-        let count = word(&mut at)? as usize;
-        let floats = |at: usize, n: usize| -> Option<Vec<f32>> {
-            data.get(at..at + n * 4)
-                .map(|b| b.chunks_exact(4).map(|f| f32::from_le_bytes([f[0], f[1], f[2], f[3]])).collect())
-        };
-        let mut vertices = Vec::with_capacity(count);
-        let mut normals = Vec::with_capacity(count);
-        for i in 0..count {
-            let v = floats(at + i * 44, 11)?;
-            vertices.push(([v[0], v[1], v[2]], [v[6], v[7]]));
-            normals.push([v[3], v[4], v[5]]);
+    while r.remaining() > 12 {
+        let (albedo, normal) = (r.u32()? as usize, r.u32()? as usize);
+        let count = r.u32()? as usize;
+        r.require(count, 2)?;
+        let indices = (0..count).map(|_| r.u16()).collect::<Result<Vec<_>, _>>()?;
+        let count = r.u32()? as usize;
+        r.require(count, 44)?;
+        let (mut vertices, mut normals) = (Vec::with_capacity(count), Vec::with_capacity(count));
+        for _ in 0..count {
+            let position = r.f32s()?;
+            normals.push(r.f32s()?);
+            vertices.push((position, r.f32s()?));
+            r.take(12)?;
         }
-        at += count * 44;
-        if albedo >= names.len() || normal >= names.len() || !indices.len().is_multiple_of(3) {
-            return None;
+        if albedo >= textures.len() || normal >= textures.len() || !indices.len().is_multiple_of(3) {
+            return Err("a part names a texture it has not or an incomplete triangle".into());
         }
         if indices.iter().any(|&i| i as usize >= vertices.len()) {
-            return None;
+            return Err("an index past the vertices".into());
         }
         parts.push(Part { albedo, normal, indices, vertices, normals });
     }
-    Some(TreeMesh { textures: names, parts })
+    Ok(TreeMesh { textures, parts })
 }
 
 /// The cards and model of the tree in the `.bin` file at `path`: its first (most detailed) LOD.
@@ -205,8 +197,10 @@ pub fn prototype(path: &Path) -> Result<Prototype, String> {
     let number = |key: &str| value("BASIC", key).and_then(|v| v.parse::<f64>().ok()).filter(|v| *v > 0.);
     let (width, height) = number("WIDTH").zip(number("HEIGHT")).ok_or("tree.ini has no WIDTH and HEIGHT")?;
     let model = value("LOD_0", "MODEL").ok_or("tree.ini has no LOD_0 MODEL")?;
-    let mesh =
-        files.get(&model.to_lowercase()).and_then(|d| parse_mesh(d)).ok_or_else(|| format!("unreadable {model}"))?;
+    let mesh = files
+        .get(&model.to_lowercase())
+        .and_then(|d| parse_mesh(d).ok())
+        .ok_or_else(|| format!("unreadable {model}"))?;
     // `BRIGHTNESS` is the lighting's gain on the albedo as `ksDiffuse` is a material's (0.2 to 0.3 for most; Roure's oak
     // has 0.95 for a leaf albedo of 0.07). The pictures are lit by ReRBR as an ordinary texture is: relative to 0.3.
     let brightness =
@@ -273,6 +267,6 @@ mod tests {
         let bytes = mesh_bytes(&quad, &[0, 1, 2, 0, 2, 3]);
         let mesh = parse_mesh(&bytes).unwrap();
         assert_eq!((mesh.textures.len(), mesh.parts.len(), mesh.parts[0].vertices.len()), (2, 1, 4));
-        assert!(parse_mesh(&bytes[..bytes.len() - 20]).is_none());
+        assert!(parse_mesh(&bytes[..bytes.len() - 20]).is_err());
     }
 }

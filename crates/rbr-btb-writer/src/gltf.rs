@@ -461,7 +461,7 @@ fn split(raw: &[u8]) -> Result<(Value, Option<Vec<u8>>), String> {
         let text = std::str::from_utf8(raw).map_err(|e| e.to_string())?;
         return Ok((serde_json::from_str(text).map_err(|e| e.to_string())?, None));
     }
-    let word = |at: usize| raw.get(at..at + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize);
+    let word = |at: usize| rbr_formats::le::u32_at(raw, at).map(|w| w as usize);
     if word(4) != Some(2) {
         return Err("glb: only version 2 is read".into());
     }

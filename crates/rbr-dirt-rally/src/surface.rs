@@ -17,6 +17,8 @@
 //! resolve. `ROK+` and `RBK+` (rock, 14 areas) inherit `TRM_`, the hard class, and stay DiRT Rally's 49.
 //! DiRT Rally has its own `GD2`/`GM2` and no materials file ([`rbr`]).
 
+use rbr_formats::le::cstr_at;
+
 /// The kind of ground a code stands for, before the stage's own default is known.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Surface {
@@ -38,9 +40,8 @@ impl Materials {
     pub fn parse(bytes: &[u8]) -> Materials {
         const TAG: &[u8] = b"MATERIAL\0";
         let text = |at: usize| -> Option<(&str, usize)> {
-            let end = at + bytes.get(at..)?.iter().position(|&c| c == 0)?;
-            let s = std::str::from_utf8(&bytes[at..end]).ok()?;
-            (s.bytes().all(|c| (0x20..0x7f).contains(&c))).then_some((s, end + 1))
+            let s = std::str::from_utf8(cstr_at(bytes, at)?).ok()?;
+            (s.bytes().all(|c| (0x20..0x7f).contains(&c))).then_some((s, at + s.len() + 1))
         };
         let mut map = std::collections::HashMap::new();
         for at in (1..bytes.len().saturating_sub(TAG.len())).filter(|&i| bytes[i..].starts_with(TAG)) {

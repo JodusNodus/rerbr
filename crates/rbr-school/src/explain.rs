@@ -102,9 +102,7 @@ fn push(out: &mut Vec<Reason>, reason: Reason) {
 /// The NUL-terminated key at `offset` in the string block, if there is a non-empty one.
 fn lesson_key(strings: &[u8], offset: i32) -> Option<String> {
     let offset = u32::try_from(offset).ok()? as usize;
-    let tail = strings.get(offset..)?;
-    let end = tail.iter().position(|&b| b == 0).map_or(tail.len(), |n| n);
-    (end != 0).then(|| String::from_utf8_lossy(&tail[..end]).into_owned())
+    Some(rbr_formats::le::c_str(strings.get(offset..)?)).filter(|key| !key.is_empty())
 }
 
 #[cfg(test)]

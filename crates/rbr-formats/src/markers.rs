@@ -264,9 +264,7 @@ pub fn from_dls(file: &DlsFile<'_>) -> Result<StageMarkers, Error> {
     Ok(keys_from_words(&array.words))
 }
 
-/// Finds the `Driveline` entry. The loader compares the names
-/// case-insensitively and takes the first match.
-/// The `Driveline` animation set of `file` (the first, by its name compared case-insensitively).
+/// The `Driveline` animation set of `file`: the first by that name, compared case-insensitively as the loader does.
 pub fn driveline_entry<'a>(file: &'a DlsFile<'_>) -> Result<&'a DlsAnimationEntry, Error> {
     for entry in &file.animation_entries {
         let offset = entry.fields[0];

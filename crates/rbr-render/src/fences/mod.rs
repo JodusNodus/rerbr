@@ -98,7 +98,7 @@ fn textures(names: &[Vec<u8>]) -> Vec<StageTexture> {
     names
         .iter()
         .map(|name| {
-            let name = String::from_utf8_lossy(name.split(|&b| b == 0).next().unwrap_or(&[])).into_owned();
+            let name = rbr_formats::le::c_str(name);
             StageTexture { request: format!("Textures\\{name}.dds"), image: Some(stand_in(&name)), glow: None }
         })
         .collect()

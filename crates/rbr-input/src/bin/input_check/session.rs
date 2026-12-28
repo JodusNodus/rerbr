@@ -50,7 +50,7 @@ pub struct Rec {
 
 impl Rec {
     fn u32(&self, at: usize) -> u32 {
-        self.body.get(at..at + 4).map_or(0, |b| u32::from_le_bytes(b.try_into().unwrap()))
+        rbr_formats::le::u32_at(&self.body, at).unwrap_or(0)
     }
 
     fn blob(&self, at: usize) -> &[u8] {
