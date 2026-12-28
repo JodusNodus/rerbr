@@ -8,6 +8,7 @@
 
 use egui::{ComboBox, DragValue, RichText};
 use rbr_sound::preview::{self as codriver_preview, Preview};
+use rbr_sound::volumes::{Lever, CODRIVER};
 
 use crate::codriver_packs::catalog::{self, Pack};
 use crate::codriver_packs::choices::{self, Fit, Ladder};
@@ -599,7 +600,7 @@ impl Form {
                 Box::new(move || codriver_preview::custom_preview(&plugin, &voice, &style, &ranges))
             }
         };
-        let gain = self.codriver_volume;
+        let gain = self.volumes[Lever::CoDriver] * CODRIVER;
         if let Some(player) = self.menu_player() {
             player.preview(gain, build);
         }

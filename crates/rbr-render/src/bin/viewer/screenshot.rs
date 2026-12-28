@@ -14,6 +14,7 @@ use rbr_render::hud::hud_page::{self, HudPage};
 use rbr_render::hud::pause::{self, Outcome, PauseMenu};
 use rbr_render::hud::results::{self, ResultsMenu};
 use rbr_render::hud::school;
+use rbr_render::hud::sound_page::SoundPage;
 use rbr_render::hud::stock::Stock;
 use rbr_render::hud::{self as hud_overlay, Overlay};
 use rbr_render::perf_log;
@@ -41,7 +42,9 @@ pub fn screenshot(scene: &mut Scene, args: &Args, path: &Path) -> Result<(), Box
             let camera = CameraPage::new(view, scene.cameras.nudges(), scene.cameras.cockpit(), fov);
             let hud = HudPage::new(scene.hud.parts, scene.hud.layout);
             let finished = live.splits.as_ref().is_some_and(|splits| splits.finished);
-            let mut menu = PauseMenu::open(live.menu, finished, camera, ffb).with_hud(hud);
+            let mut menu = PauseMenu::open(live.menu, finished, camera, ffb)
+                .with_hud(hud)
+                .with_sound(args.sound.then(|| SoundPage::new(args.volumes)));
             if moves.iter().any(|&nav| matches!(menu.nav(nav), Some(Outcome::Chosen(_)))) {
                 return Err("--pause-menu: the moves close the menu".into());
             }

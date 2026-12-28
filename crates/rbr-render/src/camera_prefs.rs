@@ -240,6 +240,16 @@ impl Session {
         self.write(|file| rbr_formats::ini::set_value(file, "launcher", key, value));
     }
 
+    /// As [`Self::save_setting`], each key's value in one write.
+    pub fn save_settings(&self, values: &[(&str, String)]) {
+        self.write(|file| {
+            let set = |file: String, (key, value): &(&str, String)| {
+                rbr_formats::ini::set_value(&file, "launcher", key, value)
+            };
+            values.iter().fold(file.to_owned(), set)
+        });
+    }
+
     fn write(&self, change: impl FnOnce(&str) -> String) {
         let Some(path) = &self.path else {
             return;

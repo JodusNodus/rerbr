@@ -24,6 +24,8 @@ The gameplay sound of RBR 1.02, and community cars' FMOD banks. Behaviour, faith
 | `menu.rs` | service park ambience for the launcher |
 | `fmod.rs` | community car FMOD banks, NGP daemon parameters |
 | `mixer/` | renderer: voices, rain, FMOD tree, DSP effects, sound limit |
+| `volumes.rs` | the player's volumes: a lever for each sound, and which voice is on which |
+| `audition.rs` | the last seconds of the drive over again, for the pause menu's Sound page |
 | `device.rs` | cpal output |
 | `bin/rbr-sound.rs` | offline render of a recorded drive |
 
@@ -32,7 +34,7 @@ The gameplay sound of RBR 1.02, and community cars' FMOD banks. Behaviour, faith
 ## Tools
 
 - `rbr-sound --recording X --out WAV [--stage NAME] [--seconds S] [--from S] [--camera inside|chase|trackside]
-  [--no-codriver] [--volume V] [--volumes E,C,F,T] [--log CSV] [--events CSV] [--solo LAYER] [--car N]
+  [--no-codriver] [--retail] [--volumes O,C,E,G,R,K,S] [--log CSV] [--events CSV] [--solo LAYER] [--car N]
   [--ngp-physics FILE [--rsf-car PACK|ID [--no-fmod]] [--default-bank]]`: renders a drive through `rbr-standalone --live --boot --frames -`
   to a stereo WAV and prints each one-shot's made and refused counts. Options are in the binary's doc comment.
 - `cargo run --release -p rbr-sound --example menu -- OUT [SECONDS] [VOLUME]`: service park ambience to a WAV.

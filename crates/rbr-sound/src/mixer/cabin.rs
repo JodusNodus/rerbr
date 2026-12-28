@@ -8,6 +8,7 @@ use super::struck::{level, Biquad, Metal, Noise, Struck, ALIVE, STEADY, VARIED};
 use super::voices::Gain;
 use crate::cabin::{Mesh, Step, Wheel};
 use crate::places::Source;
+use crate::volumes::{Lever, Volumes};
 
 /// Seconds the gains take to follow a step.
 const FOLLOW: f32 = 0.03;
@@ -280,8 +281,7 @@ pub(crate) struct Cabin {
     casing: Struck,
     /// Heard in the car only.
     inside: Gain,
-    /// The player's options for the engine and the tyres.
-    volumes: [f32; 2],
+    volumes: Volumes,
     /// The last block, the wheels, the gears and the exhaust each their own ([`PLACES`]), and the air, which is all round
     /// the driver.
     pub buses: [Vec<f32>; PLACES.len()],
@@ -314,13 +314,13 @@ impl Cabin {
             exhaust: Struck::new(rate, &EXHAUST, 0x0d15_ea5e),
             casing: Struck::new(rate, &CASING, 0x5eed_0cab),
             inside: Gain::default(),
-            volumes: [1.0; 2],
+            volumes: Volumes::default(),
             buses: Default::default(),
             air: Vec::new(),
         }
     }
 
-    pub(crate) fn step(&mut self, step: Option<Step>, volumes: [f32; 2]) {
+    pub(crate) fn step(&mut self, step: Option<Step>, volumes: Volumes) {
         self.volumes = volumes;
         self.inside.target = if step.is_some() { 1.0 } else { 0.0 };
         let Some(step) = step else { return };
@@ -362,17 +362,20 @@ impl Cabin {
         let of = |hz: f32| 1.0 - (-TAU * hz / self.rate).exp();
         let (k, patch) = (1.0 - (-1.0 / (FOLLOW * self.rate)).exp(), of(PATCH_HZ));
         let on = |on: bool| f32::from(u8::from(on));
-        let [engine, tyres] = self.volumes;
+        let volume = |lever: Lever| self.volumes[lever];
+        let (gears_volume, road_volume, body_volume, air_volume) =
+            (volume(Lever::Gears), volume(Lever::Road), volume(Lever::Knocks), volume(Lever::Surroundings));
         for i in 0..len {
             let inside = self.inside.next(k);
             for (corner, bus) in self.corners.iter_mut().zip(&mut self.buses) {
                 let [r, b, s] = corner.next(k, patch, self.rate);
-                bus[i] = (r * on(road) + b * on(body) + s * on(hits)) * inside * tyres;
+                bus[i] =
+                    (r * on(road) * road_volume + b * on(body) * body_volume + s * on(hits) * road_volume) * inside;
             }
             let whine: f32 = self.gears.iter_mut().map(|g| g.next(k, patch, self.rate)).sum();
-            self.buses[4][i] = (whine * on(gears) * engine + self.casing.next() * on(hits)) * inside;
+            self.buses[4][i] = (whine * on(gears) * gears_volume + self.casing.next() * on(hits)) * inside;
             self.buses[5][i] = self.exhaust.next() * on(hits) * inside;
-            self.air[i] = self.wind.next(k, patch) * on(road) * inside * tyres;
+            self.air[i] = self.wind.next(k, patch) * on(road) * inside * air_volume;
         }
         true
     }
@@ -428,7 +431,7 @@ mod tests {
     /// A second at `step`, after a tenth for the gains: the wheels' and the gears' sum.
     fn second(step: Step, parts: Parts) -> Vec<f32> {
         let mut cabin = Cabin::new(RATE);
-        cabin.step(Some(step), [1.0; 2]);
+        cabin.step(Some(step), Volumes::default());
         assert!(cabin.render(RATE as usize / 10, parts));
         assert!(cabin.render(RATE as usize, parts));
         (0..RATE as usize).map(|i| cabin.buses.iter().map(|b| b[i]).sum()).collect()
@@ -447,12 +450,12 @@ mod tests {
     #[test]
     fn nothing_plays_outside_the_car() {
         let mut cabin = Cabin::new(RATE);
-        cabin.step(None, [1.0; 2]);
+        cabin.step(None, Volumes::default());
         assert!(!cabin.render(441, ALL));
         // Left at speed it fades out and then stops.
-        cabin.step(Some(on(1.0)), [1.0; 2]);
+        cabin.step(Some(on(1.0)), Volumes::default());
         assert!(cabin.render(4410, ALL));
-        cabin.step(None, [1.0; 2]);
+        cabin.step(None, Volumes::default());
         cabin.render(RATE as usize, ALL);
         assert!(!cabin.render(441, ALL));
     }
@@ -488,7 +491,7 @@ mod tests {
     #[test]
     fn a_bang_rings_through_the_floor() {
         let mut cabin = Cabin::new(RATE);
-        cabin.step(Some(Step::default()), [1.0; 2]);
+        cabin.step(Some(Step::default()), Volumes::default());
         cabin.render(4410, ALL);
         cabin.knock(Knock::Bang, 1.0);
         cabin.render(RATE as usize / 5, ALL);
@@ -508,7 +511,7 @@ mod tests {
     #[test]
     fn a_gear_knocks_and_shunts() {
         let mut cabin = Cabin::new(RATE);
-        cabin.step(Some(Step::default()), [1.0; 2]);
+        cabin.step(Some(Step::default()), Volumes::default());
         cabin.render(4410, ALL);
         cabin.knock(Knock::Gear, 1.0);
         cabin.render(2205, ALL);
@@ -520,12 +523,12 @@ mod tests {
     #[test]
     fn a_jolt_thumps_the_body() {
         let mut cabin = Cabin::new(RATE);
-        cabin.step(Some(Step::default()), [1.0; 2]);
+        cabin.step(Some(Step::default()), Volumes::default());
         cabin.render(4410, ALL);
         let wheel = Wheel { strut: 1.0, ..Wheel::default() };
         cabin.step(
             Some(Step { wheels: [wheel, Wheel::default(), Wheel::default(), Wheel::default()], ..Step::default() }),
-            [1.0; 2],
+            Volumes::default(),
         );
         cabin.render(RATE as usize, ALL);
         let bus = &cabin.buses[0];

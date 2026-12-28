@@ -415,6 +415,36 @@ impl CustomCoDriver {
         self.step_with_hud(x, speed, || 0).1
     }
 
+    /// A call to hear the voice by (ours, `crate::audition`): the last one said, or the drive's first; the drive's own
+    /// calls go on as they would have.
+    pub fn example(&mut self, mut rand: impl FnMut() -> u32) -> Vec<Command> {
+        let settings = [
+            id::DISTANCE_CALL,
+            id::SOUND_INDEX,
+            id::CALLOUT_TIME,
+            id::CALLOUT_DISTANCE,
+            id::CALLOUT_ADJUST,
+            id::STANDARD_CALL,
+            id::RANGES_FILE,
+            id::PACENOTES_FILE,
+            id::PLACEHOLDER,
+        ];
+        let corner = |note: &Note| {
+            let id = note.id();
+            !(id::START..=id::END_OF_TRACK).contains(&id) && !settings.contains(&id)
+        };
+        let last = (0..self.notes.len()).rev().find(|&k| self.fired[k] && corner(&self.notes[k]));
+        let Some(k) = last.or_else(|| self.notes.iter().position(corner)).filter(|_| !self.muted) else {
+            return Vec::new();
+        };
+        let kept = (self.time, self.distance, self.adjust, self.take, self.and);
+        self.and = false;
+        let mut out = Vec::new();
+        self.spoken(k, &mut out, &mut Vec::new(), &mut rand);
+        (self.time, self.distance, self.adjust, self.take, self.and) = kept;
+        out
+    }
+
     /// A spoken call: the waiting `AND`, the call, its modifiers, its distance call.
     fn spoken(&mut self, k: usize, out: &mut Vec<Command>, hud: &mut Vec<HudCall>, rand: &mut impl FnMut() -> u32) {
         let note = self.notes[k];

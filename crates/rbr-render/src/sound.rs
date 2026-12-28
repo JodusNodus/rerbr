@@ -9,8 +9,7 @@ pub use rbr_sound::context::{Controls, Damage, Group, Role};
 pub use rbr_sound::custom_codriver::Choice;
 use rbr_sound::custom_codriver::CustomCoDriver;
 pub use rbr_sound::data::Wave;
-pub use rbr_sound::mixer::Volumes;
-pub use rbr_sound::{Context, Events, Player, Scene, Sky};
+pub use rbr_sound::{Context, Events, Player, Scene, Sky, Volumes};
 
 use crate::camera::Lens;
 use crate::characters::scripted::Event;
@@ -33,13 +32,11 @@ pub fn car_index(data: &Data, name: &str) -> Option<u32> {
         .map(|e| e.index as u32)
 }
 
-/// The car's sound at `volume` under `sky`, with the co-driver's pace notes or not and the player's group
-/// volumes (`rbr_sound::mixer::Volumes`), on the audio device or, with `offline`'s sample rate, rendered by the caller;
+/// The car's sound under `sky`, with the co-driver's pace notes or not, at the player's `volumes`, on the audio device or, with `offline`'s sample rate, rendered by the caller;
 /// or `None` (with the reason on stderr) when the data or the audio device is missing.
 pub fn start(
     data: &Data,
     car: &str,
-    volume: f32,
     sky: Sky,
     codriver: bool,
     volumes: Volumes,
@@ -50,8 +47,8 @@ pub fn start(
         0
     });
     let player = match offline {
-        Some(rate) => Player::offline(data, index, rate, volume, sky, codriver, volumes),
-        None => Player::start(data, index, volume, sky, codriver, volumes),
+        Some(rate) => Player::offline(data, index, rate, sky, codriver, volumes),
+        None => Player::start(data, index, sky, codriver, volumes),
     };
     match player {
         Ok(player) => Some(player),

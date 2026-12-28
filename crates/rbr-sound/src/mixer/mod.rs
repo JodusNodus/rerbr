@@ -27,11 +27,12 @@ use rbr_formats::fmod::Bus;
 
 use crate::data::{CarBank, Distances, Wave};
 use crate::engine::{mix_gain, mix_scale, Engine, Rng};
-use crate::extras::{self, Bus as ExtraBus, Extra, Heard};
+use crate::extras::{self, Extra, Heard};
 use crate::fmod::LoopWaves;
 use crate::places::Source;
 use crate::reflections::Reflections;
 use crate::voice::{Command, Loop, Material, Repeat, Shot, Speech, WheelLoop};
+use crate::volumes::{self, Lever, Volumes};
 use crate::world::{distance_gain, DEFAULT_MAX_DISTANCE};
 
 mod around;
@@ -313,55 +314,20 @@ const ECHO_FROM: f32 = 8.0;
 /// rain, the one-shots and the speech.
 pub const LAYERS: [&str; 9] = ["engine", "reflections", "loops", "tyres", "wheel", "fmod", "rain", "shots", "speech"];
 
-/// The player's sound volume options (`0x01660e08` + 4 k, linear; the test install's profile has 0.9 for each), and
-/// which voices each scales (their gain call sites in the original): the engine (`CalcVol`'s engine and reflections,
-/// `E31Transmission`'s whines), the co-driver (`E31Speech::Vf08`, the `GO` at 0x4ba690), the effects (the turbo, the
-/// blow-off, the wind, the rain, the impacts, squeaks, bottomings, pops and the other one-shots) and the tyres
-/// (`E31Tire`'s surface loops, wetness, rumble and gravel hits). An FMOD bank's voices take the engine option.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Volumes {
-    pub engine: f32,
-    pub codriver: f32,
-    pub effects: f32,
-    pub tyres: f32,
-}
-
-impl Default for Volumes {
-    fn default() -> Volumes {
-        Volumes { engine: 1.0, codriver: 1.0, effects: 1.0, tyres: 1.0 }
-    }
-}
-
-impl Volumes {
-    /// Parses `E,C,F,T` (the engine, co-driver, effects and tyres options) from `--volumes`.
-    pub fn parse(text: &str) -> Result<Volumes, String> {
-        let parts: Vec<f32> =
-            text.split(',').map(str::parse).collect::<Result<_, _>>().map_err(|e| format!("--volumes: {e}"))?;
-        let [engine, codriver, effects, tyres] = parts[..] else {
-            return Err(format!("--volumes {text}: engine,codriver,effects,tyres"));
-        };
-        if !parts.iter().all(|v| v.is_finite() && *v >= 0.0) {
-            return Err(format!("--volumes {text}: each needs 0 or more"));
-        }
-        Ok(Volumes { engine, codriver, effects, tyres })
-    }
-
-    /// A one-shot's option.
-    fn shot(&self, shot: Shot) -> f32 {
-        match shot {
-            Shot::Grus(_) => self.tyres,
-            Shot::Go => self.codriver,
-            _ => self.effects,
-        }
-    }
-}
+/// How far everything else steps back while the co-driver speaks (ours), as a gain: 2.5 dB, as fast as a hand on the
+/// volume and slowly back, so it holds between two words.
+const DIP: f32 = 0.75;
+const DIP_TIMES: [f32; 2] = [0.05, 0.4];
 
 /// The mixer.
+#[derive(Debug, Clone)]
 pub struct Mixer {
     rate: u32,
-    /// The user's volume (linear).
-    pub volume: f32,
-    pub volumes: Volumes,
+    /// The player's volumes, each voice's put on it where it is commanded; the overall one's gain moves smoothly.
+    volumes: Volumes,
+    overall: Gain,
+    /// Everything but the speech, under it ([`DIP`]).
+    dip: Gain,
     /// Plays one of [`LAYERS`] alone (an index; `None` plays all), for level checks (ours).
     pub solo: Option<usize>,
     engine: Engine,
@@ -488,7 +454,7 @@ fn extra_source(extra: Extra) -> Option<Source> {
 }
 
 impl Mixer {
-    pub fn new(bank: &CarBank, rate: u32, volume: f32) -> Mixer {
+    pub fn new(bank: &CarBank, rate: u32, volumes: Volumes) -> Mixer {
         let voice = |wave: &Wave| LoopVoice { wave: Arc::new(seamless(wave)), pitch: 1.0, ..LoopVoice::default() };
         let loops = BTreeMap::from([
             (Loop::Gearbox, voice(&bank.transmission)),
@@ -543,8 +509,9 @@ impl Mixer {
         };
         Mixer {
             rate,
-            volume,
-            volumes: Volumes::default(),
+            volumes,
+            overall: Gain { now: volumes[Lever::Overall], target: volumes[Lever::Overall] },
+            dip: Gain { now: 1.0, target: 1.0 },
             solo: None,
             engine: Engine::new(bank.engine.clone(), rate, 0x5eed),
             engine_gain: Gain::default(),
@@ -644,7 +611,7 @@ impl Mixer {
             Shot::GearChange => (Knock::Gear, Place::Flat),
             _ => return false,
         };
-        let gain = gain * self.placed(place) * self.volumes.shot(shot);
+        let gain = gain * self.placed(place) * self.volumes[volumes::shot(shot)];
         let cabin = self.cabin.as_mut().filter(|_| self.inside);
         cabin.map(|c| c.knock(knock, gain)).is_some()
     }
@@ -712,7 +679,7 @@ impl Mixer {
                     self.engine.doppler = car_doppler;
                 }
                 Command::Gain { voice: Loop::Engine, gain } | Command::Loop { voice: Loop::Engine, gain, .. } => {
-                    self.engine_gain.target = gain * self.placed(Place::Exhaust) * self.volumes.engine;
+                    self.engine_gain.target = gain * self.placed(Place::Exhaust) * self.volumes[Lever::Engine];
                 }
                 Command::Gain { voice, gain } => self.set_loop(voice, gain, None),
                 Command::Loop { voice, gain, pitch } => self.set_loop(voice, gain, Some(pitch)),
@@ -726,7 +693,7 @@ impl Mixer {
                     self.fmod_tree.pan = pan;
                     let pitch = if outside { pitch * self.doppler } else { pitch };
                     if let Some((v, _)) = self.fmod_loops.get_mut(usize::from(slot)) {
-                        v.gain.target = gain * placed * self.volumes.engine;
+                        v.gain.target = gain * placed * self.volumes[Lever::Engine];
                         v.pitch = pitch;
                     }
                 }
@@ -741,8 +708,10 @@ impl Mixer {
                     let pitch = if outside { pitch * self.doppler } else { pitch };
                     if let Some(wave) = self.fmod_waves.get(usize::from(wave)) {
                         let bus = bus.map_or(self.fmod_tree.master, usize::from);
-                        let playing =
-                            Playing { pitch, ..Playing::new(wave.clone(), gain * placed * self.volumes.engine) };
+                        let playing = Playing {
+                            pitch,
+                            ..Playing::new(wave.clone(), gain * placed * self.volumes[Lever::Engine])
+                        };
                         self.fmod_playing.push((playing, bus, slot));
                     }
                 }
@@ -750,7 +719,7 @@ impl Mixer {
                     let placed = if outside { self.placed(Place::Exhaust) } else { 1.0 };
                     let pitch = if outside { pitch * self.doppler } else { pitch };
                     for (p, _, _) in self.fmod_playing.iter_mut().filter(|(_, _, s)| *s == Some(slot)) {
-                        (p.gain, p.pitch) = (gain * placed * self.volumes.engine, pitch);
+                        (p.gain, p.pitch) = (gain * placed * self.volumes[Lever::Engine], pitch);
                     }
                 }
                 Command::Extra { extra, gain, pitch, pan } => self.extra(extra, gain, pitch, pan),
@@ -762,7 +731,7 @@ impl Mixer {
                 Command::Shot { shot, gain } => self.shot(shot, gain, None, source(shot)),
                 Command::ShotAt { shot, gain, pan } => self.shot(shot, gain, Some(pan), None),
                 Command::Crash { layer, index, gain, pitch, pan } => {
-                    let gain = gain * self.placed(Place::Ranged) * self.volumes.shot(Shot::Ranged(0));
+                    let gain = gain * self.placed(Place::Ranged) * self.volumes[Lever::Knocks];
                     if let Some(wave) = self.banks.crash[layer as usize].get(index).filter(|_| gain > 0.0) {
                         let (pitch, source) = (pitch * self.doppler, Some(Source::Impact));
                         self.playing.push(Playing { pan, source, pitch, ..Playing::new(wave.clone(), gain) });
@@ -785,7 +754,7 @@ impl Mixer {
                         }
                     };
                     let v = &mut self.wheel_loops[k];
-                    v.gain.target = gain * placed * self.volumes.tyres;
+                    v.gain.target = gain * placed * self.volumes[Lever::Road];
                     v.pitch = pitch * self.doppler;
                     v.pan = self.car_pan;
                     match cabin {
@@ -807,7 +776,7 @@ impl Mixer {
                     let Some(v) = tyres.voice((material, skid), wave, wheel, pitch) else {
                         continue;
                     };
-                    v.gain.target += gain.max(0.0).powf(TYRE_CURVE) * TYRE_TRIM * placed * self.volumes.tyres;
+                    v.gain.target += gain.max(0.0).powf(TYRE_CURVE) * TYRE_TRIM * placed * self.volumes[Lever::Road];
                     let cutoff = match self.open {
                         Some(_) => Some(open::TYRES),
                         None => (self.inside && !skid).then_some(CABIN_CUTOFF),
@@ -822,18 +791,17 @@ impl Mixer {
                     v.pan = self.car_pan;
                 }
                 Command::Cabin(step) => {
-                    let volumes = [self.volumes.engine, self.volumes.tyres];
                     self.cuts.get_or_insert_with(|| Cuts::new(self.rate)).aim(step.firing);
                     self.echoes.get_or_insert_with(Reflections::default);
                     let cabin = self.cabin.get_or_insert_with(|| Box::new(Cabin::new(self.rate)));
-                    cabin.step(self.inside.then_some(step), volumes);
+                    cabin.step(self.inside.then_some(step), self.volumes);
                     let around = self.around.get_or_insert_with(|| Box::new(Around::new(self.rate)));
                     around.inside.target = f32::from(u8::from(self.inside));
                     if self.inside {
                         self.open = None;
                     } else {
                         let open = self.open.get_or_insert_with(|| Box::new(Open::new(self.rate)));
-                        open.step(&step, self.car_distance, self.volumes.tyres);
+                        open.step(&step, self.car_distance, self.volumes[Lever::Road]);
                     }
                 }
                 Command::Speech(speech) => {
@@ -855,6 +823,10 @@ impl Mixer {
                         self.speech.insert(at, (pri, wave));
                     }
                 }
+                Command::Volumes(volumes) => {
+                    self.volumes = volumes;
+                    self.overall.target = volumes[Lever::Overall];
+                }
                 Command::Frame => self.sounds = RACE_SOUNDS + self.playing.len(),
                 Command::StopSpeech => {
                     self.speech.clear();
@@ -866,17 +838,17 @@ impl Mixer {
                 Command::FlushSpeech => self.speech.clear(),
                 Command::SpeechGap(gap) => self.speech_gap = gap,
                 Command::Reflections { gain, doors_off } => {
-                    self.reflections_gain.target = gain * self.volumes.engine;
+                    self.reflections_gain.target = gain * self.volumes[Lever::Engine];
                     self.doors_off = doors_off;
                 }
                 Command::Roadside(roadside) => self.roadside = roadside,
                 Command::Rain { gain, amount } => {
-                    self.rain.gain.target = gain * self.volumes.effects;
+                    self.rain.gain.target = gain * self.volumes[Lever::Surroundings];
                     self.rain.amount = amount;
                 }
                 Command::CabinRain { gains, pitch } => {
                     for (v, gain) in self.cabin_rain.iter_mut().zip(gains) {
-                        v.gain.target = gain * self.volumes.effects;
+                        v.gain.target = gain * self.volumes[Lever::Surroundings];
                         v.pitch = pitch;
                     }
                 }
@@ -889,10 +861,7 @@ impl Mixer {
     /// plays.
     fn extra(&mut self, extra: Extra, gain: f32, pitch: f32, pan: f32) {
         let def = extra.def();
-        let option = match def.bus {
-            ExtraBus::Effects => self.volumes.effects,
-            ExtraBus::Tyres => self.volumes.tyres,
-        };
+        let option = self.volumes[def.lever];
         let (placed, pan, pitch, cutoff) = match def.heard {
             Heard::Cabin => (f32::from(u8::from(self.inside)), 0.0, pitch, None),
             Heard::Car { range, shell } => {
@@ -954,7 +923,7 @@ impl Mixer {
             | Shot::Fire
             | Shot::Ignition => return self.effect(shot, gain, 1.0, Repeat::Overlap),
         };
-        let gain = gain * self.volumes.shot(shot);
+        let gain = gain * self.volumes[volumes::shot(shot)];
         let ranged = matches!(shot, Shot::Ranged(_));
         let capped = ranged && !ranged_plays(self.since_ranged, self.playing.iter().filter(|p| p.ranged).count());
         let wave = (!bank.is_empty() && !capped).then(|| bank[index % bank.len()].clone());
@@ -1028,7 +997,7 @@ impl Mixer {
         let [vary_pitch, vary_gain] =
             if matches!(shot, Shot::Grus(_) | Shot::Squeak(_)) { self.vary() } else { [1.0; 2] };
         let (low_pass, cabin) = if family.is_none() { self.cabin_hit(shot) } else { (self.through_floor(), 1.0) };
-        let gain = gain * vary_gain * cabin * self.placed(place) * self.volumes.shot(shot);
+        let gain = gain * vary_gain * cabin * self.placed(place) * self.volumes[volumes::shot(shot)];
         let pitch = pitch * vary_pitch * self.doppler;
         let (pan, source) = (self.car_pan, source(shot));
         self.playing.push(Playing { pan, source, pitch, family, low_pass, ..Playing::new(wave, gain) });
@@ -1115,7 +1084,7 @@ impl Mixer {
         if let Some(wave) = wave.filter(|_| self.make(shot)) {
             let [vary_pitch, vary_gain] = self.vary();
             let (low_pass, cabin) = self.cabin_hit(shot);
-            let gain = gain * vary_gain * cabin * self.placed_at(place, distance) * self.volumes.shot(shot);
+            let gain = gain * vary_gain * cabin * self.placed_at(place, distance) * self.volumes[volumes::shot(shot)];
             let pitch = pitch * vary_pitch * self.doppler;
             self.playing.push(Playing { pan, source, pitch, low_pass, ..Playing::new(wave, gain) });
         }
@@ -1150,10 +1119,7 @@ impl Mixer {
             _ => None,
         };
         let cabin = cutoff.map(|c| self.inside.then(|| OnePole::new(self.rate, c)));
-        let option = match voice {
-            Loop::Engine | Loop::Gearbox | Loop::Diff => self.volumes.engine,
-            _ => self.volumes.effects,
-        };
+        let option = self.volumes[volumes::named_loop(voice)];
         if let Some(v) = self.loops.get_mut(&voice) {
             let verge = if self.inside && matches!(voice, Loop::Grass | Loop::Brush) { VERGE_GAIN } else { 1.0 };
             v.gain.target = gain * placed.map_or(1.0, |(g, _)| g) * option * verge;
@@ -1335,9 +1301,16 @@ impl Mixer {
             if self.speech_wait > 0.0 {
                 self.speech_wait -= out.len() as f32 / rate as f32;
             } else if let Some((_, wave)) = self.speech.pop_front() {
-                self.speaking = Some(Playing::new(wave, self.volumes.codriver));
+                self.speaking = Some(Playing::new(wave, self.volumes[Lever::CoDriver] * volumes::CODRIVER));
                 self.speech_wait = self.speech_gap;
             }
+        }
+        let under = self.speaking.is_some() && self.volumes[Lever::CoDriver] > 0.0;
+        self.dip.target = if under { DIP } else { 1.0 };
+        let dip_k = 1.0 - (-1.0 / (DIP_TIMES[usize::from(!under)] * rate as f32)).exp();
+        for frame in out.iter_mut() {
+            let dip = self.dip.next(dip_k);
+            *frame = frame.map(|s| s * dip);
         }
         if let Some(speaking) = &mut self.speaking {
             let goes_on = speaking.add(&mut layer, rate);
@@ -1351,8 +1324,8 @@ impl Mixer {
         }
         keep(&mut layer, out, play[8]);
         self.layer = layer;
-        let scale = self.volume * HEADROOM / FULL_SCALE;
         for frame in out.iter_mut() {
+            let scale = self.overall.next(self.k) * HEADROOM / FULL_SCALE;
             *frame = frame.map(|s| s * scale);
         }
         self.limiter.run(out);
@@ -1365,16 +1338,6 @@ impl Mixer {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn volumes_parse_four_gains() {
-        assert_eq!(Volumes::parse("0.5,1,2,0"), Ok(Volumes { engine: 0.5, codriver: 1.0, effects: 2.0, tyres: 0.0 }));
-        assert!(Volumes::parse("1,1,1").is_err());
-        assert!(Volumes::parse("1,1,1,1,1").is_err());
-        assert!(Volumes::parse("1,x,1,1").is_err());
-        assert!(Volumes::parse("1,-1,1,1").is_err());
-        assert!(Volumes::parse("1,1,NaN,1").is_err());
-    }
 
     #[test]
     fn the_limiter_is_linear_below_its_knee_and_never_passes_one() {
@@ -1426,7 +1389,7 @@ mod tests {
     fn extras_play_in_our_set_as_their_rows_say() {
         let Some(data) = rbr_formats::data::Data::from_env() else { return };
         let bank = CarBank::load_with(&data, 0, true).unwrap();
-        let mut mixer = Mixer::new(&bank, 44_100, 1.0);
+        let mut mixer = Mixer::new(&bank, 44_100, Volumes::default());
         let play = |extra| Command::Extra { extra, gain: 1.0, pitch: 1.0, pan: 0.5 };
         mixer.apply(&[Command::Inside(false), play(Extra::CabinWind), play(Extra::Spectators)]);
         assert_eq!(mixer.extra_loops[&Extra::CabinWind].gain.target, 0.0);
@@ -1445,7 +1408,7 @@ mod tests {
         mixer.render(&mut out);
         assert!(out.iter().any(|s| s != &[0.0; 2]) && out.iter().flatten().all(|s| s.is_finite()));
         if data.audio_dat().is_some() {
-            let mut retail = Mixer::new(&CarBank::install_only(&data, 0).unwrap(), 44_100, 1.0);
+            let mut retail = Mixer::new(&CarBank::install_only(&data, 0).unwrap(), 44_100, Volumes::default());
             retail.apply(&[Command::Inside(true), play(Extra::CabinWind), play(Extra::Thunder)]);
             assert!(retail.extra_loops.is_empty() && retail.extra_playing.is_empty());
         }
@@ -1462,7 +1425,7 @@ mod tests {
         let (name, automations, pre, post) = <(String, Vec<_>, Vec<_>, Vec<_>)>::default();
         let master = Bus { name, parent: None, volume_db: 0.0, automations, pre, post };
         let heard = |layer: usize, rally: bool, size: f32| {
-            let mut mixer = Mixer::new(&bank, 44_100, 1.0);
+            let mut mixer = Mixer::new(&bank, 44_100, Volumes::default());
             mixer.solo = Some(layer);
             mixer.set_fmod(vec![engine.clone()], Vec::new(), std::slice::from_ref(&master));
             let wall = Side { distance: 3.0, size, hardness: 1.0 };
@@ -1493,7 +1456,7 @@ mod tests {
     fn our_set_has_its_own_stones_in_the_car_and_the_rattle() {
         let Some(data) = rbr_formats::data::Data::from_env() else { return };
         let bank = CarBank::load_with(&data, 0, true).unwrap();
-        let mut mixer = Mixer::new(&bank, 44_100, 1.0);
+        let mut mixer = Mixer::new(&bank, 44_100, Volumes::default());
         assert!(mixer.extra_loops.contains_key(&Extra::CabinRattle));
         let hit = Command::Hit { shot: Shot::Grus(3), gain: 1.0, pitch: 1.0, distance: 0.0, wheel: 0 };
         let played = |mixer: &mut Mixer| {
@@ -1505,7 +1468,7 @@ mod tests {
         mixer.apply(&[Command::Inside(true)]);
         assert!(Arc::ptr_eq(&played(&mut mixer), &mixer.banks.grus_inside[3]));
         if data.audio_dat().is_some() {
-            let retail = Mixer::new(&CarBank::install_only(&data, 0).unwrap(), 44_100, 1.0);
+            let retail = Mixer::new(&CarBank::install_only(&data, 0).unwrap(), 44_100, Volumes::default());
             assert!(retail.extra_loops.is_empty());
             assert!(retail.banks.grus_inside.is_empty());
         }

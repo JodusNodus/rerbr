@@ -18,6 +18,7 @@ use rbr_render::mirrors::Rate;
 use rbr_render::present::Present;
 use rbr_render::renderer::{AntiAliasing, CockpitLighting, Detail, ReflectionScale};
 use rbr_sound::mixer::Listening;
+use rbr_sound::volumes::{Lever, Volumes, CODRIVER, MOST, STEP};
 
 use crate::catalog::{Car, TyreChoice, WEARS};
 use crate::ghosts::GhostChoice;
@@ -28,7 +29,6 @@ use crate::screen_page::{
     parse_aspect, ScreenUnits, SCREEN_DIAGONAL_RANGE, SCREEN_DISTANCE_RANGE, SCREEN_RADIUS_RANGE, TRIPLE_ANGLE_RANGE,
     TRIPLE_BEZEL_RANGE, TRIPLE_DIAGONAL_RANGE, TRIPLE_DISTANCE_RANGE,
 };
-use crate::sound_page::{MAX_GROUP_VOLUME, MAX_VOLUME};
 use crate::time_of_day::StartTime;
 #[cfg(test)]
 use rbr_gameplay::weather::Preset;
@@ -114,17 +114,10 @@ pub struct Settings {
     pub fov: Option<f32>,
     /// The chase view's field of view, degrees (`viewer --chase-fov`).
     pub chase_fov: Option<f32>,
-    /// The sound volume, linear, 0 to [`MAX_VOLUME`] (`viewer --volume`).
-    pub volume: Option<f32>,
-    /// The sound group volumes, linear, 0 to [`MAX_GROUP_VOLUME`] (`viewer --volumes E,C,F,T`).
-    pub engine_volume: Option<f32>,
-    pub codriver_volume: Option<f32>,
-    pub effects_volume: Option<f32>,
-    pub tyres_volume: Option<f32>,
+    /// The volumes (`viewer --volumes`), a key for each lever.
+    pub volumes: Option<Volumes>,
     /// The car's sounds at their places on it (`viewer --spatial`, experimental); none is off.
     pub spatial_sound: Option<Listening>,
-    /// The car sounds as a rally cabin (`viewer --cabin-sound`, experimental); none is off.
-    pub cabin_sound: Option<bool>,
     /// The co-driver speaks over the helmets' intercom (`viewer --intercom`); none is off.
     pub intercom: Option<bool>,
     /// The co-driver calls the pace notes (`viewer --no-codriver` when off).
@@ -466,6 +459,34 @@ impl Launcher<'_> {
         self.number(key).filter(|v| range.contains(v))
     }
 
+    /// The volumes. A file of before the levers has four besides the overall one, the co-driver's without the trim that
+    /// voice has now, the effects' for what is the knocks and the surroundings, the tyres' for the road.
+    fn volumes(&self) -> Option<Volumes> {
+        let gain = |key: &str| {
+            let most = MOST as f32 / 100.0;
+            self.number(key).filter(|v: &f32| v.is_finite() && *v >= 0.0).map(|v| v.min(most))
+        };
+        let old = self.get(Lever::Road.key()).is_none();
+        let mut volumes = Volumes::default();
+        let mut any = false;
+        for lever in Lever::ALL {
+            let key = match lever {
+                Lever::Gears if old => "engine_volume",
+                Lever::Road if old => "tyres_volume",
+                Lever::Knocks | Lever::Surroundings if old => "effects_volume",
+                _ => lever.key(),
+            };
+            let Some(gain) = gain(key) else { continue };
+            any = true;
+            volumes[lever] = gain;
+            if old {
+                let own = if lever == Lever::CoDriver { gain / CODRIVER } else { gain };
+                volumes.set_percent(lever, (own * 100.0 / STEP as f32).round() as i32 * STEP);
+            }
+        }
+        any.then_some(volumes)
+    }
+
     /// A word that must not be empty.
     fn word(&self, key: &str) -> Option<String> {
         self.get(key).filter(|v| !v.is_empty())
@@ -538,13 +559,8 @@ impl Settings {
             size: launcher.parsed("size", parse_size),
             fov: launcher.ranged("fov", coords::FOV_RANGE_DEGREES),
             chase_fov: launcher.ranged("chase_fov", coords::FOV_RANGE_DEGREES),
-            volume: launcher.ranged("volume", 0.0..=MAX_VOLUME),
-            engine_volume: launcher.ranged("engine_volume", 0.0..=MAX_GROUP_VOLUME),
-            codriver_volume: launcher.ranged("codriver_volume", 0.0..=MAX_GROUP_VOLUME),
-            effects_volume: launcher.ranged("effects_volume", 0.0..=MAX_GROUP_VOLUME),
-            tyres_volume: launcher.ranged("tyres_volume", 0.0..=MAX_GROUP_VOLUME),
+            volumes: launcher.volumes(),
             spatial_sound: launcher.parsed("spatial_sound", Listening::parse),
-            cabin_sound: launcher.on_off("cabin_sound"),
             intercom: launcher.on_off("intercom"),
             codriver: launcher.on_off("codriver"),
             codriver_voice: voice.filter(|_| !retail),
@@ -671,6 +687,7 @@ impl Settings {
 
     pub fn to_text(&self) -> String {
         let mut out = String::from("[launcher]\n");
+        let volume = |lever: Lever| (lever.key(), text(self.volumes.map(|v| v[lever])));
         for (key, value) in [
             ("car", self.car.clone()),
             ("map", text(self.map)),
@@ -704,13 +721,14 @@ impl Settings {
             ("size", self.size.map(|(w, h)| format!("{w}x{h}"))),
             ("fov", text(self.fov)),
             ("chase_fov", text(self.chase_fov)),
-            ("volume", text(self.volume)),
-            ("engine_volume", text(self.engine_volume)),
-            ("codriver_volume", text(self.codriver_volume)),
-            ("effects_volume", text(self.effects_volume)),
-            ("tyres_volume", text(self.tyres_volume)),
+            volume(Lever::Overall),
+            volume(Lever::CoDriver),
+            volume(Lever::Engine),
+            volume(Lever::Gears),
+            volume(Lever::Road),
+            volume(Lever::Knocks),
+            volume(Lever::Surroundings),
             ("spatial_sound", self.spatial_sound.map(|l| l.name().to_owned())),
-            ("cabin_sound", on_off_text(self.cabin_sound)),
             ("intercom", on_off_text(self.intercom)),
             ("codriver", on_off_text(self.codriver)),
             ("codriver_voice", self.codriver_voice.clone()),
@@ -867,13 +885,8 @@ mod tests {
             size: Some((1920, 1080)),
             fov: Some(72.5),
             chase_fov: Some(80.0),
-            volume: Some(0.75),
-            engine_volume: Some(0.5),
-            codriver_volume: Some(1.5),
-            effects_volume: Some(0.0),
-            tyres_volume: Some(2.0),
+            volumes: Some(Volumes::parse("0.75,1.5,0.5,1,2,0,1").unwrap()),
             spatial_sound: Some(Listening::Headphones),
-            cabin_sound: Some(true),
             intercom: Some(true),
             codriver: Some(false),
             codriver_voice: Some("Janne Laahanen EnNu A".into()),
@@ -1069,15 +1082,14 @@ mod tests {
         assert_eq!(Settings::parse(&recorded_text), recorded);
         assert_eq!(Settings::parse("[launcher]\nchase_fov = 121\n").chase_fov, None);
         assert_eq!(Settings::parse("[launcher]\nchase_fov = 100\n").chase_fov, Some(100.0));
-        assert!(text.contains("volume = 0.75\n"));
-        assert!(
-            text.contains("engine_volume = 0.5\ncodriver_volume = 1.5\neffects_volume = 0\ntyres_volume = 2\n"),
-            "{text}"
-        );
-        assert_eq!(Settings::parse("[launcher]\nengine_volume = 3\n").engine_volume, None);
-        assert_eq!(Settings::parse("[launcher]\ncodriver_volume = loud\n").codriver_volume, None);
-        assert_eq!(Settings::parse("[launcher]\neffects_volume = -1\n").effects_volume, None);
-        assert_eq!(Settings::parse("[launcher]\ntyres_volume = \n").tyres_volume, None);
+        // A volume that is none keeps the default, one past the slider its end.
+        let volumes = |lines: &str| Settings::parse(&format!("[launcher]\n{lines}")).volumes.map(|v| v.list());
+        assert_eq!(volumes("road_volume = 3\ngears_volume = loud\nknocks_volume = -1\n").unwrap(), "1,1,1,1,2,1,1");
+        assert_eq!((volumes("engine_volume = \n"), volumes("size = 1x1\n")), (None, None));
+        // A file of before the levers: its four go to what they covered, the co-driver's less the trim it has now.
+        let old =
+            "volume = 0.8\nengine_volume = 0.5\ncodriver_volume = 1.61\neffects_volume = 1.25\ntyres_volume = 0\n";
+        assert_eq!(volumes(old).unwrap(), "0.8,1,0.5,0.5,0,1.25,1.25");
         assert_eq!(Settings::parse("[launcher]\nspatial_sound = on\n").spatial_sound, None);
         assert!(text.contains("codriver = off\ncodriver_voice = Janne Laahanen EnNu A\ncodriver_style = Numeric.ini\n"));
         assert!(
@@ -1238,12 +1250,13 @@ mod tests {
                 "fov = 72.5\n",
                 "chase_fov = 80\n",
                 "volume = 0.75\n",
-                "engine_volume = 0.5\n",
                 "codriver_volume = 1.5\n",
-                "effects_volume = 0\n",
-                "tyres_volume = 2\n",
+                "engine_volume = 0.5\n",
+                "gears_volume = 1\n",
+                "road_volume = 2\n",
+                "knocks_volume = 0\n",
+                "surroundings_volume = 1\n",
                 "spatial_sound = headphones\n",
-                "cabin_sound = on\n",
                 "intercom = on\n",
                 "codriver = off\n",
                 "codriver_voice = Janne Laahanen EnNu A\n",
@@ -1432,11 +1445,6 @@ mod tests {
         assert_eq!(Settings::parse("[launcher]\nfov = 30\n").fov, Some(30.0));
         assert_eq!(Settings::parse("[launcher]\nfov = 120\n").fov, Some(120.0));
         assert_eq!(Settings::parse("[launcher]\nfov = wide\n").fov, None);
-        assert_eq!(Settings::parse("[launcher]\nvolume = 5\n").volume, None);
-        assert_eq!(Settings::parse("[launcher]\nvolume = -0.1\n").volume, None);
-        assert_eq!(Settings::parse("[launcher]\nvolume = 4\n").volume, Some(4.0));
-        assert_eq!(Settings::parse("[launcher]\nengine_volume = 2\n").engine_volume, Some(2.0));
-        assert_eq!(Settings::parse("[launcher]\nengine_volume = 2.1\n").engine_volume, None);
         assert_eq!(Settings::parse("[launcher]\npace_stack = 4\n").pace_stack, Some(4));
         // The launcher's `hide_wheel` of before becomes the cockpit's `wheel = off` and is not written again.
         let hidden = Settings::parse("[launcher]\nhide_wheel = on\n");

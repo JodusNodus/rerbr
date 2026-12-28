@@ -205,6 +205,8 @@ pub enum Command {
     /// (0 silences it); a one-shot plays once. `pan` is the side of an extra out on the stage, its distance gain
     /// already in `gain`; one at the car or in the cabin takes the car's.
     Extra { extra: crate::extras::Extra, gain: f32, pitch: f32, pan: f32 },
+    /// Ours: the player's volumes from now on.
+    Volumes(crate::volumes::Volumes),
     /// The gain and pitch slot `slot`'s playing one-shots take now (FMOD follows a playing instrument's automations).
     FmodTrack { slot: u16, gain: f32, pitch: f32, outside: bool },
 }

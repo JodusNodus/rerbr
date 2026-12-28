@@ -11,8 +11,10 @@ use rbr_render::hud::camera_page::{CameraPage, Fov};
 use rbr_render::hud::ffb_page::FfbPage;
 use rbr_render::hud::hud_page::HudPage;
 use rbr_render::hud::pause::{Outcome, PauseMenu};
+use rbr_render::hud::sound_page::{Press, SoundPage};
 use rbr_render::live::Live;
 use rbr_render::playback::{ChaseLook, Drive};
+use rbr_sound::Lever;
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
@@ -251,8 +253,8 @@ impl App {
 
     /// Stops or restarts the drive's sound where it is, holds the wheel's force at 0 and darkens its rev lights (the
     /// pause menu, a paused replay, the stage result).
-    pub fn pause_outputs(&self, paused: bool) {
-        if let Some(sound) = &self.sound {
+    pub fn pause_outputs(&mut self, paused: bool) {
+        if let Some(sound) = &mut self.sound {
             sound.set_paused(paused);
         }
         if let Some(wheel) = &self.wheel {
@@ -281,6 +283,7 @@ impl App {
                 ffb,
             )
             .with_hud(HudPage::new(self.scene.hud.parts, self.scene.hud.layout))
+            .with_sound(self.sound.as_ref().map(|sound| SoundPage::new(sound.volumes())))
             .with_wheel(self.feed.as_ref().is_some_and(Feed::wheel_menu)),
         );
         process.pause();
@@ -295,6 +298,7 @@ impl App {
             Some(Outcome::Camera) => return self.camera_changed(),
             Some(Outcome::ForceFeedback) => return self.ffb_changed(),
             Some(Outcome::Hud) => return self.hud_changed(),
+            Some(Outcome::Sound) => return self.sound_changed(true),
             Some(Outcome::Chosen(item)) => item,
         };
         self.menu = None;
@@ -378,16 +382,33 @@ impl App {
         }
     }
 
-    /// On the HUD page the pointer takes the part under it (`pressed`), or lets go of the one it held, which keeps
-    /// its place; whether it holds one.
-    pub fn hud_hold(&mut self, pressed: bool) -> bool {
+    /// The pointer goes down (`pressed`) or up on the menu's page: on the Sound page it takes a slider or acts as the
+    /// select, on the HUD page it takes the part under it, or lets go of the one it held, which keeps its place;
+    /// whether it was on something.
+    pub fn page_hold(&mut self, pressed: bool) -> bool {
+        let pointer = self.results_pointer();
+        if let Some(page) = self.menu.as_mut().and_then(PauseMenu::sound_mut) {
+            let press = match pointer.filter(|_| pressed) {
+                Some((screen, pointer)) => page.press(screen, pointer),
+                None => {
+                    page.release();
+                    Press::Off
+                }
+            };
+            if press == Press::Select {
+                self.menu_nav(Nav::Select);
+            } else {
+                self.sound_changed(!pressed);
+            }
+            return press != Press::Off;
+        }
         if !pressed {
             if self.grab.take().is_some() {
                 self.hud_changed();
             }
             return false;
         }
-        let (pointer, hud) = (self.results_pointer(), self.running.overlay.hud());
+        let hud = self.running.overlay.hud();
         self.grab = match (self.menu.as_mut().and_then(PauseMenu::hud_mut), pointer) {
             (Some(page), Some((screen, pointer))) => page.grab(hud, screen, pointer),
             _ => None,
@@ -395,9 +416,15 @@ impl App {
         self.grab.is_some()
     }
 
-    /// The held part follows the pointer.
-    pub fn hud_drag(&mut self) {
+    /// The held slider or part follows the pointer.
+    pub fn page_drag(&mut self) {
         let (grab, pointer) = (self.grab, self.results_pointer());
+        if let (Some(page), Some((screen, pointer))) = (self.menu.as_mut().and_then(PauseMenu::sound_mut), pointer) {
+            if page.drag(screen, pointer) {
+                self.sound_changed(false);
+            }
+            return;
+        }
         let page = self.menu.as_mut().and_then(PauseMenu::hud_mut);
         if let (Some(grab), Some(page), Some((screen, pointer))) = (grab, page, pointer) {
             page.drag(&grab, screen, pointer);
@@ -420,6 +447,23 @@ impl App {
             hud.layout = page.layout;
             cameras.save_setting("hud_scale", &page.layout.scale.to_string());
             cameras.save_setting("hud_layout", &page.layout.list().unwrap_or_default());
+        }
+    }
+
+    /// Plays at the volumes the Sound page set and, to `keep` them, writes them to the file as the launcher's keys, which
+    /// it passes the next drive.
+    fn sound_changed(&mut self, keep: bool) {
+        let page = self.menu.as_ref().and_then(PauseMenu::sound);
+        let (Some(volumes), Some(sound)) = (page.map(|page| page.volumes), &mut self.sound) else {
+            return;
+        };
+        if volumes != sound.volumes() {
+            sound.set_volumes(volumes);
+        }
+        if keep && volumes != self.saved_volumes {
+            self.saved_volumes = volumes;
+            let keys = Lever::ALL.map(|lever| (lever.key(), volumes[lever].to_string()));
+            self.scene.cameras.save_settings(&keys);
         }
     }
 

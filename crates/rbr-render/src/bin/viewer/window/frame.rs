@@ -162,6 +162,11 @@ impl App {
             feed.set_menu_open(self.menu.is_some() || self.results.is_some());
         }
         self.ffb_frame(dt);
+        // On the Sound page the last seconds of the drive play while it stands paused.
+        let auditions = self.menu.as_ref().is_some_and(|menu| menu.sound().is_some());
+        if let Some(sound) = &mut self.sound {
+            sound.audition(auditions.then_some(dt));
+        }
         if self.menu.is_none() {
             self.advance_demo(dt);
         }

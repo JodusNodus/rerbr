@@ -4,7 +4,7 @@
 //! RBR_DATA=<install> viewer [STAGE] [--car <name>] [--screenshot <png>] [--weather W] [--wear W]
 //! RBR_DATA=<install> viewer --car <name> [--screenshot <png>]
 //! RBR_DATA=<install> viewer <stage> --car <name> --drive <recording> [--at <step>] [--screenshot <png>]
-//! RBR_DATA=<install> viewer <stage> --car <name> [--bindings <ini>] [--no-sound] [--volume V] [--rain R] [--no-codriver] [--codriver-mod DIR] [--no-hud] [--mph] [--fps] --live <command> [<argument>...]
+//! RBR_DATA=<install> viewer <stage> --car <name> [--bindings <ini>] [--no-sound] [--volumes O,C,E,G,R,K,S] [--rain R] [--no-codriver] [--codriver-mod DIR] [--no-hud] [--mph] [--fps] --live <command> [<argument>...]
 //! ```
 //!
 //! `--textures <dir>` replaces the stage and car textures a pack built by `texture-pack` holds (local upscaled
@@ -100,10 +100,10 @@
 //! (`rbr_sound`, from the live process's SND1 records; `rbr-standalone` writes them) on the default audio output, with
 //! the in-car sound in the bonnet and cockpit views and the car's voices placed from the camera; `--no-sound` turns
 //! it off, `--no-roadside` keeps the engine's reflections at 1.02's fixed delays instead of the roadside's
-//! (`rbr_render::roadside`), `--volume V` (0 to 4, default 1) scales it, `--volumes E,C,F,T` (each 0 to 2, default 1) the engine,
-//! co-driver, effects and tyre groups (`rbr_sound::mixer::Volumes`), `--spatial speakers|headphones` (experimental, off without)
-//! plays the car's sounds each from its place on it (`rbr_sound::mixer::Listening`), `--cabin-sound on` (experimental, off
-//! without) plays the car as a rally cabin sounds (`rbr_sound::cabin`), `--intercom on` (off without) gives the co-driver the
+//! (`rbr_render::roadside`), `--volumes O,C,E,G,R,K,S` (default 1 each) sets the player's volumes: overall, the co-driver, the engine,
+//! the gears, the road, the knocks and the surroundings (`rbr_sound::volumes`; the pause menu's Sound page sets them while
+//! driving and writes them to the bindings file's `[launcher]` keys), `--spatial speakers|headphones` (experimental, off without)
+//! plays the car's sounds each from its place on it (`rbr_sound::mixer::Listening`), `--intercom on` (off without) gives the co-driver the
 //! helmets' intercom, `--rain none|light|heavy` sets the rain (the season row's
 //! weather; the launcher passes it) and `--no-codriver` turns the pace notes off. `--codriver-mod DIR` (a Pacenote
 //! plugin folder, with `--codriver-voice`, `--codriver-style`, `--codriver-ranges` and `--pacenotes FILE`) calls them
@@ -373,11 +373,9 @@ fn start_sound(
             let amount = precipitation.map_or(0.0, |p| p.intensity * 100.0);
             let rain = if precipitation.is_some_and(|p| p.snow) { 0.0 } else { amount };
             let sky = rbr_render::sound::Sky { rain, precipitation: amount, ..Default::default() };
-            let mut player =
-                rbr_render::sound::start(data, car, args.volume, sky, args.codriver, args.volumes, offline);
+            let mut player = rbr_render::sound::start(data, car, sky, args.codriver, args.volumes, offline);
             if let Some(player) = &mut player {
                 player.listen(args.spatial);
-                player.set_cabin(args.cabin_sound);
                 player.set_intercom(args.intercom);
             }
             if let (Some(player), Some(choice), Some(stage), Some(live)) =

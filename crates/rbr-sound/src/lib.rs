@@ -27,6 +27,7 @@
 //! [`Player`] puts them together for a live drive; the `rbr-sound` binary renders a recorded drive to a WAV. The
 //! menus' music and service park ambience are [`menu`], with their own mixer and player.
 
+mod audition;
 pub mod cabin;
 pub mod car;
 pub mod codriver;
@@ -55,6 +56,7 @@ pub mod suspension;
 pub mod tyre;
 pub mod verge;
 pub mod voice;
+pub mod volumes;
 pub mod world;
 
 use std::sync::{Arc, Mutex};
@@ -62,6 +64,7 @@ use std::sync::{Arc, Mutex};
 use rbr_formats::data::Data;
 pub use rbr_recording::sound::{Inputs, Sound};
 
+use crate::audition::{Audition, Recent};
 use crate::car::Car;
 use crate::codriver::CoDriver;
 pub use crate::context::Context;
@@ -75,7 +78,6 @@ use crate::exhaust::Exhaust;
 use crate::fmod::FmodCar;
 use crate::impact::Impacts;
 use crate::mixer::stage::Stage;
-pub use crate::mixer::Volumes;
 use crate::mixer::{Listening, Mixer};
 use crate::places::Placer;
 use crate::posted::Fed;
@@ -85,6 +87,7 @@ use crate::suspension::Suspension;
 use crate::tyre::Tyres;
 use crate::verge::Verges;
 use crate::voice::Command;
+pub use crate::volumes::{Lever, Volumes};
 use crate::world::World;
 pub use crate::world::{Scene, Sky, Sphere};
 
@@ -129,7 +132,7 @@ pub struct Models {
     /// The extras' cues (ours, [`cues`]); `None` without their recordings (`CarBank::install_only`, the pure 1.02 bank), so
     /// nothing of them is commanded.
     pub cues: Option<Cues>,
-    /// The car sounds as a rally cabin (ours, experimental, [`cabin`]).
+    /// The car sounds as a rally car recorded (ours, [`cabin`]): always in the game, off for 1.02's own sound to compare it with.
     pub cabin: bool,
     idle: cabin::idle::Idle,
     /// The car's engine by its spec, whose limiter the rally cabin's sound has; `None` without one.
@@ -315,23 +318,21 @@ pub struct Player {
     output: Option<device::Output>,
     /// The rally school's bank is swapped into the mixer ([`Player::load_school`]).
     school_loaded: bool,
+    volumes: Volumes,
+    /// Paused by its owner; the device plays all the same while the audition does.
+    paused: bool,
+    recent: Recent,
+    audition: Option<Audition>,
 }
 
 impl Player {
-    /// Car `car`'s (the `Cars.ini` index) sound at `volume` (linear, 1 = the game's), under `sky`, with the
-    /// co-driver's pace notes or not, and the player's group volumes (`mixer::Volumes`).
-    pub fn start(
-        data: &Data,
-        car: u32,
-        volume: f32,
-        sky: Sky,
-        codriver: bool,
-        volumes: Volumes,
-    ) -> Result<Player, String> {
-        Player::make(data, car, sky, codriver, |bank| {
+    /// Car `car`'s (the `Cars.ini` index) sound under `sky`, with the co-driver's pace notes or not, at the player's
+    /// `volumes`.
+    pub fn start(data: &Data, car: u32, sky: Sky, codriver: bool, volumes: Volumes) -> Result<Player, String> {
+        Player::make(data, car, sky, codriver, volumes, |bank| {
             let mut posted = None;
             let (output, mixer) = device::Output::start(|rate| {
-                let (fed, queue) = Fed::new(mixer(bank, rate, volume, volumes));
+                let (fed, queue) = Fed::new(Mixer::new(bank, rate, volumes));
                 posted = Some(queue);
                 fed
             })?;
@@ -344,13 +345,12 @@ impl Player {
         data: &Data,
         car: u32,
         rate: u32,
-        volume: f32,
         sky: Sky,
         codriver: bool,
         volumes: Volumes,
     ) -> Result<Player, String> {
-        Player::make(data, car, sky, codriver, |bank| {
-            let (fed, posted) = Fed::new(mixer(bank, rate, volume, volumes));
+        Player::make(data, car, sky, codriver, volumes, |bank| {
+            let (fed, posted) = Fed::new(Mixer::new(bank, rate, volumes));
             Ok((None, Arc::new(Mutex::new(fed)), posted))
         })
     }
@@ -360,13 +360,26 @@ impl Player {
         car: u32,
         sky: Sky,
         codriver: bool,
+        volumes: Volumes,
         output: impl FnOnce(&CarBank) -> Opened,
     ) -> Result<Player, String> {
         let bank = CarBank::load(data, car)?;
         let (output, mixer, posted) = output(&bank)?;
         let mut models = Models::new(&bank, sky, Vec::new());
         models.codriver.muted = !codriver;
-        Ok(Player { models, mixer, posted, scene: Scene::default(), output, school_loaded: false })
+        models.cabin = true;
+        Ok(Player {
+            models,
+            mixer,
+            posted,
+            scene: Scene::default(),
+            output,
+            school_loaded: false,
+            volumes,
+            paused: false,
+            recent: Recent::default(),
+            audition: None,
+        })
     }
 
     /// Posts `commands` for the mixer's next block (`posted`).
@@ -398,6 +411,7 @@ impl Player {
     pub fn step(&mut self, inputs: &Inputs) {
         let commands = self.models.step(inputs, &self.scene);
         self.post(&commands);
+        self.recent.push(commands);
     }
 
     /// Applies `commands` to the mixer (the rally school's speech, which comes from the live record rather than
@@ -426,12 +440,62 @@ impl Player {
     /// A new drive of the stage (a restart, [`Models::restart`]).
     pub fn restart(&mut self) {
         self.models.restart();
+        self.recent.clear();
+    }
+
+    /// The player's volumes.
+    pub fn volumes(&self) -> Volumes {
+        self.volumes
+    }
+
+    /// Plays at `volumes` from now on.
+    pub fn set_volumes(&mut self, volumes: Volumes) {
+        self.volumes = volumes;
+        self.post(&[Command::Volumes(volumes)]);
+    }
+
+    /// The last seconds of the drive over and over ([`audition`]) while it stands paused, `seconds` of them more;
+    /// `None` ends it, and the drive's sound is as it was left, at the volumes set since. Called every frame.
+    pub fn audition(&mut self, seconds: Option<f32>) {
+        let Some(seconds) = seconds else {
+            if let Some(Audition { mut held, .. }) = self.audition.take() {
+                held.apply(&[Command::Volumes(self.volumes)]);
+                self.swap(held, std::mem::replace);
+                self.show_paused();
+            }
+            return;
+        };
+        if self.audition.is_none() {
+            let held = self.mixer.lock().map(|mut fed| {
+                fed.catch_up();
+                fed.mixer.clone()
+            });
+            let Ok(held) = held else { return };
+            let Models { custom, rng, .. } = &mut self.models;
+            let call = custom.as_mut().map(|c| c.example(|| rng.rand())).unwrap_or_default();
+            self.audition = Some(Audition::new(held, &self.recent, call));
+            // What the drive was saying waits with it, and the grind is the hand's, not a step's.
+            self.post(&[Command::StopSpeech, Command::Loop { voice: voice::Loop::Grind, gain: 0.0, pitch: 1.0 }]);
+            self.show_paused();
+        }
+        let Some(audition) = &mut self.audition else { return };
+        let mut commands = audition.play(seconds);
+        let mut volumes = self.volumes;
+        if audition.fading() {
+            volumes[Lever::Overall] = 0.0;
+        }
+        commands.push(Command::Volumes(volumes));
+        self.post(&commands);
     }
 
     /// The scripted events since the last call (`rbr_render::characters`).
     pub fn events(&mut self, events: &Events) {
         let commands = self.models.events(events, &self.scene);
         self.post(&commands);
+        // Paused, the frames go on giving them.
+        if !self.paused {
+            self.recent.add(&commands);
+        }
     }
 
     /// Swaps `prepared` into the mixer with `swap`, dropping what it replaces after the lock is released, so
@@ -450,9 +514,7 @@ impl Player {
     /// waves are cloned and the mixing tree is built before taking the mixer lock; only the swap runs under it,
     /// and the old bank drops after it is released, so the audio callback never waits on the work.
     pub fn use_fmod(&mut self, mut car: FmodCar) {
-        if self.models.cabin {
-            car.clear_engine();
-        }
+        car.clear_engine();
         let rate = self.mixer.lock().map(|fed| fed.mixer.rate()).unwrap_or(44100);
         let prepared = Mixer::prepare_fmod(car.loop_waves(), car.waves.clone(), &car.buses, rate);
         self.swap(prepared, Mixer::swap_fmod);
@@ -464,12 +526,6 @@ impl Player {
     pub fn listen(&mut self, listening: Option<Listening>) {
         let rate = self.mixer.lock().map(|fed| fed.mixer.rate()).unwrap_or(44100);
         self.swap(listening.map(|l| Stage::new(l, rate)), Mixer::swap_stage);
-    }
-
-    /// Plays the car as a rally cabin sounds ([`cabin`], experimental), or as the samples do. Before
-    /// [`Player::use_fmod`], whose engine it clears.
-    pub fn set_cabin(&mut self, cabin: bool) {
-        self.models.cabin = cabin;
     }
 
     /// The co-driver speaks over the helmets' intercom ([`Mixer::set_intercom`]).
@@ -512,9 +568,14 @@ impl Player {
 
     /// Pauses or resumes the sound (the viewer's pause menu): the device stops asking the mixer, so every voice and
     /// the co-driver go on from where they stopped.
-    pub fn set_paused(&self, paused: bool) {
+    pub fn set_paused(&mut self, paused: bool) {
+        self.paused = paused;
+        self.show_paused();
+    }
+
+    fn show_paused(&self) {
         if let Some(output) = &self.output {
-            output.set_paused(paused);
+            output.set_paused(self.paused && self.audition.is_none());
         }
     }
 
@@ -523,13 +584,6 @@ impl Player {
     pub fn set_scene(&mut self, scene: Scene) {
         self.scene = scene;
     }
-}
-
-/// The mixer of `bank` at `rate`, `volume` and the group `volumes`.
-fn mixer(bank: &CarBank, rate: u32, volume: f32, volumes: Volumes) -> Mixer {
-    let mut mixer = Mixer::new(bank, rate, volume);
-    mixer.volumes = volumes;
-    mixer
 }
 
 #[cfg(test)]
@@ -582,7 +636,7 @@ mod tests {
         assert!(!engine(&with) && turbo(&with), "the retail turbo is the one turbo source");
         // Through the mixer: both audible and finite, the bank a different source.
         let render = |default: bool| {
-            let mut mixer = mixer(&bank, 44100, 1.0, Volumes::default());
+            let mut mixer = Mixer::new(&bank, 44100, Volumes::default());
             let mut models = Models::new(&bank, Sky::default(), Vec::new());
             if default {
                 let car = crate::default_bank::car(&params).unwrap();
@@ -603,7 +657,7 @@ mod tests {
         let peak = heard.iter().flatten().map(|s| s.abs()).fold(0.0f32, f32::max);
         assert!(peak > 0.01, "{peak}");
         // And through the player's offline path (the viewer's offline renders).
-        let mut player = Player::offline(&data, 0, 44100, 1.0, Sky::default(), true, Volumes::default()).unwrap();
+        let mut player = Player::offline(&data, 0, 44100, Sky::default(), true, Volumes::default()).unwrap();
         player.use_fmod(crate::default_bank::car(&params).unwrap());
         let mut out = vec![[0.0; 2]; 924];
         for chunk in out.chunks_mut(308) {
@@ -741,9 +795,10 @@ mod tests {
         };
         let (rate, volumes) = (44100, Volumes::default());
         let bank = CarBank::load(&data, 0).unwrap();
-        let mut player = Player::offline(&data, 0, rate, 1.0, Sky::default(), true, volumes).unwrap();
+        let mut player = Player::offline(&data, 0, rate, Sky::default(), true, volumes).unwrap();
         let mut models = Models::new(&bank, Sky::default(), Vec::new());
-        let mut direct = mixer(&bank, rate, 1.0, volumes);
+        models.cabin = true;
+        let mut direct = Mixer::new(&bank, rate, volumes);
         let mut inputs = Inputs::default();
         let (mut posted, mut applied) = (vec![[0.0; 2]; 300], vec![[0.0; 2]; 300]);
         let mut heard = false;
@@ -760,10 +815,53 @@ mod tests {
             if step % 3 == 0 {
                 player.render(&mut posted);
                 direct.render(&mut applied);
-                assert_eq!(posted, applied, "step {step}");
+                assert!(posted == applied, "step {step}");
                 heard |= applied.iter().any(|s| s[0] != 0.0);
             }
         }
         assert!(heard);
+    }
+
+    /// Setting the volumes over the last seconds leaves the drive's sound where it was: it goes on as one that only
+    /// stood paused, whatever the audition played.
+    #[test]
+    fn the_drive_goes_on_after_an_audition_as_after_a_pause() {
+        let Some(data) = Data::from_env() else {
+            eprintln!("skipping: RBR_DATA is not set");
+            return;
+        };
+        let player = || Player::offline(&data, 0, 44100, Sky::default(), true, Volumes::default()).unwrap();
+        let mut inputs = Inputs::default();
+        inputs.sound.speed = 20.0;
+        inputs.sound.drivetrain[0] = 400.0f32.to_bits();
+        let mut block = vec![[0.0; 2]; 309];
+        let mut drive = |player: &mut Player, steps: usize| -> Vec<[f32; 2]> {
+            (0..steps)
+                .flat_map(|_| {
+                    player.set_scene(Scene { inside: true, ..Scene::default() });
+                    player.step(&inputs);
+                    player.render(&mut block);
+                    block.clone()
+                })
+                .collect()
+        };
+        let (mut paused, mut auditioned) = (player(), player());
+        assert!(drive(&mut paused, 300) == drive(&mut auditioned, 300));
+        let mut listen = |volumes: Volumes| -> f32 {
+            auditioned.set_volumes(volumes);
+            let mut out = vec![[0.0; 2]; 735];
+            let mut power = 0.0;
+            for _ in 0..90 {
+                auditioned.audition(Some(1.0 / 60.0));
+                auditioned.render(&mut out);
+                power += out.iter().map(|s| s[0] * s[0]).sum::<f32>();
+            }
+            power
+        };
+        let (loud, silent) = (listen(Volumes::default()), listen(Volumes::parse("0,1,1,1,1,1,1").unwrap()));
+        assert!(loud > 1e-3 && silent < 0.01 * loud, "{loud} {silent}");
+        auditioned.set_volumes(Volumes::default());
+        auditioned.audition(None);
+        assert!(drive(&mut paused, 300) == drive(&mut auditioned, 300));
     }
 }

@@ -26,7 +26,7 @@ fn car(source: &str) -> Result<FmodCar, String> {
 fn render(bank: &CarBank, car: FmodCar, inside: bool, trace: &[[f32; 3]], out: &Path) -> Result<(), String> {
     let mut models = Models::new(bank, Sky::default(), Vec::new());
     models.codriver.muted = true;
-    let mut mixer = Mixer::new(bank, RATE, 1.0);
+    let mut mixer = Mixer::new(bank, RATE, rbr_sound::Volumes::default());
     mixer.set_fmod(car.loop_waves(), car.waves.clone(), &car.buses);
     models.fmod = Some(car);
     let scene =

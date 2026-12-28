@@ -1,13 +1,14 @@
 //! The extras (ours): the sounds 1.02 has no voice for, in one table. A row names the sound, its file under
 //! `sounds/extras/` (built by `scripts/make-elevenlabs-set.py` from `scripts/elevenlabs-extras.tsv`, credited in
-//! `sounds/CREDITS.md`), whether it loops, where it is heard from ([`Heard`]) and which volume option scales it
-//! ([`Bus`]). The cues (`crate::cues`) command them with [`Command::Extra`](crate::voice::Command::Extra) and the
+//! `sounds/CREDITS.md`), whether it loops, where it is heard from ([`Heard`]) and which of the player's
+//! levers it is on (`crate::volumes`). The cues (`crate::cues`) command them with [`Command::Extra`](crate::voice::Command::Extra) and the
 //! mixer plays every one the same way (`mixer::Mixer::extra`), so a new sound is a row here and a rule in a cue.
 //!
 //! The files are embedded, so a row without its file does not build. The install's bank has them all (replaced for
 //! everyone, `data::CarBank::replace_perfect`); only its pure 1.02 form has none, so no cue runs.
 
 use crate::data::Wave;
+use crate::volumes::Lever;
 
 /// Where an extra is heard from.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -25,13 +26,6 @@ pub enum Heard {
 /// The shell's low-pass on the stage's sounds heard in the car, Hz.
 pub const SHELL: f32 = 1500.0;
 
-/// The volume option an extra takes (`mixer::Volumes`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Bus {
-    Effects,
-    Tyres,
-}
-
 /// One row of the table.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Def {
@@ -40,11 +34,12 @@ pub struct Def {
     /// A loop (commanded every step, silent at gain 0) or a one-shot (played once per command).
     pub looped: bool,
     pub heard: Heard,
-    pub bus: Bus,
+    /// The player's lever it is on.
+    pub lever: Lever,
 }
 
 macro_rules! extras {
-    ($($(#[$doc:meta])* $name:ident: $kind:ident $file:literal, $bus:ident, $heard:expr;)+) => {
+    ($($(#[$doc:meta])* $name:ident: $kind:ident $file:literal, $lever:ident, $heard:expr;)+) => {
         /// The extras by name.
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
         pub enum Extra {
@@ -61,7 +56,7 @@ macro_rules! extras {
                         file: concat!($file, ".wav"),
                         looped: extras!(@looped $kind),
                         heard: $heard,
-                        bus: Bus::$bus,
+                        lever: Lever::$lever,
                     }),+
                 }
             }
@@ -79,37 +74,37 @@ macro_rules! extras {
 
 extras! {
     /// The cockpit rattling on a rough road (`cues::cabin`).
-    CabinRattle: Loop "cabin_rattle", Effects, Heard::Cabin;
+    CabinRattle: Loop "cabin_rattle", Knocks, Heard::Cabin;
     /// The air around the cabin at speed (`cues::weather`).
-    CabinWind: Loop "cabin_wind", Effects, Heard::Cabin;
+    CabinWind: Loop "cabin_wind", Surroundings, Heard::Cabin;
     /// Rain falling on the stage, heard outside the car (`cues::weather`; in the car `world::cabin_rain` plays).
-    OutsideRain: Loop "outside_rain", Effects, Heard::World { inside: 0.0 };
+    OutsideRain: Loop "outside_rain", Surroundings, Heard::World { inside: 0.0 };
     /// The woods' birds and air, where the roadside is wooded (`cues::weather`).
-    Forest: Loop "forest", Effects, Heard::World { inside: 0.25 };
+    Forest: Loop "forest", Surroundings, Heard::World { inside: 0.25 };
     /// Spectators along the road (`cues::crowd`).
-    Spectators: Loop "spectators", Effects, Heard::World { inside: 0.5 };
+    Spectators: Loop "spectators", Surroundings, Heard::World { inside: 0.5 };
     /// A wheel on its rim on tarmac (`cues::damage`).
-    RimTarmac: Loop "rim_tarmac", Tyres, Heard::Car { range: (3.0, 60.0), shell: Some(2500.0) };
+    RimTarmac: Loop "rim_tarmac", Knocks, Heard::Car { range: (3.0, 60.0), shell: Some(2500.0) };
     /// Damaged panels rattling (`cues::damage`).
-    LooseBodywork: Loop "loose_bodywork", Effects, Heard::Car { range: (2.0, 30.0), shell: None };
+    LooseBodywork: Loop "loose_bodywork", Knocks, Heard::Car { range: (2.0, 30.0), shell: None };
     /// The radiator fan at a standstill (`cues::car`).
-    CoolingFan: Loop "cooling_fan", Effects, Heard::Car { range: (2.0, 20.0), shell: Some(600.0) };
+    CoolingFan: Loop "cooling_fan", Engine, Heard::Car { range: (2.0, 20.0), shell: Some(600.0) };
     /// The brakes squealing at low speed (`cues::car`).
-    BrakeSqueal: Loop "brake_squeal", Effects, Heard::Car { range: (3.0, 40.0), shell: Some(3000.0) };
+    BrakeSqueal: Loop "brake_squeal", Road, Heard::Car { range: (3.0, 40.0), shell: Some(3000.0) };
     /// The handbrake lever pulled (`cues::car`).
-    Handbrake: Shot "handbrake", Effects, Heard::Cabin;
+    Handbrake: Shot "handbrake", Gears, Heard::Cabin;
     /// A side or rear window hit, and a window cracking (`cues::damage`).
-    GlassHit: Shot "glass_hit", Effects, Heard::Car { range: (2.0, 20.0), shell: None };
-    GlassCrack: Shot "glass_crack", Effects, Heard::Car { range: (2.0, 30.0), shell: None };
+    GlassHit: Shot "glass_hit", Knocks, Heard::Car { range: (2.0, 20.0), shell: None };
+    GlassCrack: Shot "glass_crack", Knocks, Heard::Car { range: (2.0, 30.0), shell: None };
     /// Thunder in heavy rain (`cues::weather`).
-    Thunder: Shot "thunder", Effects, Heard::World { inside: 0.6 };
+    Thunder: Shot "thunder", Surroundings, Heard::World { inside: 0.6 };
     /// A marshal's whistle, a photographer's shutter, a fan's air horn and cowbells (`cues::crowd`).
-    Whistle: Shot "whistle", Effects, Heard::World { inside: 0.4 };
-    Shutter: Shot "shutter", Effects, Heard::World { inside: 0.15 };
-    AirHorn: Shot "air_horn", Effects, Heard::World { inside: 0.5 };
-    Cowbells: Shot "cowbells", Effects, Heard::World { inside: 0.4 };
+    Whistle: Shot "whistle", Surroundings, Heard::World { inside: 0.4 };
+    Shutter: Shot "shutter", Surroundings, Heard::World { inside: 0.15 };
+    AirHorn: Shot "air_horn", Surroundings, Heard::World { inside: 0.5 };
+    Cowbells: Shot "cowbells", Surroundings, Heard::World { inside: 0.4 };
     /// A tyre bursting (`cues::damage`).
-    Puncture: Shot "puncture", Tyres, Heard::Car { range: (3.0, 60.0), shell: Some(2500.0) };
+    Puncture: Shot "puncture", Knocks, Heard::Car { range: (3.0, 60.0), shell: Some(2500.0) };
 }
 
 /// Every extra's recording, decoded (our set's bank, `data::CarBank::extras`).

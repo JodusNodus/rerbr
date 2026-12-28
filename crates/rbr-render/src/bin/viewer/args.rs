@@ -104,15 +104,12 @@ pub struct Args {
     pub view: Option<CarView>,
     /// `--damage`: the damage zones the car is dented for.
     pub damage: Option<Zones>,
-    /// `--no-sound` and `--volume`: the live drive's sound, and its volume (linear, 1 = the game's).
+    /// `--no-sound`: the live drive's sound off.
     pub sound: bool,
-    pub volume: f32,
-    /// `--volumes E,C,F,T`: the player's group volumes (engine, co-driver, effects, tyres; linear, 1 each).
-    pub volumes: rbr_sound::mixer::Volumes,
+    /// `--volumes O,C,E,G,R,K,S`: the player's volumes (`rbr_sound::volumes`; linear, 1 each).
+    pub volumes: rbr_sound::Volumes,
     /// `--spatial`: the car's sounds at their places on it, for speakers or headphones (experimental).
     pub spatial: Option<Listening>,
-    /// `--cabin-sound on`: the car as a rally cabin sounds (`rbr_sound::cabin`, experimental).
-    pub cabin_sound: bool,
     /// `--intercom on`: the co-driver speaks over the helmets' intercom (`rbr_sound::Player::set_intercom`).
     pub intercom: bool,
     /// `--no-codriver`: the pace notes off.
@@ -341,10 +338,8 @@ impl Default for Args {
             view: None,
             damage: None,
             sound: true,
-            volume: 1.0,
-            volumes: rbr_sound::mixer::Volumes::default(),
+            volumes: rbr_sound::Volumes::default(),
             spatial: None,
-            cabin_sound: false,
             intercom: false,
             codriver: true,
             default_bank: false,
@@ -436,7 +431,7 @@ pub const USAGE: &str = "usage: RBR_DATA=<install> [RBR_PATCH=<patch>] viewer [S
               --present mailbox|fifo|immediate  --max-fps N  --pacing on|off  --hdr  --hdr-paper-white NITS  --hdr-peak NITS
               --enhance LIST  --mirrors on|off  --reflection-rate 1|2|3|off  --reflection-res 50|75|100  --anti-aliasing taa|off  --reflections high|medium|low|off  --detail low|high|ultra  --cockpit-lighting low|high  --render-scale S  --textures DIR  --upscale-textures DIR  --cache DIR  --no-particles  --no-fences  --no-dials  --gauge-mode N  --hide-wheel  --light-pod auto|on|off
               --clock HH:MM  --sun best|golden|midday|dusk|night  --no-relight
-  sound, HUD: --no-sound  --no-roadside  --volume V  --volumes E,C,F,T  --spatial off|speakers|headphones  --cabin-sound on|off  --intercom on|off  --no-codriver  --default-bank  --no-hud  --mph  --fps
+  sound, HUD: --no-sound  --no-roadside  --volumes O,C,E,G,R,K,S  --spatial off|speakers|headphones  --intercom on|off  --no-codriver  --default-bank  --no-hud  --mph  --fps
               --codriver-mod DIR  --codriver-voice NAME  --codriver-style FILE  --codriver-ranges FILE  --pacenotes FILE
               --pace-card off|card|then  --pace-card-scale 50..200  --pace-stack N  --hud-hide clock,progress,pace,splits,dash,inputs,car,messages  --hud-show tyres,trace
               --hud-layout PART:X,Y;...  --hud-scale 50..200
@@ -834,16 +829,9 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
             }
             "--cache" => a.cache = Some(PathBuf::from(args.next().ok_or("--cache needs a folder")?)),
             "--no-sound" => a.sound = false,
-            "--volume" => {
-                let value = args.next().ok_or("--volume needs a number")?;
-                a.volume = value
-                    .parse()
-                    .ok()
-                    .filter(|v: &f32| (0.0..=4.0).contains(v))
-                    .ok_or_else(|| format!("--volume {value}: needs 0 to 4"))?;
-            }
             "--volumes" => {
-                a.volumes = rbr_sound::mixer::Volumes::parse(&args.next().ok_or("--volumes needs E,C,F,T")?)?
+                let value = args.next().ok_or("--volumes needs O,C,E,G,R,K,S")?;
+                a.volumes = rbr_sound::Volumes::parse(&value).map_err(|e| format!("--volumes {e}"))?;
             }
             "--spatial" => {
                 let value = args.next().ok_or("--spatial needs off, speakers or headphones")?;
@@ -855,13 +843,12 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
                     ),
                 };
             }
-            "--cabin-sound" | "--intercom" => {
-                let on = match args.next().as_deref() {
+            "--intercom" => {
+                a.intercom = match args.next().as_deref() {
                     Some("on") => true,
                     Some("off") => false,
-                    _ => return Err(format!("{arg} needs on or off")),
+                    _ => return Err("--intercom needs on or off".into()),
                 };
-                *(if arg == "--intercom" { &mut a.intercom } else { &mut a.cabin_sound }) = on;
             }
             "--no-codriver" => a.codriver = false,
             "--default-bank" => a.default_bank = true,
@@ -1213,10 +1200,10 @@ mod tests {
     #[test]
     fn volumes_default_to_one_each() {
         let volumes = parse("track-54_E").unwrap().volumes;
-        assert_eq!(volumes, rbr_sound::mixer::Volumes::default());
-        let volumes = parse("--volumes 0.5,1,2,0").unwrap().volumes;
-        assert_eq!((volumes.engine, volumes.codriver, volumes.effects, volumes.tyres), (0.5, 1.0, 2.0, 0.0));
-        for bad in ["--volumes 1,1,1", "--volumes 1,1,1,1,1", "--volumes 1,x,1,1", "--volumes"] {
+        assert_eq!(volumes, rbr_sound::Volumes::default());
+        let volumes = parse("--volumes 1,0.5,1,1,2,0,1").unwrap().volumes;
+        assert_eq!(volumes.list(), "1,0.5,1,1,2,0,1");
+        for bad in ["--volumes 1,1,1,1", "--volumes 1,x,1,1,1,1,1", "--volumes"] {
             assert!(parse(bad).is_err(), "{bad}");
         }
     }
@@ -1234,14 +1221,10 @@ mod tests {
     }
 
     #[test]
-    fn the_cabin_sound_is_off_by_default_and_the_last_one_counts() {
-        assert!(!parse("track-54_E").unwrap().cabin_sound);
-        assert!(parse("--cabin-sound off --cabin-sound on").unwrap().cabin_sound);
-        assert!(!parse("--cabin-sound on --cabin-sound off").unwrap().cabin_sound);
+    fn the_intercom_is_off_by_default_and_the_last_one_counts() {
         assert!(!parse("track-54_E").unwrap().intercom);
-        let both = parse("--cabin-sound off --intercom on").unwrap();
-        assert!(both.intercom && !both.cabin_sound);
-        for bad in ["--cabin-sound", "--cabin-sound loud", "--intercom"] {
+        assert!(parse("--intercom off --intercom on").unwrap().intercom);
+        for bad in ["--intercom", "--intercom loud"] {
             assert!(parse(bad).is_err(), "{bad}");
         }
     }

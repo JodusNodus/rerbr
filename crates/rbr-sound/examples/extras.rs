@@ -42,7 +42,7 @@ struct Moment {
 /// Renders `seconds` of `scene` (a moment per step, by its time) to `out`, heard `inside` the car or from a camera
 /// 6 m behind and 2 m over it.
 fn render(bank: &CarBank, out: &Path, seconds: f32, inside: bool, scene: impl Fn(f32) -> Moment) -> Result<(), String> {
-    let mut mixer = Mixer::new(bank, RATE, 1.0);
+    let mut mixer = Mixer::new(bank, RATE, rbr_sound::Volumes::default());
     let mut cues = Cues::default();
     let spec =
         hound::WavSpec { channels: 2, sample_rate: RATE, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };

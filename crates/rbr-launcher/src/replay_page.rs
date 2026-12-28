@@ -10,6 +10,7 @@ use egui::RichText;
 use rbr_recording::physics::PhysicsId;
 use rbr_recording::{realtime, replay, splits::Splits};
 use rbr_sound::mixer::Listening;
+use rbr_sound::Volumes;
 
 use crate::settings::{Clouds, Rain};
 
@@ -305,13 +306,13 @@ fn viewer_args(
     path: &Path,
     view: &str,
     spatial: Option<Listening>,
-    cabin: bool,
+    volumes: Volumes,
     intercom: bool,
     video: Option<(&Path, (u32, u32), u32)>,
 ) -> Vec<String> {
     let mut args = vec!["--replay".into(), path.display().to_string(), "--view".into(), view.into()];
     args.extend(["--spatial".into(), spatial.map_or("off", Listening::name).into()]);
-    args.extend(["--cabin-sound".into(), if cabin { "on" } else { "off" }.into()]);
+    args.extend(["--volumes".into(), volumes.list()]);
     args.extend(["--intercom".into(), if intercom { "on" } else { "off" }.into()]);
     if let Some((out, (width, height), fps)) = video {
         args.extend([
@@ -667,7 +668,7 @@ impl Form {
                 &path,
                 self.replays.view,
                 self.spatial_sound,
-                self.cabin_sound,
+                self.volumes,
                 self.intercom,
                 video.as_deref().map(|p| (p, self.replays.size, self.replays.fps)),
             );
@@ -694,13 +695,18 @@ impl Form {
 mod tests {
     use super::*;
 
-    /// A replay plays with the positional and cabin sound chosen now: off overrides the drive's too.
+    /// A replay plays with the sound and the volumes chosen now: off overrides the drive's too.
     #[test]
-    fn a_replay_is_told_the_positional_sound() {
-        let sound =
-            |choice, cabin| viewer_args(Path::new("drive.rrp"), "cockpit", choice, cabin, cabin, None)[4..].join(" ");
-        assert_eq!(sound(None, false), "--spatial off --cabin-sound off --intercom off");
-        assert_eq!(sound(Some(Listening::Headphones), true), "--spatial headphones --cabin-sound on --intercom on");
+    fn a_replay_is_told_the_sound() {
+        let volumes = Volumes::parse("1,0.5,1,1,1,1,1").unwrap();
+        let sound = |choice, intercom| {
+            viewer_args(Path::new("drive.rrp"), "cockpit", choice, volumes, intercom, None)[4..].join(" ")
+        };
+        assert_eq!(sound(None, false), "--spatial off --volumes 1,0.5,1,1,1,1,1 --intercom off");
+        assert_eq!(
+            sound(Some(Listening::Headphones), true),
+            "--spatial headphones --volumes 1,0.5,1,1,1,1,1 --intercom on"
+        );
     }
 
     #[test]

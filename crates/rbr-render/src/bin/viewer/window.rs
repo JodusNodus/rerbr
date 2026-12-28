@@ -217,6 +217,8 @@ pub struct App {
     clock: f64,
     /// The live drive's sound (`--no-sound` turns it off).
     sound: Option<rbr_render::sound::Player>,
+    /// The volumes in the settings file (the pause menu's Sound page writes them when they change).
+    saved_volumes: rbr_sound::Volumes,
     /// The rally school's speech feed, loading its samples from the game data on the first school frame.
     school_speech: rbr_render::sound::SchoolSpeech,
     /// Frames with a live drive, for the school end page's `sub` (never the game's `rand()` stream).
@@ -364,6 +366,7 @@ impl App {
             look: ChaseLook::default(),
             last_frame: Instant::now(),
             started: Instant::now(),
+            saved_volumes: args.volumes,
             sound,
             school_speech: rbr_render::sound::SchoolSpeech::new(data),
             school_frame: 0,
@@ -503,7 +506,7 @@ impl ApplicationHandler for App {
             WindowEvent::CursorMoved { position, .. } => {
                 self.pointer = Some(position);
                 self.results_hover();
-                self.hud_drag();
+                self.page_drag();
             }
             WindowEvent::CursorLeft { .. } => self.pointer = None,
             WindowEvent::MouseInput { state, button: MouseButton::Left, .. } if self.results.is_some() => {
@@ -513,7 +516,7 @@ impl ApplicationHandler for App {
             }
             WindowEvent::MouseInput { state, button: MouseButton::Left, .. } => {
                 let pressed = state == ElementState::Pressed;
-                self.looking = !self.hud_hold(pressed) && pressed && !self.accept_message();
+                self.looking = !self.page_hold(pressed) && pressed && !self.accept_message();
             }
             WindowEvent::MouseWheel { delta, .. } if self.scene.playback.is_some() => {
                 let lines = match delta {

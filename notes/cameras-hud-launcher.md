@@ -145,6 +145,10 @@ Model and rules in `rbr_render::hud::model`, sprites in `hud::pace`, layout in `
   outlined. Each change, and a drag when the button is let go, is written at once to `[launcher] hud_hide`,
   `hud_show`, `hud_scale` and `hud_layout`; the launcher rereads them when the viewer exits and passes them on, and
   has no control of its own for the layout or the size. `viewer --screenshot --pause-menu dde` draws it.
+- The pause menu's Sound page (`hud::sound_page`, after HUD, with the drive's sound on; 2026-12-28): a slider for each volume
+  ([sound.md](sound.md) "Volumes"), Reset to 100 % and Done, by the keys, the pads or the pointer. The last seconds of the
+  drive play over and over while it is open. Written like the HUD page's; the launcher has the same sliders. Tried in a
+  sealed window with X key presses and ALSA's null device, the pointer by its tests alone. `--pause-menu ddde` draws it.
 
 ### RBRHUD gauges
 

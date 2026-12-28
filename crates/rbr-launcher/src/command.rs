@@ -20,7 +20,8 @@ use rbr_render::glass::model::Switch;
 use rbr_render::renderer::{AntiAliasing, CockpitLighting, Detail, Enhance, Reflections};
 use rbr_render::triple::{Curved, Rig};
 use rbr_school::Lesson;
-use rbr_sound::mixer::{Listening, Volumes};
+use rbr_sound::mixer::Listening;
+use rbr_sound::Volumes;
 
 use crate::catalog::{self, Car, Stage, TyreChoice};
 use crate::ghosts;
@@ -270,10 +271,8 @@ pub struct ViewerLaunch {
     pub fov: f32,
     /// The chase view's field of view, degrees (`viewer --chase-fov`).
     pub chase_fov: f32,
-    pub volume: f32,
     pub volumes: Volumes,
     pub spatial: Option<Listening>,
-    pub cabin_sound: bool,
     pub intercom: bool,
     pub codriver: bool,
     pub hud: HudChoice,
@@ -315,10 +314,8 @@ impl Default for ViewerLaunch {
             size: (0, 0),
             fov: 0.0,
             chase_fov: 0.0,
-            volume: 0.0,
             volumes: Volumes::default(),
             spatial: None,
-            cabin_sound: false,
             intercom: false,
             codriver: false,
             hud: HudChoice::default(),
@@ -348,10 +345,8 @@ impl ViewerLaunch {
             size,
             fov,
             chase_fov,
-            volume,
             volumes,
             spatial,
-            cabin_sound,
             intercom,
             codriver,
             hud,
@@ -387,16 +382,11 @@ impl ViewerLaunch {
             fov.to_string(),
             "--chase-fov".into(),
             chase_fov.to_string(),
-            "--volume".into(),
-            volume.to_string(),
             "--volumes".into(),
-            format!("{},{},{},{}", volumes.engine, volumes.codriver, volumes.effects, volumes.tyres),
+            volumes.list(),
         ]);
         if let Some(listening) = spatial {
             args.extend(["--spatial".into(), listening.name().into()]);
-        }
-        if *cabin_sound {
-            args.extend(["--cabin-sound".into(), "on".into()]);
         }
         if *intercom {
             args.extend(["--intercom".into(), "on".into()]);
@@ -919,15 +909,8 @@ impl Form {
             size: self.size,
             fov: self.drive_fov(),
             chase_fov: self.chase_fov,
-            volume: self.volume,
-            volumes: Volumes {
-                engine: self.engine_volume,
-                codriver: self.codriver_volume,
-                effects: self.effects_volume,
-                tyres: self.tyres_volume,
-            },
+            volumes: self.volumes,
             spatial: self.spatial_sound,
-            cabin_sound: self.cabin_sound,
             intercom: self.intercom,
             codriver,
             hud,
@@ -1146,7 +1129,7 @@ impl Form {
                 }
             }
             if self.child.is_none() {
-                // The pause menu's Camera, HUD and Force feedback pages may have changed them.
+                // The pause menu's Camera, HUD, Sound and Force feedback pages may have changed them.
                 let saved = crate::settings::read_settings(&self.paths.settings);
                 self.cockpit = saved.camera.cockpit;
                 // Changed on the Camera page while it followed the screen: set by hand from now on.
@@ -1156,6 +1139,7 @@ impl Form {
                 self.chase_fov = saved.chase_fov.unwrap_or(self.chase_fov);
                 self.hud.parts = saved.hud_hide.unwrap_or(self.hud.parts);
                 self.hud.layout = saved.hud_layout.unwrap_or(self.hud.layout);
+                self.volumes = saved.volumes.unwrap_or(self.volumes);
                 self.ffb_cars = saved.ffb_cars;
                 self.ffb_load = saved.ffb_load;
                 self.ffb.settings.strength = saved.ffb.settings.strength;
@@ -1216,7 +1200,6 @@ mod tests {
             size: (1280, 720),
             fov: 65.0,
             chase_fov: 65.0,
-            volume: 1.0,
             codriver: true,
             graphics: Quality::Low.graphics(),
             wipers: Switch::Off,
@@ -1657,10 +1640,8 @@ mod tests {
             size: (1280, 720),
             fov: 65.0,
             chase_fov: 65.0,
-            volume: 0.5,
-            volumes: Volumes { engine: 0.5, codriver: 1.0, effects: 1.5, tyres: 2.0 },
+            volumes: Volumes::parse("0.5,1,0.5,1,2,1.5,0").unwrap(),
             spatial: Some(Listening::Headphones),
-            cabin_sound: true,
             intercom: true,
             codriver: false,
             hud: HudChoice {
@@ -1684,7 +1665,7 @@ mod tests {
         .args([]);
         assert_eq!(
             args.join(" "),
-            "track-54_O --car COROLLA --weather wet --size 1280x720 --fov 65 --chase-fov 65 --volume 0.5 --volumes 0.5,1,1.5,2 --spatial headphones --cabin-sound on --intercom on --no-codriver \
+            "track-54_O --car COROLLA --weather wet --size 1280x720 --fov 65 --chase-fov 65 --volumes 0.5,1,0.5,1,2,1.5,0 --spatial headphones --intercom on --no-codriver \
              --no-hud --mph --wipers continuous --fps --pace-stack 3 --pace-card card --pace-card-scale 125 --no-dials --hud-hide inputs,car --hud-show trace --hud-scale 125 --hud-layout dash:-40,0 --bindings /l/launcher-settings.ini \
              --cameras /l/launcher-settings.ini --live /b/rbr-standalone --live --boot --weather 2 --wear worn --tyre 5 \
              --stage track-54_O --car 6 --data /d --callout-distance 4 --marker-threshold 25 \
@@ -1701,7 +1682,7 @@ mod tests {
             options,
             weather,
             tyre: 5,
-            volume: 0.5,
+            volumes: Volumes::parse("0.5,1,1,1,1,1,1").unwrap(),
             graphics: Graphics { motion_blur: true, ..Quality::Low.graphics() },
             wipers: Switch::Auto,
             ..base()

@@ -20,12 +20,14 @@ fn without(args: &[String], flags: &[&str]) -> Vec<String> {
 /// The viewer arguments that watch the replay read from `path` (its header's arguments, `header`): the header's
 /// viewer arguments, the current command line's extra arguments over them (so they override, for example `--view`),
 /// then `--live` with the header's stepping command serving `path`. The header's viewer arguments lose
-/// `--save-replay`, `--save-ghost` and `--best-ghost` (each with its value), and the stepping command loses
+/// `--save-replay`, `--save-ghost` and `--best-ghost`, and the volumes and the sound it was driven with, which are the
+/// listener's (each with its value), and the stepping command loses
 /// `--frames-out`, `--replay-out` and `--pilot` (each with its value). The current command line keeps its own
 /// `--replay FILE`: the viewer's marker that it watches.
 pub fn expand(header: &[String], current: &[String], path: &str) -> Vec<String> {
     let drive = rbr_recording::replay::DriveArgs::split(header);
-    let viewer = without(drive.viewer, &["--save-replay", "--save-ghost", "--best-ghost"]);
+    let sound = ["--volumes", "--volume", "--cabin-sound"];
+    let viewer = without(&without(drive.viewer, &["--save-replay", "--save-ghost", "--best-ghost"]), &sound);
     let command = without(drive.command.unwrap_or_default(), &["--frames-out", "--replay-out", "--pilot"]);
     viewer
         .into_iter()
@@ -73,6 +75,13 @@ mod tests {
             "track-54_E",
             "--car",
             "COROLLA",
+            // Before the levers: four volumes beside the overall one, and the rally sound a choice.
+            "--volume",
+            "1",
+            "--volumes",
+            "1,1.61,1,1",
+            "--cabin-sound",
+            "on",
             "--save-replay",
             "/r/old.rrp",
             "--save-ghost",

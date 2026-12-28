@@ -53,7 +53,7 @@ fn one_shots_are_refused_at_the_sound_limit_and_ranged_impacts_steal() {
         return;
     };
     let bank = CarBank::load(&data, 0).expect("car 0");
-    let mut mixer = Mixer::new(&bank, 44100, 1.0);
+    let mut mixer = Mixer::new(&bank, 44100, rbr_sound::Volumes::default());
     let squeak = |i| Command::Shot { shot: Shot::Squeak(i), gain: 1.0 };
     // The requests until a frame all see its count: 9 sounds always count, so the squeaks filling the rest are made.
     let room = (SOUND_LIMIT - 9) as u32;
@@ -74,7 +74,7 @@ fn the_speech_queue_drops_nothing_past_ten_entries() {
         return;
     };
     let bank = CarBank::load(&data, 0).expect("car 0");
-    let mut mixer = Mixer::new(&bank, 44100, 1.0);
+    let mut mixer = Mixer::new(&bank, 44100, rbr_sound::Volumes::default());
     let one = &bank.codriver.numbers[0];
     let seconds = one.samples.len() as f32 / one.rate as f32;
     mixer.apply(&[Command::Speech(Speech::Number(1)); 12]);
@@ -99,7 +99,7 @@ fn the_school_voice_plays_the_briefing_and_a_trigger() {
         eprintln!("RBR_DATA is not set; skipped");
         return;
     };
-    let mut player = Player::offline(&data, 0, 44100, 1.0, Sky::default(), true, Volumes::default()).expect("player");
+    let mut player = Player::offline(&data, 0, 44100, Sky::default(), true, Volumes::default()).expect("player");
     player.load_school(&data).expect("school bank");
     // The briefing at priority 0, then a frame's stop and a trigger id at priority 1 after a flush.
     player.apply(&[Command::Speech(Speech::School { id: 294, priority: 0 })]);
@@ -139,7 +139,7 @@ fn the_engine_pitch_keeps_rising_past_9000_rpm() {
         return;
     };
     let bank = CarBank::load(&data, 0).expect("car 0");
-    let mut mixer = Mixer::new(&bank, 44100, 1.0);
+    let mut mixer = Mixer::new(&bank, 44100, rbr_sound::Volumes::default());
     let (at_9000, at_12000) = (firing_period(&mut mixer, 9000), firing_period(&mut mixer, 12000));
     eprintln!("firing period: {at_9000} samples at 9000 rpm, {at_12000} at 12000");
     assert!(at_12000 * 5 < at_9000 * 4, "the pitch stopped rising: {at_9000} then {at_12000}");
@@ -157,7 +157,7 @@ fn the_wind_comes_through_the_cabin_low_pass_in_the_car() {
     // The high band's share of the wind alone: the first difference's RMS over the signal's. The wind sample is dark
     // already (an RMS frequency near 320 Hz), so the 1 kHz low-pass takes only a few per cent off.
     let brightness = |inside: bool| {
-        let mut mixer = Mixer::new(&bank, 44100, 1.0);
+        let mut mixer = Mixer::new(&bank, 44100, rbr_sound::Volumes::default());
         mixer.solo = LAYERS.iter().position(|&l| l == "loops");
         mixer.apply(&[Command::Inside(inside), Command::Loop { voice: Loop::Wind, gain: 1.0, pitch: 1.0 }]);
         let mut out = vec![[0.0; 2]; 44100];

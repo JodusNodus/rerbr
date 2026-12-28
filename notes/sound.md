@@ -12,7 +12,7 @@ extras' table and the cues that play them ("Extras, cues and the frame context")
 modelled only for cars that have one (`fmod`). The pipeline never writes physics or gameplay state.
 
 - Sound limit evidence: tanner in the car plays 1431 of 1607 gravel hits at 32 against 604 at 16 (not in code).
-- A gain is `SOUNDDEF` volume times amp times a player option; volumes are linear amplitude (`SetVol` 0x4d2740).
+- A gain is `SOUNDDEF` volume times amp times a player option (ours: a lever, "Volumes"); volumes are linear amplitude (`SetVol` 0x4d2740).
 - The 30 ms sound thread never runs (not in code); the in-car flag is the viewer's bonnet and cockpit views.
 
 - `rbr-sound --replay FILE.rrp` renders a saved replay's sound offline (its own stepping command, back to back): the
@@ -56,10 +56,29 @@ launcher's choice now, not the drive's. Not judged by ear.
 - What 1.02 has: DirectSound 3D positions, and with `UseEAX` one fixed EAX reverb on top. Height in the videos comes from OpenAL
   Soft's head filters.
 
-## Rally cabin (ours, experimental, 2026-12-27)
+## Volumes (ours, 2026-12-28)
 
-Off unless the launcher's Sound page sets Rally sound (`cabin_sound`, `viewer --cabin-sound on`; `rbr-sound --cabin`);
-off, the mix is byte-identical (ten drives). A replay plays with the launcher's choice now. Not judged by ear.
+Seven levers by what one tells apart by ear (user decision 2026-12-28), in place of 1.02's four options: overall, co-driver, engine,
+gears, road, knocks and crashes, surroundings. `volumes.rs` has them and says which voice is on which; an extra's is in its
+row. 1 (100 %) is our balance. The launcher's Sound page and the pause menu's (`hud::sound_page`) set them in percent, 0 to 200,
+kept as `[launcher] volume`, `codriver_volume`, `engine_volume`, `gears_volume`, `road_volume`, `knocks_volume` and
+`surroundings_volume`; a file without `road_volume` is from before and its four are carried over (`Settings`). A replay plays at
+the listener's.
+
+- The co-driver's 100 % is 1.6 times the pack's own level (`CODRIVER`; the user's setting by ear was 1.61 on the old scale), and
+  the rest of the mix steps back 2.5 dB while the co-driver speaks (`mixer::DIP`). The countdown and the damage calls too.
+- An FMOD bank's whole sound is on the engine's lever, gears and turbo in it too: its events are one car's recording.
+- Each lever takes away its own part alone: off, the mix loses (Lancia 037 on tarmac, Fiesta Rally2 on gravel) 5.1 and 0.6 dB with
+  the engine, 1.3 and 2.8 with the road, under 0.1 with the gears, the knocks or the dry day's surroundings, which are
+  heard by their tones and peaks.
+- While the Sound page is open the drive's last 8 s play over and over (`audition.rs`, `Player::audition`): the mixer takes the
+  steps' commands again at the volumes now, with a call put in when the co-driver said none, and the drive's own mixer
+  waits beside it, so the drive goes on byte for byte as after a pause (test).
+
+## Rally cabin (ours, 2026-12-27)
+
+The car's sound, always on in the game (user decision 2026-12-28). `rbr-sound --retail` and `Models::cabin` off play the car as 1.02's
+samples do, to compare them.
 
 What it is measured against: 73 onboards (gravel, tarmac, snow; Rally1 to historics; cabin, helmet and broadcast microphones), kept
 and measured in `~/rerbr-dev/references/onboards` (`corpus.tsv`; `scan.py`, `compare.py`, `orders.py`, `stones.py`, `bangs.py`, `shifts.py`), never shipped.
@@ -772,7 +791,7 @@ cue and played as before: SHA256-identical renders main against the branch, tann
 impreza03 chase, 60 s each); now the install's bank has them all ("Ours for everyone").
 
 - `extras.rs`: one table, a row per sound (file under `sounds/extras/`, loop or one-shot, where it is heard from, the
-  volume option). The files are embedded, so a row without its file does not build; a test holds every file to a
+  volume lever). The files are embedded, so a row without its file does not build; a test holds every file to a
   row and a line in `sounds/CREDITS.md`. Built by `scripts/make-elevenlabs-set.py --table
   scripts/elevenlabs-extras.tsv --out crates/rbr-sound/sounds/extras`.
 - `Command::Extra { extra, gain, pitch, pan }` and `Mixer::extra` play them all. Heard `Cabin`: in the car only, as

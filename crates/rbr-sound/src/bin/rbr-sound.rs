@@ -3,8 +3,8 @@
 //! HUD's countdown through the models and the mixer, one physics step (7 ms) of samples per step. At the end it
 //! prints each one-shot kind's made and refused requests under the sound limit (`rbr_sound::mixer::SOUND_LIMIT`).
 //!
-//! Usage: rbr-sound (--recording X | --replay RRP) [--stage NAME] --out WAV [--seconds S] [--camera inside|driver|chase|trackside] [--spatial speakers|headphones] [--cabin]
-//!        [--no-codriver] [--verge CSV] [--volume V] [--volumes E,C,F,T] [--standalone PATH] [--log CSV] [--from S] [--events CSV] [--poses CSV] [--roadside CSV] [--car N]
+//! Usage: rbr-sound (--recording X | --replay RRP) [--stage NAME] --out WAV [--seconds S] [--camera inside|driver|chase|trackside] [--spatial speakers|headphones] [--retail]
+//!        [--no-codriver] [--verge CSV] [--volumes O,C,E,G,R,K,S] [--standalone PATH] [--log CSV] [--from S] [--events CSV] [--poses CSV] [--roadside CSV] [--car N]
 //!        --ngp-physics FILE [--rsf-car ID|PACK [--no-fmod] | --car-pack DIR|--car-spec FILE --car-model PATH [--car-bank PATH] [--car-volumes ...] [--car-key KEY]] [--solo LAYER] [--default-bank]
 //!        [--btb SKY --stage PATH [--surface NAME]]
 //!        [--codriver-mod DIR [--codriver-voice V] [--codriver-style S] [--codriver-ranges R] [--pacenotes FILE]]
@@ -17,8 +17,9 @@
 //! the listener is (ours): `inside` the car (`--inside` is the same), `chase` 6 m behind and 2 m above it (the
 //! default), `driver` the driver's eye (left of the car's middle), or `trackside`, standing for the replay's TV cameras: a camera 8 m beside the road 50 m ahead of the
 //! car, moved on once the car is 70 m past it, which plays the replay's birds, far wind and the `.dls` siren
-//! spheres. `--no-codriver` turns the pace notes off. `--volumes` gives the player's volume options for the engine, the co-driver,
-//! the effects and the tyres (`rbr_sound::mixer::Volumes`; default 1 each). `--log` writes each step's voice commands as CSV (step, rpm after the slew, load, then the gain and pitch
+//! spheres. `--no-codriver` turns the pace notes off. `--volumes` gives the player's volumes: overall, the
+//! co-driver, the engine, the gears, the road, the knocks and the surroundings (`rbr_sound::volumes`; default 1 each).
+//! `--retail` plays 1.02's own car sounds in place of the recorded rally car's (`rbr_sound::cabin`), to compare them. `--log` writes each step's voice commands as CSV (step, rpm after the slew, load, then the gain and pitch
 //! of the gearbox, diff, turbo, wind and siren loops, the summed tyre, rumble and wetness gains, the first wheel's surface id, the one-shots, effects (`shot:gain@pitch`) and speech, an FMOD bank's loops and one-shots, and SND1's throttle and misfire words). `--from` starts the WAV at
 //! second S of the drive (the steps before it still run). `--events` plays the scripted events of a CSV
 //! (`frame,kind,x,y,z`; kind `heli`, `bird` or `call`, the frame the recording's, the point in the physics frame), as
@@ -58,7 +59,7 @@ use rbr_sound::data::CarBank;
 use rbr_sound::mixer::{Listening, Mixer};
 use rbr_sound::reflections::{Roadside, Side};
 use rbr_sound::voice::{Command, Loop, WheelLoop};
-use rbr_sound::{Events, Models, Scene, Sky, Sphere};
+use rbr_sound::{Events, Models, Scene, Sky, Sphere, Volumes};
 use std::collections::HashMap;
 
 /// A recording frame's drive time in live periods: the original steps 7 ms (`rbr_recording::STEP_SECONDS`) a
@@ -90,7 +91,6 @@ struct Args {
     codriver: bool,
     /// `--verge CSV`: the body's contacts with bushes and bendable trees (the viewer's come from its roadside).
     verge: Option<PathBuf>,
-    volume: f32,
     standalone: PathBuf,
     /// `--standalone` was given: a replay steps with it, not with the program it was driven by.
     standalone_given: bool,
@@ -112,11 +112,11 @@ struct Args {
     solo: Option<usize>,
     /// `--spatial`: the car's sounds at their places on it, for speakers or headphones (`rbr_sound::mixer::Listening`).
     spatial: Option<Listening>,
-    /// `--cabin`: the car as a rally cabin sounds (`rbr_sound::cabin`).
-    cabin: bool,
+    /// `--retail`: the car without the rally car's sound (`rbr_sound::cabin`).
+    retail: bool,
     /// `--intercom`: the co-driver speaks over the helmets' intercom (`Mixer::set_intercom`).
     intercom: bool,
-    volumes: rbr_sound::mixer::Volumes,
+    volumes: Volumes,
     codriver_mod: Option<Choice>,
     poses: Option<PathBuf>,
     roadside: Option<PathBuf>,
@@ -129,8 +129,7 @@ fn args() -> Result<Args, String> {
 /// `args()` of an argument list.
 fn parse(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
     // The command line so far; the required paths, the standalone and the co-driver mod are computed below.
-    let mut args =
-        Args { seconds: 60.0, camera: Camera::Chase, codriver: true, volume: 1.0, fmod: true, ..Args::default() };
+    let mut args = Args { seconds: 60.0, camera: Camera::Chase, codriver: true, fmod: true, ..Args::default() };
     let (mut recording, mut out, mut ngp_physics, mut standalone) = (None, None, None, None);
     let mut choice = Choice::default();
     while let Some(arg) = it.next() {
@@ -141,8 +140,7 @@ fn parse(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
             "--stage" => args.stage = Some(value()?),
             "--out" => out = Some(PathBuf::from(value()?)),
             "--seconds" => args.seconds = value()?.parse().map_err(|e| format!("--seconds: {e}"))?,
-            "--volume" => args.volume = value()?.parse().map_err(|e| format!("--volume: {e}"))?,
-            "--volumes" => args.volumes = rbr_sound::mixer::Volumes::parse(&value()?)?,
+            "--volumes" => args.volumes = Volumes::parse(&value()?).map_err(|e| format!("--volumes {e}"))?,
             "--standalone" => standalone = Some(PathBuf::from(value()?)),
             "--inside" => args.camera = Camera::Inside,
             "--camera" => {
@@ -155,7 +153,7 @@ fn parse(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
                 }
             }
             "--no-codriver" => args.codriver = false,
-            "--cabin" => args.cabin = true,
+            "--retail" => args.retail = true,
             "--intercom" => args.intercom = true,
             "--spatial" => {
                 let v = value()?;
@@ -655,7 +653,7 @@ fn render(args: &Args, data: &Data, drive: Drive) -> Result<(), String> {
     let bank = CarBank::load(data, car_index)?;
     let mut models = Models::new(&bank, sky, spheres);
     models.codriver.muted = !args.codriver;
-    models.cabin = args.cabin;
+    models.cabin = !args.retail;
     models.car.synchro = args.pack_car.spec.as_deref().is_some_and(rbr_sound::car::synchro);
     models.engine =
         args.pack_car.spec.as_deref().and_then(|spec| rbr_sound::default_bank::EngineParams::for_spec_file(spec).ok());
@@ -668,9 +666,8 @@ fn render(args: &Args, data: &Data, drive: Drive) -> Result<(), String> {
     }
     let mut camera = args.camera;
     let mut scene = Scene::default();
-    let mut mixer = Mixer::new(&bank, RATE, args.volume);
+    let mut mixer = Mixer::new(&bank, RATE, args.volumes);
     mixer.solo = args.solo;
-    mixer.volumes = args.volumes;
     mixer.listen(args.spatial);
     mixer.set_intercom(args.intercom);
     if let Some(custom) = &models.custom {
@@ -693,7 +690,7 @@ fn render(args: &Args, data: &Data, drive: Drive) -> Result<(), String> {
     if let Some(path) = bank {
         let mut fmod = rbr_sound::fmod::FmodCar::load(&path)?;
         fmod.set_volumes(args.pack_car.volumes.unwrap_or_default());
-        if args.cabin {
+        if !args.retail {
             fmod.clear_engine();
         }
         eprintln!("rbr-sound: {} ({} slots, {} recordings)", path.display(), fmod.slots.len(), fmod.waves.len());
@@ -710,7 +707,7 @@ fn render(args: &Args, data: &Data, drive: Drive) -> Result<(), String> {
             Ok(params) => match rbr_sound::default_bank::car(&params) {
                 Ok(mut car) => {
                     car.set_volumes(args.pack_car.volumes.unwrap_or_default());
-                    if args.cabin {
+                    if !args.retail {
                         car.clear_engine();
                     }
                     eprintln!("rbr-sound: default engine bank ({params:?})");
@@ -921,28 +918,28 @@ mod tests {
         assert_eq!(args.recording, PathBuf::from("R"));
         assert_eq!((args.stage, args.log, args.events), (None, None, None));
         assert_eq!(args.out, PathBuf::from("O"));
-        assert_eq!((args.seconds, args.volume, args.from), (60.0, 1.0, 0.0));
+        assert_eq!((args.seconds, args.from), (60.0, 0.0));
         assert!(matches!(args.camera, Camera::Chase));
         assert!(args.codriver && args.fmod);
         assert_eq!((args.solo, args.car, args.rsf_car), (None, None, None));
         assert_eq!(args.pack_car, rbr_formats::car_pack::Flags::default());
-        assert_eq!(args.volumes, rbr_sound::mixer::Volumes::default());
+        assert_eq!(args.volumes, Volumes::default());
         let builtin = rbr_sound::custom_codriver::builtin_plugin();
         assert_eq!(args.codriver_mod.map(|c| c.plugin), builtin, "the built-in pack");
         assert_eq!(
             args.standalone.file_name().unwrap(),
             format!("rbr-standalone{}", std::env::consts::EXE_SUFFIX).as_str()
         );
-        let args = run("--recording R --stage S --out O --seconds 10 --inside --no-codriver --volume 0.5 \
-                         --volumes 0.5,1,2,0 --standalone BIN --log L --from 5 --events E --car 5 \
+        let args = run("--recording R --stage S --out O --seconds 10 --inside --no-codriver \
+                         --volumes 0.5,1,2,0,1,1,1 --standalone BIN --log L --from 5 --events E --car 5 \
                          --ngp-physics N --solo engine --codriver-mod P --codriver-voice V \
                          --codriver-style S --codriver-ranges R --pacenotes PN")
         .unwrap();
         assert_eq!(args.stage.as_deref(), Some("S"));
-        assert_eq!((args.seconds, args.volume, args.from), (10.0, 0.5, 5.0));
+        assert_eq!((args.seconds, args.from), (10.0, 5.0));
         assert!(matches!(args.camera, Camera::Inside));
         assert!(!args.codriver);
-        assert_eq!(args.volumes, rbr_sound::mixer::Volumes { engine: 0.5, codriver: 1.0, effects: 2.0, tyres: 0.0 });
+        assert_eq!(args.volumes, Volumes::parse("0.5,1,2,0,1,1,1").unwrap());
         assert_eq!((args.standalone, args.car), (PathBuf::from("BIN"), Some("5".to_owned())));
         assert_eq!((args.log, args.events), (Some(PathBuf::from("L")), Some(PathBuf::from("E"))));
         assert_eq!(args.solo, Some(0));
@@ -990,7 +987,10 @@ mod tests {
                 "--camera warp: inside, driver, chase or trackside",
             ),
             ("--recording R --spatial loud", "--spatial loud: speakers or headphones"),
-            ("--recording R --out O --ngp-physics N --volumes 1,1,1", "--volumes 1,1,1: engine,codriver,effects,tyres"),
+            (
+                "--recording R --out O --ngp-physics N --volumes 1,1,1",
+                "--volumes 1,1,1: overall, co-driver, engine, gears, road, knocks and surroundings, seven numbers",
+            ),
             (
                 "--recording R --out O --ngp-physics N --solo warp",
                 "--solo warp: one of engine, reflections, loops, tyres, wheel, fmod, rain, shots, speech",
