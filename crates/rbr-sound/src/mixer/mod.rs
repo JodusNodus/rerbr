@@ -1311,8 +1311,13 @@ impl Mixer {
         self.extra_playing.retain_mut(&mut add);
         self.fading.retain_mut(&mut add);
         keep(&mut layer, out, play[7]);
-        // The stage places every sound itself, and the speech is in the crew's headsets.
-        if let (Some(around), None) = (&mut self.around, &stage) {
+        let head = stage.as_ref().is_some_and(Stage::on_head);
+        if let Some(stage) = &mut stage {
+            stage.render(out);
+        }
+        self.stage = stage;
+        // The head's filters part the ears themselves, and the speech is in the crew's headsets.
+        if let Some(around) = self.around.as_mut().filter(|_| !head) {
             around.run(out);
         }
         // The speech voice: the next queued sample once the last has ended and the pause after it has passed (a
@@ -1337,10 +1342,6 @@ impl Mixer {
         }
         keep(&mut layer, out, play[8]);
         self.layer = layer;
-        if let Some(stage) = &mut stage {
-            stage.render(out);
-        }
-        self.stage = stage;
         let scale = self.volume * HEADROOM / FULL_SCALE;
         for frame in out.iter_mut() {
             *frame = frame.map(|s| s * scale);

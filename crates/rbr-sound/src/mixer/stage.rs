@@ -147,6 +147,11 @@ impl Stage {
         self.head.as_ref().map_or(0, |h| h.taps - 1)
     }
 
+    /// Whether it plays to headphones, through the head's filters.
+    pub(crate) fn on_head(&self) -> bool {
+        self.head.is_some()
+    }
+
     /// Adds the buses' block to `out` and empties them.
     pub(crate) fn render(&mut self, out: &mut [[f32; 2]]) {
         let (len, before) = (out.len(), self.before());
