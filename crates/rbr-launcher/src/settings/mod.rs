@@ -1,7 +1,5 @@
 //! The settings file, `launcher-settings.ini` in the player's folder (`home`): the form read from it and written to it.
 
-use std::str::FromStr;
-
 use rbr_formats::ini;
 use rbr_gameplay::race_options::DamageLevel;
 use rbr_input::bindings::Bindings;
@@ -10,27 +8,24 @@ use rbr_input::shifter::{CarBox, Engagement};
 use rbr_render::camera_prefs::CameraPrefs;
 use rbr_render::coords;
 use rbr_render::glass::model::Switch;
-use rbr_render::hud::layout::{Layout, SCALES};
-use rbr_render::hud::model::STACK_MAX;
-use rbr_render::hud::pace::{CardMode, PaceCard, CARD_SCALES};
-use rbr_render::hud::Parts;
+use rbr_render::hud;
 use rbr_render::mirrors::Rate;
 use rbr_render::options::named;
 use rbr_render::present::Present;
 use rbr_render::renderer::{AntiAliasing, CockpitLighting, Detail, ReflectionScale};
-use rbr_sound::mixer::Listening;
-use rbr_sound::volumes::{Lever, Volumes, CODRIVER, MOST, STEP};
 
 use crate::catalog::{Car, TyreChoice, WEARS};
+use crate::codriver_page::Codriver;
 use crate::display_page::{FRAME_CAPS, HDR_PAPER_WHITES, HDR_PEAKS};
 use crate::ghosts::GhostChoice;
 use crate::graphics_page::{Grass, WetRoads, RENDER_SCALES};
-use crate::pages::Choice;
+use crate::hud_page;
 use crate::physics::PhysicsProfile;
 use crate::screen_page::{
     parse_aspect, ScreenUnits, SCREEN_DIAGONAL_RANGE, SCREEN_DISTANCE_RANGE, SCREEN_RADIUS_RANGE, TRIPLE_ANGLE_RANGE,
     TRIPLE_BEZEL_RANGE, TRIPLE_DIAGONAL_RANGE, TRIPLE_DISTANCE_RANGE,
 };
+use crate::sound_page::Sound;
 use crate::time_of_day::StartTime;
 #[cfg(test)]
 use rbr_gameplay::weather::Preset;
@@ -38,6 +33,7 @@ use rbr_gameplay::weather::Preset;
 use std::path::Path;
 
 mod form;
+pub mod keys;
 mod tyres;
 mod weather;
 
@@ -45,6 +41,8 @@ pub use form::{load, or_folder, read_settings};
 pub use rbr_render::atmosphere::{Clouds, Fog, Rain};
 pub use tyres::{CarTyres, TyreSet, TyreStart};
 pub use weather::{parse_wetness, wetness_name, WeatherChoice, CLOUDS, FOGS, RAINS};
+
+use keys::{choice, joined_ids, joined_names, on_off, text, Keys};
 
 const DEFAULT_SIZE: (u32, u32) = (1280, 720);
 
@@ -116,41 +114,9 @@ pub struct Settings {
     pub fov: Option<f32>,
     /// The chase view's field of view, degrees (`viewer --chase-fov`).
     pub chase_fov: Option<f32>,
-    /// The volumes (`viewer --volumes`), a key for each lever.
-    pub volumes: Option<Volumes>,
-    /// What the player listens on (`viewer --spatial`); none is speakers.
-    pub spatial_sound: Option<Listening>,
-    /// The co-driver speaks over the helmets' intercom (`viewer --intercom`); none is off.
-    pub intercom: Option<bool>,
-    /// The co-driver calls the pace notes (`viewer --no-codriver` when off).
-    pub codriver: Option<bool>,
-    /// The co-driver pack's voice (none: the pack's) and its call style
-    /// (`viewer --codriver-voice`, `--codriver-style`). The range set is the plugin's default and the stage notes
-    /// are picked by themselves, so neither is saved.
-    pub codriver_voice: Option<String>,
-    pub codriver_style: Option<String>,
-    /// The locally owned voice pack (`codriver_packs::VOICES_DIR`); none for the game folder's.
-    pub codriver_pack: Option<String>,
-    /// The built-in co-driver pack's install record: the voice it carried (`codriver_packs::builtin::VOICE`; `on`
-    /// from before the voice was recorded). Installed once, never again over a deletion.
-    pub builtin_pack: Option<String>,
-    /// The HUD shown (`viewer --no-hud` when off).
-    pub hud: Option<bool>,
-    /// The speed in mph (`viewer --mph`), else km/h.
-    pub mph: Option<bool>,
-    /// The FPS counter (`viewer --fps`).
-    pub fps: Option<bool>,
-    /// The pace stack's notes (`viewer --pace-stack`, 0 to 8).
-    pub pace_stack: Option<u8>,
-    /// The pace card's mode and size (`viewer --pace-card`, `--pace-card-scale`), kept as `pace_card` and
-    /// `pace_card_scale`.
-    pub pace_card: Option<PaceCard>,
-    /// The HUD's parts shown (`viewer --hud-hide`, `--hud-show`), kept as the hidden ones' list (`hud_hide`) and the
-    /// shown telemetry's (`hud_show`).
-    pub hud_hide: Option<Parts>,
-    /// Where the HUD's parts stand and its scale (`viewer --hud-layout`, `--hud-scale`), kept as `hud_layout` and
-    /// `hud_scale`.
-    pub hud_layout: Option<Layout>,
+    pub sound: Sound,
+    pub codriver: Codriver,
+    pub hud: hud::options::Options,
     /// The wiper switch at the start (`viewer --wipers`).
     pub wipers: Option<Switch>,
     /// The Quality section's switches ([`Graphics`]), each kept under its name.
@@ -391,125 +357,6 @@ pub fn pick_car<'a>(cars: &[Car], names: impl IntoIterator<Item = &'a String>) -
         .unwrap_or(0)
 }
 
-fn on_off(value: Option<String>) -> Option<bool> {
-    match value?.as_str() {
-        "on" => Some(true),
-        "off" => Some(false),
-        _ => None,
-    }
-}
-
-fn on_off_text(value: Option<bool>) -> Option<String> {
-    value.map(|v| if v { "on" } else { "off" }.to_owned())
-}
-
-/// A number as written.
-fn text<T: ToString>(value: Option<T>) -> Option<String> {
-    value.map(|v| v.to_string())
-}
-
-/// A [`Choice`]'s settings word.
-fn choice<T: Choice>(value: Option<T>) -> Option<String> {
-    value.map(|c| c.name().to_owned())
-}
-
-/// A `|` list of names, when any.
-fn joined_names(names: &[String]) -> Option<String> {
-    (!names.is_empty()).then(|| names.join("|"))
-}
-
-/// A `,` list of ids, when any.
-fn joined_ids(ids: &[u32]) -> Option<String> {
-    (!ids.is_empty()).then(|| ids.iter().map(u32::to_string).collect::<Vec<_>>().join(","))
-}
-
-/// The `[launcher]` section's values, read once per key.
-struct Launcher<'a> {
-    section: Option<&'a ini::Section>,
-}
-
-impl Launcher<'_> {
-    /// The key's text, when the section sets it.
-    fn get(&self, key: &str) -> Option<String> {
-        self.section.and_then(|s| s.get(key)).map(str::to_owned)
-    }
-
-    /// An `on`/`off` switch.
-    fn on_off(&self, key: &str) -> Option<bool> {
-        on_off(self.get(key))
-    }
-
-    /// A [`Choice`] by its settings word.
-    fn choice<T: Choice>(&self, key: &str) -> Option<T> {
-        self.get(key).as_deref().and_then(T::parse)
-    }
-
-    /// One of `all` by its `name`.
-    fn one_of<T: Copy, N: AsRef<str>>(&self, key: &str, all: &[T], name: impl Fn(T) -> N) -> Option<T> {
-        named(all, name, &self.get(key)?)
-    }
-
-    /// A value parsed from its text.
-    fn parsed<T>(&self, key: &str, parse: impl Fn(&str) -> Option<T>) -> Option<T> {
-        self.get(key).as_deref().and_then(parse)
-    }
-
-    /// A number as written.
-    fn number<T: FromStr>(&self, key: &str) -> Option<T> {
-        self.get(key).and_then(|v| v.parse().ok())
-    }
-
-    /// A number within `range`.
-    fn ranged<T: FromStr + PartialOrd>(&self, key: &str, range: std::ops::RangeInclusive<T>) -> Option<T> {
-        self.number(key).filter(|v| range.contains(v))
-    }
-
-    /// The volumes. A file of before the levers has four besides the overall one, the co-driver's without the trim that
-    /// voice has now, the effects' for what is the knocks and the surroundings, the tyres' for the road.
-    fn volumes(&self) -> Option<Volumes> {
-        let gain = |key: &str| {
-            let most = MOST as f32 / 100.0;
-            self.number(key).filter(|v: &f32| v.is_finite() && *v >= 0.0).map(|v| v.min(most))
-        };
-        let old = self.get(Lever::Road.key()).is_none();
-        let mut volumes = Volumes::default();
-        let mut any = false;
-        for lever in Lever::ALL {
-            let key = match lever {
-                Lever::Gears if old => "engine_volume",
-                Lever::Road if old => "tyres_volume",
-                Lever::Knocks | Lever::Surroundings if old => "effects_volume",
-                _ => lever.key(),
-            };
-            let Some(gain) = gain(key) else { continue };
-            any = true;
-            volumes[lever] = gain;
-            if old {
-                let own = if lever == Lever::CoDriver { gain / CODRIVER } else { gain };
-                volumes.set_percent(lever, (own * 100.0 / STEP as f32).round() as i32 * STEP);
-            }
-        }
-        any.then_some(volumes)
-    }
-
-    /// A word that must not be empty.
-    fn word(&self, key: &str) -> Option<String> {
-        self.get(key).filter(|v| !v.is_empty())
-    }
-
-    /// A `|` list of names, in file order.
-    fn names(&self, key: &str) -> Vec<String> {
-        self.get(key)
-            .map(|v| v.split('|').map(str::trim).filter(|c| !c.is_empty()).map(str::to_owned).collect())
-            .unwrap_or_default()
-    }
-
-    /// A `,` list of ids, in file order.
-    fn ids(&self, key: &str) -> Vec<u32> {
-        self.get(key).map(|v| v.split(',').filter_map(|m| m.trim().parse().ok()).collect()).unwrap_or_default()
-    }
-}
-
 impl Settings {
     /// Disc-less mode (phase 7): `no_install = on` with an empty install folder. Old files without the key
     /// mean what they did (empty is no game yet).
@@ -517,161 +364,132 @@ impl Settings {
         self.no_install == Some(true) && self.install_folder.as_deref().is_none_or(|s| s.trim().is_empty())
     }
 
+    #[cfg(test)]
     pub fn parse(text: &str) -> Settings {
+        Settings::default().read(text)
+    }
+
+    /// As the file at `path` has them ([`Settings::read`]); one that is not there leaves everything out.
+    pub fn read_file(&self, path: &std::path::Path) -> Settings {
+        self.read(&String::from_utf8_lossy(&std::fs::read(path).unwrap_or_default()))
+    }
+
+    /// As the file's `text` has them; what it leaves out of the groups stays as it is.
+    pub fn read(&self, text: &str) -> Settings {
         let sections = ini::sections(text);
-        let launcher = Launcher { section: sections.iter().find(|s| s.name == "launcher") };
-        // 1.02's co-driver is gone: a file that chose it gets the built-in pack.
-        let voice = launcher.word("codriver_voice");
-        let retail = voice.as_deref() == Some(rbr_sound::custom_codriver::RETAIL_VOICE);
+        let keys = Keys::of(&sections);
         Settings {
-            car: launcher.get("car"),
-            map: launcher.number("map"),
-            circuit: launcher.number("circuit"),
-            circuit_laps: launcher.number("circuit_laps"),
-            circuit_notes: launcher.on_off("circuit_notes"),
-            recent_cars: launcher.names("recent_cars"),
-            recent_maps: launcher.ids("recent_maps"),
-            favourite_cars: launcher.names("favourite_cars"),
-            favourite_maps: launcher.ids("favourite_maps"),
-            car_skins: crate::car_skins::parse(launcher.names("car_skins")),
+            car: keys.get("car"),
+            map: keys.number("map"),
+            circuit: keys.number("circuit"),
+            circuit_laps: keys.number("circuit_laps"),
+            circuit_notes: keys.on_off("circuit_notes"),
+            recent_cars: keys.names("recent_cars"),
+            recent_maps: keys.ids("recent_maps"),
+            favourite_cars: keys.names("favourite_cars"),
+            favourite_maps: keys.ids("favourite_maps"),
+            car_skins: crate::car_skins::parse(keys.names("car_skins")),
             car_tyres: CarTyres::new([
-                (TyreSet::Classic, launcher.names("classic_cars")),
-                (TyreSet::Pro, launcher.names("pro_cars")),
+                (TyreSet::Classic, keys.names("classic_cars")),
+                (TyreSet::Pro, keys.names("pro_cars")),
             ]),
-            light_pod: launcher.choice("light_pod"),
+            light_pod: keys.choice("light_pod"),
             stage_browser: crate::browser_state::State::read(&sections, "stage_browser"),
             car_browser: crate::browser_state::State::read(&sections, "car_browser"),
-            weather: launcher.parsed("weather", WeatherChoice::parse),
-            wetness: launcher.parsed("wetness", parse_wetness),
-            fog: launcher.choice("fog"),
-            clouds: launcher.choice("clouds"),
-            precipitation: launcher.choice("precipitation"),
-            wear: launcher
+            weather: keys.parsed("weather", WeatherChoice::parse),
+            wetness: keys.parsed("wetness", parse_wetness),
+            fog: keys.choice("fog"),
+            clouds: keys.choice("clouds"),
+            precipitation: keys.choice("precipitation"),
+            wear: keys
                 .get("road_wear")
                 .and_then(|v| WEARS.iter().position(|wear| *wear == v.as_str()))
                 .map(|wear| wear as u32),
-            gravel_setup_maps: launcher.ids("gravel_setup_maps"),
-            tyre: launcher.get("tyre").and_then(|v| {
+            gravel_setup_maps: keys.ids("gravel_setup_maps"),
+            tyre: keys.get("tyre").and_then(|v| {
                 if v == "auto" {
                     Some(TyreChoice::Auto)
                 } else {
                     v.parse::<u32>().ok().filter(|n| *n <= 6).map(TyreChoice::Fixed)
                 }
             }),
-            tyre_start: launcher.choice("tyre_start"),
-            air: launcher
-                .parsed("air_temp", |v| v.parse().ok().filter(|t| crate::drive_page::AIRS.contains(&Some(*t)))),
-            size: launcher.parsed("size", parse_size),
-            fov: launcher.ranged("fov", coords::FOV_RANGE_DEGREES),
-            chase_fov: launcher.ranged("chase_fov", coords::FOV_RANGE_DEGREES),
-            volumes: launcher.volumes(),
-            spatial_sound: launcher.parsed("spatial_sound", Listening::parse),
-            intercom: launcher.on_off("intercom"),
-            codriver: launcher.on_off("codriver"),
-            codriver_voice: voice.filter(|_| !retail),
-            codriver_style: launcher.word("codriver_style"),
-            codriver_pack: if retail {
-                Some(crate::codriver_packs::BUILTIN_PACK.to_owned())
-            } else {
-                launcher.word("codriver_pack")
-            },
-            builtin_pack: launcher.word("builtin_pack"),
-            hud: launcher.on_off("hud"),
-            mph: launcher.get("units").and_then(|v| match v.as_str() {
-                "mph" => Some(true),
-                "kmh" => Some(false),
-                _ => None,
-            }),
-            fps: launcher.on_off("fps"),
-            pace_stack: launcher.number("pace_stack").filter(|n| *n <= STACK_MAX),
-            pace_card: match (launcher.get("pace_card"), launcher.number::<u16>("pace_card_scale")) {
-                (None, None) => None,
-                (mode, scale) => Some(PaceCard {
-                    mode: mode.and_then(|m| named(&CardMode::ALL, CardMode::name, &m)).unwrap_or_default(),
-                    scale: scale.filter(|s| CARD_SCALES.contains(s)).unwrap_or(100),
-                }),
-            },
-            hud_hide: match (launcher.get("hud_hide"), launcher.get("hud_show")) {
-                (None, None) => None,
-                (hide, show) => Parts::hiding(&hide.unwrap_or_default())
-                    .and_then(|parts| parts.with(&show.unwrap_or_default(), true))
-                    .ok(),
-            },
-            hud_layout: match (launcher.get("hud_layout"), launcher.number::<u16>("hud_scale")) {
-                (None, None) => None,
-                (list, scale) => Layout::parse(&list.unwrap_or_default())
-                    .map(|layout| Layout { scale: scale.filter(|s| SCALES.contains(s)).unwrap_or(100), ..layout })
-                    .ok(),
-            },
-            wipers: launcher.parsed("wipers", Switch::parse),
-            grass: launcher.choice("grass"),
-            windscreen: launcher.on_off("windscreen"),
-            motion_blur: launcher.on_off("motion_blur"),
-            relief: launcher.on_off("road_relief"),
-            render_scale: launcher.number("render_scale").filter(|v| RENDER_SCALES.contains(v)),
-            anti_aliasing: launcher.one_of("anti_aliasing", &AntiAliasing::ALL, AntiAliasing::name),
-            wet_roads: launcher.choice("wet_roads"),
-            detail: launcher.choice("detail"),
-            cockpit_lighting: launcher.choice("cockpit_lighting"),
-            upscale_textures: launcher.on_off("upscale_textures"),
-            present: launcher.parsed("present", Present::parse),
-            max_fps: launcher.number("max_fps").filter(|v| FRAME_CAPS.contains(v)),
-            mirrors: launcher.parsed("mirrors", |word| match word {
+            tyre_start: keys.choice("tyre_start"),
+            air: keys.parsed("air_temp", |v| v.parse().ok().filter(|t| crate::drive_page::AIRS.contains(&Some(*t)))),
+            size: keys.parsed("size", parse_size),
+            fov: keys.ranged("fov", coords::FOV_RANGE_DEGREES),
+            chase_fov: keys.ranged("chase_fov", coords::FOV_RANGE_DEGREES),
+            sound: self.sound.read(&keys),
+            codriver: self.codriver.read(&keys),
+            hud: hud_page::read(&self.hud, &keys),
+            wipers: keys.parsed("wipers", Switch::parse),
+            grass: keys.choice("grass"),
+            windscreen: keys.on_off("windscreen"),
+            motion_blur: keys.on_off("motion_blur"),
+            relief: keys.on_off("road_relief"),
+            render_scale: keys.offered("render_scale", &RENDER_SCALES),
+            anti_aliasing: keys.one_of("anti_aliasing", &AntiAliasing::ALL, AntiAliasing::name),
+            wet_roads: keys.choice("wet_roads"),
+            detail: keys.choice("detail"),
+            cockpit_lighting: keys.choice("cockpit_lighting"),
+            upscale_textures: keys.on_off("upscale_textures"),
+            present: keys.parsed("present", Present::parse),
+            max_fps: keys.offered("max_fps", &FRAME_CAPS),
+            mirrors: keys.parsed("mirrors", |word| match word {
                 "off" => Some(false),
                 "on" => Some(true),
                 _ => named(&Rate::ALL, Rate::name, word).map(|_| true),
             }),
-            reflection_rate: launcher
+            reflection_rate: keys
                 .one_of("reflection_updates", &Rate::ALL, Rate::name)
                 // The old `mirrors` word's rate; its `off` is the mirrors', not the reflections'.
-                .or_else(|| launcher.one_of("mirrors", &Rate::ALL, Rate::name).filter(|rate| !rate.off())),
-            reflection_scale: launcher.one_of("reflection_resolution", &ReflectionScale::ALL, ReflectionScale::name),
-            fullscreen: launcher.on_off("fullscreen"),
-            fullscreen_size: launcher.parsed("fullscreen_size", |text| {
+                .or_else(|| keys.one_of("mirrors", &Rate::ALL, Rate::name).filter(|rate| !rate.off())),
+            reflection_scale: keys.one_of("reflection_resolution", &ReflectionScale::ALL, ReflectionScale::name),
+            fullscreen: keys.on_off("fullscreen"),
+            fullscreen_size: keys.parsed("fullscreen_size", |text| {
                 if text == "native" {
                     Some(None)
                 } else {
                     parse_size(text).map(Some)
                 }
             }),
-            triple: launcher.on_off("triple"),
-            triple_diagonal: launcher.ranged("triple_diagonal", TRIPLE_DIAGONAL_RANGE),
-            triple_bezel: launcher.ranged("triple_bezel", TRIPLE_BEZEL_RANGE),
-            triple_distance: launcher.ranged("triple_distance", TRIPLE_DISTANCE_RANGE),
-            triple_angle: match launcher.get("triple_angle").as_deref() {
+            triple: keys.on_off("triple"),
+            triple_diagonal: keys.ranged("triple_diagonal", TRIPLE_DIAGONAL_RANGE),
+            triple_bezel: keys.ranged("triple_bezel", TRIPLE_BEZEL_RANGE),
+            triple_distance: keys.ranged("triple_distance", TRIPLE_DISTANCE_RANGE),
+            triple_angle: match keys.get("triple_angle").as_deref() {
                 None => None,
                 Some("auto") => Some(None),
                 Some(degrees) => degrees.parse::<f32>().ok().filter(|a| TRIPLE_ANGLE_RANGE.contains(a)).map(Some),
             },
-            triple_monitors: launcher.parsed("triple_monitors", parse_monitors),
-            curved: launcher.on_off("curved"),
-            screen_diagonal: launcher.ranged("screen_diagonal", SCREEN_DIAGONAL_RANGE),
-            screen_radius: launcher.ranged("screen_radius", SCREEN_RADIUS_RANGE),
-            screen_distance: launcher.ranged("screen_distance", SCREEN_DISTANCE_RANGE),
-            screen_aspect: match launcher.get("screen_aspect").as_deref() {
+            triple_monitors: keys.parsed("triple_monitors", parse_monitors),
+            curved: keys.on_off("curved"),
+            screen_diagonal: keys.ranged("screen_diagonal", SCREEN_DIAGONAL_RANGE),
+            screen_radius: keys.ranged("screen_radius", SCREEN_RADIUS_RANGE),
+            screen_distance: keys.ranged("screen_distance", SCREEN_DISTANCE_RANGE),
+            screen_aspect: match keys.get("screen_aspect").as_deref() {
                 None | Some("auto") => None,
                 Some(text) => parse_aspect(text),
             },
-            screen_units: launcher.parsed("screen_units", ScreenUnits::parse),
-            fov_from_screen: launcher.on_off("fov_from_screen"),
-            hdr: launcher.on_off("hdr"),
-            hdr_paper_white: launcher.number("hdr_paper_white").filter(|v| HDR_PAPER_WHITES.contains(v)),
-            hdr_peak: launcher.number("hdr_peak").filter(|v| HDR_PEAKS.contains(v)),
-            perf_log: launcher.on_off("perf_log"),
-            start_time: launcher.parsed("start_time", StartTime::parse),
-            callout_distance: launcher.number("callout_distance"),
-            marker_threshold: launcher.number("marker_threshold"),
-            damage: launcher.choice("damage"),
-            auto_gears: launcher.on_off("auto_gears"),
-            ghost: launcher.get("ghost").map(|v| GhostChoice::parse(&v)),
-            install_folder: launcher.word("install_folder"),
-            no_install: launcher.on_off("no_install"),
-            ngp_physics: launcher.word("ngp_physics"),
-            ngp_dll: launcher.get("ngp_dll"),
-            head_gasket: launcher.number("head_gasket").filter(|v| *v >= 1),
+            screen_units: keys.parsed("screen_units", ScreenUnits::parse),
+            fov_from_screen: keys.on_off("fov_from_screen"),
+            hdr: keys.on_off("hdr"),
+            hdr_paper_white: keys.offered("hdr_paper_white", &HDR_PAPER_WHITES),
+            hdr_peak: keys.offered("hdr_peak", &HDR_PEAKS),
+            perf_log: keys.on_off("perf_log"),
+            start_time: keys.parsed("start_time", StartTime::parse),
+            callout_distance: keys.number("callout_distance"),
+            marker_threshold: keys.number("marker_threshold"),
+            damage: keys.choice("damage"),
+            auto_gears: keys.on_off("auto_gears"),
+            ghost: keys.get("ghost").map(|v| GhostChoice::parse(&v)),
+            install_folder: keys.word("install_folder"),
+            no_install: keys.on_off("no_install"),
+            ngp_physics: keys.word("ngp_physics"),
+            ngp_dll: keys.get("ngp_dll"),
+            head_gasket: keys.number("head_gasket").filter(|v| *v >= 1),
             // A saved choice naming a retired experimental profile reads as the physical car
             // (`PhysicsProfile::parse`); explicit session flags are refused in `main` instead.
-            physics: launcher.choice("physics"),
+            physics: keys.choice("physics"),
             bindings: Bindings::parse(text),
             ffb: ffb::Options::parse(text),
             ffb_cars: ffb::CarSensitivity::parse(text),
@@ -679,7 +497,7 @@ impl Settings {
             camera: {
                 // The launcher's own `hide_wheel` of before is the cockpit's `wheel = off`.
                 let mut camera = CameraPrefs::parse(text);
-                camera.cockpit.wheel &= launcher.on_off("hide_wheel") != Some(true);
+                camera.cockpit.wheel &= keys.on_off("hide_wheel") != Some(true);
                 camera
             },
             gearboxes: Gearboxes::parse(&sections),
@@ -691,115 +509,103 @@ impl Settings {
 
     pub fn to_text(&self) -> String {
         let mut out = String::from("[launcher]\n");
-        let volume = |lever: Lever| (lever.key(), text(self.volumes.map(|v| v[lever])));
-        for (key, value) in [
-            ("car", self.car.clone()),
-            ("map", text(self.map)),
-            ("circuit", text(self.circuit)),
-            ("circuit_laps", text(self.circuit_laps)),
-            ("circuit_notes", on_off_text(self.circuit_notes)),
-            ("recent_cars", joined_names(&self.recent_cars)),
-            ("recent_maps", joined_ids(&self.recent_maps)),
-            ("favourite_cars", joined_names(&self.favourite_cars)),
-            ("favourite_maps", joined_ids(&self.favourite_maps)),
-            ("car_skins", crate::car_skins::join(&self.car_skins)),
-            ("classic_cars", joined_names(&self.car_tyres.on(TyreSet::Classic))),
-            ("pro_cars", joined_names(&self.car_tyres.on(TyreSet::Pro))),
-            ("light_pod", choice(self.light_pod)),
-            ("weather", self.weather.as_ref().map(WeatherChoice::to_text)),
-            ("wetness", self.wetness.map(wetness_name).map(str::to_owned)),
-            ("fog", choice(self.fog)),
-            ("clouds", choice(self.clouds)),
-            ("precipitation", choice(self.precipitation)),
-            ("gravel_setup_maps", joined_ids(&self.gravel_setup_maps)),
-            ("road_wear", self.wear.map(|v| WEARS[v.min(2) as usize].to_owned())),
-            (
-                "tyre",
-                self.tyre.map(|v| match v {
-                    TyreChoice::Auto => "auto".to_owned(),
-                    TyreChoice::Fixed(n) => n.to_string(),
-                }),
-            ),
-            ("tyre_start", choice(self.tyre_start)),
-            ("air_temp", text(self.air)),
-            ("size", self.size.map(|(w, h)| format!("{w}x{h}"))),
-            ("fov", text(self.fov)),
-            ("chase_fov", text(self.chase_fov)),
-            volume(Lever::Overall),
-            volume(Lever::CoDriver),
-            volume(Lever::Engine),
-            volume(Lever::Gears),
-            volume(Lever::Road),
-            volume(Lever::Knocks),
-            volume(Lever::Surroundings),
-            ("spatial_sound", self.spatial_sound.map(|l| l.name().to_owned())),
-            ("intercom", on_off_text(self.intercom)),
-            ("codriver", on_off_text(self.codriver)),
-            ("codriver_voice", self.codriver_voice.clone()),
-            ("codriver_style", self.codriver_style.clone()),
-            ("codriver_pack", self.codriver_pack.clone()),
-            ("builtin_pack", self.builtin_pack.clone()),
-            ("hud", on_off_text(self.hud)),
-            ("units", self.mph.map(|v| if v { "mph" } else { "kmh" }.to_owned())),
-            ("fps", on_off_text(self.fps)),
-            ("pace_stack", text(self.pace_stack)),
-            ("pace_card", self.pace_card.map(|c| c.mode.name().to_owned())),
-            ("pace_card_scale", self.pace_card.filter(|c| c.scale != 100).map(|c| c.scale.to_string())),
-            ("wipers", self.wipers.map(|v| v.name().to_owned())),
-            ("hud_hide", self.hud_hide.and_then(|p| p.hidden())),
-            ("hud_show", self.hud_hide.and_then(|p| p.shown())),
-            ("hud_scale", self.hud_layout.filter(|l| l.scale != 100).map(|l| l.scale.to_string())),
-            ("hud_layout", self.hud_layout.and_then(|l| l.list())),
-            ("callout_distance", text(self.callout_distance)),
-            ("marker_threshold", text(self.marker_threshold)),
-            ("damage", choice(self.damage)),
-            ("auto_gears", on_off_text(self.auto_gears)),
-            ("ghost", self.ghost.as_ref().map(GhostChoice::to_text)),
-            ("install_folder", self.install_folder.clone()),
-            ("no_install", on_off_text(self.no_install)),
-            ("ngp_physics", self.ngp_physics.clone()),
-            ("ngp_dll", self.ngp_dll.clone()),
-            ("head_gasket", text(self.head_gasket)),
-            ("physics", choice(self.physics)),
-            ("render_scale", text(self.render_scale)),
-            ("anti_aliasing", self.anti_aliasing.map(|v| v.name().to_owned())),
-            ("wet_roads", choice(self.wet_roads)),
-            ("detail", choice(self.detail)),
-            ("cockpit_lighting", choice(self.cockpit_lighting)),
-            ("upscale_textures", on_off_text(self.upscale_textures)),
-            ("present", self.present.map(|v| v.name().to_owned())),
-            ("max_fps", text(self.max_fps)),
-            ("mirrors", on_off_text(self.mirrors)),
-            ("reflection_updates", self.reflection_rate.map(Rate::name)),
-            ("reflection_resolution", self.reflection_scale.map(|s| s.name().to_owned())),
-            ("fullscreen", on_off_text(self.fullscreen)),
-            (
-                "fullscreen_size",
-                self.fullscreen_size.map(|size| size.map_or("native".to_owned(), |(w, h)| format!("{w}x{h}"))),
-            ),
-            ("triple", on_off_text(self.triple)),
-            ("triple_diagonal", text(self.triple_diagonal)),
-            ("triple_bezel", text(self.triple_bezel)),
-            ("triple_distance", text(self.triple_distance)),
-            ("triple_angle", self.triple_angle.map(|angle| angle.map_or_else(|| "auto".to_owned(), |a| a.to_string()))),
-            ("triple_monitors", self.triple_monitors.clone().map(|monitors| monitors.join(","))),
-            ("curved", on_off_text(self.curved)),
-            ("screen_diagonal", text(self.screen_diagonal)),
-            ("screen_radius", text(self.screen_radius)),
-            ("screen_distance", text(self.screen_distance)),
-            ("screen_aspect", self.screen_aspect.map(|(w, h)| format!("{w}:{h}"))),
-            ("screen_units", self.screen_units.map(|units| units.name().to_owned())),
-            ("fov_from_screen", on_off_text(self.fov_from_screen)),
-            ("hdr", on_off_text(self.hdr)),
-            ("hdr_paper_white", text(self.hdr_paper_white)),
-            ("hdr_peak", text(self.hdr_peak)),
-            ("start_time", self.start_time.map(StartTime::to_text)),
-            ("perf_log", on_off_text(self.perf_log)),
-            ("grass", choice(self.grass)),
-            ("windscreen", on_off_text(self.windscreen)),
-            ("motion_blur", on_off_text(self.motion_blur)),
-            ("road_relief", on_off_text(self.relief)),
-        ] {
+        let [units, shown] = hud_page::lines(&self.hud);
+        let lines = [
+            vec![
+                ("car", self.car.clone()),
+                ("map", self.map.and_then(text)),
+                ("circuit", self.circuit.and_then(text)),
+                ("circuit_laps", self.circuit_laps.and_then(text)),
+                ("circuit_notes", self.circuit_notes.and_then(on_off)),
+                ("recent_cars", joined_names(&self.recent_cars)),
+                ("recent_maps", joined_ids(&self.recent_maps)),
+                ("favourite_cars", joined_names(&self.favourite_cars)),
+                ("favourite_maps", joined_ids(&self.favourite_maps)),
+                ("car_skins", crate::car_skins::join(&self.car_skins)),
+                ("classic_cars", joined_names(&self.car_tyres.on(TyreSet::Classic))),
+                ("pro_cars", joined_names(&self.car_tyres.on(TyreSet::Pro))),
+                ("light_pod", self.light_pod.and_then(choice)),
+                ("weather", self.weather.as_ref().map(WeatherChoice::to_text)),
+                ("wetness", self.wetness.map(wetness_name).map(str::to_owned)),
+                ("fog", self.fog.and_then(choice)),
+                ("clouds", self.clouds.and_then(choice)),
+                ("precipitation", self.precipitation.and_then(choice)),
+                ("gravel_setup_maps", joined_ids(&self.gravel_setup_maps)),
+                ("road_wear", self.wear.map(|v| WEARS[v.min(2) as usize].to_owned())),
+                (
+                    "tyre",
+                    self.tyre.map(|v| match v {
+                        TyreChoice::Auto => "auto".to_owned(),
+                        TyreChoice::Fixed(n) => n.to_string(),
+                    }),
+                ),
+                ("tyre_start", self.tyre_start.and_then(choice)),
+                ("air_temp", self.air.and_then(text)),
+                ("size", self.size.map(|(w, h)| format!("{w}x{h}"))),
+                ("fov", self.fov.and_then(text)),
+                ("chase_fov", self.chase_fov.and_then(text)),
+            ],
+            self.sound.lines(),
+            self.codriver.lines(),
+            units,
+            vec![("wipers", self.wipers.map(|v| v.name().to_owned()))],
+            shown,
+            vec![
+                ("callout_distance", self.callout_distance.and_then(text)),
+                ("marker_threshold", self.marker_threshold.and_then(text)),
+                ("damage", self.damage.and_then(choice)),
+                ("auto_gears", self.auto_gears.and_then(on_off)),
+                ("ghost", self.ghost.as_ref().map(GhostChoice::to_text)),
+                ("install_folder", self.install_folder.clone()),
+                ("no_install", self.no_install.and_then(on_off)),
+                ("ngp_physics", self.ngp_physics.clone()),
+                ("ngp_dll", self.ngp_dll.clone()),
+                ("head_gasket", self.head_gasket.and_then(text)),
+                ("physics", self.physics.and_then(choice)),
+                ("render_scale", self.render_scale.and_then(text)),
+                ("anti_aliasing", self.anti_aliasing.map(|v| v.name().to_owned())),
+                ("wet_roads", self.wet_roads.and_then(choice)),
+                ("detail", self.detail.and_then(choice)),
+                ("cockpit_lighting", self.cockpit_lighting.and_then(choice)),
+                ("upscale_textures", self.upscale_textures.and_then(on_off)),
+                ("present", self.present.map(|v| v.name().to_owned())),
+                ("max_fps", self.max_fps.and_then(text)),
+                ("mirrors", self.mirrors.and_then(on_off)),
+                ("reflection_updates", self.reflection_rate.map(Rate::name)),
+                ("reflection_resolution", self.reflection_scale.map(|s| s.name().to_owned())),
+                ("fullscreen", self.fullscreen.and_then(on_off)),
+                (
+                    "fullscreen_size",
+                    self.fullscreen_size.map(|size| size.map_or("native".to_owned(), |(w, h)| format!("{w}x{h}"))),
+                ),
+                ("triple", self.triple.and_then(on_off)),
+                ("triple_diagonal", self.triple_diagonal.and_then(text)),
+                ("triple_bezel", self.triple_bezel.and_then(text)),
+                ("triple_distance", self.triple_distance.and_then(text)),
+                (
+                    "triple_angle",
+                    self.triple_angle.map(|angle| angle.map_or_else(|| "auto".to_owned(), |a| a.to_string())),
+                ),
+                ("triple_monitors", self.triple_monitors.clone().map(|monitors| monitors.join(","))),
+                ("curved", self.curved.and_then(on_off)),
+                ("screen_diagonal", self.screen_diagonal.and_then(text)),
+                ("screen_radius", self.screen_radius.and_then(text)),
+                ("screen_distance", self.screen_distance.and_then(text)),
+                ("screen_aspect", self.screen_aspect.map(|(w, h)| format!("{w}:{h}"))),
+                ("screen_units", self.screen_units.map(|units| units.name().to_owned())),
+                ("fov_from_screen", self.fov_from_screen.and_then(on_off)),
+                ("hdr", self.hdr.and_then(on_off)),
+                ("hdr_paper_white", self.hdr_paper_white.and_then(text)),
+                ("hdr_peak", self.hdr_peak.and_then(text)),
+                ("start_time", self.start_time.map(StartTime::to_text)),
+                ("perf_log", self.perf_log.and_then(on_off)),
+                ("grass", self.grass.and_then(choice)),
+                ("windscreen", self.windscreen.and_then(on_off)),
+                ("motion_blur", self.motion_blur.and_then(on_off)),
+                ("road_relief", self.relief.and_then(on_off)),
+            ],
+        ];
+        for (key, value) in lines.into_iter().flatten() {
             if let Some(v) = value {
                 out.push_str(&format!("{key} = {v}\n"));
             }
@@ -833,6 +639,12 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rbr_render::hud::layout::Layout;
+    use rbr_render::hud::pace::{CardMode, PaceCard};
+    use rbr_render::hud::Parts;
+    use rbr_sound::mixer::Listening;
+    use rbr_sound::Volumes;
+
     use crate::command::{anti_aliasing_args, clock_args, render_scale_args};
 
     #[test]
@@ -888,21 +700,27 @@ mod tests {
             size: Some((1920, 1080)),
             fov: Some(72.5),
             chase_fov: Some(80.0),
-            volumes: Some(Volumes::parse("0.75,1.5,0.5,1,2,0,1").unwrap()),
-            spatial_sound: Some(Listening::Headphones),
-            intercom: Some(true),
-            codriver: Some(false),
-            codriver_voice: Some("Janne Laahanen EnNu A".into()),
-            codriver_style: Some("Numeric.ini".into()),
-            codriver_pack: Some("luppis".into()),
-            builtin_pack: Some("kokoro-daniel".into()),
-            hud: Some(false),
-            mph: Some(true),
-            fps: Some(true),
-            pace_stack: Some(2),
-            pace_card: Some(PaceCard { mode: CardMode::Card, scale: 150 }),
-            hud_hide: Some(Parts::hiding("progress,car").unwrap()),
-            hud_layout: Some(Layout { scale: 125, ..Layout::parse("dash:-40,0").unwrap() }),
+            sound: Sound {
+                volumes: Volumes::parse("0.75,1.5,0.5,1,2,0,1").unwrap(),
+                spatial: Listening::Headphones,
+                intercom: true,
+            },
+            codriver: Codriver {
+                on: false,
+                voice: Some("Janne Laahanen EnNu A".into()),
+                style: "Numeric.ini".into(),
+                pack: Some("luppis".into()),
+                builtin: Some("kokoro-daniel".into()),
+            },
+            hud: hud::options::Options {
+                show: false,
+                mph: true,
+                fps: true,
+                stack: 2,
+                card: PaceCard { mode: CardMode::Card, scale: 150 },
+                parts: Parts::hiding("progress,car").unwrap(),
+                layout: Layout { scale: 125, ..Layout::parse("dash:-40,0").unwrap() },
+            },
             wipers: Some(Switch::Intermittent),
             grass: Some(Grass::Dense),
             windscreen: Some(false),
@@ -1404,7 +1222,7 @@ mod tests {
         // The ends of the ranges.
         assert_eq!(["30", "120"].map(|v| read(&format!("fov = {v}")).fov), [Some(30.0), Some(120.0)]);
         assert_eq!(read("chase_fov = 100").chase_fov, Some(100.0));
-        assert_eq!(["4", "8"].map(|v| read(&format!("pace_stack = {v}")).pace_stack), [Some(4), Some(8)]);
+        assert_eq!(["4", "8"].map(|v| read(&format!("pace_stack = {v}")).hud.stack), [4, 8]);
         assert_eq!(["50", "87"].map(|v| read(&format!("render_scale = {v}")).render_scale), [Some(50), Some(87)]);
         assert_eq!(read("head_gasket = 1").head_gasket, Some(1));
         assert_eq!(read("tyre = 6").tyre, Some(TyreChoice::Fixed(6)));
@@ -1450,8 +1268,7 @@ mod tests {
         assert_eq!(read("physics = ngp").physics, Some(PhysicsProfile::Ngp));
         assert_eq!(read("start_time = best").start_time, Some(StartTime::Moment(crate::time_of_day::Moment::Best)));
         assert_eq!(read("start_time = baked").start_time, Some(StartTime::Baked));
-        assert_eq!(read("units = mph").mph, Some(true));
-        assert_eq!(read("units = kmh").mph, Some(false));
+        assert_eq!(["mph", "kmh"].map(|v| read(&format!("units = {v}")).hud.mph), [true, false]);
         assert_eq!(read("car = ").car, Some(String::new()));
         // The wipers and the presentation in any case.
         assert_eq!(read("wipers = INTERMITTENT").wipers, Some(Switch::Intermittent));
@@ -1482,28 +1299,33 @@ mod tests {
     #[test]
     fn volumes_parse_edges() {
         // A volume that is none keeps the default, one past the slider its end.
-        let volumes = |lines: &str| read(lines).volumes.map(|v| v.list());
-        assert_eq!(volumes("road_volume = 3\ngears_volume = loud\nknocks_volume = -1").unwrap(), "1,1,1,1,2,1,1");
+        let volumes = |lines: &str| read(lines).sound.volumes.list();
+        assert_eq!(volumes("road_volume = 3\ngears_volume = loud\nknocks_volume = -1"), "1,1,1,1,2,1,1");
         // A file of before the levers: its four go to what they covered, the co-driver's less the trim it has now.
         let old = "volume = 0.8\nengine_volume = 0.5\ncodriver_volume = 1.61\neffects_volume = 1.25\ntyres_volume = 0";
-        assert_eq!(volumes(old).unwrap(), "0.8,1,0.5,0.5,0,1.25,1.25");
+        assert_eq!(volumes(old), "0.8,1,0.5,0.5,0,1.25,1.25");
     }
 
     /// What the HUD's parts and layout leave out is their default.
     #[test]
     fn hud_parts_and_layout_parse_edges() {
         // An empty hidden list reads as all shown, which the writer omits.
-        assert_eq!(read("hud_hide = ").hud_hide, Some(Parts::default()));
+        assert_eq!(read("hud_hide = "), Settings::default());
         assert!(!read("hud_hide = ").to_text().contains("hud_hide"));
         // The telemetry parts are kept as their own list.
         let shown = read("hud_hide = car\nhud_show = tyres,trace");
-        assert_eq!(shown.hud_hide, Parts::hiding("car").and_then(|p| p.with("tyres,trace", true)).ok());
+        assert_eq!(Ok(shown.hud.parts), Parts::hiding("car").and_then(|p| p.with("tyres,trace", true)));
         assert!(shown.to_text().contains("hud_hide = car\nhud_show = tyres,trace\n"), "{}", shown.to_text());
         // The layout is the moved parts and the scale off 100 %.
         let moved = read("hud_scale = 125\nhud_layout = dash:-40,0");
-        assert_eq!(moved.hud_layout, Layout::parse("dash:-40,0").map(|l| Layout { scale: 125, ..l }).ok());
+        assert_eq!(Ok(moved.hud.layout), Layout::parse("dash:-40,0").map(|l| Layout { scale: 125, ..l }));
         assert!(moved.to_text().contains("hud_scale = 125\nhud_layout = dash:-40,0\n"), "{}", moved.to_text());
-        assert_eq!(read("hud_scale = 900").hud_layout, Some(Layout::default()));
+        assert_eq!(read("hud_scale = 900"), Settings::default());
+        // Over other values either key speaks for both, and what does not parse leaves them.
+        let over = |lines: &str| moved.read(&format!("[launcher]\n{lines}\n")).hud.layout;
+        assert_eq!(over("hud_scale = 900"), Layout::default());
+        assert_eq!(over("hud_layout = \nhud_scale = 80"), Layout { scale: 80, ..Layout::default() });
+        assert_eq!([over("hud_scale = big"), over("hud_layout = dash")], [moved.hud.layout; 2]);
     }
 
     /// What older launchers wrote for what has another key or word now.
@@ -1530,8 +1352,8 @@ mod tests {
         );
         // 1.02's co-driver is gone: who chose it gets the built-in pack, whose record was a switch.
         let retail = read("codriver_voice = 1.02\ncodriver_pack = luppis");
-        assert_eq!(retail.codriver_voice, None);
-        assert_eq!(retail.codriver_pack.as_deref(), Some(crate::codriver_packs::BUILTIN_PACK));
-        assert_eq!(read("builtin_pack = on").builtin_pack.as_deref(), Some("on"));
+        assert_eq!(retail.codriver.voice, None);
+        assert_eq!(retail.codriver.pack.as_deref(), Some(crate::codriver_packs::BUILTIN_PACK));
+        assert_eq!(read("builtin_pack = on").codriver.builtin.as_deref(), Some("on"));
     }
 }

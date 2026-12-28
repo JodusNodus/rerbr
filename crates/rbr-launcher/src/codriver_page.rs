@@ -7,18 +7,68 @@
 //! more with its packs first.
 
 use egui::{ComboBox, DragValue, RichText};
+use rbr_sound::custom_codriver::{DEFAULT_STYLE, RETAIL_VOICE};
 use rbr_sound::preview::{self as codriver_preview, Preview};
 use rbr_sound::volumes::{Lever, CODRIVER};
 
 use crate::codriver_packs::catalog::{self, Pack};
 use crate::codriver_packs::choices::{self, Fit, Ladder};
-use crate::codriver_packs::{source_name, Choice};
+use crate::codriver_packs::{source_name, Choice, BUILTIN_PACK};
 use crate::get_page::GetMore;
 use crate::kit;
 use crate::pages::combo;
+use crate::settings::keys::{on_off, text, Keys, Line};
 use crate::settings_page::{note, row_tip};
 use crate::theme::{medium, mono, GOOD, LINK, TEXT, TEXT_2, TEXT_3, WARN};
 use crate::Form;
+
+/// The co-driver chosen. The range set is the plugin's default and the stage notes are picked by themselves, so neither
+/// is saved.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Codriver {
+    /// They call the pace notes (`viewer --no-codriver` when off).
+    pub on: bool,
+    /// The voice (`viewer --codriver-voice`); none: the plugin's.
+    pub voice: Option<String>,
+    /// The call style (`viewer --codriver-style`).
+    pub style: String,
+    /// The locally owned voice pack (`codriver_packs::VOICES_DIR`); none: the game folder's plugin.
+    pub pack: Option<String>,
+    /// The built-in co-driver pack's install record: the voice it carried (`codriver_packs::builtin::VOICE`; `on`
+    /// from before the voice was recorded). Installed once, never again over a deletion.
+    pub builtin: Option<String>,
+}
+
+impl Default for Codriver {
+    fn default() -> Self {
+        Codriver { on: true, voice: None, style: DEFAULT_STYLE.into(), pack: None, builtin: None }
+    }
+}
+
+impl Codriver {
+    pub fn read(&self, keys: &Keys) -> Self {
+        // 1.02's co-driver is gone: a file that chose it gets the built-in pack.
+        let voice = keys.word("codriver_voice");
+        let retail = voice.as_deref() == Some(RETAIL_VOICE);
+        Codriver {
+            on: keys.on_off("codriver").unwrap_or(self.on),
+            voice: voice.filter(|_| !retail),
+            style: keys.word("codriver_style").unwrap_or_else(|| self.style.clone()),
+            pack: if retail { Some(BUILTIN_PACK.to_owned()) } else { keys.word("codriver_pack") },
+            builtin: keys.word("builtin_pack"),
+        }
+    }
+
+    pub fn lines(&self) -> Vec<Line> {
+        vec![
+            ("codriver", on_off(self.on)),
+            ("codriver_voice", self.voice.clone()),
+            ("codriver_style", text(&self.style)),
+            ("codriver_pack", self.pack.clone()),
+            ("builtin_pack", self.builtin.clone()),
+        ]
+    }
+}
 
 /// The longest "Call ahead", seconds. Ours: the page stopped at 8. 15 s is about 800 m at 200 km/h, as far as a pace note
 /// reads usefully (the ranges between notes are metres to a few hundred).
@@ -160,9 +210,9 @@ impl Form {
     fn voice_choice(&self) -> VoiceChoice {
         let default = self.codriver_mods.as_ref().and_then(|mods| mods.voice(None));
         VoiceChoice::of(
-            self.codriver,
-            self.codriver_pack.as_deref(),
-            self.codriver_voice.as_deref(),
+            self.codriver.on,
+            self.codriver.pack.as_deref(),
+            self.codriver.voice.as_deref(),
             default.as_deref(),
         )
     }
@@ -195,7 +245,7 @@ impl Form {
                     let tip = "The voice as the helmets' intercom carries it: thin, only the middle of the voice. For a voice \
                                pack that already sounds like a radio, leave it off";
                     row_tip(rows, "Over the intercom", tip, |ui| {
-                        kit::segmented(ui, "intercom", &mut self.intercom, &[(false, "Off"), (true, "On")])
+                        kit::segmented(ui, "intercom", &mut self.sound.intercom, &[(false, "Off"), (true, "On")])
                             .on_hover_text(tip);
                     });
                     if let Some(warn) = warn.take() {
@@ -222,8 +272,8 @@ impl Form {
         let now = self.current_choice().cloned();
         // Off: a language picks as close to the saved voice as it has.
         let saved = now.clone().or_else(|| {
-            let voice = self.codriver_voice.as_deref()?;
-            self.codriver_choices.iter().find(|c| c.is(self.codriver_pack.as_deref(), voice)).cloned()
+            let voice = self.codriver.voice.as_deref()?;
+            self.codriver_choices.iter().find(|c| c.is(self.codriver.pack.as_deref(), voice)).cloned()
         });
         let mut picked = None;
         row_tip(rows, "Co-driver", tip, |ui| {
@@ -288,10 +338,10 @@ impl Form {
     fn apply_pick(&mut self, picked: Option<Pick>) {
         match picked {
             None => {}
-            Some(Pick::Off) => self.codriver = false,
+            Some(Pick::Off) => self.codriver.on = false,
             Some(Pick::Voice(pack, folder, style)) => {
-                (self.codriver, self.codriver_pack, self.codriver_voice) = (true, pack, Some(folder));
-                self.codriver_style = style;
+                (self.codriver.on, self.codriver.pack, self.codriver.voice) = (true, pack, Some(folder));
+                self.codriver.style = style;
             }
             Some(Pick::Get(packs)) => {
                 self.codriver_focus = packs;
@@ -324,7 +374,7 @@ impl Form {
         self.apply_pick(picked);
         // The styles the voice speaks, one for each way of saying the corners.
         let good: Vec<&Fit> = now.fits.iter().filter(|f| f.good()).collect();
-        let current = now.fits.iter().find(|f| f.style.eq_ignore_ascii_case(&self.codriver_style)).unwrap_or(&now.fit);
+        let current = now.fits.iter().find(|f| f.style.eq_ignore_ascii_case(&self.codriver.style)).unwrap_or(&now.fit);
         let mut grades: Vec<&Fit> = Vec::new();
         for fit in &good {
             if !grades.iter().any(|g| g.same_grades(fit)) {
@@ -352,8 +402,8 @@ impl Form {
                             if ui.selectable_label(on, calls_text(fit.ladder.as_ref())).clicked() && !on {
                                 let same = good.iter().copied().filter(|f| f.same_grades(fit));
                                 let ordered = same.clone().filter(|f| f.direction_first() == current.direction_first());
-                                style = choices::best(ordered, &self.codriver_style)
-                                    .or_else(|| choices::best(same, &self.codriver_style))
+                                style = choices::best(ordered, &self.codriver.style)
+                                    .or_else(|| choices::best(same, &self.codriver.style))
                                     .map(|f| f.style.clone());
                             }
                         }
@@ -369,12 +419,12 @@ impl Form {
                 let mut order = current.direction_first();
                 if kit::segmented(ui, "codriver order", &mut order, &options).on_hover_text(tip).changed() {
                     let keep = good.iter().copied().filter(|f| f.same_grades(current) && f.direction_first() == order);
-                    style = choices::best(keep, &self.codriver_style).map(|f| f.style.clone());
+                    style = choices::best(keep, &self.codriver.style).map(|f| f.style.clone());
                 }
             });
         }
         if let Some(style) = style {
-            self.codriver_style = style;
+            self.codriver.style = style;
         }
     }
 
@@ -448,7 +498,7 @@ impl Form {
                         "Corner numbers",
                         tip,
                         &mods.styles,
-                        &mut self.codriver_style,
+                        &mut self.codriver.style,
                         style_label,
                     );
                 });
@@ -524,8 +574,8 @@ impl Form {
         });
         if let Some(pack) = remove_voice {
             self.codriver_status = crate::codriver_packs::remove_voice(&self.here(), &pack).err().map(Err);
-            if self.codriver_pack.as_deref() == Some(&pack) {
-                self.codriver_pack = None;
+            if self.codriver.pack.as_deref() == Some(&pack) {
+                self.codriver.pack = None;
             }
             self.rescan_codrivers();
         }
@@ -595,12 +645,12 @@ impl Form {
             VoiceChoice::Off | VoiceChoice::Builtin => return,
             VoiceChoice::Voice { .. } => {
                 let Some(mods) = &self.codriver_mods else { return };
-                let Some(voice) = mods.voice(self.codriver_voice.as_deref()) else { return };
-                let (plugin, style, ranges) = (mods.dir.clone(), self.codriver_style.clone(), mods.default_ranges());
+                let Some(voice) = mods.voice(self.codriver.voice.as_deref()) else { return };
+                let (plugin, style, ranges) = (mods.dir.clone(), self.codriver.style.clone(), mods.default_ranges());
                 Box::new(move || codriver_preview::custom_preview(&plugin, &voice, &style, &ranges))
             }
         };
-        let gain = self.volumes[Lever::CoDriver] * CODRIVER;
+        let gain = self.sound.volumes[Lever::CoDriver] * CODRIVER;
         if let Some(player) = self.menu_player() {
             player.preview(gain, build);
         }
@@ -611,6 +661,7 @@ impl Form {
 mod tests {
     use std::path::{Path, PathBuf};
 
+    use super::Codriver;
     use crate::settings::{load, Settings};
     use crate::{Form, SETTINGS_FILE};
 
@@ -661,7 +712,7 @@ mod tests {
         let settings = Settings {
             map: Some(54),
             ngp_physics: Some(ngp.clone()),
-            codriver_pack: Some("voice".into()),
+            codriver: Codriver { pack: Some("voice".into()), ..Default::default() },
             ..Settings::default()
         };
         let mut local = load(&start_in(&home), settings).unwrap();
@@ -725,8 +776,11 @@ mod tests {
         let root = crate::test_dir("page-codriver-voices");
         let fresh = Settings { map: Some(54), ngp_physics: Some(ngp.clone()), ..Settings::default() };
         let steve = Settings {
-            codriver_voice: Some("english/male/steve".into()),
-            codriver_style: Some("Numeric.ini".into()),
+            codriver: Codriver {
+                voice: Some("english/male/steve".into()),
+                style: "Numeric.ini".into(),
+                ..Default::default()
+            },
             ..fresh.clone()
         };
         for (name, settings) in [("codriver-fresh", fresh), ("codriver-steve", steve)] {
@@ -816,8 +870,11 @@ mod tests {
         let settings = Settings {
             map: Some(54),
             ngp_physics: Some(ngp),
-            codriver_pack: Some("Janne Numeric A Number First".into()),
-            codriver_voice: Some("Janne Laahanen EnNu A NF".into()),
+            codriver: Codriver {
+                pack: Some("Janne Numeric A Number First".into()),
+                voice: Some("Janne Laahanen EnNu A NF".into()),
+                ..Default::default()
+            },
             ..Settings::default()
         };
         let mut form = load(&start, settings).unwrap();
@@ -911,7 +968,7 @@ mod tests {
         let settings = Settings {
             map: Some(54),
             ngp_physics: Some(ngp),
-            codriver_pack: Some("voice".into()),
+            codriver: Codriver { pack: Some("voice".into()), ..Default::default() },
             ..Settings::default()
         };
         let mut form = load(&start, settings).unwrap();
@@ -935,24 +992,24 @@ mod tests {
              [PACENOTE::TWO_LEFT]\nid=1\nSounds=1\nSnd0=l2.ogg\n[PACENOTE::CREST]\nid=340\nSounds=1\nSnd0=c1.ogg\n",
         );
         let before = form.notes_inputs();
-        form.codriver_style = "Other.ini".into();
+        form.codriver.style = "Other.ini".into();
         form.invalidate_notes_cache(&ctx, before);
         assert_eq!(
             summary(&mut form),
             "english/steve calls notes (2 notes); only 2 of 4 calls have a take: this style is made for another voice"
         );
         let before = form.notes_inputs();
-        form.codriver_style = "Rbr.ini".into();
+        form.codriver.style = "Rbr.ini".into();
         form.invalidate_notes_cache(&ctx, before);
         assert_eq!(summary(&mut form), "english/steve calls notes (2 notes)");
         // A note set never claims to play with the co-driver off.
         let before = form.notes_inputs();
-        form.codriver = false;
+        form.codriver.on = false;
         form.invalidate_notes_cache(&ctx, before);
         assert_eq!(summary(&mut form), "no co-driver, no notes are called");
         // No pack has the stage: its own notes, said plainly.
         let before = form.notes_inputs();
-        form.codriver = true;
+        form.codriver.on = true;
         form.note_sources.clear();
         form.invalidate_notes_cache(&ctx, before);
         assert_eq!(summary(&mut form), "english/steve calls the stage's own notes");

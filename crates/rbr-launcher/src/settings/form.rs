@@ -10,9 +10,12 @@ use rbr_render::coords;
 use rbr_render::playback::CHASE_FOV_DEGREES;
 use rbr_render::present::Present;
 use rbr_render::renderer::AntiAliasing;
-use rbr_sound::custom_codriver;
+use rbr_sound::custom_codriver::DEFAULT_STYLE;
 
 use crate::catalog::{self, Catalog, TyreChoice};
+use crate::codriver_packs::builtin::{self, VOICE};
+use crate::codriver_packs::BUILTIN_PACK;
+use crate::codriver_page::Codriver;
 use crate::controls_page::ControlsPage;
 use crate::graphics_page::{Graphics, DEFAULT_GRAPHICS};
 use crate::pages::Page;
@@ -31,7 +34,7 @@ use crate::catalog::Car;
 
 /// The settings file's settings (the defaults without one).
 pub fn read_settings(path: &Path) -> Settings {
-    std::fs::read(path).map(|t| Settings::parse(&String::from_utf8_lossy(&t))).unwrap_or_default()
+    Settings::default().read_file(path)
 }
 
 /// The form for the game of `settings`: its sources (`sources.ini`, or the list `install_folder` gives), or
@@ -163,41 +166,30 @@ fn move_renamed_keys(settings: &mut Settings, renamed: &[(String, String)]) {
     }
 }
 
-/// The built-in pack's install record, the co-driver pack to use and an install error's text. The pack installs
-/// into the player's folder `home` once (the record keeps a later deletion deleted) and becomes the chosen pack
-/// at that moment unless the settings already choose a co-driver: a pack, a voice (the original 1.02 one
-/// included), a call style other than the default (saved with the plugin's default voice), or the co-driver off.
-/// Afterwards the saved choice stands. A record of an earlier built-in voice replaces that pack where it is still
-/// installed (a deletion stays deleted), keeping the player's choice.
-fn builtin_default(home: &Path, settings: &Settings) -> (Option<String>, Option<String>, Option<String>) {
-    use crate::codriver_packs::builtin::{self, VOICE};
-    use rbr_sound::custom_codriver::DEFAULT_STYLE;
-    let record = Some(VOICE.to_owned());
-    let failed = |e: String| {
-        (settings.builtin_pack.clone(), settings.codriver_pack.clone(), Some(format!("built-in co-driver: {e}")))
+/// The co-driver with the built-in pack's install record, and an install error's text. The pack installs into the
+/// player's folder `home` once (the record keeps a later deletion deleted) and becomes the chosen pack at that moment
+/// unless the settings already choose a co-driver: a pack, a voice, a call style other than the default (saved with
+/// the plugin's default voice), or the co-driver off. Afterwards the saved choice stands. A record of an earlier
+/// built-in voice replaces that pack where it is still installed (a deletion stays deleted), keeping the player's
+/// choice.
+fn builtin_default(home: &Path, mut codriver: Codriver) -> (Codriver, Option<String>) {
+    let installed = match codriver.builtin.as_deref() {
+        None => builtin::install(home).map(drop),
+        Some(record) if record != VOICE && builtin::present(home) => builtin::replace(home).map(drop),
+        Some(_) => Ok(()),
     };
-    match settings.builtin_pack.as_deref() {
-        Some(VOICE) => return (record, settings.codriver_pack.clone(), None),
-        Some(_) if builtin::present(home) => {
-            return match builtin::replace(home) {
-                Ok(_) => (record, settings.codriver_pack.clone(), None),
-                Err(e) => failed(e),
-            };
-        }
-        Some(_) => return (record, settings.codriver_pack.clone(), None),
-        None => {}
+    if let Err(e) = installed {
+        return (codriver, Some(format!("built-in co-driver: {e}")));
     }
-    if let Err(e) = builtin::install(home) {
-        return failed(e);
+    let chosen = codriver.pack.is_some()
+        || codriver.voice.is_some()
+        || !codriver.style.eq_ignore_ascii_case(DEFAULT_STYLE)
+        || !codriver.on;
+    if codriver.builtin.is_none() && !chosen {
+        codriver.pack = Some(BUILTIN_PACK.to_owned());
     }
-    let styled = settings.codriver_style.as_deref().is_some_and(|s| !s.eq_ignore_ascii_case(DEFAULT_STYLE));
-    let chosen = settings.codriver_pack.is_some()
-        || settings.codriver_voice.is_some()
-        || styled
-        || settings.codriver == Some(false);
-    let pack =
-        if chosen { settings.codriver_pack.clone() } else { Some(crate::codriver_packs::BUILTIN_PACK.to_owned()) };
-    (record, pack, None)
+    codriver.builtin = Some(VOICE.to_owned());
+    (codriver, None)
 }
 
 /// Each unset NGP path takes NGP 7.4.778's kept copy in the player's folder `here` when it keeps one
@@ -284,7 +276,7 @@ impl Form {
         let adding = crate::car_packs::Adding::new(&paths.settings.with_file_name(crate::car_packs::DIR));
         let home = paths.settings.parent().unwrap_or(Path::new(".")).to_path_buf();
         let game_root = paths.game_root();
-        let (builtin_pack, codriver_pack, install_error) = builtin_default(&home, settings);
+        let (codriver, install_error) = builtin_default(&home, settings.codriver.clone());
         let mut form = Form {
             catalog,
             paths,
@@ -341,13 +333,9 @@ impl Form {
             fov: settings.fov.unwrap_or(coords::FOV_DEGREES),
             chase_fov: settings.chase_fov.unwrap_or(CHASE_FOV_DEGREES),
             cockpit: settings.camera.cockpit,
-            volumes: settings.volumes.unwrap_or_default(),
-            spatial_sound: settings.spatial_sound.unwrap_or_default(),
-            intercom: settings.intercom.unwrap_or(false),
-            codriver: settings.codriver.unwrap_or(true),
+            sound: settings.sound,
+            codriver,
             codriver_mods: crate::command::CodriverMods::scan(&game_root),
-            codriver_pack,
-            builtin_pack,
             note_sources: Vec::new(),
             rsf_plugin: false,
             rsf_voices: Vec::new(),
@@ -361,19 +349,9 @@ impl Form {
             owned_notes: crate::codriver_packs::note_packs(&home),
             codriver_status: None,
             content: Default::default(),
-            codriver_voice: settings.codriver_voice.clone(),
-            codriver_style: settings.codriver_style.clone().unwrap_or_else(|| custom_codriver::DEFAULT_STYLE.into()),
             ghost: settings.ghost.clone().unwrap_or_default(),
             menu_sound: None,
-            hud: rbr_render::hud::options::Options {
-                show: settings.hud.unwrap_or(true),
-                mph: settings.mph.unwrap_or(false),
-                fps: settings.fps.unwrap_or(false),
-                stack: settings.pace_stack.unwrap_or(0),
-                card: settings.pace_card.unwrap_or_default(),
-                parts: settings.hud_hide.unwrap_or_default(),
-                layout: settings.hud_layout.unwrap_or_default(),
-            },
+            hud: settings.hud,
             graphics_defaulted: settings.grass.is_none()
                 && settings.windscreen.is_none()
                 && settings.relief.is_none()
@@ -517,21 +495,9 @@ impl Form {
             size: Some(self.size),
             fov: Some(self.fov),
             chase_fov: Some(self.chase_fov),
-            volumes: Some(self.volumes),
-            spatial_sound: Some(self.spatial_sound),
-            intercom: Some(self.intercom),
-            codriver: Some(self.codriver),
-            codriver_voice: self.codriver_voice.clone(),
-            codriver_style: Some(self.codriver_style.clone()),
-            codriver_pack: self.codriver_pack.clone(),
-            builtin_pack: self.builtin_pack.clone(),
-            hud: Some(self.hud.show),
-            mph: Some(self.hud.mph),
-            fps: Some(self.hud.fps),
-            pace_stack: Some(self.hud.stack),
-            pace_card: Some(self.hud.card),
-            hud_hide: Some(self.hud.parts),
-            hud_layout: Some(self.hud.layout),
+            sound: self.sound,
+            codriver: self.codriver.clone(),
+            hud: self.hud,
             grass: Some(self.graphics.grass),
             windscreen: Some(self.graphics.windscreen),
             relief: Some(self.graphics.relief),
@@ -670,40 +636,35 @@ mod tests {
     /// The built-in pack installs on first run and drives unless the settings choose otherwise.
     #[test]
     fn builtin_pack_installs_and_defaults() {
-        use crate::codriver_packs::{builtin, BUILTIN_PACK};
         let home = crate::test_dir("settings-builtin-default");
         std::fs::create_dir_all(&home).unwrap();
         // Fresh settings: the pack installs and is the default.
-        let (installed, pack, error) = builtin_default(&home, &Settings::default());
-        assert!(error.is_none(), "{error:?}");
-        assert_eq!(installed.as_deref(), Some(builtin::VOICE));
-        assert_eq!(pack.as_deref(), Some(BUILTIN_PACK));
+        let recorded = Codriver { builtin: Some(VOICE.into()), ..Codriver::default() };
+        let installed = Codriver { pack: Some(BUILTIN_PACK.into()), ..recorded.clone() };
+        assert_eq!(builtin_default(&home, Codriver::default()), (installed.clone(), None));
         assert!(builtin::present(&home));
         assert!(home.join("codrivers").join(BUILTIN_PACK).join("PaceNote.ini").is_file());
         // An explicit pack, voice, call style or switch-off keeps the saved source.
-        for settings in [
-            Settings { codriver_pack: Some("luppis".into()), ..Settings::default() },
-            Settings { codriver_voice: Some("Janne Laahanen EnNu A".into()), ..Settings::default() },
-            Settings { codriver_style: Some("Numeric.ini".into()), ..Settings::default() },
-            Settings { codriver: Some(false), ..Settings::default() },
+        for chosen in [
+            Codriver { pack: Some("luppis".into()), ..Codriver::default() },
+            Codriver { voice: Some("Janne Laahanen EnNu A".into()), ..Codriver::default() },
+            Codriver { style: "Numeric.ini".into(), ..Codriver::default() },
+            Codriver { on: false, ..Codriver::default() },
         ] {
-            let (_, pack, _) = builtin_default(&home, &settings);
-            assert_eq!(pack, settings.codriver_pack, "explicit choice respected");
+            let kept = Codriver { builtin: Some(VOICE.into()), ..chosen.clone() };
+            assert_eq!(builtin_default(&home, chosen), (kept, None), "explicit choice respected");
         }
-        // A saved default style is no choice: the pack still drives.
-        let plain = Settings { codriver_style: Some("Rbr.ini".into()), ..Settings::default() };
-        let (_, pack, _) = builtin_default(&home, &plain);
-        assert_eq!(pack.as_deref(), Some(BUILTIN_PACK));
         // An earlier built-in voice's record replaces the installed pack and keeps the saved choice.
         let earlier =
-            Settings { builtin_pack: Some("on".into()), codriver_pack: Some("luppis".into()), ..Settings::default() };
-        assert_eq!(builtin_default(&home, &earlier), (Some(builtin::VOICE.into()), Some("luppis".into()), None));
+            |pack: &str| Codriver { builtin: Some("on".into()), pack: Some(pack.into()), ..Codriver::default() };
+        let luppis = Codriver { pack: Some("luppis".into()), ..recorded.clone() };
+        assert_eq!(builtin_default(&home, earlier("luppis")), (luppis, None));
         assert!(builtin::present(&home));
         // Once recorded the saved choice stands, and a deletion stays deleted, whichever voice the record names.
         crate::codriver_packs::remove_voice(&home, BUILTIN_PACK).unwrap();
-        for record in [builtin::VOICE, "on"] {
-            let recorded = Settings { builtin_pack: Some(record.into()), ..Settings::default() };
-            assert_eq!(builtin_default(&home, &recorded), (Some(builtin::VOICE.into()), None, None));
+        for record in [VOICE, "on"] {
+            let deleted = Codriver { builtin: Some(record.into()), ..Codriver::default() };
+            assert_eq!(builtin_default(&home, deleted), (recorded.clone(), None));
             assert!(!builtin::present(&home));
         }
         std::fs::remove_dir_all(&home).unwrap();
@@ -907,21 +868,21 @@ mod tests {
         frame(&mut form, Vec::new());
         assert!(!form.unsaved() && !settings.exists());
 
-        form.volumes[Lever::Overall] = 0.5;
+        form.sound.volumes[Lever::Overall] = 0.5;
         assert!(form.unsaved());
         frame(&mut form, button(true));
         assert!(form.unsaved() && !settings.exists());
         frame(&mut form, button(false));
-        assert_eq!(read_settings(&settings).volumes, Some(form.volumes));
+        assert_eq!(read_settings(&settings).sound, form.sound);
 
         form.hud.mph = true;
         assert!(form.unsaved());
         ctx.memory_mut(|m| m.request_focus(field));
         frame(&mut form, Vec::new());
-        assert_eq!(read_settings(&settings).mph, Some(false));
+        assert!(!read_settings(&settings).hud.mph);
         ctx.memory_mut(|m| m.surrender_focus(field));
         frame(&mut form, Vec::new());
-        assert_eq!(read_settings(&settings).mph, Some(true));
+        assert!(read_settings(&settings).hud.mph);
 
         // An open browser's place waits for it to close.
         form.stage_browser.open_on(0, &[], None);

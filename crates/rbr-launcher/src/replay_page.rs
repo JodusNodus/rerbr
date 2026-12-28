@@ -667,9 +667,9 @@ impl Form {
             let args = viewer_args(
                 &path,
                 self.replays.view,
-                self.spatial_sound,
-                self.volumes,
-                self.intercom,
+                self.sound.spatial,
+                self.sound.volumes,
+                self.sound.intercom,
                 video.as_deref().map(|p| (p, self.replays.size, self.replays.fps)),
             );
             let mut command = self.viewer_command(&args);

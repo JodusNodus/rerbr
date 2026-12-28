@@ -1,10 +1,13 @@
 //! The HUD page: what shows while driving, and the pace notes on the screen.
 
 use egui::DragValue;
+use rbr_render::hud::layout::{Layout, SCALES};
 use rbr_render::hud::model::STACK_MAX;
-use rbr_render::hud::pace::{CardMode, CARD_SCALES};
-use rbr_render::hud::Part;
+use rbr_render::hud::options::Options;
+use rbr_render::hud::pace::{CardMode, PaceCard, CARD_SCALES};
+use rbr_render::hud::{Part, Parts};
 
+use crate::settings::keys::{on_off, text, Keys, Line};
 use crate::settings_page::label_cell;
 use crate::{kit, responsive, Form};
 
@@ -21,6 +24,62 @@ const PART_TIPS: [&str; Part::ALL.len()] = [
     "Each tyre's temperature and wear beside the dial: green at its best, blue too cold for full grip, red too hot",
     "A running chart of the pedals and the steering over the last 10 seconds",
 ];
+
+pub fn read(hud: &Options, keys: &Keys) -> Options {
+    Options {
+        show: keys.on_off("hud").unwrap_or(hud.show),
+        mph: keys.one_of("units", &[false, true], units).unwrap_or(hud.mph),
+        fps: keys.on_off("fps").unwrap_or(hud.fps),
+        stack: keys.ranged("pace_stack", 0..=STACK_MAX).unwrap_or(hud.stack),
+        card: PaceCard {
+            mode: keys.one_of("pace_card", &CardMode::ALL, CardMode::name).unwrap_or(hud.card.mode),
+            scale: keys.ranged("pace_card_scale", CARD_SCALES).unwrap_or(hud.card.scale),
+        },
+        parts: match (keys.get("hud_hide"), keys.get("hud_show")) {
+            (None, None) => None,
+            (hide, show) => Parts::hiding(&hide.unwrap_or_default())
+                .and_then(|parts| parts.with(&show.unwrap_or_default(), true))
+                .ok(),
+        }
+        .unwrap_or(hud.parts),
+        layout: match (keys.get("hud_layout"), keys.number::<u16>("hud_scale")) {
+            (None, None) => None,
+            (list, scale) => Layout::parse(&list.unwrap_or_default())
+                .map(|layout| Layout { scale: scale.filter(|s| SCALES.contains(s)).unwrap_or(100), ..layout })
+                .ok(),
+        }
+        .unwrap_or(hud.layout),
+    }
+}
+
+/// The HUD, its units and pace notes, then its parts' places.
+pub fn lines(hud: &Options) -> [Vec<Line>; 2] {
+    let scale = |percent: u16| Some(percent).filter(|percent| *percent != 100).and_then(text);
+    [
+        vec![
+            ("hud", on_off(hud.show)),
+            ("units", text(units(hud.mph))),
+            ("fps", on_off(hud.fps)),
+            ("pace_stack", text(hud.stack)),
+            ("pace_card", text(hud.card.mode.name())),
+            ("pace_card_scale", scale(hud.card.scale)),
+        ],
+        vec![
+            ("hud_hide", hud.parts.hidden()),
+            ("hud_show", hud.parts.shown()),
+            ("hud_scale", scale(hud.layout.scale)),
+            ("hud_layout", hud.layout.list()),
+        ],
+    ]
+}
+
+fn units(mph: bool) -> &'static str {
+    if mph {
+        "mph"
+    } else {
+        "kmh"
+    }
+}
 
 impl Form {
     /// The HUD page: the HUD and its parts on the left, the pace notes on the right.

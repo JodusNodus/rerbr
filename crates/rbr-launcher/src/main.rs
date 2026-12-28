@@ -212,7 +212,6 @@ use rbr_input::bindings::Bindings;
 use rbr_render::glass::model::Switch;
 use rbr_render::renderer::AntiAliasing;
 use rbr_sound::menu::MenuPlayer;
-use rbr_sound::mixer::Listening;
 use school_page::SchoolPage;
 use settings::{load, or_folder, read_settings, Gearboxes};
 use setup_page::SetupPage;
@@ -619,22 +618,12 @@ struct Form {
     /// The cockpit view's choices (`[camera]`: the head, the driver's arms, the co-driver and the car's wheel,
     /// `rbr_render::camera_prefs::Cockpit`), written when changed: the viewer owns the section.
     cockpit: rbr_render::camera_prefs::Cockpit,
-    /// The volumes (`viewer --volumes`).
-    volumes: rbr_sound::Volumes,
-    /// What the player listens on, for the car's sounds at their places on it (`viewer --spatial`).
-    spatial_sound: Listening,
-    /// The co-driver speaks over the helmets' intercom (`viewer --intercom`).
-    intercom: bool,
-    /// The co-driver calls the pace notes.
-    codriver: bool,
+    sound: sound_page::Sound,
+    codriver: codriver_page::Codriver,
     /// The co-driver mod: the active Pacenote plugin (the chosen local pack, else the game folder's; none
     /// without either), the voice chosen (none: the plugin's), the style and
     /// range set, and the stage's MyPacenotes notes.
     codriver_mods: Option<command::CodriverMods>,
-    /// The locally owned voice pack (`codriver_packs::VOICES_DIR`), or the game folder's plugin when unset.
-    codriver_pack: Option<String>,
-    /// The built-in co-driver pack's install record (`Settings::builtin_pack`: set at load, saved with the settings).
-    builtin_pack: Option<String>,
     /// The note files of every notes source (the owned packs, then the game folder's MyPacenotes), re-read by
     /// `rescan_codrivers`: the stage's notes are picked among them.
     note_sources: Vec<codriver_packs::NoteSource>,
@@ -663,8 +652,6 @@ struct Form {
     codriver_status: Option<Result<String, String>>,
     /// The shared Add (`content`): its run, its notice and the recent downloads.
     content: content::Add,
-    codriver_voice: Option<String>,
-    codriver_style: String,
     /// The quick race's ghost car.
     ghost: GhostChoice,
     /// The menus' sound, once something has played (`None` without an audio device).

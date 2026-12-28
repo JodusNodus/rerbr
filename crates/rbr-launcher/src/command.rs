@@ -850,7 +850,7 @@ impl Form {
         // A circuit session has no pace notes unless the Circuit page asks for them: no voice, no symbols, no stack.
         let notes = !self.catalog.map(stage.map).is_some_and(catalog::Map::free_roam)
             && (self.page != crate::pages::Page::Circuit || self.circuit.pace_notes);
-        let codriver = self.codriver && notes;
+        let codriver = self.codriver.on && notes;
         let mut hud = self.hud;
         if !notes {
             hud.stack = 0;
@@ -861,7 +861,7 @@ impl Form {
             // catalogue names, so the lookup works without an RSF stage list.
             let names = self.stage_note_names(&stage);
             let refs: Vec<&str> = names.iter().map(String::as_str).collect();
-            let mut args = codriver_base_args(mods, self.codriver_voice.as_deref(), &self.codriver_style);
+            let mut args = codriver_base_args(mods, self.codriver.voice.as_deref(), &self.codriver.style);
             // The notes picked for the stage (the owned packs' or the RSF install's MyPacenotes).
             if let Some(pick) = self.resolve_notes(&refs).filter(|_| !args.is_empty()) {
                 args.extend(["--pacenotes".into(), pick.file.display().to_string()]);
@@ -880,9 +880,9 @@ impl Form {
             size: self.size,
             fov: self.drive_fov(),
             chase_fov: self.chase_fov,
-            volumes: self.volumes,
-            spatial: self.spatial_sound,
-            intercom: self.intercom,
+            volumes: self.sound.volumes,
+            spatial: self.sound.spatial,
+            intercom: self.sound.intercom,
             codriver,
             hud,
             graphics: self.graphics,
@@ -1097,17 +1097,15 @@ impl Form {
             }
             if self.child.is_none() {
                 // The pause menu's Camera, HUD, Sound and Force feedback pages may have changed them.
-                let saved = crate::settings::read_settings(&self.paths.settings);
+                let saved = self.settings().read_file(&self.paths.settings);
                 self.cockpit = saved.camera.cockpit;
                 // Changed on the Camera page while it followed the screen: set by hand from now on.
                 let fov = saved.fov.unwrap_or(self.fov);
                 self.fov_from_screen &= fov == self.fov;
                 self.fov = fov;
                 self.chase_fov = saved.chase_fov.unwrap_or(self.chase_fov);
-                self.hud.parts = saved.hud_hide.unwrap_or(self.hud.parts);
-                self.hud.layout = saved.hud_layout.unwrap_or(self.hud.layout);
-                self.volumes = saved.volumes.unwrap_or(self.volumes);
-                self.spatial_sound = saved.spatial_sound.unwrap_or(self.spatial_sound);
+                (self.hud.parts, self.hud.layout) = (saved.hud.parts, saved.hud.layout);
+                (self.sound.volumes, self.sound.spatial) = (saved.sound.volumes, saved.sound.spatial);
                 self.ffb_cars = saved.ffb_cars;
                 self.ffb_load = saved.ffb_load;
                 self.ffb.settings.strength = saved.ffb.settings.strength;
@@ -1128,6 +1126,7 @@ impl Form {
 mod tests {
     use super::*;
     use crate::catalog::Catalog;
+    use crate::codriver_page::Codriver;
     use crate::graphics_page::{Quality, DEFAULT_GRAPHICS};
     use crate::physics::PhysicsProfile;
     use crate::settings::{load, read_settings, Settings, TyreSet, SEQUENTIAL};
@@ -1435,7 +1434,7 @@ mod tests {
             |form| {
                 let (replay, video) = (form.here().join("replays/1-track.rrp"), form.here().join("videos/1.mp4"));
                 let video = Some((video.as_path(), (1920, 1080), 60));
-                let (spatial, volumes, intercom) = (form.spatial_sound, form.volumes, form.intercom);
+                let (spatial, volumes, intercom) = (form.sound.spatial, form.sound.volumes, form.sound.intercom);
                 Some(crate::replay_page::viewer_args(&replay, "chase", spatial, volumes, intercom, video))
             },
         ),
@@ -2472,7 +2471,7 @@ mod tests {
         let mut form = load(&start, settings).unwrap();
         form.read_only = true;
         // Fresh settings: the built-in pack installs and drives, retail install or not.
-        assert_eq!(form.codriver_pack.as_deref(), Some(crate::codriver_packs::BUILTIN_PACK));
+        assert_eq!(form.codriver.pack.as_deref(), Some(crate::codriver_packs::BUILTIN_PACK));
         let installed = here.join(crate::codriver_packs::VOICES_DIR).join(crate::codriver_packs::BUILTIN_PACK);
         assert!(installed.join("PaceNote.ini").is_file());
         let defaults = launch(&mut form);
@@ -2484,15 +2483,15 @@ mod tests {
         let stepping = defaults[defaults.iter().position(|a| a == "--live").unwrap()..].to_vec();
 
         // An explicitly chosen voice of the install's plugin drives it.
-        form.codriver_pack = None;
-        form.codriver_voice = Some(voice.clone());
+        form.codriver.pack = None;
+        form.codriver.voice = Some(voice.clone());
         form.reselect_codriver();
         let retail = launch(&mut form);
         assert_eq!(value(&retail, "--codriver-mod"), Some(mods.dir.display().to_string()));
         assert_eq!(value(&retail, "--codriver-voice"), Some(voice.clone()));
 
-        form.codriver_voice = Some(voice.clone());
-        form.codriver_style = "Numeric.ini".into();
+        form.codriver.voice = Some(voice.clone());
+        form.codriver.style = "Numeric.ini".into();
         form.note_sources.clear();
         let custom = launch(&mut form);
         assert_eq!(value(&custom, "--codriver-voice"), Some(voice));
@@ -2501,8 +2500,8 @@ mod tests {
         assert!(value(&custom, "--pacenotes").is_none());
         assert_eq!(&custom[custom.iter().position(|a| a == "--live").unwrap()..], stepping);
 
-        form.codriver_voice = None;
-        form.codriver = false;
+        form.codriver.voice = None;
+        form.codriver.on = false;
         let muted = launch(&mut form);
         assert!(muted.iter().any(|a| a == "--no-codriver"));
         assert!(value(&muted, "--codriver-mod").is_none());
@@ -2548,13 +2547,13 @@ mod tests {
         let settings = Settings {
             map: Some(54),
             ngp_physics: Some(ngp.to_string_lossy().into_owned()),
-            codriver_pack: Some("download".into()),
+            codriver: Codriver { pack: Some("download".into()), ..Default::default() },
             ..Settings::default()
         };
         // The choices persist: written and read back.
         let text = settings.to_text();
         assert!(text.contains("codriver_pack = download\n"), "{text}");
-        assert_eq!(Settings::parse(&text).codriver_pack.as_deref(), Some("download"));
+        assert_eq!(Settings::parse(&text).codriver.pack.as_deref(), Some("download"));
         let mut form = load(&start, settings).unwrap();
         form.read_only = true;
         assert!(form.codriver_mods.is_some());
@@ -2579,7 +2578,7 @@ mod tests {
         assert_eq!(value(&again, "--codriver-mod"), Some(pack.display().to_string()));
         assert_eq!(&again[again.iter().position(|a| a == "--live").unwrap()..], stepping);
         // Mute keeps working with local packs chosen.
-        form.codriver = false;
+        form.codriver.on = false;
         let muted = launch(&mut form);
         assert!(muted.iter().any(|a| a == "--no-codriver"));
         assert!(value(&muted, "--codriver-mod").is_none());
@@ -2590,14 +2589,14 @@ mod tests {
         write(second.join("config/ranges/Voice.ini"), "[RANGE::50]\nSounds=1\nSnd0=50_1.ogg\n");
         write(second.join("sounds/other/ann/one_left.ogg"), "OggS fake");
         codriver_packs::import_path(&home, &second).unwrap();
-        form.codriver = true;
-        form.codriver_voice = Some("english/steve".into());
-        form.codriver_style = "Rbr.ini".into();
-        form.codriver_pack = Some("second".into());
+        form.codriver.on = true;
+        form.codriver.voice = Some("english/steve".into());
+        form.codriver.style = "Rbr.ini".into();
+        form.codriver.pack = Some("second".into());
         form.rescan_codrivers();
         form.normalize_codriver();
-        assert_eq!(form.codriver_voice, None);
-        assert_eq!(form.codriver_style, "Voice.ini");
+        assert_eq!(form.codriver.voice, None);
+        assert_eq!(form.codriver.style, "Voice.ini");
         // The pack without a PaceNote.ini speaks its discovered voice, and the normalized choices save.
         let switched = launch(&mut form);
         assert_eq!(value(&switched, "--codriver-voice").as_deref(), Some("other/ann"));

@@ -195,7 +195,7 @@ impl Form {
             let voices = std::mem::take(&mut self.content.voices_before);
             let new = self.owned_voices.iter().find(|p| p.problem.is_none() && !voices.contains(&p.name));
             if let Some(name) = new.map(|p| p.name.clone()).filter(|_| added(Refresh::Codriver)) {
-                (self.codriver, self.codriver_pack, self.codriver_voice) = (true, Some(name), None);
+                (self.codriver.on, self.codriver.pack, self.codriver.voice) = (true, Some(name), None);
             }
         }
         if touched(Refresh::Cars) {
@@ -508,7 +508,7 @@ mod tests {
         let added = form.catalog.maps.last().and_then(|m| m.btb()).map(|b| b.name.clone());
         assert_eq!(added.as_deref(), Some("Autio I Gravel"));
         assert!(form.owned_voices.iter().any(|p| p.name == "Janne Laahanen V3"));
-        assert_eq!(form.codriver_pack.as_deref(), Some("Janne Laahanen V3"));
+        assert_eq!(form.codriver.pack.as_deref(), Some("Janne Laahanen V3"));
         // The stage is Stages': Open goes to it.
         form.content_goto(&Goto::Stage("Autio I Gravel".into()));
         assert_eq!(form.page, Page::Stages);
