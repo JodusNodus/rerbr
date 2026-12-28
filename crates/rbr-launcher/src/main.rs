@@ -36,10 +36,9 @@
 //! the free-fly camera (`viewer --fov`), 30 to 120 degrees, default 50; `viewer --chase-fov` sets the chase view's, default 65. The viewer keeps
 //! the view last chosen and each car's camera nudges in the settings file's `[camera]` section (`viewer --cameras`,
 //! `rbr_render::camera_prefs`); the launcher carries that section over when it writes the file, and the Cameras row's
-//! "Reset this car's cameras" drops the selected car's nudges. The sound volume
-//! (`viewer --volume`) is linear, 0 to 4, default 1 (the game's); Positional sound (`viewer --spatial`, experimental, off by
-//! default) plays the car's sounds from their places on it and Rally sound (`viewer --cabin-sound`, likewise) as real cars were
-//! recorded, in drives and in replays; Over the intercom (`viewer --intercom`, off by default) gives the co-driver the
+//! "Reset this car's cameras" drops the selected car's nudges. The volumes
+//! (`viewer --volumes`, `rbr_sound::volumes`) are seven, in percent, 100 the game's own balance; Positional sound (`viewer
+//! --spatial`, experimental, off by default) plays the car's sounds from their places on it, in drives and in replays; Over the intercom (`viewer --intercom`, off by default) gives the co-driver the
 //! helmets' narrow voice. The Co-driver dropdown turns the pace notes off
 //! (`viewer --no-codriver`); the sound's rain is the viewer's, by the row's section (`--sky`). The co-driver voice,
 //! call style, distance calls and stage notes come from a co-driver pack copied into the player's folder
