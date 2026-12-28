@@ -131,6 +131,15 @@ impl Lsp {
     pub fn has_block(&self, path: &[&str]) -> bool {
         self.scope(path).is_ok()
     }
+
+    /// A surface which inherited every drive key from common.lsp can lack this block.
+    pub(crate) fn ensure_drive(&mut self) -> Result<(), String> {
+        if !self.has_block(&["CAR_ROOT", "Drive"]) {
+            let eol = if self.text.contains("\r\n") { "\r\n" } else { "\n" };
+            self.insert_first(&["CAR_ROOT"], "Drive", &format!("(\"Drive\"{eol}\t\t)"))?;
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -138,6 +147,18 @@ mod tests {
     use super::*;
 
     const T: &str = "((\"PhysicsEngine\"\n DefManager\n (\n  (\"Wheel\"\n\t(\"CAR_WHEEL_LF\"\n\t InverseMass\t0.0206 ; hub\n\t Tyre\n\t (\"Tyre\"\n\t  CarcassRadius_NGP\t0.305\n\t  InverseMass\t9\n\t  )\n\t))\n  (\"Wheel\"\n\t(\"CAR_WHEEL_RF\"\n\t InverseMass\t0.5\n\t))\n ))\n";
+
+    #[test]
+    fn a_surface_can_override_an_inherited_brake_without_replacing_its_drive() {
+        let mut lsp = Lsp::new("(\"CAR_ROOT\"\r\n  SetupSpec 0\r\n)\r\n".into());
+        lsp.ensure_drive().unwrap();
+        let path = &["CAR_ROOT", "Drive"];
+        lsp.insert_first(path, "BrakeRadiusEff_LF_NGP", "0.12").unwrap();
+        lsp.ensure_drive().unwrap();
+        assert_eq!(lsp.get(path, "BrakeRadiusEff_LF_NGP").unwrap(), "0.12");
+        assert_eq!(lsp.text.matches("\"Drive\"").count(), 1);
+        assert_eq!(lsp.text.matches('\n').count(), lsp.text.matches("\r\n").count());
+    }
 
     #[test]
     fn sets_in_the_named_block_only() {

@@ -84,6 +84,9 @@ impl Own {
             let put = |lsp: &mut Lsp, blocks: Option<&Blocks>, add: bool| -> Result<(), String> {
                 for (path, values) in blocks.into_iter().flatten() {
                     let path: Vec<&str> = path.split('/').filter(|b| !b.is_empty()).collect();
+                    if add && path == ["CAR_ROOT", "Drive"] {
+                        lsp.ensure_drive()?;
+                    }
                     for (key, value) in values {
                         match lsp.get(&path, key) {
                             Ok(_) => lsp.set(&path, key, value),

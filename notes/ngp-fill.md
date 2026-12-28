@@ -12,6 +12,10 @@ Decided 2026-12-25 (user): what a car is on NGP is settled where the car is made
 
 - rerbr-cars' `./car build` writes `ngp.json` beside `car.json` (`ngp-car own`): every value the fill below writes, by pack file, block
   and key, `*` for the three surfaces' shared ones. About 40 KB.
+- Brake pressures use each surface's resolved disc sizes. When these differ from the common file, the surface's
+  `CAR_ROOT/Drive` overrides the effective radius, disc mass, plate area and vent area as needed. The launcher
+  creates this block even on packs that originally inherited every brake key. Regenerate `ngp.json` to take up
+  changes in the conversion.
 - The launcher lays it over the NGP pack nearest the car among those the player has (`ngp_fill.rs`, `Own::lay_over`; once, into the
   installed `car.json`'s `ngp` namespace). A car without an `ngp.json` gets no namespace. The pack gives what is left: lights, body parts,
   thermal and damage constants, texts.

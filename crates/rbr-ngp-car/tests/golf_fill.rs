@@ -34,6 +34,36 @@ fn generated_bias_locks_read_back_once_on_every_surface() {
 }
 
 #[test]
+fn each_surface_uses_the_discs_its_brake_pressures_were_solved_for() {
+    let Some(rsf) = std::env::var_os("RBR_RSF").map(PathBuf::from) else { return };
+    let (peers, _) = load_peers(&default_dirs(Some(&rsf)));
+    let Some(mut car) = checks_spec() else { return };
+    for (surface, radius, mass) in [
+        ("tarmac", [0.1775, 0.15], [7.7, 6.2]),
+        ("gravel", [0.15, 0.15], [6.2, 6.2]),
+        ("snow", [0.15, 0.14], [6.2, 5.0]),
+    ] {
+        let patch = &mut car.setups.get_mut(&format!("default-{surface}")).unwrap().patch;
+        patch.insert("brakes.disc_radius".into(), radius.into());
+        patch.insert("brakes.disc_mass".into(), mass.into());
+    }
+    let own = rbr_ngp_car::own::Own::of(&car, &Default::default(), &peers).unwrap();
+    let files = export(&own.lay_over(&car, &peers).unwrap()).unwrap();
+    let read = rbr_ngp_car::import("generated", &files).unwrap().car;
+    for s in ["tarmac", "gravel", "snow"] {
+        let source = car.resolve(car.variant_for(s), car.default_setup_for(s)).unwrap().brakes;
+        let actual = read.resolve(read.variant_for(s), read.default_setup_for(s)).unwrap().brakes;
+        let bias = source.front_share.unwrap();
+        for i in 0..4 {
+            let radius = source.disc_radius[i / 2].unwrap() * 0.81;
+            let torque = source.total_torque.unwrap() * if i < 2 { bias } else { 1.0 - bias } / 2.0;
+            assert!((actual.wheels[i].effective_radius.unwrap() - radius).abs() < 1e-6, "{s} wheel {i}");
+            assert!((actual.max_torque(i).unwrap() - torque).abs() < 0.01, "{s} wheel {i}");
+        }
+    }
+}
+
+#[test]
 fn the_axles_stand_the_specs_wheelbase_and_track_apart_at_rest() {
     let Some(rsf) = std::env::var_os("RBR_RSF").map(PathBuf::from) else { return };
     let (mut peers, _) = load_peers(&default_dirs(Some(&rsf)));
