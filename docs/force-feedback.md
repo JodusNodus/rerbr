@@ -61,7 +61,7 @@ tyres" is on. If the wheel's smoothing setting is high, it smooths the texture a
 ## Trials on the physical car
 
 Three switches add something the physical car's force leaves out. They are off by default, each works on its own, and they
-do nothing on an NGP car. Find them in the launcher under Settings > Experimental, and in the pause menu's Force feedback
+do nothing on an NGP car. Find them in the launcher under Settings, Experimental force feedback, and in the pause menu's Force feedback
 page, so you can stop at a corner, switch one and drive on. The car drives the same with any of them, and records are kept.
 
 - **Drive shafts.** The normal force treats a front wheel as if it were bolted to its hub. In a front- or four-wheel-drive
