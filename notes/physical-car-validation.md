@@ -524,6 +524,10 @@ carcass's spring and damper. Same stiffnesses, friction law and half length; non
   patch's own 3-6 cm is added.
 - **Left out**: tips sliding their own way in combined slip (up to 306 N at 4 kN), the patch's own length, a turning patch's
   side force (about 400 N at 4 kN on a 5 m bend). The straight-line trail gives up to 30 N m more at 4 kN.
+- The turning patch's side force, not added: it points out of the bend, 444 N at 4 kN on a 5 m bend at no slip, 305 N at
+  4 deg, nothing from 9 deg, so the peak grip stays. Tried on the Golf (`v_left + turn a / 3`, flat tarmac, circles of
+  3.7-19 m, limit ramps, a handbrake turn): radius within 0.05 m, 0.004 g, body slip 0.3 deg, rim torque 0.4 N m, the
+  handbrake turn 0.8 deg of 160. Doubled, about twice that.
 - **Approximate**: the bore torque within 10 % on the spot, 30 % on bends; camber 0.4-0.7 of a full bend's.
 - **Open**: a locked wheel's held force turns up to 9 deg to the stiffer axis under 0.08 m/s (`V_MIN`).
 
