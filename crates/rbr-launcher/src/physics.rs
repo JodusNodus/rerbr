@@ -3,7 +3,6 @@
 //! and `rerbr --physics NAME` refuses it. Recordings keep their original profile.
 
 use egui::Ui;
-use rbr_render::hud::ffb_page::SHAFTS_HELP;
 
 use crate::catalog::Car;
 use crate::kit;
@@ -31,7 +30,6 @@ pub enum PhysicsProfile {
 const DOCS: &str = "https://github.com/JodusNodus/rerbr/blob/main/";
 const PHYSICS_PAGE: &str = "docs/experimental-physics.md";
 const FFB_PAGE: &str = "docs/force-feedback.md";
-const SHAFTS_PAGE: &str = "docs/force-feedback.md#drive-shafts-a-trial-on-the-physical-car";
 
 const PHYSICAL_HELP: &str = "ReRBR simulates the tyres, suspension, drivetrain and damage of every car. \
                              Times, ghosts, replays and championships are kept separately from NGP.";
@@ -241,14 +239,10 @@ pub fn settings_section(
     download
 }
 
-/// The force feedback's experiments, those the chosen car model has: the physical car's force is always from the tyres.
-pub fn ffb_section(ui: &mut Ui, ffb: &mut rbr_input::ffb::Options, physical: bool) {
+/// The force feedback's experiments, NGP's car's: the physical car's force is always from the tyres.
+pub fn ffb_section(ui: &mut Ui, ffb: &mut rbr_input::ffb::Options) {
     kit::group_label(ui, "Experimental force feedback", None);
     kit::panel(ui, |rows| {
-        if physical {
-            experiment(rows, "Force feedback", "Drive shafts", &mut ffb.shafts, SHAFTS_HELP, SHAFTS_PAGE);
-            return;
-        }
         experiment(rows, "Force feedback", "From the tyres", &mut ffb.tyres, FFB_HELP, FFB_PAGE);
         experiment(
             rows,

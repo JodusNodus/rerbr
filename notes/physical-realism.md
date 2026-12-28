@@ -325,7 +325,8 @@ form factor 0.6. Evidence and confidence per value in `notes/vehicle-dynamics-ev
 **Steering:** a rack with an arm of 0.08 m where the car has no geometry. Real arms are 0.13-0.15 m on longer racks;
 the lock angle is what is kept. No column friction, compliance or assist. Force feedback is computed from the tyre
 forces; the wheels' gyroscopic moment and the drive shafts' are not small (`notes/physical-car-validation.md`, "Against
-free bodies on joints"). The shafts' is a switch on trial (`--ffb-parts shafts`); the gyroscopic one is left out.
+free bodies on joints"). Both were tried in it and removed
+(`notes/physical-car.md`, "Force feedback").
 
 Not probed against any measurement: bump and roll steer. The hub-inertia error under large roll found in 0.1.11 was
 fixed in 0.1.12 (`tests/wheel_momentum.rs`).

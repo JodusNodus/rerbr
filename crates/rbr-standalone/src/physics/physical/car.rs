@@ -46,8 +46,6 @@ pub struct Physical {
     start_hint: f32,
     pub gearing: Gearing,
     pub(super) ffb_sensitivity: Option<f32>,
-    /// The drive shafts in the force feedback, on trial ([`Physical::set_ffb_shafts`]).
-    pub(super) ffb_shafts: bool,
     /// The frame words the race and the car fix ([`Rest`]).
     pub(super) rest: Rest,
     /// The control the last step took (the brake lamps, the FMOD block's brake).
@@ -99,7 +97,6 @@ impl Physical {
             start_hint,
             gearing: Gearing::of(spec, radii),
             ffb_sensitivity: None,
-            ffb_shafts: false,
             rest: Rest::default(),
             control: CarControl::default(),
             contacts: None,
