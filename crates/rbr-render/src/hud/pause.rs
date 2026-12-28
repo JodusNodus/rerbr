@@ -224,7 +224,8 @@ impl PauseMenu {
         }
         if let Some((item, yes)) = self.confirm {
             match nav {
-                Nav::Up | Nav::Down | Nav::Left | Nav::Right => self.confirm = Some((item, !yes)),
+                Nav::Up | Nav::Down => self.confirm = Some((item, !yes)),
+                Nav::Left | Nav::Right => {}
                 Nav::Select if yes => return Some(Outcome::Chosen(item)),
                 Nav::Select | Nav::Back => self.confirm = None,
             }
@@ -327,15 +328,15 @@ fn question(item: Item, game: Option<&str>, part: &str) -> (String, String, &'st
     }
 }
 
-/// Draws the menu down the left side: the first page and its questions over the dimmed game, our pages over the view as
-/// it is, the HUD's with `hud`'s parts. The hints name `device`'s keys.
-pub fn paint(ctx: &egui::Context, hud: &dyn super::Hud, menu: &PauseMenu, device: Device) {
+/// Draws the menu down the left side of `screen` (where the pointer finds it too): the first page and its questions over
+/// the dimmed game, our pages over the view as it is, the HUD's with `hud`'s parts. The hints name `device`'s keys.
+pub fn paint(ctx: &egui::Context, screen: Rect, hud: &dyn super::Hud, menu: &PauseMenu, device: Device) {
     if let Some(page) = menu.hud() {
-        hud_page::paint(ctx, hud, page, device);
+        hud_page::paint(ctx, screen, hud, page, device);
     } else if let Some(page) = menu.ffb() {
-        ffb_page::paint(ctx, page, device);
+        ffb_page::paint(ctx, screen, page, device);
     } else {
-        menu::paint(ctx, &menu.sheet(), device);
+        menu::paint(ctx, screen, &menu.sheet(), device);
     }
 }
 
@@ -487,7 +488,11 @@ mod tests {
         assert_eq!(menu.nav(Nav::Select), None);
         assert_eq!(menu.confirm, Some((Item::Retire, false)));
         assert_eq!(menu.sheet().title, "Retire from the rally?");
+        // Its rows are one over the other: only up and down pick between them.
         menu.nav(Nav::Left);
+        menu.nav(Nav::Right);
+        assert_eq!(menu.confirm, Some((Item::Retire, false)));
+        menu.nav(Nav::Up);
         assert_eq!(menu.nav(Nav::Select), chosen(Item::Retire));
     }
 }

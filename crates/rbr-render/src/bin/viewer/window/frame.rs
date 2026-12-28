@@ -467,6 +467,7 @@ impl App {
         if shown || !self.lost.is_empty() {
             // Spanned, the HUD and the menus go on the centre screen, or a curved panel's middle.
             running.overlay.set_region(running.hud_region());
+            let (_, menu_screen, _) = running.layout();
             let (gpu, menu) = (&running.gpu, &self.menu);
             let notice = self.notice.as_ref().filter(|(_, at)| at.elapsed().as_secs_f32() < NOTICE_SECONDS);
             running.overlay.draw_with(&gpu.device, &gpu.queue, &mut encoder, &view, (width, height), |ctx, hud| {
@@ -478,7 +479,7 @@ impl App {
                 if let Some(share) = restarting {
                     draw::notice(ctx, "Keep holding to restart the stage", Some(share));
                 }
-                menu.iter().for_each(|m| pause::paint(ctx, hud, m, self.device));
+                menu.iter().for_each(|m| pause::paint(ctx, menu_screen, hud, m, self.device));
                 self.results.iter().for_each(|m| result_actions::paint(ctx, m, self.device));
                 if let Some(ride) = demo_ride {
                     demo_hint(ctx, ride);
