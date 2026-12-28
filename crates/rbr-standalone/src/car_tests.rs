@@ -859,7 +859,7 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
             Ok(car)
         });
         let Some(spec) = imported else { continue };
-        // The held drag: the pad's air (NGP's atmosphere at sea level) on the core's true Cd (spec v4),
+        // The held drag: the pad's air (NGP's atmosphere at sea level) on the core's true Cd,
         // which is NGP's drag there exactly and the physical car's at its own air.
         let rho = 101300.0 / (287.0 * 293.15);
         let drag_b = match (spec.aero.drag_coefficient, spec.aero.frontal_area, spec.mass) {
