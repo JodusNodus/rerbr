@@ -345,6 +345,12 @@ NGP keeps the torque and gate and changes the curve and output (`car_body::ffb_c
     and at the 500 % cap in 6. Under 1 % maxed out is reached at 80-315 %, the p90 then at 0.81-0.90. At 0.65 it is
     above the setting in 8 of 22 and at the cap in 1, the wheel maxed out 0.4 % at most at the suggestion; the
     page's advice reads good for 18, lower for 3, raise for 1.
+  - Advice from 60 s of load, and "often" from 3 % maxed out (user, 2026-12-28; 20 s and 5 % before). Nine of the
+    player's drives rerun on the physical car (Saxo, Sierra, 037, Fiesta Rally2; tarmac and gravel): the Saxo at 250 %
+    maxed out 4.5-5.4 % of the drive, 13-17 % of its hard cornering, up to 0.8 s at a time; at the suggestion (285-295 %)
+    2.4 % and 7 %. The suggestion from 20 s of a drive was within 15 % of the whole drive's 47-100 % of the time (the
+    Saxo 185-390 %), from 60 s 73-100 %. The level holds: over 30 tarmac loads with a setting of the car's own the
+    setting is 1.01 times the suggestion in the median (0.77-1.35), over 20 gravel ones 1.16.
 - Smoothing (ours, 2026-11-12; `rbr_input::ffb::smooth`, `[ffb] smoothing`, 0-10 ms (user, 2026-11-12), default 0 = NGP's own, the
   levels sent unchanged): one pole on the magnitude in the wheel thread, by the thread's measured interval, before
   the dead zone; a pause drops it to 0 at once. Set on the launcher's Controls page and the pause menu's Force
@@ -368,7 +374,7 @@ NGP keeps the torque and gate and changes the curve and output (`car_body::ffb_c
     reaches full force sooner.
   - The sensitivity still sets the level (both meet at 0.65). The page's graph, "maxed out" and advice follow the
     linearity (`load::shaped`, `load::maxed_from`), and the suggestion (`load::suggested`) is the p90 at 0.65 raised
-    by 5 until the wheel maxes out under 5 % at it, so "raise to X" never names a percentage that still maxes out
+    by 5 until the wheel maxes out under 3 % at it, so "raise to X" never names a percentage that still maxes out
     often. The HUD's force and the stored load stay NGP's. Not tried on a wheel.
 - What the steering torque is made of (measured 2026-11-12 with a per-frame breakdown read at the wheel step's
   `AddADC`, since removed with its `--ffb-breakdown` and `--ffb-aligning` trial flags (user, 2026-11-12); the code is
