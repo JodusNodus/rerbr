@@ -77,7 +77,9 @@ inside: the gas temperature the pressure gives. Session means after five minutes
   `ROAD_CONDUCTION` and 0.67 mm of rubber to the tread for 4 mm put it at 50-66 °C, its warm-up and swings nearer the real
   ones. Fitted on half the drives in a copy of the heat step, the road's coefficient alone halves the error on the others
   (35 to 18 K). Not changed: the tread moves 0-3 K and the yaw error not at all. Do it before anything reads the skin.
-- **Real pressure rises 13 % (absolute) from cold**, about 0.35 bar. Ours stays as set.
+- **Real pressure rises 13 % (absolute) from cold**, about 0.35 bar. Ours stays as set, the hot value. From a stage's 35 °C to a
+  70 °C carcass the gas law gives 0.33 bar: by the pressure terms ([physical-setup.md](physical-setup.md)) our cold tyre's
+  cornering stiffness is 7-9 % low (worked out, not measured). The carcass it would follow warms as the real gas does.
 - Track tyres on a road car: warm-up and window carry over as mechanisms, not as a rally tyre's temperatures.
 
 ## Two Revs cars: does the steering give?
@@ -108,6 +110,14 @@ deg (steering less wheelbase x yaw / speed; needs no sideslip sensor):
 - **The yaw error is no judge here**: 54 % (Corvette) and 49 % (250 LM), because the car spins 41 and 15 times where the
   driver caught it. All that adds understeer lowers it, compliance too, also on the Corvette whose balance it spoils. A tenth more grip
   leaves 7 and 2 spins; the Corvette without its differential's lock under power 5.
+- **Grip: the first real check of `classic-tarmac`'s level.** Most lateral g held for 1 s: 250 LM 1.02-1.13 by outing, ours 1.13
+  (1.08-1.17 over the guesses); Corvette 1.19-1.24 at Palm Beach (up to 0.03 of it the road's slope), ours 1.04 (1.01-1.11).
+  Right for one, 10-15 % low for the other, which is why that one spins. Race tyres, not named: no reason to move it.
+- **Power and brakes in a turn: no common error.** Extra rear slip at the same lateral g, scratch analysis, 80 % range by bootstrap:
+  on power (0.25-0.5 g) Corvette 25 % (18-39), ours 28; 250 LM 2 % (-4-6), ours 26, and still 10 with a fifth more grip and no
+  differential lock. On the brakes 8 % (1-19) and 14; -4 % (-8-2) and 10. The 250 LM's is not explained.
+- **The answer to the wheel is on time**: steering to yaw at 0.8-1.3 Hz and 15-35 m/s takes 60-100 ms in all three cars, ours
+  within about 20 ms of each.
 - The first run had the Corvette's rear springs at 22 kN/m, stiffer than its measured roll allows; at 18 the result is the same.
 - Estimated: springs, CG height, yaw inertia, load transfer split, tyres, camber, brakes. The gear is read from engine speed.
 
