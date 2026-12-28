@@ -101,10 +101,6 @@ pub fn load_peers(dirs: &[PathBuf]) -> (Vec<Peer>, Vec<String>) {
     (peers, skipped)
 }
 
-pub fn drive_matches(a: Drive, b: Drive) -> bool {
-    a == b
-}
-
 pub fn default_dirs(rsf: Option<&Path>) -> Vec<PathBuf> {
     rsf.map(|r| vec![r.join("rsfdata/cars")]).unwrap_or_default()
 }

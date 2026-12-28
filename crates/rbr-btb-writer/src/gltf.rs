@@ -538,11 +538,6 @@ fn decode_image(bytes: &[u8], what: &str) -> Result<Image, String> {
 }
 
 /// A JPEG's RGBA texels, opaque.
-pub fn decode_jpeg(path: &Path) -> Result<Image, String> {
-    let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    decode_jpeg_bytes(bytes, &path.display().to_string())
-}
-
 fn decode_jpeg_bytes(bytes: Vec<u8>, what: &str) -> Result<Image, String> {
     let options =
         zune_core::options::DecoderOptions::default().jpeg_set_out_colorspace(zune_core::colorspace::ColorSpace::RGBA);

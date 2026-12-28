@@ -81,38 +81,6 @@ impl Curve {
     }
 }
 
-/// A two-dimensional table: `z` over a grid of `x` (columns) and `y` (rows), bilinear, edges held.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Curve2 {
-    pub x: Axis,
-    pub y: Axis,
-    pub z: Axis,
-    pub xs: Vec<f64>,
-    pub ys: Vec<f64>,
-    /// `values[row][column]`, `ys.len()` rows of `xs.len()`.
-    pub values: Vec<Vec<f64>>,
-}
-
-impl Curve2 {
-    /// The cell (index, fraction) of `v` on an ascending grid.
-    fn cell(grid: &[f64], v: f64) -> (usize, f64) {
-        match grid.iter().position(|g| *g >= v) {
-            None => (grid.len().saturating_sub(1), 0.0),
-            Some(0) => (0, 0.0),
-            Some(i) if grid[i] == grid[i - 1] => (i, 0.0),
-            Some(i) => (i - 1, (v - grid[i - 1]) / (grid[i] - grid[i - 1])),
-        }
-    }
-
-    pub fn at(&self, x: f64, y: f64) -> f64 {
-        let ((c, fx), (r, fy)) = (Self::cell(&self.xs, x), Self::cell(&self.ys, y));
-        let v = |r: usize, c: usize| self.values[r.min(self.ys.len() - 1)][c.min(self.xs.len() - 1)];
-        let top = v(r, c) + (v(r, c + 1) - v(r, c)) * fx;
-        let bottom = v(r + 1, c) + (v(r + 1, c + 1) - v(r + 1, c)) * fx;
-        top + (bottom - top) * fy
-    }
-}
-
 /// A patch over the core: field paths (the names provenance uses) to the field's JSON value, curves whole.
 /// Applied in order: the car, then a variant's patch, then the setup's ([`Car::resolve`]).
 pub type Patch = BTreeMap<String, serde_json::Value>;
@@ -867,19 +835,6 @@ mod tests {
         };
         assert_eq!((c.at(0.0), c.at(2000.0), c.at(9000.0)), (100.0, 150.0, 200.0));
         assert_eq!(c.peak(), Some((200.0, 3000.0)));
-    }
-
-    #[test]
-    fn a_2d_curve_is_bilinear() {
-        let c = Curve2 {
-            x: Axis::new("ride height", "m"),
-            y: Axis::new("pitch", "deg"),
-            z: Axis::new("lift", "N"),
-            xs: vec![0.0, 1.0],
-            ys: vec![0.0, 2.0],
-            values: vec![vec![0.0, 10.0], vec![20.0, 30.0]],
-        };
-        assert_eq!((c.at(0.5, 1.0), c.at(1.0, 0.0), c.at(5.0, 5.0), c.at(-1.0, 0.0)), (15.0, 10.0, 30.0, 0.0));
     }
 
     /// A saved setup is the car's default setup with the player's edits on top, on the surface's variant, and its JSON

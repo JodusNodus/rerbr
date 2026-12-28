@@ -112,7 +112,7 @@ whether deeper physics changes are worth it.
 
 Built: `crates/rbr-car-spec` and `crates/rbr-ngp-car` (pack -> car -> pack, `ngp-car coverage|import|export`). Every
 field optional; per-field `provenance` map (`Source`: measured, published, derived(rule), ac, ngp, guess; a field without
-an entry has the file's `source`, so numbers stay plain); `Curve`/`Curve2` with axis units; plain fields with
+an entry has the file's `source`, so numbers stay plain); `Curve` with axis units; plain fields with
 `variants`/`setups` patches over them (below); `namespaces`.
 
 - Namespace form: the pack's files verbatim, as lines of text, with `{{field}}` where the core owns a value. Not key records:
