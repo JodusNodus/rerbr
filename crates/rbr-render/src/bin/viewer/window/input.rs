@@ -421,9 +421,9 @@ impl App {
     /// the HUD page it takes the part of the HUD under it; let go, what it held keeps its place. Whether it was on
     /// something.
     pub fn menu_press(&mut self, pressed: bool) -> bool {
-        let pointer = self.results_pointer();
+        let pointer = self.pointer_on();
         let Some(menu) = &mut self.menu else { return false };
-        let Some((screen, pointer)) = pointer.filter(|_| pressed) else {
+        let Some((_, screen, pointer)) = pointer.filter(|_| pressed) else {
             let kept = menu.release().or(self.grab.take().map(|_| Outcome::Hud));
             self.apply(kept, true);
             return false;
@@ -442,9 +442,9 @@ impl App {
 
     /// The pointer moved over the open menu: it selects the row there, or what it holds follows it.
     pub fn menu_hover(&mut self) {
-        let (Some((screen, pointer)), Some(menu)) = (self.results_pointer(), &mut self.menu) else { return };
+        let (Some((hud, screen, pointer)), Some(menu)) = (self.pointer_on(), &mut self.menu) else { return };
         if let (Some(grab), Some(page)) = (&self.grab, menu.hud_mut()) {
-            page.drag(grab, screen, pointer);
+            page.drag(grab, hud, pointer);
             return;
         }
         let outcome = menu.hover(screen, pointer);

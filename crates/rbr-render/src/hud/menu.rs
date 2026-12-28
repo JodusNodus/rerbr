@@ -11,8 +11,10 @@ use egui::text::{LayoutJob, TextWrapping};
 use egui::{Align2, Color32, Context, FontId, Mesh, Painter, Pos2, Rect, Stroke, StrokeKind, Vec2};
 use rbr_input::nav::Nav;
 
-/// The panels' fill, and over the paused game behind the first page.
+/// The panels' fill, that of the one down the left side, which lies over parts of the HUD, and what dims the paused
+/// game behind the first page.
 pub const PANEL: Color32 = Color32::from_rgba_premultiplied(10, 11, 14, 232);
+const DOCKED: Color32 = Color32::from_rgba_premultiplied(11, 12, 15, 248);
 const VEIL: Color32 = Color32::from_black_alpha(90);
 /// The selected row's text and the titles, the other rows', and the captions'.
 pub const LIT: Color32 = Color32::from_gray(250);
@@ -149,18 +151,26 @@ impl Sheet {
         head + row * (k + 1) as f32 + GAP * self.rows[..=k].iter().filter(|r| r.gap).count() as f32
     }
 
-    /// The panel on `screen`.
+    /// The panel on `screen`, from its left edge unless it floats.
     pub fn panel(&self, screen: Rect) -> Rect {
+        let inwards = inwards(screen);
         if self.floats {
             let size = Vec2::new(FLOATING, self.down_to(self.rows.len() - 1) + 100.0);
-            return Rect::from_min_size(Pos2::new(screen.min.x + 24.0, screen.center().y - size.y / 2.0), size);
+            let at = Pos2::new(screen.min.x + 24.0 + inwards, screen.center().y - size.y / 2.0);
+            return Rect::from_min_size(at, size);
         }
-        Rect::from_min_size(screen.min, Vec2::new(DOCK.min(screen.width()), screen.height()))
+        Rect::from_min_size(screen.min, Vec2::new((DOCK + inwards).min(screen.width()), screen.height()))
+    }
+
+    /// The panel's part that holds the rows and the texts.
+    fn body(&self, screen: Rect) -> Rect {
+        let panel = self.panel(screen);
+        Rect::from_min_max(Pos2::new(panel.max.x - DOCK.min(panel.width()), panel.min.y), panel.max)
     }
 
     /// Row `k` on `screen`.
     pub fn place(&self, screen: Rect, k: usize) -> Rect {
-        let (panel, bottom) = (self.panel(screen), self.down_to(k));
+        let (panel, bottom) = (self.body(screen), self.down_to(k));
         let down = |y: f32| panel.min.y + y;
         Rect::from_x_y_ranges(
             panel.min.x + SIDE..=panel.max.x - SIDE,
@@ -192,6 +202,19 @@ impl Sheet {
         let [from, to] = track(self.place(screen, self.selected));
         ((pointer.x - from) / (to - from)).clamp(0.0, 1.0)
     }
+}
+
+/// How far a page stands in from the left of a `screen` wider than 16:9, a quarter of what it is wider: an ultrawide's
+/// edge is far from where the driver looks.
+fn inwards(screen: Rect) -> f32 {
+    (screen.width() - screen.height() * 16.0 / 9.0).max(0.0) / 4.0
+}
+
+/// Fills the whole window, of which `screen` is all or a part (a triple's centre screen, a curved panel's middle).
+pub fn veil(painter: &Painter, screen: Rect, colour: Color32) {
+    let mut painter = painter.clone();
+    painter.set_clip_rect(Rect::EVERYTHING);
+    painter.rect_filled(screen.expand2(Vec2::new(2.0 * screen.width(), 0.0)), 0.0, colour);
 }
 
 /// A slider's ends in its row's `place`.
@@ -267,20 +290,21 @@ pub trait Page {
     }
 }
 
-/// Draws `sheet`; the painter, and what is left of the panel under its help for a page's own drawing.
-pub fn paint(ctx: &Context, sheet: &Sheet, device: Device) -> (Painter, Rect) {
-    let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("menu")));
-    let screen = ctx.content_rect();
-    let panel = sheet.panel(screen);
+/// Draws `sheet` on `screen`, the menus' own ([`Overlay::draw_with`](super::Overlay::draw_with)'s may be a curved
+/// panel's middle only); the painter, and what is left of the panel under its help for a page's own drawing.
+pub fn paint(ctx: &Context, screen: Rect, sheet: &Sheet, device: Device) -> (Painter, Rect) {
+    let layer = egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("menu"));
+    let painter = Painter::new(ctx.clone(), layer, Rect::EVERYTHING);
     let tall = sheet.under.is_some();
     if tall {
-        painter.rect_filled(screen, 0.0, VEIL);
+        veil(&painter, screen, VEIL);
     }
     if sheet.floats {
-        painter.rect_filled(panel, 8.0, PANEL);
+        painter.rect_filled(sheet.panel(screen), 8.0, PANEL);
     } else {
-        dock(&painter, panel);
+        dock(&painter, sheet.panel(screen));
     }
+    let panel = sheet.body(screen);
     let left = panel.min.x + SIDE + INSET;
     let inner = panel.width() - 2.0 * (SIDE + INSET);
     let at = |y: f32| Pos2::new(left, panel.min.y + y);
@@ -350,10 +374,10 @@ pub fn paint(ctx: &Context, sheet: &Sheet, device: Device) -> (Painter, Rect) {
 
 /// The panel down the left side: dark, its right edge fading into the view.
 fn dock(painter: &Painter, panel: Rect) {
-    painter.rect_filled(panel, 0.0, PANEL);
+    painter.rect_filled(panel, 0.0, DOCKED);
     let (from, to) = (panel.max.x, panel.max.x + FADE);
     let mut mesh = Mesh::default();
-    for (x, colour) in [(from, PANEL), (to, Color32::TRANSPARENT)] {
+    for (x, colour) in [(from, DOCKED), (to, Color32::TRANSPARENT)] {
         mesh.colored_vertex(Pos2::new(x, panel.min.y), colour);
         mesh.colored_vertex(Pos2::new(x, panel.max.y), colour);
     }
@@ -415,7 +439,7 @@ fn chevron(painter: &Painter, at: Pos2, way: f32, colour: Color32) {
     painter.add(egui::Shape::line(points, Stroke::new(1.8, colour)));
 }
 
-/// What the keys do, each as a key cap and a word: from `at`, or centred on it.
+/// What the keys do, each as a key cap and a word: from `at`, or on a panel centred on it.
 pub fn hints(painter: &Painter, at: Pos2, centred: bool, hints: &[(&[&str], &str)]) {
     const HEIGHT: f32 = 19.0;
     let laid: Vec<_> = hints
@@ -431,6 +455,9 @@ pub fn hints(painter: &Painter, at: Pos2, centred: bool, hints: &[(&[&str], &str
         .collect();
     let width = laid.iter().map(|(_, _, wide, after)| wide + after).sum::<f32>() - 16.0;
     let mut x = if centred { at.x - width / 2.0 } else { at.x };
+    if centred {
+        painter.rect_filled(Rect::from_center_size(at, Vec2::new(width + 28.0, HEIGHT + 12.0)), 5.0, PANEL);
+    }
     for (galley, key, wide, after) in laid {
         let place = Rect::from_min_size(Pos2::new(x, at.y - HEIGHT / 2.0), Vec2::new(wide, HEIGHT));
         if key {
@@ -564,19 +591,41 @@ mod tests {
         assert!(!page.slide(0.3) && !page.on, "only a slider slides");
     }
 
+    /// On a curved panel egui's screen is the HUD's, the middle; the page still draws to the window's edge.
+    #[test]
+    fn a_page_draws_beside_the_hud_s_part_of_the_screen() {
+        let window = Rect::from_min_size(Pos2::ZERO, Vec2::new(1720.0, 720.0));
+        let middle = Rect::from_center_size(window.center(), Vec2::new(1280.0, 720.0));
+        let ctx = Context::default();
+        ctx.set_fonts(crate::fonts::definitions());
+        let sheet = Sheet { under: Some(String::new()), ..one().sheet() };
+        let mut drawn = Vec::new();
+        for _ in 0..2 {
+            let input = egui::RawInput { screen_rect: Some(middle), ..Default::default() };
+            let mut output = ctx.run_pass(input, |ctx| {
+                paint(ctx, window, &sheet, Device::Keys);
+            });
+            output.textures_delta.clear();
+            drawn = output.shapes;
+        }
+        let covers =
+            |at: Pos2| drawn.iter().any(|s| s.clip_rect.contains(at) && s.shape.visual_bounding_rect().contains(at));
+        assert!(covers(window.left_center()) && covers(window.right_center()));
+    }
+
     #[test]
     fn the_pointer_finds_the_rows_and_what_a_press_there_asks() {
-        // A spanned triple's centre screen starts away from the left.
-        for screen in [
-            Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 720.0)),
-            Rect::from_min_size(Pos2::new(1280.0, 0.0), Vec2::new(960.0, 720.0)),
-        ] {
+        // A spanned triple's centre screen starts away from the left; on an ultrawide the rows do.
+        for (at, width) in [(0.0, 1280.0), (1280.0, 960.0), (0.0, 1720.0), (0.0, 2560.0)] {
+            let screen = Rect::from_min_size(Pos2::new(at, 0.0), Vec2::new(width, 720.0));
             let mut sheet = one().sheet();
             for floats in [false, true] {
                 sheet.floats = floats;
+                assert_eq!(sheet.panel(screen).min.x == screen.min.x, !floats);
                 for k in 0..sheet.rows.len() {
                     let place = sheet.place(screen, k);
                     assert!(sheet.panel(screen).contains_rect(place));
+                    assert_eq!(place.min.x - at, if floats { 46.0 } else { 22.0 } + (width - 1280.0).max(0.0) / 4.0);
                     assert_eq!(sheet.at(screen, place.center()), Some(k));
                     let [left, right] = [place.left_center(), place.right_center()];
                     let press = |x: Pos2, by: f32| sheet.press(screen, k, x + Vec2::new(by, 0.0));

@@ -36,16 +36,14 @@ impl App {
         }
     }
 
-    /// The HUD's screen and the pointer on it, points.
-    pub fn results_pointer(&self) -> Option<(Rect, Pos2)> {
-        let (pointer, running) = (self.pointer?, &self.running);
-        let size = (running.config.width, running.config.height);
-        let (screen, scale) = rbr_render::hud::screen(running.hud_region(), size);
-        Some((screen, Pos2::new(pointer.x as f32, pointer.y as f32) / scale))
+    /// The HUD's screen, the pause menu's, and the pointer, points.
+    pub fn pointer_on(&self) -> Option<(Rect, Rect, Pos2)> {
+        let (hud, menu, scale) = self.running.layout();
+        self.pointer.map(|at| (hud, menu, Pos2::new(at.x as f32, at.y as f32) / scale))
     }
 
     pub fn results_hover(&mut self) {
-        if let Some((screen, pointer)) = self.results_pointer() {
+        if let Some((screen, _, pointer)) = self.pointer_on() {
             if let Some(menu) = &mut self.results {
                 menu.hover(screen, pointer);
             }
@@ -53,7 +51,7 @@ impl App {
     }
 
     pub fn results_click(&mut self) {
-        let item = self.results_pointer().and_then(|(screen, pointer)| self.results.as_ref()?.click(screen, pointer));
+        let item = self.pointer_on().and_then(|(screen, _, pointer)| self.results.as_ref()?.click(screen, pointer));
         if let Some(item) = item {
             self.choose_item(item);
         }

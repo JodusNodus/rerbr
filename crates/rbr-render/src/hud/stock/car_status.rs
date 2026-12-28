@@ -4,19 +4,25 @@
 
 use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Vec2};
 
-use super::{LAMP_ON, MARGIN, PAD, PANEL, RADIUS, TEXT};
+use super::{EMPTY, LAMP_ON, MARGIN, PAD, PANEL, RADIUS, TEXT};
+use crate::fonts::{medium, semibold};
 use crate::hud::model::{CarStatus, HudView, Lamp, BODYWORK, LAMPS, LEVELS};
 
 /// A level's colour: yellow, orange, red, then dark red once lost.
 fn colour(level: u8) -> Color32 {
     match level {
-        0 => Color32::from_white_alpha(45),
+        0 => EMPTY,
         1 => Color32::from_rgb(245, 205, 60),
         2 => Color32::from_rgb(245, 145, 40),
         3 => LAMP_ON,
-        _ => Color32::from_rgb(150, 25, 25),
+        _ => Color32::from_rgb(160, 28, 26),
     }
 }
+
+/// A row's height, the top view's and its column's width.
+const ROW: f32 = 20.0;
+const VIEW: Vec2 = Vec2::new(48.0, 78.0);
+const COLUMN: f32 = 62.0;
 
 /// Draws the status over the bottom left of `screen`: the card, and the lit lamps over it.
 pub fn paint(painter: &Painter, screen: Rect, s: &HudView) {
@@ -25,34 +31,26 @@ pub fn paint(painter: &Painter, screen: Rect, s: &HudView) {
         let rows = status.rows();
         let car = status.shows_car();
         if car || !rows.is_empty() {
-            let column = if car { 60.0 } else { 0.0 };
-            let height = (rows.len() as f32 * 18.0).max(if car { 78.0 } else { 0.0 });
-            let size = Vec2::new(column + 170.0, height + 2.0 * PAD);
+            let column = if car { COLUMN } else { 0.0 };
+            let listed = rows.len() as f32 * ROW;
+            let height = listed.max(if car { VIEW.y } else { 0.0 });
+            let size = Vec2::new(column + 164.0, height + 2.0 * PAD);
             let card = Rect::from_min_size(Pos2::new(screen.min.x + MARGIN, bottom - size.y), size);
             painter.rect_filled(card, RADIUS, PANEL);
             let inner = card.shrink(PAD);
             if car {
-                top_view(painter, Rect::from_min_size(inner.min, Vec2::new(48.0, height)), &status);
+                top_view(painter, Rect::from_min_size(inner.min, Vec2::new(VIEW.x, height)), &status);
             }
             for (i, (name, level)) in rows.into_iter().enumerate() {
                 let row = Rect::from_min_size(
-                    inner.min + Vec2::new(column, 18.0 * i as f32),
-                    Vec2::new(inner.width() - column, 18.0),
+                    inner.min + Vec2::new(column, (height - listed) / 2.0 + ROW * i as f32),
+                    Vec2::new(inner.width() - column, ROW),
                 );
-                let mark = Rect::from_center_size(row.left_center() + Vec2::new(2.0, 0.0), Vec2::new(4.0, 12.0));
-                painter.rect_filled(mark, 1.0, colour(level));
-                let at = row.left_center() + Vec2::new(12.0, 0.0);
-                painter.text(at, Align2::LEFT_CENTER, name, FontId::proportional(13.0), TEXT);
-                let word = LEVELS[usize::from(level.min(4))].to_uppercase();
-                painter.text(
-                    row.right_center(),
-                    Align2::RIGHT_CENTER,
-                    word,
-                    FontId::proportional(11.0),
-                    colour(level.min(3)),
-                );
+                painter.text(row.left_center(), Align2::LEFT_CENTER, name, FontId::new(13.5, medium()), TEXT);
+                let (word, ink) = (LEVELS[usize::from(level.min(4))], colour(level.min(3)));
+                painter.text(row.right_center(), Align2::RIGHT_CENTER, word, FontId::new(13.0, medium()), ink);
             }
-            bottom = card.min.y - 6.0;
+            bottom = card.min.y - 4.0;
         }
     }
     lamps(painter, Pos2::new(screen.min.x + MARGIN, bottom), s);
@@ -64,7 +62,7 @@ fn top_view(painter: &Painter, rect: Rect, status: &CarStatus) {
     let body = Rect::from_center_size(rect.center(), Vec2::new(26.0, 62.0));
     painter.rect_filled(body, 8.0, Color32::from_white_alpha(10));
     let outline = match status.systems[BODYWORK] {
-        0 => Color32::from_white_alpha(90),
+        0 => Color32::from_white_alpha(110),
         level => colour(level),
     };
     painter.rect_stroke(body, 8.0, (1.5, outline), egui::StrokeKind::Inside);
@@ -89,14 +87,14 @@ fn lamps(painter: &Painter, corner: Pos2, s: &HudView) {
             Lamp::Flashing if !s.flash_on => (PANEL, LAMP_ON),
             _ => (LAMP_ON, TEXT),
         };
-        let galley = painter.layout_no_wrap(spec.name.to_uppercase(), FontId::proportional(12.0), ink);
+        let galley = painter.layout_no_wrap(spec.name.to_owned(), FontId::new(13.0, semibold()), ink);
         let chip =
-            Rect::from_min_max(Pos2::new(left, corner.y - 22.0), Pos2::new(left + galley.size().x + 16.0, corner.y));
+            Rect::from_min_max(Pos2::new(left, corner.y - 24.0), Pos2::new(left + galley.size().x + 20.0, corner.y));
         painter.rect_filled(chip, RADIUS, fill);
         if fill == PANEL {
-            painter.rect_stroke(chip, RADIUS, (1.0, LAMP_ON), egui::StrokeKind::Inside);
+            painter.rect_stroke(chip, RADIUS, (1.5, LAMP_ON), egui::StrokeKind::Inside);
         }
         painter.galley(chip.center() - galley.size() / 2.0, galley, ink);
-        left = chip.max.x + 6.0;
+        left = chip.max.x + 4.0;
     }
 }
