@@ -998,7 +998,8 @@ Findings:
    driven wheel's shaft torque has a component about the steering axis, so the real lever of a drive force is scrub + R tan KPI (about
    69 mm for the Golf) against our 3 mm, and the shaft joints' angles (torque steer) are absent. An estimate (column / knuckle moment
    0.27, fitted from the lateral part, and the driven wheels' Fx difference 670 N rms 0.3-10 Hz in corners on the throttle against the
-   Fiesta's 235): the missing term is of the order of the whole force in corners (about 12 N m rms against 9.8), unverified. So the
+   Fiesta's 235): the missing term is of the order of the whole force in corners (about 12 N m rms against 9.8). The lever is
+   checked against a jointed car (`notes/physical-car-validation.md`, "Against free bodies on joints"), the size is not. So the
    real FWD car is muddier on the throttle than ours; our tarmac share is not the cause of the user's impression.
 4. Caster 4.5 (the rule's top): pad peak +5 % (69 -> 72), end / peak 0.07 -> 0.13, torque at the lateral peak 0.51 -> 0.55, stage
    force +4 %, R2 0.88 -> 0.89, and no handling cost (no pass flips; pitch-roll noise only). 6.0 deg (VW Motorsport's Golf IV kit car,
