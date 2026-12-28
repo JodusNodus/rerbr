@@ -587,8 +587,8 @@ pub fn fill_ngp(car: &mut Car, peers: &[Peer]) -> Result<FillReport, String> {
         .insert(0, format!("reference pack: {} (nearest by drive layout, gear count, mass and power)", peer.name));
     let report = std::mem::take(&mut pack.report);
     let pack_files = pack_files(pack);
-    // The source's locks are the core's already, and the pack has them as they stand.
-    let imported = crate::import_with(&source.name, &pack_files, false)?;
+    // The generated pack uses NGP lock units, including for its setup ranges.
+    let imported = crate::import(&source.name, &pack_files)?;
     let mut out = imported.car;
     let ratio_sources: Vec<(String, Option<Source>)> = ["LF", "RF", "LR", "RR"]
         .iter()

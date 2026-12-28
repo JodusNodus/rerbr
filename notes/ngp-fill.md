@@ -84,8 +84,8 @@ positions mixed from different cars are not a suspension.
   baseline shifts them with the wheelbase like the joints. Gr.A E30 (both axles refused): the car drifted off the
   line with 0.5 steering held and left the road at 28.7 m/s; the baseline's own tarmac.lsp in its place gave 40.3
   m/s, now 43.4 m/s, 0-100 15.0 -> 13.4 s (NGP E30 12.6 s, 42.4 m/s).
-- Differentials: an axle's `<Axle>DiffThrottle_00` and `Brake_00` (setup `VehicleControlUnit`) take AC's power and coast
-  lock.
+- Differentials: for a torque-biasing diff, `<Axle>DiffThrottle_00` and `Brake_00` take twice the core's power and
+  coast lock, capped at 0.99 (see [Differential locks](ngp.md#differential-locks)).
   An `AWD2` front diff is open (`0/0/0` in the spec): AC reads `[AWD2] FRONT_DIFF_*` and never uses them (the fronts
   are open on a massless carrier). `zl_nissan_skyline_r34` before/after: `FrontDiffThrottle/Brake_00` 0.5/0.03 -> 0/0,
   stage 504 (12000 steps): 0-100 11.00 -> 10.98 s, peak 46.1 m/s unchanged.
