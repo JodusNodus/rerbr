@@ -1,8 +1,8 @@
 //! The pause menu's Force feedback page, ours (`crate::hud::pause`; `rbr_input::ffb::Session`). Its rows: this car's
 //! NGP sensitivity on the drive's surface, "Use suggested" when there is a suggestion other than the sensitivity, the
 //! wheel's strength and smoothing (every car's), on NGP's car the force model (NGP's or the tyres', and with the tyres'
-//! the road's texture), on the physical car, whose force is always the tyres', a switch for its drive shafts
-//! (`rbr_input::ffb::Model`), and the reset of a car's own sensitivity to every car's.
+//! the road's texture, `rbr_input::ffb::Model`; the physical car's is always the tyres'), and the reset of a car's own
+//! sensitivity to every car's.
 //! Under them a graph of the wheel's force (NGP's curve, or a line with the force from the tyres:
 //! `rbr_input::ffb::shape`) at the sensitivity shown over the player's steering load with this car on this surface
 //! (`rbr_input::ffb::load`), the region where the wheel maxes out shaded, and one line of advice (`load::advice`). Left
@@ -39,8 +39,6 @@ pub enum Row {
     Force,
     /// With the tyres' on NGP's car: the road's texture.
     Texture,
-    /// On the physical car: what its drive shafts do to the steering.
-    Shafts,
     /// Sets the sensitivity to the suggestion.
     UseSuggested,
     /// With a sensitivity of the car's own: every car's again.
@@ -99,18 +97,16 @@ impl FfbPage {
     }
 
     /// The rows shown: Use suggested only with a suggestion other than the sensitivity, the force and
-    /// (with the tyres') the texture only on NGP's car, the drive shafts only on the physical car, the reset only with
-    /// something to reset.
+    /// (with the tyres') the texture only on NGP's car, the reset only with something to reset.
     fn rows(&self) -> Vec<Row> {
         let suggest = self.suggested().is_some_and(|p| p != self.value);
         let feel = [Row::Sensitivity, Row::UseSuggested, Row::Strength, Row::Smoothing];
         feel.into_iter()
-            .chain([Row::Force, Row::Texture, Row::Shafts, Row::Reset, Row::Back])
+            .chain([Row::Force, Row::Texture, Row::Reset, Row::Back])
             .filter(|&r| r != Row::UseSuggested || suggest)
             .filter(|&r| match r {
                 Row::Force => !self.model.physical,
                 Row::Texture => self.model.tyres && !self.model.physical,
-                Row::Shafts => self.model.physical,
                 Row::Reset => self.own,
                 _ => true,
             })
@@ -134,11 +130,10 @@ impl Page for FfbPage {
                 }
                 Row::Force => Control::Choice(if self.model.tyres { "From the tyres" } else { "NGP 7" }.into()),
                 Row::Texture => Control::Switch(self.model.surface),
-                Row::Shafts => Control::Switch(self.model.shafts),
                 Row::UseSuggested | Row::Reset => Control::Button,
                 Row::Back => Control::Back,
             };
-            Line::new(label(self, row), control).apart(matches!(row, Row::Force | Row::Shafts | Row::Reset))
+            Line::new(label(self, row), control).apart(matches!(row, Row::Force | Row::Reset))
         };
         Sheet {
             title: "Force feedback".into(),
@@ -168,7 +163,6 @@ impl Page for FfbPage {
             Row::Smoothing => return step(&SMOOTHING_RANGE, &mut self.smoothing, SMOOTHING_STEP),
             Row::Force => &mut self.model.tyres,
             Row::Texture => &mut self.model.surface,
-            Row::Shafts => &mut self.model.shafts,
             Row::UseSuggested | Row::Reset | Row::Back => return false,
         };
         *on = !*on;
@@ -206,7 +200,6 @@ fn label(page: &FfbPage, row: Row) -> String {
         Row::Smoothing => "Smoothing".into(),
         Row::Force => "Force".into(),
         Row::Texture => "Road texture".into(),
-        Row::Shafts => "Drive shafts (trial)".into(),
         Row::UseSuggested => match page.suggested().unwrap_or(page.value) {
             p if p >= *SENSITIVITY_RANGE.end() => format!("Use suggested ({p} %, the most)"),
             p => format!("Use suggested ({p} %)"),
@@ -215,11 +208,6 @@ fn label(page: &FfbPage, row: Row) -> String {
         Row::Back => "Back".into(),
     }
 }
-
-/// What the drive shafts' switch does, here and in the launcher's Settings.
-pub const SHAFTS_HELP: &str = "A trial: counts how the drive shafts and brakes hold the front wheels, which changes how \
-                               hard the throttle tugs at the wheel in a front- or four-wheel-drive car. Rear-wheel drive \
-                               barely changes.";
 
 /// What the selected row does.
 fn help(page: &FfbPage) -> String {
@@ -235,7 +223,6 @@ fn help(page: &FfbPage) -> String {
         Row::Texture => "Adds the bumps the front wheels ride over: rough on gravel and grass, smooth on tarmac and \
                          snow."
             .into(),
-        Row::Shafts => SHAFTS_HELP.into(),
         Row::UseSuggested => "Sets Sensitivity to the suggestion. You can change it again.".into(),
         Row::Reset => format!("Drops this car's own sensitivity: it takes every car's again, {} %.", page.global),
         Row::Back => String::new(),
@@ -434,20 +421,13 @@ mod tests {
         assert_eq!((model.bits(), Model::default().bits()), (5, 0));
     }
 
-    /// On the physical car the force is the tyres' line whatever the switches were, so the page shows no choice of it but
-    /// the drive shafts' switch, off to start with, which NGP's car has not.
+    /// On the physical car the force is the tyres' line whatever the switches were, so the page shows no choice of it.
     #[test]
-    fn the_physical_car_has_its_drive_shafts_in_place_of_the_force() {
+    fn the_physical_car_has_no_force_to_choose() {
         let mut p = FfbPage::new(0, 280, false, 280);
-        assert!(!p.rows().contains(&Row::Shafts));
-        p.model = Model { physical: true, tyres: true, surface: true, ..Model::default() };
+        p.model = Model { physical: true, tyres: true, surface: true };
         assert_eq!(p.linearity(), 100);
-        assert!(!p.rows().iter().any(|r| matches!(r, Row::Force | Row::Texture)));
-        for _ in 0..3 {
-            p.nav(Nav::Down);
-        }
-        assert_eq!((p.row(), value(&p, Row::Shafts), help(&p)), (Row::Shafts, "off".into(), SHAFTS_HELP.into()));
-        assert_eq!((p.nav(Nav::Right), p.model.shafts), (Some(Moved::Changed), true));
+        assert_eq!(p.rows(), [Row::Sensitivity, Row::Strength, Row::Smoothing, Row::Back]);
     }
 
     /// A page on tarmac at `value` over a load of `seconds` at x 42.5 (suggested 100 %).

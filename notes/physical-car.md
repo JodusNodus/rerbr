@@ -755,22 +755,23 @@ Progress, timing and the race flow come from the 1.02 loop as for NGP (`CarState
   (its bumps are in the tyres' loads): the viewer reads `--physics physical` from the live command
   (`Options::physical`, `Model::linearity`), the launcher's per-car advice and the pause page do too (no force
   choice shown there), and NGP's curve stays only the encoding between the step and the wheel thread. The menu's FORCE
-  reaches `Live::set_ffb_model`, which switches this car's drive shafts (below) and nothing else. Test: `live::tests::the_physical_car_s_force_takes_the_wheel_settings`
+  reaches `Live::set_ffb_model`, which leaves this car's force as it is. Test: `live::tests::the_physical_car_s_force_takes_the_wheel_settings`
   (RSF 101); the sensitivity and linearity are `rbr_input::ffb`'s own tests (the curve is NGP's).
   Gaps left: the steering-load histogram (`[ffb_load]`, the controls page's "maxed out" help) is keyed by car, not
   by physics, so a car's physical drives add to its NGP ones; with the scale below they are alike, and the help
   reads about right. `muted` and the override timer are NGP's car's, not read.
-- Drive shafts, a trial off by default (user, 2026-12-28), `--ffb-parts shafts`, a switch in the launcher and the pause
-  page (`realtime::FORCE_SHAFTS`; `Physical::set_ffb_shafts`). It changes the force only.
-  `Car::steer_shafts` is what the brake does not hold of the road's torque about the axle; it is the jointed car's to
-  0.12 of up to 19 units (`validation_multibody.rs`). Not in: the couple a shaft's bent joints give.
-  Measured (2026-12-28): the motion is bit-identical with it. On the player's own steering (six replays of older
-  physics rerun, 61 s at speed before they left the road; `--replay-trace`'s `torque`), at the rim it adds 0-34 %
-  to the force's rms and 1-113 % at 10-30 Hz, the most on the Sierra 4x4 and least on the 037. Golf, autopilot:
-  10-30 Hz 0.41 to 0.78 N m on RSF 504, 0.39 to 0.68 on 345.
+- No drive shafts in the force (user, 2026-12-28: the feel of grip and slip angle counts most): a trial of what the brake
+  does not hold of the road's torque about the axle, right against the jointed car to 0.12 of up to 19 units, was removed.
+  It is a clean function of the front wheels' drive difference (2.8 N m at the rim per kN on the Saxo, 3.7 on the Sierra).
+  Nine of the player's drives of 0.1.55 rerun with and without it, the front tyres' state fitted from the force over blocks
+  held out: slip angle R2 0.01-0.04 lower in all seven with driven fronts (the fits' own spread 0.01-0.05), sliding
+  the same but for the Saxo on the throttle in corners (AUC 0.94 to 0.92), the drive difference 0.02-0.12 higher, the
+  037 as it was. On the throttle in corners the Saxo's straightening fell from 5.5 to 2.3 N m and it pulled into the turn 38 %
+  of the time against 12, the Sierra 9 against 5; 3-30 Hz rose 25-50 %. The couple of the shafts' bent joints, not in it,
+  gives back about 0.5 N m on the Saxo (an estimate from the struts' travel).
 - No gyroscopic force from the front wheels' spin (user, 2026-12-28): the trial of it was removed. It tells the driver
   of the body's lean and one-sided bumps, nothing of the grip, and added 3-29 % to the force's rms.
-- `--ffb-parts` still reads `spin` and `column`, the removed trials, and does nothing for them: replays name them.
+- `--ffb-parts` names these trials in older replays' commands: read, and does nothing.
 - No steering friction or column give in the force (user, 2026-12-28): a third trial, a torsion bar with friction and
   drag, was removed the day it landed. It tells the driver nothing, hides small detail, and a wheel base has friction of
   its own. A rack's real friction, 1.5 N m over 0.5 degrees of rim, buzzed at 7-10 Hz on a simulated wheel base, whose

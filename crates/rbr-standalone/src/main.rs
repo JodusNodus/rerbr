@@ -286,9 +286,6 @@ fn live(args: &Args, data: &Data, race: &boot::Race, stage: &StageData) -> ExitC
             let damage = physical::race_damage(data, race, &car, fit);
             let rest = physical::Rest::of(&chosen.spec, race.surface, race.ffb_sensitivity);
             live.set_physical_car(car, &chosen.spec, physical::aids(race), rest);
-            if args.ffb_shafts {
-                live.set_ffb_model(rbr_recording::realtime::FORCE_SHAFTS);
-            }
             live.set_physical_damage(damage);
             eprintln!("rbr-standalone: our physical car ({}) on the stage, no NGP car", chosen.spec.name);
         } else {
@@ -439,7 +436,6 @@ fn autopilot_physical(args: &Args, out: &Path, data: &Data, race: &boot::Race, s
             .with_contacts(physical::scenery(handle), None);
         // The trace's ffb column: the force feedback's torque from the tyres before the curve.
         physical.set_ffb(physical::Rest::of(&chosen.spec, race.surface, race.ffb_sensitivity).sensitivity);
-        physical.set_ffb_shafts(args.ffb_shafts);
         let drove = autopilot::physical::drive_physical(
             &live,
             physical,
