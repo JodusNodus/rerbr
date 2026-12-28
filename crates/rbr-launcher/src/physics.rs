@@ -30,6 +30,7 @@ pub enum PhysicsProfile {
 const DOCS: &str = "https://github.com/JodusNodus/rerbr/blob/main/";
 const PHYSICS_PAGE: &str = "docs/experimental-physics.md";
 const FFB_PAGE: &str = "docs/force-feedback.md";
+const PARTS_PAGE: &str = "docs/force-feedback.md#trials-on-the-physical-car";
 
 const PHYSICAL_HELP: &str = "ReRBR simulates the tyres, suspension, drivetrain and damage of every car. \
                              Times, ghosts, replays and championships are kept separately from NGP.";
@@ -252,6 +253,9 @@ pub fn ffb_section(ui: &mut Ui, ffb: &mut rbr_input::ffb::Options) {
             SURFACE_HELP,
             FFB_PAGE,
         );
+        for ((name, help), on) in rbr_render::hud::ffb_page::PARTS.iter().zip(&mut ffb.parts) {
+            experiment(rows, "Force feedback", &format!("{name} (on the physical car)"), on, help, PARTS_PAGE);
+        }
     });
 }
 
