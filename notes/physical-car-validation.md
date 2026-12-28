@@ -494,9 +494,8 @@ side on ice, overrun, braking, handbrake, a dropped clutch, reverse). The clutch
 - **The mechanics agree**: the wheels within 0.3 rad/s where they change by 7-220, the crank within 0.9. It fails on each of:
   the split swapped, the overrun's loss, the lock's share doubled or its ramps swapped, 5 % on the clutch's reaction, the
   centre lock held under the handbrake, the viscous law linear.
-- **Open, a broken driveshaft** (`Driveline::live_mask`): plates with a preload still pass twice it to the wheel that is left
-  (160 N m at 80), where ours has none: a two wheel drive car stands where it should crawl. Past an open centre differential
-  nothing should drive; ours gives the other axle its share (689 N m a wheel against 25 in the test; no car of ours has one).
+- **A broken driveshaft** agrees too since 0.1.54, on all seven cars: the wheel that is left within 3 N m of up to 1130 (178 by
+  the shafts through plates with 80 of preload, 18 of it from the test's heavy stub).
 - **Open, a centre's preload** is taken as at the wheels; only the viscous rating goes through the final drive
   (`BuiltDiff::build`). None of our cars has one.
 
