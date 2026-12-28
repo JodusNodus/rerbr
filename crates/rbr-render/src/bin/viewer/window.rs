@@ -272,13 +272,34 @@ impl App {
         // lock takes a rotation below it.
         let rotation = ffb.rotation.filter(|_| scene.live.is_some() && !replay);
         let mut turns = ffb.wheel_rotation;
-        if let Some(degrees) = rotation.map(|r| ffb.wheel_rotation.unwrap_or(r)) {
-            match rbr_input::wheel_rotation::set(degrees) {
-                Ok(wheels) => {
-                    wheels.iter().for_each(|w| eprintln!("viewer: {} turns {} degrees", w.name, w.degrees));
-                    turns = turns.map(|t| wheels.first().map_or(t, |w| w.degrees));
+        let mut hardware_lock_applied = false;
+        if ffb.hardware_lock && scene.live.is_some() && !replay {
+            if let Some(degrees) = rotation {
+                if let Some(pad) = args.bindings.steering_axis() {
+                    match rbr_input::wheel_rotation::apply_hardware_lock(pad.device.vendor, pad.device.product, degrees)
+                    {
+                        Some(applied) => {
+                            eprintln!("viewer: {} hardware lock {} degrees", pad.device.format(), applied);
+                            hardware_lock_applied = true;
+                        }
+                        None => eprintln!(
+                            "viewer: hardware lock not applied (unsupported device or not found), falling back"
+                        ),
+                    }
                 }
-                Err(e) => eprintln!("viewer: wheel rotation not set: {e}"),
+            } else {
+                eprintln!("viewer: hardware lock needs Steering rotation set, falling back");
+            }
+        }
+        if !hardware_lock_applied {
+            if let Some(degrees) = rotation.map(|r| ffb.wheel_rotation.unwrap_or(r)) {
+                match rbr_input::wheel_rotation::set(degrees) {
+                    Ok(wheels) => {
+                        wheels.iter().for_each(|w| eprintln!("viewer: {} turns {} degrees", w.name, w.degrees));
+                        turns = turns.map(|t| wheels.first().map_or(t, |w| w.degrees));
+                    }
+                    Err(e) => eprintln!("viewer: wheel rotation not set: {e}"),
+                }
             }
         }
         let soft = SoftLock::new(rotation, turns);

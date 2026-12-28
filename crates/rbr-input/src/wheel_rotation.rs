@@ -3,7 +3,7 @@
 //! hid-fanatecff) give the wheel's HID device. The wheel then stops at that rotation and its steering axis spans it,
 //! so the full axis stays full lock. Each driver clamps the value to what its wheel can do (the G923's: 180 to 900);
 //! the rotation read back is the one set. Writing it needs the udev rule the wheel tools install (oversteer's
-//! `99-logitech-wheel-perms.rules`). Elsewhere no wheel is found.
+//! `99-logitech-wheel-perms.rules`). On Windows the actools "hardware lock" setters are tried for supported devices.
 
 use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
@@ -31,6 +31,13 @@ pub struct Wheel {
     range: PathBuf,
 }
 
+impl Wheel {
+    /// A wheel reported by a hardware lock setter (no sysfs range).
+    pub fn hardware_lock(name: String, degrees: u16) -> Wheel {
+        Wheel { name, degrees, range: PathBuf::new() }
+    }
+}
+
 /// The wheels whose rotation can be set.
 pub fn wheels() -> Vec<Wheel> {
     wheels_in(Path::new(HID_DEVICES))
@@ -39,6 +46,11 @@ pub fn wheels() -> Vec<Wheel> {
 /// Sets every wheel's rotation to `degrees`; the wheels as they are after, or why none could be set.
 pub fn set(degrees: u16) -> Result<Vec<Wheel>, String> {
     set_in(Path::new(HID_DEVICES), degrees)
+}
+
+/// Apply hardware wheel lock to a USB device (vendor/product). Returns applied degrees on success.
+pub fn apply_hardware_lock(vendor: u16, product: u16, degrees: u16) -> Option<u16> {
+    rbr_wheel_lock::apply_for_device(vendor, product, degrees)
 }
 
 fn wheels_in(root: &Path) -> Vec<Wheel> {

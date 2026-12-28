@@ -65,6 +65,8 @@ pub struct Options {
     /// (where its driver takes it, read back): the drive's rotation below it comes through the soft lock
     /// ([`crate::soft_lock`]). `None`: the drive's rotation is set on the wheel where its driver takes it.
     pub wheel_rotation: Option<u16>,
+    /// Apply steering rotation as a hardware wheel lock (supported USB wheels).
+    pub hardware_lock: bool,
     /// The smoothing's time constant, ms ([`smooth`]); 0 sends NGP's force as it is.
     pub smoothing: i32,
     /// The force from the tyres (the launcher's Settings > Experimental; `rbr-standalone --ffb-tyres`): a straight
@@ -93,6 +95,7 @@ impl Default for Options {
             rotation: None,
             rotation_per_car: false,
             wheel_rotation: None,
+            hardware_lock: false,
             smoothing: 0,
             tyres: false,
             surface: false,
@@ -130,6 +133,7 @@ impl Options {
             .get("wheel_rotation")
             .and_then(|v| v.parse().ok())
             .filter(|v| crate::wheel_rotation::DEGREES.contains(v));
+        out.hardware_lock = flag("hardware_lock", false);
         out.smoothing = section
             .get("smoothing")
             .and_then(|v| v.parse().ok())
@@ -162,7 +166,7 @@ impl Options {
         format!(
             "[ffb]\nenabled = {}\nstrength = {}\ninverse = {}\ndead_zone = {}\n\
              dead_zone_threshold = {}\nrate = {}\ndevice = {}\nsensitivity_gravel = {}\nsensitivity_tarmac = {}\n\
-             sensitivity_snow = {}\nrotation = {}\nrotation_per_car = {}\nwheel_rotation = {}\nsmoothing = {}\n\
+             sensitivity_snow = {}\nrotation = {}\nrotation_per_car = {}\nwheel_rotation = {}\nhardware_lock = {}\nsmoothing = {}\n\
              tyres = {}\nsurface = {}\nrev_lights = {}\n",
             u8::from(s.enabled),
             s.strength,
@@ -177,6 +181,7 @@ impl Options {
             self.rotation.map_or(String::new(), |d| d.to_string()),
             u8::from(self.rotation_per_car),
             self.wheel_rotation.map_or(String::new(), |d| d.to_string()),
+            u8::from(self.hardware_lock),
             self.smoothing,
             u8::from(self.tyres),
             u8::from(self.surface),
@@ -1410,6 +1415,7 @@ mod tests {
             rotation: Some(540),
             rotation_per_car: true,
             wheel_rotation: Some(900),
+            hardware_lock: false,
             smoothing: 8,
             surface: true,
             rev_lights: false,
@@ -1419,6 +1425,10 @@ mod tests {
         o.settings.inverse = true;
         o.settings.dead_zone = 0.04;
         assert_eq!(Options::parse(&o.to_text()), o);
+        let mut hl = o.clone();
+        hl.hardware_lock = true;
+        hl.wheel_rotation = None;
+        assert_eq!(Options::parse(&hl.to_text()), hl);
         assert_eq!(Options::parse("[controls]\nbrake = KeyB\n"), Options::default());
         assert_eq!(Options::parse("[ffb]\nstrength = 3\nrate = 0\n").settings.strength, 1.0);
         assert_eq!(Options::parse("[ffb]\nsmoothing = 900\n").smoothing, 10);

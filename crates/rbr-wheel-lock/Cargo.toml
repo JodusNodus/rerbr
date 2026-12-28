@@ -1,0 +1,21 @@
+[package]
+name = "rbr-wheel-lock"
+version = "0.1.0"
+edition = "2021"
+description = "Wheel hardware lock (steering rotation) for supported USB wheels"
+license = "GPL-3.0-or-later"
+
+[lib]
+name = "rbr_wheel_lock"
+path = "src/lib.rs"
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = [
+    "Win32_Devices_DeviceAndDriverInstallation",
+    "Win32_Devices_HumanInterfaceDevice",
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_IO",
+    "Win32_System_LibraryLoader",
+] }

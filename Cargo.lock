@@ -2479,6 +2479,7 @@ dependencies = [
  "rbr-formats",
  "rbr-gameplay",
  "rbr-recording",
+ "rbr-wheel-lock",
  "sdl3-sys",
  "windows",
  "winit",
@@ -2697,6 +2698,13 @@ dependencies = [
  "rerbr-water",
  "serde_json",
  "sha2",
+]
+
+[[package]]
+name = "rbr-wheel-lock"
+version = "0.1.0"
+dependencies = [
+ "windows",
 ]
 
 [[package]]

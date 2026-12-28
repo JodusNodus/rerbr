@@ -467,6 +467,8 @@ pub struct ControlsPage {
     scanned: Instant,
     /// The wheels whose rotation can be set, as last read, or why the last set failed.
     wheels: Result<Vec<Wheel>, String>,
+    /// Last applied hardware-lock target degrees (to refresh when per-car target changes, without writing on open).
+    applied_hardware_lock_target: Option<u16>,
     /// The last "Import from RSF"'s summary.
     ffb_status: Option<String>,
     /// The per-car force feedback list's search text.
@@ -486,6 +488,7 @@ impl ControlsPage {
             joysticks: None,
             scanned: Instant::now(),
             wheels: Ok(wheel_rotation::wheels()),
+            applied_hardware_lock_target: None,
             ffb_status: None,
             ffb_search: String::new(),
             ffb_devices: Vec::new(),
@@ -678,7 +681,7 @@ impl ControlsPage {
                 kit::panel(ui, |rows| {
                     self.pad_rows(rows, bindings, WHEEL);
                     invert_ui(rows, bindings);
-                    self.rotation_ui(rows, ffb, cars.get(car).map(|c| (c.name.as_str(), car_lock)));
+                    self.rotation_ui(rows, bindings, ffb, cars.get(car).map(|c| (c.name.as_str(), car_lock)));
                     rows.switch_row("Rev lights", Some(REV_LIGHTS_HELP), &mut ffb.rev_lights);
                 });
                 ui.add_space(14.0);
@@ -799,16 +802,21 @@ impl ControlsPage {
     /// The wheel's lock-to-lock rotation: as it is, the same for every car, or each car's own up to the degrees; how
     /// far the player's wheel turns; and what the selected car, `car` (its name and lock), gets from them. Set on the
     /// wheel when changed, and by the viewer when a drive starts.
-    fn rotation_ui(&mut self, rows: &mut Rows, ffb: &mut ffb::Options, car: Option<(&str, Option<u16>)>) {
+    fn rotation_ui(
+        &mut self,
+        rows: &mut Rows,
+        bindings: &Bindings,
+        ffb: &mut ffb::Options,
+        car: Option<(&str, Option<u16>)>,
+    ) {
         let mut commit = false;
         row_tip(rows, "Steering rotation", ROTATION_HELP, |ui| {
             const MODES: [(Option<bool>, &str); 3] =
                 [(None, "Wheel as it is"), (Some(false), "Same for every car"), (Some(true), "Each car's own, up to")];
             let mut mode = ffb.rotation.map(|_| ffb.rotation_per_car);
             let mut degrees = ffb.rotation.unwrap_or(900);
-            if let Some(per_car) = mode {
+            if mode.is_some() {
                 commit |= degrees_ui(ui, &mut degrees, "");
-                ffb.rotation_per_car = per_car;
             }
             let name = MODES.iter().find(|(m, _)| *m == mode).map_or("", |(_, n)| n);
             ComboBox::from_id_salt("rotation").selected_text(name).show_ui(ui, |ui| {
@@ -817,24 +825,84 @@ impl ControlsPage {
                 }
             });
             ffb.rotation = mode.map(|_| degrees);
+            if let Some(per_car) = mode {
+                ffb.rotation_per_car = per_car;
+            }
         });
         row_tip(rows, "Lock stop", LOCK_STOP_HELP, |ui| {
-            let mut soft = ffb.wheel_rotation.is_some();
+            #[derive(Clone, Copy, PartialEq, Eq)]
+            enum Mode {
+                Wheel,
+                Soft,
+                Hardware,
+            }
+            let mut mode = if ffb.hardware_lock {
+                Mode::Hardware
+            } else if ffb.wheel_rotation.is_some() {
+                Mode::Soft
+            } else {
+                Mode::Wheel
+            };
+            #[cfg(not(windows))]
+            if mode == Mode::Hardware {
+                mode = Mode::Wheel;
+            }
             let mut degrees = ffb.wheel_rotation.unwrap_or(900);
-            if soft {
+            if mode == Mode::Soft {
                 commit |= degrees_ui(ui, &mut degrees, "wheel set to ");
             }
-            const STOPS: [(bool, &str); 2] = [(false, "Wheel stops itself"), (true, "Soft lock")];
-            ComboBox::from_id_salt("lock-stop").selected_text(STOPS[usize::from(soft)].1).show_ui(ui, |ui| {
-                for (s, n) in STOPS {
-                    commit |= ui.selectable_value(&mut soft, s, n).changed();
+            const STOPS: &[(Mode, &str)] = &[
+                (Mode::Wheel, "Wheel stops itself"),
+                (Mode::Soft, "Soft lock"),
+                #[cfg(windows)]
+                (Mode::Hardware, "Hardware lock"),
+            ];
+            let selected = STOPS.iter().find(|(m, _)| *m == mode).map_or(STOPS[0].1, |(_, n)| *n);
+            ComboBox::from_id_salt("lock-stop").selected_text(selected).show_ui(ui, |ui| {
+                for &(m, n) in STOPS {
+                    commit |= ui.selectable_value(&mut mode, m, n).changed();
                 }
             });
-            ffb.wheel_rotation = soft.then_some(degrees);
+            ffb.wheel_rotation = (mode == Mode::Soft).then_some(degrees);
+            // Hardware lock uses Steering rotation (and per-car) as the target.
+            ffb.hardware_lock = mode == Mode::Hardware;
         });
         // On the wheel as the drive will: the wheel's own rotation when given, else the rotation.
-        if let Some(degrees) = ffb.rotation.filter(|_| commit).map(|r| ffb.wheel_rotation.unwrap_or(r)) {
-            self.wheels = wheel_rotation::set(degrees);
+        let hardware_target = if ffb.hardware_lock { ffb.rotation_for(car.and_then(|(_, l)| l)) } else { None };
+        let hardware_target_changed = ffb.hardware_lock
+            && self.applied_hardware_lock_target.is_some()
+            && hardware_target != self.applied_hardware_lock_target;
+        if commit || hardware_target_changed {
+            if ffb.hardware_lock {
+                if let Some(degrees) = hardware_target {
+                    if let Some(pad) = bindings.steering_axis() {
+                        if let Some(applied) =
+                            wheel_rotation::apply_hardware_lock(pad.device.vendor, pad.device.product, degrees)
+                        {
+                            let name = format!("{} (hardware lock)", pad.device.format());
+                            self.wheels = Ok(vec![Wheel::hardware_lock(name, applied)]);
+                            self.applied_hardware_lock_target = Some(degrees);
+                        } else {
+                            self.wheels =
+                                Err("hardware lock not supported for this wheel (or device not found)".to_owned());
+                            self.applied_hardware_lock_target = Some(degrees);
+                        }
+                    } else {
+                        self.wheels = Err("bind a steering wheel axis to use hardware lock".to_owned());
+                        self.applied_hardware_lock_target = Some(degrees);
+                    }
+                } else {
+                    self.wheels = Err("set Steering rotation to use hardware lock".to_owned());
+                    self.applied_hardware_lock_target = None;
+                }
+            } else {
+                self.applied_hardware_lock_target = None;
+                if let Some(degrees) = ffb.rotation.map(|r| ffb.wheel_rotation.unwrap_or(r)) {
+                    self.wheels = wheel_rotation::set(degrees);
+                } else {
+                    self.wheels = Ok(wheel_rotation::wheels());
+                }
+            }
         }
         let settable = matches!(&self.wheels, Ok(wheels) if !wheels.is_empty());
         let status = match &self.wheels {
@@ -1083,7 +1151,8 @@ const LOCK_STOP_HELP: &str = "How the wheel stops at full lock. Wheel stops itse
      rotation to the steering rotation and the wheel's own end stop holds it there. Linux only, with the Logitech and \
      Fanatec drivers. Soft lock: for Windows, macOS and other wheels. Enter the rotation your wheel is set to in its \
      own software (often 900°): ReRBR reaches full lock earlier and pushes the wheel back past it. A steering rotation \
-     above it, say a car of 1050 on a 900 wheel, reaches full lock at the wheel's end.";
+     above it, say a car of 1050 on a 900 wheel, reaches full lock at the wheel's end. Hardware lock: sets the wheel's \
+     physical rotation through the device (Logitech SDK / Thrustmaster HID and other supported wheels).";
 
 /// How the player shifts, and what goes with it: the automatic gears are simplified shifting's.
 fn shifting_ui(rows: &mut Rows, shifting: &mut Shifting, auto_gears: &mut bool) {
