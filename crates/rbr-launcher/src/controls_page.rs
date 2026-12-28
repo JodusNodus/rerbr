@@ -1244,11 +1244,11 @@ mod tests {
 
     const G923: Device = Device { vendor: 0x046d, product: 0xc266, index: 0 };
 
-    /// The per-car hover: each surface with 20 s of driving, at the car's own sensitivity there.
+    /// The per-car hover: each surface with 60 s of driving, at the car's own sensitivity there.
     #[test]
     fn the_per_car_hover_says_how_often_the_wheel_maxed_out() {
         let loads = ffb::Loads::parse(
-            "[ffb_load]\nrsf-81 gravel = 0,0,0,0,0,0,0,0,200\nrsf-81 tarmac = 0,300\nrsf-81 snow = 10\n",
+            "[ffb_load]\nrsf-81 gravel = 0,0,0,0,0,0,0,0,600\nrsf-81 tarmac = 0,600\nrsf-81 snow = 10\n",
         );
         // x 42.5 maxes out at 30 %, not at 100 %; snow has 1 s only.
         assert_eq!(

@@ -441,33 +441,33 @@ mod tests {
 
     #[test]
     fn the_status_says_what_to_do() {
-        assert_eq!(status(&page(100, 12.5)), "Drive a bit more on tarmac to see your steering load (12/20 s)");
+        assert_eq!(status(&page(100, 42.5)), "Drive a bit more on tarmac to see your steering load (42/60 s)");
         assert_eq!(
-            status(&page(30, 30.0)),
+            status(&page(30, 90.0)),
             "The wheel maxes out often (100 % of your driving): raise Sensitivity to about 100 %"
         );
         assert_eq!(
-            status(&page(65, 30.0)),
+            status(&page(65, 90.0)),
             "Your usual cornering sits high in the wheel's range (maxed out 0 %): raise Sensitivity to about 100 %"
         );
         assert_eq!(
-            status(&page(145, 30.0)),
+            status(&page(145, 90.0)),
             "Your cornering uses little of the wheel's range: lower Sensitivity to about 100 %, or raise Strength"
         );
         // Near the suggestion, a little below or above it, is good.
         for value in [70, 100, 140] {
-            assert_eq!(status(&page(value, 30.0)), "Good: your usual cornering sits mid-range (maxed out 0 %)");
+            assert_eq!(status(&page(value, 90.0)), "Good: your usual cornering sits mid-range (maxed out 0 %)");
         }
         // The graph reaches past where the wheel maxes out.
-        assert!(x_range(&page(200, 30.0)) > load::ratio_at(load::MAXED, 200));
+        assert!(x_range(&page(200, 90.0)) > load::ratio_at(load::MAXED, 200));
     }
 
     #[test]
     fn use_suggested_is_one_select_away() {
         // Not with too little driving, nor at the suggestion already.
-        assert!(!page(100, 12.5).rows().contains(&Row::UseSuggested));
-        assert!(!page(100, 30.0).rows().contains(&Row::UseSuggested));
-        let mut p = page(155, 30.0);
+        assert!(!page(100, 42.5).rows().contains(&Row::UseSuggested));
+        assert!(!page(100, 90.0).rows().contains(&Row::UseSuggested));
+        let mut p = page(155, 90.0);
         assert_eq!(
             p.rows(),
             [Row::Sensitivity, Row::UseSuggested, Row::Strength, Row::Smoothing, Row::Force, Row::Reset, Row::Back]
@@ -488,8 +488,8 @@ mod tests {
         );
         // At the cap the label says it is the most.
         let mut heavy = Load::default();
-        heavy.add(300.0, 30.0);
-        let p = FfbPage { load: heavy, ..page(100, 30.0) };
+        heavy.add(300.0, 90.0);
+        let p = FfbPage { load: heavy, ..page(100, 90.0) };
         assert_eq!(label(&p, Row::UseSuggested), "Use suggested (500 %, the most)");
     }
 }
