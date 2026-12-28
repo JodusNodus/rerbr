@@ -179,9 +179,12 @@ pub fn screenshot(scene: &mut Scene, args: &Args, path: &Path) -> Result<(), Box
         if frames > 0 && shot == 0 {
             time_frames(&gpu, &mut renderer, format, screen, (view_projection, sky_view_projection), args)?;
         }
+        // The menu's own screen: a triple's centre screen, else the whole image (`Running::layout`).
+        let region = args.screens.as_ref().filter(|_| spanned).map(|screens| triple::hud_region(screens, size));
+        let menu_screen = hud_overlay::screen(region, size).0;
         let paint = |ctx: &egui::Context, hud: &mut dyn hud_overlay::Hud| {
             readout.iter().for_each(|r| hud_overlay::paint_readout(ctx, hud, r));
-            menu.iter().for_each(|m| pause::paint(ctx, hud, m, Device::Keys));
+            menu.iter().for_each(|m| pause::paint(ctx, menu_screen, hud, m, Device::Keys));
             if menu.is_none() {
                 if let Some(actions) = scene.live.as_ref().and_then(|live| ResultsMenu::open(live.menu)) {
                     results::paint(ctx, &actions, Device::Keys);

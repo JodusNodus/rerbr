@@ -326,8 +326,8 @@ fn graph(painter: &egui::Painter, rect: Rect, page: &FfbPage) {
 }
 
 /// Draws the page with its graph and advice.
-pub fn paint(ctx: &egui::Context, page: &FfbPage, device: Device) {
-    let (painter, rest) = menu::paint(ctx, &page.sheet(), device);
+pub fn paint(ctx: &egui::Context, screen: Rect, page: &FfbPage, device: Device) {
+    let (painter, rest) = menu::paint(ctx, screen, &page.sheet(), device);
     graph(&painter, Rect::from_min_size(rest.min, Vec2::new(rest.width(), GRAPH)), page);
     let status = painter.layout(status(page), FontId::new(14.0, regular()), TEXT, rest.width());
     painter.galley(rest.min + Vec2::new(0.0, GRAPH + 38.0), status, TEXT);

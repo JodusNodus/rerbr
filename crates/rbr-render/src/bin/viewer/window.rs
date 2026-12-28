@@ -16,6 +16,7 @@ use crate::pacer::Pacer;
 use crate::scene::Scene;
 use crate::shown::{self};
 use crate::triple::{CurvedCache, Side};
+use egui::Rect;
 use feed::Feed;
 use input::shifter;
 use rbr_formats::data::Data;
@@ -138,13 +139,22 @@ impl Running {
         matches!(self.screens, Some(Screens::Triple(_))) && self.sides.is_empty()
     }
 
-    /// Where the HUD and the menus go in the window, `None` all of it ([`crate::triple::hud_region`]).
+    /// Where the HUD goes in the window, `None` all of it ([`crate::triple::hud_region`]).
     fn hud_region(&self) -> Option<[u32; 4]> {
         let size = (self.config.width, self.config.height);
         self.screens
             .as_ref()
             .filter(|screens| self.spanned() || matches!(screens, Screens::Curved(_)))
             .map(|screens| crate::triple::hud_region(screens, size))
+    }
+
+    /// The HUD's screen in the window and the pause menu's, points, and the pixels in one: a triple's centre screen has
+    /// both; a curved panel has the HUD in its middle and the menu from its edge, over all of it.
+    fn layout(&self) -> (Rect, Rect, f32) {
+        let size = (self.config.width, self.config.height);
+        let region = self.hud_region();
+        let (hud, scale) = rbr_render::hud::screen(region, size);
+        (hud, rbr_render::hud::screen(region.filter(|_| self.spanned()), size).0, scale)
     }
 }
 
