@@ -1,63 +1,26 @@
-//! The car description, version 3 (`notes/car-model.md`): what the car physically is, with where each number came from,
-//! curves as values, and a namespace per simulator for what only that simulator reads.
+//! The car description (`notes/car-model.md`): what the car physically is, with where each number came from, curves as
+//! values, and a namespace per simulator for what only that simulator reads.
 //!
-//! Version 1 ([`crate::CarSpec`], what the Assetto Corsa converter writes) keeps working beside it: [`Car::from_json`]
-//! reads a version 1 file by upgrading it ([`Car::from_v1`]; only `tyre_model` and the body's longitudinal-only
-//! `cg_x` have no v3+ place and are dropped, so a v1 file is a source to read, not a thing to write back), a version 2 file by migrating it
-//! (`migrate_v2`: the strut terms become lengths along the strut, the bump-stop figures per corner effective,
-//! a mapped diff's torque its scale torque), a version 3 file as it is; any other version is refused.
-//!
-//! **Everything is optional**: a source says what it knows. **Units** and **frame** as v1 (SI; ISO 8855), except that
-//! the origin of a car converted from a simulator's files is that simulator's own (an NGP pack's is about 0.2 m above the
-//! ground at its init pose, on the rear axle's `x` and the centre plane), and [`crate::parts::Reference`] says where the
-//! ground and the rear axle are in it: every position of a v2 car is relative to its source's origin, never silently to
-//! the ground. **Provenance** is a map from a field's name (`mass`, `brakes.wheel.LF.effective_radius`)
-//! to its [`Source`], not a wrapper on every number: the numbers stay plain, and a field without an entry has the
-//! source of the whole file (`Car::source`). **Variants and setups** ([`Variant`], [`Setup`]): the core fields are the car in its base configuration with its
-//! base setup; a variant (a hardware kit, e.g. NGP's per-surface files) and then a named setup patch field paths
-//! over it ([`Car::resolve`]).
+//! **Everything is optional**: a source says what it knows. **Units**: SI; rates along the element's own line
+//! ([`Corner`]). **Frame**: ISO 8855 (`x` forward, `y` left, `z` up). The origin of a car converted from a simulator's
+//! files is that simulator's own (an NGP pack's is about 0.2 m above the ground at its init pose, on the rear axle's `x`
+//! and the centre plane), and [`crate::parts::Reference`] says where the ground and the rear axle are in it: every
+//! position is relative to its source's origin, never silently to the ground. **Provenance** is a map from a field's name
+//! (`mass`, `brakes.wheel.LF.effective_radius`) to its [`Source`], not a wrapper on every number: the numbers stay plain,
+//! and a field without an entry has the source of the whole file (`Car::source`). **Variants and setups** ([`Variant`],
+//! [`Setup`]): the core fields are the car in its base configuration with its base setup; a variant (a hardware kit, e.g.
+//! NGP's per-surface files) and then a named setup patch field paths over it ([`Car::resolve`]).
 //!
 //! A **namespace** ([`Namespace`]) holds what a core field cannot: a simulator's own files, verbatim, with a hole
 //! (`{{field}}`) where the core owns a value. Core plus namespace write that simulator's car back exactly; the core alone
 //! is what every other model reads.
-use crate::parts::{AxleGeometry, Diffs, Reference, SetupParams, Suspension};
-use crate::{Downforce, Layout, Point};
+use crate::parts::{AxleGeometry, Diffs, Point, Reference, SetupParams, Suspension};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::Path;
 
-/// The version of this format; [`crate::VERSION`] is the first one's.
-pub const VERSION_2: u32 = 2;
-/// Version 3: the strut terms as lengths along the strut, the effective bump-stop figures per corner, the
-/// mapped diff's scale torque of its own, and the lock curves layered by surface (see [`Car::from_json`]).
-pub const VERSION_3: u32 = 3;
-/// Version 4: `aero.drag_coefficient` is the true dimensionless Cd (drag `0.5 rho Cd A v^2` at the air's
-/// density), where version 3 held an NGP pack's `DragCoefficient` as it stood (NGP's drag is
-/// `0.5 (rho / 1.2040719) Cd A v^2`, so its figure is Cd x 1.2040719); `tyres[a].spin_inertia` is new
-/// (optional). See [`migrate_v3`].
-pub const VERSION_4: u32 = 4;
-/// Version 5: the strut rates (`corners[w]` springs, helper, dampers, bump stops; `axles[a].anti_roll_bar`; the
-/// garage's ranges of them) are true element rates, whose force reaches the wheel by virtual work through the wheel's
-/// path. Version 4 held an NGP pack's figures as they stood: NGP loads its strut travel along the knuckle's slide axis,
-/// so its figures are the element's over `MR / c` (`rbr-ngp-car`'s `strut_rates`). Converting them needs the pack's
-/// pose, which only the NGP module computes: a version 4 car holding NGP strut rates is refused here
-/// ([`Car::from_json`]) and upgraded there (`rbr_ngp_car::upgrade`); any other car's rates were already the
-/// element's and read as they are. New optional fields: `tyres[a].hub_offset`, the knuckle points of `at_init`.
-pub const VERSION_5: u32 = 5;
-
-/// The namespace holes of NGP's strut rates (the ids `rbr-ngp-car` writes): a car whose namespace carries one holds
-/// NGP's figures in those fields.
-const NGP_STRUT_RATE_HOLES: [&str; 9] = [
-    "{{corner.spring.",
-    "{{corner.bump.",
-    "{{corner.rebound.",
-    "{{corner.fast_bump.",
-    "{{corner.helper_rate.",
-    "{{axle.roll_bar.",
-    "{{strut.bump_stop_rate",
-    "{{strut.bump_stop_damping",
-    "{{strut.fast_rebound_damping_axle.",
-];
+/// The version of the format. [`Car::from_json`] refuses a file of another.
+pub const VERSION: u32 = 5;
 
 /// Where a number came from.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -248,6 +211,15 @@ pub enum IdleControl {
     Stop,
 }
 
+/// Which wheels the engine drives.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Layout {
+    Fwd,
+    Rwd,
+    Awd,
+}
+
 /// The gearbox, final drive and what the engine's power loses on the way.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Driveline {
@@ -383,6 +355,17 @@ impl Brakes {
         let w = &self.wheels[wheel];
         Some(self.pad_friction? * self.max_pressure[wheel / 2]? * w.piston_area? * w.effective_radius?)
     }
+}
+
+/// Downforce at a stated speed.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Downforce {
+    /// The speed the forces are given at, m/s (the force grows with its square).
+    pub reference_speed: f64,
+    /// Downforce on the front axle at the reference speed, N.
+    pub front: f64,
+    /// Downforce on the rear axle at the reference speed, N.
+    pub rear: f64,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -602,9 +585,10 @@ pub struct Lights {
     pub dash: Option<Backlight>,
 }
 
-/// A car, version 3.
+/// A car.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Car {
+    /// [`VERSION`].
     pub version: u32,
     pub name: String,
     /// Its class or group as the source names it (`Rally 2`, `Group B`), when listed: identity, not physics.
@@ -628,7 +612,7 @@ pub struct Car {
     pub mass: Option<f64>,
     /// About the centre of gravity, kg m²: `[roll (x), pitch (y), yaw (z)]`.
     pub inertia: Option<[f64; 3]>,
-    /// The centre of gravity in the frame of [`crate`], m.
+    /// The centre of gravity in the frame of this module, m.
     pub cg: Option<Point>,
     pub wheelbase: Option<f64>,
     /// Where the ground and the rear axle are in this car's frame (derived view).
@@ -671,667 +655,10 @@ pub struct Car {
 /// The wheels' names in the order of the arrays.
 pub const WHEELS: [&str; 4] = ["LF", "RF", "LR", "RR"];
 
-/// A version 2 layered value as a surface map (its base under `tarmac`): `on(s)` is the entry for `s`, else `tarmac`'s.
-fn mig_values(v: Option<&serde_json::Value>) -> BTreeMap<String, f64> {
-    let mut out = BTreeMap::new();
-    let Some(v) = v else { return out };
-    if let Some(b) = v.get("base").and_then(|b| b.as_f64()) {
-        out.insert("tarmac".into(), b);
-    }
-    if let Some(o) = v.get("overrides").and_then(|o| o.as_object()) {
-        for (s, x) in o {
-            if let Some(x) = x.as_f64() {
-                out.insert(s.clone(), x);
-            }
-        }
-    }
-    out
-}
-
-fn mig_on(m: &BTreeMap<String, f64>, s: &str) -> Option<f64> {
-    m.get(s).copied().or_else(|| m.get("tarmac").copied())
-}
-
-fn mig_plain_of(map: &BTreeMap<String, f64>) -> Option<f64> {
-    ["tarmac", "gravel", "snow"].iter().find_map(|s| map.get(*s)).or_else(|| map.get("base")).copied()
-}
-
-fn mig_insert_patch(
-    patches: &mut BTreeMap<String, serde_json::Map<String, serde_json::Value>>,
-    surface: String,
-    path: &str,
-    value: serde_json::Value,
-) {
-    patches.entry(surface).or_default().insert(path.to_owned(), value);
-}
-
-fn mig_patch_map(
-    map: &BTreeMap<String, f64>,
-    plain: Option<f64>,
-    path: &str,
-    var_patches: &mut BTreeMap<String, serde_json::Map<String, serde_json::Value>>,
-    setup_patches: &mut BTreeMap<String, serde_json::Map<String, serde_json::Value>>,
-    setup_dest: &dyn Fn(&str) -> bool,
-) {
-    for (s, v) in map {
-        if s == "base" || Some(*v) == plain {
-            continue;
-        }
-        if setup_dest(s) {
-            mig_insert_patch(setup_patches, s.clone(), path, serde_json::json!(*v));
-        } else {
-            mig_insert_patch(var_patches, s.clone(), path, serde_json::json!(*v));
-        }
-    }
-}
-
-/// A v2 layered object (`{base, overrides}`) as plain base value and its per-surface overrides; any other
-/// value is already plain.
-fn mig_plain_parts(value: &serde_json::Value) -> (serde_json::Value, BTreeMap<String, serde_json::Value>) {
-    if let Some(obj) = value.as_object() {
-        if obj.contains_key("base") || obj.contains_key("overrides") {
-            let plain = obj.get("base").cloned().unwrap_or(serde_json::Value::Null);
-            let mut overrides = BTreeMap::new();
-            if let Some(ov) = obj.get("overrides").and_then(|v| v.as_object()) {
-                for (s, v) in ov {
-                    overrides.insert(s.clone(), v.clone());
-                }
-            }
-            return (plain, overrides);
-        }
-    }
-    (value.clone(), BTreeMap::new())
-}
-
-/// One v2 layered field at `segs` becomes its plain base value in `root`; each override becomes a patch at
-/// `path` (the surface's default setup where `setup_dest`, else its variant).
-fn mig_convert(
-    root: &mut serde_json::Value,
-    segs: &[&str],
-    path: &str,
-    setup_dest: bool,
-    var_patches: &mut BTreeMap<String, serde_json::Map<String, serde_json::Value>>,
-    setup_patches: &mut BTreeMap<String, serde_json::Map<String, serde_json::Value>>,
-) {
-    fn get_mut<'a>(mut v: &'a mut serde_json::Value, segs: &[&str]) -> Option<&'a mut serde_json::Value> {
-        for seg in segs {
-            v = match v {
-                serde_json::Value::Array(arr) => arr.get_mut(seg.parse::<usize>().ok()?)?,
-                serde_json::Value::Object(map) => map.get_mut(*seg)?,
-                _ => return None,
-            };
-        }
-        Some(v)
-    }
-    let Some(field) = get_mut(root, segs) else { return };
-    let (plain, overrides) = mig_plain_parts(field);
-    *field = plain;
-    for (surface, value) in overrides {
-        if setup_dest {
-            mig_insert_patch(setup_patches, surface, path, value);
-        } else {
-            mig_insert_patch(var_patches, surface, path, value);
-        }
-    }
-}
-
-/// `StrutDimZ` of a wheel in a surface file of an `ngp` namespace (the migration's one geometry constant), read
-/// from the block that follows the wheel's. `None` where the file or the key is absent (an AC spec): the migrated
-/// lengths then stay in the old coordinate, offset from the strut's foot by that constant on every surface alike,
-/// so every difference the physics takes is unchanged.
-fn mig_dim_z(root: &serde_json::Value, w: usize, surface: &str) -> Option<f64> {
-    let block = ["CAR_WHEEL_LF", "CAR_WHEEL_RF", "CAR_WHEEL_LB", "CAR_WHEEL_RB"][w];
-    let files = root.get("namespaces")?.get("ngp")?.get("files")?.as_array()?;
-    let file = files.iter().find(|f| {
-        f.get("name").and_then(|n| n.as_str()).is_some_and(|n| n.eq_ignore_ascii_case(&format!("{surface}.lsp")))
-    })?;
-    let lines = file.get("lines")?.as_array()?;
-    let text: Vec<&str> = lines.iter().filter_map(|l| l.as_str()).collect();
-    let joined = text.join(" ");
-    let tokens: Vec<&str> = joined.split_whitespace().collect();
-    let start = tokens.iter().position(|t| t.contains(block))?;
-    // Skip the block's own name token, then stop at the next wheel's.
-    for i in (start + 1)..tokens.len() {
-        if tokens[i].contains("CAR_WHEEL_") {
-            break;
-        }
-        if tokens[i].trim_matches(|c| c == '"' || c == '(' || c == ')') == "StrutDimZ" {
-            return tokens.get(i + 1).and_then(|t| t.trim_matches(|c| c == '(' || c == ')').parse().ok());
-        }
-    }
-    None
-}
-
-/// The field path a migrated provenance/setup entry names (or `None` to drop it). Setup ranges the old field
-/// carried in a simulator's own units keep that simulator's name for the parameter.
-fn mig_field(path: &str, kinds: &BTreeMap<String, String>, setup: bool) -> Option<String> {
-    // A range an older build left in its namespace name, which today's mapping names a core field.
-    if setup {
-        if let Some(rest) = path.strip_prefix("ngp:SpringDamperOptions") {
-            if let Some((block, stem)) = rest.split_once('.') {
-                if stem == "HelperSpringStiffness" {
-                    if let Some(w) = ["LF", "RF", "LB", "RB"].iter().position(|b| *b == block) {
-                        return Some(format!("corners.{}.helper_spring_rate", WHEELS[w]));
-                    }
-                }
-            }
-        }
-    }
-    let parts: Vec<&str> = path.split('.').collect();
-    let wheel = |name: &str| WHEELS.iter().position(|w| *w == name);
-    if parts.len() == 3 && parts[0] == "corners" {
-        let w = wheel(parts[1])?;
-        let block = ["LF", "RF", "LB", "RB"][w];
-        let head = format!("corners.{}", parts[1]);
-        return Some(match parts[2] {
-            "spring_free_length" if setup => format!("ngp:SpringDamperOptions{block}.SpringLength"),
-            "spring_free_length" => format!("{head}.spring_free_strut_length"),
-            "helper_spring_min_length" if setup => format!("ngp:SpringDamperOptions{block}.HelperSpringMinLength"),
-            "helper_spring_min_length" => return None,
-            "helper_spring_length" if setup => format!("ngp:SpringDamperOptions{block}.HelperSpringLength"),
-            "helper_spring_length" => format!("{head}.helper_spring_span"),
-            "bump_stop_pos" => format!("{head}.bump_stop_length"),
-            "droop_stop_pos" => format!("{head}.droop_stop_length"),
-            _ => path.to_owned(),
-        });
-    }
-    if parts.len() == 3 && parts[0] == "axles" {
-        let first = if parts[1] == "front" { "LF" } else { "LR" };
-        let head = format!("corners.{first}");
-        return Some(match parts[2] {
-            "bump_stop_rate" if setup => "ngp:DriveOptions.BumpStopStiffness".into(),
-            "bump_stop_rate" => format!("{head}.bump_stop_rate"),
-            "bump_stop_damping" if setup => "ngp:DriveOptions.BumpStopDamping".into(),
-            "bump_stop_damping" => format!("{head}.bump_stop_damping"),
-            "bump_stop_damping_rebound" if setup => "ngp:DriveOptions.BumpStopDampingRebound".into(),
-            "bump_stop_damping_rebound" => format!("{head}.bump_stop_damping_rebound"),
-            "fast_rebound_damping" => format!("{head}.fast_rebound_damping"),
-            "fast_rebound_threshold" => format!("{head}.fast_rebound_threshold"),
-            _ => path.to_owned(),
-        });
-    }
-    if parts.len() == 4 && parts[0] == "driveline" && parts[1] == "diffs" && parts[3] == "preload_torque" {
-        let field =
-            if kinds.get(parts[2]).map(String::as_str) == Some("mapped") { "scale_torque" } else { "preload_torque" };
-        return Some(format!("driveline.diffs.{}.{field}", parts[2]));
-    }
-    Some(path.to_owned())
-}
-
-/// A version 2 car as version 3: the strut terms become lengths along the strut from its foot (the old values
-/// plus the wheel's `StrutDimZ` from its namespace, where one is carried), the bump stop's effective figures
-/// resolve the axle-over-corner override the old build applied, a mapped diff's torque becomes its scale torque,
-/// and each old per-surface override becomes a patch: into that surface's `default-<surface>` setup where the
-/// field is a setup field, else into its variant (the base value is the plain field). Provenance and setup
-/// names follow.
-fn migrate_v2(text: &str) -> Result<Car, String> {
-    let mut root: serde_json::Value = serde_json::from_str(text).map_err(|e| format!("car: {e}"))?;
-    let kinds: BTreeMap<String, String> = ["centre", "front", "rear"]
-        .into_iter()
-        .filter_map(|d| {
-            let k = root.get("driveline")?.get("diffs")?.get(d)?.get("kind")?.as_str()?;
-            Some((d.to_owned(), k.to_owned()))
-        })
-        .collect();
-    let get = |path: &[&str]| -> Option<serde_json::Value> {
-        let mut v = &root;
-        for p in path {
-            v = v.get(p).or_else(|| p.parse::<usize>().ok().and_then(|i| v.get(i)))?;
-        }
-        Some(v.clone())
-    };
-    // The old per-corner figures the namespace rewrite below still needs (verbatim values and axle presence).
-    struct MigCorner {
-        hmin: BTreeMap<String, f64>,
-        rate: BTreeMap<String, f64>,
-        damp: BTreeMap<String, f64>,
-        axle_rate: BTreeMap<String, f64>,
-        axle_damp: BTreeMap<String, f64>,
-    }
-    let mut captured: Vec<MigCorner> = Vec::new();
-    let corners = root.get("corners").and_then(|c| c.as_array()).cloned().unwrap_or_default();
-    let axles = root.get("axles").and_then(|c| c.as_array()).cloned().unwrap_or_default();
-    let mut var_patches: BTreeMap<String, serde_json::Map<String, serde_json::Value>> = BTreeMap::new();
-    let mut setup_patches: BTreeMap<String, serde_json::Map<String, serde_json::Value>> = BTreeMap::new();
-    let mut new_corners = Vec::new();
-    for (w, old) in corners.iter().enumerate().take(4) {
-        let axle = axles.get(w / 2);
-        let platform = mig_values(get(&["suspension", &w.to_string(), "platform_height"]).as_ref());
-        let free = mig_values(old.get("spring_free_length"));
-        let hmin = mig_values(old.get("helper_spring_min_length"));
-        let hlen = mig_values(old.get("helper_spring_length"));
-        let bump_pos = mig_values(old.get("bump_stop_pos"));
-        let droop_pos = mig_values(old.get("droop_stop_pos"));
-        let corner_rate = mig_values(old.get("bump_stop_rate"));
-        let corner_damp = mig_values(old.get("bump_stop_damping"));
-        let axle_rate = mig_values(axle.and_then(|a| a.get("bump_stop_rate")));
-        let axle_damp = mig_values(axle.and_then(|a| a.get("bump_stop_damping")));
-        let axle_rebound = mig_values(axle.and_then(|a| a.get("bump_stop_damping_rebound")));
-        captured.push(MigCorner {
-            hmin: hmin.clone(),
-            rate: corner_rate.clone(),
-            damp: corner_damp.clone(),
-            axle_rate: axle_rate.clone(),
-            axle_damp: axle_damp.clone(),
-        });
-        let mut surfaces: Vec<String> = Vec::new();
-        for m in [
-            &free,
-            &hmin,
-            &hlen,
-            &bump_pos,
-            &droop_pos,
-            &corner_rate,
-            &corner_damp,
-            &axle_rate,
-            &axle_damp,
-            &axle_rebound,
-            &platform,
-        ] {
-            for s in m.keys() {
-                if !surfaces.contains(s) {
-                    surfaces.push(s.clone());
-                }
-            }
-        }
-        let (mut spring, mut span, mut bump, mut droop, mut rate, mut damp, mut rebound) = (
-            BTreeMap::new(),
-            BTreeMap::new(),
-            BTreeMap::new(),
-            BTreeMap::new(),
-            BTreeMap::new(),
-            BTreeMap::new(),
-            BTreeMap::new(),
-        );
-        for s in &surfaces {
-            let dim = mig_dim_z(&root, w, s).unwrap_or(0.0);
-            if let Some(f) = mig_on(&free, s) {
-                spring
-                    .insert(s.clone(), dim + mig_on(&platform, s).unwrap_or(0.0) + f + mig_on(&hmin, s).unwrap_or(0.0));
-            }
-            if let (Some(h), Some(m)) = (mig_on(&hlen, s), mig_on(&hmin, s)) {
-                span.insert(s.clone(), h - m);
-            }
-            if let Some(p) = mig_on(&bump_pos, s) {
-                bump.insert(s.clone(), dim + p);
-            }
-            if let Some(p) = mig_on(&droop_pos, s) {
-                droop.insert(s.clone(), dim + p);
-            }
-            if let Some(v) = mig_on(&axle_rate, s).or_else(|| mig_on(&corner_rate, s)) {
-                rate.insert(s.clone(), v);
-            }
-            let d = mig_on(&axle_damp, s).or_else(|| mig_on(&corner_damp, s));
-            if let Some(v) = d {
-                damp.insert(s.clone(), v);
-            }
-            if let Some(v) = mig_on(&axle_rebound, s).or(d) {
-                rebound.insert(s.clone(), v);
-            }
-        }
-        let mut c = old.clone();
-        let Some(obj) = c.as_object_mut() else { continue };
-        for key in [
-            "spring_free_length",
-            "helper_spring_min_length",
-            "helper_spring_length",
-            "bump_stop_pos",
-            "droop_stop_pos",
-        ] {
-            obj.remove(key);
-        }
-        let wheel_name = WHEELS[w];
-        let plain_value = |v: Option<f64>| v.map_or(serde_json::Value::Null, |x| serde_json::json!(x));
-        for (field, map, setup_dest) in [
-            ("spring_free_strut_length", &spring, true),
-            ("helper_spring_span", &span, true),
-            ("bump_stop_length", &bump, false),
-            ("droop_stop_length", &droop, false),
-        ] {
-            let plain = mig_plain_of(map);
-            obj.insert(field.into(), plain_value(plain));
-            mig_patch_map(
-                map,
-                plain,
-                &format!("corners.{wheel_name}.{field}"),
-                &mut var_patches,
-                &mut setup_patches,
-                &|_| setup_dest,
-            );
-        }
-        for (field, map, axle_map) in [("bump_stop_rate", &rate, &axle_rate), ("bump_stop_damping", &damp, &axle_damp)]
-        {
-            let plain = mig_plain_of(map);
-            obj.insert(field.into(), plain_value(plain));
-            mig_patch_map(
-                map,
-                plain,
-                &format!("corners.{wheel_name}.{field}"),
-                &mut var_patches,
-                &mut setup_patches,
-                &|s| mig_on(axle_map, s).is_some(),
-            );
-        }
-        {
-            let plain = mig_plain_of(&rebound);
-            obj.insert("bump_stop_damping_rebound".into(), plain_value(plain));
-            mig_patch_map(
-                &rebound,
-                plain,
-                &format!("corners.{wheel_name}.bump_stop_damping_rebound"),
-                &mut var_patches,
-                &mut setup_patches,
-                &|s| mig_on(&axle_rebound, s).is_some() || mig_on(&axle_damp, s).is_some(),
-            );
-        }
-        if let Some(fr) = axles.get(w / 2).and_then(|a| a.get("fast_rebound_damping")).cloned() {
-            obj.insert("fast_rebound_damping".into(), fr);
-        }
-        if let Some(frt) = axles.get(w / 2).and_then(|a| a.get("fast_rebound_threshold")).cloned() {
-            obj.insert("fast_rebound_threshold".into(), frt);
-        }
-        new_corners.push(c);
-    }
-    if let Some(arr) = root.get_mut("corners").and_then(|c| c.as_array_mut()) {
-        *arr = new_corners;
-    }
-    if let Some(arr) = root.get_mut("axles").and_then(|c| c.as_array_mut()) {
-        for a in arr.iter_mut() {
-            if let Some(obj) = a.as_object_mut() {
-                for key in [
-                    "bump_stop_rate",
-                    "bump_stop_damping",
-                    "bump_stop_damping_rebound",
-                    "fast_rebound_damping",
-                    "fast_rebound_threshold",
-                ] {
-                    obj.remove(key);
-                }
-            }
-        }
-    }
-    for d in ["centre", "front", "rear"] {
-        if let Some(diff) = root.get_mut("driveline").and_then(|v| v.get_mut("diffs")).and_then(|v| v.get_mut(d)) {
-            if let Some(obj) = diff.as_object_mut() {
-                if kinds.get(d).map(String::as_str) == Some("mapped") {
-                    if let Some(pre) = obj.remove("preload_torque") {
-                        obj.insert("scale_torque".into(), pre);
-                    }
-                }
-            }
-        }
-    }
-    // Every other layered field of v2 becomes plain (its base value), its per-surface overrides patches:
-    // a setup field's into that surface's default setup, else into its variant. The setup parameters'
-    // ranges are variant patches (`setup.<parameter>.<min|max|step>`), as the packs state them per surface.
-    for (w, name) in WHEELS.iter().enumerate() {
-        let wi = w.to_string();
-        for f in [
-            "spring_rate",
-            "bump_damping",
-            "rebound_damping",
-            "fast_bump_damping",
-            "fast_bump_threshold",
-            "fast_rebound_damping",
-            "fast_rebound_threshold",
-            "helper_spring_rate",
-        ] {
-            mig_convert(
-                &mut root,
-                &["corners", &wi, f],
-                &format!("corners.{name}.{f}"),
-                true,
-                &mut var_patches,
-                &mut setup_patches,
-            );
-        }
-        for f in ["platform_height", "tie_rod_length", "top_mount_choice", "axle_inclination"] {
-            mig_convert(
-                &mut root,
-                &["suspension", &wi, f],
-                &format!("suspension.{name}.{f}"),
-                true,
-                &mut var_patches,
-                &mut setup_patches,
-            );
-        }
-        for f in ["effective_radius", "piston_area"] {
-            mig_convert(
-                &mut root,
-                &["brakes", "wheels", &wi, f],
-                &format!("brakes.wheel.{name}.{f}"),
-                false,
-                &mut var_patches,
-                &mut setup_patches,
-            );
-        }
-    }
-    for a in 0..2 {
-        let ai = a.to_string();
-        let name = ["front", "rear"][a];
-        mig_convert(
-            &mut root,
-            &["axles", &ai, "anti_roll_bar"],
-            &format!("axles.{name}.anti_roll_bar"),
-            true,
-            &mut var_patches,
-            &mut setup_patches,
-        );
-        mig_convert(
-            &mut root,
-            &["brakes", "max_pressure", &ai],
-            &format!("brakes.max_pressure.{name}"),
-            true,
-            &mut var_patches,
-            &mut setup_patches,
-        );
-    }
-    mig_convert(
-        &mut root,
-        &["steering", "steering_wheel_lock_rad"],
-        "steering.steering_wheel_lock_rad",
-        true,
-        &mut var_patches,
-        &mut setup_patches,
-    );
-    for d in ["centre", "front", "rear"] {
-        for f in ["preload_torque", "scale_torque", "lock_power", "lock_coast"] {
-            mig_convert(
-                &mut root,
-                &["driveline", "diffs", d, f],
-                &format!("driveline.diffs.{d}.{f}"),
-                true,
-                &mut var_patches,
-                &mut setup_patches,
-            );
-        }
-    }
-    if let Some(setup) = root.get_mut("setup").and_then(|v| v.as_object_mut()) {
-        for (param, entry) in setup.iter_mut() {
-            let param = param.clone();
-            if let Some(obj) = entry.as_object_mut() {
-                for which in ["min", "max", "step"] {
-                    if let Some(v) = obj.get(which).cloned() {
-                        let (plain, overrides) = mig_plain_parts(&v);
-                        obj.insert(which.into(), plain);
-                        for (surface, value) in overrides {
-                            mig_insert_patch(&mut var_patches, surface, &format!("setup.{param}.{which}"), value);
-                        }
-                    }
-                }
-            }
-        }
-    }
-    // A surface with either patch gets both entries (a setup names its variant; the variant may itself
-    // patch nothing, as the packs' tarmac kits usually do not).
-    let patched_surfaces: Vec<String> = {
-        let mut v: Vec<String> = var_patches.keys().chain(setup_patches.keys()).cloned().collect();
-        v.sort();
-        v.dedup();
-        v
-    };
-    if !patched_surfaces.is_empty() {
-        let mut variants = serde_json::Map::new();
-        let mut setups = serde_json::Map::new();
-        for s in &patched_surfaces {
-            let patch = var_patches.remove(s).unwrap_or_default();
-            variants.insert(s.clone(), serde_json::json!({ "surfaces": [s], "patch": patch }));
-            let patch = setup_patches.remove(s).unwrap_or_default();
-            setups.insert(format!("default-{s}"), serde_json::json!({ "variant": s, "patch": patch }));
-        }
-        root["variants"] = serde_json::Value::Object(variants);
-        root["setups"] = serde_json::Value::Object(setups);
-    }
-    for (name, setup) in [("provenance", false), ("setup", true)] {
-        if let Some(obj) = root.get(name).and_then(|v| v.as_object()).cloned() {
-            let mut out = serde_json::Map::new();
-            for (k, v) in obj {
-                if let Some(nk) = mig_field(&k, &kinds, setup) {
-                    out.entry(nk).or_insert(v);
-                }
-            }
-            root[name] = serde_json::Value::Object(out);
-        }
-    }
-    // The `ngp` namespace's holes name the old fields: rename them to the new holes, and put verbatim the two
-    // values that are no longer core-owned (the helper's minimum length, and a corner rubber's figure where
-    // the axle's overrides it on that surface).
-    if let Some(files) = root
-        .get_mut("namespaces")
-        .and_then(|n| n.get_mut("ngp"))
-        .and_then(|n| n.get_mut("files"))
-        .and_then(|f| f.as_array_mut())
-    {
-        for f in files.iter_mut() {
-            let fname = f.get("name").and_then(|n| n.as_str()).unwrap_or("").to_ascii_lowercase();
-            let surface = ["tarmac", "gravel", "snow"].into_iter().find(|s| fname.contains(s)).unwrap_or("tarmac");
-            if let Some(lines) = f.get_mut("lines").and_then(|l| l.as_array_mut()) {
-                for line in lines.iter_mut() {
-                    let Some(text) = line.as_str().map(str::to_owned) else { continue };
-                    let mut out = text;
-                    for (w, c) in captured.iter().enumerate() {
-                        let (hmin, crate_, cdamp, arate, adamp) =
-                            (&c.hmin, &c.rate, &c.damp, &c.axle_rate, &c.axle_damp);
-                        let b = WHEELS[w];
-                        let block = ["LF", "RF", "LB", "RB"][w];
-                        let hole = |id: &str| format!("{{{{{id}}}}}");
-                        out = out.replace(
-                            &hole(&format!("corner.spring_length.{b}")),
-                            &hole(&format!("strut.spring_free_length.{b}")),
-                        );
-                        out = out.replace(
-                            &hole(&format!("corner.helper_length.{b}")),
-                            &hole(&format!("strut.helper_span.{b}")),
-                        );
-                        out = out.replace(
-                            &hole(&format!("corner.bump_pos.{b}")),
-                            &hole(&format!("strut.bump_stop_length.{b}")),
-                        );
-                        out = out.replace(
-                            &hole(&format!("corner.droop_pos.{b}")),
-                            &hole(&format!("strut.droop_stop_length.{b}")),
-                        );
-                        if let Some(v) = mig_on(hmin, surface) {
-                            out = out.replace(&hole(&format!("corner.helper_min.{b}")), &format!("{v}"));
-                        }
-                        out = if mig_on(arate, surface).is_some() {
-                            match mig_on(crate_, surface) {
-                                Some(v) => out.replace(&hole(&format!("corner.bump_rubber_rate.{b}")), &format!("{v}")),
-                                None => out,
-                            }
-                        } else {
-                            out.replace(
-                                &hole(&format!("corner.bump_rubber_rate.{b}")),
-                                &hole(&format!("strut.bump_stop_rate.{b}")),
-                            )
-                        };
-                        out = if mig_on(adamp, surface).is_some() {
-                            match mig_on(cdamp, surface) {
-                                Some(v) => {
-                                    out.replace(&hole(&format!("corner.bump_rubber_damping.{b}")), &format!("{v}"))
-                                }
-                                None => out,
-                            }
-                        } else {
-                            out.replace(
-                                &hole(&format!("corner.bump_rubber_damping.{b}")),
-                                &hole(&format!("strut.bump_stop_damping.{b}")),
-                            )
-                        };
-                        let _ = block;
-                    }
-                    for (a, lower) in [(0usize, "front"), (1usize, "rear")] {
-                        let hole = |id: &str| format!("{{{{{id}}}}}");
-                        out = out.replace(
-                            &hole(&format!("axle.bump_stop.{lower}")),
-                            &hole(&format!("strut.bump_stop_rate_axle.{a}")),
-                        );
-                        out = out.replace(
-                            &hole(&format!("axle.bump_stop_damping.{lower}")),
-                            &hole(&format!("strut.bump_stop_damping_axle.{a}")),
-                        );
-                        out = out.replace(
-                            &hole(&format!("axle.bump_stop_damping_rebound.{lower}")),
-                            &hole(&format!("strut.bump_stop_damping_rebound_axle.{a}")),
-                        );
-                        out = out.replace(
-                            &hole(&format!("axle.fast_rebound.{lower}")),
-                            &hole(&format!("strut.fast_rebound_damping_axle.{a}")),
-                        );
-                        out = out.replace(
-                            &hole(&format!("axle.fast_rebound_threshold.{lower}")),
-                            &hole(&format!("strut.fast_rebound_threshold_axle.{a}")),
-                        );
-                    }
-                    for g in 0..3 {
-                        out =
-                            out.replace(&format!("{{{{diff.preload.{g}}}}}"), &format!("{{{{diff.max_torque.{g}}}}}"));
-                    }
-                    *line = serde_json::Value::String(out);
-                }
-            }
-        }
-    }
-    root["version"] = serde_json::json!(VERSION_3);
-    migrate_v3(&serde_json::to_string(&root).map_err(|e| format!("car: {e}"))?)
-}
-
-/// The density NGP's drag divides by (`rbr_physics::car_body::downforce::REFERENCE_DENSITY`, the same
-/// figure `rbr-ngp-car` converts `DragCoefficient` by), kg/m³.
-const NGP_DRAG_REFERENCE_DENSITY: f64 = 1.204_071_9_f32 as f64;
-
-/// A version 3 car as version 4: a coefficient read from an NGP pack (its source `ngp`, the `ngp` namespace
-/// holding the `{{drag_coefficient}}` hole) was NGP's `DragCoefficient` as it stood, which is Cd x
-/// [`NGP_DRAG_REFERENCE_DENSITY`]; it becomes the true Cd, so the pack writes back the same. Any other car's
-/// coefficient (an AC conversion's, derived from its drag area; a hand-made car's) was already the true one
-/// and is kept.
-fn migrate_v3(text: &str) -> Result<Car, String> {
-    let mut root: serde_json::Value = serde_json::from_str(text).map_err(|e| format!("car: {e}"))?;
-    let holds_hole = root.pointer("/namespaces/ngp/files").and_then(|f| f.as_array()).is_some_and(|files| {
-        files.iter().any(|f| {
-            f.get("lines").and_then(|l| l.as_array()).is_some_and(|lines| {
-                lines.iter().any(|l| l.as_str().is_some_and(|l| l.contains("{{drag_coefficient}}")))
-            })
-        })
-    });
-    let source = root
-        .pointer("/provenance/aero.drag_coefficient")
-        .or_else(|| root.get("source"))
-        .and_then(|s| s.as_str())
-        .map(str::to_owned);
-    if holds_hole && source.as_deref() == Some("ngp") {
-        if let Some(cd) = root.pointer("/aero/drag_coefficient").and_then(|v| v.as_f64()) {
-            root["aero"]["drag_coefficient"] = serde_json::json!(cd / NGP_DRAG_REFERENCE_DENSITY);
-        }
-    }
-    root["version"] = serde_json::json!(VERSION_4);
-    serde_json::from_value(root).map_err(|e| format!("car: {e}"))
-}
-
-/// Sets one patch entry in the car's JSON: a value at a field path (the names provenance uses). An unknown
-/// path is an error; a `setup.<parameter>.<min|max|step|values>` entry may open a parameter the car does not list.
-/// Sets `path` in the car's JSON. `Ok(true)` when the path's last key was absent (a field serialized only when set):
-/// the caller checks that the field exists ([`Car::resolve`]).
+/// Sets one patch entry in the car's JSON: a value at a field path (the names provenance uses). An unknown path is an
+/// error; a `setup.<parameter>.<min|max|step|values>` entry may open a parameter the car does not list. `Ok(true)` when
+/// the path's last key was absent (a field serialized only when set): the caller checks that the field exists
+/// ([`Car::resolve`]).
 fn set_patch_path(root: &mut serde_json::Value, path: &str, value: serde_json::Value) -> Result<bool, String> {
     use serde_json::Value;
     let unknown = || format!("patch path {path}: unknown");
@@ -1399,51 +726,25 @@ fn set_patch_path(root: &mut serde_json::Value, path: &str, value: serde_json::V
 
 impl Car {
     pub fn new(name: &str) -> Car {
-        Car { version: VERSION_5, name: name.into(), ..Car::default() }
+        Car { version: VERSION, name: name.into(), ..Car::default() }
     }
 
-    /// Reads version 5 as it is, versions 4, 3 and 2 migrated ([`VERSION_5`], [`migrate_v3`], [`migrate_v2`]),
-    /// version 1 upgraded; refuses another version, and a version 4 or older car holding NGP's strut rates (see
-    /// [`VERSION_5`]: `rbr_ngp_car::upgrade` reads it).
+    /// Reads a car of this [`VERSION`]; refuses another, and a variant or setup that does not resolve.
     pub fn from_json(text: &str) -> Result<Car, String> {
-        let (car, ngp_rates) = Car::from_json_keeping_strut_rates(text)?;
-        if ngp_rates {
-            return Err(format!(
-                "car {}: a version 4 or older car with an NGP pack's strut rates (version 5 states element rates); \
-                 re-import it from its pack, or read it with rbr_ngp_car::upgrade",
-                car.name
-            ));
-        }
-        Ok(car)
-    }
-
-    /// [`Car::from_json`] without the version 5 check: the car at version 5, and whether its strut rates are still an
-    /// older version's NGP figures (for the NGP module's upgrade, which converts them).
-    pub fn from_json_keeping_strut_rates(text: &str) -> Result<(Car, bool), String> {
         #[derive(Deserialize)]
         struct Head {
             version: u32,
         }
         let head: Head = serde_json::from_str(text).map_err(|e| format!("car: {e}"))?;
-        let mut car: Car = match head.version {
-            VERSION_5 | VERSION_4 => serde_json::from_str(text).map_err(|e| format!("car: {e}"))?,
-            VERSION_3 => migrate_v3(text)?,
-            VERSION_2 => migrate_v2(text)?,
-            crate::VERSION => Car::from_v1(&crate::CarSpec::from_json(text)?),
-            v => {
-                return Err(format!(
-                    "car version {v} (this build reads {}, {VERSION_2}, {VERSION_3}, {VERSION_4} and {VERSION_5})",
-                    crate::VERSION
-                ))
-            }
-        };
+        if head.version != VERSION {
+            return Err(format!(
+                "the car's format is version {}, this ReRBR reads version {VERSION}: install or convert the car again",
+                head.version
+            ));
+        }
+        let car: Car = serde_json::from_str(text).map_err(|e| format!("car: {e}"))?;
         car.check_patches()?;
-        let ngp_rates = head.version < VERSION_5
-            && car.namespaces.get("ngp").is_some_and(|ns| {
-                ns.files.iter().any(|f| f.lines.iter().any(|l| NGP_STRUT_RATE_HOLES.iter().any(|h| l.contains(h))))
-            });
-        car.version = VERSION_5;
-        Ok((car, ngp_rates))
+        Ok(car)
     }
 
     pub fn to_json(&self) -> String {
@@ -1550,127 +851,6 @@ impl Car {
     /// The source of a field: its entry, else the file's.
     pub fn source_of(&self, field: &str) -> Option<&Source> {
         self.provenance.get(field).or(self.source.as_ref())
-    }
-
-    /// A version 1 spec as a version 4 car: the fields both have, every one from AC.
-    pub fn from_v1(v1: &crate::CarSpec) -> Car {
-        let drag_coefficient = v1.body.frontal_area.map(|a| v1.body.drag_area / a);
-        let mut car = Car {
-            version: VERSION_5,
-            name: v1.name.clone(),
-            source: Some(Source::Ac),
-            mass: Some(v1.body.mass),
-            inertia: Some(v1.body.inertia),
-            cg: None,
-            wheelbase: Some(v1.body.wheelbase),
-            tyre_radius: Some(v1.front.tyre.radius),
-            aero: Aero {
-                drag_coefficient,
-                frontal_area: v1.body.frontal_area,
-                drag_area: v1.body.frontal_area.is_none().then_some(v1.body.drag_area).filter(|d| *d > 0.0),
-                downforce: v1.aero.downforce,
-            },
-            engine: Engine {
-                torque: Some(Curve {
-                    x: Axis::new("engine speed", "rpm"),
-                    y: Axis::new("torque", "N·m"),
-                    points: v1.engine.torque_curve.clone(),
-                }),
-                idle_rpm: Some(v1.engine.idle_rpm),
-                rev_limit_rpm: Some(v1.engine.rev_limit_rpm),
-                inertia: Some(v1.engine.inertia),
-                displacement: v1.engine.displacement,
-                brake_coefficient: None,
-                inlet_area: None,
-                torque_cut: None,
-                turbo: None,
-                idle_control: None,
-                mass: v1.engine.mass,
-            },
-            driveline: Driveline {
-                layout: Some(v1.driveline.layout),
-                gear_ratios: v1.driveline.gear_ratios.clone(),
-                reverse_ratio: Some(v1.driveline.reverse_ratio),
-                final_drive: Some(v1.driveline.final_drive),
-                rear_torque_split: (v1.driveline.layout == crate::Layout::Awd)
-                    .then_some(v1.driveline.awd_front_share.map(|s| 1.0 - s))
-                    .flatten(),
-                ..Driveline::default()
-            },
-            ..Car::default()
-        };
-        car.brakes.total_torque = Some(v1.brakes.max_torque);
-        car.brakes.front_share = Some(v1.brakes.front_share);
-        car.brakes.handbrake_torque = Some(v1.brakes.handbrake_torque);
-        car.brakes.disc_radius = match v1.brakes.disc_radius {
-            Some([f, r]) => [Some(f), Some(r)],
-            None => [None, None],
-        };
-        car.brakes.disc_mass = match v1.brakes.disc_mass {
-            Some([f, r]) => [Some(f), Some(r)],
-            None => [None, None],
-        };
-        car.steering.ratio = v1.steering.ratio;
-        for (i, axle) in [&v1.front, &v1.rear].into_iter().enumerate() {
-            car.tyres[i] = TyreAxle {
-                width: Some(axle.tyre.width),
-                radius: Some(axle.tyre.radius),
-                rim_radius: Some(axle.tyre.rim_radius),
-                ..TyreAxle::default()
-            };
-            car.axle_geometry[i] = AxleGeometry {
-                kind: Some(match axle.kind {
-                    crate::SuspensionKind::Strut => crate::parts::SuspensionKind::Strut,
-                    crate::SuspensionKind::DoubleWishbone => crate::parts::SuspensionKind::DoubleWishbone,
-                    crate::SuspensionKind::LiveAxle => crate::parts::SuspensionKind::LiveAxle,
-                    crate::SuspensionKind::Other => crate::parts::SuspensionKind::Other,
-                }),
-                kind_name: Some(axle.kind_name.clone()),
-                track: Some(axle.track),
-                hardpoints: axle.hardpoints,
-                ..AxleGeometry::default()
-            };
-        }
-        car.steering.steering_wheel_lock_rad = v1.steering.lock_deg.map(f64::to_radians);
-        for (i, axle) in [&v1.front, &v1.rear].into_iter().enumerate() {
-            for corner in &mut car.corners[2 * i..2 * i + 2] {
-                corner.unsprung_mass = Some(axle.hub_mass);
-                corner.spring_rate = axle.spring_rate;
-                corner.bump_damping = axle.bump_damping;
-                corner.rebound_damping = axle.rebound_damping;
-                corner.fast_bump_damping = axle.fast_bump.map(|f| f.rate);
-                corner.fast_bump_threshold = axle.fast_bump.map(|f| f.threshold);
-                corner.fast_rebound_damping = axle.fast_rebound.map(|f| f.rate);
-                corner.fast_rebound_threshold = axle.fast_rebound.map(|f| f.threshold);
-                corner.bump_stop_rate = axle.bump_stop_rate;
-            }
-            car.axles[i] = AxleSetup {
-                anti_roll_bar: axle.anti_roll_bar,
-                static_camber_deg: Some(axle.static_camber_deg),
-                ..AxleSetup::default()
-            };
-        }
-        for diff in &v1.driveline.diffs {
-            let index = match diff.position {
-                crate::DiffPosition::Centre => 0,
-                crate::DiffPosition::Front => 1,
-                crate::DiffPosition::Rear => 2,
-                crate::DiffPosition::Axle => match v1.driveline.layout {
-                    crate::Layout::Fwd => 1,
-                    crate::Layout::Rwd => 2,
-                    crate::Layout::Awd => 0,
-                },
-            };
-            let d = match index {
-                0 => &mut car.driveline.diffs.centre,
-                1 => &mut car.driveline.diffs.front,
-                _ => &mut car.driveline.diffs.rear,
-            };
-            d.lock_power = Some(diff.power_lock);
-            d.lock_coast = Some(diff.coast_lock);
-            d.preload_torque = Some(diff.preload);
-        }
-        car
     }
 }
 
@@ -1966,158 +1146,11 @@ mod tests {
     }
 
     #[test]
-    fn version_4_ngp_strut_rates_are_refused_and_other_cars_read() {
-        let mut car = Car::new("t");
-        car.version = VERSION_4;
-        car.corners[0].spring_rate = Some(30000.0);
-        // An AC conversion's rates (or a hand-made car's) were element rates: read as they are.
-        let back = Car::from_json(&car.to_json()).unwrap();
-        assert_eq!((back.version, back.corners[0].spring_rate), (VERSION_5, Some(30000.0)));
-        // An NGP import's (its namespace holds the rate's hole) were NGP's figures: refused, kept for the upgrade.
-        car.namespaces.insert(
-            "ngp".into(),
-            Namespace {
-                files: vec![NsFile {
-                    name: "setups/d_tarmac.lsp".into(),
-                    encoding: None,
-                    lines: vec!["SpringStiffness {{corner.spring.LF}}".into()],
-                }],
-            },
-        );
-        assert!(Car::from_json(&car.to_json()).unwrap_err().contains("strut rates"));
-        let (kept, ngp) = Car::from_json_keeping_strut_rates(&car.to_json()).unwrap();
-        assert!(ngp && kept.version == VERSION_5 && kept.corners[0].spring_rate == Some(30000.0));
-        // A version 5 car with the same hole is the import's own: read.
-        car.version = VERSION_5;
-        assert!(Car::from_json(&car.to_json()).is_ok());
-    }
-
-    #[test]
-    fn version_3_takes_an_ngp_drag_coefficient_to_the_true_cd() {
-        // An NGP import's coefficient (the hole in its namespace) was NGP's figure: Cd x 1.2040719.
-        let mut car = Car::new("t");
-        car.version = VERSION_3;
-        car.source = Some(Source::Ngp);
-        car.aero.drag_coefficient = Some(0.372);
-        let ngp = |line: &str| Namespace {
-            files: vec![NsFile { name: "common.lsp".into(), encoding: None, lines: vec![line.into()] }],
-        };
-        car.namespaces.insert("ngp".into(), ngp("DragCoefficient {{drag_coefficient}}"));
-        let back = Car::from_json(&car.to_json()).unwrap();
-        assert_eq!(back.version, VERSION_5);
-        assert_eq!(back.aero.drag_coefficient, Some(0.372 / NGP_DRAG_REFERENCE_DENSITY));
-        // Any other car's was already the true Cd: an AC conversion's (derived from its drag area, even with
-        // the hole its filled pack's import left) or one whose namespace states the number.
-        car.provenance.insert("aero.drag_coefficient".into(), Source::Derived("drag area over frontal area".into()));
-        assert_eq!(Car::from_json(&car.to_json()).unwrap().aero.drag_coefficient, Some(0.372));
-        car.provenance.clear();
-        car.namespaces.insert("ngp".into(), ngp("DragCoefficient 0.45"));
-        assert_eq!(Car::from_json(&car.to_json()).unwrap().aero.drag_coefficient, Some(0.372));
-    }
-
-    #[test]
-    fn version_1_is_upgraded_and_another_refused() {
-        let v1 = crate::tests::sample();
-        let car = Car::from_json(&v1.to_json()).unwrap();
-        assert_eq!((car.version, car.mass, car.source.clone()), (5, Some(1100.0), Some(Source::Ac)));
-        assert_eq!(car.aero.drag_coefficient, Some(0.7 / 2.0));
-        assert_eq!(car.axles[0].anti_roll_bar, Some(8000.0));
-        assert_eq!(car.tyres[0].width, Some(0.2));
-        assert_eq!(car.engine.displacement, Some(0.002));
-        assert_eq!(car.brakes.total_torque, Some(3000.0));
-        assert_eq!(car.axle_geometry[0].track, Some(1.5));
-        assert_eq!(car.axles[1].static_camber_deg, Some(-2.0));
-        assert_eq!(car.steering.steering_wheel_lock_rad, Some(450.0f64.to_radians()));
-        assert_eq!(car.engine.torque.unwrap().at(4000.0), 200.0);
-        let err = Car::from_json("{\"version\": 6}").unwrap_err();
-        assert!(err.contains("version 6"), "{err}");
-    }
-
-    #[test]
-    fn version_2_migrates_its_strut_terms_and_diffs() {
-        // A version 2 file made from a plain car: corner 0's strut terms in the old terms (no namespace, so no
-        // StrutDimZ offset), the front axle's bump-stop override, a mapped centre diff's torque and lock curve.
-        let mut v: serde_json::Value = serde_json::to_value(Car::new("old")).unwrap();
-        v["version"] = serde_json::json!(2);
-        v["mass"] = serde_json::json!(1000.0);
-        {
-            let c = &mut v["corners"][0];
-            c["spring_free_length"] = serde_json::json!({"base": 0.21});
-            c["helper_spring_min_length"] = serde_json::json!({"base": 0.044});
-            c["helper_spring_length"] = serde_json::json!({"base": 0.11});
-            c["helper_spring_rate"] = serde_json::json!({"base": 5000.0});
-            c["bump_stop_pos"] = serde_json::json!({"base": 0.15});
-            c["droop_stop_pos"] = serde_json::json!({"base": 0.32});
-            c["bump_stop_rate"] = serde_json::json!({"base": 100000.0});
-            c["bump_stop_damping"] = serde_json::json!({"base": 10000.0});
-            c["spring_rate"] = serde_json::json!({"base": 50000.0, "overrides": {"gravel": 40000.0}});
-            v["brakes"]["wheels"][0]["effective_radius"] =
-                serde_json::json!({"base": 0.12, "overrides": {"gravel": 0.15}});
-            v["setup"] =
-                serde_json::json!({"corners.LF.spring_rate": {"min": {"base": 1.0, "overrides": {"gravel": 2.0}}}});
-            let a = &mut v["axles"][0];
-            a["bump_stop_rate"] = serde_json::json!({"base": 200000.0});
-            a["bump_stop_damping"] = serde_json::json!({"base": 12000.0});
-            a["bump_stop_damping_rebound"] = serde_json::json!({"base": 13000.0});
-            v["suspension"][0]["platform_height"] = serde_json::json!({"base": 0.02});
-            let centre = &mut v["driveline"]["diffs"]["centre"];
-            centre["kind"] = serde_json::json!("mapped");
-            centre["preload_torque"] = serde_json::json!({"base": 900.0});
-            centre["lock_throttle"] = serde_json::json!({
-                "x": {"name": "throttle pedal", "unit": "dimensionless"},
-                "y": {"name": "lock", "unit": "dimensionless"}, "points": [[0.0, 0.2], [1.0, 0.9]]});
-            let rear = &mut v["driveline"]["diffs"]["rear"];
-            rear["kind"] = serde_json::json!("torque_biasing");
-            rear["preload_torque"] = serde_json::json!({"base": 40.0});
-            v["namespaces"] = serde_json::json!({"ngp": {"files": [
-                {"name": "setups/d_tarmac.lsp", "lines": [
-                    "SpringLength {{corner.spring_length.LF}} HelperSpringMinLength {{corner.helper_min.LF}} BumpStopStiffnessFront_NGP {{axle.bump_stop.front}}",
-                    "CenterDiffMaxTorque {{diff.preload.0}} BumpRubber {{corner.bump_rubber_rate.LF}}"]},
-                {"name": "tarmac.lsp", "lines": ["InnerBumpRubberPos {{corner.bump_pos.LF}}"]}
-            ]}});
+    fn another_version_is_refused() {
+        for version in [1, 4, 6] {
+            let text = Car { version, ..Car::new("t") }.to_json();
+            let err = Car::from_json(&text).unwrap_err();
+            assert!(err.contains(&format!("version {version}, this ReRBR reads version 5")), "{err}");
         }
-        // An NGP car's strut rates need the NGP module's upgrade (version 5); the structure migrates here.
-        assert!(Car::from_json(&v.to_string()).is_err());
-        let (car, ngp_rates) = Car::from_json_keeping_strut_rates(&v.to_string()).unwrap();
-        assert!(ngp_rates);
-        assert_eq!(car.version, 5);
-        // Main spring zero travel 0.21 + 0.044, plus the platform, no StrutDimZ carried.
-        assert_eq!(car.corners[0].spring_free_strut_length, Some(0.02 + 0.21 + 0.044));
-        assert!((car.corners[0].helper_spring_span.unwrap() - (0.11 - 0.044)).abs() < 1e-12);
-        assert_eq!(car.corners[0].bump_stop_length, Some(0.15));
-        assert_eq!(car.corners[0].droop_stop_length, Some(0.32));
-        // The axle's figures override the corner's, per corner.
-        assert_eq!(car.corners[0].bump_stop_rate, Some(200000.0));
-        assert_eq!(car.corners[1].bump_stop_damping, Some(12000.0));
-        assert_eq!(car.corners[0].bump_stop_damping_rebound, Some(13000.0));
-        // The mapped diff's torque is its scale torque; the biasing diff's stays its preload.
-        assert_eq!(car.driveline.diffs.centre.scale_torque, Some(900.0));
-        assert!(car.driveline.diffs.centre.preload_torque.is_none());
-        assert_eq!(car.driveline.diffs.rear.preload_torque, Some(40.0));
-        // An old override is a patch: a setup field's into the surface's default setup (with its variant),
-        // the brake radius's into the variant, a range's into the variant; the plain fields are the bases.
-        assert_eq!(car.corners[0].spring_rate, Some(50000.0));
-        assert_eq!(car.brakes.wheels[0].effective_radius, Some(0.12));
-        assert_eq!(car.setup["corners.LF.spring_rate"].min, Some(1.0));
-        assert_eq!(car.variant_for("gravel"), Some("gravel"));
-        let gravel = car.resolve(None, Some("default-gravel")).unwrap();
-        assert_eq!(gravel.corners[0].spring_rate, Some(40000.0));
-        assert_eq!(gravel.brakes.wheels[0].effective_radius, Some(0.15));
-        let gravel_variant = car.resolve(Some("gravel"), None).unwrap();
-        assert_eq!(gravel_variant.setup["corners.LF.spring_rate"].min, Some(2.0));
-        // The lock curve is the plain field now.
-        let curve = car.driveline.diffs.centre.lock_throttle.as_ref().unwrap();
-        assert_eq!(curve.points, vec![[0.0, 0.2], [1.0, 0.9]]);
-        // The namespace's holes follow: renamed, the helper minimum verbatim, the overridden corner rubber
-        // verbatim (the front axle's rate is given), the stop position renamed.
-        let ns = &car.namespaces["ngp"].files;
-        assert!(ns[0].lines[0].contains("{{strut.spring_free_length.LF}}"), "{}", ns[0].lines[0]);
-        assert!(ns[0].lines[0].contains("HelperSpringMinLength 0.044"), "{}", ns[0].lines[0]);
-        assert!(ns[0].lines[0].contains("{{strut.bump_stop_rate_axle.0}}"), "{}", ns[0].lines[0]);
-        assert!(ns[0].lines[1].contains("{{diff.max_torque.0}}"), "{}", ns[0].lines[1]);
-        assert!(ns[0].lines[1].contains("BumpRubber 100000"), "{}", ns[0].lines[1]);
-        assert!(ns[1].lines[0].contains("{{strut.bump_stop_length.LF}}"), "{}", ns[1].lines[0]);
-        // And it round-trips as version 3.
-        assert_eq!(Car::from_json(&car.to_json()).unwrap(), car);
     }
 }
