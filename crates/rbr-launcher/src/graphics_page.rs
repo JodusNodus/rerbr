@@ -1,4 +1,4 @@
-//! The Graphics & sound page: the window, the camera, the HUD, the sound and the renderer's quality.
+//! The Graphics page: the window, the camera, the HUD and the renderer's quality.
 
 use crate::screen_page::Screens;
 use egui::{ComboBox, DragValue};
@@ -11,7 +11,6 @@ use rbr_render::hud::{Part, Parts};
 use rbr_render::mirrors::Rate;
 use rbr_render::present::Present;
 use rbr_render::renderer::{AntiAliasing, CockpitLighting, Detail, ReflectionScale, Reflections};
-use rbr_sound::mixer::Listening;
 
 use crate::kit;
 use crate::pages::{combo, Choice};
@@ -243,7 +242,7 @@ impl Quality {
     }
 }
 
-/// The render scales the Graphics & sound page offers, percent of the window's width and height (`viewer --render-scale`): below
+/// The render scales the Graphics page offers, percent of the window's width and height (`viewer --render-scale`): below
 /// 100 the frame is drawn smaller and the temporal anti-aliasing upscales it, for
 /// high refresh rates at 1440p and above. 100, the first, is the default.
 pub const RENDER_SCALES: [u32; 5] = [100, 87, 75, 67, 50];
@@ -433,12 +432,6 @@ impl Default for HudChoice {
     }
 }
 
-/// The loudest sound volume the viewer takes (`viewer --volume`).
-pub const MAX_VOLUME: f32 = 4.0;
-
-/// The loudest each sound group takes (`viewer --volumes`).
-pub const MAX_GROUP_VOLUME: f32 = 2.0;
-
 impl Form {
     /// The HDR switch and, on Windows and Linux with it on, the paper white and the peak (macOS's extended dynamic
     /// range follows the display's brightness by itself).
@@ -489,18 +482,13 @@ impl Form {
         });
     }
 
-    /// The Graphics & sound page: the window, the camera and the HUD on the left; the renderer's quality and the sound
-    /// on the right.
+    /// The Graphics page: the window, the camera and the HUD on the left; the renderer's quality on the right.
     pub fn graphics_page(&mut self, ui: &mut egui::Ui) {
         egui::ScrollArea::vertical().id_salt("graphics").auto_shrink([false, false]).show(ui, |ui| {
             kit::body(ui, |ui| {
                 responsive::stacks(ui, responsive::PANE, |ui, group| match group {
                     0 => self.view_fields(ui),
-                    _ => {
-                        self.quality(ui);
-                        ui.add_space(14.0);
-                        self.sound(ui);
-                    }
+                    _ => self.quality(ui),
                 });
             })
         });
@@ -737,62 +725,6 @@ impl Form {
                 ui.add(DragValue::new(&mut self.hud.stack).range(0..=STACK_MAX).prefix("stack ")).on_hover_text(tip);
             });
         });
-    }
-
-    /// The Sound group: the master volume and each group's, 1 being the game's, and the car's sounds at their places.
-    fn sound(&mut self, ui: &mut egui::Ui) {
-        kit::group_label(ui, "Sound", None);
-        kit::panel(ui, |rows| {
-            let list = [
-                ("Volume", "1 is the game's volume", &mut self.volume, MAX_VOLUME),
-                (
-                    "Engine",
-                    "The engine, the gearbox whine, and an FMOD car's whole sound",
-                    &mut self.engine_volume,
-                    MAX_GROUP_VOLUME,
-                ),
-                (
-                    "Co-driver",
-                    "The pace notes, the countdown and the damage calls",
-                    &mut self.codriver_volume,
-                    MAX_GROUP_VOLUME,
-                ),
-                (
-                    "Effects",
-                    "The turbo, pops, impacts, weather and the rest",
-                    &mut self.effects_volume,
-                    MAX_GROUP_VOLUME,
-                ),
-                ("Tyres", "Rolling, rumble and gravel", &mut self.tyres_volume, MAX_GROUP_VOLUME),
-            ];
-            for (label, tip, value, max) in list {
-                row_tip(rows, label, tip, |ui| {
-                    ui.spacing_mut().slider_width = (ui.available_width() - 70.0).clamp(120.0, 220.0);
-                    ui.add(egui::Slider::new(value, 0.0..=max).max_decimals(2)).on_hover_text(tip);
-                });
-            }
-            let tip = "Each of the car's sounds from its place on it: the engine ahead, the exhaust behind, a wheel's \
-                       at its corner. Speakers: left and right only. Headphones: also front, back, above and below; \
-                       turn off the headset's own surround. Off: the game's mix. For the cockpit view most of all";
-            row_tip(rows, "Positional sound (experimental)", tip, |ui| {
-                let choices = [
-                    (None, "Off"),
-                    (Some(Listening::Speakers), "Speakers"),
-                    (Some(Listening::Headphones), "Headphones"),
-                ];
-                kit::segmented(ui, "spatial sound", &mut self.spatial_sound, &choices).on_hover_text(tip);
-            });
-            let tip =
-                "The car as real ones were recorded. In the car: the engine's notes clear of the hiss, gears that whine by \
-                       their teeth, single stones and knocks under the floor. From outside: a car that comes and goes, and its \
-                       stones landing. Off: the game's sounds";
-            row_tip(rows, "Rally sound (experimental)", tip, |ui| {
-                kit::segmented(ui, "cabin sound", &mut self.cabin_sound, &[(false, "Off"), (true, "On")])
-                    .on_hover_text(tip);
-            });
-        });
-        ui.add_space(4.0);
-        kit::hint(ui, "1 is the game's volume. Volume goes up to 4, each group up to 2.");
     }
 
     /// The Quality section: the presets, then each choice with its tip on hover.

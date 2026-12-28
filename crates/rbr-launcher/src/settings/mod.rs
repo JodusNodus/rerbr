@@ -21,15 +21,14 @@ use rbr_sound::mixer::Listening;
 
 use crate::catalog::{Car, TyreChoice, WEARS};
 use crate::ghosts::GhostChoice;
-use crate::graphics_page::{
-    Grass, WetRoads, FRAME_CAPS, HDR_PAPER_WHITES, HDR_PEAKS, MAX_GROUP_VOLUME, MAX_VOLUME, RENDER_SCALES,
-};
+use crate::graphics_page::{Grass, WetRoads, FRAME_CAPS, HDR_PAPER_WHITES, HDR_PEAKS, RENDER_SCALES};
 use crate::pages::Choice;
 use crate::physics::PhysicsProfile;
 use crate::screen_page::{
     parse_aspect, ScreenUnits, SCREEN_DIAGONAL_RANGE, SCREEN_DISTANCE_RANGE, SCREEN_RADIUS_RANGE, TRIPLE_ANGLE_RANGE,
     TRIPLE_BEZEL_RANGE, TRIPLE_DIAGONAL_RANGE, TRIPLE_DISTANCE_RANGE,
 };
+use crate::sound_page::{MAX_GROUP_VOLUME, MAX_VOLUME};
 use crate::time_of_day::StartTime;
 #[cfg(test)]
 use rbr_gameplay::weather::Preset;
