@@ -8,7 +8,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use egui::RichText;
 use rbr_recording::physics::PhysicsId;
-use rbr_recording::{realtime, replay, splits::Splits};
+use rbr_recording::replay::{self, value};
+use rbr_recording::{realtime, splits::Splits};
 
 use crate::browser;
 use crate::kit;
@@ -267,35 +268,31 @@ fn result_text(result: Option<&Splits>) -> String {
 fn conditions(args: &[String]) -> (String, Option<String>) {
     let replay::DriveArgs { viewer, command } = replay::DriveArgs::split(args);
     let command = command.unwrap_or_default();
-    let value =
-        |args: &[String], flag: &str| args.windows(2).rev().find(|pair| pair[0] == flag).map(|pair| pair[1].clone());
     let mut parts = Vec::new();
     if let Some(road) = value(viewer, "--weather").or_else(|| value(command, "--wetness")) {
-        parts.push(match road.as_str() {
+        parts.push(match road {
             "dry" => "Dry road".into(),
             "damp" => "Damp road".into(),
             "wet" => "Wet road".into(),
-            _ => road,
+            _ => road.into(),
         });
     }
-    if let Some(clouds) = value(viewer, "--clouds").and_then(|v| Clouds::parse(&v)) {
+    if let Some(clouds) = value(viewer, "--clouds").and_then(Clouds::parse) {
         parts.push(clouds.label().into());
     }
-    if let Some(rain) = value(viewer, "--precipitation").and_then(|v| Rain::parse(&v)) {
+    if let Some(rain) = value(viewer, "--precipitation").and_then(Rain::parse) {
         parts.push(if rain == Rain::None {
             "No precipitation".into()
         } else {
             format!("{} precipitation", rain.label())
         });
     }
-    if let Some(fog) = value(viewer, "--fog").filter(|v| v != "off") {
+    if let Some(fog) = value(viewer, "--fog").filter(|v| *v != "off") {
         parts.push(format!("{fog} fog"));
     }
-    let sun = || {
-        value(viewer, "--sun").and_then(|word| crate::time_of_day::StartTime::parse(&word)).map(|s| s.label().into())
-    };
+    let sun = || value(viewer, "--sun").and_then(crate::time_of_day::StartTime::parse).map(|s| s.label());
     let start = value(viewer, "--clock").or_else(sun).or_else(|| value(command, "--start-time"));
-    (if parts.is_empty() { "Stage defaults".into() } else { parts.join(" · ") }, start)
+    (if parts.is_empty() { "Stage defaults".into() } else { parts.join(" · ") }, start.map(str::to_owned))
 }
 
 /// Viewer options precede its saved live command, so replay expansion can override presentation settings.

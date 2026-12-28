@@ -6,6 +6,7 @@ use rbr_input::bindings::Bindings;
 use rbr_input::ffb;
 use rbr_input::nav::Nav;
 use rbr_input::shifter::CarBox;
+use rbr_recording::replay::{has, value};
 use rbr_render::atmosphere::{Clouds, Fog, Rain};
 use rbr_render::camera::FreeFly;
 use rbr_render::car::LightPod;
@@ -244,10 +245,8 @@ pub struct Args {
 
 /// The standalone's marker callout distance from the live command (`--callout-distance`, the launcher's setting).
 pub fn callout_time(command: &[String]) -> f32 {
-    command
-        .iter()
-        .position(|a| a == "--callout-distance")
-        .and_then(|i| command.get(i + 1)?.parse().ok())
+    value(command, "--callout-distance")
+        .and_then(|distance| distance.parse().ok())
         .unwrap_or(rbr_gameplay::markers::MarkerSettings::default().callout_distance)
 }
 
@@ -686,10 +685,10 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
         return Err("--video takes no --screenshot".to_owned());
     }
     if let Some(command) = a.live.as_mut().filter(|_| a.video.is_some() || a.screenshot.is_some()) {
-        if command.iter().any(|a| a == "--replay") && !command.iter().any(|a| a == "--replay-pace") {
+        if has(command, "--replay") && !has(command, "--replay-pace") {
             command.extend(["--replay-pace".to_owned(), "free".to_owned()]);
         }
-        if a.video.is_some() && !command.iter().any(|a| a == "--replay") {
+        if a.video.is_some() && !has(command, "--replay") {
             return Err("--video needs --replay in the live command (it renders a replay)".to_owned());
         }
     }
@@ -725,9 +724,8 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
     // The force model is the stepping process's (`rbr-standalone --ffb-tyres`, `--ffb-surface`, `--physics`): with
     // the tyres' the wheel maps it as a line, and on the physical car always.
     let live = a.live.as_deref().unwrap_or_default();
-    let given = |flag: &str| live.iter().any(|a| a == flag);
-    (a.ffb.tyres, a.ffb.surface) = (given("--ffb-tyres"), given("--ffb-surface"));
-    a.ffb.physical = live.windows(2).any(|w| w[0] == "--physics" && rbr_recording::physics::is_physical(&w[1]));
+    (a.ffb.tyres, a.ffb.surface) = (has(live, "--ffb-tyres"), has(live, "--ffb-surface"));
+    a.ffb.physical = value(live, "--physics").is_some_and(rbr_recording::physics::is_physical);
     // Without the flags the reflections update and draw as the detail does.
     let (rate, scale) = match detail {
         Detail::Low | Detail::High => (Rate::default(), ReflectionScale::default()),

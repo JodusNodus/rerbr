@@ -758,7 +758,7 @@ impl Session {
 /// The sensitivities a live command (`viewer --live`'s) starts NGP's car with: its `--ffb-sensitivity G,T,S`, else
 /// 100 each.
 pub fn started(command: &[String]) -> [i32; 3] {
-    let given = command.iter().position(|a| a == "--ffb-sensitivity").and_then(|k| command.get(k + 1));
+    let given = rbr_recording::replay::value(command, "--ffb-sensitivity");
     let values = given.and_then(|v| v.split(',').map(|w| w.trim().parse().ok()).collect::<Option<Vec<i32>>>());
     values.and_then(|v| v.try_into().ok()).unwrap_or([100; 3])
 }

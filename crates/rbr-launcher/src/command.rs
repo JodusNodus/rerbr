@@ -14,6 +14,7 @@ use rbr_gameplay::markers::MarkerSettings;
 use rbr_gameplay::race_options::{DriverAids, RaceOptions};
 use rbr_gameplay::weather::{self, Draws, Preset, Weather};
 use rbr_input::shifter::{CarBox, Shifting};
+use rbr_recording::replay;
 use rbr_render::car::LightPod;
 use rbr_render::hud;
 use rbr_render::options::Args;
@@ -809,7 +810,7 @@ impl Form {
             Ok(log) => _ = command.stderr(log),
             Err(e) => eprintln!("launcher: no drive log: {e}"),
         }
-        if args.iter().any(|a| a == "--simhub") {
+        if replay::has(&args, "--simhub") {
             self.register_simhub();
         }
         self.controls.release();

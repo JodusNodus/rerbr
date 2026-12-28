@@ -192,7 +192,7 @@ impl Form {
         let StageStart { map, conditions, clock, tyre, setup, damage, args: mut extra } = start;
         // A recorded stage is driven on the season's own physics line: on another line it doesn't start
         // (a trial, practice that is not recorded, still does).
-        let recorded = extra.iter().any(|a| a == "--championship");
+        let recorded = rbr_recording::replay::has(&extra, "--championship");
         let weather = match self.stage_refusal().filter(|_| recorded) {
             None => self.championship_weather(map, conditions),
             Some(why) => Err(why),

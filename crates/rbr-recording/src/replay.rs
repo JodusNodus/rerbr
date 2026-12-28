@@ -123,6 +123,16 @@ pub fn of_drive(first: &Path) -> Vec<PathBuf> {
     runs.into_iter().map(|(_, path)| path).collect()
 }
 
+/// The value of `flag` in a viewer's or a stepping command's `args`: the last one, which is the one their parsers keep.
+pub fn value<'a>(args: &'a [String], flag: &str) -> Option<&'a str> {
+    args.windows(2).rev().find(|pair| pair[0] == flag).map(|pair| pair[1].as_str())
+}
+
+/// Whether `flag` is among `args`.
+pub fn has(args: &[String], flag: &str) -> bool {
+    args.iter().any(|arg| arg == flag)
+}
+
 /// The two argument lists stored in an RRP1 header. The first `--live` introduces
 /// the stepping command, which includes the executable and its own `--live`.
 #[derive(Clone, Copy, Debug)]
@@ -142,7 +152,7 @@ impl<'a> DriveArgs<'a> {
 
     /// The original title, even when the frame log was never completed.
     pub fn title(self) -> Option<&'a str> {
-        self.viewer.windows(2).find(|w| w[0] == "--title").map(|w| w[1].as_str())
+        value(self.viewer, "--title")
     }
 }
 
@@ -168,8 +178,7 @@ pub fn kept_physics(replay: &Path) -> Option<PhysicsId> {
 pub fn drove(replay: &Path, args: &[String]) -> Option<PhysicsId> {
     kept_physics(replay).or_else(|| {
         let command = DriveArgs::split(args).command.unwrap_or_default();
-        let profile = command.windows(2).rev().find(|w| w[0] == "--physics").map_or("ngp", |w| w[1].as_str());
-        PhysicsId::unversioned(profile)
+        PhysicsId::unversioned(value(command, "--physics").unwrap_or("ngp"))
     })
 }
 
@@ -283,6 +292,14 @@ mod tests {
         assert_eq!(DriveArgs::split(&args[..2]).command, None);
         assert_eq!(DriveArgs::split(&args[..3]).command, Some(&args[3..3]));
         assert_eq!(DriveArgs::split(&args[2..]).title(), None);
+    }
+
+    #[test]
+    fn a_flag_given_twice_has_its_last_value() {
+        let args = ["--tyre", "2", "--tyre", "4", "--laps"].map(String::from);
+        assert_eq!(value(&args, "--tyre"), Some("4"));
+        assert_eq!((value(&args, "--laps"), has(&args, "--laps")), (None, true));
+        assert_eq!((value(&args, "--stage"), has(&args, "--stage")), (None, false));
     }
 
     #[test]

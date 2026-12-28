@@ -5,6 +5,7 @@ use crate::loading::Step;
 use rbr_formats::data::Data;
 use rbr_input::controls::Controls;
 use rbr_recording::detach::{DoorAngle, PartPose};
+use rbr_recording::replay::{has, value};
 use rbr_render::actors::{self, Actors};
 use rbr_render::atmosphere::Rain;
 use rbr_render::camera::Orbit;
@@ -550,22 +551,26 @@ fn load_scene<'scope, 'env>(
 /// An `--at` frame, the detached parts' poses it first lists, and the doors' hinge angles then.
 type Detaching = (isize, Vec<PartPose>, Vec<DoorAngle>);
 
-/// The live process (`--live`) and its drive: the first frame, then the `--at` frames, with the frames that first list
-/// a detached part, so that it starts where its body left the car. A screenshot steps the process in lockstep
-/// (`Live::lockstep`), a window drives it in real time. A replay's screenshot reads the replay back to back in real
-/// time (`--replay-pace free`): lockstep's `--frames -` takes no `--replay` beside it.
 /// The live command with the start board's clock at the hour the stage is drawn at (`--start-time`), unless it names
 /// one or races a championship stage (the season's clock).
 fn with_start_time(command: &[String], clock: Option<&relight::Clock>) -> Vec<String> {
     let mut command = command.to_vec();
-    let named = command.iter().any(|a| a == "--start-time" || a == "--championship");
-    if let (Some(clock), false) = (clock, named) {
+    if let (Some(clock), false) = (clock, has_clock(&command)) {
         let minutes = (clock.start * 60.0).round() as u32 % (24 * 60);
         command.extend(["--start-time".to_owned(), format!("{}:{:02}", minutes / 60, minutes % 60)]);
     }
     command
 }
 
+/// Whether the live `command` has a clock of its own: a start time, or a championship stage's (the season's).
+fn has_clock(command: &[String]) -> bool {
+    has(command, "--start-time") || has(command, "--championship")
+}
+
+/// The live process (`--live`) and its drive: the first frame, then the `--at` frames, with the frames that first list
+/// a detached part, so that it starts where its body left the car. A screenshot steps the process in lockstep
+/// (`Live::lockstep`), a window drives it in real time. A replay's screenshot reads the replay back to back in real
+/// time (`--replay-pace free`): lockstep's `--frames -` takes no `--replay` beside it.
 fn start_live(
     args: &Args,
     data: &Data,
@@ -573,7 +578,7 @@ fn start_live(
 ) -> Result<(Live, Drive, Vec<Detaching>, Option<Demo>), String> {
     // Watching a replay serves its frames, not the viewer's payloads, so lockstep's `--frames -` (which takes no
     // `--replay`) cannot step it: the replay runs back to back, its answers read to `--at`.
-    let replay = command.iter().any(|a| a == "--replay");
+    let replay = has(command, "--replay");
     if replay && args.at_drive.is_some() {
         return Err("--at-drive takes no --replay (the replay drives)".to_owned());
     }
@@ -712,7 +717,7 @@ fn light(args: &Args, stage: &mut Stage, name: &str) -> relight::Clock {
     // `--clock` wins, then `--sun`, then a championship or start-time command's own clock (the bake's, as before), then
     // the hour a converted stage states, then the time of day the section's comment or the stage's name states, else
     // the bake's hour.
-    let own_clock = args.live.as_ref().is_some_and(|c| c.iter().any(|a| a == "--start-time" || a == "--championship"));
+    let own_clock = args.live.as_deref().is_some_and(has_clock);
     let sun = args.sun.filter(|_| args.clock.is_none());
     let stated = base.stated_time.filter(|_| args.clock.is_none() && sun.is_none() && !own_clock);
     let start = args.clock.or(sun.map(|moment| moment.hour(site)));
@@ -888,10 +893,7 @@ fn mark_gauges(root: &Path, car_name: &str, stage: &mut Stage, interior: &mut [M
 /// The tyres the car is drawn with: `--tyre`'s, else the live command's (`rbr-standalone --tyre`, or its `--school`
 /// lesson's), else the dry tarmac tyre; ours unless `--tyres model`.
 fn fitted(args: &Args) -> Option<car::tyre::Fitted> {
-    let told = |name: &str| -> Option<u32> {
-        let command = args.live.as_deref()?;
-        command.get(command.iter().position(|word| word == name)? + 1)?.parse().ok()
-    };
+    let told = |name: &str| -> Option<u32> { value(args.live.as_deref()?, name)?.parse().ok() };
     let lesson = || rbr_school::Lesson::new(told("--school")?).map(rbr_school::Lesson::tyre);
     let kind = car::tyre::Kind::of_id(args.tyre.or_else(|| told("--tyre")).or_else(lesson).unwrap_or(0))?;
     Some(car::tyre::Fitted { kind, ours: args.tyres_ours })
