@@ -187,6 +187,18 @@ def car(**changes):
     }
 
 
+def full_laps(logs):
+    """Each session's full laps, (start, end) in s."""
+    import duckdb
+
+    laps = {}
+    for s, a, b in duckdb.connect().execute(
+            "select session_id, start_ms, end_ms from read_parquet(?) where lap_type = 'full'",
+            [str(logs / "data/telemetry/laps.parquet")]).fetchall():
+        laps.setdefault(s, []).append((a / 1000, b / 1000))
+    return laps
+
+
 def sessions(logs, first, last, grip):
     """The logs to score: dry (`grip`: the least 99th percentile of lateral g), on one engine and before the crash of
     2026-04-06, and not the day the damper pots gave the car's roll."""
@@ -196,11 +208,7 @@ def sessions(logs, first, last, grip):
         "select session_id, tire_compound_fl, track_condition from read_parquet(?)",
         [str(logs / "data/tire_dataset/notes_matches.parquet")]).fetchall()
     tyre, wet = {n[0]: n[1] for n in notes}, {n[0] for n in notes if n[2] in ("wet", "damp", "snow")}
-    laps = {}
-    for s, a, b in duckdb.connect().execute(
-            "select session_id, start_ms, end_ms from read_parquet(?) where lap_type = 'full'",
-            [str(logs / "data/telemetry/laps.parquet")]).fetchall():
-        laps.setdefault(s, []).append((a / 1000, b / 1000))
+    laps = full_laps(logs)
     files = [f for f in sorted(logs.glob("data/tire_dataset/timeseries/*/*_Inferno-86_*.parquet"))
              if first <= f.stem[:10] <= last and f.stem not in wet and f.stem[:10] != "2025-11-01"]
     with ThreadPoolExecutor(8) as pool:
@@ -268,12 +276,13 @@ def turns(s):
 
 
 OUT = ("v", "yaw_rate", "lat_g", "beta", "roll_front", "roll_rear", "stopped")
+OUT += tuple(f"{layer}_{wheel}" for wheel in ("fl", "fr", "rl", "rr") for layer in ("skin", "tread", "carcass"))
 
 
-def replay(s, spec, grip, compliance, folder):
+def replay(s, spec, folder, **options):
     log, out = Path(folder) / f"{s['id']}.in", Path(folder) / f"{s['id']}.out"
     np.c_[s["t"], s["v"], s["steer"], s["throttle"], s["brake"], s["gear"]].astype("<f4").tofile(log)
-    subprocess.run([REPLAY, spec, str(grip), str(compliance), log, out], check=True)
+    subprocess.run([REPLAY, spec, log, out, *(f"{k}={x}" for k, x in options.items())], check=True)
     return dict(zip(OUT, np.fromfile(out, "<f4").reshape(-1, len(OUT)).T.astype(float)))
 
 
@@ -330,12 +339,14 @@ def balance(logs, yaw, lat):
 
 
 def run(logs, changes):
+    """The replay's channels for each log; a log's own `conditions` (air, road, start) go with it."""
     grip, given, ratio = (changes.get(k, VALUES[k][0]) for k in ("grip", "compliance", "steering_ratio"))
     with tempfile.TemporaryDirectory() as folder:
         spec = Path(folder) / "car.json"
         spec.write_text(json.dumps(car(**changes)))
         with ThreadPoolExecutor(os.cpu_count()) as pool:
-            return list(pool.map(lambda s: replay(s, spec, grip, math.radians(given * ratio) / 1000, folder), logs))
+            return list(pool.map(lambda s: replay(
+                s, spec, folder, grip=grip, compliance=math.radians(given * ratio) / 1000, **s.get("conditions", {})), logs))
 
 
 def main():

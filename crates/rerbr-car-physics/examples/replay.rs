@@ -1,14 +1,17 @@
 //! A recorded drive on the physical car (ours, `notes/gt86-replay.md`): the log's steering goes in as it is, the pedals and
 //! gears as recorded with a controller on them that holds the log's speed, and what the car then does comes out beside it:
-//! yaw rate, lateral g, sideslip. The road is the flat plane, its grip times `GRIP`; nothing measured but the speed corrects
-//! the car. The recorded pedal is the driver's, so the car's anti-lock stands between it and the brakes. `COMPLIANCE`, which
-//! the physical car has none of, is steering wheel angle lost to the front tyres' side force, rad/N.
+//! yaw rate, lateral g, sideslip. The road is the flat plane; nothing measured but the speed corrects the car. The recorded
+//! pedal is the driver's, so the car's anti-lock stands between it and the brakes.
 //!
-//!   replay SPEC.json GRIP COMPLIANCE IN OUT
+//!   replay SPEC.json IN OUT [grip=1] [compliance=0] [air=20 road=30 start=75]
+//!
+//! `grip` times the road's. `compliance`, which the physical car has none of: steering wheel angle lost to the front tyres'
+//! side force, rad/N. `air`, `road` and `start`, the tyres' at the log's beginning, are °C.
 //!
 //! Both files are rows of little-endian `f32`. `IN`: time, speed, steering wheel (rad to the right), throttle, brake (0-1)
 //! and gear (0 neutral), evenly spaced. `OUT`, a row for each: speed, yaw rate, lateral g (to the right), sideslip, the two
-//! axles' roll to the body (rad), and what stopped the car there: 0 nothing, 1 standing in the log, 2 spun, 3 off its speed.
+//! axles' roll to the body (rad), what stopped the car there (0 nothing, 1 standing in the log, 2 spun, 3 off its speed), and
+//! the skin's, the tread's and the carcass's temperature of the four tyres (°C). Nothing cools while the log stands.
 use rerbr_car_contract::{CarControl, CarPhysics, CarPose, GroundHit, SurfaceRead, WorldQuery};
 use rerbr_car_physics::support::{placed_pose, FlatPlane, STEP};
 use rerbr_car_physics::{build_with, catalogue, BuildOptions};
@@ -45,16 +48,24 @@ impl WorldQuery for Road {
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let spec = rbr_car_spec::car::Car::from_json(&std::fs::read_to_string(&args[0]).unwrap()).unwrap();
-    let bytes = std::fs::read(&args[3]).unwrap();
+    let option =
+        |name: &str| args[3..].iter().find_map(|a| a.strip_prefix(name)?.strip_prefix('=')?.parse::<f64>().ok());
+    let bytes = std::fs::read(&args[1]).unwrap();
     let values: Vec<f32> = bytes.chunks_exact(4).map(|b| f32::from_le_bytes(b.try_into().unwrap())).collect();
     let rows: Vec<[f32; 6]> = values.chunks_exact(6).map(|r| r.try_into().unwrap()).collect();
-    let tyres = catalogue::boxes(&catalogue::sized(&spec, 0, "tarmac", None).unwrap());
+    let mut tyres = catalogue::sized(&spec, 0, "tarmac", None).unwrap();
+    if let (Some(air), Some(road), Some(start)) = (option("air"), option("road"), option("start")) {
+        for t in &mut tyres {
+            t.thermal = t.thermal.map(|p| p.on_stage(start, air, road));
+        }
+    }
+    let tyres = catalogue::boxes(&tyres);
     let mut car = build_with(&spec, BuildOptions { tyres, ..Default::default() }).unwrap();
     let lock = spec.steering.steering_wheel_lock_rad.unwrap() as f32;
-    let mut world = Road(args[1].parse().unwrap());
-    let compliance: f32 = args[2].parse().unwrap();
-    let mut out: Vec<f32> = Vec::with_capacity(rows.len() * 7);
-    out.extend([0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]);
+    let mut world = Road(option("grip").unwrap_or(1.0) as f32);
+    let compliance = option("compliance").unwrap_or(0.0) as f32;
+    let mut out: Vec<f32> = Vec::with_capacity(rows.len() * 19);
+    out.extend(std::array::from_fn::<f32, 19, _>(|i| if i == 6 { 1.0 } else { 0.0 }));
     let (mut running, mut integral, mut held, mut t) = (false, 0.0f32, 1.0f32, rows[0][0]);
     for pair in rows.windows(2) {
         let (a, b) = (pair[0], pair[1]);
@@ -120,11 +131,14 @@ fn main() {
             true => 0.0,
         };
         out.extend([speed, yaw, lat, beta, roll(0, 1), roll(2, 3), stopped]);
+        out.extend(
+            car.tread_reports().iter().flatten().flat_map(|r| [r.surface as f32, r.tread as f32, r.carcass as f32]),
+        );
         running = stopped == 0.0;
         if !running {
             t = b[0];
         }
     }
     let bytes: Vec<u8> = out.iter().flat_map(|x| x.to_le_bytes()).collect();
-    std::fs::write(&args[4], bytes).unwrap();
+    std::fs::write(&args[2], bytes).unwrap();
 }

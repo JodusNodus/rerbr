@@ -1,7 +1,7 @@
 # A real GT86's track logs on the physical car
 
-The physical car from a real car's numbers alone, driven by that car's recorded steering, its yaw rate against the gyro.
-Script `harness/gt86_replay.py` (the car is made in it, each value graded), replay `crates/rerbr-car-physics/examples/replay.rs`.
+The physical car from a real car's numbers alone, driven by that car's recorded steering, its yaw rate against the gyro and
+its tyres' temperatures against the logged ones. Scripts `harness/gt86_replay.py`, `harness/gt86_heat.py` (the car is made in it, each value graded), replay `crates/rerbr-car-physics/examples/replay.rs`.
 
 **Why this car:** the most openly measured one found: 125 logged sessions of one Toyota GT86 (MIT licence), damper travel,
 published CG height, weight split, tracks, ratios and steering ratio, and a published vehicle model on the same logs to
@@ -46,6 +46,37 @@ compare with. A road car on track tyres on tarmac: it says nothing of loose grou
   eases the pedal past 10 %; 5 slides are left, all on the brakes.
 - No guess carries the result: over its range each leaves the total at 18.3-20.3 % (`--sweep` on every fourth session, base
   18.8 %; CG height moves it most), but for the steering ratio's 17.5 %.
+
+## Tyre heat
+
+`harness/gt86_heat.py`: 25 drives of ten minutes or more, 13 from cold tyres, in 7-36 °C air (the logs' weather record).
+Real surface: infrared on the tread's middle, 10 Hz; on cold mornings it reads the valve's temperature within 2 K. Real
+inside: the gas temperature the pressure gives. Session means after five minutes, °C:
+
+| | Front left | Front right | Rear left | Rear right |
+| --- | --- | --- | --- | --- |
+| Real surface | 71 | 72 | 76 | 76 |
+| Tread (grip, wear and the HUD read this) | 73 | 62 | 63 | 58 |
+| Skin (nothing reads this) | 36 | 34 | 32 | 32 |
+| Real inside, cold starts | 69 | 61 | 65 | 60 |
+| Carcass, cold starts | 66 | 57 | 57 | 53 |
+
+| Rise from a cold start, K | 1 min | 3 min | 6 min | 9.5 min |
+| --- | --- | --- | --- | --- |
+| Real surface | 11 | 16 | 25 | 27 |
+| Tread | 5 | 12 | 21 | 25 |
+| Real inside | -1 | 6 | 15 | 23 |
+| Carcass | 2 | 7 | 15 | 20 |
+
+- **Warm-up holds**, tread and carcass, with nothing fitted. Front tyres' insides are 3-4 K cold, the rears' 7-8: not explained.
+- **The working window holds**: a lap's cornering stays within 2 % from 50 to 100 °C of surface (387 laps) and is 2-3 % less at
+  40-50 (8 laps). No loss shows at 90-100 °C, where ours takes up to 3 %.
+- **The skin is wrong by 40 K.** The road takes its heat too easily and the tread gives it too little: a tenth of
+  `ROAD_CONDUCTION` and 0.67 mm of rubber to the tread for 4 mm put it at 50-66 °C, its warm-up and swings nearer the real
+  ones. Fitted on half the drives in a copy of the heat step, the road's coefficient alone halves the error on the others
+  (35 to 18 K). Not changed: the tread moves 0-3 K and the yaw error not at all. Do it before anything reads the skin.
+- **Real pressure rises 13 % (absolute) from cold**, about 0.35 bar. Ours stays as set.
+- Track tyres on a road car: warm-up and window carry over as mechanisms, not as a rally tyre's temperatures.
 
 ## Limits
 
