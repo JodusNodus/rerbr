@@ -4,7 +4,9 @@
 /// The pyramid's levels past the frame's depth: at 4K the coarsest cell is 128 pixels.
 pub(super) const LEVELS: u32 = 8;
 /// The depth shader.
-pub(crate) const SHADER: &str = include_str!("../depth_pyramid.wgsl");
+const SHADER: &str = include_str!("../depth_pyramid.wgsl");
+#[cfg(test)]
+crate::shader_check::wgsl_builds!(the_depth_pyramid_shader_builds, SHADER);
 
 /// A level's bind group and size.
 type Level = (wgpu::BindGroup, (u32, u32));

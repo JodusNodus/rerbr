@@ -185,7 +185,6 @@ impl Form {
         self.packs = official::installed(&self.here());
         // The pack's stage the player's own copy stood for is listed again.
         if folder.file_name().is_some_and(|name| self.pack_stages().join(name).is_dir()) {
-            self.save();
             self.reload = true;
         }
     }

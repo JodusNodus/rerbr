@@ -385,7 +385,6 @@ impl Form {
         crate::theme::apply(ctx);
         self.poll();
         self.ngp_problem = self.find_ngp_problem();
-        let (bindings, ffb) = (self.bindings.clone(), self.ffb.clone());
         let running = self.child.is_some();
         self.controls.poll(&mut self.bindings, running);
         // The first start with a gamepad and nothing bound to it: the Controls page is shown, once the game
@@ -402,20 +401,8 @@ impl Form {
             let live = self.page == Page::Controls && !running;
             ctx.request_repaint_after(if live { Duration::from_millis(30) } else { POLL });
         }
-        let old_selection = self.selection_key();
-        let old_setup = self.setup.choices.clone();
-        let old_ghost = self.ghost.clone();
-        let old_graphics = self.graphics_key();
-        let old_paths = self.ngp_physics.clone();
-        let old_telemetry = (self.telemetry_udp.clone(), self.simhub.clone());
-        let old_head_gasket = (self.head_gasket, self.physics);
-        let old_car_picks = (self.gearboxes.clone(), self.skins.chosen.clone());
-        let old_recent = (self.recent_cars.clone(), self.recent_maps.clone(), self.favourite_maps.clone());
-        let old_codriver =
-            (self.codriver, self.codriver_voice.clone(), self.codriver_style.clone(), self.codriver_pack.clone());
-        let old_notes = self.notes_inputs();
-        let browsers_open = (self.stage_browser.open, self.car_browser.open, self.circuit_browser.open);
-        let old_circuit = (self.circuit.map, self.circuit.laps);
+        let (old_notes, old_pack) = (self.notes_inputs(), self.codriver_pack.clone());
+        let old_ngp_physics = self.ngp_physics.clone();
         let (readiness, page) = (self.readiness(), self.page);
         let nav = if self.page.first_start() { None } else { self.nav_ui(ctx) };
         if let Some(page) = nav {
@@ -463,38 +450,18 @@ impl Form {
         if self.page != page || self.readiness() != readiness {
             ctx.request_repaint();
         }
-        if old_codriver.3 != self.codriver_pack {
-            // Another voice pack: its voices, styles and range sets, with the choices aligned to what it
-            // offers (before the save below, so the aligned choices persist).
+        if old_pack != self.codriver_pack {
+            // Another voice pack: its voices, styles and range sets, with the choices aligned to what it offers.
             self.reselect_codriver();
             self.normalize_codriver();
         }
         // The notes summary is cached: mark it dirty and repaint, or a switch keeps the old text until the map
         // changes.
         self.invalidate_notes_cache(ctx, old_notes);
-        if (browsers_open.0 && !self.stage_browser.open)
-            || (browsers_open.1 && !self.car_browser.open)
-            || (browsers_open.2 && !self.circuit_browser.open)
-            || old_circuit != (self.circuit.map, self.circuit.laps)
-            || self.bindings != bindings
-            || self.ffb != ffb
-            || old_selection != self.selection_key()
-            || old_setup != self.setup.choices
-            || old_ghost != self.ghost
-            || old_paths != self.ngp_physics
-            || old_telemetry != (self.telemetry_udp.clone(), self.simhub.clone())
-            || old_head_gasket != (self.head_gasket, self.physics)
-            || old_car_picks != (self.gearboxes.clone(), self.skins.chosen.clone())
-            || old_graphics != self.graphics_key()
-            || old_recent != (self.recent_cars.clone(), self.recent_maps.clone(), self.favourite_maps.clone())
-            || old_codriver
-                != (self.codriver, self.codriver_voice.clone(), self.codriver_style.clone(), self.codriver_pack.clone())
-        {
-            self.save();
-        }
-        if old_paths != self.ngp_physics {
+        if old_ngp_physics != self.ngp_physics {
             self.list_cars();
         }
+        self.save_changes(ctx);
     }
 
     /// Whether the page a browser of `target` belongs to is shown.
@@ -505,40 +472,6 @@ impl Form {
                 car_browser::Target::Championship => Page::Championship,
                 car_browser::Target::Circuit => Page::Circuit,
             }
-    }
-
-    /// The choices that make up the selection, whose change is saved.
-    fn selection_key(&self) -> impl PartialEq {
-        (
-            self.map,
-            self.car,
-            self.options,
-            self.weather_row.clone(),
-            self.wetness,
-            self.fog,
-            self.clouds,
-            self.precipitation,
-            self.wear,
-            self.tyre,
-            (self.car_tyres.clone(), self.tyre_start, self.air, self.skins.light_pod),
-            self.gravel_setup_maps.clone(),
-        )
-    }
-
-    /// The graphics choices, whose change is saved.
-    fn graphics_key(&self) -> impl PartialEq {
-        (
-            self.graphics,
-            self.render_scale,
-            self.anti_aliasing,
-            self.upscale_textures,
-            self.present,
-            self.max_fps,
-            self.fullscreen,
-            self.hdr,
-            self.perf_log,
-            self.start_time,
-        )
     }
 
     /// The page shown in the central area; each draws its own header, footer and padding, the Settings group under the

@@ -28,7 +28,10 @@ use crate::gpu_util::{self, CLEAR, FILTERING, UNIFORM};
 use crate::post::SCENE_FORMAT;
 use crate::renderer::{depth_binding, TEXTURE};
 
-pub(crate) const SHADER: &str = concat!(include_str!("taa.wgsl"), include_str!("particle_layer.wgsl"));
+const SHADER: &str = concat!(include_str!("taa.wgsl"), include_str!("particle_layer.wgsl"));
+#[cfg(test)]
+crate::shader_check::wgsl_builds!(the_taa_shader_builds, SHADER);
+
 /// The new frame's base share of the history.
 const BLEND: f32 = 0.1;
 /// The kept distances' format ([`Targets::distances`]): metres to [`DISTANCE_CAP`], to 1 in 2048.

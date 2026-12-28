@@ -44,7 +44,10 @@ pub const PANE_TINTS: usize = 4;
 /// A pane cell's `edge` at 1, metres (`glass.wgsl`'s `PANE_EDGE`).
 pub const PANE_EDGE: f32 = 0.05;
 
-pub(crate) const SHADER: &str = concat!(include_str!("glass.wgsl"), include_str!("sim_draw.wgsl"));
+const SHADER: &str = concat!(include_str!("glass.wgsl"), include_str!("sim_draw.wgsl"));
+#[cfg(test)]
+crate::shader_check::wgsl_builds!(the_glass_shader_builds, SHADER);
+
 const INSTANCE_ATTRIBUTES: [wgpu::VertexAttribute; 11] = [
     wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x3, offset: 0, shader_location: 0 },
     wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32, offset: 12, shader_location: 1 },

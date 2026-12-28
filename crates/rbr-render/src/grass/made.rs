@@ -457,6 +457,8 @@ fn source() -> String {
     );
     constants + include_str!("../grass_card.wgsl") + include_str!("../grass_made.wgsl")
 }
+#[cfg(test)]
+crate::shader_check::wgsl_builds!(the_grass_shader_builds, source());
 
 /// The worker threads baking tiles: the tiles in, the tiles baked out, and their handles.
 type Workers = (SyncSender<(i32, i32)>, Receiver<Done>, Vec<std::thread::JoinHandle<()>>);

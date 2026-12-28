@@ -493,7 +493,6 @@ impl Form {
                     Ok(()) => {
                         self.ngp_dll.path = to.join("NGP.dll").display().to_string();
                         self.ngp_physics = to.join("physics.rbz").display().to_string();
-                        self.save();
                         self.reload = true;
                         Ok(format!("NGP 7.4.778's NGP.dll and physics.rbz saved in {}.", to.display()))
                     }

@@ -518,19 +518,15 @@ impl ControlsPage {
     }
 
     /// A key pressed while a binding is being set: Escape cancels it, any other bindable key sets a
-    /// key binding. Whether the bindings changed.
-    pub fn key(&mut self, bindings: &mut Bindings, key: KeyCode) -> bool {
+    /// key binding.
+    pub fn key(&mut self, bindings: &mut Bindings, key: KeyCode) {
         match self.capture {
-            _ if key == KeyCode::Escape => {
-                self.capture = None;
-                false
-            }
+            _ if key == KeyCode::Escape => self.capture = None,
             Some(Capture::Key(action)) if bindings::bindable(key) => {
                 bindings.actions[action as usize].key = Some(key);
                 self.capture = None;
-                true
             }
-            _ => false,
+            _ => {}
         }
     }
 

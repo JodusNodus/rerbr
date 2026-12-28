@@ -3,14 +3,11 @@ use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::SystemTime;
 
 use rbr_formats::pacenote::{codriver, notes};
 
-use super::{Fail, NOTES_DIR, SEVEN_Z, VOICES_DIR, ZIP};
-use crate::archive::{safe_folder, safe_path};
-use crate::job::with_path;
+use super::{Fail, NOTES_DIR, VOICES_DIR};
 
 /// A locally owned voice pack: its folder (as the plugin's folder) and what it offers, or why it is not ready
 /// (the same validation `check_voice` refuses at activation, so a corrupt pack never shows ready).
@@ -55,43 +52,6 @@ pub struct NotesSummary {
     pub offer_builtin: bool,
 }
 
-/// Whether the file name has an audio suffix the voices play.
-fn is_audio(name: &str) -> bool {
-    let lower = name.to_ascii_lowercase();
-    [".ogg", ".wav", ".mp3", ".flac", ".oga"].iter().any(|e| lower.ends_with(e))
-}
-
-/// Whether the relative path (from a plugin's folder) is a co-driver file worth owning: the settings, a config
-/// definition, a text file (`language/`: how the style says its calls), or voice audio. Everything else (DLLs,
-/// executables, editors, pictures) stays out.
-pub(super) fn keep_voice(rel: &[&str]) -> bool {
-    let lower: Vec<String> = rel.iter().map(|p| p.to_ascii_lowercase()).collect();
-    match (&lower[..], rel.last()) {
-        ([only], _) => only == "pacenote.ini",
-        ([top, .., last], _) if top == "config" || top == "language" => last.ends_with(".ini"),
-        ([top, ..], Some(last)) => top == "sounds" && rel.len() > 2 && is_audio(last),
-        _ => false,
-    }
-}
-
-/// A pack name from the source's file or folder name: the archive's stem, else the folder's name, spaces kept.
-pub(crate) fn pack_name(src: &Path) -> String {
-    let name = src.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let lower = name.to_ascii_lowercase();
-    let stem = [ZIP, SEVEN_Z].iter().find_map(|e| lower.ends_with(e).then(|| name[..name.len() - e.len()].to_owned()));
-    safe_folder(stem.as_deref().unwrap_or(&name)).unwrap_or_else(|| "pack".to_owned())
-}
-
-/// A free pack folder below `dir` for `name`: `name`, else `name-2`, `name-3`, ... (existing packs are never
-/// overwritten).
-pub(super) fn free_dir(dir: &Path, name: &str) -> PathBuf {
-    let first = dir.join(name);
-    if !first.exists() {
-        return first;
-    }
-    (2..).map(|n| dir.join(format!("{name}-{n}"))).find(|next| !next.exists()).unwrap()
-}
-
 /// The files below `dir` (relative `/`-separated paths and their absolute paths), sorted. Symlinks are never
 /// followed or copied: a linked directory would loop, and a linked file belongs to its target's pack, not this one.
 pub(crate) fn walk(dir: &Path) -> Vec<(String, PathBuf)> {
@@ -116,132 +76,14 @@ pub(crate) fn walk(dir: &Path) -> Vec<(String, PathBuf)> {
     out
 }
 
-/// Whether the folder looks like a Pacenote plugin's folder: it has the settings, the voices, or the definitions.
-pub(super) fn is_plugin_dir(dir: &Path) -> bool {
-    dir.join("PaceNote.ini").is_file()
-        || dir.join("sounds").is_dir()
-        || dir.join("config").join("pacenotes").is_dir()
-        || dir.join("config").join("ranges").is_dir()
-}
-
-/// The plugin's folder below `dir`: itself, a direct `Pacenote` (or `Plugins/Pacenote`) folder beside note
-/// folders, or the same under a single wrapper directory (up to two levels down). `None` when there is none
-/// (notes-only sources reach here too: their stage folders stay where they are, since the note lookup is
-/// recursive). Archive discovery (`archive_plugin_root`) mirrors this list.
-pub(super) fn find_voice_root(dir: &Path) -> Option<PathBuf> {
-    voice_root_candidates(dir).into_iter().find(|c| is_plugin_dir(c))
-}
-
-/// How many folders below a source an install's plugin folder may sit.
-pub(super) const INSTALL_DEPTH: usize = 4;
-
-/// The install folder's name for a plugin folder at `parts` (below the source): the folder holding `Plugins/Pacenote`
-/// or the `Pacenote` folder, else the plugin folder itself. `None` when that is the source itself.
-pub(super) fn install_name<S: AsRef<str>>(parts: &[S]) -> Option<&str> {
-    let is = |s: &S, name: &str| s.as_ref().eq_ignore_ascii_case(name);
-    let n = parts.len();
-    let at = match parts.last() {
-        Some(last) if is(last, "Pacenote") => match n {
-            n if n >= 3 && is(&parts[n - 2], "Plugins") => n.checked_sub(3),
-            _ => n.checked_sub(2),
-        },
-        _ => n.checked_sub(1),
-    };
-    at.map(|i| parts[i].as_ref())
-}
-
-/// Whether the plugin's files (relative paths) hold voices or definitions, not only the settings.
-pub(super) fn has_voices(rels: impl IntoIterator<Item = Vec<String>>) -> bool {
-    rels.into_iter().any(|rel| {
-        let parts: Vec<&str> = rel.iter().map(String::as_str).collect();
-        parts.len() > 1 && keep_voice(&parts)
-    })
-}
-
-/// Every plugin install below `dir` (at any depth up to a bound, never inside a found plugin): the plugin's folder and
-/// the install's name, sorted. A folder counts when it looks like a plugin folder and has voices or definitions.
-pub(super) fn find_installs(dir: &Path) -> Vec<(PathBuf, Option<String>)> {
-    fn visit(root: &Path, dir: &Path, depth: usize, out: &mut Vec<(PathBuf, Option<String>)>) {
-        if is_plugin_dir(dir)
-            && has_voices(walk(dir).into_iter().map(|(rel, _)| rel.split('/').map(str::to_owned).collect()))
-        {
-            let parts: Vec<String> = dir
-                .strip_prefix(root)
-                .map(|p| p.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect())
-                .unwrap_or_default();
-            out.push((dir.to_owned(), install_name(&parts).map(str::to_owned)));
-        } else if depth > 0 {
-            let mut subs = real_subdirs(dir);
-            subs.sort();
-            subs.iter().for_each(|sub| visit(root, sub, depth - 1, out));
-        }
-    }
-    let mut out = Vec::new();
-    visit(dir, dir, INSTALL_DEPTH, &mut out);
-    out
-}
-
-/// The folders directly in `dir`, symlinks left out.
-fn real_subdirs(dir: &Path) -> Vec<PathBuf> {
-    fs::read_dir(dir)
-        .map(|e| {
-            e.filter_map(Result::ok)
-                .filter(|e| e.file_type().is_ok_and(|k| k.is_dir() && !k.is_symlink()))
-                .map(|e| e.path())
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
-/// The folders directly in `dir`.
-fn subdirs(dir: &Path) -> Vec<PathBuf> {
-    fs::read_dir(dir)
-        .map(|e| e.filter_map(Result::ok).map(|e| e.path()).filter(|p| p.is_dir()).collect())
-        .unwrap_or_default()
-}
-
-/// The plugin folders to try below `dir`, in order: itself, the install's, each direct child, each child's
-/// `Pacenote` and `Plugins/Pacenote`, then the same under a single wrapper directory (bounded: two levels).
-fn voice_root_candidates(dir: &Path) -> Vec<PathBuf> {
-    let mut out = vec![dir.to_owned(), dir.join("Plugins").join("Pacenote")];
-    let children = subdirs(dir);
-    // A download with the plugin beside the notes (`Pacenote/`, `MyPacenotes/`).
-    out.extend(children.iter().cloned());
-    for child in &children {
-        out.push(child.join("Pacenote"));
-        out.push(child.join("Plugins").join("Pacenote"));
-    }
-    // Up to two single wrapper directories down.
-    let [child] = &children[..] else { return out };
-    for grand in &subdirs(child) {
-        out.push(grand.clone());
-        out.push(grand.join("Pacenote"));
-        out.push(grand.join("Plugins").join("Pacenote"));
-    }
-    out
-}
-
-/// Whether the bytes are a note file (the `[PACENOTES]` section with a count).
-fn is_note_text(bytes: &[u8]) -> bool {
-    notes::parse(&String::from_utf8_lossy(bytes)).is_ok()
-}
-
 /// The note INI files below `dir` (relative paths), validated by parsing.
-pub(super) fn note_files(dir: &Path) -> Vec<String> {
+fn note_files(dir: &Path) -> Vec<String> {
     walk(dir)
         .into_iter()
         .filter(|(rel, _)| rel.to_ascii_lowercase().ends_with(".ini"))
         .filter(|(_, path)| is_note_file(path))
         .map(|(rel, _)| rel)
         .collect()
-}
-
-/// Stops the import when `cancel` is set: every file and archive entry checks it.
-pub(super) fn cancelled(cancel: &AtomicBool) -> Result<(), Fail> {
-    match cancel.load(Ordering::Relaxed) {
-        true => Err("cancelled".into()),
-        false => Ok(()),
-    }
 }
 
 /// The pack folders below `dir`: directories only, hidden staging folders (`.import-…`) and symlinks left out.
@@ -270,18 +112,10 @@ pub fn voice_packs(home: &Path) -> Vec<VoicePack> {
         .map(|name| {
             let dir = home.join(VOICES_DIR).join(&name);
             let (voices, styles, ranges) = (codriver::voices(&dir), codriver::styles(&dir), codriver::range_sets(&dir));
-            let mut problem = voice_problem(&voices, &styles, &ranges);
-            if problem.is_none() {
-                problem = voice_check_problem(&dir);
-            }
+            let problem = check_voice(&dir).err();
             VoicePack { name, dir, voices, styles, ranges, problem }
         })
         .collect()
-}
-
-/// The `check_voice` failure `active_mods` would refuse the pack with, without its folder prefix, if it fails.
-fn voice_check_problem(dir: &Path) -> Option<String> {
-    check_voice(dir).err().map(|e| e.strip_prefix(&format!("{}: ", dir.display())).unwrap_or(&e).to_owned())
 }
 
 /// Why the pack's voices, styles and range sets are not a ready co-driver, if they are not: each missing part
@@ -479,9 +313,9 @@ pub fn pick_notes(sources: &[NoteSource], names: &[&str]) -> Option<NotesPick> {
     })
 }
 
-/// Whether the file parses as a note file.
+/// Whether the file parses as a note file (the `[PACENOTES]` section with a count).
 pub(super) fn is_note_file(path: &Path) -> bool {
-    fs::read(path).ok().is_some_and(|b| is_note_text(&b))
+    fs::read(path).is_ok_and(|b| notes::parse(&String::from_utf8_lossy(&b)).is_ok())
 }
 
 /// A name for matching: lowercase ASCII letters and digits, accented Latin letters as their base letter (as
@@ -512,77 +346,20 @@ fn fold(name: &str) -> String {
     out
 }
 
-/// Writes `bytes` to `parts` below `dest`, making its folders.
-fn copy_file(bytes: &[u8], dest: &Path, parts: &[&str]) -> Result<(), Fail> {
-    let to = crate::archive::join(dest, parts);
-    fs::create_dir_all(to.parent().unwrap_or(&to)).map_err(with_path(&to))?;
-    fs::write(&to, bytes).map_err(with_path(&to))
-}
-
-/// Copies the voice files (see [`keep_voice`]) from the plugin's folder `src` into `dest`, preserving relative
-/// paths; the files copied.
-pub(super) fn copy_voice(src: &Path, dest: &Path, cancel: &AtomicBool) -> Result<usize, Fail> {
-    let mut n = 0;
-    for (rel, path) in walk(src) {
-        cancelled(cancel)?;
-        let parts = safe_path(&rel).ok_or_else(|| format!("{}: a bad path {rel}", src.display()))?;
-        if !keep_voice(&parts) {
-            continue;
-        }
-        let bytes = fs::read(&path).map_err(with_path(&path))?;
-        copy_file(&bytes, dest, &parts)?;
-        n += 1;
-    }
-    Ok(n)
-}
-
-/// Copies the note files below `src` into `dest`, preserving relative paths; the files copied. Only files that
-/// parse as note files are kept, so install leftovers never ride along. A source that is one stage's own folder
-/// (its note INIs at the top, none in subfolders) keeps its folder's name over them, so the stage identity
-/// survives: a bare `Tanner/` folder still resolves as Tanner.
-pub(super) fn copy_notes(src: &Path, dest: &Path, cancel: &AtomicBool) -> Result<usize, Fail> {
-    let mut found: Vec<(String, Vec<u8>)> = Vec::new();
-    for (rel, path) in walk(src) {
-        cancelled(cancel)?;
-        if !rel.to_ascii_lowercase().ends_with(".ini") {
-            continue;
-        }
-        let bytes = fs::read(&path).map_err(with_path(&path))?;
-        if !is_note_text(&bytes) {
-            continue;
-        }
-        found.push((rel, bytes));
-    }
-    let nested = found.iter().any(|(rel, _)| rel.contains('/'));
-    let stage = (!nested).then(|| src.file_name().and_then(|n| n.to_str()).and_then(safe_folder)).flatten();
-    let mut n = 0;
-    for (rel, bytes) in &found {
-        cancelled(cancel)?;
-        let rel = match &stage {
-            Some(stage) => format!("{stage}/{rel}"),
-            None => rel.clone(),
-        };
-        let parts = safe_path(&rel).ok_or_else(|| format!("{}: a bad path {rel}", src.display()))?;
-        copy_file(bytes, dest, &parts)?;
-        n += 1;
-    }
-    Ok(n)
-}
-
 /// Validates a staged voice pack: its styles and range sets read with actual call definitions, and its first
 /// style with its first range set loads (catching dangling package references). Audio-only downloads fail here
 /// with what to add.
 pub(super) fn check_voice(dir: &Path) -> Result<(Vec<String>, Vec<String>), Fail> {
     let (voices, styles, ranges) = (codriver::voices(dir), codriver::styles(dir), codriver::range_sets(dir));
     if let Some(problem) = voice_problem(&voices, &styles, &ranges) {
-        return Err(format!("{}: {problem}", dir.display()));
+        return Err(problem);
     }
-    let calls = codriver::load(dir, &styles[0], &ranges[0]).map_err(with_path(dir))?;
+    let calls = codriver::load(dir, &styles[0], &ranges[0])?;
     if calls.notes.is_empty() && calls.named.is_empty() {
-        return Err(format!("{}: {} defines no calls", dir.display(), styles[0]));
+        return Err(format!("{} defines no calls", styles[0]));
     }
     if calls.ranges.is_empty() {
-        return Err(format!("{}: {} defines no distance calls", dir.display(), ranges[0]));
+        return Err(format!("{} defines no distance calls", ranges[0]));
     }
     Ok((styles, ranges))
 }

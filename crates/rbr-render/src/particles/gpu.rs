@@ -18,9 +18,11 @@ use crate::uploads::Uploads;
 /// Every sprite is resampled to this square, the size most of them have.
 pub const SPRITE_SIZE: u32 = 64;
 /// The particles' shader.
-pub(crate) fn source() -> String {
+fn source() -> String {
     format!("{}\n{}", include_str!("particles.wgsl"), crate::effects::HEADER)
 }
+#[cfg(test)]
+crate::shader_check::wgsl_builds!(the_particle_shader_builds, source());
 
 const MIPS: u32 = 7;
 

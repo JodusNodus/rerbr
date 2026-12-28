@@ -33,7 +33,9 @@ const AERIAL_SIZE: u32 = 32;
 const CUBE_SIZE: u32 = 32;
 const CUBE_LEVELS: u32 = 6;
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
-pub(crate) const SHADER: &str = include_str!("skylight.wgsl");
+const SHADER: &str = include_str!("skylight.wgsl");
+#[cfg(test)]
+crate::shader_check::wgsl_builds!(the_skylight_shader_builds, SHADER);
 
 /// The share of the stage the air hides at its reach (before the section's `haze` cap; `Atmosphere::haze`).
 pub(crate) const FOG_COVER: f32 = 0.7;

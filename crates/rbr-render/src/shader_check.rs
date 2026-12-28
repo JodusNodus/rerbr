@@ -5,6 +5,8 @@
 
 use naga::back::spv;
 use naga::valid::{Capabilities, ValidationFlags, Validator};
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
 
 /// The capabilities `wgpu-core`'s `create_validator` gives a Vulkan device with every downlevel flag and none of the
 /// optional shader features ([`crate::renderer::request_gpu`] asks for BC compression and timestamps only).
@@ -45,89 +47,93 @@ fn options() -> spv::Options<'static> {
     }
 }
 
-/// Builds `source` for every entry point with each of `constants` (override name and value pairs), as pipelines do.
-/// Returns the failures.
-fn check(name: &str, source: &str, constants: &[Vec<(&str, f64)>]) -> Vec<String> {
-    let module = match naga::front::wgsl::parse_str(source) {
-        Ok(module) => module,
-        Err(e) => return vec![format!("{name}: parse: {}", e.emit_to_string(source))],
-    };
-    let info = match Validator::new(ValidationFlags::all(), capabilities()).validate(&module) {
-        Ok(info) => info,
-        Err(e) => return vec![format!("{name}: validate: {}", e.emit_to_string(source))],
-    };
+/// Checks that `source` builds for every entry point with each of `sets` (override name and value pairs), as pipelines
+/// do.
+pub(crate) fn check_builds(source: &str, sets: &[Vec<(&str, f64)>]) {
+    let module = naga::front::wgsl::parse_str(source).unwrap_or_else(|e| panic!("parse: {}", e.emit_to_string(source)));
+    let info = Validator::new(ValidationFlags::all(), capabilities())
+        .validate(&module)
+        .unwrap_or_else(|e| panic!("validate: {}", e.emit_to_string(source)));
     let options = options();
     let mut failures = Vec::new();
-    // naga 30 refuses a constant the module does not declare; a flag set shared by several modules holds some of
-    // those, which their pipelines never pass.
-    let declared = |name: &str| module.overrides.iter().any(|(_, o)| o.name.as_deref() == Some(name));
-    for set in constants {
-        let set: naga::back::PipelineConstants =
-            set.iter().filter(|&&(k, _)| declared(k)).map(|&(k, v)| (k.to_owned(), v)).collect();
+    for set in sets {
+        let constants: naga::back::PipelineConstants = set.iter().map(|&(k, v)| (k.to_owned(), v)).collect();
         for entry in &module.entry_points {
-            let at = format!("{name} {} {set:?}", entry.name);
-            let (module, info) = match naga::back::pipeline_constants::process_overrides(
-                &module,
-                &info,
-                Some((entry.stage, &entry.name)),
-                &set,
-            ) {
-                Ok(done) => done,
-                Err(e) => {
-                    failures.push(format!("{at}: overrides: {e}"));
-                    continue;
-                }
-            };
+            let at = format!("{} {set:?}", entry.name);
+            let stage = Some((entry.stage, entry.name.as_str()));
+            let (module, info) =
+                match naga::back::pipeline_constants::process_overrides(&module, &info, stage, &constants) {
+                    Ok(done) => done,
+                    Err(e) => {
+                        failures.push(format!("{at}: overrides: {e}"));
+                        continue;
+                    }
+                };
             let pipeline = spv::PipelineOptions { shader_stage: entry.stage, entry_point: entry.name.clone() };
             if let Err(e) = spv::write_vec(&module, &info, &options, Some(&pipeline)) {
                 failures.push(format!("{at}: spv: {e}"));
             }
         }
     }
-    failures
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
 /// Every combination of `names` set to 0 or 1.
-fn flags<'a>(names: &[&'a str]) -> Vec<Vec<(&'a str, f64)>> {
+pub(crate) fn flags<'a>(names: &[&'a str]) -> Vec<Vec<(&'a str, f64)>> {
     (0..1u32 << names.len())
         .map(|bits| names.iter().enumerate().map(|(i, &n)| (n, f64::from(bits >> i & 1))).collect())
         .collect()
 }
 
+/// A test that the shader `$source` builds for Vulkan ([`check_builds`]) with its overrides' defaults, or with each of
+/// `$sets`. It stands beside the constant or function that includes the shader's files.
+macro_rules! wgsl_builds {
+    ($test:ident, $source:expr) => {
+        crate::shader_check::wgsl_builds!($test, $source, [Vec::new()]);
+    };
+    ($test:ident, $source:expr, $sets:expr) => {
+        #[test]
+        fn $test() {
+            crate::shader_check::check_builds(&$source, &$sets);
+        }
+    };
+}
+pub(crate) use wgsl_builds;
+
+// The viewer binary's shader: a binary cannot reach this module.
+wgsl_builds!(the_edit_preview_shader_builds, include_str!("bin/viewer/edit/preview.wgsl"));
+
+/// Every `.wgsl` file is in the source of a [`wgsl_builds`]: a call names, in its own file, the constant or function
+/// that includes it (or one built of those).
 #[test]
-fn every_shader_builds_for_vulkan() {
-    let none = || vec![Vec::new()];
-    let mut failures = Vec::new();
-    failures.extend(check("stage", crate::renderer::SHADER, &flags(&["ALPHA_TEST", "CABIN", "MIRRORS", "GRASS"])));
-    let cabin_low = [("CABIN", 1.0), ("CABIN_LOW", 1.0)];
-    failures.extend(check("stage cabin low", crate::renderer::SHADER, &[cabin_low.to_vec()]));
-    let taps = [("SSR_RAYS", 1.0), ("SSR_ITERATIONS", 32.0)];
-    failures.extend(check("stage quality", crate::renderer::SHADER, &[taps.to_vec()]));
-    failures.extend(check("depth pyramid", crate::renderer::PYRAMID_SHADER, &none()));
-    failures.extend(check("occlusion cull", crate::renderer::OCCLUSION_SHADER, &none()));
-    let rain = none().into_iter().map(|c| [c, vec![("NEAR_COUNT", 1.0)]].concat()).collect::<Vec<_>>();
-    failures.extend(check("rain", &crate::effects::rain_source(), &rain));
-    failures.extend(check("particles", &crate::particles::gpu::source(), &none()));
-    failures.extend(check("particle target", crate::particle_target::SHADER, &none()));
-    failures.extend(check("post", crate::post::SHADER, &none()));
-    failures.extend(check("taa", crate::taa::SHADER, &none()));
-    failures.extend(check("motion blur", crate::motion_blur::SHADER, &none()));
-    failures.extend(check("tyre marks", crate::skidmarks_pass::TYRE_SHADER, &none()));
-    failures.extend(check("glass", crate::glass::gpu::SHADER, &none()));
-    failures.extend(check("glass sim", crate::glass::sim::SHADER, &none()));
-    failures.extend(check("volumetrics", crate::volumetrics::SHADER, &none()));
-    failures.extend(check("sun", crate::sun::SHADER, &none()));
-    failures.extend(check("skinning", crate::renderer::SKINNING_SHADER, &none()));
-    failures.extend(check("sky occlusion", crate::sky_occlusion::SHADER, &none()));
-    failures.extend(check("bounce", crate::bounce::SHADER, &none()));
-    failures.extend(check("bounce surfaces", crate::bounce::SURFACE_SHADER, &none()));
-    failures.extend(check("skylight", crate::skylight::SHADER, &none()));
-    failures.extend(check("dials", crate::dials::gpu::SHADER, &none()));
-    failures.extend(check("shadow range", crate::renderer::RANGE_SHADER, &none()));
-    failures.extend(check("mip blit", crate::renderer::BLIT, &none()));
-    failures.extend(check("curved warp", crate::curved::SHADER, &none()));
-    failures.extend(check("hdr output", crate::hdr_output::SHADER, &flags(&["PQ"])));
-    assert!(failures.is_empty(), "{}", failures.join("\n"));
+fn every_shader_file_is_checked() {
+    fn files(dir: &Path, extension: &str) -> Vec<PathBuf> {
+        let paths = std::fs::read_dir(dir).unwrap().map(|entry| entry.unwrap().path());
+        paths
+            .flat_map(|path| if path.is_dir() { files(&path, extension) } else { vec![path] })
+            .filter(|file| file.extension().is_some_and(|e| e == extension))
+            .collect()
+    }
+    fn words(text: &str) -> impl Iterator<Item = &str> {
+        text.split(|c: char| !c.is_alphanumeric() && c != '_')
+    }
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut checked = HashSet::new();
+    for file in files(&src, "rs") {
+        let text = std::fs::read_to_string(&file).unwrap();
+        // The texts that follow `start`, each up to `end`.
+        let items = |start, end| text.split(start).skip(1).filter_map(move |item| item.split(end).next());
+        let mut unread: Vec<&str> = items("const ", ";\n").chain(items("fn ", "\n}")).collect();
+        let mut reached: Vec<&str> = items("wgsl_builds!(", ";\n").collect();
+        while let Some(source) = reached.pop() {
+            let includes = source.split("include_str!(\"").skip(1).filter_map(|rest| rest.split('"').next());
+            checked.extend(includes.filter_map(|path| file.with_file_name(path).canonicalize().ok()));
+            reached.extend(unread.extract_if(.., |item| words(source).any(|word| words(item).next() == Some(word))));
+        }
+    }
+    let missing: Vec<_> =
+        files(&src, "wgsl").into_iter().filter(|f| !checked.contains(&f.canonicalize().unwrap())).collect();
+    assert!(missing.is_empty(), "no `wgsl_builds!` checks {missing:?}");
 }
 
 /// Checks a hand-mirrored Rust GPU struct against its WGSL twin: the size and each member's offset, by order (the

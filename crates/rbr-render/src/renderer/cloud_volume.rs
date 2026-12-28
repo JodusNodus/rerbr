@@ -15,6 +15,9 @@ use std::cell::Cell;
 pub mod survey;
 
 const NOISE: &str = include_str!("../cloud_noise.wgsl");
+#[cfg(test)]
+crate::shader_check::wgsl_builds!(the_cloud_noise_shader_builds, NOISE);
+
 const SHAPE_SIZE: u32 = 128;
 const DETAIL_SIZE: u32 = 32;
 const WEATHER_SIZE: u32 = 512;

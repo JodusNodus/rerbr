@@ -3,7 +3,6 @@
 //! pack on first run. A normal owned pack afterwards: listed, previewed, driven and removed like any other.
 
 use std::path::Path;
-use std::sync::atomic::AtomicBool;
 
 use super::{Fail, BUILTIN_PACK};
 use crate::job::Temp;
@@ -22,7 +21,7 @@ pub fn present(home: &Path) -> bool {
     super::voice_packs(home).iter().any(|p| p.name == BUILTIN_PACK)
 }
 
-/// Installs the pack into the player's folder through the normal import path ([`super::import`]), so it validates
+/// Installs the pack into the player's folder through the normal import path ([`super::import_path`]), so it validates
 /// like a downloaded pack. Existing packs are never overwritten: with the pack (or its numbered sibling) already
 /// there this reports it and installs nothing.
 pub fn install(home: &Path) -> Result<Vec<String>, Fail> {
@@ -32,7 +31,7 @@ pub fn install(home: &Path) -> Result<Vec<String>, Fail> {
     let temp = Temp::create(home, "builtin-pack")?;
     let zip = temp.0.join("Built-in.zip");
     std::fs::write(&zip, ZIP).map_err(|e| format!("{}: {e}", zip.display()))?;
-    super::import(home, &zip, &AtomicBool::new(false))
+    super::import_path(home, &zip)
 }
 
 /// Replaces an installed built-in pack (an earlier voice) with this one.

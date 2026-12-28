@@ -20,6 +20,8 @@ const TAA_SHARPEN: f32 = 1.0;
 pub(crate) const GRADE_BYTES: usize = 32 * 16 * 16 * 4;
 
 pub(crate) const SHADER: &str = concat!(include_str!("post.wgsl"), include_str!("volume_shadow.wgsl"));
+#[cfg(test)]
+crate::shader_check::wgsl_builds!(the_post_shader_builds, SHADER);
 
 pub(crate) struct Post {
     source_layout: wgpu::BindGroupLayout,

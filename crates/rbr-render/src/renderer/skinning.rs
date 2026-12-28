@@ -15,7 +15,9 @@ use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec3};
 use std::collections::BTreeMap;
 
-pub(crate) const SHADER: &str = include_str!("../skinning.wgsl");
+const SHADER: &str = include_str!("../skinning.wgsl");
+#[cfg(test)]
+crate::shader_check::wgsl_builds!(the_skinning_shader_builds, SHADER);
 
 /// A vertex skinned on the GPU: its rest position and normal, its bones in the palette (a byte each, [`NO_BONE`] for
 /// none) and their weights; `keep` 1 to leave it where it is (no skin data).
