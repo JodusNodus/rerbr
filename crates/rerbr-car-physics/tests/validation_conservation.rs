@@ -9,6 +9,7 @@ mod common;
 mod validation_support;
 
 use glam::{DMat3, DQuat, DVec3};
+use rerbr_car_contract::worlds::{Empty, Flat};
 use rerbr_car_contract::{Bump, CarControl, CarPhysics, GroundHit, Patch, SurfaceRead, WorldQuery};
 use rerbr_car_physics::support::{placed_pose, FlatPlane};
 use rerbr_car_physics::{defaults, BuildOptions, Car};
@@ -45,10 +46,8 @@ impl Road {
 
 impl WorldQuery for Road {
     fn ground(&self, from: [f32; 3], dir: [f32; 3], _: f32) -> Option<GroundHit> {
-        let level = self.level(f64::from(from[1])) as f32;
-        let mut hit = FlatPlane.ground([from[0], from[1], from[2] - level], dir, f32::INFINITY)?;
-        hit.point[2] += level;
-        Some(hit)
+        let height = self.level(f64::from(from[1])) as f32;
+        Flat { height, ..Flat::TARMAC }.ground(from, dir, f32::INFINITY)
     }
     fn surface(&self, tag: u32) -> SurfaceRead {
         FlatPlane.surface(tag)
@@ -317,17 +316,6 @@ fn a_drive_adds_up() {
     }
 }
 
-struct Air;
-
-impl WorldQuery for Air {
-    fn ground(&self, _: [f32; 3], _: [f32; 3], _: f32) -> Option<GroundHit> {
-        None
-    }
-    fn surface(&self, tag: u32) -> SurfaceRead {
-        FlatPlane.surface(tag)
-    }
-}
-
 #[test]
 fn a_car_rolling_through_the_air_keeps_its_turning() {
     for (name, spec) in cars() {
@@ -337,7 +325,7 @@ fn a_car_rolling_through_the_air_keeps_its_turning() {
             pose.velocity = pose.forward().map(|f| spin * 0.3 * f);
             car.place(pose);
             for _ in 0..(1.0 / DT) as usize {
-                car.step(DT, &CarControl::default(), &mut Air);
+                car.step(DT, &CarControl::default(), &mut Empty);
             }
             // A pair of pushes that turns it and moves it nowhere.
             let inertia = car.body().inertia.map(f64::from);
@@ -354,10 +342,10 @@ fn a_car_rolling_through_the_air_keeps_its_turning() {
                 }
             }
             for _ in 0..(0.03 / DT) as usize {
-                car.step(DT, &CarControl::default(), &mut Air);
+                car.step(DT, &CarControl::default(), &mut Empty);
             }
             let first = Bodies::of(&car, None);
-            car.step(DT, &CarControl::default(), &mut Air);
+            car.step(DT, &CarControl::default(), &mut Empty);
             let start = Bodies::of(&car, Some(&first));
             let mut now = start;
             let (mut off, mut energy, mut moment) = (0.0f64, [f64::MAX, f64::MIN], DVec3::ZERO);
@@ -366,7 +354,7 @@ fn a_car_rolling_through_the_air_keeps_its_turning() {
             };
             for _ in 0..(2.0 / DT) as usize {
                 let last = now;
-                car.step(DT, &CarControl::default(), &mut Air);
+                car.step(DT, &CarControl::default(), &mut Empty);
                 now = Bodies::of(&car, Some(&last));
                 moment += side_wind(&car, &last, &now).1 * f64::from(DT);
                 off = off.max((now.turning() - start.turning() - moment).length());

@@ -10,6 +10,7 @@ use rbr_recording::{CONTROL_BYTES, HEADER_BYTES, WHEELS, WHEEL_BYTES};
 use super::*;
 use crate::physics::{on_big_stack, payload};
 use crate::stage::stage_data;
+use crate::test_boots::{installed, on_data, on_rsf, rsf_root, Ready, FIESTA};
 use rbr_recording::pose;
 use std::io::Write;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -27,22 +28,10 @@ const FRAME_BYTES: usize = HEADER_BYTES + CONTROL_BYTES + CAR_BYTES + WHEELS * W
 /// The boot most live tests drive: track-11_O, car 5, good weather. Runs `check` on the big stack with the data,
 /// the stage and the quick race, which the test adjusts (`.in_championship`, the aids, the sensitivities) and boots.
 fn quick_race(check: impl FnOnce(&Data, &StageData, boot::Race) + Send) {
-    let (Some(install), Some(patch), Some(ngp)) = (
-        std::env::var_os("RBR_DATA").map(PathBuf::from),
-        std::env::var_os("RBR_PATCH").map(PathBuf::from),
-        std::env::var_os("RBR_NGP_PHYSICS").map(PathBuf::from),
-    ) else {
-        eprintln!("RBR_DATA, RBR_PATCH or RBR_NGP_PHYSICS unset; skipped");
-        return;
-    };
-    on_big_stack(move || {
-        let data = Data::new(install, Some(patch));
-        let stage = stage_data(&data, "track-11_O", 5).unwrap();
-        let season = Season::load();
-        let weather = weather::quick_race(&season, 11, Preset::Good, Draws::default()).unwrap();
-        check(&data, &stage, boot::Race::quick_race(11, 5, 3, weather, ngp))
-    })
-    .unwrap();
+    on_data(|data, ngp| {
+        let ready = Ready::retail(&data, &ngp, "track-11_O");
+        check(&data, &ready.stage, ready.race)
+    });
 }
 
 #[test]
@@ -398,23 +387,9 @@ fn the_drive_line_point_is_the_stage_s_driveline() {
 /// A quick race sends none.
 #[test]
 fn the_school_record_stands_where_the_lesson_does() {
-    use rbr_school::Lesson;
-    let (Some(install), Some(patch), Some(ngp)) = (
-        std::env::var_os("RBR_DATA").map(PathBuf::from),
-        std::env::var_os("RBR_PATCH").map(PathBuf::from),
-        std::env::var_os("RBR_NGP_PHYSICS").map(PathBuf::from),
-    ) else {
-        eprintln!("RBR_DATA, RBR_PATCH or RBR_NGP_PHYSICS unset; skipped");
-        return;
-    };
-    on_big_stack(move || {
-        let data = Data::new(install, Some(patch));
-        let lesson = Lesson::new(2).unwrap();
-        let stage = stage_data(&data, "track-83_M", 5).unwrap();
-        let season = Season::load();
-        let weather = weather::quick_race(&season, lesson.map(), Preset::Good, Draws::default()).unwrap();
-        let race = boot::Race::quick_race(lesson.map(), 5, 3, weather, ngp.clone()).in_school(lesson);
-        let mut live = Live::boot(&data, "track-83_M", &race, &stage, MarkerSettings::default(), true).unwrap();
+    on_data(|data, ngp| {
+        let lesson = Ready::lesson(&data, &ngp, 2);
+        let mut live = lesson.live(true);
         live.pace(f64::from(rbr_recording::STEP_SECONDS));
         let school_of = |answer: &[u8]| {
             let (_, rest) = answer.split_at(FRAME_BYTES + HUD2_BYTES + DMG1_BYTES);
@@ -465,36 +440,19 @@ fn the_school_record_stands_where_the_lesson_does() {
         assert_eq!(again.verdict, school::NO_VERDICT, "restart clears it");
         assert!(again.stop, "a restart stops the speech");
         // A quick race sends no school record.
-        let stage = stage_data(&data, "track-11_O", 5).unwrap();
-        let weather = weather::quick_race(&season, 11, Preset::Good, Draws::default()).unwrap();
-        let race = boot::Race::quick_race(11, 5, 3, weather, ngp);
-        let mut live = Live::boot(&data, "track-11_O", &race, &stage, MarkerSettings::default(), true).unwrap();
+        let quick_race = Ready::retail(&data, &ngp, "track-11_O");
+        let mut live = quick_race.live(true);
         assert!(!has_school(&live.answer(&input(0)).unwrap()));
-    })
-    .unwrap();
+    });
 }
 
 /// The ride (lesson 5): the brief's confirm starts the drive and ends it on its first driving frame, with no
 /// judging (the award already gives 4); the record keeps a verdict and the viewer plays `rse5.arp` as the ride.
 #[test]
 fn the_ride_ends_on_the_brief_s_confirm() {
-    use rbr_school::Lesson;
-    let (Some(install), Some(patch), Some(ngp)) = (
-        std::env::var_os("RBR_DATA").map(PathBuf::from),
-        std::env::var_os("RBR_PATCH").map(PathBuf::from),
-        std::env::var_os("RBR_NGP_PHYSICS").map(PathBuf::from),
-    ) else {
-        eprintln!("RBR_DATA, RBR_PATCH or RBR_NGP_PHYSICS unset; skipped");
-        return;
-    };
-    on_big_stack(move || {
-        let data = Data::new(install, Some(patch));
-        let lesson = Lesson::new(5).unwrap();
-        let stage = stage_data(&data, "track-79_M", 5).unwrap();
-        let season = Season::load();
-        let weather = weather::quick_race(&season, lesson.map(), Preset::Good, Draws::default()).unwrap();
-        let race = boot::Race::quick_race(lesson.map(), 5, 3, weather, ngp.clone()).in_school(lesson);
-        let mut live = Live::boot(&data, "track-79_M", &race, &stage, MarkerSettings::default(), true).unwrap();
+    on_data(|data, ngp| {
+        let lesson = Ready::lesson(&data, &ngp, 5);
+        let mut live = lesson.live(true);
         live.pace(f64::from(rbr_recording::STEP_SECONDS));
         let school_of = |answer: &[u8]| {
             let (_, rest) = answer.split_at(FRAME_BYTES + HUD2_BYTES + DMG1_BYTES);
@@ -509,8 +467,7 @@ fn the_ride_ends_on_the_brief_s_confirm() {
         let end = school_of(&live.answer(&input(ACCEPT_MESSAGE)).unwrap());
         assert_eq!((end.lesson, end.state), (5, school::STATE_ENDED));
         assert_ne!(end.verdict, school::NO_VERDICT, "the kept verdict");
-    })
-    .unwrap();
+    });
 }
 
 /// Lessons driven headless to their end by the autopilot (`--autopilot --boot --school --saves`, as
@@ -520,35 +477,20 @@ fn the_ride_ends_on_the_brief_s_confirm() {
 /// check band) and a fail writes no profile, so it only asserts the end reached.
 #[test]
 fn the_autopilot_drives_lessons_to_their_saved_verdicts() {
-    use rbr_school::Lesson;
-    let (Some(install), Some(patch), Some(ngp)) = (
-        std::env::var_os("RBR_DATA").map(PathBuf::from),
-        std::env::var_os("RBR_PATCH").map(PathBuf::from),
-        std::env::var_os("RBR_NGP_PHYSICS").map(PathBuf::from),
-    ) else {
-        eprintln!("RBR_DATA, RBR_PATCH or RBR_NGP_PHYSICS unset; skipped");
-        return;
-    };
-    on_big_stack(move || {
-        let data = Data::new(install, Some(patch));
-        let season = Season::load();
+    on_data(|data, ngp| {
         for index in [0, 1, 2, 8] {
-            let lesson = Lesson::new(index).unwrap();
-            let track = format!("track-{}_M", lesson.map());
-            let stage = stage_data(&data, &track, 5).unwrap();
-            let weather = weather::quick_race(&season, lesson.map(), Preset::Good, Draws::default()).unwrap();
-            let race = boot::Race::quick_race(lesson.map(), 5, 3, weather, ngp.clone()).in_school(lesson);
-            let mut live = Live::boot(&data, &track, &race, &stage, MarkerSettings::default(), false).unwrap();
+            let lesson = Ready::lesson(&data, &ngp, index);
+            let mut live = lesson.live(false);
             let dir = std::env::temp_dir().join(format!("rbr-school-autopilot-{}-{index}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir_all(&dir).unwrap();
-            live.set_saves(stage.saves(&dir, crate::profile::Profile::NGP, Some("school")).unwrap());
+            live.set_saves(lesson.stage.saves(&dir, crate::profile::Profile::NGP, Some("school")).unwrap());
             let neutral = payload(&QuantizedControl::default().car_control(), 0);
             let drove = crate::autopilot::drive(
                 live,
                 &[],
                 neutral,
-                &stage,
+                &lesson.stage,
                 150_000,
                 None,
                 None,
@@ -565,8 +507,7 @@ fn the_autopilot_drives_lessons_to_their_saved_verdicts() {
             }
             std::fs::remove_dir_all(&dir).unwrap();
         }
-    })
-    .unwrap();
+    });
 }
 
 /// A payload of several periods (`Input::frames`, a viewer behind real time) is one game frame of their wall
@@ -745,20 +686,13 @@ fn an_autopilot_playback_starts_on_the_green() {
 /// start hold and 2,000 steps at full throttle in first, in which it moves.
 #[test]
 fn an_rsf_car_boots_and_drives_under_ngp() {
-    let (Some(data), Some(root), Some(ngp)) = (
-        Data::from_env().filter(|d| d.patch().is_some()),
-        std::env::var_os("RBR_RSF").map(PathBuf::from),
-        std::env::var_os("RBR_NGP_PHYSICS").map(PathBuf::from),
-    ) else {
-        eprintln!("RBR_DATA, RBR_PATCH, RBR_RSF or RBR_NGP_PHYSICS unset; skipped");
-        return;
-    };
+    let Some(root) = rsf_root() else { return };
     let install = rsf::Install::open(&root).unwrap();
     let key = match install.find("24") {
         Some(car) if install.pack(car).is_ok() => "24".to_owned(),
         _ => install.cars.iter().find(|c| install.pack(c).is_ok()).expect("a car with a pack").id.to_string(),
     };
-    on_big_stack(move || {
+    on_data(|data, ngp| {
         let selected = rsf::select(data, &key, Some(&root)).unwrap();
         let data = selected.data;
         let stage = stage_data(&data, "track-54_E", car_pack::SLOT).unwrap();
@@ -793,8 +727,7 @@ fn an_rsf_car_boots_and_drives_under_ngp() {
                 _ => {}
             }
         }
-    })
-    .unwrap();
+    });
 }
 
 #[test]
@@ -1054,19 +987,10 @@ fn with_fiesta_lives(
     boxes: Option<Boxes>,
     f: impl FnOnce(Vec<Live>) + Send + 'static,
 ) {
-    let (Some(_), Some(root), Some(ngp)) = (
-        Data::from_env().filter(|d| d.patch().is_some()),
-        std::env::var_os("RBR_RSF").map(PathBuf::from),
-        std::env::var_os("RBR_NGP_PHYSICS").map(PathBuf::from),
-    ) else {
-        eprintln!("RBR_DATA, RBR_PATCH, RBR_RSF or RBR_NGP_PHYSICS unset; skipped");
-        return;
-    };
-    let car = "Ford_Fiesta_Rally2_ngp7";
-    let cars = root.join("rsfdata/cars");
+    let Some(root) = rsf_root() else { return };
     let golf = if fiesta.golf {
         // NGP's world boots under the physical car here too, so it needs the namespace either way.
-        let golf = checks_spec().and_then(|spec| filled(spec, &cars)).zip(checks_model());
+        let golf = checks_spec().and_then(|spec| filled(spec, &root.join("rsfdata/cars"))).zip(checks_model());
         if golf.is_none() {
             return;
         }
@@ -1074,13 +998,12 @@ fn with_fiesta_lives(
     } else {
         None
     };
-    if golf.is_none() && !cars.join(car).is_dir() && !cars.join(format!("{car}.zip")).is_file() {
-        eprintln!("{car} not installed; skipped");
+    if golf.is_none() && !installed(&root, FIESTA) {
         return;
     }
     let car_args = match &golf {
         Some((spec, model)) => format!("--car-spec {} --car-model {}", spec.display(), model.display()),
-        None => format!("--rsf-car {car}"),
+        None => format!("--rsf-car {FIESTA}"),
     };
     let ring = fiesta
         .laps
@@ -1097,24 +1020,10 @@ fn with_fiesta_lives(
         Some(None) => " --championship rookie --rally-next service".to_owned(),
         Some(Some(path)) => format!(" --championship rookie --rally-next service --damage-in {}", path.display()),
     };
-    let argv =
-        format!("--live --boot {stage_args} {car_args} --physics physical --ngp-physics {}{rally}", ngp.display());
-    let env = |name| std::env::var_os(name).map(PathBuf::from);
-    let mut args = crate::args::parse(argv.split(' ').map(str::to_owned), env("RBR_DATA"), Some(root)).unwrap();
+    let args = format!("--live --boot {stage_args} {car_args} --physics physical{rally}");
     on_big_stack(move || {
-        let data = Data::new(args.data.clone(), env("RBR_PATCH"));
-        match args.rsf.clone().filter(|_| args.lesson.is_none() && args.laps.is_none()) {
-            Some(rsf) => {
-                let (_, weather) = crate::race::race_weather(&args, rsf.id).unwrap();
-                args.stage = rsf.stage(weather.letter_char());
-            }
-            None => {
-                let (map, _) = rbr_formats::stage_files::parts(&args.stage).expect("a track-NN_L stage");
-                crate::race::race_weather(&args, args.btb.unwrap_or(map)).unwrap();
-            }
-        }
-        let stage = StageData { btb: args.btb.is_some(), ..stage_data(&data, &args.stage, car_pack::SLOT).unwrap() };
-        let (data, mut race) = crate::race::race(&args, data, &stage, car_pack::SLOT).unwrap();
+        let mut ready = Ready::of(&args).unwrap();
+        let race = &mut ready.race;
         (race.options.aids.clutch_help, race.options.aids.auto_gears) = (false, fiesta.aids);
         if let Some(level) = fiesta.damage {
             race.options.damage = level;
@@ -1122,32 +1031,26 @@ fn with_fiesta_lives(
         if fiesta.carried.is_some() {
             race.damage = fiesta.carried.clone();
         }
-        let chosen = crate::physics::physical::race_car(&race, None).unwrap();
+        let chosen = physical::race_car(&ready.race, None).unwrap();
         let lives: Vec<Live> = (0..count)
             .map(|_| {
                 // A championship stage waits for the player's confirm: the camera's start orbit, as `--live` boots it.
                 let camera_go = fiesta.championship.is_some();
-                let mut live =
-                    Live::boot(&data, &args.stage, &race, &stage, MarkerSettings::default(), camera_go).unwrap();
+                let mut live = ready.live(camera_go);
                 if let Some(boxes) = boxes {
                     live.characters = boxes(&live);
                 }
                 if !fiesta.ngp {
                     let engine = crate::profile::Profile::PHYSICAL.engine;
-                    let mut built = crate::physics::physical::build(&race, &chosen, engine).unwrap();
-                    let damage = fiesta.damage.map(|_| {
+                    let (car, damage) = if fiesta.damage.is_some() {
                         let handle = live.runner().world_handle();
-                        let boot =
-                            handle.start_pose().unwrap_or_else(|| rbr_physics::step::read::car_pose(live.runner()));
-                        let fit = crate::physics::physical::use_body_hull(&mut built, &data, &race, boot, &handle);
-                        crate::physics::physical::race_damage(&data, &race, &built, fit)
-                    });
-                    live.set_physical_car(
-                        built,
-                        &chosen.spec,
-                        crate::physics::physical::aids(&race),
-                        crate::physics::physical::Rest::of(&chosen.spec, race.surface, race.ffb_sensitivity),
-                    );
+                        let (car, damage) =
+                            physical::fitted(&ready.data, &ready.race, &chosen, engine, &handle).unwrap();
+                        (car, Some(damage))
+                    } else {
+                        (physical::build(&ready.race, &chosen, engine).unwrap(), None)
+                    };
+                    live.set_physical_car(car, &chosen.spec, &ready.race);
                     if let Some(damage) = damage {
                         live.set_physical_damage(damage);
                     }
@@ -1771,16 +1674,7 @@ fn ground_hash(
 /// one bit. Skipped when the data env is unset. `RBR_GROUND_DUMP=<path>` writes one line per result under it.
 #[test]
 fn ground_and_surface_queries_are_bit_identical() {
-    let (Some(install), Some(patch), Some(ngp)) = (
-        std::env::var_os("RBR_DATA").map(PathBuf::from),
-        std::env::var_os("RBR_PATCH").map(PathBuf::from),
-        std::env::var_os("RBR_NGP_PHYSICS").map(PathBuf::from),
-    ) else {
-        eprintln!("RBR_DATA, RBR_PATCH or RBR_NGP_PHYSICS unset; skipped");
-        return;
-    };
-    on_big_stack(move || {
-        let data = Data::new(install, Some(patch));
+    on_data(|data, ngp| {
         let dump = std::env::var_os("RBR_GROUND_DUMP").map(PathBuf::from);
         for (map, preset, expected) in
             [(11u32, Preset::Good, 0xec38_3694_e77f_7795u64), (54u32, Preset::Bad, 0xf263_cfa2_a0e9_929du64)]
@@ -1795,8 +1689,7 @@ fn ground_and_surface_queries_are_bit_identical() {
             assert!(hits > 200 && misses > 50, "track-{map}: {hits} hits, {misses} misses");
             assert_eq!(hash, expected, "track-{map} ground/surface results changed");
         }
-    })
-    .unwrap();
+    });
 }
 
 /// The per-call cost of `StageWorld`'s ground and surface queries on a booted stage (tarmac track-11, gravel
@@ -1806,18 +1699,9 @@ fn ground_and_surface_queries_are_bit_identical() {
 #[test]
 #[ignore = "timing: boots a stage and queries it repeatedly"]
 fn ground_query_cost() {
-    let (Some(install), Some(patch), Some(ngp)) = (
-        std::env::var_os("RBR_DATA").map(PathBuf::from),
-        std::env::var_os("RBR_PATCH").map(PathBuf::from),
-        std::env::var_os("RBR_NGP_PHYSICS").map(PathBuf::from),
-    ) else {
-        eprintln!("RBR_DATA, RBR_PATCH or RBR_NGP_PHYSICS unset; skipped");
-        return;
-    };
-    on_big_stack(move || {
+    on_data(|data, ngp| {
         use rerbr_car_contract::WorldQuery;
         use std::time::Instant;
-        let data = Data::new(install, Some(patch));
         for (map, preset) in [(11u32, Preset::Good), (54u32, Preset::Bad)] {
             let (playback, rays) = ground_drive(&data, &ngp, map, preset);
             let handle = playback.runner.world_handle();
@@ -1855,26 +1739,7 @@ fn ground_query_cost() {
             });
             eprintln!("track-{map}: {} rays, sink {sink}", rays.len());
         }
-    })
-    .unwrap();
-}
-
-/// A world that answers nothing: NGP's car ignores its world, which is the point.
-struct NoWorld;
-impl rerbr_car_contract::WorldQuery for NoWorld {
-    fn ground(&self, _from: [f32; 3], _dir: [f32; 3], _len: f32) -> Option<rerbr_car_contract::GroundHit> {
-        None
-    }
-    fn surface(&self, _tag: u32) -> rerbr_car_contract::SurfaceRead {
-        rerbr_car_contract::SurfaceRead {
-            class: 0,
-            friction_static: 0.0,
-            friction_kinetic: 0.0,
-            wetness: 0.0,
-            soil_depth: 0.0,
-            resistance: 0.0,
-        }
-    }
+    });
 }
 
 /// A prior pad manoeuvre must leave neither engine nor contact patch state in the next one.
@@ -1886,7 +1751,7 @@ fn the_ngp_car_reset_repeats_a_fresh_drive() {
         let mut car = crate::physics::ngp_car::NgpCar::new(playback, 0);
         let start = car.snapshot();
         let drive = |car: &mut crate::physics::ngp_car::NgpCar| {
-            let mut world = NoWorld;
+            let mut world = rerbr_car_contract::worlds::Empty;
             for i in 0..1600 {
                 let mut control =
                     QuantizedControl { throttle: 255, steering: if i >= 1100 { 65 } else { 0 }, ..Default::default() }
@@ -1933,7 +1798,7 @@ fn the_ngp_car_wrapper_steps_identically_to_the_direct_path() {
         let (wrapped, _) = crate::physics::boot_playback(data, stage, "track-11_O", &race, true).unwrap();
         let mut car = crate::physics::ngp_car::NgpCar::new(wrapped, 0);
         let dt = car.dt();
-        let mut world = NoWorld;
+        let mut world = rerbr_car_contract::worlds::Empty;
         let (mut saw_engine, mut saw_ground) = (false, false);
         for step in 0..1700u32 {
             let control = control_at(step);
@@ -1969,41 +1834,12 @@ fn the_ngp_car_wrapper_steps_identically_to_the_direct_path() {
 /// `rbr_input::ffb`), and the pause menu's FORCE leaves it as it is, on gravel (RSF 101).
 #[test]
 fn the_physical_car_s_force_takes_the_wheel_settings() {
-    let (Some(_), Some(root), Some(ngp)) = (
-        Data::from_env().filter(|d| d.patch().is_some()),
-        std::env::var_os("RBR_RSF").map(PathBuf::from),
-        std::env::var_os("RBR_NGP_PHYSICS").map(PathBuf::from),
-    ) else {
-        eprintln!("RBR_DATA, RBR_PATCH, RBR_RSF or RBR_NGP_PHYSICS unset; skipped");
-        return;
-    };
-    let car = "Ford_Fiesta_Rally2_ngp7";
-    let cars = root.join("rsfdata/cars");
-    if !cars.join(car).is_dir() && !cars.join(format!("{car}.zip")).is_file() {
-        eprintln!("{car} not installed; skipped");
-        return;
-    }
-    let argv =
-        format!("--live --boot --rsf-stage 101 --rsf-car {car} --physics physical --ngp-physics {}", ngp.display());
-    let env = |name| std::env::var_os(name).map(PathBuf::from);
-    let mut args = crate::args::parse(argv.split(' ').map(str::to_owned), env("RBR_DATA"), Some(root)).unwrap();
-    on_big_stack(move || {
-        let data = Data::new(args.data.clone(), env("RBR_PATCH"));
-        let rsf = args.rsf.clone().unwrap();
-        let (_, weather) = crate::race::race_weather(&args, rsf.id).unwrap();
-        args.stage = rsf.stage(weather.letter_char());
-        let stage = stage_data(&data, &args.stage, car_pack::SLOT).unwrap();
-        let (data, mut race) = crate::race::race(&args, data, &stage, car_pack::SLOT).unwrap();
-        (race.options.aids.clutch_help, race.options.aids.auto_gears) = (true, false);
-        let mut live = Live::boot(&data, &args.stage, &race, &stage, MarkerSettings::default(), false).unwrap();
-        let chosen = crate::physics::physical::race_car(&race, None).unwrap();
-        let built = crate::physics::physical::build(&race, &chosen, crate::profile::Profile::PHYSICAL.engine).unwrap();
-        live.set_physical_car(
-            built,
-            &chosen.spec,
-            crate::physics::physical::aids(&race),
-            crate::physics::physical::Rest::of(&chosen.spec, race.surface, race.ffb_sensitivity),
-        );
+    on_rsf(FIESTA, "--live --boot --rsf-stage 101 --physics physical", |mut ready| {
+        let aids = &mut ready.race.options.aids;
+        (aids.clutch_help, aids.auto_gears) = (true, false);
+        let mut live = ready.live(false);
+        let (spec, car) = ready.car().unwrap();
+        live.set_physical_car(car, &spec, &ready.race);
         let go = QuantizedControl { throttle: 255, ..QuantizedControl::default() };
         let left = QuantizedControl { throttle: 140, steering: -40, ..QuantizedControl::default() };
         let first_gear = QuantizedControl { flags: 0x01, ..go };
@@ -2042,8 +1878,7 @@ fn the_physical_car_s_force_takes_the_wheel_settings() {
         assert!(full != 0 && (full - 2 * half).abs() <= 2, "strength: {full} against {half}");
         assert!((at(Settings { inverse: true, ..Settings::default() }) + full).abs() <= 1, "inverse");
         assert_eq!(at(Settings { enabled: false, ..Settings::default() }), 0);
-    })
-    .unwrap();
+    });
 }
 
 /// `--telemetry-udp` with `--physics physical`: the packets carry our car's own state in NGP's units. A drive off the
@@ -2054,45 +1889,11 @@ fn the_physical_car_s_force_takes_the_wheel_settings() {
 #[test]
 fn physical_telemetry_packets_carry_the_cars_own_state() {
     use rerbr_car_contract::CarPhysics;
-    let (Some(_), Some(root), Some(ngp)) = (
-        Data::from_env().filter(|d| d.patch().is_some()),
-        std::env::var_os("RBR_RSF").map(PathBuf::from),
-        std::env::var_os("RBR_NGP_PHYSICS").map(PathBuf::from),
-    ) else {
-        eprintln!("RBR_DATA, RBR_PATCH, RBR_RSF or RBR_NGP_PHYSICS unset; skipped");
-        return;
-    };
-    let car = "Ford_Fiesta_Rally2_ngp7";
-    let cars = root.join("rsfdata/cars");
-    if !cars.join(car).is_dir() && !cars.join(format!("{car}.zip")).is_file() {
-        eprintln!("{car} not installed; skipped");
-        return;
-    }
-    let argv =
-        format!("--live --boot --rsf-stage 504 --rsf-car {car} --physics physical --ngp-physics {}", ngp.display());
-    let env = |name| std::env::var_os(name).map(PathBuf::from);
-    let mut args = crate::args::parse(argv.split(' ').map(str::to_owned), env("RBR_DATA"), Some(root)).unwrap();
-    on_big_stack(move || {
-        let data = Data::new(args.data.clone(), env("RBR_PATCH"));
-        let rsf = args.rsf.clone().unwrap();
-        let (_, weather) = crate::race::race_weather(&args, rsf.id).unwrap();
-        args.stage = rsf.stage(weather.letter_char());
-        let stage = stage_data(&data, &args.stage, car_pack::SLOT).unwrap();
-        let (data, mut race) = crate::race::race(&args, data, &stage, car_pack::SLOT).unwrap();
-        (race.options.aids.clutch_help, race.options.aids.auto_gears) = (false, false);
-        let mut live = Live::boot(&data, &args.stage, &race, &stage, MarkerSettings::default(), false).unwrap();
-        let chosen = crate::physics::physical::race_car(&race, None).unwrap();
-        let built = crate::physics::physical::build(&race, &chosen, crate::profile::Profile::PHYSICAL.engine).unwrap();
-        live.set_physical_car(
-            built,
-            &chosen.spec,
-            crate::physics::physical::aids(&race),
-            crate::physics::physical::Rest::of(&chosen.spec, race.surface, race.ffb_sensitivity),
-        );
+    with_physical_live(None, None, |live| {
         let socket = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
         socket.set_read_timeout(Some(std::time::Duration::from_secs(5))).unwrap();
         live.set_telemetry(Telemetry::open(socket.local_addr().unwrap()).unwrap());
-        let simhub = simhub_socket(&mut live);
+        let simhub = simhub_socket(live);
         let mut simhub_packets = 0;
         let f32_at = |b: &[u8], at: usize| f32::from_le_bytes(b[at..at + 4].try_into().unwrap());
         let u32_at = |b: &[u8], at: usize| u32::from_le_bytes(b[at..at + 4].try_into().unwrap());
@@ -2118,7 +1919,7 @@ fn physical_telemetry_packets_carry_the_cars_own_state() {
             let car = live.physical().unwrap();
             let hud = Hud::read(&mut &live.last.hud[..]).unwrap();
             assert_eq!(u32_at(packet, 0), k as u32 + 1, "step {k}: the step count");
-            simhub_packets += u32::from(simhub_shows_the_hud_s_values(&simhub, &live, packet));
+            simhub_packets += u32::from(simhub_shows_the_hud_s_values(&simhub, live, packet));
             assert_eq!(u32_at(packet, 44), hud.gear, "step {k}: the gear");
             assert_eq!(f32_at(packet, 136), hud.engine_speed * telemetry::RPM, "step {k}: the rpm");
             assert_eq!(f32_at(packet, 60), car.fmod_block().transmission_speed * 3.6, "step {k}: the speed, km/h");
@@ -2173,8 +1974,7 @@ fn physical_telemetry_packets_carry_the_cars_own_state() {
         eprintln!("peak {peak_speed:.0} km/h; in the left turn the sway {sway:.3} g");
         assert!(peak_speed > 30.0, "the car did not drive off: {peak_speed} km/h");
         assert!(sway < -0.1, "the left turn should give negative sway, got {sway} g");
-    })
-    .unwrap();
+    });
 }
 
 /// `--live --physics physical` (`notes/physical-live-plan.md`): our physical car steps in place of NGP's on RSF 504
@@ -2185,36 +1985,13 @@ fn physical_telemetry_packets_carry_the_cars_own_state() {
 #[test]
 fn the_physical_car_drives_live_in_place_of_ngp_s() {
     use rerbr_car_contract::CarPhysics;
-    let (Some(_), Some(root), Some(ngp)) = (
-        Data::from_env().filter(|d| d.patch().is_some()),
-        std::env::var_os("RBR_RSF").map(PathBuf::from),
-        std::env::var_os("RBR_NGP_PHYSICS").map(PathBuf::from),
-    ) else {
-        eprintln!("RBR_DATA, RBR_PATCH, RBR_RSF or RBR_NGP_PHYSICS unset; skipped");
-        return;
-    };
-    let car = "Ford_Fiesta_Rally2_ngp7";
-    let cars = root.join("rsfdata/cars");
-    if !cars.join(car).is_dir() && !cars.join(format!("{car}.zip")).is_file() {
-        eprintln!("{car} not installed; skipped");
-        return;
-    }
-    let argv =
-        format!("--live --boot --rsf-stage 504 --rsf-car {car} --physics physical --ngp-physics {}", ngp.display());
-    let env = |name| std::env::var_os(name).map(PathBuf::from);
-    let mut args = crate::args::parse(argv.split(' ').map(str::to_owned), env("RBR_DATA"), Some(root)).unwrap();
-    on_big_stack(move || {
-        let data = Data::new(args.data.clone(), env("RBR_PATCH"));
-        let rsf = args.rsf.clone().unwrap();
-        let (_, weather) = crate::race::race_weather(&args, rsf.id).unwrap();
-        args.stage = rsf.stage(weather.letter_char());
-        let stage = stage_data(&data, &args.stage, car_pack::SLOT).unwrap();
-        let (data, mut race) = crate::race::race(&args, data, &stage, car_pack::SLOT).unwrap();
-        assert_eq!(race.surface, "tarmac");
+    on_rsf(FIESTA, "--live --boot --rsf-stage 504 --physics physical", |mut ready| {
+        assert_eq!(ready.race.surface, "tarmac");
         // The bare car's drive (a clutch dump stalls it at the end): the aids have their own test
         // (`launch::the_players_aids_reach_the_physical_car_live`).
-        (race.options.aids.clutch_help, race.options.aids.auto_gears) = (false, false);
-        let mut live = Live::boot(&data, &args.stage, &race, &stage, MarkerSettings::default(), false).unwrap();
+        let aids = &mut ready.race.options.aids;
+        (aids.clutch_help, aids.auto_gears) = (false, false);
+        let mut live = ready.live(false);
         let ngp_wheels = rbr_physics::step::read::wheel_poses(live.runner());
         let hubs = rbr_physics::step::read::hub_offsets(live.runner());
         // The adapter can read the fitted offsets even though the recorded wheel poses omit them.
@@ -2225,16 +2002,15 @@ fn the_physical_car_drives_live_in_place_of_ngp_s() {
             assert_eq!(reference[k].pose.hub_offset, hubs[k]);
         }
         let ngp_pose = rbr_physics::step::read::car_pose(live.runner());
-        let chosen = crate::physics::physical::race_car(&race, None).unwrap();
-        let built =
-            crate::physics::physical::build(&race, &chosen, crate::profile::Profile::PHYSICAL.engine).unwrap();
-        live.set_physical_car(built, &chosen.spec, crate::physics::physical::aids(&race), crate::physics::physical::Rest::of(&chosen.spec, race.surface, race.ffb_sensitivity));
+        let (spec, car) = ready.car().unwrap();
+        live.set_physical_car(car, &spec, &ready.race);
         // The frame's car is at its centre of gravity, as NGP's is: the start puts it where NGP's stood, and the
         // wheels where NGP's tyre centres are (within 7 mm since the hub offset and the strut's kinematics).
         let ours = live.physical().unwrap().wheels();
         let ours_pose = live.physical().unwrap().pose();
         // The drawn body's origin: NGP's body solid on the car, and less the pack's centre of gravity on ours.
-        let (ngp_root, cg) = (rbr_physics::step::read::model_root(live.runner()), live.physical().unwrap().car.body().cg);
+        let (ngp_root, cg) =
+            (rbr_physics::step::read::model_root(live.runner()), live.physical().unwrap().car.body().cg);
         eprintln!("model root: NGP {ngp_root:?}, ours {:?}", cg.map(|v| -v));
         assert!((0..3).all(|i| (ngp_root[i] + cg[i]).abs() < 0.01), "{ngp_root:?} against {cg:?}");
         for k in 0..4 {
@@ -2364,7 +2140,8 @@ fn the_physical_car_drives_live_in_place_of_ngp_s() {
         // 0.0545 km/h at 5.8 mm), and its position holds to the millimetre over the next second (the tyres hold it, 7.7
         // deg of slope).
         let before = live.physical().unwrap().pose().position;
-        let push = live.physical().unwrap().found().iter().map(|c| rerbr_contacts::push_speed(c.depth)).fold(0.0, f32::max);
+        let push =
+            live.physical().unwrap().found().iter().map(|c| rerbr_contacts::push_speed(c.depth)).fold(0.0, f32::max);
         for _ in 0..720 {
             live.answer(&payload(&brake.car_control(), 0)).unwrap();
         }
@@ -2395,13 +2172,19 @@ fn the_physical_car_drives_live_in_place_of_ngp_s() {
             let out = effects.step(&sound, stopped, true, 0.0, 0.007, || 0);
             ignitions += out
                 .iter()
-                .filter(|c| matches!(c, rbr_sound::voice::Command::Effect { shot: rbr_sound::voice::Shot::Ignition, .. }))
+                .filter(|c| {
+                    matches!(c, rbr_sound::voice::Command::Effect { shot: rbr_sound::voice::Shot::Ignition, .. })
+                })
                 .count();
         }
         assert_eq!(ignitions, 1, "the ignition sound plays once as the starter turns the engine");
         let idle = live.physical().unwrap().car.idle_speed() * 30.0 / std::f32::consts::PI;
         eprintln!("ignition: {:.0} rpm, idle {idle:.0}", engine_rpm(&live));
-        assert!((engine_rpm(&live) - idle).abs() < 0.15 * idle, "the ignition did not start it: {:.0} rpm", engine_rpm(&live));
+        assert!(
+            (engine_rpm(&live) - idle).abs() < 0.15 * idle,
+            "the ignition did not start it: {:.0} rpm",
+            engine_rpm(&live)
+        );
         // It drives off, slipping the clutch out over 0.7 s (the bare car stalls again under a clutch dump at idle). The
         // crash left the car against the scenery, so what is checked is the drive: the wheels turn at once under it.
         let mut spin = 0.0f32;
@@ -2440,7 +2223,10 @@ fn the_physical_car_drives_live_in_place_of_ngp_s() {
             crashed.position, placed.position, placed.speed(), live.penalties - penalties
         );
         assert!(live.penalties > penalties, "no penalty");
-        assert!(off_line < 0.5 && up > 0.95 && down == 4 && placed.speed() < 0.05 && rpm > 500.0, "not placed: {placed:?}");
+        assert!(
+            off_line < 0.5 && up > 0.95 && down == 4 && placed.speed() < 0.05 && rpm > 500.0,
+            "not placed: {placed:?}"
+        );
         for _ in 0..2160 {
             live.answer(&[0; CONTROL_BYTES]).unwrap();
         }
@@ -2455,7 +2241,8 @@ fn the_physical_car_drives_live_in_place_of_ngp_s() {
         for k in 0..2160 {
             live.answer(&payload(&go(k).car_control(), 0)).unwrap();
         }
-        let gone = (0..2).map(|i| (live.physical().unwrap().pose().position[i] - away.position[i]).powi(2)).sum::<f32>();
+        let gone =
+            (0..2).map(|i| (live.physical().unwrap().pose().position[i] - away.position[i]).powi(2)).sum::<f32>();
         eprintln!("after the rescue: drove {:.1} m", gone.sqrt());
         assert!(gone.sqrt() > 5.0, "the rescued car drove {} m", gone.sqrt());
         // A restart puts the car back where it settled at the boot, the props at their placements, and the first
@@ -2468,7 +2255,11 @@ fn the_physical_car_drives_live_in_place_of_ngp_s() {
         }
         let held = live.physical().unwrap().pose();
         let gap = |a: [f32; 3], b: [f32; 3]| (0..3).map(|i| (a[i] - b[i]).powi(2)).sum::<f32>().sqrt();
-        eprintln!("restart: {:.4} m from the start, {:.4} m moved over 1 s", gap(again.position, start.position), gap(held.position, again.position));
+        eprintln!(
+            "restart: {:.4} m from the start, {:.4} m moved over 1 s",
+            gap(again.position, start.position),
+            gap(held.position, again.position)
+        );
         assert!(gap(again.position, start.position) < 0.002, "the restart stands {again:?} against {start:?}");
         assert!(gap(held.position, again.position) < 0.005, "the restarted car moves to {held:?}");
         // The pause menu's retire ends the race retired, as under NGP.
@@ -2479,8 +2270,7 @@ fn the_physical_car_drives_live_in_place_of_ngp_s() {
         live.answer(&input(RETIRE)).unwrap();
         let end = live.game.flow().end().expect("the race ended");
         assert_eq!((end.cause, end.finished()), (rbr_gameplay::flow::EndCause::Retired, false));
-    })
-    .unwrap();
+    });
 }
 
 /// The car straight on at full throttle (the aids shift its gears) for the answers `from..to` of a drive (700 answers
@@ -3167,11 +2957,7 @@ fn drive_stage_on(live: &mut Live, to: u32, mut done: impl FnMut(&Live) -> bool)
 #[test]
 fn a_championship_stage_on_the_physical_car_carries_its_damage_through_a_service() {
     use rbr_gameplay::car_damage::{self, Rules};
-    let (Some(rsf), Some(ngp)) = (std::env::var_os("RBR_RSF").map(PathBuf::from), std::env::var_os("RBR_NGP_PHYSICS"))
-    else {
-        eprintln!("RBR_RSF or RBR_NGP_PHYSICS unset; skipped");
-        return;
-    };
+    let (Some(rsf), Some(ngp)) = (rsf_root(), std::env::var_os("RBR_NGP_PHYSICS")) else { return };
     let dir = std::env::temp_dir().join(format!("phys-championship-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
@@ -3242,7 +3028,7 @@ fn a_championship_stage_on_the_physical_car_carries_its_damage_through_a_service
     eprintln!("SS2 starts with effects {:?}", effects.1);
 
     // The service park: every worn part ordered, repaired, the words saved.
-    let pack = ["Ford_Fiesta_Rally2_ngp7", "Ford_Fiesta_Rally2_ngp7.zip"]
+    let pack = [FIESTA.to_owned(), format!("{FIESTA}.zip")]
         .iter()
         .map(|n| rsf.join("rsfdata/cars").join(n))
         .find(|p| p.exists())

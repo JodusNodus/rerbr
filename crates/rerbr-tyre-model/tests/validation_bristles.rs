@@ -13,6 +13,7 @@
 
 use rerbr_tyre_model::brush;
 use rerbr_tyre_model::catalogue;
+use rerbr_tyre_model::rig::settle;
 use rerbr_tyre_model::wheel::{default_compound, Brush, BrushCompound, Force, Input, Surface, Tyre};
 
 const RADIUS: f64 = 0.31;
@@ -63,8 +64,7 @@ impl Wheel {
     }
 
     fn settled(&self, s: Slip, turn: f64, camber_sin: f64) -> Force {
-        let (mut tyre, x) = (Brush::new(self.compound), self.input(s, turn, camber_sin));
-        (0..3000).map(|_| tyre.contact(&x)).last().unwrap()
+        settle(&mut Brush::new(self.compound), &self.input(s, turn, camber_sin), 3000)
     }
 
     /// The tyre's friction law ahead and across: its levels on the ground, less with load and sliding.
@@ -117,7 +117,7 @@ impl Wheel {
 }
 
 fn tarmac() -> Surface {
-    Surface { class: [2, 2], friction: [1.3; 2], ..Default::default() }
+    Surface::hard(2, 1.3)
 }
 
 /// The built-in tyre and a catalogue one.
@@ -421,7 +421,7 @@ fn a_turning_patch_and_a_leaning_wheel_push_about_as_the_bristles() {
             let wheel = Wheel { compound, load };
             let (parked, mut bed) = (Slip::of(0.0, 0.0, 0.0), wheel.bristles(40, 10));
             let mut tyre = Brush::new(compound);
-            let ours = (0..360).map(|_| tyre.contact(&wheel.input(parked, 0.5, 0.0)).moment_up).last().unwrap();
+            let ours = settle(&mut tyre, &wheel.input(parked, 0.5, 0.0), 360).moment_up;
             let level = wheel.friction(parked);
             let slides = (0..500).map(|_| bed.step(parked, 0.5, level, 1e-3).moment).last().unwrap();
             eprintln!("{name} {load} N on the spot: {ours:.0} N m, bristles {slides:.0}");

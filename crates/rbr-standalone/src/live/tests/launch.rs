@@ -63,41 +63,14 @@ pub(super) fn drive(
     plan: Plan,
     seconds: f32,
 ) -> Option<Trace> {
-    let (Some(_), Some(root), Some(ngp)) = (
-        Data::from_env().filter(|d| d.patch().is_some()),
-        std::env::var_os("RBR_RSF").map(PathBuf::from),
-        std::env::var_os("RBR_NGP_PHYSICS").map(PathBuf::from),
-    ) else {
-        eprintln!("RBR_DATA, RBR_PATCH, RBR_RSF or RBR_NGP_PHYSICS unset; skipped");
-        return None;
-    };
-    if !root.join("rsfdata/cars").join(car).is_dir() {
-        eprintln!("{car} not installed; skipped");
-        return None;
-    }
     let physics = if physical { " --physics physical" } else { "" };
-    let argv = format!("--live --boot --rsf-stage {stage} --rsf-car {car}{physics} --ngp-physics {}", ngp.display());
-    let env = |name| std::env::var_os(name).map(PathBuf::from);
-    let mut args = crate::args::parse(argv.split(' ').map(str::to_owned), env("RBR_DATA"), Some(root)).unwrap();
-    on_big_stack(move || {
-        let data = Data::new(args.data.clone(), env("RBR_PATCH"));
-        let rsf = args.rsf.clone().unwrap();
-        let (_, weather) = crate::race::race_weather(&args, rsf.id).unwrap();
-        args.stage = rsf.stage(weather.letter_char());
-        let stage = stage_data(&data, &args.stage, car_pack::SLOT).unwrap();
-        let (data, mut race) = crate::race::race(&args, data, &stage, car_pack::SLOT).unwrap();
-        (race.options.aids.clutch_help, race.options.aids.auto_gears) = aids;
-        let mut live = Live::boot(&data, &args.stage, &race, &stage, MarkerSettings::default(), false).unwrap();
+    on_rsf(car, &format!("--live --boot --rsf-stage {stage}{physics}"), |mut ready| {
+        let set = &mut ready.race.options.aids;
+        (set.clutch_help, set.auto_gears) = aids;
+        let mut live = ready.live(false);
         if physical {
-            let chosen = crate::physics::physical::race_car(&race, None).unwrap();
-            let built =
-                crate::physics::physical::build(&race, &chosen, crate::profile::Profile::PHYSICAL.engine).unwrap();
-            live.set_physical_car(
-                built,
-                &chosen.spec,
-                crate::physics::physical::aids(&race),
-                crate::physics::physical::Rest::of(&chosen.spec, race.surface, race.ffb_sensitivity),
-            );
+            let (spec, car) = ready.car().unwrap();
+            live.set_physical_car(car, &spec, &ready.race);
         }
         let points = match live.physical() {
             Some(car) => car.shift_points(),
@@ -204,7 +177,6 @@ pub(super) fn drive(
         let idle_rpm = samples.first().map_or(0.0, |s| s.rpm);
         Trace { samples, shifts, idle_rpm, limit_rpm: points.limit }
     })
-    .ok()
 }
 
 /// The first time the trace reaches `kmh`.
@@ -274,7 +246,7 @@ pub(super) fn rev_row(tr: &Trace) -> String {
 #[ignore]
 fn live_launch_measurements() {
     let only = std::env::var("RERBR_LAUNCH_ONLY").ok();
-    let runs: [(u32, &str); 2] = [(504, "Ford_Fiesta_Rally2_ngp7"), (345, "Citroen_C2_GT_S1600_ngp6")];
+    let runs: [(u32, &str); 2] = [(504, FIESTA), (345, "Citroen_C2_GT_S1600_ngp6")];
     for (stage, car) in runs {
         let cases: [(&str, bool, (bool, bool), Plan); 11] = [
             ("NGP clutch help, first at go", false, (true, false), Plan::FirstAtGo),
@@ -314,7 +286,7 @@ fn live_launch_measurements() {
 /// The clutch help keeps first at idle against the held wheels of the countdown (the bare car's engine stalled there).
 #[test]
 fn the_players_aids_reach_the_physical_car_live() {
-    let car = "Ford_Fiesta_Rally2_ngp7";
+    let car = FIESTA;
     let Some(auto) = drive(504, car, true, (true, true), Plan::Auto, 4.5) else { return };
     let last = auto.samples.last().unwrap();
     assert!(last.kmh > 60.0 && last.gear > 3, "automatic gears: {} km/h in gear {} after 4.5 s", last.kmh, last.gear);

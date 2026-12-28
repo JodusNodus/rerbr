@@ -3,6 +3,7 @@
 //! `cargo test -p rerbr-car-physics --test tyre_ranges -- --nocapture`.
 use rerbr_tyre_model::catalogue::{by_name, of, Set};
 use rerbr_tyre_model::grip::Ground;
+use rerbr_tyre_model::rig::settle;
 use rerbr_tyre_model::wheel::{Brush, Input, Surface, Tyre};
 
 const LOAD: f32 = 4000.0;
@@ -29,7 +30,6 @@ fn peaks(name: &str, tag: u32) -> Peaks {
         ..Surface::default()
     };
     let force = |deg: f32, kappa: f32| {
-        let mut w = tyre.clone();
         let (sin, cos) = deg.to_radians().sin_cos();
         let radius = size.radius as f32;
         let x = Input {
@@ -40,14 +40,10 @@ fn peaks(name: &str, tag: u32) -> Peaks {
             spin: (1.0 + kappa) * SPEED * cos / tyre.rolling_radius(radius),
             radius,
             width: size.tread_width.unwrap() as f32,
-            camber_sin: 0.0,
-            turn: 0.0,
             surface,
+            ..Input::default()
         };
-        for _ in 0..719 {
-            w.contact(&x);
-        }
-        let f = w.contact(&x);
+        let f = settle(&mut tyre.clone(), &x, 720);
         (f.left.abs() / LOAD, f.forward.abs() / LOAD)
     };
     // The braking peak short of 0.8 slip, where a locked wheel's own level begins.

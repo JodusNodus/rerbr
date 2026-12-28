@@ -3,29 +3,14 @@
 //! budget's seconds run and the tread cools in the air at the wheel's own speed — instead of freezing at
 //! take-off until touchdown.
 
-use rerbr_car_contract::{CarControl, CarPhysics, GroundHit, SurfaceRead, WorldQuery};
-use rerbr_car_physics::support::{placed_pose, FlatPlane};
+use rerbr_car_contract::worlds::Flat;
+use rerbr_car_contract::{CarControl, CarPhysics};
+use rerbr_car_physics::support::placed_pose;
 use rerbr_car_physics::Car;
 
 mod common;
 
 const DT: f32 = 0.007;
-
-/// A plane at height `h`, which a test moves between steps (the ground falling away is the jump).
-struct Plane {
-    h: f32,
-}
-
-impl WorldQuery for Plane {
-    fn ground(&self, from: [f32; 3], dir: [f32; 3], len: f32) -> Option<GroundHit> {
-        let shifted = [from[0], from[1], from[2] - self.h];
-        let hit = FlatPlane.ground(shifted, dir, len)?;
-        Some(GroundHit { point: [hit.point[0], hit.point[1], hit.point[2] + self.h], ..hit })
-    }
-    fn surface(&self, tag: u32) -> SurfaceRead {
-        FlatPlane.surface(tag)
-    }
-}
 
 fn catalogue_car() -> Car {
     // The catalogue's tarmac type on the synthetic car, as the game's cars run it.
@@ -42,7 +27,7 @@ fn catalogue_car() -> Car {
 #[test]
 fn a_jump_runs_the_tyres_thermal_time_and_cools_them_in_the_air() {
     let mut car = catalogue_car();
-    let mut plane = Plane { h: 0.0 };
+    let mut plane = Flat::TARMAC;
     // Rolling at 25 m/s on the plane: placed at that velocity, the wheels spin up to the ground speed
     // through their patches (the spin a jump takes off with).
     let mut pose = placed_pose(&car);
@@ -63,7 +48,7 @@ fn a_jump_runs_the_tyres_thermal_time_and_cools_them_in_the_air() {
     assert!(before.iter().all(|r| r.budget.seconds > 1.4), "thermal time ran on the ground: {before:?}");
 
     // The ground falls 2 m away: the car jumps, all four wheels off it for the fall.
-    plane.h = -2.0;
+    plane.height = -2.0;
     let mut airborne_steps = [0usize; 4];
     let mut last_airborne = before;
     let mut last_rim_speed = [0.0f32; 4];

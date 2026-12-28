@@ -121,6 +121,8 @@ impl Walls {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rerbr_car_contract::worlds::Empty;
+    use rerbr_car_contract::{GroundHit, SurfaceRead};
 
     const DT: f32 = 0.007;
 
@@ -161,18 +163,11 @@ mod tests {
     #[derive(Default)]
     struct Walled(Option<BrakeWallHit>);
     impl WorldQuery for Walled {
-        fn ground(&self, _: [f32; 3], _: [f32; 3], _: f32) -> Option<rerbr_car_contract::GroundHit> {
-            None
+        fn ground(&self, from: [f32; 3], dir: [f32; 3], len: f32) -> Option<GroundHit> {
+            Empty.ground(from, dir, len)
         }
-        fn surface(&self, _: u32) -> rerbr_car_contract::SurfaceRead {
-            rerbr_car_contract::SurfaceRead {
-                class: 0,
-                friction_static: 0.0,
-                friction_kinetic: 0.0,
-                wetness: 0.0,
-                soil_depth: 0.0,
-                resistance: 0.0,
-            }
+        fn surface(&self, tag: u32) -> SurfaceRead {
+            Empty.surface(tag)
         }
         fn brake_wall(&self, _: [f32; 2]) -> Option<BrakeWallHit> {
             self.0
@@ -292,18 +287,11 @@ mod tests {
         #[derive(Default)]
         struct Recording(Cell<Option<[f32; 2]>>);
         impl WorldQuery for Recording {
-            fn ground(&self, _: [f32; 3], _: [f32; 3], _: f32) -> Option<rerbr_car_contract::GroundHit> {
-                None
+            fn ground(&self, from: [f32; 3], dir: [f32; 3], len: f32) -> Option<GroundHit> {
+                Empty.ground(from, dir, len)
             }
-            fn surface(&self, _: u32) -> rerbr_car_contract::SurfaceRead {
-                rerbr_car_contract::SurfaceRead {
-                    class: 0,
-                    friction_static: 0.0,
-                    friction_kinetic: 0.0,
-                    wetness: 0.0,
-                    soil_depth: 0.0,
-                    resistance: 0.0,
-                }
+            fn surface(&self, tag: u32) -> SurfaceRead {
+                Empty.surface(tag)
             }
             fn brake_wall(&self, at: [f32; 2]) -> Option<BrakeWallHit> {
                 self.0.set(Some(at));

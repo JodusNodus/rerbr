@@ -1,22 +1,13 @@
 //! Wheel spin and body rotation in flight, measured through the public car contract.
 mod validation_support;
 use glam::Vec3;
-use rerbr_car_contract::{CarControl, CarPhysics, GroundHit, SurfaceRead, WorldQuery};
+use rerbr_car_contract::worlds::Empty;
+use rerbr_car_contract::{CarControl, CarPhysics};
 use rerbr_car_physics::{
     support::{placed_pose, FlatPlane},
     Car,
 };
 use validation_support::{golf, DT};
-
-struct Air;
-impl WorldQuery for Air {
-    fn ground(&self, _: [f32; 3], _: [f32; 3], _: f32) -> Option<GroundHit> {
-        None
-    }
-    fn surface(&self, tag: u32) -> SurfaceRead {
-        FlatPlane.surface(tag)
-    }
-}
 
 fn rolling(dt: f32) -> Car {
     let mut car = golf();
@@ -52,8 +43,8 @@ fn braking_transfers_the_lost_wheel_momentum_to_the_body() {
         let mut brake = rolling(dt);
         let control = CarControl { brake: 1., ..Default::default() };
         // Same initial state and external forces. Only the internal brake impulse differs.
-        coast.step(dt, &CarControl::default(), &mut Air);
-        brake.step(dt, &control, &mut Air);
+        coast.step(dt, &CarControl::default(), &mut Empty);
+        brake.step(dt, &control, &mut Empty);
         let (c0, w0) = momenta(&coast);
         let (c1, w1) = momenta(&brake);
         let lost = w0 - w1;
@@ -61,8 +52,8 @@ fn braking_transfers_the_lost_wheel_momentum_to_the_body() {
         assert!(lost.length() > 1.);
         assert!((lost - gained).length() < 0.01 * lost.length(), "{dt}: lost {lost:?}, gained {gained:?}");
         for _ in 1..(0.3 / dt) as usize {
-            coast.step(dt, &CarControl::default(), &mut Air);
-            brake.step(dt, &control, &mut Air);
+            coast.step(dt, &CarControl::default(), &mut Empty);
+            brake.step(dt, &control, &mut Empty);
         }
         assert!(brake.wheels().iter().all(|w| !w.on_ground && w.spin.abs() < 0.01));
         let pitch = brake.body().angular_velocity[0] - coast.body().angular_velocity[0];
@@ -84,9 +75,9 @@ fn accelerating_the_driven_wheels_raises_the_nose_in_flight() {
             car.step(
                 dt,
                 &CarControl { throttle: 1., flags: if i == 0 { 4 } else { 0 }, gear: Some(1), ..Default::default() },
-                &mut Air,
+                &mut Empty,
             );
-            coast.step(dt, &CarControl::default(), &mut Air);
+            coast.step(dt, &CarControl::default(), &mut Empty);
         }
         let spin = momenta(&car).1.length();
         let pitch = car.body().angular_velocity[0] - coast.body().angular_velocity[0];
@@ -104,11 +95,11 @@ fn steering_in_flight_transfers_the_change_in_spin_direction() {
     // Let both suspensions reach full droop before swinging the front axles.
     for car in [&mut straight, &mut turning] {
         for _ in 0..40 {
-            car.step(DT, &CarControl::default(), &mut Air);
+            car.step(DT, &CarControl::default(), &mut Empty);
         }
     }
-    straight.step(DT, &CarControl::default(), &mut Air);
-    turning.step(DT, &CarControl { steering: 1.0, ..Default::default() }, &mut Air);
+    straight.step(DT, &CarControl::default(), &mut Empty);
+    turning.step(DT, &CarControl { steering: 1.0, ..Default::default() }, &mut Empty);
     let (c0, w0) = momenta(&straight);
     let (c1, w1) = momenta(&turning);
     let lost = w0 - w1;
@@ -138,7 +129,7 @@ fn flight_velocity(roll: f32, delta: Vec3, dt: f32) -> Vec3 {
     let steps = (0.25 / dt).round() as usize;
     let fly = |car: &mut Car| {
         for _ in 0..steps {
-            car.step(dt, &CarControl::default(), &mut Air);
+            car.step(dt, &CarControl::default(), &mut Empty);
         }
     };
     fly(&mut car);
@@ -187,12 +178,12 @@ fn stopping_a_free_rear_wheel_heats_the_disc_by_its_kinetic_energy() {
         let mut expected = car.corner(2).disc;
         expected.step(DT, energy / DT, 1., car.pose().speed(), 20.);
         let pedal = CarControl { brake, ..Default::default() };
-        car.step(DT, &pedal, &mut Air);
+        car.step(DT, &pedal, &mut Empty);
         assert_eq!(car.wheels()[2].spin, 0.);
         let work = car.brake_work().unwrap()[2];
         assert!((work - energy).abs() < 1e-4, "{brake}: {work} J vs {energy} J");
         assert!((car.corner(2).disc.temp - expected.temp).abs() < 1e-5);
-        car.step(DT, &pedal, &mut Air);
+        car.step(DT, &pedal, &mut Empty);
         assert_eq!(car.brake_work().unwrap()[2], 0.);
     }
 }

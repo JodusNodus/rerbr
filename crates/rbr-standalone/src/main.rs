@@ -138,6 +138,8 @@ mod rally;
 mod replay_trace;
 mod saves;
 mod stage;
+#[cfg(test)]
+mod test_boots;
 mod tyre_probe;
 
 fn main() -> ExitCode {
@@ -269,18 +271,8 @@ fn live(args: &Args, data: &Data, race: &boot::Race, stage: &StageData) -> ExitC
         let mut live = boot(data, &args.stage, race, stage, args.marker_settings, true)?;
         if let Some(chosen) = chosen {
             // Our physical car on the stage alone, no NGP car; its force is its tyres' (decision 9).
-            let mut car = physical::build(race, &chosen, args.physics.engine)?;
-            let handle = live.world_handle();
-            let fit = physical::use_body_hull(
-                &mut car,
-                data,
-                race,
-                handle.start_pose().expect("boot_physical holds the start"),
-                handle,
-            );
-            let damage = physical::race_damage(data, race, &car, fit);
-            let rest = physical::Rest::of(&chosen.spec, race.surface, race.ffb_sensitivity);
-            live.set_physical_car(car, &chosen.spec, physical::aids(race), rest);
+            let (car, damage) = physical::fitted(data, race, &chosen, args.physics.engine, live.world_handle())?;
+            live.set_physical_car(car, &chosen.spec, race);
             live.set_physical_damage(damage);
             eprintln!("rbr-standalone: our physical car ({}) on the stage, no NGP car", chosen.spec.name);
         } else {
@@ -410,21 +402,16 @@ fn events(args: &Args, out: &Path, data: &Data, race: &boot::Race, stage: &Stage
 }
 
 /// `--autopilot OUT --physics physical`: our physical car on the stage booted alone, built as a live drive's
-/// ([`physical::build`]: the catalogue tyres, the profile's engine) and driven by the autopilot to the stage's end or
+/// ([`physical::fitted`]: the catalogue tyres, the profile's engine) and driven by the autopilot to the stage's end or
 /// `--steps` (`autopilot/physical.rs`). `OUT` (and `--trace-speed`, the same text) is the trace, not a playback: no FRM1
 /// frames exist for a car outside the image.
 fn autopilot_physical(args: &Args, out: &Path, data: &Data, race: &boot::Race, stage: &StageData) -> ExitCode {
     let r = run_guarded("the physical autopilot", || {
         let chosen = physical::race_car(race, args.pack_car.spec.as_deref())?;
         let live = live::Live::boot_physical(data, &args.stage, race, stage, args.marker_settings, false)?;
-        let mut car = physical::build(race, &chosen, args.physics.engine)?;
         let handle = live.world_handle();
-        let boot = handle.start_pose().expect("boot_physical holds the start");
-        let fit = physical::use_body_hull(&mut car, data, race, boot, handle);
-        let damage = physical::race_damage(data, race, &car, fit);
-        let start = physical::start_pose(&car, boot, handle);
-        let line = physical::drive_line(handle, &stage.track);
-        let mut physical = physical::Physical::new(car, &chosen.spec, line, start, None)
+        let (car, damage) = physical::fitted(data, race, &chosen, args.physics.engine, handle)?;
+        let mut physical = physical::Physical::at_start(car, &chosen.spec, handle, &stage.track)
             .with_damage(damage)
             .with_contacts(physical::scenery(handle), None);
         // The trace's ffb column: the force feedback's torque from the tyres before the curve.

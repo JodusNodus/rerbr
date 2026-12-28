@@ -12,7 +12,8 @@
 use std::sync::Arc;
 
 use glam::{DQuat, DVec3};
-use rerbr_car_contract::{BodyRead, CarPose, CollisionBox, GroundHit, SurfaceRead, WorldQuery};
+use rerbr_car_contract::worlds::Empty;
+use rerbr_car_contract::{BodyRead, CarPose, CollisionBox};
 use rerbr_contacts::{
     find, find_held, held, restitution, solve, Body, BodyShape, BodyTemplate, Contact, Give, Objects, Placement,
     PropObject, Props, Scenery, Source,
@@ -419,18 +420,6 @@ fn crushing(car: &Rigid, points: &[DVec3], plane: &Plane, seconds: f64) -> Rigid
     car
 }
 
-/// Nothing to meet but what the contacts say.
-struct Nowhere;
-
-impl WorldQuery for Nowhere {
-    fn ground(&self, _: [f32; 3], _: [f32; 3], _: f32) -> Option<GroundHit> {
-        None
-    }
-    fn surface(&self, _: u32) -> SurfaceRead {
-        unreachable!("there is no ground")
-    }
-}
-
 /// The car as the game steps it: moved, its contacts `found`, limited to what the body carries, solved. Beside it the most
 /// energy it had over what it started with, and the most a step gave it, J.
 fn game(
@@ -451,7 +440,7 @@ fn game(
         give.limit(&mut contacts, &Objects { ground: &[], hull: &|_| None }, dt as f32);
         let (body, pose) = car.reads();
         let mut solver = Body::of(&body, &pose);
-        let hit = Props::default().step(dt as f32, Some((&mut solver, &contacts)), &Nowhere, &Scenery::default());
+        let hit = Props::default().step(dt as f32, Some((&mut solver, &contacts)), &Empty, &Scenery::default());
         give.told(&contacts, &hit.giving, &hit.rigid, &hit.rows());
         for (_, p, j) in &hit.impulses {
             car.push(p.as_dvec3(), j.as_dvec3());
@@ -622,7 +611,7 @@ fn a_prop_takes_what_the_car_loses() {
             let (low, high) = now.bounds();
             let contacts = find(&now, None, &[], &Scenery::default(), &props.near(low, high));
             let mut solver = Body::of(&body, &pose);
-            let hit = props.step(DT as f32, Some((&mut solver, &contacts)), &Nowhere, &Scenery::default());
+            let hit = props.step(DT as f32, Some((&mut solver, &contacts)), &Empty, &Scenery::default());
             // The car takes the impulses, the prop the opposite ones.
             let mut ours = [car, prop];
             for (_, p, j) in &hit.impulses {

@@ -2,7 +2,8 @@
 //! notes/tyre-catalogue.md. Run with --nocapture to see the absolute levels and the post-peak ratios.
 
 use rerbr_tyre_model::catalogue;
-use rerbr_tyre_model::wheel::{Brush, Force, Input, Surface, Tyre};
+use rerbr_tyre_model::rig::settle;
+use rerbr_tyre_model::wheel::{Brush, Force, Input, Surface};
 
 const PAD: f32 = 1.30; // Tag 37, dry.
 
@@ -14,7 +15,6 @@ fn settled(grip: f32, load: f32, speed: f32, degrees: f32, brake: f32) -> Force 
 fn settled_on(grip: f32, wetness: f32, load: f32, speed: f32, degrees: f32, brake: f32) -> Force {
     let tyre = catalogue::for_kind(0);
     let size = tyre.reference_size();
-    let mut brush = Brush::new(tyre.build(&size).compound);
     let (s, c) = degrees.to_radians().sin_cos();
     let radius = size.radius as f32;
     let x = Input {
@@ -25,19 +25,10 @@ fn settled_on(grip: f32, wetness: f32, load: f32, speed: f32, degrees: f32, brak
         spin: speed * c * (1.0 - brake) / (radius * tyre.rolling_over_free as f32),
         radius,
         width: size.tread_width.unwrap() as f32,
-        camber_sin: 0.0,
-        turn: 0.0,
-        surface: Surface {
-            class: [2, 2],
-            blend: 0.0,
-            friction: [grip; 2],
-            wetness: [wetness; 2],
-            soil_depth: [0.0; 2],
-            water_depth: None,
-            resistance: 0.0,
-        },
+        surface: Surface { wetness: [wetness; 2], ..Surface::hard(2, grip) },
+        ..Input::default()
     };
-    (0..1440).map(|_| brush.contact(&x)).last().unwrap()
+    settle(&mut Brush::new(tyre.build(&size).compound), &x, 1440)
 }
 
 /// Xia, Lu & Tong (SAE 2020-01-0896), 4.8 kN, 60 km/h, end of the braking sweeps.

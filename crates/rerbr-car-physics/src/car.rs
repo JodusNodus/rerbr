@@ -1301,6 +1301,7 @@ mod tests {
     use super::{ground_frame, moment_about_line, rim_bend, steer_patch, tyre_camber_sin};
     use crate::kinematics::{Kinematics, SteerAxis};
     use glam::Vec3;
+    use rerbr_tyre_model::rig::settle;
     use rerbr_tyre_model::wheel::{default_compound, Brush, Input, Surface, Tyre};
 
     /// A rim squeezed no harder than cuts its tyre springs back whole; one a car lands on takes its full force on the way
@@ -1339,28 +1340,16 @@ mod tests {
         let spin = Vec3::new(0.0, side * camber.cos(), -camber.sin());
         let n = Vec3::Z;
         let (fwd, left) = ground_frame(spin, n, side);
-        let mut tyre = Brush::new(default_compound());
         let input = Input {
             dt: 0.007,
             load: 4000.0,
-            v_forward: 20.0,
-            v_left: 0.0,
-            spin: 20.0 / 0.315,
             radius: 0.315,
             width: 0.2,
             camber_sin: tyre_camber_sin(spin, n, side),
-            turn: 0.0,
-            surface: Surface {
-                class: [2, 2],
-                blend: 0.0,
-                friction: [1.15; 2],
-                wetness: [0.0; 2],
-                soil_depth: [0.0; 2],
-                water_depth: None,
-                resistance: 0.0,
-            },
+            surface: Surface::hard(2, 1.15),
+            ..Input::rolling([20.0, 0.0], 0.315)
         };
-        let f = (0..300).map(|_| tyre.contact(&input)).last().unwrap();
+        let f = settle(&mut Brush::new(default_compound()), &input, 300);
         fwd * f.forward + left * f.left
     }
 

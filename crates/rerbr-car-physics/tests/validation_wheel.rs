@@ -6,24 +6,10 @@
 mod validation_support;
 use validation_support::*;
 
-use rerbr_car_contract::{CarControl, CarPhysics, GroundHit, SurfaceRead, WorldQuery};
+use rerbr_car_contract::worlds::Flat;
+use rerbr_car_contract::{CarControl, CarPhysics};
 use rerbr_car_physics::defaults;
 use rerbr_car_physics::support::{placed_pose, FlatPlane};
-
-/// A plane at height `h`, which a test moves between steps.
-struct Plane {
-    h: f32,
-}
-impl WorldQuery for Plane {
-    fn ground(&self, from: [f32; 3], dir: [f32; 3], len: f32) -> Option<GroundHit> {
-        let shifted = [from[0], from[1], from[2] - self.h];
-        let hit = FlatPlane.ground(shifted, dir, len)?;
-        Some(GroundHit { point: [hit.point[0], hit.point[1], hit.point[2] + self.h], ..hit })
-    }
-    fn surface(&self, tag: u32) -> SurfaceRead {
-        FlatPlane.surface(tag)
-    }
-}
 
 /// The quarter car's damped modes near the hop: roots of `(ms s^2 + S)(mu s^2 + S + T) - S^2` with the wheel's
 /// spring and damper `S = kw + c s` and the tyre `T = kt + ct s`; `(frequency Hz, damping ratio)` of the root with the
@@ -78,7 +64,7 @@ fn w1_wheel_hop_frequency_and_damping() {
     eprintln!("W1 theory {f_th:.2} Hz zeta {z_th:.3} (body held {body_fixed:.2} Hz)");
     for dt in [0.002f32, DT] {
         let mut car = golf_damped(0.05).1;
-        let mut plane = Plane { h: 0.0 };
+        let mut plane = Flat::TARMAC;
         // The soft dampers still ring after a drop from the design height.
         // Start at the stock car's equilibrium before applying the 3 mm step.
         let mut stock = golf();
@@ -87,7 +73,7 @@ fn w1_wheel_hop_frequency_and_damping() {
         pose.velocity = [0.0; 3];
         car.place(pose);
         settle_steps(&mut car, dt, 3.0, &mut plane);
-        plane.h = 0.003;
+        plane.height = 0.003;
         let mut load = Vec::new();
         for _ in 0..(0.6 / dt) as usize {
             car.step(dt, &CarControl::default(), &mut plane);
@@ -173,11 +159,11 @@ fn w3_step_up_settles_30mm_higher_at_the_same_loads() {
         return;
     }
     let mut car = golf();
-    let mut plane = Plane { h: 0.0 };
+    let mut plane = Flat::TARMAC;
     car.place(placed_pose(&car));
     settle_steps(&mut car, DT, 3.0, &mut plane);
     let (z0, l0) = (car.pose().position[2], car.wheels().map(|w| f64::from(w.load)));
-    plane.h = 0.03;
+    plane.height = 0.03;
     let mut peak = 0.0f64;
     for _ in 0..(4.0 / DT) as usize {
         car.step(DT, &CarControl::default(), &mut plane);

@@ -1,17 +1,19 @@
 //! [`Physical`]: our car with what the game reads of it beside the contract: its step against the world and its
 //! contacts, the brake walls, the outside assistance and the placement, the progress on the drive line.
 
+use rbr_formats::trk::DriveLineRecord;
 use rbr_gameplay::control::CarControl;
 use rbr_recording::particles::CarDamage;
 use rbr_world::line_search::{hermite_point_f32, tangent_lerp_f32};
 use rbr_world::stage::typed::DriveLine;
+use rbr_world::WorldHandle;
 use rerbr_car_contract::{CarPhysics, CarPose, WheelRead, WorldQuery};
 use rerbr_car_physics::aids::{Aids, Settings};
 
 use super::damage::Damage;
 use super::doors::Doors;
 use super::payload::{car_damage, Gearing};
-use super::place::{lane_test, on_ground};
+use super::place::{drive_line, lane_test, on_ground, start_pose};
 use super::rest::Rest;
 use super::seat::Seat;
 use crate::physics::contacts::{Contacts, StageObjects, StepContacts};
@@ -77,14 +79,23 @@ pub struct Physical {
 }
 
 impl Physical {
-    /// `car` (built from `spec`) on `line`, placed at `start` and settled there (`settle`'s world, at `dt`; none: as
-    /// placed).
+    /// `car` (built from `spec`) placed at the start of `world`'s stage, whose `.trk` records are `track`.
+    pub fn at_start(
+        car: rerbr_car_physics::Car,
+        spec: &rbr_car_spec::car::Car,
+        world: &WorldHandle,
+        track: &[DriveLineRecord],
+    ) -> Physical {
+        let start = start_pose(&car, world);
+        Physical::new(car, spec, drive_line(world, track), start)
+    }
+
+    /// `car` (built from `spec`) on `line`, placed at `start`.
     pub fn new(
         car: rerbr_car_physics::Car,
         spec: &rbr_car_spec::car::Car,
         line: DriveLine,
         start: CarPose,
-        settle: Option<(&mut dyn WorldQuery, f32)>,
     ) -> Physical {
         let body = car.body();
         let start_hint = line.progress(start.at_point(body.cg, [0.0; 3]).position, 0.0);
@@ -111,7 +122,7 @@ impl Physical {
             walls: Walls::default(),
             aids: Aids::new(Settings::default()),
         };
-        physical.place(settle);
+        physical.place(None);
         physical
     }
 
@@ -561,7 +572,7 @@ mod tests {
 
     fn physical(spec: &SpecCar, start: CarPose) -> Physical {
         let car = rerbr_car_physics::build(spec).expect("the Golf builds");
-        Physical::new(car, spec, drive_line(), start, None)
+        Physical::new(car, spec, drive_line(), start)
     }
 
     /// A restart after a drive that wore and heated the tyres stands the car as its first start did, to the bit: the
@@ -577,7 +588,7 @@ mod tests {
             velocity: [0.0; 3],
         };
         let mut world = WallPlane::new(None);
-        let mut car = Physical::new(car, &spec, drive_line(), start, None);
+        let mut car = Physical::new(car, &spec, drive_line(), start);
         car.place(Some((&mut world, STEP)));
         let first = car.digest();
         // Thrown sideways and braked, the tyres scrub.
@@ -674,7 +685,7 @@ mod tests {
                 let tyres = catalogue::boxes(&catalogue::sized(&spec, 0, "tarmac", None).expect("a tyre"));
                 let options = rerbr_car_physics::BuildOptions { tyres, ..Default::default() };
                 let car = rerbr_car_physics::build_with(&spec, options).expect("the Golf builds");
-                let mut car = Physical::new(car, &spec, drive_line(), start, None);
+                let mut car = Physical::new(car, &spec, drive_line(), start);
                 let [x, y, _] = car.car.wheels()[0].pose.centre();
                 let rock: Vec<[f32; 3]> = (0..8)
                     .map(|k| {

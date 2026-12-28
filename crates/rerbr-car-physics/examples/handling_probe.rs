@@ -15,7 +15,8 @@
 //!
 //! `SURFACE=gravel` picks the gravel variant and the catalogue's gravel tyre; the plane is hard (no soil) at the
 //! pad's tarmac friction.
-use rerbr_car_contract::{CarPhysics, GroundHit, SurfaceRead, WorldQuery};
+use rerbr_car_contract::worlds::Flat;
+use rerbr_car_contract::{CarPhysics, SurfaceRead};
 use rerbr_car_tests::manoeuvre::Manoeuvre;
 use rerbr_car_tests::schedules::run_pad;
 use rerbr_tyre_model::wheel::{Force, Input, Tyre};
@@ -55,43 +56,11 @@ impl Tyre for Spy {
     }
 }
 
-/// A plane through the origin tilted `angle` about the world y axis (the car's roll axis when it faces -y):
-/// the slope falls towards +x, `mu` the friction level scale.
-struct Plane {
-    angle: f32,
-    mu: f32,
-}
-impl WorldQuery for Plane {
-    fn ground(&self, from: [f32; 3], dir: [f32; 3], len: f32) -> Option<GroundHit> {
-        let n = [self.angle.sin(), 0.0, self.angle.cos()];
-        let denom = dir[0] * n[0] + dir[2] * n[2];
-        if denom >= 0.0 || len < 0.0 {
-            return None;
-        }
-        let t = -(from[0] * n[0] + from[2] * n[2]) / denom;
-        if t < 0.0 || t > len {
-            return None;
-        }
-        Some(GroundHit {
-            point: [from[0] + dir[0] * t, from[1] + dir[1] * t, from[2] + dir[2] * t],
-            normal: n,
-            surface_tags: [37, 37],
-            surface_blend: 0.0,
-            wetness: 0.0,
-            soil_depth: 0.0,
-            water_depth: None,
-        })
-    }
-    fn surface(&self, _tag: u32) -> SurfaceRead {
-        SurfaceRead {
-            class: if surface() == "gravel" { 1 } else { 2 },
-            friction_static: 1.3 * self.mu,
-            friction_kinetic: 1.04 * self.mu,
-            wetness: 0.0,
-            soil_depth: 0.0,
-            resistance: 0.0,
-        }
-    }
+/// A hard plane tilted `tilt` about the world y axis (the car's roll axis when it faces -y), `mu` the friction level scale.
+fn plane(tilt: f32, mu: f32) -> Flat {
+    let class = if surface() == "gravel" { 1 } else { 2 };
+    let normal = [tilt.sin(), 0.0, tilt.cos()];
+    Flat { height: 0.0, normal, tag: 37, surface: SurfaceRead::dry(class, [1.3 * mu, 1.04 * mu]) }
 }
 
 fn catalogue(spec: &rbr_car_spec::car::Car, kind: u32, surface: &str) -> [Box<dyn Tyre>; 4] {
@@ -185,7 +154,7 @@ fn main() {
     )
     .unwrap();
     let dt = rerbr_car_physics::support::STEP;
-    let mut world = Plane { angle: 0.0, mu: 1.0 };
+    let mut world = plane(0.0, 1.0);
     car.place(rerbr_car_physics::support::placed_pose(&car));
     car.settle(dt, &mut world, 2.0);
     let trace = run_pad(&mut car, &mut world, dt, man, 0.0);
@@ -311,7 +280,7 @@ fn tilt(spec: &rbr_car_spec::car::Car, deg: f32, mu: f32) {
     )
     .unwrap();
     let angle = deg.to_radians();
-    let mut world = Plane { angle, mu };
+    let mut world = plane(angle, mu);
     let h = car.origin_height_at_init();
     let q = [0.0, (angle / 2.0).sin(), 0.0, (angle / 2.0).cos()];
     let n = [angle.sin(), 0.0, angle.cos()];
@@ -365,7 +334,7 @@ fn lfb(spec: &rbr_car_spec::car::Car, kmh: f32, amp: f32, biases: &[f32], pedals
                 },
             )
             .unwrap();
-            let mut world = Plane { angle: 0.0, mu: 1.0 };
+            let mut world = plane(0.0, 1.0);
             car.place(rerbr_car_physics::support::placed_pose(&car));
             car.settle(dt, &mut world, 2.0);
             let mut pad = Pad::new(Manoeuvre { kind: Kind::LiftInTurn, speed: kmh / 3.6, amp, extra: 1.0 });

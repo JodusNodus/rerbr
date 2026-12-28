@@ -24,8 +24,15 @@ const CRATES: [&str; 14] = [
 ];
 
 /// Modules only tests build (`#[cfg(test)] mod NAME;` where they are named).
-const TEST_FILES: [&str; 6] =
-    ["contact_runs.rs", "crash_runs.rs", "damage_probe.rs", "damage_runs.rs", "roll_runs.rs", "tests.rs"];
+const TEST_FILES: [&str; 7] = [
+    "contact_runs.rs",
+    "crash_runs.rs",
+    "damage_probe.rs",
+    "damage_runs.rs",
+    "roll_runs.rs",
+    "test_boots.rs",
+    "tests.rs",
+];
 
 /// The floats' functions the system answers. `sqrt`, `mul_add` and the roundings are exact, so every system's agree.
 const SYSTEM: [&str; 24] = [
