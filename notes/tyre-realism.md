@@ -21,7 +21,7 @@ Peak side grip, ours (range). Soft types equal their medium or hard one within 0
 | --- | --- | --- | --- | --- |
 | Tarmac, dry | 1.36 (1.15-1.55) | 1.21 (1.00-1.35) | 1.08 (0.90-1.25) | 0.95 (0.75-1.10) |
 | Tarmac, damp | 1.10 (0.90-1.25) | 1.03 (0.95-1.25) | | |
-| Tarmac, wet | 1.00 (0.70-1.15) | 1.10 (0.85-1.20) | 0.84 (0.65-0.95) | 0.81 (0.65-0.90) |
+| Tarmac, wet | 1.02 (0.70-1.15) | 1.10 (0.85-1.20) | 0.84 (0.65-0.95) | 0.81 (0.65-0.90) |
 | Gravel, thin layer, dry | 0.85 (0.65-0.92) | 0.85 (0.65-0.92) | 0.99 (0.85-1.10) | |
 | Gravel, deepest, dry | | | 0.96 (0.77-1.00) | |
 | Gravel, thin layer, wet | | | 0.82 (0.65-0.98) | |
@@ -39,7 +39,7 @@ Ice: studs 0.77 static (inferred 0.45-0.95, likely 0.65); unstudded tyres near 0
 | --- | --- | --- |
 | Dry tarmac | Semi-slick stops, mean 1.27-1.37 g (Auto Bild 2026); WRC apex g p90 1.49 España, 1.40 Corsica, 1.17 Ypres, downforce included | proxy; measured on cars |
 | Gravel tyre on dry tarmac | 0.79-0.82 of tarmac tyres (España 2018-19 telemetry) | inferred |
-| Wet tarmac | WRC full wets 0.87-0.92 of the dry passes (España 2018); semi-slicks 0.54-0.66 of their own dry stops | measured on cars; proxy |
+| Wet tarmac | WRC full wets 0.87-0.92 of the dry passes (España 2018); semi-slicks 0.54-0.66 of their own dry stops; sport road tyres cornering 0.77 falling to 0.73 with speed (GT86 logs) | measured on cars; proxy |
 | Gravel | WRC Finland 2021; level unchanged | inferred |
 | Snow, studded | WRC Arctic 2021 and Sweden 2017-23, below. In the upper half since 0.1.49 (user): 1.2 on the studded types, deep snow 0.79 (0.40-0.86) | inferred |
 | Deep gravel | WRC saturated braking on Estonia, Portugal, Sardegna, Acropolis and Safari 5-14 % under Finland. Road and all-terrain tyres on loose stone read 0.55-0.77: not a rally tyre's level, so not used | inferred |
@@ -92,6 +92,10 @@ Fiesta Rally2 on flat pads, before → after:
 - Rain tyre on a damp road 1.03 against a likely 1.10 (inferred, one same-car test).
 - Damp over wet on the dry type is 1.10; the rig scorecard's band is 1.00-1.06. That band is new road tyres; a tyre
   with little tread loses more to standing water, so the wet level stays by the semi-slick stops.
+- A dry tyre on a wet road corners at 0.75 of its dry peak at 60 km/h and 0.71 at 100 (0.1.57; 0.73 and 0.69 before),
+  a little under the GT86's 0.77 and 0.73. More would take a tyre slid fully sideways under 0.60 of its wet peak
+  (Bergman 0.67), since that slide is the locked wheel's and that one is at the top of TRL's range. Braking stays: the
+  GT86's dry stops do not reach the tyre's limit, so they give no ratio.
 
 ## Whole-car findings
 
