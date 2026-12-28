@@ -67,7 +67,7 @@ pub fn on_stage(
         let live = crate::live::Live::boot(&data, &args.stage, &race, &stage, Default::default(), false).unwrap();
         let runner = live.runner();
         let chosen = super::physical::race_car(&race, None).unwrap();
-        let mut car = super::physical::build(&race, &chosen, "curve").unwrap();
+        let mut car = super::physical::build(&race, &chosen, crate::profile::Profile::PHYSICAL.engine).unwrap();
         let handle = runner.world_handle();
         let boot = handle.start_pose().unwrap_or_else(|| rbr_physics::step::read::car_pose(runner));
         let fit = super::physical::use_body_hull(&mut car, &data, &race, boot, &handle);

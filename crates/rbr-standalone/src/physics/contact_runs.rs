@@ -248,7 +248,7 @@ fn the_physical_car_s_body_meets_the_stage() {
         let live = crate::live::Live::boot(&data, &args.stage, &race, &stage, Default::default(), false).unwrap();
         let runner = live.runner();
         let chosen = super::physical::race_car(&race, None).unwrap();
-        let mut car = super::physical::build(&race, &chosen, "curve").unwrap();
+        let mut car = super::physical::build(&race, &chosen, crate::profile::Profile::PHYSICAL.engine).unwrap();
         let handle = runner.world_handle();
         let boot = handle
             .start_pose()
@@ -391,7 +391,7 @@ fn the_physical_car_throws_props() {
         let live = crate::live::Live::boot(&data, &args.stage, &race, &stage, Default::default(), false).unwrap();
         let runner = live.runner();
         let chosen = super::physical::race_car(&race, None).unwrap();
-        let mut car = super::physical::build(&race, &chosen, "curve").unwrap();
+        let mut car = super::physical::build(&race, &chosen, crate::profile::Profile::PHYSICAL.engine).unwrap();
         let handle = runner.world_handle();
         let boot = handle
             .start_pose()
@@ -521,7 +521,7 @@ fn the_physical_car_s_hull_sits_where_the_model_is_drawn() {
             let (data, race) = crate::race::race(&args, data, &stage, car_pack::SLOT).unwrap();
             let live = crate::live::Live::boot(&data, &args.stage, &race, &stage, Default::default(), false).unwrap();
             let chosen = super::physical::race_car(&race, None).unwrap();
-            let mut car = super::physical::build(&race, &chosen, "curve").unwrap();
+            let mut car = super::physical::build(&race, &chosen, crate::profile::Profile::PHYSICAL.engine).unwrap();
             let box_shape = car.body().shape;
             let wheels = car.wheels().map(|w| w.pose.centre());
             let contact_z = -car.origin_height_at_init();
