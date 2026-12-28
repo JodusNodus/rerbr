@@ -111,8 +111,8 @@ pub struct Sheet {
     pub title: String,
     /// The text under the title of the menu's first page and its questions, whose rows are larger and start lower.
     pub under: Option<String>,
-    /// The time driven and the stage's share behind the car.
-    pub progress: Option<(String, f32)>,
+    /// The time driven and, where the drive says it, the stage's share behind the car.
+    pub progress: Option<(String, Option<f32>)>,
     pub rows: Vec<Row>,
     pub selected: usize,
     /// What the selected row does.
@@ -139,7 +139,7 @@ impl Sheet {
         match (self.under.is_some(), self.floats) {
             (true, _) => (196.0, 40.0),
             (_, true) => (68.0, 32.0),
-            _ => (108.0, 32.0),
+            _ => (120.0, 32.0),
         }
     }
 
@@ -289,7 +289,7 @@ pub fn paint(ctx: &Context, sheet: &Sheet, device: Device) -> (Painter, Rect) {
     };
 
     // The title, under the HUD's accent.
-    let top = if tall { 48.0 } else { sheet.heights().0 - 58.0 };
+    let top = if tall { 48.0 } else { sheet.heights().0 - 76.0 };
     if !sheet.floats {
         painter.rect_filled(Rect::from_min_size(at(top), Vec2::new(28.0, 3.0)), 0.0, ACCENT);
         text(at(top + 11.0), Align2::LEFT_TOP, "PAUSED", 11.0, medium(), DIM);
@@ -302,11 +302,14 @@ pub fn paint(ctx: &Context, sheet: &Sheet, device: Device) -> (Painter, Rect) {
     }
     if let Some((time, share)) = &sheet.progress {
         text(at(top + 90.0), Align2::LEFT_TOP, time, 14.0, mono(), TEXT);
-        let percent = format!("{:.0} % driven", share * 100.0);
-        text(at(top + 90.0) + Vec2::new(inner, 0.0), Align2::RIGHT_TOP, &percent, 13.0, regular(), DIM);
-        let bar = Rect::from_min_size(at(top + 114.0), Vec2::new(inner, 3.0));
-        painter.rect_filled(bar, 1.5, LINE);
-        painter.rect_filled(Rect::from_min_size(bar.min, Vec2::new(inner * share.clamp(0.0, 1.0), 3.0)), 1.5, ACCENT);
+        if let Some(share) = share {
+            let percent = format!("{:.0} % driven", share * 100.0);
+            text(at(top + 90.0) + Vec2::new(inner, 0.0), Align2::RIGHT_TOP, &percent, 13.0, regular(), DIM);
+            let bar = Rect::from_min_size(at(top + 114.0), Vec2::new(inner, 3.0));
+            painter.rect_filled(bar, 1.5, LINE);
+            let done = Vec2::new(inner * share.clamp(0.0, 1.0), 3.0);
+            painter.rect_filled(Rect::from_min_size(bar.min, done), 1.5, ACCENT);
+        }
     }
 
     // The rows, the selection sliding from one to the next.

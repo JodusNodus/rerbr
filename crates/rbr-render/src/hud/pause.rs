@@ -68,7 +68,7 @@ pub struct PauseMenu {
     items: Vec<Item>,
     /// The stage and the car, and the time driven with the share of the stage behind the car.
     title: String,
-    progress: Option<(String, f32)>,
+    progress: Option<(String, Option<f32>)>,
     selected: usize,
     /// The item asking, and whether its yes is selected.
     confirm: Option<(Item, bool)>,
@@ -107,7 +107,7 @@ impl PauseMenu {
 
     /// This menu headed by the drive's `title` ("stage · car"), its race clock and how far along the stage it is.
     pub fn with_drive(self, title: &str, race: Option<&RaceHud>, along: Option<f32>) -> PauseMenu {
-        let progress = race.zip(along).map(|(race, along)| (Clock::race(race).time, along));
+        let progress = race.map(|race| (Clock::race(race).time, along));
         PauseMenu { title: title.to_owned(), progress, ..self }
     }
 
