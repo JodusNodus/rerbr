@@ -144,8 +144,6 @@ pub struct Settings {
     /// The pace card's mode and size (`viewer --pace-card`, `--pace-card-scale`), kept as `pace_card` and
     /// `pace_card_scale`.
     pub pace_card: Option<PaceCard>,
-    /// The working dials (`viewer --no-dials` when off).
-    pub dials: Option<bool>,
     /// The HUD's parts shown (`viewer --hud-hide`, `--hud-show`), kept as the hidden ones' list (`hud_hide`) and the
     /// shown telemetry's (`hud_show`).
     pub hud_hide: Option<Parts>,
@@ -587,7 +585,6 @@ impl Settings {
                     scale: scale.filter(|s| CARD_SCALES.contains(s)).unwrap_or(100),
                 }),
             },
-            dials: launcher.on_off("dials"),
             hud_hide: match (launcher.get("hud_hide"), launcher.get("hud_show")) {
                 (None, None) => None,
                 (hide, show) => Parts::hiding(&hide.unwrap_or_default())
@@ -743,7 +740,6 @@ impl Settings {
             ("pace_card", self.pace_card.map(|c| c.mode.name().to_owned())),
             ("pace_card_scale", self.pace_card.filter(|c| c.scale != 100).map(|c| c.scale.to_string())),
             ("wipers", self.wipers.map(|v| v.name().to_owned())),
-            ("dials", on_off_text(self.dials)),
             ("hud_hide", self.hud_hide.and_then(|p| p.hidden())),
             ("hud_show", self.hud_hide.and_then(|p| p.shown())),
             ("hud_scale", self.hud_layout.filter(|l| l.scale != 100).map(|l| l.scale.to_string())),
@@ -899,7 +895,6 @@ mod tests {
             fps: Some(true),
             pace_stack: Some(2),
             pace_card: Some(PaceCard { mode: CardMode::Card, scale: 150 }),
-            dials: Some(false),
             hud_hide: Some(Parts::hiding("progress,car").unwrap()),
             hud_layout: Some(Layout { scale: 125, ..Layout::parse("dash:-40,0").unwrap() }),
             wipers: Some(Switch::Intermittent),
@@ -1271,7 +1266,6 @@ mod tests {
                 "pace_card = card\n",
                 "pace_card_scale = 150\n",
                 "wipers = intermittent\n",
-                "dials = off\n",
                 "hud_hide = progress,car\n",
                 "hud_scale = 125\n",
                 "hud_layout = dash:-40,0\n",

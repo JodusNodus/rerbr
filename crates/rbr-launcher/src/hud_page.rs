@@ -9,8 +9,7 @@ use rbr_render::hud::{Part, Parts};
 use crate::settings_page::label_cell;
 use crate::{kit, responsive, Form};
 
-/// The HUD's options (`viewer --no-hud`, `--mph`, `--fps`, `--pace-stack`, `--hud-hide`, `--hud-show`), and the
-/// cockpit's working dials (`--no-dials`).
+/// The HUD's options (`viewer --no-hud`, `--mph`, `--fps`, `--pace-stack`, `--hud-hide`, `--hud-show`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HudChoice {
     pub show: bool,
@@ -20,8 +19,6 @@ pub struct HudChoice {
     pub stack: u8,
     /// The pace card (`--pace-card`, `--pace-card-scale`).
     pub card: PaceCard,
-    /// The working dials of the RSF cars with RBRHUD gauges in the install (on by default).
-    pub dials: bool,
     /// The HUD's parts shown (all but the telemetry by default).
     pub parts: Parts,
     /// Where they stand and how large (`--hud-layout`, `--hud-scale`), set on the pause menu's HUD page while
@@ -51,7 +48,6 @@ impl Default for HudChoice {
             fps: false,
             stack: 0,
             card: PaceCard::default(),
-            dials: true,
             parts: Parts::default(),
             layout: Layout::default(),
         }

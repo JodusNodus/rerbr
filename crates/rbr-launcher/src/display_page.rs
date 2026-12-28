@@ -278,10 +278,6 @@ impl Form {
                 }
             }
 
-            let tip = "Needles, lights and displays that follow the car in the cockpit, from the RBRHUD gauges in the \
-                       RSF install";
-            rows.switch_row("Working dials", Some("RSF cars"), &mut self.hud.dials).on_hover_text(tip);
-
             rows.row("Cameras", |ui| self.camera_row(ui));
         });
         // Before the next group when they are one above the other.

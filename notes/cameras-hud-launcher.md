@@ -179,7 +179,7 @@ Model and rules in `rbr_render::hud::model`, sprites in `hud::pace`, layout in `
 
 ### RBRHUD gauges
 
-Data in `rbr_formats::rbrhud`, drawing in `rbr_render::dials` (toggle: `dials`); check
+Data in `rbr_formats::rbrhud`, drawing in `rbr_render::dials` (always on, user 2026-12-28; `viewer --no-dials` for comparisons); check
 `rbr-formats/tests/rsf_data.rs` (every sprite and font the configs name is in its atlas).
 
 - A car copied into ReRBR's own folder has no `Plugins/RBRHUD` beside it: its gauges come from the game install's,
@@ -192,7 +192,7 @@ Data in `rbr_formats::rbrhud`, drawing in `rbr_render::dials` (toggle: `dials`);
 A model's `<model>_gauges.ini` beside its `.sgc` (`rbr_formats::car_gauges`, written by `rbr-dirt-rally`) names its needle
 parts, reading, range, pivot, axis and sweep (the readings: [docs/cars.md](../docs/cars.md)); `rbr_render::needles` turns
 those interior parts each frame (`Playback::set_needle_motion`, model space before the pose), in the drive and the
-screenshot paths, with the same `dials` toggle. Water, oil, oil pressure and volts ease on the RBRHUD needles' default
+screenshot paths, with the same `--no-dials`. Water, oil, oil pressure and volts ease on the RBRHUD needles' default
 spring (`Needles::ease`), the others follow at once. A recording without a live process has no rpm: its tach stays at rest.
 The needles and the RBRHUD gauges read the same values (`dials::Values`): the oil from DSH1's optional last two words, which
 only our car writes (`rbr_recording::dash::Oil`); without them, 95 °C and 4 bar while the engine runs.
@@ -382,7 +382,7 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   collapses; the files folder and its Open link are the pinned footer. Controls: every action a row ("Not set" + Bind,
   or the input as a button that rebinds, a live meter, Clear), gears each their own row, aids/head gasket/force
   feedback as switch rows. Display, Graphics and HUD are tabs of their own (user, 2026-12-28). Display
-  (`display_page.rs`): the window, frame rate and HDR, then Camera (with the cockpit's Working dials) on the left; Screen on the
+  (`display_page.rs`): the window, frame rate and HDR, then Camera on the left; Screen on the
   right, on the same page as the field of view slider its Manual hands over to. Graphics: Quality on the left; Rendering, what the
   presets leave alone (render scale, motion blur, upscaled textures), on the right. HUD (`hud_page.rs`): its parts, the FPS
   counter and the speed unit on the left, Pace notes on the right. The performance log is in General's Advanced. Sound, its own
