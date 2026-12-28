@@ -176,6 +176,7 @@ impl Form {
         kit::group_label(ui, "Richard Burns Rally", None);
         self.sources_section(ui);
         let root = self.game_root();
+        let logs = self.logs_dir().display().to_string();
 
         // NGP's UDP telemetry and SimHub's, for dashboards and motion rigs.
         ui.add_space(14.0);
@@ -216,6 +217,14 @@ impl Form {
         egui::CollapsingHeader::new(RichText::new("Advanced").size(12.0).family(crate::theme::medium()).color(TEXT_2))
             .show(ui, |ui| {
                 kit::panel(ui, |rows| {
+                    let tip =
+                "Writes how long each frame, each stage on the CPU and each pass on the GPU takes, once a second \
+                       (a .log to paste in a bug report) and the last 600 frames at the end (a .trace.json for \
+                       ui.perfetto.dev). Costs well under 0.2 ms a frame";
+                    let hint = self.perf_log.then(|| format!("In {logs}"));
+                    rows.switch_row("Performance log for each drive", hint.as_deref(), &mut self.perf_log)
+                        .on_hover_text(tip);
+
                     self.ngp_dll.ui(rows, &self.data, &root, !running);
                     let hint = |path: &Option<PathBuf>, none: &str| {
                         path.as_ref().map_or(none.to_owned(), |p| p.display().to_string())

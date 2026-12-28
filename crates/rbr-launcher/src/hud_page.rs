@@ -71,7 +71,7 @@ impl Form {
         });
     }
 
-    /// The HUD group: the switch, the parts, the working dials and the speed unit.
+    /// The HUD group: the switch, the parts, the FPS counter and the speed unit.
     fn hud_parts(&mut self, ui: &mut egui::Ui) {
         kit::group_label(ui, "HUD", None);
         kit::panel(ui, |rows| {
@@ -99,9 +99,7 @@ impl Form {
                 });
             });
 
-            let tip = "Needles, lights and displays that follow the car in the cockpit, from the RBRHUD gauges in the \
-                       RSF install";
-            rows.switch_row("Working dials", Some("RSF cars"), &mut self.hud.dials).on_hover_text(tip);
+            rows.switch_row("FPS counter", Some("At the top right"), &mut self.hud.fps);
 
             rows.row("Speed unit", |ui| {
                 kit::segmented(ui, "speed unit", &mut self.hud.mph, &[(false, "km/h"), (true, "mph")]);

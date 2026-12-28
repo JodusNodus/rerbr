@@ -19,10 +19,10 @@
 //! [`crate::game_camera::Settings::nudged`]). `head = off` keeps the in-car view fixed to the car ([`crate::head`]);
 //! `driver = on` draws the driver's arms in the cockpit view, `codriver = off` and `wheel = off` leave the co-driver
 //! and the car's steering wheel out of it ([`Cockpit`]); a key is written when it is not the default, from the pause
-//! menu's Camera page or the launcher's Graphics page.
+//! menu's Camera page or the launcher's Display page.
 //!
 //! The Camera page's fields of view go to the launcher's own keys instead, `fov` and `chase_fov` in `[launcher]`
-//! ([`Session::save_fov`]), the ones its Graphics page sets and the viewer takes as `--fov` and `--chase-fov`.
+//! ([`Session::save_fov`]), the ones its Display page sets and the viewer takes as `--fov` and `--chase-fov`.
 
 use crate::game_camera::Settings;
 use crate::playback::Playback;

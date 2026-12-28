@@ -2,7 +2,7 @@
 
 ReRBR can draw the stage at its true size for the screen in front of you. Tell the launcher how big the screen is and
 how far your eyes are from it, and it works out the field of view that makes a corner 50 m ahead look 50 m ahead. The
-settings are in the Screen section of Settings > Graphics:
+settings are in the Screen section of Settings > Display:
 
 1. Pick Single or Triple, and for a single screen Flat or Curved.
 2. Pick your screen under Common screens, or enter its size, aspect ratio and, for a curved one, its radius.

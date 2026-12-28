@@ -46,7 +46,7 @@ Ours views, nudges and FOV rules in `rbr_render::views`; the chase's field of vi
 - The X-key adjust mode is gone; an old `camera adjust` line is ignored (not in code).
 - Field of view on the pause menu's Camera page (ours, 2026-11-08): the shown view's, in 1-degree steps over 30 to 120;
   the cockpit, bonnet and bumper share one (`--fov`), the chase has its own (`--chase-fov`). Written at once to the
-  launcher's `[launcher] fov` / `chase_fov` (one setting with the Graphics page's sliders; the launcher rereads it
+  launcher's `[launcher] fov` / `chase_fov` (one setting with the Display page's sliders; the launcher rereads it
   when the viewer exits). Reset leaves it.
 - Triple screens (ours, 2026-11-08, [renderer.md](renderer.md#triple-screens-ours-2026-11-08)): `--fov` and
   `--chase-fov` set the centre screen's field of view; every camera, the start orbit and the helicam included, draws
@@ -58,7 +58,7 @@ Ours views, nudges and FOV rules in `rbr_render::views`; the chase's field of vi
 - In-car head (ours, `rbr_render::head`): over the game's seat shake, the view keeps the horizon steadier, on the
   physics clock (same at any frame rate, in replays and videos); a look into corners and slides was dropped (user,
   2026-11-01: motion sickness). On by default;
-  `[camera] head = off`, from the pause menu's Camera page (cockpit) or the launcher's Graphics page, gives the
+  `[camera] head = off`, from the pause menu's Camera page (cockpit) or the launcher's Display page, gives the
   car-fixed view. Tuning constants are game feel, not measured.
 - Cockpit choices (ours, `camera_prefs::Cockpit`): besides the head, `[camera] driver = on` draws the driver's arms in
   the cockpit view (off by default, user's call 2026-11-10), `codriver = off` and `wheel = off` leave the co-driver and
@@ -323,7 +323,7 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
 - Shell (user decision 2026-11-18, the redesign; `pages.rs`, `sidebar.rs`, `theme.rs`, `kit.rs`): a 220 px sidebar
   in place of the tab rows and the status bar. Drive (Rally, Circuit, Championship, School), Library
   (Cars and Stages with their counts, Co-drivers, Replays (user, 2026-11-18)), a status area, empty while all is well (a game folder that is
-  gone, the readiness issue with its fix button, the status text, the update link, the packs' notices), then Import and Settings. Settings' General, Controls, Graphics, HUD and Sound are a segmented
+  gone, the readiness issue with its fix button, the status text, the update link, the packs' notices), then Import and Settings. Settings' General, Controls, Display, Graphics, HUD and Sound are a segmented
   control under the page title; the sidebar item opens the last of them (`Form::last_pages`, indexed by
   `pages::Section`). Car setup is in no group: `Form::open_setup` records the opener (`setup_from`) for its back
   link; the Cars inspector's Setups › Manage… opens it for that car (`Form::open_car_setup`, `setup_car`) without
@@ -343,7 +343,7 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
 - Window sizes (`responsive.rs`, 2026-12-02): the window's smallest size is 1024×640 (`MIN_WINDOW`, default 1280×760);
   the pages are made for that up to 2560×1440, nothing smaller or ultra-wide. Columns follow the width: `flow` puts as
   many scrolling columns of at least `COLUMN` (300) as fit, the groups in order (Rally and Circuit: 3 at 1280, 2 at
-  1024), and goes last in a body; `stacks` is the two-pane version for pages with content below (Controls, Graphics:
+  1024), and goes last in a body; `stacks` is the two-pane version for pages with content below (Controls, Display, Graphics:
   side by side from 1280, stacked at 1024). Pages with panes of their own (Cars and Stages browsers, Times,
   Championship, Car setup) narrow or stack them below ~900 to 1000 points; the browsers' inspector is 380 from a 1000
   wide body and 0.36 of it below. `rerbr --screenshot DIR --screenshot-size WxH [--screenshot-only TEXT]` draws the
@@ -373,9 +373,11 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   (force feedback from the tyres, engine, brush tyre), each with its help and "What is this?" link; Advanced
   collapses; the files folder and its Open link are the pinned footer. Controls: every action a row ("Not set" + Bind,
   or the input as a button that rebinds, a live meter, Clear), gears each their own row, aids/head gasket/force
-  feedback as switch rows. Graphics: Display and Camera on the left, Quality on the right. HUD, its own tab
-  (user, 2026-12-28; `hud_page.rs`): the HUD and its parts on the left, Pace notes on the right; the FPS counter stays in
-  Graphics' Display. Sound, its own tab (user, 2026-12-28; `sound_page.rs`): the volumes on the left, speakers or headphones on the right.
+  feedback as switch rows. Display, Graphics and HUD are tabs of their own (user, 2026-12-28). Display
+  (`display_page.rs`): the window, frame rate and HDR, then Camera (with the cockpit's Working dials) on the left; Screen on the
+  right, on the same page as the field of view slider its Manual hands over to. Graphics: Quality on the left; Rendering, what the
+  presets leave alone (render scale, motion blur, upscaled textures), on the right. HUD (`hud_page.rs`): its parts, the FPS
+  counter and the speed unit on the left, Pace notes on the right. The performance log is in General's Advanced. Sound, its own tab (user, 2026-12-28; `sound_page.rs`): the volumes on the left, speakers or headphones on the right.
   Co-drivers: voice (grouped by source) with Preview, Call ahead with −/+ (0.25 s) beside the 0.05–15 s drag value,
   the notes summary, installed packs with Remove, and the Get more modal link.
 - Controls → Gamepad → Configure… opens stick steering (`controls_page/gamepad.rs`, `notes/steering-input.md`).
@@ -796,13 +798,13 @@ Form in `rbr-launcher/src/settings.rs`, folder in `rbr-launcher/src/home.rs`.
   `motion_blur` (`--enhance blur`, user decision 2026-11-11: an option, off by default), `wet_roads`, `detail` (`low`, `high` or `ultra`: "Lighting detail", Low, Normal or Sharper shadows; 2026-12-03), `cockpit_lighting` (`low` or `high`: "Cockpit lighting", `viewer --cockpit-lighting`; 2026-12-17), `mirrors` (`on`/`off`), `reflection_updates` (`1`, `2`, `3`, `off`: "Reflection updates", every frame, 2nd, 3rd, or no live reflections: the car reflects the probes baked at load and the mirrors are off; `viewer --reflection-rate`) and `reflection_resolution` (`50`, `75`, `100`: "Reflection resolution"; `--reflection-res`); with none of them set, the preset is the graphics adapter's (`Quality::for_device`, 2026-12-16: discrete High, integrated Medium, else Low), applied once the window has its adapter. Presets: Low our lighting at detail low (user decision 2026-12-03: was the game's look), no grass, wet roads, windscreen or mirrors, reflection updates off, 50 %; Medium every 3rd, 50 %; cockpit lighting low on both (user decision 2026-12-17); High every 2nd, 75 %; Ultra every frame, 100 % (user decision 2026-11-25; `Quality::graphics`). A file from before: `mirrors = 1|2|3` reads as on at that rate when there is no `reflection_updates`, `off` as off (`settings` tests). The preset box is not stored: it shows the preset the
   keys match, else Custom; presets leave `motion_blur` and the render scale alone (`Quality::over`). The soft car shadow and our tyre marks are always drawn (user decision 2026-11-19; the `contact` and `marks` names left `ALWAYS_ON` and the viewer 2026-12-03, `--enhance` still accepting and ignoring them); their saved keys are not read. Our lighting is the only look (user decision 2026-12-03: the retail look removed); the saved `lighting` and `cabin` keys are not read, and `--enhance` accepts and ignores `lighting`, `cabin`, `anisotropy`, `decals` and `water` (always on). A Low preset with nothing to add passes no `--enhance`. A saved `surfaces` (the removed scanned surfaces) is not read. `grass` is `off`, `light`
   or `dense` (`graphics_page::Grass`; the earlier `on`/`off` switch's `on` is not read, so it takes the default).
-- `perf_log` defaults off; on, the viewer logs with `viewer --perf-log <files folder>/logs` (`home::LOGS`, shown on the Graphics page).
+- `perf_log` defaults off; on, the viewer logs with `viewer --perf-log <files folder>/logs` (`home::LOGS`, shown in General's Advanced).
 - Every viewer start takes `--cache <files folder>/cache` (`home::CACHE`): the foliage shape test's marks kept between
   loads (`notes/renderer.md`, vegetation).
 - `present` (`viewer --present`) defaults to mailbox, vsync on macOS: Metal has vsync or immediate only, so the launcher
   offers those two there (`Present::OFFERED`) and shows a saved mailbox as vsync (2026-11-02). `max_fps` (`viewer
   --max-fps`, one of `FRAME_CAPS`, 0 none) is the Frame cap: uncapped held at the display's rate.
-- `hdr` (`viewer --hdr`, Graphics > Display > HDR) defaults off: the highlights past an HDR display's SDR white (macOS
+- `hdr` (`viewer --hdr`, Display > HDR) defaults off: the highlights past an HDR display's SDR white (macOS
   EDR; Windows and Linux HDR10 or scRGB since 2026-12-12; renderer note, `hdr` row). Offered on macOS; on Windows and Linux only with
   `RERBR_HDR=1` (experimental, `hdr_output::offered`, 2026-12-12: without it the row is hidden and the viewer ignores
   `--hdr`), its hint naming what it needs there (Windows: Use HDR on; Linux: a Wayland desktop with HDR on). On Windows and Linux, with
@@ -812,19 +814,19 @@ Form in `rbr-launcher/src/settings.rs`, folder in `rbr-launcher/src/home.rs`.
   screen says why (`hdr_output::choose`).
 - Fullscreen resolution (2026-12-17, issue #20): `fullscreen_size` (`native`, the default, or `WxH`) passes
   `viewer --resolution WxH` on a single screen. Offered: Native, then 2160, 1440, 1080, 900 and 720 lines below the
-  monitor's height at its aspect (`graphics_page::fullscreen_sizes`, labelled "1080p (1663 x 1080)"). The viewer
+  monitor's height at its aspect (`display_page::fullscreen_sizes`, labelled "1080p (1663 x 1080)"). The viewer
   fits it to the window's shape, at most the window (`rbr_render::stretch::fit`), draws the frame offscreen at that
   size (render scale a share of it), stretches it bilinear over the window and draws the HUD after at the window's
   size; triple and curved ignore it. Why: TAA and the post pass run at the frame's size, so render scale alone left
   5K at 28.5 ms against 1080p's 14.5 (scene 1920x1080 both, offscreen, M3 Pro); in the window, 3024x1890 TAA Low
   20.9 ms native, 8.2 ms at 1080p (1728x1080), about 5 ms at 720p. Unreal's secondary screen percentage is the same
   design. The stretched image's look is not yet checked by eye.
-- Triple screens (`viewer --triple`, Graphics > Triple screens): `triple` (off), `triple_diagonal` (27 in, 10-65),
+- Triple screens (`viewer --triple`, Display > Screen > Triple): `triple` (off), `triple_diagonal` (27 in, 10-65),
   `triple_bezel` (10 mm, 0-60), `triple_distance` (70 cm, 30-200), `triple_angle` (`auto` or 0-90, the side screens'
   turn), `triple_monitors` (left,centre,right names: with fullscreen, `--triple-monitors`, a window a monitor;
   unset or windowed: one window split in thirds). The FOV sliders set the centre screen's field of view; the true
   field of view readout takes a third of a spanned display's or the window's aspect.
-- Screen section (Graphics, `screen_page.rs`, Setup Single / Triple, Shape Flat / Curved for Single; modelled on the
+- Screen section (Display, `screen_page.rs`, Setup Single / Triple, Shape Flat / Curved for Single; modelled on the
   FOV calculator, 2026-12-01): `curved` (off) and `triple` (off) as before, triple winning when both are on, so an
   old file's `curved = on` loads as Single + Curved; `screen_diagonal` (34 in, 24-65), `screen_radius` (1800 mm,
   800-4000), `screen_distance` (70 cm, 30-200); curved adds `viewer --curved D,R,DIST`. `screen_aspect` (unset: Auto,

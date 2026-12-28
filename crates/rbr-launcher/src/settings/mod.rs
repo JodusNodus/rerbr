@@ -21,8 +21,9 @@ use rbr_sound::mixer::Listening;
 use rbr_sound::volumes::{Lever, Volumes, CODRIVER, MOST, STEP};
 
 use crate::catalog::{Car, TyreChoice, WEARS};
+use crate::display_page::{FRAME_CAPS, HDR_PAPER_WHITES, HDR_PEAKS};
 use crate::ghosts::GhostChoice;
-use crate::graphics_page::{Grass, WetRoads, FRAME_CAPS, HDR_PAPER_WHITES, HDR_PEAKS, RENDER_SCALES};
+use crate::graphics_page::{Grass, WetRoads, RENDER_SCALES};
 use crate::pages::Choice;
 use crate::physics::PhysicsProfile;
 use crate::screen_page::{
