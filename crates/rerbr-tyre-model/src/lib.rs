@@ -9,6 +9,7 @@ pub mod flat;
 pub mod grip;
 pub mod loose;
 pub mod pressure;
+pub mod rig;
 pub mod thermal;
 pub mod tread;
 pub mod wheel;

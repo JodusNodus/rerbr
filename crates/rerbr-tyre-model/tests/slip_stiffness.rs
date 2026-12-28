@@ -5,37 +5,20 @@
 //! 30 m/s (time, and the distance it makes: the relaxation length).
 
 use rerbr_tyre_model::catalogue;
+use rerbr_tyre_model::rig::settle;
 use rerbr_tyre_model::wheel::{Brush, BrushCompound, Force, Input, Surface, Tyre};
 
 const DT: f32 = 0.001;
 
 fn input(compound: BrushCompound, load: f32, radius: f32, speed: f32, alpha_deg: f32, kappa: f32) -> Input {
     let (s, c) = alpha_deg.to_radians().sin_cos();
-    Input {
-        dt: DT,
-        load,
-        v_forward: speed * c,
-        v_left: speed * s,
-        spin: speed * c / (radius * compound.rolling_over_free as f32) * (1.0 + kappa),
-        radius,
-        width: 0.235,
-        camber_sin: 0.0,
-        turn: 0.0,
-        surface: Surface {
-            class: [2, 2],
-            blend: 0.0,
-            friction: [1.15; 2],
-            wetness: [0.0; 2],
-            soil_depth: [0.0; 2],
-            water_depth: None,
-            resistance: 0.0,
-        },
-    }
+    let rolling = Input::rolling([speed * c, speed * s], radius * compound.rolling_over_free as f32);
+    let spin = rolling.spin * (1.0 + kappa);
+    Input { dt: DT, load, spin, radius, width: 0.235, surface: Surface::hard(2, 1.15), ..rolling }
 }
 
 fn settled(compound: BrushCompound, x: &Input) -> Force {
-    let mut t = Brush::new(compound);
-    (0..3000).map(|_| t.contact(x)).last().unwrap()
+    settle(&mut Brush::new(compound), x, 3000)
 }
 
 /// Seconds for the lateral force to reach 63.2 % of its settled value after a step from 0 to 2°.
@@ -43,9 +26,7 @@ fn rise_time(compound: BrushCompound, load: f32, radius: f32, speed: f32) -> f32
     let end = settled(compound, &input(compound, load, radius, speed, 2.0, 0.0)).left;
     let mut t = Brush::new(compound);
     let before = input(compound, load, radius, speed, 0.0, 0.0);
-    for _ in 0..200 {
-        t.contact(&before);
-    }
+    settle(&mut t, &before, 200);
     let after = input(compound, load, radius, speed, 2.0, 0.0);
     let mut last = 0.0;
     for i in 1..4000 {
@@ -118,12 +99,10 @@ fn increment_length(type_name: &str, soil: bool, load: f32, speed: f32, from_deg
         surface(input(built.compound, load, radius, speed, a1, 0.0)),
     );
     let mut t = make();
-    let start = (0..3000).map(|_| t.contact(&before)).last().unwrap().left;
-    let end = (0..3000).map(|_| t.contact(&after)).last().unwrap().left;
+    let start = settle(&mut t, &before, 3000).left;
+    let end = settle(&mut t, &after, 3000).left;
     let mut t = make();
-    for _ in 0..3000 {
-        t.contact(&before);
-    }
+    settle(&mut t, &before, 3000);
     for i in 1..4000 {
         let f = t.contact(&after).left;
         if (f - start).abs() >= 0.632 * (end - start).abs() {

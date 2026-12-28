@@ -248,20 +248,8 @@ pub fn ride_rate(p: &Params, i: usize) -> f64 {
 }
 
 use rerbr_car_contract::worlds::Flat;
+use rerbr_tyre_model::rig;
 use rerbr_tyre_model::wheel::{Input, Surface};
-
-/// The flat plane's dry tarmac as the tyre sees it.
-pub fn plane_surface() -> Surface {
-    Surface {
-        class: [Flat::TARMAC.surface.class; 2],
-        blend: 0.0,
-        friction: [Flat::TARMAC.surface.friction_static; 2],
-        wetness: [0.0; 2],
-        soil_depth: [0.0; 2],
-        water_depth: None,
-        resistance: 0.0,
-    }
-}
 
 /// The steady force of a default tyre rolling at `speed` m/s under `load` N with slip angle `alpha` rad (sliding to the
 /// left for positive) and longitudinal slip ratio `kappa` (positive driving), after its carcass has settled:
@@ -269,23 +257,21 @@ pub fn plane_surface() -> Surface {
 pub fn tyre_steady(speed: f32, load: f32, alpha: f32, kappa: f32) -> (f32, f32, f32) {
     let mut tyre = rerbr_car_physics::default_tyres().into_iter().next().unwrap();
     let radius = 0.2975f32;
-    let mut f = Default::default();
-    for _ in 0..600 {
-        // The tyre's slip reads the rim speed as `spin * radius` (the unloaded radius it is given).
-        let x = Input {
-            dt: DT,
-            load,
-            v_forward: speed,
-            v_left: speed * alpha.tan(),
-            spin: speed * (1.0 + kappa) / tyre.rolling_radius(radius),
-            radius,
-            width: 0.21,
-            camber_sin: 0.0,
-            turn: 0.0,
-            surface: plane_surface(),
-        };
-        f = tyre.contact(&x);
-    }
+    // The flat plane's dry tarmac as the tyre sees it.
+    let ground = Flat::TARMAC.surface;
+    let x = Input {
+        dt: DT,
+        load,
+        v_forward: speed,
+        v_left: speed * alpha.tan(),
+        // Slip is measured from the spin of free rolling, on the tyre's rolling radius.
+        spin: speed * (1.0 + kappa) / tyre.rolling_radius(radius),
+        radius,
+        width: 0.21,
+        surface: Surface::hard(ground.class, ground.friction_static),
+        ..Input::default()
+    };
+    let f = rig::settle(&mut *tyre, &x, 600);
     (f.forward, f.left, f.moment_up)
 }
 
