@@ -129,8 +129,8 @@ pub struct Live<'a> {
     /// car comes in on a boot with NGP's ([`Live::set_physical_car`]).
     world_handle: Option<rbr_world::WorldHandle>,
     game: Game,
-    /// Whether the car's physics has its model's origin ([`boot::Race::at_model_origin`]), which HUB1 sends then.
-    rooted: bool,
+    /// How high the model's origin is on our physical car ([`boot::Race::model_origin`]), for HUB1.
+    model_origin: f32,
     stage: &'a StageData,
     /// The frame clock's timer reading, [`Self::frame_seconds`] on per payload.
     now: f64,
@@ -585,7 +585,7 @@ impl<'a> Live<'a> {
 
     /// The answer's records for the physical car, all from the car ([`Picture::physical`]).
     fn physical_picture(&self, race: rbr_recording::hud::RaceHud, splits: &rbr_recording::splits::Splits) -> Picture {
-        Picture::physical(self.physical.as_ref().expect("the physical car"), self.rooted, race, splits)
+        Picture::physical(self.physical.as_ref().expect("the physical car"), self.model_origin, race, splits)
     }
 
     /// What follows the championship stage (`--rally-next`).
@@ -859,7 +859,6 @@ impl<'a> Live<'a> {
             let dampers = rbr_physics::step::read::damper_payloads(&self.playback.runner);
             self.last = Picture::of(
                 &self.playback.runner,
-                self.rooted,
                 race_hud(race_clock, self.penalties),
                 &splits,
                 self.stage.interactive_handle_end,

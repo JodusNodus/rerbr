@@ -80,7 +80,8 @@ own, none another car's. They are not a whole NGP car. The launcher lays them ov
 ## The model
 
 Metres. x to the car's left, y up, z to the back. The rear axle is at z 0, the front axle at minus the wheelbase;
-a wheel's node stands at its hub. Front faces are counter-clockwise about their normals.
+a wheel's node stands at its hub. The ground is at y -0.12 where `car.json` has it at z 0, the car at its tarmac ride: by
+that the body stands at its height on every surface. Front faces are counter-clockwise about their normals.
 
 | What | Names | Needed for |
 | --- | --- | --- |

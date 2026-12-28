@@ -90,7 +90,7 @@ fn live_frames_take_live_py_s_hud1_and_the_standalone_s_hud2() {
     damage.zones[3] = 0.5;
     let orbit = Camera { mode: camera::MODE_START_ORBIT, angle: 2.5 };
     let ngp_clock = StepClock { step: 1.0 / 720.0, settle: 1520 };
-    let hub = rbr_recording::hub::Hub { offsets: [-0.045, -0.045, -0.04, -0.04], root: Some([0.0, 1.24, -0.31]) };
+    let hub = rbr_recording::hub::Hub { offsets: [-0.045, -0.045, -0.04, -0.04], root: [0.0, 1.24, -0.31] };
     let mut stream = Vec::new();
     let mut payload = [0u8; particles::PAYLOAD_BYTES];
     payload[0] = 3;

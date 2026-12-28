@@ -131,10 +131,10 @@ fn the_body_rides_at_the_physics_height_and_the_wheels_at_theirs() {
     for k in 0..WHEELS {
         assert_eq!((places[k].x, places[k].z), (nodes[k].x, centres[k].z));
     }
-    // A recording has no root: the wheels keep their nodes, which put the body 5 cm lower over them.
-    let (mean, at_nodes) = rest_places(centres, nodes, None);
+    // A recording has no root: the wheels' mean puts the body 5 cm lower over them.
+    let (mean, at_mean) = rest_places(centres, nodes, None);
     assert!((mean.z + 0.3675).abs() < 1e-4 && mean.truncate() == offset.truncate());
-    assert!((at_nodes[0].z - (mean.z + 0.196)).abs() < 1e-6);
+    assert_eq!(at_mean, places);
 }
 
 #[test]
