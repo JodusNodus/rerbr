@@ -39,7 +39,7 @@ fn main() -> Result<(), String> {
     let layers = if ranged { [0; 4] } else { std::array::from_fn(|k| bank.crash[k].len()) };
     let mut impacts =
         Impacts::new(gains.ranged, gains.scream, bank.ranged.len(), bank.screams.len()).with_crash(layers);
-    let mut mixer = Mixer::new(&bank, RATE, 1.0);
+    let mut mixer = Mixer::new(&bank, RATE, rbr_sound::Volumes::default());
     let spec =
         hound::WavSpec { channels: 2, sample_rate: RATE, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
     let mut wav = hound::WavWriter::create(out, spec).map_err(|e| e.to_string())?;

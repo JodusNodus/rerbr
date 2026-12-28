@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use egui::Id;
 use rbr_sound::menu::MenuPlayer;
+use rbr_sound::Lever;
 
 use crate::car_browser;
 use crate::catalog::{self, car_label};
@@ -356,7 +357,7 @@ impl Form {
         if !park && self.menu_sound.is_none() {
             return;
         }
-        let volume = self.volume;
+        let volume = self.volumes[Lever::Overall];
         if let Some(player) = self.menu_player() {
             player.set_volume(volume);
             player.set_park(park);
@@ -367,7 +368,9 @@ impl Form {
     pub fn menu_player(&mut self) -> Option<&MenuPlayer> {
         self.menu_sound
             .get_or_insert_with(|| {
-                MenuPlayer::start(&self.data, self.volume).map_err(|e| eprintln!("launcher: no menu sound: {e}")).ok()
+                MenuPlayer::start(&self.data, self.volumes[Lever::Overall])
+                    .map_err(|e| eprintln!("launcher: no menu sound: {e}"))
+                    .ok()
             })
             .as_ref()
     }

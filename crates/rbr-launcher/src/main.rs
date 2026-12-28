@@ -618,17 +618,10 @@ struct Form {
     /// The cockpit view's choices (`[camera]`: the head, the driver's arms, the co-driver and the car's wheel,
     /// `rbr_render::camera_prefs::Cockpit`), written when changed: the viewer owns the section.
     cockpit: rbr_render::camera_prefs::Cockpit,
-    /// The sound volume, linear (`viewer --volume`).
-    volume: f32,
-    /// The sound group volumes, linear (`viewer --volumes E,C,F,T`).
-    engine_volume: f32,
-    codriver_volume: f32,
-    effects_volume: f32,
-    tyres_volume: f32,
+    /// The volumes (`viewer --volumes`).
+    volumes: rbr_sound::Volumes,
     /// The car's sounds at their places on it, for speakers or headphones (`viewer --spatial`, experimental).
     spatial_sound: Option<Listening>,
-    /// The car sounds as a rally cabin (`viewer --cabin-sound`, experimental).
-    cabin_sound: bool,
     /// The co-driver speaks over the helmets' intercom (`viewer --intercom`).
     intercom: bool,
     /// The co-driver calls the pace notes.

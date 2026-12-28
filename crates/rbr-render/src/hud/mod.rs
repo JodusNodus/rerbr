@@ -32,6 +32,7 @@ pub mod pause;
 pub mod results;
 pub mod retire;
 pub mod school;
+pub mod sound_page;
 pub mod splits;
 pub mod stock;
 pub mod telemetry;

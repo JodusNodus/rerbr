@@ -12,7 +12,7 @@ const STEEP: [f32; 2] = [0.541, 1.307];
 /// Brings the voice back to the loudness it had.
 const MAKE_UP: f32 = 1.5;
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(crate) struct Intercom {
     rate: f32,
     bands: [Biquad; 3],

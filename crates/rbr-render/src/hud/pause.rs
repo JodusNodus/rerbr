@@ -2,12 +2,14 @@
 //! the moment (the live process's MNU1 record), moved through with the keys, the gamepad or the wheel, and the game's
 //! confirm box before an item that ends or leaves the race. The texts are 1.02's English string table's (`bstrings.eng`); the
 //! panels' look is ours, as the rest of the HUD's. Ours too: the Camera item after Resume, which opens the Camera
-//! page ([`super::camera_page`]), the HUD item after it ([`super::hud_page`]), and with the wheel's force feedback
+//! page ([`super::camera_page`]), the HUD item after it ([`super::hud_page`]), the Sound item with the drive's sound on
+//! ([`super::sound_page`]), and with the wheel's force feedback
 //! on, the Force feedback item after that ([`super::ffb_page`]).
 
 use super::camera_page::{self, CameraPage, Moved};
 use super::ffb_page::{self, FfbPage};
 use super::hud_page::{self, HudPage};
+use super::sound_page::{self, SoundPage};
 use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Vec2};
 use rbr_gameplay::flow::FlowMode;
 use rbr_gameplay::pause_menu::{self, Item, MenuState};
@@ -24,12 +26,13 @@ const PAUSE: Color32 = Color32::from_rgba_premultiplied(0, 0, 0, 140);
 const WIDTH: f32 = 360.0;
 const ROW: f32 = 40.0;
 
-/// A row of the menu's first page: the game's item, or ours, the Camera and Force feedback pages.
+/// A row of the menu's first page: the game's item, or ours, each a page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Entry {
     Game(Item),
     Camera,
     Hud,
+    Sound,
     ForceFeedback,
 }
 
@@ -44,6 +47,8 @@ pub enum Outcome {
     ForceFeedback,
     /// The HUD page changed what shows, where or how large ([`PauseMenu::hud`]): show and keep it.
     Hud,
+    /// The Sound page changed a volume ([`PauseMenu::sound`]): play at it and keep it.
+    Sound,
 }
 
 /// The open menu: its rows, the selected one, the confirm box that is up and the Camera page.
@@ -58,8 +63,9 @@ pub struct PauseMenu {
     confirm: Option<(Item, bool)>,
     camera: CameraPage,
     hud: HudPage,
+    sound: Option<SoundPage>,
     ffb: Option<FfbPage>,
-    /// The page open, of the Camera, HUD and Force feedback ones.
+    /// The page open, of ours.
     on: Option<Entry>,
     /// A wheel moves through it: the hint says how.
     wheel: bool,
@@ -88,6 +94,7 @@ impl PauseMenu {
             confirm: None,
             camera,
             hud,
+            sound: None,
             ffb,
             on: None,
             wheel: false,
@@ -97,6 +104,14 @@ impl PauseMenu {
     /// This menu with its HUD page starting from `hud`.
     pub fn with_hud(self, hud: HudPage) -> PauseMenu {
         PauseMenu { hud, ..self }
+    }
+
+    /// This menu with a Sound page starting from `sound`, when there is one.
+    pub fn with_sound(mut self, sound: Option<SoundPage>) -> PauseMenu {
+        if sound.is_some() {
+            self.items.insert(3, (Entry::Sound, true));
+        }
+        PauseMenu { sound, ..self }
     }
 
     /// This menu saying how a wheel moves through it, with one that does.
@@ -111,6 +126,15 @@ impl PauseMenu {
 
     pub fn hud_mut(&mut self) -> Option<&mut HudPage> {
         (self.on == Some(Entry::Hud)).then_some(&mut self.hud)
+    }
+
+    /// The Sound page while it is open.
+    pub fn sound(&self) -> Option<&SoundPage> {
+        self.sound.as_ref().filter(|_| self.on == Some(Entry::Sound))
+    }
+
+    pub fn sound_mut(&mut self) -> Option<&mut SoundPage> {
+        self.sound.as_mut().filter(|_| self.on == Some(Entry::Sound))
     }
 
     /// The Camera page while it is open.
@@ -128,6 +152,7 @@ impl PauseMenu {
         let page = match self.on {
             Some(Entry::Camera) => Some((self.camera.nav(nav), Outcome::Camera)),
             Some(Entry::Hud) => Some((self.hud.nav(nav), Outcome::Hud)),
+            Some(Entry::Sound) => self.sound.as_mut().map(|p| (p.nav(nav), Outcome::Sound)),
             Some(Entry::ForceFeedback) => self.ffb.as_mut().map(|p| (p.nav(nav), Outcome::ForceFeedback)),
             _ => None,
         };
@@ -158,7 +183,7 @@ impl PauseMenu {
             Nav::Left | Nav::Right => {}
             Nav::Back => return Some(Outcome::Chosen(Item::Resume)),
             Nav::Select => match self.items[self.selected].0 {
-                entry @ (Entry::Camera | Entry::Hud | Entry::ForceFeedback) => self.on = Some(entry),
+                entry @ (Entry::Camera | Entry::Hud | Entry::Sound | Entry::ForceFeedback) => self.on = Some(entry),
                 Entry::Game(item) => match item.confirm(self.mode, self.done) {
                     Some(_) => self.confirm = Some((item, true)),
                     None => return Some(Outcome::Chosen(item)),
@@ -183,6 +208,7 @@ pub fn text(key: &str) -> &'static str {
         "FINISH_STAGE" => "Finish stage",
         "CAMERA" => "Camera",
         "HUD" => "HUD",
+        "SOUND" => "Sound",
         "FORCE_FEEDBACK" => "Force feedback",
         "YES" => "Yes",
         "NO" => "No",
@@ -197,8 +223,8 @@ pub fn text(key: &str) -> &'static str {
     }
 }
 
-/// Draws the menu over the dimmed game, or the confirm box in its place, or the Camera, HUD (with `hud`'s parts) or
-/// Force feedback page over the undimmed game.
+/// Draws the menu over the dimmed game, or the confirm box in its place, or one of our pages (the HUD's
+/// with `hud`'s parts) over the undimmed game.
 pub fn paint(ctx: &egui::Context, hud: &dyn super::Hud, menu: &PauseMenu) {
     if let Some(page) = menu.camera() {
         camera_page::paint(ctx, page);
@@ -206,6 +232,10 @@ pub fn paint(ctx: &egui::Context, hud: &dyn super::Hud, menu: &PauseMenu) {
     }
     if let Some(page) = menu.hud() {
         hud_page::paint(ctx, hud, page);
+        return;
+    }
+    if let Some(page) = menu.sound() {
+        sound_page::paint(ctx, page);
         return;
     }
     if let Some(page) = menu.ffb() {
@@ -235,6 +265,7 @@ pub fn paint(ctx: &egui::Context, hud: &dyn super::Hud, menu: &PauseMenu) {
             Entry::Game(item) => item.key(),
             Entry::Camera => "CAMERA",
             Entry::Hud => "HUD",
+            Entry::Sound => "SOUND",
             Entry::ForceFeedback => "FORCE_FEEDBACK",
         };
         painter.text(row.center(), Align2::CENTER_CENTER, text(key), FontId::proportional(20.0), colour);
@@ -368,6 +399,23 @@ mod tests {
         assert!(menu.ffb().is_none());
         assert_eq!(menu.items[menu.selected].0, Entry::ForceFeedback);
         assert!(!quick(true).items.iter().any(|(e, _)| *e == Entry::ForceFeedback));
+    }
+
+    #[test]
+    fn the_sound_item_is_there_with_a_page_and_changes_a_volume() {
+        use rbr_sound::volumes::Lever;
+        let mut menu = quick(true).with_sound(Some(SoundPage::default()));
+        assert_eq!(menu.items[3], (Entry::Sound, true));
+        for _ in 0..3 {
+            menu.nav(Nav::Down);
+        }
+        assert!(menu.sound().is_none());
+        assert_eq!(menu.nav(Nav::Select), None);
+        assert_eq!(menu.nav(Nav::Left), Some(Outcome::Sound));
+        assert_eq!(menu.sound().map(|p| p.volumes.percent(Lever::Overall)), Some(95));
+        assert_eq!(menu.nav(Nav::Back), None);
+        assert!(menu.sound().is_none());
+        assert!(!quick(true).with_sound(None).items.iter().any(|(e, _)| *e == Entry::Sound));
     }
 
     #[test]

@@ -146,7 +146,7 @@ fn render_engine(
 ) -> Result<(), String> {
     let mut models = Models::new(bank, Sky::default(), Vec::new());
     models.codriver.muted = true;
-    let mut mixer = Mixer::new(bank, RATE, 1.0);
+    let mut mixer = Mixer::new(bank, RATE, rbr_sound::Volumes::default());
     if let Some(car) = fmod {
         mixer.set_fmod(car.loop_waves(), car.waves.clone(), &car.buses);
         models.fmod = Some(car);

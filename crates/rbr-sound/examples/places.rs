@@ -28,7 +28,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let scene = Scene { listener: [-0.35, -0.3, 0.55], ..Scene::default() };
     let modes = [("plain", None), ("speakers", Some(Listening::Speakers)), ("headphones", Some(Listening::Headphones))];
     for (name, listening) in modes {
-        let mut mixer = Mixer::new(&bank, RATE, 1.0);
+        let mut mixer = Mixer::new(&bank, RATE, rbr_sound::Volumes::default());
         mixer.listen(listening);
         let mut placer = Placer::default();
         let path = dir.join(format!("places-{name}.wav"));

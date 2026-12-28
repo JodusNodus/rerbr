@@ -101,7 +101,7 @@ struct Bus {
 }
 
 /// The places' buses and how they are heard.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(crate) struct Stage {
     /// The head's filters; `None` for speakers.
     head: Option<Arc<Head>>,
