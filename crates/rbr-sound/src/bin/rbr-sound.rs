@@ -3,7 +3,7 @@
 //! HUD's countdown through the models and the mixer, one physics step (7 ms) of samples per step. At the end it
 //! prints each one-shot kind's made and refused requests under the sound limit (`rbr_sound::mixer::SOUND_LIMIT`).
 //!
-//! Usage: rbr-sound (--recording X | --replay RRP) [--stage NAME] --out WAV [--seconds S] [--camera inside|driver|chase|trackside] [--spatial speakers|headphones]
+//! Usage: rbr-sound (--recording X | --replay RRP) [--stage NAME] --out WAV [--seconds S] [--camera inside|driver|chase|trackside] [--spatial speakers|headphones] [--cabin]
 //!        [--no-codriver] [--verge CSV] [--volume V] [--volumes E,C,F,T] [--standalone PATH] [--log CSV] [--from S] [--events CSV] [--poses CSV] [--roadside CSV] [--car N]
 //!        --ngp-physics FILE [--rsf-car ID|PACK [--no-fmod] | --car-pack DIR|--car-spec FILE --car-model PATH [--car-bank PATH] [--car-volumes ...] [--car-key KEY]] [--solo LAYER] [--default-bank]
 //!        [--btb SKY --stage PATH [--surface NAME]]
@@ -24,7 +24,7 @@
 //! (`frame,kind,x,y,z`; kind `heli`, `bird` or `call`, the frame the recording's, the point in the physics frame), as
 //! `rbr-render`'s `scripted_events` example writes them. `--poses` writes the car's position and forward each step
 //! (CSV), and `--roadside` plays the engine's reflections against a roadside CSV the `roadside_probe` example made
-//! from them (`rbr_sound::reflections::Roadside`, ours), for A/B renders. `--standalone` is the stepping program (default: `rbr-standalone` next to this one). `--ngp-physics` (required) drives
+//! from them (`rbr_sound::reflections::Roadside`, ours), for A/B renders. `--standalone` is the stepping program (default: `rbr-standalone` next to this one, for a replay the one it was driven by). `--ngp-physics` (required) drives
 //! under NGP's physics (`rbr-standalone --ngp-physics`; the viewer's 7 ms frames, so a step of sound is still 7 ms)
 //! and `--car` replaces the `.auto`'s car, for NGP's own cars. `--rsf-car` drives an RSF car under NGP
 //! (`rbr-standalone --rsf-car`) in slot 5 with its FMOD bank's sound (`rbr_sound::fmod`; `RBR_RSF`'s
@@ -92,6 +92,8 @@ struct Args {
     verge: Option<PathBuf>,
     volume: f32,
     standalone: PathBuf,
+    /// `--standalone` was given: a replay steps with it, not with the program it was driven by.
+    standalone_given: bool,
     log: Option<PathBuf>,
     from: f32,
     events: Option<PathBuf>,
@@ -110,6 +112,10 @@ struct Args {
     solo: Option<usize>,
     /// `--spatial`: the car's sounds at their places on it, for speakers or headphones (`rbr_sound::mixer::Listening`).
     spatial: Option<Listening>,
+    /// `--cabin`: the car as a rally cabin sounds (`rbr_sound::cabin`).
+    cabin: bool,
+    /// `--intercom`: the co-driver speaks over the helmets' intercom (`Mixer::set_intercom`).
+    intercom: bool,
     volumes: rbr_sound::mixer::Volumes,
     codriver_mod: Option<Choice>,
     poses: Option<PathBuf>,
@@ -149,6 +155,8 @@ fn parse(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
                 }
             }
             "--no-codriver" => args.codriver = false,
+            "--cabin" => args.cabin = true,
+            "--intercom" => args.intercom = true,
             "--spatial" => {
                 let v = value()?;
                 args.spatial =
@@ -192,6 +200,7 @@ fn parse(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
     args.recording = or_replay(recording, "--recording or --replay is required")?;
     args.out = out.ok_or("--out is required")?;
     args.ngp_physics = or_replay(ngp_physics, "--ngp-physics is required (ReRBR steps NGP physics only)")?;
+    args.standalone_given = standalone.is_some();
     args.standalone = match standalone {
         Some(path) => path,
         None => std::env::current_exe()
@@ -513,8 +522,11 @@ fn log_line(inputs: &Inputs, commands: &[Command], fmod: Option<&rbr_sound::fmod
         }
     }
     cells.extend([wheel.to_string(), trans.to_string(), engine.to_string(), gear.join(" "), backfire.join(" ")]);
-    // SND1's throttle and misfire words.
-    cells.extend([1, 4].map(|i| inputs.sound.engine_f32(i).to_string()));
+    // SND1's throttle and misfire words, the speed, and the struts' velocities and last bump-stop hits.
+    let sound = &inputs.sound;
+    cells.extend([sound.engine_f32(1), sound.engine_f32(4), sound.speed].map(|v| v.to_string()));
+    cells.extend(sound.strut_velocity.map(|v| v.to_string()));
+    cells.extend(sound.dampers.map(|d| f32::from_bits(d[2]).to_string()));
     cells.join(",")
 }
 
@@ -523,7 +535,7 @@ fn run() -> Result<(), String> {
     let data = Data::from_env().ok_or("RBR_DATA is not set")?;
     let mut args = args;
     if let Some(replay) = args.replay.clone() {
-        let drive = replay_drive(&replay, &args.standalone.clone(), &mut args.pack_car)?;
+        let drive = replay_drive(&replay, &args.standalone.clone(), args.standalone_given, &mut args.pack_car)?;
         return render(&args, &data, drive);
     }
     let [map, car, weather, tyre] = auto(&args.recording)?;
@@ -605,6 +617,7 @@ fn read_verge(path: &Path) -> Result<HashMap<usize, Vec<rbr_sound::verge::Touch>
 fn replay_drive(
     replay: &Path,
     standalone: &Path,
+    given: bool,
     pack_car: &mut rbr_formats::car_pack::Flags,
 ) -> Result<Drive, String> {
     let file = std::fs::File::open(replay).map_err(|e| format!("{}: {e}", replay.display()))?;
@@ -620,11 +633,11 @@ fn replay_drive(
         pack_car.take(&pair[0], &pair[1]);
     }
     pack_car.bank = asked.or(pack_car.bank.take());
-    // A replay driven from a build that is gone (a removed worktree) steps with `--standalone` instead.
-    let program = if Path::new(program).exists() {
+    // The program it was driven by, or `--standalone` when given or when that build is gone (a removed worktree).
+    let program = if !given && Path::new(program).exists() {
         PathBuf::from(program)
     } else {
-        eprintln!("rbr-sound: {program} is gone, stepping with {}", standalone.display());
+        eprintln!("rbr-sound: stepping with {}, not {program}", standalone.display());
         standalone.to_owned()
     };
     let mut command = process::Command::new(program);
@@ -641,7 +654,10 @@ fn render(args: &Args, data: &Data, drive: Drive) -> Result<(), String> {
     let bank = CarBank::load(data, car_index)?;
     let mut models = Models::new(&bank, sky, spheres);
     models.codriver.muted = !args.codriver;
+    models.cabin = args.cabin;
     models.car.synchro = args.pack_car.spec.as_deref().is_some_and(rbr_sound::car::synchro);
+    models.engine =
+        args.pack_car.spec.as_deref().and_then(|spec| rbr_sound::default_bank::EngineParams::for_spec_file(spec).ok());
     if let Some(choice) = &args.codriver_mod {
         let callout_time = rbr_gameplay::markers::MarkerSettings::default().callout_distance;
         let mut custom = CustomCoDriver::load(data, &stage, choice, callout_time)?;
@@ -655,6 +671,7 @@ fn render(args: &Args, data: &Data, drive: Drive) -> Result<(), String> {
     mixer.solo = args.solo;
     mixer.volumes = args.volumes;
     mixer.listen(args.spatial);
+    mixer.set_intercom(args.intercom);
     if let Some(custom) = &models.custom {
         mixer.set_voice(custom.samples());
     }
@@ -675,6 +692,9 @@ fn render(args: &Args, data: &Data, drive: Drive) -> Result<(), String> {
     if let Some(path) = bank {
         let mut fmod = rbr_sound::fmod::FmodCar::load(&path)?;
         fmod.set_volumes(args.pack_car.volumes.unwrap_or_default());
+        if args.cabin {
+            fmod.clear_engine();
+        }
         eprintln!("rbr-sound: {} ({} slots, {} recordings)", path.display(), fmod.slots.len(), fmod.waves.len());
         mixer.set_fmod(fmod.loop_waves(), fmod.waves.clone(), &fmod.buses);
         models.fmod = Some(fmod);
@@ -689,6 +709,9 @@ fn render(args: &Args, data: &Data, drive: Drive) -> Result<(), String> {
             Ok(params) => match rbr_sound::default_bank::car(&params) {
                 Ok(mut car) => {
                     car.set_volumes(args.pack_car.volumes.unwrap_or_default());
+                    if args.cabin {
+                        car.clear_engine();
+                    }
                     eprintln!("rbr-sound: default engine bank ({params:?})");
                     mixer.set_fmod(car.loop_waves(), car.waves.clone(), &car.buses);
                     models.fmod = Some(car);
@@ -732,7 +755,8 @@ fn render(args: &Args, data: &Data, drive: Drive) -> Result<(), String> {
             writeln!(
                 file,
                 "step,rpm,load,gearbox_gain,gearbox_pitch,diff_gain,diff_pitch,turbo_gain,turbo_pitch,wind_gain,wind_pitch,\
-                 siren_gain,siren_pitch,tyres,rumble,wetness,surface,shots,fmod_wheel,fmod_trans,fmod_engine,fmod_gear,fmod_backfire,throttle,misfire"
+                 siren_gain,siren_pitch,tyres,rumble,wetness,surface,shots,fmod_wheel,fmod_trans,fmod_engine,fmod_gear,fmod_backfire,throttle,misfire,\
+                 speed,strut_0,strut_1,strut_2,strut_3,bump_0,bump_1,bump_2,bump_3"
             )
             .map_err(|e| e.to_string())?;
             Some(std::io::BufWriter::new(file))
@@ -853,7 +877,8 @@ fn render(args: &Args, data: &Data, drive: Drive) -> Result<(), String> {
         }
     }
     wav.finalize().map_err(|e| e.to_string())?;
-    drop(stdin);
+    // Both ends of it: a replay goes on writing until nobody reads.
+    drop((stdin, reader));
     let status = child.wait().map_err(|e| e.to_string())?;
     eprintln!("rbr-sound: {answered} steps, peak {peak:.3}, {} ({status})", args.out.display());
     for (kind, [made, refused]) in mixer.tally() {

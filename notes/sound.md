@@ -56,6 +56,104 @@ launcher's choice now, not the drive's. Not judged by ear.
 - What 1.02 has: DirectSound 3D positions, and with `UseEAX` one fixed EAX reverb on top. Height in the videos comes from OpenAL
   Soft's head filters.
 
+## Rally cabin (ours, experimental, 2026-12-27)
+
+Off unless the launcher's Graphics & sound page sets Rally sound (`cabin_sound`, `viewer --cabin-sound on`; `rbr-sound --cabin`);
+off, the mix is byte-identical (ten drives). A replay plays with the launcher's choice now. Not judged by ear.
+
+What it is measured against: 73 onboards (gravel, tarmac, snow; Rally1 to historics; cabin, helmet and broadcast microphones), kept
+and measured in `~/rerbr-dev/references/onboards` (`corpus.tsv`; `scan.py`, `compare.py`, `orders.py`, `stones.py`, `bangs.py`, `shifts.py`), never shipped.
+Their co-driver's words are left out of the numbers. A camera levels its own gain and rolls off over 8 kHz, so levels over time and
+the top octave are not copied.
+
+| On tarmac, median of 25 cabins (quartiles) | Real | Before | Now |
+| --- | --- | --- | --- |
+| Standing tone at 500 Hz, 1 kHz, share of the octave | 46 % (37-55), 24 % (15-35) | 15 %, 6 % | 52 %, 31 % |
+| Noise under the engine's lines on load at 250, 500, 1k, 2k, 4k Hz, dB under the whole | -17 -18 -18 -23 -29 | -10 -9 -10 -16 -22 | -18 -16 -17 -22 -28 |
+| 4.5-9 kHz, dB under the whole | -31 (-39 to -26) | -23 | -30 |
+
+The "before" and "now" are the 037 on Luceram. What was wrong: our engine loops were fitted to whole onboards, so they hold those
+cars' road and wind too; the tyre loops added it again, as loud as the engine from 400 to 1600 Hz; a squeal at 1.8 kHz never stopped.
+
+- `cabin/engine.rs`: each of our loops (a car's `Engine/`, the default banks; not an imported FMOD bank) is split into what repeats
+  every engine cycle and the rest, and each octave of the two brought to its level in 15 cabins, on and off load. Upper harmonics the
+  loop lacks come from its own firing pulses, sharpened and made even, so they stand on the firing's multiples (on every half order
+  each line was too weak to hear); from 1414 Hz up in half octaves. Done as the car loads, under 1 s; the files are not touched.
+- `mixer/cabin.rs`: synthesised from the step. Gears: tones at the teeth that meet a second, with the shaft's sideband, by load; the
+  final drive is 23 dB under the whole at the median (037, Saxo; the Golf's synchromesh 29), as in eight real cars whose line shows
+  (-14 to -34 dB, most near -22, at 400 to 1300 Hz; `mesh.py`). Road and air: noise in four bands by ground, speed and slide. Stones: single hits at random, by speed, slide and loose ground, few big ones
+  among many small (ten times rarer for 10 dB louder; a clear gravel cabin has 7 to 20 a second 6 dB over its floor, ours 8 to 10),
+  each a click and noise that dies in 5 to 22 ms. No two alike: each band's level and place change from hit to hit
+  (`Metal::varied`; in 13 gravel cabins neighbouring octaves step by 5 to 8 dB more or less from one hit to the next, ours 3 to 7 now,
+  `tint.py`), and each band of the road has patches of its own. One wander for all of them made the octaves swell together (1 and 2 kHz alike at
+  0.6 on gravel, 50 cabins 0.2 to 0.3; now 0.43 to 0.57, the 205's rest is its anti-lag; `beats.py`). Body: a strut's jolts on five modes from 41 to 176 Hz, and a big one also knocks
+  from 400 to 800 Hz: 17 gravel cabins have 1 to 3.7 knocks a second, the biggest loudest at 500 Hz to 1 kHz (their cameras lose what
+  is under 120 Hz, so the low modes are not measured). Our struts jump by 0.5 m/s in 20 ms 1.3 to 2.4 times a second on gravel.
+- No two cylinders alike (`CYLINDERS`, `EARLY`): the loop's tone is split into what every firing shares and what differs by cylinder, and from 354 Hz
+  up the second is brought to 6 dB under the first, from the loop as far as it goes, then from pulses of each cylinder's own strength and delay.
+  In 28 cabins without a voice the half orders hold -6.1 and -5.5 dB of the octaves at 500 Hz and 1 kHz, ours held -8.3 and -6.7 (nearly all of it
+  noise), now -6.4 and -5.3 (`parts.py`). By strength alone the engine throbbed at 30 to 100 Hz more than any recording. How many firings a cycle has is what
+  most of a car's loops say: at idle the second harmonic is the stronger.
+- Measuring: `measure.track` from 2500 rpm locks to half an engine's speed more often than not (our renders' logs show it); `rpm.py` is right 93 to 98 %
+  of the time. Noise between the lines and levels do not depend on it, shares by order do.
+- `cabin/idle.rs`: an idling engine hunts by 1 % (standard deviation) at about 0.5 Hz, only in what our loops play. Seven real waits: 0.8 to
+  1.1 % in the Golf, M3 and 208, 2.6 to 3.5 % in four others (`hunt.py`); our engine model idles to the digit. A start's level under the drive was
+  right already (205 22 dB; real ones 15 to 23, `starts.py`).
+- A gravel road rumbles (`LOOSE`'s two low bands, up 11 dB on 2026-12-28): split by the crank's angle finely enough to part the engine's lines
+  from what lies between (`parts.py`), 250 Hz was nearly pure engine on gravel (between the lines -10 dB of the octave; eight gravel cabins
+  -2 to -10, median -5) while tarmac already agreed. Now -15 -12 -12 dB of the whole at 250 Hz on the throttle and -13 -9 -10 off it
+  (real -13.5, -10.5), at 125 Hz -17 -14 -14 (real -12.5). Snow's 250 Hz band went up 9 dB the same way (-16 -13 on, -15 -12 off; real -14, -11.5). Voices sit in these octaves: only clips without one count.
+- Snow: a ground whose first material is snow is all snow here. 1.02's table has its Arctic road at an eighth of snow and the rest gravel
+  (its loops' blend), which threw a gravel road's stones on it. On two Arctic drives of the autopilot (205, Sierra) the noise under the
+  engine is -14 -12 -13 -16 -22 dB at 250 Hz to 4 kHz, in 11 snow clips -13 -11 -11 -15 -21. Ice hits at 0.3 of the stones' rate: the clips
+  have 8.7 hits a second at the median, tarmac 5.7, gravel 9.9.
+- These stand for 1.02's whine, tyre loops, rumble, wheel stones and wind, which `cabin::mute` turns off; the squeal stays at a tenth,
+  the turbo's whistle and blow-off at a third (6 turbo cabins have a thin line over 4 kHz at most and no flutter on a lift, only
+  bangs 60 to 130 ms apart). The blow-off and the dog rings come through a 900 Hz low-pass.
+- The exhaust's pops and bangs and the gear changes are hits of the same kind as a stone's (`mixer/cabin.rs` `EXHAUST`, `CASING`),
+  when and as loud as the models ask. A bang in four cabins with clear ones is loudest at 500 Hz, 8 to 11 dB less at 250 Hz, 12 to
+  15 at 2 kHz, over in 28 to 42 ms; the samples were loudest from 125 to 500 Hz and over in 6 to 14 ms, ours now 0, -8 to -11, -11 to
+  -14 dB and 24 to 44 ms. An upshift (9 clips, 4 to 26 shifts each) is a dip of 3 to 7 dB from 500 Hz to 1 kHz for 0.2 s with small knocks.
+- The body takes a step's push over the step's 7 ms: all at once it buzzed at 143 Hz and every multiple of it.
+- Fixed resonances do not work here: stones on 32 fixed modes, and a room of four short delay lines, both left standing whistles at 2 to
+  6 kHz that no recording has.
+- The engine and what is synthesised are raised by 1.5 dB (`cabin::RAISED`), as four drives came out 1.0 to 2.2 LU under the game's sound.
+- Off the throttle our loops are raised 3 dB more (`cabin/engine.rs` `OVERRUN`, not the idle): 24 clips lose 0.5 dB in the 0.3 s after the
+  driver lifts to brake (`lifts.py`, only where the engine's lines are clear), our four drives lost 3, now 1. Not all the way, as a camera that
+  levels its gain may hide some of it. The four are now 0 to 0.5 LU under the game's sound.
+- The limiter (`mixer/cuts.rs`): our engine model drops single firings over the last 200 rpm (`rbr_engine::ecu::LIMITER_RANGE`) and at
+  0.6 of the limit on a turbo car's launch, while the loops held a steady note (the Sierra's start: 3 s of it). The same share of
+  firings is now taken out of our loops (at most 0.75), by the rule, not the model's own count; another's bank has its own limiter.
+  No recording holds a limiter long enough to measure (11 cabins).
+- The roadside sends our cars' engine back (`mixer/mod.rs` `ECHO`): the reflections of "Engine" below hear 1.02's engine only, which is silent
+  with a bank, so a wall did nothing to them. The same probe and taps, a wall within 5 m 11 dB under the engine and heard up to 2 kHz: beside
+  Luceram's rock the echo is 12 to 17 dB under it, on Puy du Lac's open road 28 and less, on the wall's side. The level is reckoned from the
+  6 m there and back; no recording tells what was beside the road.
+- The road rumbles under the engine's notes, on tarmac as on gravel (`cabin.rs` `BANDS`, `RUMBLE`). A microphone only takes low notes away, so the
+  clips with the most say what a cabin has (`bass.py`, `low.py`): the upper half of 30 has -15 to -5 dB of 177 Hz to 5.6 kHz at 31 Hz, -9 to
+  -1 at 63 Hz, noise between the engine's lines that hardly follows the revs. Ours had -20 and -14, now -8 and -6.
+- The cabin is round the driver (`mixer/around.rs`): the whole mix but the speech goes through five all-passes an ear, at notes 15 % apart, so the ears
+  hear it in other phases from 500 Hz up. 13 cabins recorded in true stereo (`width.py`) have their two sides alike by 0.98 0.95 0.81 0.67 0.64
+  0.61 0.55 in the octaves from 125 Hz; ours were 0.99 1.00 0.99 0.98 0.96 0.94 0.95, now 0.99 1.00 0.89 0.62 0.67 0.59 0.49. Each ear keeps
+  every note's level (echoes of random sign, tried first, leaned single bands 5 dB to a side); mono loses 3.3 dB at most at a note. Not
+  with positional sound on headphones, whose head does it. A hit moves 1.1 to 1.7 dB to a side there (`moves.py`), ours 2.4 to 3.5, now 1.2 to 1.8
+  (`cabin::side`). From outside the clips are all but mono, as ours.
+- Left alone: our octaves rise and fall together more than the clips' (`together.py`, 54 of 72 pairs outside their middle 70 %). A camera's automatic gain put on our
+  renders takes that to 13 to 27, so it is mostly the recordings'; neither the limiter nor the loops' own balance by revs does it (both tried).
+- From outside (`mixer/open.rs`): 1.02 plays the engine at full level out to 40 m and nothing of the tyres past it, so a car hardly comes
+  or goes. Past 7 m (the chase camera, which keeps its level) every part of the car falls by distance^0.8, the air takes the top off
+  (4 kHz at 100 m), and thrown stones land where the car was, 0.45 s later on average. In 13 spectators' clips
+  (`~/rerbr-dev/references/trackside`, `passby.py`) a pass is 11 to 19 dB down 2 s before and after it, 14 to 21 at 3 s; the trackside
+  camera on four drives had 0 to 6 passes in 70 s that rise 5 dB, now 11 or 12, 8 to 13 dB down at 2 s.
+- Outside the engine gets its top back (`Open::bare`), as the loops are brought to a cabin's: in ten spectators' clips (`tone.py`) a passing
+  car has -15 -18 -25 dB of the whole at 2, 4, 8 kHz, ours had -16 -22 -28, now -15 -19 -24; 250 Hz to 1 kHz agree within 2 dB.
+- Outside the engine's notes stand out of the noise (`engine::clear_outside`, `open::TYRES`): in seven clips (`exhaust.py`, 74 passes) what lies between
+  them is -12 -12 -13 -17 -18 -20 dB of the whole in the bands from 177 354 707 1414 2000 2828 Hz; ours had -11 -9 -9 -16 -18 -21, now -12 -11 -12
+  -18 -19 -21: the `ext` loops keep less of their recording's noise from 177 Hz to 4 kHz and the tyres get a low-pass at 450 Hz. The notes' own levels fitted,
+  and outside the cylinders hardly differ, in the clips and in ours. The thin lines round 4 kHz of three clips are a Rally2's gears (two) and
+  a horn: nothing of the engine's is missing there.
+- Cost: the mixer from 12-16 to 23-28 ms a second of audio. With positional sound the wheels and gears play from their places.
+
 ## Faithful and ours
 
 Every source is faithful except the divergences documented as ours in each module (`mixer/mod.rs` lists the mixer's;
@@ -93,6 +191,9 @@ Mechanics in `engine.rs` (inputs, bank, slew, crossfade, grains, `MixScale`, out
   transmission lies 6 to 16 dB under its engine. Now 4 to 5 dB under. The physical car's pinion teeth come from pairs of 49 (`physical::rest::pinion_teeth`; the
   median of 118 NGP packs). The nearest fraction to each ratio alone jumped between gears: the A110's whine went from 630 Hz in
   3rd to 1313 Hz in 4th, 7 dB over the engine there; now 973 and 1050 Hz, 6 and 3 dB under it (a replay, in the car).
+- The final drive's tooth word (SND1 `p[3]`) is its crown wheel's: it goes with the driven wheels' spin (`+0x9d4`, the final drive's row's
+  gear; 1.02's 9 to 35). Until 2026-12-28 the physical car sent the pinion's 8 or 9, so every car's final drive whined four to five times too
+  low, at 80 to 150 Hz. The level is as it was (0.1 LU).
 - All 8 cars use `subaru.eng`; four of the other `.eng` files cannot load in 1.02 (not in code).
 - Output is `E30Engine::Vf08` (0x4cebc0; in-car filter at 0x4ced95, `mixer::INSIDE_CUTOFF`): in the car the 400 Hz low-pass at gain 2 (`InsideCutFrequency` is not read); outside the dry block plus its low-passed self above 2500 rpm.
 - Roadside reflections (ours, realism; tuning is game feel): with a stage loaded the two reflection taps follow the
@@ -389,6 +490,14 @@ Mechanics in `codriver.rs` (damage calls, countdown), in the built-in voice; the
   counted by the pure watch at 0x4ae0d0), not the handler's speech ring: about 24 damage functors step the ring
   (`E35Ring`, rbr-recomp `RBR_E35_DamageB.cpp`), only `RingStore` (the gear actuator, `+0x3a90` cleared) emits.
   Before 2026-11-13 any first damage said "gearbox broke" while the HUD showed the gearbox fine.
+
+### Over the intercom (ours, an option, 2026-12-27)
+
+Off unless the launcher's Co-drivers page sets Over the intercom (`intercom`, `viewer --intercom on`; `rbr-sound --intercom`):
+`mixer/intercom.rs` gives the speech voice, whoever's it is, the band of a helmet's line. In ten onboards with the intercom wired in
+(`voice.py`), syllables against their level at 1 kHz: -36 -20 -4 dB at 125, 250, 400 Hz, -12 -24 -35 at 4, 5, 6.3 kHz; ours was
+-4 -1 +9 and -11 -15 -24, and is -29 -15 +1 and -11 -19 -36, as loud as before (0.2 LU). Loud and quiet syllables are 6 to 14 dB apart in
+theirs and 9 in ours, so nothing is squashed. Not judged by ear.
 
 ## Custom co-driver
 

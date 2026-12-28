@@ -150,6 +150,8 @@ pub enum Command {
     WheelLoop { wheel: u8, voice: WheelLoop, gain: f32, pitch: f32 },
     /// One of a wheel's two surface voices: its material's normal or skid loop.
     Tyre { wheel: u8, slot: u8, material: Material, skid: bool, gain: f32, pitch: f32 },
+    /// What the rally cabin's sound takes from the step (`crate::cabin`), sent while it is on.
+    Cabin(crate::cabin::Step),
     /// Queues a sample on the speech voice.
     Speech(Speech),
     /// Stops the speech voice and clears its queue (`E25VBack::S10` and `E32_SpClearAll`, as `OnSignal`'s stop does).

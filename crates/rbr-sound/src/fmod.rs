@@ -424,7 +424,7 @@ pub struct FmodCar {
     pub samples: Vec<Vec<usize>>,
     pub waves: Vec<Arc<Wave>>,
     /// Its engine loops keep the crank's phase ([`FmodCar::of_loops`]).
-    in_step: bool,
+    pub(crate) in_step: bool,
     /// The bank's parameter names.
     params: Vec<String>,
     /// The bank's buses, then the wheel events' own buses for the second to fourth wheel.
@@ -617,6 +617,38 @@ impl FmodCar {
             }
         }
         out
+    }
+
+    /// Clears the car's own engine loops of the noise they were recorded under, in the car and outside (`crate::cabin`). A
+    /// bank's recordings stay as they are.
+    pub fn clear_engine(&mut self) {
+        use crate::cabin::engine;
+        let mut jobs = Vec::new();
+        for (l, slot) in self.loop_waves().iter().zip(&self.slots) {
+            if let (Some(cycles), Role::Engine(outside)) = (l.cycles, slot.role) {
+                // Its loops on load rise with the throttle ([`crate::loop_bank`]).
+                let on =
+                    level(&slot.layer, |p| Some([slot.layer.auto_pitch.map_or(0.0, |a| a.reference), 1.0][p])).0 > 0.5;
+                jobs.push((l.list[0].clone(), cycles as usize, (!outside).then_some(on)));
+            }
+        }
+        let inside = jobs.iter().filter(|(_, _, on)| on.is_some());
+        let fires = engine::fires(inside.map(|(wave, cycles, _)| (&**wave, *cycles)));
+        let threads = std::thread::available_parallelism().map_or(4, usize::from);
+        let cleared: Vec<_> = std::thread::scope(|s| {
+            let clear = |(wave, cycles, on): &(Arc<Wave>, usize, Option<bool>)| match on {
+                Some(on) => engine::clear(wave, *cycles, fires, *on),
+                None => engine::clear_outside(wave, *cycles),
+            };
+            let threads: Vec<_> = jobs
+                .chunks(jobs.len().div_ceil(threads).max(1))
+                .map(|part| s.spawn(move || part.iter().map(clear).collect::<Vec<_>>()))
+                .collect();
+            threads.into_iter().flat_map(|t| t.join().expect("a loop cleared")).collect()
+        });
+        for ((old, _, _), new) in jobs.iter().zip(cleared) {
+            self.waves.iter_mut().filter(|w| Arc::ptr_eq(w, old)).for_each(|w| *w = new.clone());
+        }
     }
 
     /// The in-car and outside gains toward [`LOUDNESS`].
