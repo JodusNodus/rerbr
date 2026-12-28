@@ -61,7 +61,6 @@ impl CullBox {
         let keep = mesh.car
             || mesh.in_car.is_some()
             || mesh.interactive.is_some()
-            || mesh.sky_dome
             || mesh.layer == Layer::Sky
             || draw.pipeline.made;
         let Some((centre, half)) = mesh.cull_bounds.or(mesh.bounds).filter(|_| !keep) else { return CullBox::KEEP };

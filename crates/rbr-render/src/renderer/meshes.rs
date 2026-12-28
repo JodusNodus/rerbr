@@ -39,8 +39,6 @@ pub(super) struct GpuMesh {
     /// One of the car's or its crew's meshes ([`Renderer::set_car`]): the car's own shadow map covers them, so the
     /// sun's cascades leave them out.
     pub(super) car: bool,
-    /// A sky dome over the stage ([`crate::sky_dome`]): drawn, but no caster (and left out under `Enhance::sky`).
-    pub(super) sky_dome: bool,
     /// For the backdrop's meshes (sky faces, which have no `bounds`: the views draw them at the far
     /// plane), the centre and half extents of their vertices, by which the views and the sun's maps cull them.
     pub(super) backdrop_bounds: Option<(Vec3, Vec3)>,
@@ -75,7 +73,6 @@ impl GpuMesh {
             in_car: None,
             part: 0,
             car: false,
-            sky_dome: false,
             backdrop_bounds: None,
             cull_bounds: None,
             sun_cascades: true,

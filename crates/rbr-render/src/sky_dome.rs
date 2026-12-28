@@ -6,9 +6,8 @@
 //! the stage from above: the backdrop's terrain lies under or around the stage, never over its middle. A BTB stage's
 //! terrain runs kilometres past the road, past its dome's edge (Cueva Santa), so a dome may pass [`CLEARANCE`] over
 //! the driveline instead, as `stage::btb` tells its sky layer: a low dome need not clear the stage's highest mesh
-//! (Bareyo's, at 397 m under a 399 m roof). The casters
-//! leave domes out (`renderer::shadows`), and the renderer leaves them out altogether: the
-//! physically based sky and its clouds take their place, following the weather (user decision 2026-10-27).
+//! (Bareyo's, at 397 m under a 399 m roof). The renderer leaves domes out (`Renderer::new`): the physically based sky
+//! and its clouds take their place, following the weather (user decision 2026-10-27).
 
 use crate::stage::{Layer, Mesh};
 use glam::{Vec2, Vec3, Vec3Swizzles};

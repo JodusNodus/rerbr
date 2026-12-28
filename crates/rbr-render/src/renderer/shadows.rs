@@ -318,7 +318,7 @@ impl Casting<'_> {
 
 /// Whether `mesh` is one the sun's maps may draw.
 fn casts(mesh: &GpuMesh) -> bool {
-    mesh.visible && mesh.in_car.is_none() && !mesh.sky_dome
+    mesh.visible && mesh.in_car.is_none()
 }
 
 /// The box of `mesh` where it casts into the sun's near cascades, if it does.
@@ -354,7 +354,7 @@ impl Movers {
             let Some(mesh) = meshes.get(index as usize) else {
                 continue;
             };
-            let could = mesh.in_car.is_none() && !mesh.sky_dome && mesh.sun_cascades;
+            let could = mesh.in_car.is_none() && mesh.sun_cascades;
             let now = mesh.bounds.filter(|_| could && mesh.draws.iter().any(|draw| casting(mesh, draw)));
             let was = match now {
                 Some(now) => self.boxes.insert(index, now),
