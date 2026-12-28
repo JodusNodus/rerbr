@@ -1,5 +1,5 @@
-//! The HUD record a live stepping process writes after each frame (`harness/live.py`'s `hud`, `rbr-standalone --live`),
-//! which the viewer reads. Little-endian:
+//! The HUD record a live stepping process writes after each frame (`rbr-standalone --live`), which the viewer reads.
+//! Little-endian:
 //!
 //! ```text
 //! u32 tag           'HUD1' (0x31445548) or 'HUD2' (0x32445548)
@@ -13,7 +13,7 @@
 //! u32 flags         bit 0: the clock runs; bit 1: the jump start was taken
 //! ```
 //!
-//! `harness/live.py` writes HUD1 (the original has no race clock to read there); `rbr-standalone --live` writes HUD2.
+//! `rbr-standalone --live` writes HUD2; HUD1 is a record without a race clock.
 
 use std::io::{self, Read};
 
@@ -116,8 +116,7 @@ mod tests {
     }
 
     #[test]
-    fn hud1_is_live_py_s_layout() {
-        // harness/live.py: struct.pack("<I", HUD_MAGIC) + gear + engine speed + speed
+    fn hud1_is_the_tag_the_gear_and_the_speeds() {
         let bytes = Hud { gear: 2, engine_speed: 1.0, speed: 2.0, race: None }.to_bytes();
         assert_eq!(&bytes[..4], b"HUD1");
         assert_eq!(bytes[4..8], 2u32.to_le_bytes());

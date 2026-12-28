@@ -75,7 +75,7 @@ fn write(out: &mut dyn Write, bytes: &[u8]) -> std::io::Result<()> {
 
 /// The frame's digest after it ran: the log and the `--frames` and `--replay` comparisons check it. NGP's car's are
 /// the frame's car and wheel blocks; our physical car's the same blocks from its own pose, with its engine speed and
-/// gear (NGP's car sits parked then, whose blocks never change).
+/// gear.
 pub(super) fn digest(live: &Live) -> u64 {
     match live.physical() {
         Some(car) => car.digest(),

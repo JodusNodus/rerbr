@@ -5,8 +5,8 @@
 //!
 //! It is 32 bytes, the size of the recordings' car-control payload ([`crate::CONTROL_BYTES`]), which `--live` also
 //! takes (a recorded drive played through the live process: `rbr-sound`, the tests). Word 7 tells them apart: a
-//! recorded payload's is the aux bit (0 or 1), this payload's is [`INPUT_MAGIC`]. A process that knows neither
-//! (an older `rbr-standalone`, `harness/live.py`) refuses the payload instead of driving with it. Little-endian:
+//! recorded payload's is the aux bit (0 or 1), this payload's is [`INPUT_MAGIC`]. A process that does not know it
+//! (an older `rbr-standalone`) refuses the payload instead of driving with it. Little-endian:
 //!
 //! ```text
 //! f32 throttle   0..1, the poll's +0x18 (the car's throttle, payload word 0)
