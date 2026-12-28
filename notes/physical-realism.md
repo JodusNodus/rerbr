@@ -459,7 +459,8 @@ Physical runs no NGP code, but these numbers came from NGP and no published repl
 5. The whole car braking and turning at once has only the crews' whole g to be held against, a lower bound.
 6. The studded tyre's level on ice, and fresh or wet snow.
 7. Understeer gradient: 5.6 % of yaw gain unexplained; bump and roll steer unprobed.
-8. Engine part-load torque against road engines; no rally map to settle it.
+8. Engine part-load torque against road engines; no rally map to settle it. A throttle per cylinder is checked on two race cars
+   (`notes/engine-model.md` "Real cars on track").
 9. The trail-braking paper cannot be replayed faithfully: its surface friction and control scales differ or are
    unknown.
 10. Rolling resistance has no speed term on loose ground and the snow value is a guess.
