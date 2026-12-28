@@ -347,27 +347,6 @@ impl WorldQuery for PadPlane {
     }
 }
 
-/// The physical car's world for one run.
-enum PhysWorld<'a> {
-    Stage(StageWorld<'a>),
-    Flat(PadPlane),
-}
-
-impl WorldQuery for PhysWorld<'_> {
-    fn ground(&self, from: [f32; 3], dir: [f32; 3], len: f32) -> Option<GroundHit> {
-        match self {
-            PhysWorld::Stage(w) => w.ground(from, dir, len),
-            PhysWorld::Flat(w) => w.ground(from, dir, len),
-        }
-    }
-    fn surface(&self, tag: u32) -> SurfaceRead {
-        match self {
-            PhysWorld::Stage(w) => w.surface(tag),
-            PhysWorld::Flat(w) => w.surface(tag),
-        }
-    }
-}
-
 /// One car's prepared tyres under a choice (built once per car and pairing; the brush calibration
 /// is the expensive part), as `rerbr-car-physics`' `examples/pace.rs` prepares them.
 /// A pack car's wheels carry the brush compound and the loose tyre (loose-v1 on soil), both calibrated from
@@ -1706,58 +1685,58 @@ fn run_physical_set(
     } else {
         None
     };
-    let fresh = |perturb_note: &str| -> Option<(rerbr_car_physics::Car, PhysWorld<'_>)> {
+    let fresh = |perturb_note: &str| -> Option<(rerbr_car_physics::Car, Box<dyn WorldQuery + '_>)> {
         let _ = perturb_note;
         let car = attempt("build physical", &entry.name, || {
             build_physical_car(&entry.spec, prepared, engine, surface, None)
         })?;
         let mut car = car;
         place_physical(&mut car, start, ground_z);
-        let mut world = match (&stage_car, use_stage) {
-            (Some(world), true) => PhysWorld::Stage(StageWorld::new(world)),
-            _ => PhysWorld::Flat(plane.clone()),
+        let mut world: Box<dyn WorldQuery> = match (&stage_car, use_stage) {
+            (Some(world), true) => Box::new(StageWorld::new(world)),
+            _ => Box::new(plane.clone()),
         };
         // Lowered from the init pose the tyres keep their scrub as side force, which holds the car up: every
         // test starts from the car stood on its wheels, as the live start does.
-        car.settle(dt, &mut world, 2.0);
+        car.settle(dt, &mut *world, 2.0);
         Some((car, world))
     };
     if want.contains("trail") {
         for (b, s) in trail::scales() {
             if let Some((mut car, mut world)) = fresh("trail") {
-                m.trail.extend(trail::run(&mut car, &mut world, dt, b, s));
+                m.trail.extend(trail::run(&mut car, &mut *world, dt, b, s));
             }
         }
     }
     for v in trail_variants(want) {
         if let Some((mut car, mut world)) = fresh("trail-variant") {
-            m.trail.extend(trail::run_variant(&mut car, &mut world, dt, v));
+            m.trail.extend(trail::run_variant(&mut car, &mut *world, dt, v));
         }
     }
     if want.contains("pedal-sweep") {
         for p in pedal_sweep() {
             if let Some((mut car, mut world)) = fresh("pedal-sweep") {
-                m.trail.extend(trail::run_fixed(&mut car, &mut world, dt, 90., p, 0.22));
+                m.trail.extend(trail::run_fixed(&mut car, &mut *world, dt, 90., p, 0.22));
             }
         }
     }
     // Rest.
     if has(want, &["rest"]) {
         if let Some((mut car, mut world)) = fresh("rest") {
-            let mut r = Runner2 { car: &mut car, world: &mut world, dt };
+            let mut r = Runner2 { car: &mut car, world: &mut *world, dt };
             m.rest = r.rest();
         }
     }
     if has(want, &["accel", "top"]) {
         if let Some((mut car, mut world)) = fresh("pace") {
-            let mut r = Runner2 { car: &mut car, world: &mut world, dt };
+            let mut r = Runner2 { car: &mut car, world: &mut *world, dt };
             m.pace = r.pace(0.0);
         }
     }
     if has(want, &["brake"]) {
         for (kmh, slot) in [(100.0, 0), (150.0, 1)] {
             if let Some((mut car, mut world)) = fresh("brake") {
-                let mut r = Runner2 { car: &mut car, world: &mut world, dt };
+                let mut r = Runner2 { car: &mut car, world: &mut *world, dt };
                 let b = r.brake(kmh, None, 0.0);
                 if slot == 0 {
                     m.brake100 = b;
@@ -1767,19 +1746,19 @@ fn run_physical_set(
             }
         }
         if let Some((mut car, mut world)) = fresh("brake-threshold") {
-            let mut r = Runner2 { car: &mut car, world: &mut world, dt };
+            let mut r = Runner2 { car: &mut car, world: &mut *world, dt };
             m.brake100t = r.brake(100.0, Some(THRESHOLD_SLIP), 0.0);
         }
     }
     if has(want, &["coast"]) {
         if let Some((mut car, mut world)) = fresh("coast") {
-            let mut r = Runner2 { car: &mut car, world: &mut world, dt };
+            let mut r = Runner2 { car: &mut car, world: &mut *world, dt };
             m.coast = r.coast(entry.drag_b, 0.0);
         }
     }
     if has(want, &["circle", "roll", "step", "lift", "brake-turn"]) {
         if let Some((mut car, mut world)) = fresh("ramp") {
-            let mut r = Runner2 { car: &mut car, world: &mut world, dt };
+            let mut r = Runner2 { car: &mut car, world: &mut *world, dt };
             let trace = r.pad(manoeuvre(Kind::RampSteer, ENTRY_KMH, RAMP_RATE, 1.0), 0.0);
             m.ramp = analyse_ramp(&trace).ok();
             m.roll = Some(analyse_roll(&trace, 1.0));
@@ -1789,7 +1768,7 @@ fn run_physical_set(
                 for (slot, amp) in [(0, ramp.steer04), (1, ramp.steer09)] {
                     if let Some(amp) = amp {
                         if let Some((mut car, mut world)) = fresh("step") {
-                            let mut r = Runner2 { car: &mut car, world: &mut world, dt };
+                            let mut r = Runner2 { car: &mut car, world: &mut *world, dt };
                             let trace = r.pad(manoeuvre(Kind::StepSteer, ENTRY_KMH, amp, 1.0), 0.0);
                             let step = analyse_step(&trace, amp).ok();
                             if slot == 0 {
@@ -1805,7 +1784,7 @@ fn run_physical_set(
                 // The lift probe, from NGP's accepted share down (`probe_lift`).
                 let mut probe = |amp: f64| {
                     let (mut car, mut world) = fresh("lift probe")?;
-                    let mut r = Runner2 { car: &mut car, world: &mut world, dt };
+                    let mut r = Runner2 { car: &mut car, world: &mut *world, dt };
                     analyse_circle(&r.pad(manoeuvre(Kind::LiftInTurn, ENTRY_KMH, amp, 1.0), 0.0)).ok()
                 };
                 let found = probe_lift(&ramp, ngp_share.unwrap_or(0.9), &mut probe);
@@ -1814,7 +1793,7 @@ fn run_physical_set(
                 if let Some(amp) = m.lift_amp {
                     if has(want, &["lift"]) {
                         if let Some((mut car, mut world)) = fresh("lift") {
-                            let mut r = Runner2 { car: &mut car, world: &mut world, dt };
+                            let mut r = Runner2 { car: &mut car, world: &mut *world, dt };
                             let trace = r.pad(manoeuvre(Kind::LiftInTurn, ENTRY_KMH, amp, 1.0), 0.0);
                             m.lift = analyse_circle(&trace).ok();
                         }
@@ -1822,7 +1801,7 @@ fn run_physical_set(
                     if has(want, &["brake-turn"]) {
                         let mut trial = |steer, pedal, reference_inputs| {
                             let (mut car, mut world) = fresh("brake-turn")?;
-                            let mut r = Runner2 { car: &mut car, world: &mut world, dt };
+                            let mut r = Runner2 { car: &mut car, world: &mut *world, dt };
                             let circle =
                                 analyse_circle(&r.pad(manoeuvre(Kind::BrakeInTurn, ENTRY_KMH, steer, pedal), 0.0))
                                     .ok()?;
