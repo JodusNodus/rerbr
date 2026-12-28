@@ -301,17 +301,17 @@ fn conditions(args: &[String]) -> (String, Option<String>) {
 }
 
 /// Viewer options precede its saved live command, so replay expansion can override presentation settings.
-/// The positional and the rally cabin sound and the intercom are the launcher's choice now, not the drive's: off is said too.
+/// The volumes, what the player listens on and the intercom are the launcher's choice now, not the drive's.
 fn viewer_args(
     path: &Path,
     view: &str,
-    spatial: Option<Listening>,
+    spatial: Listening,
     volumes: Volumes,
     intercom: bool,
     video: Option<(&Path, (u32, u32), u32)>,
 ) -> Vec<String> {
     let mut args = vec!["--replay".into(), path.display().to_string(), "--view".into(), view.into()];
-    args.extend(["--spatial".into(), spatial.map_or("off", Listening::name).into()]);
+    args.extend(["--spatial".into(), spatial.name().into()]);
     args.extend(["--volumes".into(), volumes.list()]);
     args.extend(["--intercom".into(), if intercom { "on" } else { "off" }.into()]);
     if let Some((out, (width, height), fps)) = video {
@@ -695,18 +695,15 @@ impl Form {
 mod tests {
     use super::*;
 
-    /// A replay plays with the sound and the volumes chosen now: off overrides the drive's too.
+    /// A replay plays with the sound and the volumes chosen now, the intercom's off too.
     #[test]
     fn a_replay_is_told_the_sound() {
         let volumes = Volumes::parse("1,0.5,1,1,1,1,1").unwrap();
         let sound = |choice, intercom| {
             viewer_args(Path::new("drive.rrp"), "cockpit", choice, volumes, intercom, None)[4..].join(" ")
         };
-        assert_eq!(sound(None, false), "--spatial off --volumes 1,0.5,1,1,1,1,1 --intercom off");
-        assert_eq!(
-            sound(Some(Listening::Headphones), true),
-            "--spatial headphones --volumes 1,0.5,1,1,1,1,1 --intercom on"
-        );
+        assert_eq!(sound(Listening::Speakers, false), "--spatial speakers --volumes 1,0.5,1,1,1,1,1 --intercom off");
+        assert_eq!(sound(Listening::Headphones, true), "--spatial headphones --volumes 1,0.5,1,1,1,1,1 --intercom on");
     }
 
     #[test]

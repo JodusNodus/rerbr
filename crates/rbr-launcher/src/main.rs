@@ -37,8 +37,8 @@
 //! the view last chosen and each car's camera nudges in the settings file's `[camera]` section (`viewer --cameras`,
 //! `rbr_render::camera_prefs`); the launcher carries that section over when it writes the file, and the Cameras row's
 //! "Reset this car's cameras" drops the selected car's nudges. The volumes
-//! (`viewer --volumes`, `rbr_sound::volumes`) are seven, in percent, 100 the game's own balance; Positional sound (`viewer
-//! --spatial`, experimental, off by default) plays the car's sounds from their places on it, in drives and in replays; Over the intercom (`viewer --intercom`, off by default) gives the co-driver the
+//! (`viewer --volumes`, `rbr_sound::volumes`) are seven, in percent, 100 the game's own balance; Listening on (`viewer
+//! --spatial`) is speakers or headphones, for the car's sounds from their places on it, in drives and in replays; Over the intercom (`viewer --intercom`, off by default) gives the co-driver the
 //! helmets' narrow voice. The Co-driver dropdown turns the pace notes off
 //! (`viewer --no-codriver`); the sound's rain is the viewer's, by the row's section (`--sky`). The co-driver voice,
 //! call style, distance calls and stage notes come from a co-driver pack copied into the player's folder
@@ -619,8 +619,8 @@ struct Form {
     cockpit: rbr_render::camera_prefs::Cockpit,
     /// The volumes (`viewer --volumes`).
     volumes: rbr_sound::Volumes,
-    /// The car's sounds at their places on it, for speakers or headphones (`viewer --spatial`, experimental).
-    spatial_sound: Option<Listening>,
+    /// What the player listens on, for the car's sounds at their places on it (`viewer --spatial`).
+    spatial_sound: Listening,
     /// The co-driver speaks over the helmets' intercom (`viewer --intercom`).
     intercom: bool,
     /// The co-driver calls the pace notes.

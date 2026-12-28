@@ -1,4 +1,4 @@
-//! The Sound page: the volumes, and how the car sounds.
+//! The Sound page: the volumes, and what the player listens on.
 
 use rbr_sound::mixer::Listening;
 use rbr_sound::volumes::{Lever, Volumes, MOST, STEP};
@@ -7,13 +7,13 @@ use crate::settings_page::row_tip;
 use crate::{kit, responsive, Form};
 
 impl Form {
-    /// The Sound page: the volumes on the left, the car's sound on the right.
+    /// The Sound page: the volumes on the left, the listening on the right.
     pub fn sound_page(&mut self, ui: &mut egui::Ui) {
         egui::ScrollArea::vertical().id_salt("sound").auto_shrink([false, false]).show(ui, |ui| {
             kit::body(ui, |ui| {
                 responsive::stacks(ui, responsive::PANE, |ui, group| match group {
                     0 => self.volumes(ui),
-                    _ => self.car_sound(ui),
+                    _ => self.listening(ui),
                 });
             })
         });
@@ -48,21 +48,22 @@ impl Form {
         ui.add_space(14.0);
     }
 
-    /// The Car group: its sounds at their places.
-    fn car_sound(&mut self, ui: &mut egui::Ui) {
-        kit::group_label(ui, "Car", None);
+    /// The Listening group: speakers or headphones.
+    fn listening(&mut self, ui: &mut egui::Ui) {
+        kit::group_label(ui, "Listening", None);
         kit::panel(ui, |rows| {
-            let tip = "Each of the car's sounds from its place on it: the engine ahead, the exhaust behind, a wheel's \
-                       at its corner. Speakers: left and right only. Headphones: also front, back, above and below; \
-                       turn off the headset's own surround. Off: the game's mix. For the cockpit view most of all";
-            row_tip(rows, "Positional sound (experimental)", tip, |ui| {
-                let choices = [
-                    (None, "Off"),
-                    (Some(Listening::Speakers), "Speakers"),
-                    (Some(Listening::Headphones), "Headphones"),
-                ];
-                kit::segmented(ui, "spatial sound", &mut self.spatial_sound, &choices).on_hover_text(tip);
+            let tip =
+                "You hear each of the car's sounds from its place: the engine ahead, the exhaust behind, a wheel \
+                       at its corner. Speakers: from the left and right. Headphones: also from the front, back, above \
+                       and below";
+            row_tip(rows, "Listening on", tip, |ui| {
+                let choices = Listening::ALL.map(|listening| (listening, listening.label()));
+                kit::segmented(ui, "listening", &mut self.spatial_sound, &choices).on_hover_text(tip);
             });
         });
+        if self.spatial_sound == Listening::Headphones {
+            ui.add_space(4.0);
+            kit::hint(ui, "Turn off the headset's own surround sound: the game does it now. Not for speakers.");
+        }
     }
 }

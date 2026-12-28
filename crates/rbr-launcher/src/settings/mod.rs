@@ -116,7 +116,7 @@ pub struct Settings {
     pub chase_fov: Option<f32>,
     /// The volumes (`viewer --volumes`), a key for each lever.
     pub volumes: Option<Volumes>,
-    /// The car's sounds at their places on it (`viewer --spatial`, experimental); none is off.
+    /// What the player listens on (`viewer --spatial`); none is speakers.
     pub spatial_sound: Option<Listening>,
     /// The co-driver speaks over the helmets' intercom (`viewer --intercom`); none is off.
     pub intercom: Option<bool>,

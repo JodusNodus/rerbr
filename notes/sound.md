@@ -36,11 +36,13 @@ modelled only for cars that have one (`fmod`). The pipeline never writes physics
   repeats `POLLERR` and stays silent.
 - The log says the rate and the block (`audio: 48000 Hz, 512 frames a block`) and counts dropouts (at the 1st, 2nd, 4th, ...).
 
-## Places (ours, experimental, 2026-12-27; discussion #23)
+## Places (ours, 2026-12-27; always on since 2026-12-28; discussion #23)
 
-Off unless the launcher's Sound page sets Positional sound (`spatial_sound`, `viewer --spatial speakers|headphones`;
-`rbr-sound --spatial` too); off, the mix is byte-identical (three drives, in the car and chase). A replay plays with the
-launcher's choice now, not the drive's. Not judged by ear.
+Always on; the player only says what they listen on (user, 2026-12-28): speakers (the default) or headphones, on the launcher's
+Sound page and the pause menu's (`spatial_sound`, `viewer --spatial speakers|headphones`; `rbr-sound --spatial` too). Speakers is
+the default because it is right on headphones as well, only flatter, while the head's filters on speakers colour the sound: the
+player's own head filters it again. `rbr-sound --retail` has none, all at the car's side as in 1.02. A replay plays with the
+listener's choice, not the drive's. Not judged by ear.
 
 - `places.rs`: ten places on the car (engine, gearbox, exhaust, four wheels, the last hit, roof, windscreen), fixed in its frame
   and the same for every car, given to the mixer as offsets from the camera each step. The hit is `CarDamage.at`, held to the body.
@@ -52,6 +54,8 @@ launcher's choice now, not the drive's. Not judged by ear.
 - Cost: the mixer from 32-33 to 55-56 ms a second of audio for headphones (2 % of a core), 1-2 ms for speakers.
 - Height needs treble, over about 4 kHz. Stones and body hits have it (a roof hit comes out 9 dB brighter than a floor hit); the gravel
   roll has next to none (4-12 kHz 50 dB under 0.3-2 kHz, still 38 dB without the cabin filter), so it is heard left or right, not below.
+- Changed on the pause menu's Sound page it goes silent for 0.07 s first (`Audition::turn`): changed at once, the two mixes
+  do not meet and it clicks (a step of 0.59 of full scale; 0.02 now, as without a change).
 - To hear it: `rbr-sound --camera driver --spatial headphones`, and the example `places` (each place in turn, all three mixes).
 - What 1.02 has: DirectSound 3D positions, and with `UseEAX` one fixed EAX reverb on top. Height in the videos comes from OpenAL
   Soft's head filters.

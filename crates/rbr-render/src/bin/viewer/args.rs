@@ -108,8 +108,8 @@ pub struct Args {
     pub sound: bool,
     /// `--volumes O,C,E,G,R,K,S`: the player's volumes (`rbr_sound::volumes`; linear, 1 each).
     pub volumes: rbr_sound::Volumes,
-    /// `--spatial`: the car's sounds at their places on it, for speakers or headphones (experimental).
-    pub spatial: Option<Listening>,
+    /// `--spatial speakers|headphones`: what the player listens on, for the car's sounds at their places on it.
+    pub spatial: Listening,
     /// `--intercom on`: the co-driver speaks over the helmets' intercom (`rbr_sound::Player::set_intercom`).
     pub intercom: bool,
     /// `--no-codriver`: the pace notes off.
@@ -339,7 +339,7 @@ impl Default for Args {
             damage: None,
             sound: true,
             volumes: rbr_sound::Volumes::default(),
-            spatial: None,
+            spatial: Listening::default(),
             intercom: false,
             codriver: true,
             default_bank: false,
@@ -431,7 +431,7 @@ pub const USAGE: &str = "usage: RBR_DATA=<install> [RBR_PATCH=<patch>] viewer [S
               --present mailbox|fifo|immediate  --max-fps N  --pacing on|off  --hdr  --hdr-paper-white NITS  --hdr-peak NITS
               --enhance LIST  --mirrors on|off  --reflection-rate 1|2|3|off  --reflection-res 50|75|100  --anti-aliasing taa|off  --reflections high|medium|low|off  --detail low|high|ultra  --cockpit-lighting low|high  --render-scale S  --textures DIR  --upscale-textures DIR  --cache DIR  --no-particles  --no-fences  --no-dials  --gauge-mode N  --hide-wheel  --light-pod auto|on|off
               --clock HH:MM  --sun best|golden|midday|dusk|night  --no-relight
-  sound, HUD: --no-sound  --no-roadside  --volumes O,C,E,G,R,K,S  --spatial off|speakers|headphones  --intercom on|off  --no-codriver  --default-bank  --no-hud  --mph  --fps
+  sound, HUD: --no-sound  --no-roadside  --volumes O,C,E,G,R,K,S  --spatial speakers|headphones  --intercom on|off  --no-codriver  --default-bank  --no-hud  --mph  --fps
               --codriver-mod DIR  --codriver-voice NAME  --codriver-style FILE  --codriver-ranges FILE  --pacenotes FILE
               --pace-card off|card|then  --pace-card-scale 50..200  --pace-stack N  --hud-hide clock,progress,pace,splits,dash,inputs,car,messages  --hud-show tyres,trace
               --hud-layout PART:X,Y;...  --hud-scale 50..200
@@ -834,14 +834,8 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
                 a.volumes = rbr_sound::Volumes::parse(&value).map_err(|e| format!("--volumes {e}"))?;
             }
             "--spatial" => {
-                let value = args.next().ok_or("--spatial needs off, speakers or headphones")?;
-                a.spatial = match value.as_str() {
-                    "off" => None,
-                    other => Some(
-                        Listening::parse(other)
-                            .ok_or_else(|| format!("--spatial {other}: needs off, speakers or headphones"))?,
-                    ),
-                };
+                let value = args.next().unwrap_or_default();
+                a.spatial = Listening::parse(&value).ok_or("--spatial needs speakers or headphones")?;
             }
             "--intercom" => {
                 a.intercom = match args.next().as_deref() {
@@ -1208,14 +1202,11 @@ mod tests {
         }
     }
 
-    /// A replay's own choice gives way to the one watching it, off too (`replay::expand` puts it later).
     #[test]
-    fn spatial_is_off_by_default_and_the_last_one_counts() {
-        assert_eq!(parse("track-54_E").unwrap().spatial, None);
-        assert_eq!(parse("track-54_E --spatial speakers").unwrap().spatial, Some(Listening::Speakers));
-        assert_eq!(parse("--spatial off --spatial headphones").unwrap().spatial, Some(Listening::Headphones));
-        assert_eq!(parse("--spatial headphones --spatial off").unwrap().spatial, None);
-        for bad in ["--spatial on", "--spatial"] {
+    fn one_listens_on_speakers_by_default() {
+        assert_eq!(parse("track-54_E").unwrap().spatial, Listening::Speakers);
+        assert_eq!(parse("track-54_E --spatial headphones").unwrap().spatial, Listening::Headphones);
+        for bad in ["--spatial off", "--spatial"] {
             assert!(parse(bad).is_err(), "{bad}");
         }
     }

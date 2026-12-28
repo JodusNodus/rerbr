@@ -102,8 +102,8 @@
 //! it off, `--no-roadside` keeps the engine's reflections at 1.02's fixed delays instead of the roadside's
 //! (`rbr_render::roadside`), `--volumes O,C,E,G,R,K,S` (default 1 each) sets the player's volumes: overall, the co-driver, the engine,
 //! the gears, the road, the knocks and the surroundings (`rbr_sound::volumes`; the pause menu's Sound page sets them while
-//! driving and writes them to the bindings file's `[launcher]` keys), `--spatial speakers|headphones` (experimental, off without)
-//! plays the car's sounds each from its place on it (`rbr_sound::mixer::Listening`), `--intercom on` (off without) gives the co-driver the
+//! driving and writes them to the bindings file's `[launcher]` keys), `--spatial speakers|headphones` (speakers without;
+//! the Sound page's too) is what the player listens on, for the car's sounds each from its place on it (`rbr_sound::mixer::Listening`), `--intercom on` (off without) gives the co-driver the
 //! helmets' intercom, `--rain none|light|heavy` sets the rain (the season row's
 //! weather; the launcher passes it) and `--no-codriver` turns the pace notes off. `--codriver-mod DIR` (a Pacenote
 //! plugin folder, with `--codriver-voice`, `--codriver-style`, `--codriver-ranges` and `--pacenotes FILE`) calls them

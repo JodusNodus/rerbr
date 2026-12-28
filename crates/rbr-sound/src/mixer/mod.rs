@@ -390,7 +390,7 @@ pub struct Mixer {
     /// The hits' variation ([`VARIATION`]), apart from `rng` so the picks stay as they were.
     variation: Rng,
     limiter: Limiter,
-    /// Ours: the car's sounds at their places on it ([`Mixer::listen`]); `None` plays them all at its side.
+    /// Ours: the car's sounds at their places on it ([`Mixer::listen`]); `None` plays them all at its side, as 1.02 does.
     stage: Option<Stage>,
     /// Ours: the rally cabin's own sound ([`Command::Cabin`]); `None` until one comes.
     cabin: Option<Box<Cabin>>,
@@ -579,9 +579,13 @@ impl Mixer {
         self.stage = listening.map(|l| Stage::new(l, self.rate));
     }
 
-    /// Swaps `prepared` in for the stage ([`Mixer::listen`]), returning the one it replaces.
-    pub(crate) fn swap_stage(&mut self, prepared: Option<Stage>) -> Option<Stage> {
-        std::mem::replace(&mut self.stage, prepared)
+    /// Swaps `prepared` in for the stage ([`Mixer::listen`]), the car's sounds where they were, returning the one it
+    /// replaces.
+    pub(crate) fn swap_stage(&mut self, mut prepared: Stage) -> Option<Stage> {
+        if let Some(stage) = &self.stage {
+            prepared.place(stage.places);
+        }
+        self.stage.replace(prepared)
     }
 
     /// The co-driver speaks over the helmets' intercom ([`intercom`]), or beside the driver.
