@@ -512,7 +512,7 @@ impl Settings {
     }
 
     pub fn parse(text: &str) -> Settings {
-        let sections = ini::parse(text).unwrap_or_default();
+        let sections = ini::sections(text);
         let launcher = Launcher { section: sections.iter().find(|s| s.name == "launcher") };
         // 1.02's co-driver is gone: a file that chose it gets the built-in pack.
         let voice = launcher.word("codriver_voice");
