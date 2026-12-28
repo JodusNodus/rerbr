@@ -260,13 +260,13 @@ pub struct Playback {
     pub turn: Option<Mat4>,
     /// The steering wheel's meshes ([`MeshDamage::steering`]) are not drawn (ours, `viewer --hide-wheel`).
     pub hide_wheel: bool,
-    /// The cockpit view's choices but the head's ([`Playback::set_cockpit`]).
+    /// The in-car views' choices ([`Playback::set_cockpit`]).
     cockpit: Cockpit,
     /// The game's chase camera, moved by [`Playback::follow_cameras`].
     game_chase: Follow,
     /// The chase's horizontal field of view, radians (ours: 1.02 fixes it).
     pub chase_fov: f32,
-    /// The in-car view's head, moved by [`Playback::follow_cameras`].
+    /// The lock to the horizon of the views fixed to the car, moved by [`Playback::follow_cameras`].
     head: Head,
     /// The stage's collision mesh for the cameras' probes ([`Playback::set_probe`]).
     probe: Option<std::sync::Arc<StageProbe>>,
@@ -340,7 +340,7 @@ impl Playback {
             cockpit: Cockpit::default(),
             game_chase: Follow::new(crate::game_camera::Settings::default()),
             chase_fov: CHASE_FOV_DEGREES.to_radians(),
-            head: Head::new(true),
+            head: Head::new(crate::head::DEFAULT_LOCK),
             probe: None,
             mirrors: Vec::new(),
             lead: None,
@@ -755,7 +755,7 @@ impl Playback {
 
     /// The camera of `view`: the chase (the game's, [`crate::game_camera`]) turned about its look point by `look`, at
     /// [`Playback::chase_fov`], or one of `mounts` at the horizontal field of view `fov`, radians, shaken in the view
-    /// that takes the seat shake, and turned by the head ([`crate::head`]) there.
+    /// that takes the seat shake ([`Playback::shake`]), and turned by the head ([`crate::head`]).
     pub fn lens(&self, mounts: &Mounts, view: CarView, look: ChaseLook, fov: f32) -> Lens {
         // The look-back key turns the views fixed to the car about their eye, as it swings the chase (ours: 1.02 has
         // no such action, `game_camera`). The bonnet and bumper views also move their eye to the back of the car as
@@ -767,9 +767,7 @@ impl Playback {
             Mount { eye: mount.eye + back, target: mount.target + back, ..mount }
         };
         match mounts.of(view) {
-            Some(mount) if view.shakes() => {
-                behind(self.head.turned(self.mounted(&mount.shaken(self.sample().shake[CAMERA_SHAKE]), fov)))
-            }
+            Some(mount) if view.shakes() => behind(self.head.turned(self.mounted(&mount.shaken(self.shake()), fov))),
             Some(mount) if view == CarView::Bonnet => {
                 let mount = aft(mount);
                 let mut lens = self.mounted(&mount, fov);
@@ -777,9 +775,9 @@ impl Playback {
                     let swap = |v: Vec3| Vec3::new(v.x, v.z, v.y);
                     lens.eye = swap(crate::game_camera::bonnet_lift(probe, swap(lens.eye), mount.near));
                 }
-                behind(lens)
+                behind(self.head.turned(lens))
             }
-            Some(mount) => behind(self.mounted(&aft(mount), fov)),
+            Some(mount) => behind(self.head.turned(self.mounted(&aft(mount), fov))),
             None => match self.game_chase.lens() {
                 Some(lens) => {
                     // The chase follows the frames; it moves on with the car drawn at the newest step.
@@ -795,22 +793,20 @@ impl Playback {
     }
 
     /// The camera of `view` at `car`'s pose, as [`Playback::lens`] but at another pose (the school demo's
-    /// ride): one of `mounts`, shaken by the current frame (the replay holds no shake samples) and turned by
-    /// the head there. The chase has no mount: the caller takes [`Playback::camera_at`].
+    /// ride): one of `mounts`, shaken by the current frame in the view that takes it (the replay holds no shake
+    /// samples) and turned by the head. The chase has no mount: the caller takes [`Playback::camera_at`].
     pub fn lens_at(&self, mounts: &Mounts, view: CarView, car: &CarPose, fov: f32) -> Lens {
         match mounts.of(view) {
-            Some(mount) if view.shakes() => {
-                self.head.turned(self.mounted_at(&mount.shaken(self.sample().shake[CAMERA_SHAKE]), car, fov))
-            }
+            Some(mount) if view.shakes() => self.head.turned(self.mounted_at(&mount.shaken(self.shake()), car, fov)),
             Some(mount) if view == CarView::Bonnet => {
                 let mut lens = self.mounted_at(&mount, car, fov);
                 if let Some(probe) = &self.probe {
                     let swap = |v: Vec3| Vec3::new(v.x, v.z, v.y);
                     lens.eye = swap(crate::game_camera::bonnet_lift(probe, swap(lens.eye), mount.near));
                 }
-                lens
+                self.head.turned(lens)
             }
-            Some(mount) => self.mounted_at(&mount, car, fov),
+            Some(mount) => self.head.turned(self.mounted_at(&mount, car, fov)),
             None => self.camera_at(car, ChaseLook::default()).lens(self.chase_fov),
         }
     }
@@ -820,7 +816,12 @@ impl Playback {
         self.game_chase.set_settings(settings);
     }
 
-    /// Moves the game's chase camera (`crate::game_camera`) and the in-car view's head ([`crate::head`]) to the frame
+    /// The seat shake the cockpit view takes at the current frame, body frame, m: the player's share of it.
+    fn shake(&self) -> Vec3 {
+        self.sample().shake[CAMERA_SHAKE] * (f32::from(self.cockpit.shake) / 100.0)
+    }
+
+    /// Moves the game's chase camera (`crate::game_camera`) and the in-car views' head ([`crate::head`]) to the frame
     /// shown; `swing` is the start orbit's angle while it runs, and `looking_back` the look-back key. The viewer calls
     /// it once per frame drawn.
     pub fn follow_cameras(&mut self, swing: Option<f32>, looking_back: bool) {
@@ -831,20 +832,16 @@ impl Playback {
         self.head.follow(|i| (samples[i].step, samples[i].car), index, self.drive.clock.step);
     }
 
-    /// Takes the cockpit view's choices (`crate::camera_prefs`): the head, the crew and the car's wheel.
+    /// Takes the in-car views' choices (`crate::camera_prefs`): the lock to the horizon, the shake, the crew and the
+    /// car's wheel.
     pub fn set_cockpit(&mut self, cockpit: Cockpit) {
         self.cockpit = cockpit;
-        self.set_head(cockpit.head);
+        self.head.set_lock(f32::from(cockpit.lock) / 100.0);
     }
 
     /// Whether the cockpit view draws the driver's arms and the co-driver (`CarView::crew`).
     pub fn cockpit_crew(&self) -> [bool; 2] {
         [self.cockpit.driver, self.cockpit.codriver]
-    }
-
-    /// Turns the in-car view's head ([`crate::head`]) on or off.
-    pub fn set_head(&mut self, on: bool) {
-        self.head.set_on(on);
     }
 
     /// Gives the cameras the stage's collision mesh: the game chase's probes and the bonnet view's ground probe.

@@ -1,14 +1,17 @@
-//! The in-car view's head, ours: a steadier horizon on top of the game's seat shake ([`crate::views::Mount::shaken`],
-//! which already moves the eye with the seat spring). It only tilts the view about the eye, from the frames' car poses
-//! on the physics clock, so it is the same at any frame rate, in a replay and in a video. The view's up follows the
-//! body's up through a lag of [`STEADY_SECONDS`], [`STEADY`] of the way, so the fast pitch and roll (bumps, landings,
-//! kerbs) are mostly taken out and the slow ones (a hill, a banked road, the lean through a long corner) kept; then the
-//! roll is levelled [`LEVEL`] of the way to the horizon. Together at most [`TILT_MAX`]. It never turns the view
-//! sideways: a look into corners and slides was tried and dropped (user, 2026-11-01: it made them sick).
+//! The lock to the horizon of the views fixed to the car (cockpit, bonnet, bumper), ours: the view stays level while the
+//! car leans and bounces, on top of the game's seat shake in the cockpit ([`crate::views::Mount::shaken`]). It only
+//! tilts the view about the eye, from the frames' car poses on the physics clock, so it is the same at any frame rate,
+//! in a replay and in a video. It never turns the view sideways: a look into corners and slides was tried and dropped
+//! (user, 2026-11-01: it made them sick).
 //!
-//! A gap in the frames (a seek, a restart, the first frame shown) settles it over the [`SETTLE_SECONDS`] before; a
-//! jump of the car (the recovery) starts it again from the car. Off (`[camera] head = off`,
-//! [`crate::camera_prefs`]) the view is the car-fixed one.
+//! The lock is a share, 0 (fixed to the car) to 1 ([`crate::camera_prefs`], the player's "Lock to horizon"):
+//! - the view's up follows the body's through a lag ([`LAG_SECONDS`]), [`STEADY`] of the way, so the fast pitch and roll
+//!   (bumps, landings, kerbs, braking) are taken out and the slow ones kept: on a hill the view looks along the road;
+//! - the roll left is levelled to the horizon by the lock's own share, all of it at 1;
+//! - together at most [`TILT_MAX`], and less the further the car leans ([`upright`]): it goes over with its view.
+//!
+//! A gap in the frames (a seek, a restart, the first frame shown) or another lock settles it over the
+//! [`SETTLE_SECONDS`] before; a jump of the car (the recovery) starts it again from the car.
 
 use crate::camera::Lens;
 use crate::coords::physics_to_stage;
@@ -16,16 +19,19 @@ use crate::playback::car_to_stage;
 use glam::{Quat, Vec3};
 use rbr_recording::pose::CarPose;
 
-/// The share of the body's pitch and roll against its lagged up taken out.
-pub const STEADY: f32 = 0.6;
-/// The lag of the up the view keeps, s.
-pub const STEADY_SECONDS: f32 = 0.25;
-/// The share of the remaining roll levelled to the horizon.
-pub const LEVEL: f32 = 0.15;
-/// The most the view tilts from the body, degrees.
-pub const TILT_MAX: f32 = 6.0;
+/// The lock out of the box: a light one, the cockpit's feel since 2026-11-01.
+pub const DEFAULT_LOCK: f32 = 0.15;
+/// The share of the body's pitch and roll against its lagged up taken out, at [`DEFAULT_LOCK`] (from none without a
+/// lock) and at a full one.
+const STEADY: [f32; 2] = [0.6, 1.0];
+/// The lag of the up the view keeps, s, up to [`DEFAULT_LOCK`] and at a full lock.
+const LAG_SECONDS: [f32; 2] = [0.25, 1.0];
+/// The most the view tilts from the body, degrees, up to [`DEFAULT_LOCK`] and at a full lock.
+const TILT_MAX: [f32; 2] = [6.0, 30.0];
+/// The lean, degrees, up to which the lock holds and from which it has let go ([`upright`]).
+const LETS_GO: [f32; 2] = [30.0, 120.0];
 /// A fresh head is settled over the frames this long before, s.
-pub const SETTLE_SECONDS: f32 = 2.0;
+pub const SETTLE_SECONDS: f32 = 5.0;
 /// A car moving this much more than its speed takes it within a frame was placed (the recovery), m.
 const JUMP_METRES: f32 = 2.0;
 
@@ -51,9 +57,10 @@ impl Body {
 }
 
 /// The head following a drive's frames.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Head {
-    on: bool,
+    /// The lock, 0 to 1.
+    lock: f32,
     /// The body's up through the lag, stage axes.
     up: Vec3,
     /// The frame last followed and its step counter, `None` after a reset.
@@ -63,21 +70,26 @@ pub struct Head {
 }
 
 impl Head {
-    pub fn new(on: bool) -> Head {
-        Head { on, ..Head::default() }
+    pub fn new(lock: f32) -> Head {
+        Head { lock: lock.clamp(0.0, 1.0), up: Vec3::Y, last: None, body: None }
     }
 
-    /// Turns the head on or off; either way it starts again from the car.
-    pub fn set_on(&mut self, on: bool) {
-        if on != self.on {
-            *self = Head::new(on);
+    /// Sets the lock; another one starts again from the car.
+    pub fn set_lock(&mut self, lock: f32) {
+        if lock != self.lock {
+            *self = Head::new(lock);
         }
+    }
+
+    /// Between `[light, full]`'s values: the first up to [`DEFAULT_LOCK`], the second at a full lock.
+    fn between(&self, [light, full]: [f32; 2]) -> f32 {
+        light + (full - light) * ((self.lock - DEFAULT_LOCK) / (1.0 - DEFAULT_LOCK)).max(0.0)
     }
 
     /// Moves the head to frame `index` of a drive whose frame `i` is `frame(i)`: its step counter, which counts physics
     /// steps of `step` s, and the car's pose.
     pub fn follow(&mut self, frame: impl Fn(usize) -> (u32, CarPose), index: usize, step: f32) {
-        if !self.on {
+        if self.lock == 0.0 {
             return;
         }
         let now = frame(index).0;
@@ -115,14 +127,14 @@ impl Head {
         if (body.position - before.position).length() > JUMP_METRES + before.velocity.length() * dt {
             return self.start(body);
         }
-        let share = 1.0 - (-dt / STEADY_SECONDS).exp();
+        let share = 1.0 - (-dt / self.between(LAG_SECONDS)).exp();
         self.up = self.up.lerp(body.up, share).normalize_or(body.up);
         self.body = Some(body);
     }
 
-    /// `lens` (the in-car view, fixed to the car) turned by the head.
+    /// `lens` (a view fixed to the car) turned by the head.
     pub fn turned(&self, lens: Lens) -> Lens {
-        match self.body.filter(|_| self.on) {
+        match self.body {
             Some(body) => {
                 let rotation = self.rotation(body);
                 Lens { forward: rotation * lens.forward, up: rotation * lens.up, ..lens }
@@ -133,15 +145,24 @@ impl Head {
 
     /// The head's tilt from the body, stage axes.
     fn rotation(&self, body: Body) -> Quat {
-        let steady = Quat::from_rotation_arc(body.up, body.up.lerp(self.up, STEADY).normalize_or(body.up));
+        let share = self.between(STEADY) * (self.lock / DEFAULT_LOCK).min(1.0) * upright(body.up, self.up);
+        let steady = Quat::from_rotation_arc(body.up, body.up.lerp(self.up, share).normalize_or(body.up));
         let forward = steady * body.forward;
         let up = steady * body.up;
         let roll = signed_angle(up, Vec3::Y.reject_from(forward).normalize_or(up), forward);
-        let tilt = Quat::from_axis_angle(forward, roll * LEVEL) * steady;
+        let tilt = Quat::from_axis_angle(forward, roll * self.lock * upright(body.up, Vec3::Y)) * steady;
         // The shorter way round, so the angle is at most pi.
         let (axis, angle) = if tilt.w < 0.0 { -tilt } else { tilt }.to_axis_angle();
-        Quat::from_axis_angle(axis, angle.min(TILT_MAX.to_radians()))
+        Quat::from_axis_angle(axis, angle.min(self.between(TILT_MAX).to_radians()))
     }
+}
+
+/// How far the lock holds a car whose up is `up` against `to`: wholly up to the first of [`LETS_GO`], then less, not at
+/// all from the second, so a car going over takes its view with it and the way round to the horizon never flips.
+fn upright(up: Vec3, to: Vec3) -> f32 {
+    let [holds, gone] = LETS_GO;
+    let t = ((up.angle_between(to).to_degrees() - holds) / (gone - holds)).clamp(0.0, 1.0);
+    1.0 - t * t * (3.0 - 2.0 * t)
 }
 
 /// The angle from `from` to `to` about `axis`, rad: turning `from` by it about `axis` brings it towards `to`.
@@ -170,13 +191,29 @@ mod tests {
         Lens { eye: Vec3::ZERO, forward: Vec3::Z, up: Vec3::Y, fov: 1.0, near: 0.1 }
     }
 
-    /// The head at the last frame of `samples`, followed frame by frame.
-    fn followed(samples: &[(u32, CarPose)]) -> Head {
-        let mut head = Head::new(true);
+    /// The head at the last frame of `samples` with `lock`, followed frame by frame.
+    fn locked(samples: &[(u32, CarPose)], lock: f32) -> Head {
+        let mut head = Head::new(lock);
         for i in 0..samples.len() {
             head.follow(|i| samples[i], i, STEP);
         }
         head
+    }
+
+    /// As [`locked`], with the lock out of the box.
+    fn followed(samples: &[(u32, CarPose)]) -> Head {
+        locked(samples, DEFAULT_LOCK)
+    }
+
+    /// The view of a camera fixed to the car, looking the way it does, as `head` turns it.
+    fn seen(head: &Head, car: &CarPose) -> Lens {
+        let body = Body::of(car);
+        head.turned(Lens { forward: body.forward, up: body.up, ..lens() })
+    }
+
+    /// The view's roll from the horizon, degrees.
+    fn roll(lens: Lens) -> f32 {
+        lens.forward.cross(lens.up).y.asin().to_degrees()
     }
 
     fn degrees(a: Vec3, b: Vec3) -> f32 {
@@ -190,7 +227,7 @@ mod tests {
         let turned = head.turned(lens());
         assert!(degrees(turned.forward, Vec3::Z) < 1e-3 && degrees(turned.up, Vec3::Y) < 1e-3);
         // Off, the view is the car's.
-        assert_eq!(Head::new(false).turned(lens()), lens());
+        assert_eq!(locked(&samples, 0.0).turned(lens()), lens());
     }
 
     #[test]
@@ -198,20 +235,77 @@ mod tests {
         let roll = 5f32.to_radians();
         let samples = drive(400, 2, |t| car(Vec3::ZERO, 0.0, if t > 1.0 { roll } else { 0.0 }, Vec3::ZERO));
         let up = |head: &Head| head.turned(Lens { up: head.body.unwrap().up, ..lens() }).up;
-        // Just after the roll the view stays near level: STEADY of it is taken out, and LEVEL of the rest.
+        // Just after the roll the view stays near level: STEADY of it is taken out, and the lock's share of the rest.
         let just_after = samples.iter().position(|s| s.0 as f32 * STEP > 1.0).unwrap();
         let head = followed(&samples[..=just_after]);
         let left = degrees(up(&head), Vec3::Y);
-        assert!(left < 5.0 * (1.0 - STEADY), "{left}");
+        assert!(left < 5.0 * (1.0 - STEADY[0]), "{left}");
         // Well after, the view rolls with the car again, less the levelling.
         let head = followed(&samples);
         let left = degrees(up(&head), Vec3::Y);
-        assert!((left - 5.0 * (1.0 - LEVEL)).abs() < 0.05, "{left}");
+        assert!((left - 5.0 * (1.0 - DEFAULT_LOCK)).abs() < 0.05, "{left}");
         // A roll over is bounded.
         let over = drive(100, 2, |t| car(Vec3::ZERO, 0.0, t * 6.0, Vec3::ZERO));
         let head = followed(&over);
         let tilt = degrees(up(&head), head.body.unwrap().up);
-        assert!(tilt <= TILT_MAX + 1e-3, "{tilt}");
+        assert!(tilt <= TILT_MAX[0] + 1e-3, "{tilt}");
+    }
+
+    #[test]
+    fn the_lock_levels_a_steady_lean_by_its_share() {
+        let lean = 12f32.to_radians();
+        let samples = drive(1500, 2, |_| car(Vec3::ZERO, 0.4, lean, Vec3::ZERO));
+        for (lock, left) in [(0.0, 12.0), (0.5, 6.0), (1.0, 0.0)] {
+            let seen = roll(seen(&locked(&samples, lock), &samples.last().unwrap().1)).abs();
+            assert!((seen - left).abs() < 0.05, "{lock}: {seen}");
+        }
+    }
+
+    #[test]
+    fn a_full_lock_stays_level_over_bumps_and_looks_along_a_hill() {
+        // Up a 10 degree hill, pitching 3 degrees and rolling 4 at 2 Hz.
+        let hill = 10f32.to_radians();
+        let pose = |t: f32| {
+            let shake = (t * 12.6).sin();
+            let q = Quat::from_rotation_x(-hill - 0.052 * shake) * Quat::from_rotation_y(0.07 * shake);
+            CarPose { position: [0.0; 3], orientation: q.into(), velocity: [0.0; 3] }
+        };
+        let samples = drive(1500, 2, pose);
+        let mut head = Head::new(1.0);
+        let (mut pitch, mut most) = (Vec::new(), 0f32);
+        for i in 0..samples.len() {
+            head.follow(|i| samples[i], i, STEP);
+            if i > 1000 {
+                let seen = seen(&head, &samples[i].1);
+                most = most.max(roll(seen).abs());
+                pitch.push(seen.forward.y.asin().to_degrees());
+            }
+        }
+        assert!(most < 0.05, "{most}");
+        let (lo, hi) = pitch.iter().fold((f32::MAX, f32::MIN), |(lo, hi), &p| (lo.min(p), hi.max(p)));
+        assert!((lo.abs().min(hi.abs()) - 10.0).abs() < 0.5 && hi - lo < 1.0, "{lo} to {hi}");
+    }
+
+    #[test]
+    fn a_car_going_over_takes_its_view_with_it_smoothly() {
+        // Once round in 3 s and on, then at rest on its roof.
+        let turn = |t: f32| (t.min(4.5) * 120.0).to_radians();
+        let samples = drive(1500, 1, |t| car(Vec3::ZERO, 0.0, turn(t), Vec3::ZERO));
+        for lock in [DEFAULT_LOCK, 0.7, 1.0] {
+            let mut head = Head::new(lock);
+            let mut before: Option<Lens> = None;
+            for i in 0..samples.len() {
+                head.follow(|i| samples[i], i, STEP);
+                let now = seen(&head, &samples[i].1);
+                if let Some(before) = before {
+                    let step = degrees(before.up, now.up);
+                    assert!(step < 2.4, "{lock}: {step} at {i}, the car 0.84");
+                }
+                before = Some(now);
+            }
+            let roof = degrees(before.unwrap().up, Body::of(&samples.last().unwrap().1).up);
+            assert!(roof < 1.0, "{lock}: {roof}");
+        }
     }
 
     #[test]
@@ -245,7 +339,7 @@ mod tests {
         let pose = |t: f32| car(Vec3::ZERO, 0.4 * t, 0.05 * (t * 5.0).sin(), Vec3::new(0.0, -15.0, 0.0));
         let samples = drive(1000, 2, pose);
         let watched = followed(&samples);
-        let mut seeked = Head::new(true);
+        let mut seeked = Head::new(DEFAULT_LOCK);
         seeked.follow(|i| samples[i], 999, STEP);
         let (a, b) = (watched.turned(lens()), seeked.turned(lens()));
         assert!(degrees(a.forward, b.forward) < 0.01 && degrees(a.up, b.up) < 0.01);
