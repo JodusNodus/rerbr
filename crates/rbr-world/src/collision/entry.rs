@@ -53,7 +53,7 @@ pub fn obb_test<S: CollisionStore>(store: &mut S, object: u32, frame: &ObbFrame,
 /// The calls of [`collect`], as values. The implementation holds the collect's entry esp and places each call where
 /// the original makes it.
 pub trait CollectHost {
-    /// The body's collision grid (its slot `GRID_SLOT`), or 0.
+    /// The body's collision grid, or 0.
     fn collision_grid(&mut self, owner: u32) -> u32;
     /// The receiver of the body's transforms (its slot `TRANSFORM_SLOT`).
     fn transform_receiver(&mut self, owner: u32) -> u32;

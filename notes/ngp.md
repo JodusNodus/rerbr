@@ -61,7 +61,7 @@ refused (`validate`). RSF's 7.5.779 and later releases are checked, then added, 
 - `.rdata`: `CBase::Parse` replaced in 8 `NTweak` vtables (key parsers); no physics vtable slot changes
   (`StepForward`'s `0x73f994` untouched, the harness hook coexists).
 - NGP reaches the original through `0x101109d0` (exe VA -> pristine code). Its trampolines and emit wrappers run
-  the original they stand for (`ngp::original_for`); hosts select named callees (`ngp::Call`) and relocate the NGP
+  the original they stand for; hosts select named callees (`ngp::Call`) and relocate the NGP
   addresses to the snapshot's base.
 - `g_7c755c` (collision system): all 21 operands reading it point at a heap variable holding NGP's own copy (list
   built at `0x1008c6d7`). The boot constructs three copies (`stage::layout::init::collision_copies`) and supplies

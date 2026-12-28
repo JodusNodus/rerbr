@@ -42,7 +42,7 @@ pub trait EventBodyHost {
 
 /// The impulse an event applies to a body.
 pub trait EventImpulseHost {
-    /// `body`'s impulse (its slot `IMPULSE_SLOT`) at the event's `point`, with the other side's two id words and its
+    /// `body`'s impulse at the event's `point`, with the other side's two id words and its
     /// materials at `materials`. Returns eax.
     fn impulse(&mut self, body: u32, point: Vec4, ids: [u32; 2], materials: [u32; 3], impulse: Impulse) -> u32;
 }
@@ -127,7 +127,7 @@ pub fn apply_event_impulse<S: CollisionStore>(
     host.impulse(body_b, store.event_point(event), store.event_ids(event).first, materials, reversed)
 }
 
-/// A side's point-velocity query (the body's slot `POINT_VELOCITY_SLOT`): the velocity of `body` at `point`.
+/// A side's point-velocity query: the velocity of `body` at `point`.
 pub trait PlaneDiffHost {
     fn point_velocity(&mut self, body: u32, point: Vec4) -> Vec3;
 }

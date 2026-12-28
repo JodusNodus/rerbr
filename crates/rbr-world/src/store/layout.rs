@@ -429,31 +429,16 @@ pub struct Tabled {
     pub name: String,
     pub at: u32,
     pub fields: &'static [FieldInfo],
-    lower_lift: fn(&Mem, &mut Mem, u32),
 }
 
 impl Tabled {
     pub fn of<T: Object>(name: impl Into<String>, at: u32) -> Self {
-        Tabled { name: name.into(), at, fields: T::FIELDS, lower_lift: |mem, out, at| T::lift(mem, at).lower(out, at) }
-    }
-
-    /// `lower(lift(mem))` of the object, written into `out`.
-    pub fn lower_lift(&self, mem: &Mem, out: &mut Mem) {
-        (self.lower_lift)(mem, out, self.at)
+        Tabled { name: name.into(), at, fields: T::FIELDS }
     }
 
     /// The object's owned bytes, one range per field.
     pub fn owned(&self) -> impl Iterator<Item = (&'static FieldInfo, std::ops::Range<u32>)> + '_ {
         self.fields.iter().map(|f| (f, self.at + f.at..self.at + f.at + f.len))
-    }
-
-    /// The first owned byte where `b` differs from `a`, as `(field, offset in the object)`.
-    pub fn first_difference(&self, a: &Mem, b: &Mem) -> Option<(&'static str, u32)> {
-        self.owned().find_map(|(f, r)| {
-            let len = (r.end - r.start) as usize;
-            let (x, y) = (a.read(r.start, len), b.read(r.start, len));
-            x.iter().zip(&y).position(|(p, q)| p != q).map(|k| (f.name, f.at + k as u32))
-        })
     }
 }
 

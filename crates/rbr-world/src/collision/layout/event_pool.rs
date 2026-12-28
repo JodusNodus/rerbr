@@ -2,7 +2,7 @@
 
 use crate::store::Raw;
 
-use super::{BODY_GRID, GRID_TAG};
+use super::GRID_TAG;
 
 /// The partner slot E37EvOps::Emit4DC0 (0x4f4dc0) passes for the first body: the second slot's id and word (+0xa8,
 /// +0xa4), or the first slot's (+0x8c, +0x90) when the second word is 0. Returns `(id, word)`.
@@ -118,16 +118,6 @@ pub fn refresh_materials_for<W: Raw + ?Sized>(
         partner_grid,
     );
     refresh_side(mem, event, EVENT_MATERIAL_B, EVENT_MATERIAL_B + 4, EVENT_MATERIAL_B + 8, body, body_flags, body_grid);
-}
-
-/// E37Refresh4A20 (0x4f4a20) (name ours): refresh both material ids from their owning body's active grid tag.
-pub fn refresh_materials<W: Raw + ?Sized>(mem: &mut W, event: u32) {
-    let body = mem.u32(event + EVENT_BODY);
-    let partner = mem.u32(event + EVENT_PARTNER);
-    let (body_flags, body_grid) = if body != 0 { (mem.u8(body + 0x60), mem.u32(body + BODY_GRID)) } else { (0, 0) };
-    let (partner_flags, partner_grid) =
-        if partner != 0 { (mem.u8(partner + 0x60), mem.u32(partner + BODY_GRID)) } else { (0, 0) };
-    refresh_materials_for(mem, event, body, body_flags, body_grid, partner, partner_flags, partner_grid);
 }
 
 /// E37Test4B20 (0x4f4b20): test for either of the event's two material flags.

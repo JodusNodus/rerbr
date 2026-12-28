@@ -1,116 +1,10 @@
-//! The original's functions the car-body steps call through the host, by role, and the stack locals of the publish
-//! step. The addresses are the exe's; the roles are named by use where the original's meaning is open.
-
-use crate::store::Raw;
-
-/// The virtual target of `obj`'s `slot`: the vtable's word at `4 * slot`.
-pub fn virtual_target<R: Raw + ?Sized>(mem: &R, obj: u32, slot: u32) -> u32 {
-    crate::exe_view::slot(mem.u32(obj), 4 * slot)
-}
-
-/// The vtable slot of an entity's identity getter (it returns `this`).
-pub const IDENTITY_SLOT: u32 = 12;
-
-/// The vtable slot of the damage object's method the publish step calls.
-pub const DAMAGE_PUBLISH_SLOT: u32 = 5;
+//! The original's functions the car-body steps call through the host, by role. The addresses are the exe's;
+//! the roles are named by use where the original's meaning is open.
 
 /// Copies 16 bytes from the argument into `this`.
 pub const VEC4_COPY_FROM: u32 = 0x43C5B0;
 /// Zeroes the 16-byte vector at `this`.
 pub const VEC4_CLEAR: u32 = 0x465D80;
-
-/// The publish step's callees.
-pub mod publish {
-
-    /// The ground probe's distance, m (named by use: the car passes 5.0).
-    pub const PROBE_DISTANCE: f32 = 5.0;
-
-    /// The publish step's stack locals, as offsets from the frame base.
-    pub mod frame {
-        /// The drive line position payload (one word).
-        pub const DRIVE_LINE_PAYLOAD: u32 = 0x18;
-        /// A zero vector.
-        pub const ZERO: u32 = 0x20;
-        /// The walked car vector, then its copy.
-        pub const WALKED: u32 = 0x30;
-        pub const WALKED_COPY: u32 = 0x60;
-        /// The ground direction, then its copy.
-        pub const DIRECTION: u32 = 0x40;
-        pub const DIRECTION_COPY: u32 = 0x70;
-        /// The speed payload (one float).
-        pub const SPEED_PAYLOAD: u32 = 0x50;
-        /// The keeper branch's two composed frames.
-        pub const WORLD_FRAME: u32 = 0x80;
-        pub const BODY_FRAME: u32 = 0x90;
-        /// The car state payload: the sort key, then (16 bytes each) the position copy, the velocity and the angular
-        /// velocity.
-        pub const STATE_PAYLOAD: u32 = 0xA0;
-        pub const POSITION: u32 = 0xB0;
-        pub const VELOCITY: u32 = 0xD0;
-        pub const ANGULAR_VELOCITY: u32 = 0xE0;
-        /// The ground probe's output and distance.
-        pub const PROBE_OUT: u32 = 0xF0;
-        pub const PROBE_DISTANCE: u32 = 0xF4;
-        /// Wheel `i`'s two vectors.
-        pub const WHEEL_A: u32 = 0x100;
-        pub const WHEEL_B: u32 = 0x140;
-
-        /// Wheel `i`'s two vectors' offsets (16 bytes apart per wheel).
-        pub const fn wheel(i: u32) -> (u32, u32) {
-            (WHEEL_A + 0x10 * i, WHEEL_B + 0x10 * i)
-        }
-    }
-
-    /// The addresses of the publish step's locals, from the base of its frame (offsets in `frame`).
-    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    pub struct PublishFrame {
-        pub drive_line_payload: u32,
-        pub zero: u32,
-        pub walked: u32,
-        pub walked_copy: u32,
-        pub direction: u32,
-        pub direction_copy: u32,
-        pub speed_payload: u32,
-        pub world_frame: u32,
-        pub body_frame: u32,
-        pub state_payload: u32,
-        pub position: u32,
-        pub velocity: u32,
-        pub angular_velocity: u32,
-        pub probe_out: u32,
-        pub probe_distance: u32,
-        base: u32,
-    }
-
-    impl PublishFrame {
-        pub fn at(base: u32) -> Self {
-            PublishFrame {
-                drive_line_payload: base + frame::DRIVE_LINE_PAYLOAD,
-                zero: base + frame::ZERO,
-                walked: base + frame::WALKED,
-                walked_copy: base + frame::WALKED_COPY,
-                direction: base + frame::DIRECTION,
-                direction_copy: base + frame::DIRECTION_COPY,
-                speed_payload: base + frame::SPEED_PAYLOAD,
-                world_frame: base + frame::WORLD_FRAME,
-                body_frame: base + frame::BODY_FRAME,
-                state_payload: base + frame::STATE_PAYLOAD,
-                position: base + frame::POSITION,
-                velocity: base + frame::VELOCITY,
-                angular_velocity: base + frame::ANGULAR_VELOCITY,
-                probe_out: base + frame::PROBE_OUT,
-                probe_distance: base + frame::PROBE_DISTANCE,
-                base,
-            }
-        }
-
-        /// Wheel `i`'s two vectors.
-        pub fn wheel(&self, i: u32) -> (u32, u32) {
-            let (a, b) = frame::wheel(i);
-            (self.base + a, self.base + b)
-        }
-    }
-}
 
 /// The setup step's callees: each takes the setup's words for one of the car's members.
 pub mod setup {
@@ -146,8 +40,6 @@ pub mod wiring {
     pub const MOUNTED_REFRESH: u32 = 0x521980;
     /// On the drive, last: a hook that returns at once.
     pub const DRIVE_HOOK: u32 = 0x503AA0;
-    /// The control update on the car (`control::apply_control`).
-    pub const APPLY_CONTROL: u32 = 0x4E91F0;
     /// The damage object's vtable slot the wiring calls first.
     pub const DAMAGE_FIRST_SLOT: u32 = 4;
 }

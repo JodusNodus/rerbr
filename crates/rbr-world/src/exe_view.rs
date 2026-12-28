@@ -1,7 +1,7 @@
 //! The executable's constant data, read-only (`rbr_formats::exe_data`): the vtables, function tables and constants of
 //! `.rdata` that a step reads. It is an input of the step, not state: built once from the exe's words, shared by every
-//! run, never written, and none of the typed state's ranges. The image's copy of `.rdata` is retired
-//! ([`retired`]), so a step reads it through the view, not `Mem`.
+//! run, never written, and none of the typed state's ranges. The runner's image
+//! holds no copy of `.rdata`, so a step reads it through the view, not `Mem`.
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
@@ -115,13 +115,6 @@ pub fn check_static_data(mem: &crate::mem::Mem) {
     }
 }
 
-/// The image's copies of the view's words, named: retired from the image, so no step read reaches them.
-pub fn retired() -> Vec<(Range<u32>, String)> {
-    let statics = STATICS.iter().map(|&(at, name)| (at..at + 4, name.to_string()));
-    let data = STATIC_DATA.iter().map(|(range, name)| (range.clone(), name.to_string()));
-    std::iter::once((RDATA, "exe .rdata (the exe view)".to_string())).chain(statics).chain(data).collect()
-}
-
 fn words() -> &'static [u32] {
     static WORDS: OnceLock<Vec<u32>> = OnceLock::new();
     WORDS.get_or_init(|| {
@@ -141,8 +134,7 @@ fn words() -> &'static [u32] {
 /// its definition, the keeper, `+0x24`, and its step scratch `+0x28`), the physics definition (`g_1659b6c`), the
 /// player's car (`g_8ef660`), the flow object (`g_165fa90`), the damage selection (`g_166084c`) and the season's
 /// skill (the season daemon's +0x8e84, 0 outside a championship; the boot builds no daemon).
-/// The boot builds them from its values (`boot::build`), and their image words are retired with them
-/// ([`Singletons::retired`]); a run reads them through [`Scope`], the boot's construction, which has no scope yet,
+/// The boot builds them from its values (`boot::build`), and their image words are retired with them; a run reads them through [`Scope`], the boot's construction, which has no scope yet,
 /// through the image.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Singletons {
@@ -225,41 +217,9 @@ const SEASON_SKILL_AT: u32 = 0x8E84;
 const MANAGER_WALL_AT: u32 = 4;
 
 impl Singletons {
-    /// The image words these replace, named.
-    pub fn retired(&self) -> Vec<(Range<u32>, String)> {
-        let physics = self.physics;
-        [
-            (SIGNAL_MANAGER, "signal manager"),
-            (TELEMETRY_GLOBAL, "telemetry global"),
-            (CELL_GRID_GLOBAL, "cell grid"),
-            (PHYSICS_GLOBAL, "physics object"),
-            (physics + PHYSICS_STATE_AT, "physics state"),
-            (physics + KEEPER_AT, "physics definition (keeper)"),
-            (physics + STEP_SCRATCH_AT, "physics step scratch"),
-            (PHYSICS_DEF, "physics definition global"),
-            (CURRENT_CAR, "player car"),
-            (FLOW_OBJECT, "flow object"),
-            (DAMAGE_SELECT, "damage selection"),
-            (wall_manager() + MANAGER_WALL_AT, "wall manager's wall"),
-        ]
-        .into_iter()
-        .map(|(at, name)| (at..at + 4, format!("exe singleton: {name}")))
-        .collect()
-    }
-
     /// The player's car (`g_8ef660`).
     pub fn car(&self) -> u32 {
         self.car
-    }
-
-    /// The physics object's definition, the keeper.
-    pub fn keeper(&self) -> u32 {
-        self.keeper
-    }
-
-    /// The wall manager's wall.
-    pub fn manager_wall(&self) -> u32 {
-        self.manager_wall
     }
 }
 
@@ -282,11 +242,6 @@ impl Drop for Scope {
     fn drop(&mut self) {
         RUN.set(self.0);
     }
-}
-
-/// Whether a run after the boot's handover is on this thread (its image is the constant blocks alone).
-pub fn handed_over() -> bool {
-    RUN.get().is_some()
 }
 
 /// The run's capture's field, else `mem`'s word at `at` (the boot's construction).
@@ -322,11 +277,6 @@ pub fn physics_state<R: crate::store::Raw + ?Sized>(mem: &R) -> u32 {
 /// The physics object's definition, the keeper (its `+0x24`).
 pub fn keeper<R: crate::store::Raw + ?Sized>(mem: &R) -> u32 {
     global(mem, |s| s.keeper, |m| m.u32(PHYSICS_GLOBAL) + KEEPER_AT)
-}
-
-/// The physics object's step scratch (its `+0x28`).
-pub fn step_scratch<R: crate::store::Raw + ?Sized>(mem: &R) -> u32 {
-    global(mem, |s| s.step_scratch, |m| m.u32(PHYSICS_GLOBAL) + STEP_SCRATCH_AT)
 }
 
 /// The physics definition (`g_1659b6c`).

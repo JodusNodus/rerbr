@@ -80,17 +80,6 @@ pub trait EmbeddedCalls {
     fn state_rotation(&mut self, state: u32) -> Result<u32, HostUnavailable>;
 }
 
-/// The calls `E51MultiTire::Emit` (0x53d0d0) makes: `Invoke` on each connection of its signal, and the two `E01Log`
-/// messages the emit logs before it stops.
-pub trait EmitCalls {
-    /// `Invoke(sig)` (thiscall, `ret 4`) on the connection `conn`, through the vtable slot at `target`.
-    fn invoke(&mut self, target: u32, conn: u32, sig: u32);
-    /// `E01Log(6, 0, ...)`: an emission while the signal is already emitting.
-    fn log_recursive(&mut self);
-    /// `E01Log(7, 0, ...)`: the count is out of range.
-    fn log_range(&mut self, count: u32);
-}
-
 /// The calls `CWheel::Unk9900` (0x539900) makes outside the wheel. The tyre scratch and the blend ops answer them with
 /// their own memory.
 pub trait BlendCalls {

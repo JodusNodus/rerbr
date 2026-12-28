@@ -81,11 +81,6 @@ const SIBLING: u32 = 0x10;
 const SIBLING_PREV: u32 = 0x14;
 const CHILD_LIST: u32 = 0x18;
 
-/// The sibling after the child at `at` (0 at the end of the list).
-pub fn sibling(mem: &Mem, at: u32) -> u32 {
-    mem.u32(at + SIBLING)
-}
-
 /// `CEntity::E43Vf150` (AppendChild, 0x51a370) on `parent`, with `child`: the stores in the original's order. Returns 1.
 pub fn append_child(mem: &mut Mem, parent: u32, child: u32) -> u32 {
     let list = ChildList {

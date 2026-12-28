@@ -20,7 +20,7 @@ use super::engine_definition::EngineDefinition;
 use super::engine_objects::{EngineObjects, ENGINE_DEF_PTR, ENGINE_OPTIONS_PTR, ENGINE_STATE_PTR};
 use crate::mem::Mem;
 use crate::store::defs::{Defs, Held};
-use crate::store::{Object, Raw, Tabled};
+use crate::store::{Object, Raw};
 
 crate::object! {
     /// `CEngine`'s own words a step changes (the car's `+0x690`). The pedal is the scratch's first `CReal` (`+0x14`),
@@ -184,11 +184,6 @@ impl DamageOptions {
         self.drive_words = words.try_into().expect("the drive block's words");
     }
 
-    /// The block's base address (0 without an engine).
-    pub fn base(&self) -> u32 {
-        self.base
-    }
-
     /// The drive's damage block's base address (the drive's `+0x170`, the car's sensor block at `+0x620`).
     pub fn drive_base(&self) -> u32 {
         self.drive_base
@@ -348,11 +343,6 @@ impl EngineImage {
         EngineStateObj::owned(self.state)
             .filter(move |r| Self::RECORD_WORDS.contains(&(r.start - self.state)))
             .map(|r| (r, "engine state record".to_string()))
-    }
-
-    /// The engine's tables at their addresses, for the twin's compare.
-    pub fn tabled(&self) -> Vec<Tabled> {
-        vec![Tabled::of::<EngineObj>("engine", self.engine), Tabled::of::<EngineStateObj>("engine state", self.state)]
     }
 
     /// The word at the aligned address `at` where `e` holds it; `typed` is borrowed only for an address in its objects.

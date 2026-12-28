@@ -121,11 +121,6 @@ impl<'a> SolidView<'a> {
             || self.car.is_some_and(|c| c.address_word(at).is_some())
     }
 
-    /// The car's typed state, where given.
-    pub(crate) fn car(&self) -> Option<&'a CarOwn> {
-        self.car
-    }
-
     /// The entity table the view reads held words through.
     pub(crate) fn entities(&self) -> &'a Entities {
         self.entities

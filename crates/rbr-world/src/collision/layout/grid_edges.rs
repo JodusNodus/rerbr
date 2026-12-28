@@ -2,7 +2,6 @@
 //! edge-pair walks.
 
 use crate::math::vec::Vec3;
-use crate::mem::Mem;
 use crate::store::Raw;
 
 fn vec3_at<R: Raw + ?Sized>(mem: &R, at: u32) -> Vec3 {
@@ -71,11 +70,6 @@ pub fn edge_edge_sample_bytes<R: Raw + ?Sized>(mem: &R, grid: u32, first: i32, s
 /// The grid's hit word copied to the output.
 pub fn edge_edge_hit_word<R: Raw + ?Sized>(mem: &R, grid: u32) -> u32 {
     u32::from(mem.u8(grid + 0x68f))
-}
-
-/// `EdgeEdge`'s sampled-surface result bytes (`grid+0x688` and `grid+0x689`).
-pub fn store_edge_edge_sample_bytes(mem: &mut Mem, grid: u32, bytes: [u8; 2]) {
-    mem.map(grid + 0x688, &bytes);
 }
 
 pub use crate::collision::grid_edge::{grid_add_edge, EdgeEdgeHit};

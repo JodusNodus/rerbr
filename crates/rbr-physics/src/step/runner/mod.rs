@@ -197,11 +197,6 @@ impl Runner {
         self.singletons.get().map_or_else(|| self.raw.u32(CAR_PTR), |globals| globals.car())
     }
 
-    /// The pointer globals the boot hands over.
-    pub fn globals(&self) -> crate::exe_view::Singletons {
-        self.singletons.get().expect("the globals are taken when the boot hands over")
-    }
-
     /// Whether the runner currently holds typed state.
     pub(crate) fn has_typed(&self) -> bool {
         self.held.borrow().is_some()
@@ -481,11 +476,6 @@ impl Runner {
         &self.mem
     }
 
-    /// The constant blocks the handover captured, none before it.
-    pub fn const_blocks(&self) -> Option<&crate::store::const_blocks::ConstBlocks> {
-        self.consts.as_deref()
-    }
-
     /// Keeps the tyre lab's footprint spans as the boot's image holds them after NGP's init, `typed` the boot's
     /// state and `defs` the definitions the init left, before [`Typed::finish_boot`] freezes the boot's store.
     pub fn keep_tyre_image(&mut self, typed: &Typed, defs: &crate::store::defs::Defs) {
@@ -687,7 +677,6 @@ impl Host for Runner {
             }
             Event::EngineFire => self.captures.push_engine_fire(self.keep_tyre_particles),
             Event::Speech { code } => self.captures.push_speech(code),
-            Event::Damper { strut, signal } => self.captures.push_damper(strut, signal),
         }
     }
 

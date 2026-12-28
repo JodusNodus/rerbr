@@ -214,12 +214,11 @@ pub(crate) fn physical(x: &EvalInput, c: &Loose, soil: Soil, grip: &Grip) -> Eva
     let (vsx, vsy, vr) = brush::slip_velocities(x);
     let (sx, sy) = (vsx / vr, vsy / vr);
     let cal = &c.cal;
-    let cy = brush::stiffness_at(x.fz, x.bulk_temp, x.tread_remaining, x.pressure_factor, cal.cy0, M_CY, cal);
-    let cx = brush::stiffness_at(x.fz, x.bulk_temp, x.tread_remaining, x.pressure_factor, cal.cx0, M_CX, cal);
+    let cy = brush::stiffness_at(x.fz, x.low_mu, cal.cy0, M_CY, cal);
+    let cx = brush::stiffness_at(x.fz, x.low_mu, cal.cx0, M_CX, cal);
     let (ly, lx) = c.levels.at(x.fz);
-    let temp_grip = x.temp_grip / cal.temp_grip_cal;
     let along = if driving_slip(vsx, x.vx, vr) > 0.0 { grip.brake * grip.drive } else { grip.brake };
-    let (mu_y, mu_x) = (ly * temp_grip * grip.side, lx * temp_grip * along);
+    let (mu_y, mu_x) = (ly * x.temp_grip * grip.side, lx * x.temp_grip * along);
     let mut out = brush::patch(x.fz, x.half_length, cx, cy, mu_x, mu_y, sx, sy);
     match soil {
         Soil::Snow => {
@@ -278,8 +277,8 @@ pub(crate) fn physical(x: &EvalInput, c: &Loose, soil: Soil, grip: &Grip) -> Eva
     out
 }
 
-/// The input at the calibration point: load `cal.fz0`, speed `v`, slip angle `alpha` (rad), free rolling, unit radius,
-/// the stiffness factors at 1 and a unit surface.
+/// The input at the calibration point: load `cal.fz0`, speed `v`, slip angle `alpha` (rad), free rolling, unit radius, a
+/// new tread and a dry surface.
 #[cfg(test)]
 fn cal_input(cal: &Calibration, v: f64, alpha: f64) -> EvalInput {
     EvalInput {
@@ -289,17 +288,11 @@ fn cal_input(cal: &Calibration, v: f64, alpha: f64) -> EvalInput {
         vy: v * libm::sin(alpha),
         spin: v * libm::cos(alpha),
         radius: 1.0,
-        bulk_temp: cal.t_cal,
-        tread_remaining: cal.d_cal,
         groove_remaining: 1.0,
-        pressure: 0.0,
-        pressure_factor: cal.pf_cal,
-        wetness: cal.w_cal,
+        low_mu: 1.0,
+        wetness: 0.0,
         water_depth: None,
-        hydroplaning: false,
-        temp_grip: cal.temp_grip_cal,
-        surf_static: cal.surf_s_cal,
-        surf_kinetic: cal.surf_k_cal,
+        temp_grip: 1.0,
     }
 }
 
@@ -322,13 +315,6 @@ pub(crate) mod tests {
             mu_xs: 1.0,
             mu_xk: 0.5,
             slide_slip: 0.2,
-            t_cal: 350.0,
-            d_cal: 1.0,
-            pf_cal: 1.0,
-            w_cal: 0.0,
-            surf_s_cal: 1.0,
-            surf_k_cal: 1.0,
-            temp_grip_cal: 1.0,
             thin_film_loss: brush::THIN_FILM_LOSS,
         };
         let levels = Levels {

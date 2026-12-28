@@ -105,13 +105,6 @@ impl Blocks {
         Some(&b.bytes[o..o + len])
     }
 
-    /// Whether one block holds the whole range `at..at+len` (a partial overlap panics in [`Blocks::slice`]
-    /// terms: this is `slice(..).is_some()` with the same error).
-    #[inline]
-    pub fn owns(&self, at: u32, len: usize) -> bool {
-        self.slice(at, len).is_some()
-    }
-
     /// The solid definition (`CSolid::CDef`) at `def`: a body's, a car's or a wheel's at the start of its own, within
     /// its allocation's `len` bytes (a car body's `CCarBody::CDef` is shorter).
     pub fn add_solid_def(&mut self, mem: &Mem, def: u32, len: u32) {
@@ -141,18 +134,6 @@ impl Blocks {
         let b = self.0.get(k).filter(|b| b.at <= at && at + 4 <= b.end())?;
         let o = (at - b.at) as usize;
         Some(u32::from_le_bytes(b.bytes[o..o + 4].try_into().expect("a word")))
-    }
-
-    /// The word at `at`: an error where no block holds it.
-    #[inline]
-    pub fn word(&self, at: u32) -> u32 {
-        self.get(at).unwrap_or_else(|| panic!("{at:#x} is no held definition word"))
-    }
-
-    /// [`DefBlocks::word`] as a float.
-    #[inline]
-    pub fn float(&self, at: u32) -> f32 {
-        f32::from_bits(self.word(at))
     }
 }
 
@@ -499,12 +480,6 @@ impl WorldDefs {
     #[inline]
     pub fn physics(&self) -> &PhysicsDef {
         &self.physics.as_ref().expect("the physics definition's tail is held").def
-    }
-
-    /// The physics definition's `MaxTimeStep` (the keeper's `+0x1608c`), the step `CTimeKeeper::Check` divides by and
-    /// the game's clock steps.
-    pub fn max_time_step(&self) -> f32 {
-        self.physics().max_time_step
     }
 
     /// The solid definition at `at`, if held.

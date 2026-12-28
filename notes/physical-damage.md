@@ -499,12 +499,12 @@ throttle time. A driver would short-shift and feather the throttle; no autopilot
 coefficient (set on the Fiesta, 3 % spin) is not shown wrong by it: front-drive wear under a person's throttle is not measured. Since 0.1.33 it
 costs a front-drive car grip (open, below).
 
-**2. What grip depended on wear in our tyre at the audit**: nothing (the brush gets `tread_remaining` 1.0). The brush's own terms, which the removed switch
-turned on, are three, all one table's fits (`brush.rs`): the slip stiffnesses × 2.6 / (d + 1.6), the dry peak and sliding friction × (1 + 0.167 (1 - d) (1 - W))
-and the wet partial hydroplaning against new (`wet_loss`). All three read the one tread-left value `d` (1 new): the removed switch was not an extra
+**2. What grip depended on wear in our tyre at the audit**: nothing. The terms the removed switch
+turned on were three, all one table's fits, of which the brush keeps the wet one: the slip stiffnesses × 2.6 / (d + 1.6), the dry peak and sliding friction × (1 + 0.167 (1 - d) (1 - W))
+and the wet partial hydroplaning against new (`wet_loss`). All three took the one tread-left value `d` (1 new): the removed switch was not an extra
 `1 - worn` factor on top, it was `d` itself, so there was nothing to double inside the brush: the dry gain fades with wetness as the wet loss takes over.
 Against NGP's `WearFtr` (grip × (1 - 0.025 to 0.05 × sector wear), tyre type's own, `tyre-evidence.md`) the sign is opposite, and NGP's tyre is not in the
-physical car. Values at the wear a stage gives, from `brush.rs`:
+physical car. Values at the wear a stage gives, from these formulas:
 
 | Tread left d | Slip stiffness | Dry μ | Wet factor against new, 100 / 130 / 160 km/h (W 1) |
 |---|---|---|---|

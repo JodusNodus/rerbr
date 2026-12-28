@@ -135,13 +135,6 @@ pub trait EngineStepHost: IntakeResetHost + CarWalkHost {
     fn debug_flags(&self) -> u32;
 }
 
-/// The call the engine's signal update makes out of the port: the emit on the global signal object, left to the host.
-/// `arg` is the engine's signed rate, which the emit reads through its pointer.
-pub trait SignalHost {
-    /// Returns the word the emit leaves for the caller.
-    fn signal(&mut self, signal_object: u32, arg: u32) -> u32;
-}
-
 /// The lateral term of the pose update: `k[0] * v[1] + k[1] * v[2] + k[2] * v[0]`, zero when that is negative (a NaN stays).
 pub fn lateral_term(k: [f32; 3], v: [f32; 4]) -> f32 {
     let f = (k[0] * v[1] + k[1] * v[2]) + k[2] * v[0];

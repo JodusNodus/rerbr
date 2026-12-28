@@ -96,14 +96,6 @@ impl DamageHandlerOwn {
         false
     }
 
-    /// Hands the word at `at` to another home (a hinge link target registered at attach): returns its value
-    /// where the object held it, and holds it no more.
-    pub fn release(&self, at: u32) -> Option<u32> {
-        let word = self.word(at)?;
-        self.elsewhere.borrow_mut().push(at..at + 4);
-        Some(word)
-    }
-
     /// Hands the words of `range` to another home (an `UpdateMrr` attach's: the damage options' blocks, a strut's
     /// fade pair, a tyre's wear, a wheel's damage record): their values, held here no more.
     pub fn release_range(&self, range: std::ops::Range<u32>) -> Vec<u32> {

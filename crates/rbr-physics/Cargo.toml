@@ -24,7 +24,3 @@ rbr-math = { path = "../rbr-math" }
 rbr-recording = { path = "../rbr-recording" }
 rerbr-car-contract = { path = "../rerbr-car-contract" }
 rerbr-water = { path = "../rerbr-water" }
-memmap2 = "0.9"
-
-[target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_System_Memory"] }

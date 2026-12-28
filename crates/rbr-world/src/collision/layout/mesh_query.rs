@@ -8,46 +8,11 @@ use crate::store::Raw;
 use super::vec_ops::vec4_copy_from;
 use crate::collision::contact_solver::MaterialPair;
 use crate::collision::overlap::SatBox;
-use crate::collision::store::CollisionStore;
-use crate::collision::triangle::{PointTriangle, RayTriangleResult};
 
 pub use crate::collision::mesh::{
-    box_sat_overlap, face_hit, mesh_ray_query, mesh_ray_worklist, mesh_test, node_walk, point_triangle, ray_clear,
-    ray_seeds, ray_triangle, seg_test, segment_hit, segment_query, segment_sweep, segment_test, world_axes_overlap,
+    face_hit, mesh_ray_query, mesh_ray_worklist, mesh_test, node_walk, ray_seeds, seg_test, segment_hit, segment_sweep,
+    segment_test,
 };
-
-/// Stores the ray/triangle result's fields: the normal (+12), `distance` (+32), `u` (+36) and `v` (+40). A miss
-/// leaves the fields it never reached untouched.
-pub fn store_ray_triangle_result<S: CollisionStore>(store: &mut S, at: u32, result: &RayTriangleResult) {
-    if let Some(normal) = result.normal {
-        store.store_vec3(at + 12, normal);
-    }
-    if let Some(distance) = result.distance {
-        store.set_f32(at + 32, distance);
-    }
-    if let Some(u) = result.u {
-        store.set_f32(at + 36, u);
-    }
-    if let Some(v) = result.v {
-        store.set_f32(at + 40, v);
-    }
-}
-
-/// Stores the point/triangle result's fields: the normal (+0xc), `t` (+0x24) and `u` (+0x28), and on a hit 1.0
-/// (+0x20) and the foot (+0).
-pub fn store_point_triangle<S: CollisionStore>(store: &mut S, at: u32, result: &PointTriangle) {
-    store.store_vec3(at + 0xc, result.normal);
-    if let Some(t) = result.t {
-        store.set_f32(at + 0x24, t);
-    }
-    if let Some(u) = result.u {
-        store.set_f32(at + 0x28, u);
-    }
-    if let Some(foot) = result.foot {
-        store.set_f32(at + 0x20, 1.0);
-        store.store_vec3(at, foot);
-    }
-}
 
 /// Loads a separating-axis box: the centre at +0 and the half extents at +12.
 pub fn load_sat_box<R: Raw + ?Sized>(mem: &R, at: u32) -> SatBox {
@@ -69,16 +34,6 @@ pub fn load_material_pair<R: Raw + ?Sized>(mem: &R, object: u32) -> MaterialPair
 /// The material manager that `Tag520940` is called on: the application's +0x24 pointer, plus 0x18.
 pub fn material_manager<R: Raw + ?Sized>(mem: &R) -> u32 {
     crate::exe_view::keeper(mem) + 0x18
-}
-
-/// The vertex base of a collision mesh (+0xa0). Vertex `i` is four floats at `base + 16 * i`.
-pub fn mesh_vertices<R: Raw + ?Sized>(mem: &R, object: u32) -> u32 {
-    mem.u32(object + 0xa0)
-}
-
-/// Mesh tag `index` (+0xb0 + 4 * index).
-pub fn mesh_tag<R: Raw + ?Sized>(mem: &R, object: u32, index: usize) -> u32 {
-    mem.u32(object + 0xb0 + index as u32 * 4)
 }
 
 /// CCollisionMeshOpen::CopyBounds (0x4fb070), thiscall on the mesh with `(a, b)`: its lower bound (+0x70) is copied to

@@ -203,10 +203,6 @@ impl CollisionStore for Mem {
         take_grid_flags(self, body)
     }
 
-    fn query_box_half(&self, query: u32) -> u32 {
-        query + 12
-    }
-
     fn tree_face(&self, link: u32, index: u32) -> u32 {
         link + 0x12 * index
     }
@@ -227,15 +223,6 @@ impl CollisionStore for Mem {
 
     fn ray_vectors(&self, object: u32) -> (u32, u32) {
         (object, object + 0x10)
-    }
-
-    fn clear_ray(&mut self, object: u32) {
-        self.set_u32(object + 0x400, 0);
-        self.set_u32(object + 0x408, 0);
-        self.set_u32(object + 0x40c, 0);
-        self.set_u8(object + 0x68b, 0);
-        self.set_u8(object + 0x68d, 0);
-        self.set_u32(object + 0x680, 0);
     }
 
     fn store_surface_record(&mut self, out: u32, record: &SurfaceRecord) {

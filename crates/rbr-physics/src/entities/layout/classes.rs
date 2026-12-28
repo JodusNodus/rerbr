@@ -2,7 +2,7 @@
 //! objects, and the singleton of the ground. `CHingedRigidBody::CDef` and `CMaterial` give their name and dictionary to
 //! the game's reflection calls (`Vf4c`, `Unk20`), which the bindings answer from here. Of the words here, only the
 //! ground singleton word is an image word a boot writes (`ground_make`); no step reads it, so none is lifted or
-//! retired. The class-name and tweak-dictionary address constants that had no reader in the workspace are pruned.
+//! retired.
 
 pub use crate::ntweak::layout::BASE_VTABLE;
 

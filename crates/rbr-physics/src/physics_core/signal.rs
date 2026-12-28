@@ -1,14 +1,8 @@
-//! The rules of the signal dispatch and of the placement notifications: when an emission traps, which object kind a
-//! placement becomes and which collision-mesh signal it sends. The dispatch itself is in `layout`.
+//! The rules of the signal dispatch and of the placement notifications: which object kind a placement becomes and which
+//! collision-mesh signal it sends. The dispatch itself is in `layout`.
 
 /// The number of slots of a multi-signal; a slot count at or above it is out of range.
 pub const SLOT_COUNT: u32 = 0x20;
-
-/// Whether an emission traps: a count out of range is logged, then the original breaks into the debugger. It does so
-/// only for a signal that has a counter (`has_count`) and is not emitting already (`guard` clear).
-pub fn traps(has_count: bool, guard: u32, count: u32) -> bool {
-    has_count && guard == 0 && count >= SLOT_COUNT
-}
 
 /// The object kind of the cone and of the banner stand, which a placement becomes when its collision grid's name holds
 /// the part (`CONE`, `BANNER_STAND`).

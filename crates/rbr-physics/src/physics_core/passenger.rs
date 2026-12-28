@@ -2,7 +2,6 @@
 //! decoding of a time of day. The objects and the calls around them are in `layout`.
 
 use super::math::Vec4;
-use crate::math::ftol::trunc_i64;
 
 /// One lane of the passenger's spring (named by use): `rate` and `offset` are the lane's two state words, which relax
 /// towards `rate_target` and `offset_target`.
@@ -32,39 +31,6 @@ pub fn spring_step(lane: SpringLane, velocity: f32, dt: f32) -> (f32, f32) {
     let rate = f * k + lane.rate;
     let offset = rate * dt + lane.offset;
     (rate, offset)
-}
-
-/// A time of day split into its parts.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct ClockTime {
-    /// 1 for a time of 0 or above, else -1.
-    pub sign: i32,
-    pub days: u32,
-    pub hours: u32,
-    pub minutes: u32,
-    /// The seconds, with the fraction of the time.
-    pub seconds: f32,
-}
-
-const SECS_PER_DAY: u32 = 86400;
-const SECS_PER_HOUR: u32 = 3600;
-const SECS_PER_MINUTE: u32 = 60;
-
-/// The sign of `time` (s), and its magnitude split into days, hours, minutes and, with the fraction, seconds.
-pub fn decode_time(time: f64) -> ClockTime {
-    let (sign, magnitude) = if 0.0 <= time { (1, time) } else { (-1i32, -time) };
-    let whole = trunc_i64(magnitude) as u32;
-    let fraction = (magnitude - whole as f64) as f32;
-    let day_rest = whole % SECS_PER_DAY;
-    let hour_rest = day_rest % SECS_PER_HOUR;
-    let seconds = (hour_rest % SECS_PER_MINUTE) as f32;
-    ClockTime {
-        sign,
-        days: whole / SECS_PER_DAY,
-        hours: day_rest / SECS_PER_HOUR,
-        minutes: hour_rest / SECS_PER_MINUTE,
-        seconds: fraction + seconds,
-    }
 }
 
 /// The dead zone of the pull, per lane (x, y, z): the offset is pulled back by the part of it past `DEAD_POS` above
@@ -147,12 +113,5 @@ mod tests {
         assert_eq!(dead_band(-0.003, 0.005, -0.005), 0.0);
         assert!((dead_band(0.1, 0.005, -0.005) - 0.095).abs() < 1e-6);
         assert!((dead_band(-0.1, 0.005, -0.005) + 0.095).abs() < 1e-6);
-    }
-
-    #[test]
-    fn decode_time_splits_days_hours_minutes_and_seconds() {
-        let t = decode_time(86400.0 + 2.0 * 3600.0 + 3.0 * 60.0 + 4.5);
-        assert_eq!((t.sign, t.days, t.hours, t.minutes, t.seconds), (1, 1, 2, 3, 4.5));
-        assert_eq!(decode_time(-61.0).sign, -1);
     }
 }

@@ -24,9 +24,3 @@ pub fn push_grid_edge(calls: &mut impl EdgeCalls, car: u32, pushed: bool, grid: 
     calls.add_edge(grid, edge);
     true
 }
-
-/// Pushes the edge, then refreshes the entity with `a`. Returns the new flag and the refresh's result word.
-pub fn refresh_edge(calls: &mut impl EdgeCalls, car: u32, pushed: bool, grid: u32, a: u32) -> (bool, u32) {
-    let pushed = push_grid_edge(calls, car, pushed, grid);
-    (pushed, calls.entity_refresh(car, a))
-}

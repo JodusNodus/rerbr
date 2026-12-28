@@ -1,5 +1,5 @@
 //! The force at a carcass edge's ground hit along the hit's normal, with friction against the part of the edge's velocity
-//! across the normal. The sequences are `layout::edge_forces` and `layout::edge_force`.
+//! across the normal. The sequence is `layout::edge_forces_typed`.
 
 use crate::math::sse;
 use crate::math::vec::Vec4;

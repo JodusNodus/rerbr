@@ -8,7 +8,6 @@ use crate::store::records::Words;
 pub const BODY_DEF_VTABLE: u32 = 0x737bc4;
 pub const BODY_STATE_VTABLE: u32 = 0x737c34;
 pub const BODY_SCRATCH_VTABLE: u32 = 0x737c8c;
-pub const BODY_DEF_SIZE: usize = 0x20;
 pub const STATE_OWNER: u32 = 0x30;
 pub const STATE_REAL: u32 = 0x34;
 
@@ -21,17 +20,6 @@ pub fn body_def_ctor<W: Words + ?Sized>(mem: &mut W, this: u32, name: u32) -> u3
     }
     mem.set_u32(this, BODY_DEF_VTABLE);
     this
-}
-
-/// CBody::CScratch::CScratch (0x4e3440).
-pub fn scratch_ctor(mem: &mut Mem, scratch: u32) -> u32 {
-    mem.set_u32(scratch, BODY_SCRATCH_VTABLE);
-    scratch
-}
-
-/// CBody::CState::GetOwner (0x4e1100).
-pub fn state_owner(mem: &Mem, state: u32) -> u32 {
-    mem.u32(state + STATE_OWNER)
 }
 
 /// Calls outside CState::Unk44 (0x4e33e0, `reset_bounds`): the owner's slot-12 transform (`CEntity::Vf30`, slot 0x30)

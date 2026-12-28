@@ -31,16 +31,6 @@ impl Return {
     pub fn void(eax: u32, pop: u32) -> Self {
         Return { eax, st0: None, pop }
     }
-
-    pub fn float(st0: f64, pop: u32) -> Self {
-        Return { eax: 0, st0: Some(st0), pop }
-    }
-
-    /// A float-returning function that also leaves `eax` (the residue of an argument or `this`, as in the methods of
-    /// `E38Vec` that return `this`).
-    pub fn float_with_eax(eax: u32, st0: f64, pop: u32) -> Self {
-        Return { eax, st0: Some(st0), pop }
-    }
 }
 
 /// The bindings' host, the runner ([`runner::Runner`]): what the ports ask of the game outside their own values: the
@@ -143,71 +133,4 @@ pub(crate) fn aligned_frame(esp: u32) -> u32 {
 pub struct Ctx<'a> {
     pub mem: Mem,
     pub host: &'a dyn Host,
-}
-
-/// An f64 as the x87 holds it: the 64-bit significand with its explicit integer bit, and sign plus 15-bit exponent.
-pub fn extended(x: f64) -> (u64, u16) {
-    let bits = x.to_bits();
-    let sign = ((bits >> 63) as u16) << 15;
-    let exp = ((bits >> 52) & 0x7ff) as u16;
-    let frac = bits & ((1 << 52) - 1);
-    match exp {
-        0 if frac == 0 => (0, sign),
-        0 => {
-            // Subnormal: frac * 2^-1074, normalised so the top bit is the integer bit.
-            let shift = frac.leading_zeros();
-            (frac << shift, sign | (15372 - shift) as u16)
-        }
-        0x7ff if frac == 0 => (1 << 63, sign | 0x7fff),
-        // NaN keeps its payload and is quiet, as `fld` of a double gives.
-        0x7ff => (1 << 63 | 1 << 62 | frac << 11, sign | 0x7fff),
-        _ => (1 << 63 | frac << 11, sign | (exp + 16383 - 1023)),
-    }
-}
-
-/// An x87 register's value as the nearest f64 (exact for every value an f32 or f64 load gives).
-pub fn from_extended(significand: u64, exponent: u16) -> f64 {
-    let sign = if exponent & 0x8000 != 0 { -1.0 } else { 1.0 };
-    let e = (exponent & 0x7fff) as i32;
-    if e == 0x7fff {
-        return if significand << 1 == 0 { sign * f64::INFINITY } else { f64::NAN };
-    }
-    // Two exact scalings keep the exponent of each factor in range.
-    let scale = e - 16383 - 63;
-    sign * significand as f64 * 2f64.powi(scale / 2) * 2f64.powi(scale - scale / 2)
-}
-
-#[cfg(test)]
-pub(crate) mod tests {
-    use super::*;
-
-    #[test]
-    fn extended_of_normals_zeros_and_specials() {
-        assert_eq!(extended(1.0), (1 << 63, 0x3fff));
-        assert_eq!(extended(-2.5), (0xa000_0000_0000_0000, 0xc000));
-        assert_eq!(extended(0.0), (0, 0));
-        assert_eq!(extended(-0.0), (0, 0x8000));
-        assert_eq!(extended(f64::INFINITY), (1 << 63, 0x7fff));
-        assert_eq!(extended(f64::NEG_INFINITY), (1 << 63, 0xffff));
-        assert_eq!(extended(f64::NAN).1 & 0x7fff, 0x7fff);
-        assert_eq!(extended(f64::NAN).0 >> 62, 0b11);
-    }
-
-    #[test]
-    fn extended_of_subnormals_is_exact() {
-        // 2^-1074: integer bit only, exponent -1074 + 16383.
-        assert_eq!(extended(f64::from_bits(1)), (1 << 63, 16383 - 1074));
-        // 3 * 2^-1060.
-        let x = 3.0 * 2f64.powi(-1060);
-        assert_eq!(extended(x), (0xc000_0000_0000_0000, 16383 - 1059));
-    }
-
-    #[test]
-    fn from_extended_inverts_extended() {
-        for x in [1.0, -2.5, 0.0, 1e-300, 3.0 * 2f64.powi(-1060), 0.1f32 as f64, -1e30, f64::INFINITY] {
-            let (s, e) = extended(x);
-            assert_eq!(from_extended(s, e).to_bits(), x.to_bits(), "{x}");
-        }
-        assert!(from_extended(1 << 63 | 1 << 62, 0x7fff).is_nan());
-    }
 }

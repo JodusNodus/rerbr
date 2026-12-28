@@ -32,16 +32,6 @@ impl ParentFrame {
     pub fn load_with<W: SolidWords + ?Sized>(w: &W, parent: u32) -> Self {
         ParentFrame { updates_child: (w.word(parent + ENTITY_FLAGS) as u8) & 0x4 != 0 }
     }
-
-    pub fn load(mem: &Mem, parent: u32) -> Self {
-        ParentFrame { updates_child: mem.u8(parent + ENTITY_FLAGS) & 0x4 != 0 }
-    }
-}
-
-/// The body's state owner word (`CSolid+0x30`, [`Body::state_owner`]): the animation handle a solid's state signal
-/// carries. Not held: the image's word.
-pub fn state_owner(mem: &Mem, this: u32) -> u32 {
-    mem.u32(this + 0x30)
 }
 
 /// The body's fields the sleep step reads and writes.

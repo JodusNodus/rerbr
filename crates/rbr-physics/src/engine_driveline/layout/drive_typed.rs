@@ -13,7 +13,7 @@ use std::ops::Range;
 
 use super::curve::{CurveInput, CurveState};
 use super::drive_def::{brake_scale_at, gear_count_at, gear_ratios_at, lock_max_torque_at, DriveDefinition};
-use super::drive_objects::{Drive, DriveDef, DriveObjects, DriveState, IntLane, Lane, DRIVE_DEF_PTR};
+use super::drive_objects::{Drive, DriveObjects, DriveState, IntLane, Lane, DRIVE_DEF_PTR};
 use super::engine_typed::DamageOptions;
 use super::worker::{
     DriveDamage, DriveOwn, DriveWorker, GearBand, GearWork, RatioRing, WheelBlock, WheelTerm, WorkerDef, WorkerState,
@@ -21,7 +21,7 @@ use super::worker::{
 };
 use crate::mem::Mem;
 use crate::store::defs::Defs;
-use crate::store::{Object, Raw, Real, Tabled};
+use crate::store::{Object, Raw, Real};
 use crate::vcu::layout::{GearRatios, Gearbox, Locks, Outputs, Reals};
 use crate::vcu::store::DriveBlocks;
 
@@ -667,15 +667,6 @@ impl DriveImage {
         own.chain(state).chain(wheels)
     }
 
-    /// The drive's tables at their addresses, for the twin's compare.
-    pub fn tabled(&self) -> Vec<Tabled> {
-        let wheels = (0..WHEELS).map(|k| Tabled::of::<WheelObj>(format!("drive wheel{k}"), wheel_at(self.state, k)));
-        [Tabled::of::<DriveObj>("drive", self.drive), Tabled::of::<DriveStateObj>("drive state", self.state)]
-            .into_iter()
-            .chain(wheels)
-            .collect()
-    }
-
     fn owns(&self, at: u32) -> bool {
         let field = |base: u32, f: fn(u32) -> bool| at.checked_sub(base).is_some_and(f);
         field(self.drive, |o| DriveObj::field_at(o).is_some())
@@ -802,11 +793,6 @@ impl CarDrive {
     /// Whether this is the drive at `drive`.
     pub fn is(&self, drive: u32) -> bool {
         self.image.drive == drive
-    }
-
-    /// The wheel whose block of this drive's state is at `at`, if one is.
-    pub fn wheel_of(&self, at: u32) -> Option<u32> {
-        (0..WHEELS).find(|&k| wheel_at(self.image.state, k) == at)
     }
 
     /// The drive as a store: its state here, its damage block's words in `damage`, its definition and pointers in
@@ -1108,14 +1094,6 @@ impl DriveView<'_> {
         self.at.objects()
     }
 
-    pub fn def(&self) -> DriveDef {
-        let at = self.objects().def;
-        match self.at.held_def(at) {
-            Some(d) => d.accessors,
-            None => DriveDef::load(self.mem, at),
-        }
-    }
-
     pub fn lanes(&self) -> Drive {
         self.at.read(self.mem, DriveTyped::lanes)
     }
@@ -1126,10 +1104,6 @@ impl DriveView<'_> {
 
     pub fn state(&self) -> DriveState {
         self.at.read(self.mem, DriveTyped::drive_state)
-    }
-
-    pub fn store_state(&mut self, value: &DriveState) {
-        self.at.write(self.mem, |d, _| d.set_drive_state(value))
     }
 
     pub fn worker(&self) -> DriveWorker {

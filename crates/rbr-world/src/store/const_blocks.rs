@@ -1,5 +1,5 @@
 //! The constant blocks (`ConstBlocks`): the only image words a step or presentation reads after the boot hands over,
-//! named per owner, copied from the boot's image where the typed state is built ([`ConstBlocks::capture`]). They are
+//! named per owner, taken from the boot's values where the typed state is built. They are
 //! boot-built words no run writes and no typed home holds yet: the NGP collision system copies, the drive2-style
 //! brake wall's tree outside the `.col` image, the car's and the bodies' member words (pointers and the dispatching
 //! vtables), the flow object's words and the collect object's extents. The runner's image after the handover is
@@ -7,13 +7,12 @@
 //!
 //! The set only shrinks: each owner's words leave it when a typed home or a decoded definition takes them.
 
-use std::ops::Range;
 use std::sync::Arc;
 
 use crate::mem::{Backend, Mem};
 use crate::store::defs::Blocks;
 
-/// The named ranges, read once from the boot's image.
+/// The named ranges, as the boot leaves them.
 #[derive(Debug, Default)]
 pub struct ConstBlocks {
     blocks: Blocks,
@@ -23,29 +22,11 @@ pub struct ConstBlocks {
 }
 
 impl ConstBlocks {
-    /// The `ranges` as `mem` holds them.
-    pub fn capture(mem: &Mem, ranges: impl IntoIterator<Item = (Range<u32>, &'static str)>) -> Self {
-        let mut blocks = Blocks::default();
-        for (range, name) in ranges {
-            blocks.add(mem, range.start, range.end - range.start, name);
-        }
-        Self {
-            blocks,
-            #[cfg(feature = "image-survey")]
-            reads: Default::default(),
-        }
-    }
-
-    /// Holds `words` (address, value, owner), decoded at the boot rather than read from its image.
+    /// Holds `words` (address, value, owner), decoded at the boot.
     pub fn insert_words(&mut self, words: &[(u32, u32, &'static str)]) {
         for &(at, value, name) in words {
             self.blocks.insert(at, &value.to_le_bytes(), name);
         }
-    }
-
-    /// Each block's address, name and bytes, in address order.
-    pub fn chunks(&self) -> impl Iterator<Item = (u32, &'static str, &[u8])> + '_ {
-        self.blocks.chunks()
     }
 
     /// An image of the blocks alone, with NGP's runtime (`runtime`) where the boot's image has one.
