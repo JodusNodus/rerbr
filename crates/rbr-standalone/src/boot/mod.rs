@@ -182,12 +182,6 @@ pub struct CarSource {
 }
 
 impl Race {
-    /// Whether the car's physics has its model's origin: a pack's and a retail car's do, as the game draws and collides
-    /// the model there. A car of our own spec has the spec's (our Golf's is 11 cm lower than its model's).
-    pub fn at_model_origin(&self) -> bool {
-        self.car_source.as_ref().is_none_or(|source| source.pack.is_some())
-    }
-
     /// How high the car model's origin is over its spec's on our physical car, m. A pack's and a retail car's specs have the
     /// model's own, as the game draws and collides the model there. The other specs (ours, and imports) have theirs on
     /// the ground at the ride the car is modelled at, and their models the ground at `ground_z` (`docs/cars.md`).
