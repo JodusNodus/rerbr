@@ -95,8 +95,8 @@ all-terrain tyre, so the rig rows test the model's shape and the rally telemetry
 | Longitudinal over cornering stiffness | 1.4, ×1.1 on hard surfaces | MF and TMeasy sets 1.62 and 1.15; the 1.1 from the braking peak's slip (band floor κ 0.08) | proxy |
 | Peak force load exponents `N_MU_Y`, `N_MU_X` | 0.87, 0.93 | Goodyear sweep; partly fitted to NGP's load tables | proxy, NGP-fit |
 | Stribeck curve `V_S`, exponent, Coulomb ratio, decay | 7 m/s, 3, 0.8, 0.008 | Fitted to TRL PPR496: locked over peak 0.73-0.82, 0.66-0.76, 0.59-0.67 at 32, 64, 100 km/h | set to match |
-| Lateral fall by slip `slide_slip` | 0.2 (Classic 0.3) | Rolling tyres past the peak (`tyre-evidence.md` "The fall past the side peak"); no speed effect (SAE 760029) | set to match, owner decision 2026-12-26 |
-| Lateral fall on wet, `WET_SLIDE_SLIP`, `WET_LEAD_LOSS` | 1.5, 0.4 | 0.97 of the wet peak at 20° (SAE 2006-01-0559), 0.955 at 21° (Beauregard & McNall), 0.87 at 32° (TRR 621) | set to match |
+| Lateral fall by slip `slide_slip`, dry | 0.3 on dry tarmac tyres and Classic, 0.2 on the others | Rolling tyres past the peak (`tyre-evidence.md` "The fall past the side peak"); no speed effect (SAE 760029) | set to match, owner decisions 2026-12-26, 12-28 |
+| Lateral fall on wet, `slide_slip`'s wet value, `WET_LEAD_LOSS` | 0.5 (Classic 0.75), 0.4 | 0.97 of the wet peak at 20° (SAE 2006-01-0559), 0.955 at 21° (Beauregard & McNall), 0.87 at 32° (TRR 621) | set to match |
 | Carcass stiffness and damping | 450 kN/m; 1000 and 425 N·s/m | MF-Swift sets 288-382 kN/m, measured 163-234; Rill's passenger values | proxy, range 350-550 ours |
 | Lateral relaxation | carcass `Cα / (1.5 R)` | Bench 0.3-0.9 m; ours 0.48 m | proxy |
 | Camber thrust over cornering stiffness | 0.05 | MF 6.1 example 0.047-0.052; brush theory 0.031-0.055 | proxy (one set) |
@@ -112,14 +112,14 @@ all-terrain tyre, so the rig rows test the model's shape and the rally telemetry
 | Row | Physical | NGP | Band | Kind |
 | --- | --- | --- | --- | --- |
 | Cornering stiffness load exponent | 0.651 | 0.359 | 0.56-0.91 | proxy |
-| Peak slip angle | 7.2° | 9.5° | 5.6-8.5° | inferred |
+| Peak slip angle | 7.75° | 9.5° | 5.6-8.5° | inferred |
 | Relaxation length | 0.48 m | 0.12 m | 0.3-0.9 m | measured |
 | Slide direction at 2°, 5°, 8° | 0.116, 0.292, 0.469 | 0.169, 0.415, 0.653 | 0.10-0.13, 0.25-0.31, 0.42-0.48 | measured |
 | Side force kept at 5° and half peak braking | 0.95 | 0.83 | 0.86-0.95 | measured |
-| Locked over peak, dry, 32 / 64 / 100 km/h | 0.816, 0.749, 0.692 | 0.780 at all | 0.73-0.82, 0.66-0.76, 0.59-0.67 | measured |
+| Locked over peak, dry, 32 / 64 / 100 km/h | 0.807, 0.740, 0.683 | 0.780 at all | 0.73-0.82, 0.66-0.76, 0.59-0.67 | measured |
 | Locked over peak, wet, 64 / 100 km/h | 0.575, 0.520 | 0.780 | 0.52-0.57, 0.49-0.52 | measured |
-| Side force at 10.5° over peak | 0.954 | 0.997 | 0.88-0.97 | measured |
-| Side force at 30° over peak | 0.828 | 0.865 | 0.73-0.90 | proxy |
+| Side force at 10.5° over peak | 0.976 | 0.997 | 0.88-0.99 | measured |
+| Side force at 30° over peak | 0.829 | 0.865 | 0.73-0.90 | proxy |
 | Damp over dry peak | 0.821 | 0.908 | 0.70-0.85 | proxy |
 | Pneumatic trail load exponent | 0.95 | 0.59 | 0.90-1.05 | model |
 | 100-0 km/h at threshold slip (Fiesta) | 29.4 m (0.1.44) | 30.3 m | 36.3-41.7 m (road tyres) | proxy |
@@ -424,7 +424,7 @@ Places where the model departs from a source or from NGP on purpose. Each should
 | Tread temperature does not act on gravel or snow force | The shear plane is in the soil | 0.1.21 |
 | Soft gravel tyre loses on dry gravel by its wear, not by a fixed 2.4 % | Direction sourced, size not | Owner, 2026-12-24 |
 | Damp gravel grips as dry | Sprinkled gravel measures at or above dry | Owner, 2026-11-09 |
-| Side force on tarmac falls to 0.83 of the peak at 30° | Rolling tyres past the peak (`tyre-evidence.md` "The fall past the side peak"); it replaces the high hold of 2026-11-08 and 11-10 | Owner ("whatever is realistic"; the measured range's upper part), 2026-12-27 |
+| Side force on tarmac falls to 0.83 of the peak at 30° | Rolling tyres past the peak (`tyre-evidence.md` "The fall past the side peak"); it replaces the high hold of 2026-11-08 and 11-10 | Owner ("whatever is realistic"; the measured range's upper part), 2026-12-27; later on the way there, 2026-12-28 |
 | Dry and wet tarmac tyres have separate wet-speed losses; two dry ones, soft and medium, differ by working window and wear; no hard one | The WRC allows two dry compounds; the makers publish windows, no grip or wear | Owner, 2026-12-13, 12-23 |
 | Peak friction does not move with pressure | Three published sets disagree in sign | 2026-12-17 |
 | Wear costs grip, softs wear 1.5 times as fast and overheated ones faster still, sizes guessed | No measurement on a rally tyre; without them the harder compounds have no use | Owner, 2026-12-24 |

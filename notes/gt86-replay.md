@@ -82,6 +82,32 @@ inside: the gas temperature the pressure gives. Session means after five minutes
   cornering stiffness is 7-9 % low (worked out, not measured). The carcass it would follow warms as the real gas does.
 - Track tyres on a road car: warm-up and window carry over as mechanisms, not as a rally tyre's temperatures.
 
+## Grip against slip angle
+
+Sideslip is not logged; it is the GPS course rate less the gyro's (over 0.874), zeroed on the straights, moved to the axles from the
+antenna (2.15 m ahead of the rear axle, fitted). Scripts and README: `~/rerbr-dev/hunt-analysis/scripts/slip-curve/`.
+
+- **Can it be trusted?** The same method on the Revs cars, whose slip was measured: within 0.5° (250 LM) and 0.7° (Corvette) 90 % of
+  the time, 0.2-0.3° low, up to 7° only. Beyond 8° only the GT86 itself: Doppler against positions 0.6° apart (median), against the
+  accelerometer over 1.5 s slope 0.98, r 0.88.
+
+| Front axle, side force over load | 2° | 4° | 6° | 8° | 10° |
+| --- | --- | --- | --- | --- | --- |
+| Real | 0.63 | 1.00 | 1.14 | 1.16 | 1.15 |
+| Physical 0.1.57 | 0.77 | 1.07 | 1.17 | 1.18 | 1.13 |
+
+| Rear axle in slides, total force over the same corner's at 5.5-8° | 8-10° | 10-13° | 13-20° |
+| --- | --- | --- | --- |
+| Real (80 % range; corners) | 1.00 (0.99-1.01; 74) | 0.97 (0.96-1.00; 34) | 0.97 (0.90-0.99; 9) |
+| Physical 0.1.57, `slide_slip` 0.2 | 0.98 | 0.94 | 0.91 |
+| 0.1.58, 0.3 | 0.99 | 0.97 | 0.93 |
+
+- **The peak's height holds; past it ours fell too early.** The real rear keeps more than 0.2 gives in all eight variants of the
+  uncertain inputs and all six of slip source and scale (1-6 points; three of the six leave room for none). Changed in 0.1.58
+  ([tyre-evidence.md](tyre-evidence.md#the-fall-past-the-side-peak)).
+- Below 5° the real front is softer: partly its steering and suspension giving, not told apart, so left alone.
+- The replay on 0.1.58: gentle 28.1 %, medium 19.8, near the limit 17.6, direction change 17.8, all but slides 17.9, slides 52.4.
+
 ## Two Revs cars: does the steering give?
 
 `harness/revs_replay.py`: a 1963 Corvette Grand Sport (5 outings, 102 min, Palm Beach and Laguna Seca) and a 1965 Ferrari
@@ -110,9 +136,11 @@ deg (steering less wheelbase x yaw / speed; needs no sideslip sensor):
 - **The yaw error is no judge here**: 54 % (Corvette) and 49 % (250 LM), because the car spins 41 and 15 times where the
   driver caught it. All that adds understeer lowers it, compliance too, also on the Corvette whose balance it spoils. A tenth more grip
   leaves 7 and 2 spins; the Corvette without its differential's lock under power 5.
-- **Grip: the first real check of `classic-tarmac`'s level.** Most lateral g held for 1 s: 250 LM 1.02-1.13 by outing, ours 1.13
-  (1.08-1.17 over the guesses); Corvette 1.19-1.24 at Palm Beach (up to 0.03 of it the road's slope), ours 1.04 (1.01-1.11).
-  Right for one, 10-15 % low for the other, which is why that one spins. Race tyres, not named: no reason to move it.
+- **Grip: the first real check of `classic-tarmac`'s level**, front axle side force over load at the same slip angle, 4 / 6 / 8°:
+  Corvette 0.96 / 1.07 / 1.14 (Laguna Seca alone 1.07 at 8°), ours 0.94 / 1.05 / 1.07; 250 LM 0.79 / 0.92 / 1.00, ours 0.99 / 1.11 / 1.14
+  and still climbing at 10° where ours is past its peak. Right for one, about 15 % high for the other. Race tyres, not named: no
+  reason to move it. (Until 2026-12-28 this said 10-15 % low for the Corvette, from the most g held for 1 s, 1.19-1.24 against
+  ours 1.04: a best moment, not the tyre's level. So low grip does not explain its spins.)
 - **Power and brakes in a turn: no common error.** Extra rear slip at the same lateral g, scratch analysis, 80 % range by bootstrap:
   on power (0.25-0.5 g) Corvette 25 % (18-39), ours 28; 250 LM 2 % (-4-6), ours 26, and still 10 with a fifth more grip and no
   differential lock. On the brakes 8 % (1-19) and 14; -4 % (-8-2) and 10. The 250 LM's is not explained.

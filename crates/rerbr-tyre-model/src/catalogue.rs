@@ -60,7 +60,7 @@ pub struct BrushData {
     /// Cornering stiffness at `fz0` over `fz0`, per rad.
     pub c_alpha: f64,
     /// [`Calibration::slide_slip`].
-    pub slide_slip: f64,
+    pub slide_slip: [f64; 2],
     /// [`Calibration::thin_film_loss`].
     pub thin_film_loss: f64,
 }

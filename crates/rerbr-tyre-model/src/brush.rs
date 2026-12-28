@@ -124,13 +124,8 @@ pub fn friction_sliding_speed(vs: f64, vr: f64) -> f64 {
     }
 }
 
-/// How much further a tyre slips before it loses its static friction's lead sideways ([`Calibration::slide_slip`]) on a
-/// fully wet road, and the share of that lead water takes from the start ([`lateral_static_share`]). One radial on
-/// Calspan's belt keeps 0.75 of its side peak at 20° dry and 0.97 wet, its peak 0.71 of the dry one (Salaani et al., SAE
-/// 2006-01-0559, Figs 14-15: water cools the sliding rubber); 0.955 at 21° and 0.87 at 32° on two other tyres (Beauregard
-/// & McNall 1973; Bergman, TRR 621). Ours 0.93 and 0.86. The second holds the wet peak where WRC's rain drives set it
-/// ([`THIN_FILM_LOSS`]).
-pub const WET_SLIDE_SLIP: f64 = 1.5;
+/// The share of the static friction's lead sideways that a fully wet road takes from the start
+/// ([`lateral_static_share`]): it holds the wet peak where WRC's rain drives set it ([`THIN_FILM_LOSS`]).
 pub const WET_LEAD_LOSS: f64 = 0.4;
 /// The lowest speed, m/s, the lateral transition follows the slip at (SAE 760029's 10 km/h): under it the sliding speed
 /// itself counts, so a tyre creeping on a parked car keeps its static friction.
@@ -146,7 +141,8 @@ pub fn longitudinal_static_share(vs: f64) -> f64 {
 /// effect on side force beyond 4° over 10-121 km/h). Slid out, both axes have one friction, as a locked and a rolling
 /// tyre have at 90° (Bergman, TRR 621, 1976).
 pub fn lateral_static_share(vs: f64, v: f64, w: f64, cal: &Calibration) -> f64 {
-    let slip = vs / (cal.slide_slip * (1.0 + WET_SLIDE_SLIP * w) * v.max(SLIDE_SLIP_V_MIN));
+    let [dry, wet] = cal.slide_slip;
+    let slip = vs / ((dry + (wet - dry) * w) * v.max(SLIDE_SLIP_V_MIN));
     (1.0 - WET_LEAD_LOSS * w) * libm::exp(-slip * slip)
 }
 
@@ -240,9 +236,12 @@ pub struct Calibration {
     /// Longitudinal friction's static and kinetic levels (as the lateral ones).
     pub mu_xs: f64,
     pub mu_xk: f64,
-    /// The slip, sin α on a rolling wheel, that leaves 1/e of the lateral static level's lead over the kinetic one
-    /// ([`lateral_static_share`]).
-    pub slide_slip: f64,
+    /// The slip, sin α on a rolling wheel, that leaves 1/e of the lateral static level's lead over the kinetic one, on a
+    /// dry road and a fully wet one ([`lateral_static_share`]). Wet, a tyre slips further: one radial on Calspan's belt
+    /// keeps 0.75 of its side peak at 20° dry and 0.97 wet, its peak 0.71 of the dry one (Salaani et al., SAE 2006-01-0559,
+    /// Figs 14-15: water cools the sliding rubber); 0.955 at 21° and 0.87 at 32° on two other tyres (Beauregard & McNall
+    /// 1973; Bergman, TRR 621). The rally tyres' 0.5 gives 0.93 and 0.86.
+    pub slide_slip: [f64; 2],
     /// The tyre's thin-film loss, per m/s at W = 1 ([`THIN_FILM_LOSS`]; a tarmac tyre's is its type's own).
     pub thin_film_loss: f64,
 }
@@ -779,7 +778,7 @@ mod tests {
             mu_yk: 1.0,
             mu_xs: 1.3,
             mu_xk: 1.0,
-            slide_slip: 0.2,
+            slide_slip: [0.2, 0.5],
             thin_film_loss: THIN_FILM_LOSS,
         }
     }
