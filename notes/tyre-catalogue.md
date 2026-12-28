@@ -511,8 +511,8 @@ Each is its Pro tyre with less grip, softer and gentler past the peak; one compo
 | `classic-snow` (rally studs) | 6 | 0.95 | 0.70 packed snow, 0.72 ice |
 
 - The levels are the owner's (2026-12-26). **No period rally tyre has a published grip test.** Dry tarmac rests on two
-  semi-slick tests on different cars, 1.11 g (2005) against 1.30 (2026); two 1960s race cars' logs put it right for one and
-  10-15 % low for the other ([gt86-replay.md](gt86-replay.md)); the rest are estimates. Values and grades:
+  semi-slick tests on different cars, 1.11 g (2005) against 1.30 (2026); two 1960s race cars' logs, at the same slip
+  angle, put it right for one and about 15 % high for the other ([gt86-replay.md](gt86-replay.md)); the rest are estimates. Values and grades:
   `data/tyres/SOURCES.md` "The Classic set".
 - Check: `the_classic_tyres_hold_their_share_of_the_pro_ones` (`rerbr-car-physics`, `tyre_ranges.rs`).
 - A profile of its own (`--physics physical-classic`, `PHYSICAL_CLASSIC`) on the physical car's version, so records, ghosts, times,
