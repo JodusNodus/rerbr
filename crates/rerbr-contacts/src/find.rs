@@ -26,6 +26,9 @@ pub fn ground_friction(class: u32, on_soil: bool) -> f32 {
 /// A point behind a ground face counts as touching only this shallow (m), unless it crossed the face since the last
 /// step: deeper is the other side of the ground mesh, not a contact.
 pub(crate) const SHALLOW: f32 = 0.25;
+/// A ground face looking up more than this (its normal's z) is a floor: what is above it is outside, whichever way a point
+/// came to be under it. A guess, the 60 degrees past which the wheels take a face for a wall.
+const FLOOR: f32 = 0.5;
 /// A point keeps the side it was met at ([`held`]): a face or plane within this angle's cosine of that normal is taken
 /// before a less deep one that is not (the solver's setting: a point inside a thin wall past its middle would otherwise be
 /// pushed on through it, and the car pinned between the wall's two sides).
@@ -190,7 +193,7 @@ pub fn find_held(
         let p = now.point(k);
         let was = prev.filter(|b| b.samples() == now.samples()).map(|b| b.point(k));
         let h = held.get(k).copied().flatten();
-        let mut best = scan(p, was, &tris, Some(&reach), SHALLOW, h);
+        let mut best = scan(p, was, &tris, Some(&reach), SHALLOW, h, was.filter(|_| h.is_none()));
         // ... and against the hulls: the face it is least deep behind (its held side first), or the face it crossed.
         let better = |best: &Option<Contact>, n: Vec3, depth: f32| {
             best.is_none_or(|q| before(rank(n, depth, h), rank(q.normal, q.depth, h)))
@@ -291,7 +294,7 @@ pub(crate) fn ground_contact(
     shallow: f32,
     held: Option<Vec3>,
 ) -> Option<Contact> {
-    scan(p, was, tris, None, shallow, held)
+    scan(p, was, tris, None, shallow, held, None)
 }
 
 /// Each face's bounds grown by `shallow` and a margin for the float error of the tests below: where a point behind the
@@ -302,7 +305,9 @@ pub(crate) fn reaches(tris: &[Face], shallow: f32) -> Vec<(Vec3, Vec3)> {
 }
 
 /// [`ground_contact`] over `tris`, those whose `reach` box (`reaches`) the point's and its last place's bounds miss
-/// skipped: they could not have been a hit (a miss changes nothing), so the result is the same, found faster.
+/// skipped: they could not have been a hit (a miss changes nothing), so the result is the same, found faster. `free` is where
+/// the point was at the last step if it touched nothing there: a steep face or a ceiling it was behind then is one it comes at
+/// from its back (a sheet wound the other way, the road's underside), which does not take it.
 fn scan(
     p: Vec3,
     was: Option<Vec3>,
@@ -310,6 +315,7 @@ fn scan(
     reach: Option<&[(Vec3, Vec3)]>,
     shallow: f32,
     held: Option<Vec3>,
+    free: Option<Vec3>,
 ) -> Option<Contact> {
     let (low, high) = was.map_or((p, p), |w| (p.min(w), p.max(w)));
     let mut best: Option<Contact> = None;
@@ -330,7 +336,12 @@ fn scan(
         // A crossing counts even through a thin wall; not up through a ceiling over its own floor (the road's sheet).
         let hit = match crossed {
             true => n.z >= 0.0 || !shielded(p, n, -d, tris),
-            false => -d < shallow && in_triangle(p, a, b, c, n) && !shielded(p, n, -d, tris),
+            false => {
+                -d < shallow
+                    && (n.z > FLOOR || free.is_none_or(|w| n.dot(w - a) >= 0.0))
+                    && in_triangle(p, a, b, c, n)
+                    && !shielded(p, n, -d, tris)
+            }
         };
         if hit {
             best = Some(Contact::new(p, n, -d, source));
@@ -513,8 +524,9 @@ mod tests {
                 let p = Vec3::new(next(10.0), next(10.0), next(1.5));
                 let was = (k % 2 == 0).then(|| p + Vec3::new(next(0.6), next(0.6), next(0.6)));
                 let held = (k % 3 == 0).then_some(Vec3::Z);
-                let plain = scan(p, was, &tris, None, SHALLOW, held);
-                assert_eq!(scan(p, was, &tris, Some(&reach), SHALLOW, held), plain, "{p:?} {was:?}");
+                let free = was.filter(|_| k % 4 == 0);
+                let plain = scan(p, was, &tris, None, SHALLOW, held, free);
+                assert_eq!(scan(p, was, &tris, Some(&reach), SHALLOW, held, free), plain, "{p:?} {was:?}");
                 found += usize::from(plain.is_some());
             }
         }
@@ -608,6 +620,37 @@ mod tests {
         let kept = find_held(&now, None, &held, &g, &Scenery::default(), &[]);
         let points: Vec<&Contact> = kept.iter().filter(|c| c.lattice.is_some()).collect();
         assert!(!points.is_empty() && points.iter().all(|c| c.normal.x < -0.99), "{kept:?}");
+    }
+
+    /// The back of a sheet of the ground mesh (AC's walls, a wall of one side only) does not take a point that comes at it
+    /// from behind or passes by; its front stops one, on which the point then stays.
+    #[test]
+    fn a_ground_sheet_does_not_pull_in_what_comes_from_behind_it() {
+        // At x = 0, looking along +x (the box comes from -x) or back at the box.
+        let sheet = |out: f32| {
+            let v = [[0.0, -10.0, -10.0], [0.0, 10.0, -10.0], [0.0, 0.0, 20.0]];
+            let [p, q, r] = v.map(Vec3::from_array);
+            if (r - p).cross(q - p).x * out > 0.0 {
+                [v]
+            } else {
+                [[v[0], v[2], v[1]]]
+            }
+        };
+        let box_at = |x: f32| boxed(Vec3::new(x - 2.0, 0.0, 0.5), Vec3::new(2.0, 1.0, 0.5));
+        let mut met = [0, 0];
+        for (k, out) in [1.0, -1.0].into_iter().enumerate() {
+            let ground = sheet(out);
+            let (mut prev, mut held) = (box_at(-0.4), Vec::new());
+            for step in 1..60 {
+                let now = box_at(-0.4 + 0.01 * step as f32);
+                let contacts = find_held(&now, Some(&prev), &held, &ground, &Scenery::default(), &[]);
+                assert!(contacts.iter().all(|c| c.normal.x < 0.0), "facing {out}, step {step}: {contacts:?}");
+                met[k] += usize::from(!contacts.is_empty());
+                held = super::held(&contacts, &held);
+                prev = now;
+            }
+        }
+        assert!(met[0] == 0 && met[1] > 15, "{met:?}");
     }
 
     /// A car's front sinking onto a pole past its middle: the points beside the pole are pushed aside or back, none on

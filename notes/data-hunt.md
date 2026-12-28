@@ -53,8 +53,8 @@ The packs' springs are 10-36 % off their makers' base sheets either way, inside 
 2. **Road position.** Rally1 times 2022-26 (8300, places 8 and later as the base): on gravel the first car loses 1.0 % of the
    time, the second 0.8, the third 0.6, the seventh none; Sweden's second pass 1.9 % for the first; on tarmac the first
    passes gain 0.6 %. Ours has none in the driving.
-3. **NGP's bumps are one wave each** (0.35-1 m). A road of the same roughness has about half of that height within an octave of
-   one length and the rest spread over the others.
+3. **NGP's bumps are one wave each** (0.35-1 m). Ours are spread over 2 m to 0.12 m since 0.1.52, the gravels 40 % lower
+   (`notes/physical-car.md` "The ground's bumps"); the feel is the user's to judge.
 4. **Our cars** (rerbr-cars):
    - Lancia 037: Pininfarina's tunnel, a prototype with a wheel on its roof: Cx 0.558, lift 0.244 front and 0.109 rear. Ours
      has no lift; for the Evolution's spoiler there is no figure.
