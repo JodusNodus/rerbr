@@ -110,7 +110,7 @@ not engine or tyre faults.
   impulse (`ac-physics-driveline.md` section 1, AC's model; the same algebra applies to ours).
 - Driveline inertias: reflect every rotating mass to one shaft by ratio squared
   (`cossalter-motorcycle-dynamics` tyre-library; `ac-physics-driveline.md` section 1). Core has
-  gearbox inertia [input, output] and engine inertia, and (spec v4) `tyres[a].spin_inertia` per wheel
+  gearbox inertia [input, output] and engine inertia, and `tyres[a].spin_inertia` per wheel
   (AC's `ANGULAR_INERTIA`). NGP states none: its wheels are a fixed 1.0 kg m2 each (the drive state's
   tweak default, `engine_driveline/layout/construct.rs`, never overwritten) plus the reflected
   driveline. Where the core has none our default is the EU light-duty coast-down's rotating mass,

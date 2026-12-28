@@ -9,7 +9,7 @@
 # a car's FMOD bank still plays the voices it has (rbr_sound::fmod::FmodCar::replaces and mute act on the voices,
 # whichever set backs them).
 # Usage: scripts/launcher.sh [--data DIR] [--viewer PATH] [--standalone PATH] [--physics NAME] [--list]
-# (--physics experimental: every drive of this session with the experimental engine and brush tyre, unsaved setting.)
+# (--physics ngp or physical: every drive of this session with it, unsaved setting.)
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/dev-env.sh"
 root=$(cd "$(dirname "$0")/.." && pwd)
