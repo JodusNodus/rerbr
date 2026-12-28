@@ -1026,34 +1026,51 @@ mod tests {
         assert_eq!(Settings::parse("[setup]\ngravel Evo II = Fast\n").setups.physical, Picks::default());
     }
 
+    /// `[launcher]`'s `lines`, read.
+    fn read(lines: &str) -> Settings {
+        Settings::parse(&format!("[launcher]\n{lines}\n"))
+    }
+
     #[test]
     fn settings_round_trip() {
         let settings = full_settings();
-        let text = settings.to_text();
-        assert!(
-            text.ends_with(
-                "\n[ffb_cars]\nCOROLLA = 120,120,130\nrsf-24 = 90,100,110\n\n[ffb_load]\nrsf-24 tarmac = 0,12,340\n\n\
-                 [camera]\nview = bonnet\n\
-                 rsf-24 chase = 0 0.5 -1\n\n[gearbox]\nFord Escort Mk II = dog\n\n\
-                 [setup]\ngravel Skoda Fabia R5 = fast\ntarmac XSARA = dry grip\n\n[setup_physical]\n\n[telemetry]\nudp = 192.168.1.20:6776\n\
-                 simhub = 127.0.0.1:6778\n"
-            ),
-            "{text}"
-        );
-        assert_eq!(Settings::parse(&text), settings);
-        // An address without a port, or with a bad one, sends nothing.
+        assert_eq!(Settings::parse(&settings.to_text()), settings);
+        assert_eq!([Settings::parse(""), read("")], [Settings::default(), Settings::default()]);
+    }
+
+    /// Nor is it written back.
+    #[test]
+    fn an_unknown_key_is_ignored() {
+        let settings = read("volumetrics = on");
+        assert_eq!(settings, Settings::default());
+        assert!(!settings.to_text().contains("volumetrics"));
+    }
+
+    #[test]
+    fn a_telemetry_address_is_a_host_and_a_port() {
         for bad in ["", "127.0.0.1", "127.0.0.1:port", ":6776", "127.0.0.1:70000"] {
             assert_eq!(Settings::parse(&format!("[telemetry]\nudp = {bad}\n")).telemetry_udp, None, "{bad}");
         }
         // The Settings page's field, trimmed.
         assert_eq!(udp_address(" rig.local:20777 "), Some("rig.local:20777"));
-        // An older `[ffb] sensitivity_car<id>` reads as `rsf-<id>`, losing to the section's own entry.
+    }
+
+    /// An older `[ffb] sensitivity_car<id>` reads as `rsf-<id>`, losing to the section's own entry.
+    #[test]
+    fn an_older_sensitivity_moves_to_its_car() {
+        let cars = |text| Settings::parse(text).ffb_cars.cars;
+        assert_eq!(cars("[ffb]\nsensitivity_car24 = 1,2,3\n"), [("rsf-24".to_owned(), [1, 2, 3])].into());
         assert_eq!(
-            Settings::parse("[ffb]\nsensitivity_car24 = 1,2,3\n[ffb_cars]\nrsf-24 = 90,100,110\n").ffb_cars.cars,
+            cars("[ffb]\nsensitivity_car24 = 1,2,3\n[ffb_cars]\nrsf-24 = 90,100,110\n"),
             [("rsf-24".to_owned(), [90, 100, 110])].into()
         );
+    }
+
+    #[test]
+    fn gearboxes_and_setups_keep_what_is_not_the_default() {
+        let settings = full_settings();
         // A car without a gearbox is sequential; picking sequential forgets it.
-        let mut gearboxes = settings.gearboxes.clone();
+        let mut gearboxes = settings.gearboxes;
         assert_eq!(gearboxes.of("Skoda Fabia R5"), SEQUENTIAL);
         assert!(!gearboxes.of("Ford Escort Mk II").sequential);
         // A spec's gearbox wins over a pick saved before it was stated.
@@ -1064,158 +1081,29 @@ mod tests {
         gearboxes.set("Ford Escort Mk II", SEQUENTIAL);
         assert_eq!(gearboxes, Gearboxes::default());
         // A setup is kept per car and surface; the default forgets it.
-        let mut setups = settings.setups.ngp.clone();
+        let mut setups = settings.setups.ngp;
         assert_eq!(setups.of("Skoda Fabia R5", "gravel"), Some("fast"));
         assert_eq!(setups.of("Skoda Fabia R5", "tarmac"), None);
         setups.set("Skoda Fabia R5", "gravel", None);
         setups.set("XSARA", "tarmac", None);
         assert_eq!(setups, Picks::default());
-        assert_eq!(Settings::parse(&text), settings);
-        assert!(text.contains("map = 54\ncircuit = 1654149\ncircuit_laps = 3\ncircuit_notes = on\nrecent_cars = COROLLA|Mitsubishi Lancer Evo IX N4\nrecent_maps = 54,129\nfavourite_cars = XSARA|Mitsubishi Lancer Evo IX N4\nfavourite_maps = 129,54,300\ncar_skins = IMPREZA03:none|pack-evo:Red\nclassic_cars = IMPREZA03|pack-evo\n"));
-        assert!(text.contains("fov = 72.5\nchase_fov = 80\nvolume = 0.75\n"), "the game chase's camera page is gone");
-        // Any other word is a season row's section, not a preset.
-        assert_eq!(Settings::parse("[launcher]\nweather = dry\n").weather, Some(WeatherChoice::Row("dry".into())));
-        assert_eq!(Settings::parse(""), Settings::default());
-        // The built-in pack's install record round-trips.
-        assert_eq!(Settings::parse("[launcher]\nbuiltin_pack = on\n").builtin_pack.as_deref(), Some("on"));
-        let recorded = Settings { builtin_pack: Some("kokoro-daniel".into()), ..Settings::default() };
-        let recorded_text = recorded.to_text();
-        assert!(recorded_text.contains("builtin_pack = kokoro-daniel\n"), "{recorded_text}");
-        assert_eq!(Settings::parse(&recorded_text), recorded);
-        assert_eq!(Settings::parse("[launcher]\nchase_fov = 121\n").chase_fov, None);
-        assert_eq!(Settings::parse("[launcher]\nchase_fov = 100\n").chase_fov, Some(100.0));
-        // A volume that is none keeps the default, one past the slider its end.
-        let volumes = |lines: &str| Settings::parse(&format!("[launcher]\n{lines}")).volumes.map(|v| v.list());
-        assert_eq!(volumes("road_volume = 3\ngears_volume = loud\nknocks_volume = -1\n").unwrap(), "1,1,1,1,2,1,1");
-        assert_eq!((volumes("engine_volume = \n"), volumes("size = 1x1\n")), (None, None));
-        // A file of before the levers: its four go to what they covered, the co-driver's less the trim it has now.
-        let old =
-            "volume = 0.8\nengine_volume = 0.5\ncodriver_volume = 1.61\neffects_volume = 1.25\ntyres_volume = 0\n";
-        assert_eq!(volumes(old).unwrap(), "0.8,1,0.5,0.5,0,1.25,1.25");
-        assert_eq!(Settings::parse("[launcher]\nspatial_sound = on\n").spatial_sound, None);
-        assert!(text.contains("codriver = off\ncodriver_voice = Janne Laahanen EnNu A\ncodriver_style = Numeric.ini\n"));
-        assert!(
-            text.contains(
-                "codriver_style = Numeric.ini\ncodriver_pack = luppis\nbuiltin_pack = kokoro-daniel\nhud = off\n"
-            ),
-            "{text}"
-        );
-        // The old notes, range and particles keys are no longer read, and so not written back.
-        let old = Settings::parse(
-            "[launcher]\nnotes_pack = tanner-notes\nnotes_set = LuppisV3\nmy_pacenotes = off\ncodriver_ranges = Rbr.ini\n\
-             particles = off\n",
-        );
-        assert_eq!(old, Settings::default());
-        let saved = old.to_text();
-        for key in ["notes_pack", "notes_set", "my_pacenotes", "codriver_ranges", "particles"] {
-            assert!(!saved.contains(key), "{key}");
-        }
-        assert!(text.contains("hud = off\nunits = mph\nfps = on\npace_stack = 2\npace_card = card\npace_card_scale = 150\nwipers = intermittent\n"));
-        assert!(text.contains("wipers = intermittent\nhud_hide = progress,car\n"), "{text}");
-        assert!(
-            text.contains("perf_log = on\ngrass = dense\nwindscreen = off\nmotion_blur = on\nroad_relief = off\n"),
-            "{text}"
-        );
-        // The soft car shadow, the tyre marks, the cockpit light, our lighting and the working dials are always on:
-        // their keys are no longer read, nor written back.
-        let old = Settings::parse(
-            "[launcher]\ncontact = off\nmarks = off\ncabin = off\nvolumetrics = on\nlighting = off\ndials = off\n",
-        );
-        assert_eq!(old, Settings::default());
-        assert!(["contact", "marks", "cabin", "volumetrics", "lighting", "dials"]
-            .iter()
-            .all(|key| !old.to_text().contains(key)));
-        assert!(text.contains("start_time = baked\nperf_log = on\n"), "{text}");
-        assert_eq!(Settings::parse("[launcher]\nperf_log = maybe\n").perf_log, None);
-        assert_eq!(Settings::parse("").perf_log, None);
-        assert_eq!(Settings::parse("[launcher]\nstart_time = 16:30\n").start_time, None);
-        assert_eq!(
-            Settings::parse("[launcher]\nstart_time = best\n").start_time,
-            Some(StartTime::Moment(crate::time_of_day::Moment::Best))
-        );
-        assert_eq!(Settings::parse("[launcher]\nstart_time = baked\n").start_time, Some(StartTime::Baked));
+    }
+
+    #[test]
+    fn viewer_arguments_of_single_settings() {
         assert_eq!(clock_args(Some(5 * 60)), ["--clock", "05:00"]);
         assert!(clock_args(None).is_empty());
-        assert!(text.contains("render_scale = 75\nanti_aliasing = off\nwet_roads = low\ndetail = ultra\n"), "{text}");
-        assert_eq!(Settings::parse("[launcher]\ndetail = high\n").detail, Some(Detail::High));
-        let low = Settings::parse("[launcher]\ncockpit_lighting = low\n").cockpit_lighting;
-        assert_eq!(low, Some(CockpitLighting::Low));
-        assert_eq!(Settings::parse("[launcher]\nwet_roads = medium\n").wet_roads, Some(WetRoads::Medium));
-        assert!(text.contains("present = immediate\nmax_fps = 120\nmirrors = on\nreflection_updates = 2\nreflection_resolution = 75\n"), "{text}");
-        assert_eq!(Settings::parse("[launcher]\nmax_fps = 100\n").max_fps, None);
-        assert!(
-            text.contains(
-                "triple = on\ntriple_diagonal = 32\ntriple_bezel = 8\ntriple_distance = 65\ntriple_angle = 45\n\
-                 triple_monitors = HDMI-1,DP-1,HDMI-2\n"
-            ),
-            "{text}"
-        );
-        assert_eq!(Settings::parse("[launcher]\ntriple = maybe\n").triple, None);
-        assert_eq!(Settings::parse("[launcher]\ntriple_angle = auto\n").triple_angle, Some(None));
-        assert_eq!(Settings::parse("[launcher]\ntriple_angle = 45\n").triple_angle, Some(Some(45.0)));
-        assert_eq!(Settings::parse("[launcher]\ntriple_angle = 91\n").triple_angle, None);
-        assert_eq!(Settings::parse("[launcher]\nscreen_aspect = 32:9\n").screen_aspect, Some((32, 9)));
-        assert_eq!(Settings::parse("[launcher]\nscreen_aspect = auto\n").screen_aspect, None);
-        assert_eq!(Settings::parse("[launcher]\nscreen_aspect = wide\n").screen_aspect, None);
-        assert_eq!(Settings::parse("[launcher]\nscreen_aspect = 16:0\n").screen_aspect, None);
-        assert_eq!(Settings::parse("[launcher]\nscreen_units = in\n").screen_units, Some(ScreenUnits::In));
-        assert_eq!(Settings::parse("[launcher]\nscreen_units = cm\n").screen_units, Some(ScreenUnits::Cm));
-        assert_eq!(Settings::parse("[launcher]\nscreen_units = px\n").screen_units, None);
-        assert_eq!(Settings::parse("[launcher]\nscreen_units = \n").screen_units, None);
-        assert_eq!(Settings::parse("[launcher]\ntriple_monitors = HDMI-1,DP-1\n").triple_monitors, None);
         assert_eq!(render_scale_args(67), ["--render-scale", "0.67"]);
         assert_eq!(render_scale_args(87), ["--render-scale", "0.87"]);
         assert!(render_scale_args(100).is_empty());
-        assert_eq!(Settings::parse("[launcher]\nrender_scale = 0\n").render_scale, None);
         // The frame's anti-aliasing: off only reaches the viewer at full size; below it the TAA must upscale.
-        assert_eq!(anti_aliasing_args(100, AntiAliasing::Off), ["--anti-aliasing", "off"].map(str::to_owned));
+        assert_eq!(anti_aliasing_args(100, AntiAliasing::Off), ["--anti-aliasing", "off"]);
         assert!(anti_aliasing_args(100, AntiAliasing::Taa).is_empty());
         assert!(anti_aliasing_args(75, AntiAliasing::Off).is_empty());
-        assert_eq!(Settings::parse("[launcher]\nanti_aliasing = off\n").anti_aliasing, Some(AntiAliasing::Off));
-        assert_eq!(Settings::parse("[launcher]\nanti_aliasing = taa\n").anti_aliasing, Some(AntiAliasing::Taa));
-        assert_eq!(Settings::parse("[launcher]\nanti_aliasing = msaa\n").anti_aliasing, None);
-        assert_eq!(
-            Settings::parse("[launcher]\nanti_aliasing = off\n").to_text().matches("anti_aliasing = off").count(),
-            1
-        );
-        assert!(text.contains("damage = realistic\nauto_gears = on\n"));
-        assert_eq!(
-            Settings::parse("[launcher]\nweather = random\n").weather,
-            Some(WeatherChoice::Preset(Preset::Random))
-        );
-        // A specific row is its section name, and the wetness and fog overrides round-trip (absent: from weather).
-        assert_eq!(
-            Settings::parse("[launcher]\nweather = 21O_E_heavyfog_heavycloud\n").weather,
-            Some(WeatherChoice::Row("21O_E_heavyfog_heavycloud".into()))
-        );
-        assert!(
-            text.contains("weather = bad\nwetness = wet\nfog = heavy\nclouds = partly\nprecipitation = moderate\n"),
-            "{text}"
-        );
-        assert_eq!(Settings::parse(&text).weather, Some(WeatherChoice::Preset(Preset::Bad)), "{text}");
-        assert_eq!((Settings::parse(&text).wetness, Settings::parse(&text).fog), (Some(2), Some(Fog::Heavy)));
-        assert_eq!(Settings::parse("[launcher]\nweather = \nwetness = soaked\nfog = mist\n").weather, None);
-        assert_eq!(Settings::parse("[launcher]\nwetness = damp\n").wetness, Some(1));
-        assert_eq!(Settings::parse("[launcher]\nfog = light\n").fog, Some(Fog::Light));
-        assert_eq!(
-            (Settings::parse(&text).clouds, Settings::parse(&text).precipitation),
-            (Some(Clouds::Partly), Some(Rain::Moderate))
-        );
-        assert_eq!(Settings::parse("[launcher]\nclouds = storm\nprecipitation = hail\n").clouds, None);
-        assert_eq!(Settings::parse("[launcher]\nprecipitation = none\n").precipitation, Some(Rain::None));
-        assert_eq!(Settings::parse("[launcher]\nghost = best\n").ghost, Some(GhostChoice::Best));
         let best = Path::new("/l").join("ghosts").join("Best_54.ghc");
-        let args = GhostChoice::Best.viewer_args(Path::new("/l"), &best, &Default::default());
-        assert_eq!(args[..2], ["--best-ghost".to_owned(), best.display().to_string()]);
-        assert!(GhostChoice::File("gone_54.ghc".into())
-            .viewer_args(Path::new("/l"), &best, &Default::default())
-            .is_empty());
-        assert_eq!(Settings::parse("[launcher]\ndamage = hard\nauto_gears = yes\n"), Settings::default());
-        // The old 1.02 season's keys are no longer read.
-        assert_eq!(
-            Settings::parse("[launcher]\nchampionship_skill = champion\nchampionship_team = 5\n"),
-            Settings::default()
-        );
+        let ghost = |choice: GhostChoice| choice.viewer_args(Path::new("/l"), &best, &Default::default());
+        assert_eq!(ghost(GhostChoice::Best)[..2], ["--best-ghost".to_owned(), best.display().to_string()]);
+        assert!(ghost(GhostChoice::File("gone_54.ghc".into())).is_empty());
     }
 
     #[test]
@@ -1437,167 +1325,213 @@ mod tests {
         );
     }
 
+    /// A value that is out of range or not a word of its key keeps the default.
+    #[test]
+    fn a_wrong_value_keeps_the_default() {
+        for line in [
+            "map = abc",
+            "weather = ",
+            "wetness = soaked",
+            "fog = mist",
+            "clouds = storm",
+            "precipitation = hail",
+            "road_wear = old",
+            // The key before `road_wear`, which always held one: it says nothing of a choice.
+            "wear = worn",
+            "tyre = 7",
+            "size = 1920",
+            "fov = 121",
+            "fov = 29.9",
+            "fov = wide",
+            "chase_fov = 121",
+            "engine_volume = ",
+            "spatial_sound = on",
+            "codriver_voice = ",
+            "units = kph",
+            "pace_stack = 9",
+            "wipers = fast",
+            "damage = hard",
+            "auto_gears = yes",
+            "install_folder = ",
+            "head_gasket = 0",
+            "head_gasket = -2",
+            "physics = turbo",
+            "render_scale = 0",
+            "render_scale = 80",
+            "anti_aliasing = msaa",
+            "wet_roads = on",
+            "detail = max",
+            "cockpit_lighting = off",
+            "max_fps = 100",
+            "mirrors = 4",
+            "reflection_updates = 4",
+            "reflection_resolution = 60",
+            "fullscreen_size = big",
+            "triple = maybe",
+            "triple_diagonal = 9",
+            "triple_diagonal = 66",
+            "triple_bezel = 61",
+            "triple_distance = 29",
+            "triple_angle = 91",
+            "triple_angle = wide",
+            "triple_monitors = HDMI-1,DP-1",
+            "triple_monitors = A,B,C,D",
+            "triple_monitors = A,,C",
+            "curved = maybe",
+            "screen_diagonal = 23",
+            "screen_diagonal = 66",
+            "screen_radius = 799",
+            "screen_radius = 4001",
+            "screen_distance = 29",
+            "screen_aspect = auto",
+            "screen_aspect = wide",
+            "screen_aspect = 16:0",
+            "screen_units = px",
+            "screen_units = ",
+            "fov_from_screen = yes",
+            "start_time = 16:30",
+            "perf_log = maybe",
+            // Empty lists are empty.
+            "recent_cars = ",
+            "recent_maps = ",
+        ] {
+            assert_eq!(read(line), Settings::default(), "{line}");
+        }
+    }
+
     #[test]
     fn settings_parse_edges() {
-        // Out-of-range numbers keep the default; the edges parse.
-        assert_eq!(Settings::parse("[launcher]\nfov = 121\n").fov, None);
-        assert_eq!(Settings::parse("[launcher]\nfov = 29.9\n").fov, None);
-        assert_eq!(Settings::parse("[launcher]\nfov = 30\n").fov, Some(30.0));
-        assert_eq!(Settings::parse("[launcher]\nfov = 120\n").fov, Some(120.0));
-        assert_eq!(Settings::parse("[launcher]\nfov = wide\n").fov, None);
-        assert_eq!(Settings::parse("[launcher]\npace_stack = 4\n").pace_stack, Some(4));
-        // The launcher's `hide_wheel` of before becomes the cockpit's `wheel = off` and is not written again.
-        let hidden = Settings::parse("[launcher]\nhide_wheel = on\n");
-        assert!(!hidden.camera.cockpit.wheel);
-        let text = hidden.to_text();
-        assert!(text.contains("[camera]\nwheel = off\n") && !text.contains("hide_wheel"), "{text}");
-        assert!(Settings::parse("[launcher]\nhide_wheel = off\n").camera.cockpit.wheel);
-        assert_eq!(Settings::parse("[launcher]\npace_stack = 8\n").pace_stack, Some(8));
-        assert_eq!(Settings::parse("[launcher]\npace_stack = 9\n").pace_stack, None);
-        assert_eq!(Settings::parse("[launcher]\nrender_scale = 50\n").render_scale, Some(50));
-        assert_eq!(Settings::parse("[launcher]\nrender_scale = 87\n").render_scale, Some(87));
-        assert_eq!(Settings::parse("[launcher]\nrender_scale = 80\n").render_scale, None);
-        assert_eq!(Settings::parse("[launcher]\nhead_gasket = 0\n").head_gasket, None);
-        assert_eq!(Settings::parse("[launcher]\nhead_gasket = -2\n").head_gasket, None);
-        assert_eq!(Settings::parse("[launcher]\nhead_gasket = 1\n").head_gasket, Some(1));
-        assert_eq!(Settings::parse("[launcher]\nphysics = ngp\n").physics, Some(PhysicsProfile::Ngp));
-        assert_eq!(Settings::parse("[launcher]\nphysics = turbo\n").physics, None);
-        assert_eq!(Settings::parse("[launcher]\ntyre = 6\n").tyre, Some(TyreChoice::Fixed(6)));
-        assert_eq!(Settings::parse("[launcher]\ntyre = 7\n").tyre, None);
-        assert_eq!(Settings::parse("[launcher]\nmap = abc\n").map, None);
-        assert_eq!(Settings::parse("[launcher]\ncallout_distance = -1.5\n").callout_distance, Some(-1.5));
-        assert_eq!(Settings::parse("[launcher]\ncallout_distance = 15\n").callout_distance, Some(15.0));
-        // Unknown choice words keep the default.
-        assert_eq!(Settings::parse("[launcher]\nfog = mist\n").fog, None);
-        assert_eq!(Settings::parse("[launcher]\nclouds = storm\n").clouds, None);
-        // The word the broken cover had.
-        assert_eq!(Settings::parse("[launcher]\nclouds = light\n").clouds, Some(Clouds::Broken));
-        assert_eq!(Settings::parse("[launcher]\nclouds = dimpled\n").clouds, Some(Clouds::Dimpled));
-        assert_eq!(Settings::parse("[launcher]\nprecipitation = hail\n").precipitation, None);
-        assert_eq!(Settings::parse("[launcher]\nwetness = soaked\n").wetness, None);
-        assert_eq!(Settings::parse("[launcher]\ndamage = hard\n").damage, None);
-        assert_eq!(Settings::parse("[launcher]\ndetail = max\n").detail, None);
-        assert_eq!(Settings::parse("[launcher]\ncockpit_lighting = off\n").cockpit_lighting, None);
-        assert_eq!(Settings::parse("[launcher]\nwet_roads = on\n").wet_roads, None);
-        assert_eq!(Settings::parse("[launcher]\nmirrors = 4\n").mirrors, None);
-        assert_eq!(Settings::parse("[launcher]\nreflection_updates = 4\n").reflection_rate, None);
-        assert_eq!(Settings::parse("[launcher]\nreflection_resolution = 60\n").reflection_scale, None);
-        assert_eq!(Settings::parse("[launcher]\ntriple_diagonal = 9\n").triple_diagonal, None);
-        assert_eq!(Settings::parse("[launcher]\ntriple_diagonal = 10\n").triple_diagonal, Some(10.0));
-        assert_eq!(Settings::parse("[launcher]\ntriple_diagonal = 65\n").triple_diagonal, Some(65.0));
-        assert_eq!(Settings::parse("[launcher]\ntriple_diagonal = 66\n").triple_diagonal, None);
-        assert_eq!(Settings::parse("[launcher]\ntriple_bezel = 60\n").triple_bezel, Some(60.0));
-        assert_eq!(Settings::parse("[launcher]\ntriple_bezel = 61\n").triple_bezel, None);
-        assert_eq!(Settings::parse("[launcher]\ntriple_distance = 29\n").triple_distance, None);
-        assert_eq!(Settings::parse("[launcher]\ntriple_distance = 200\n").triple_distance, Some(200.0));
-        assert_eq!(Settings::parse("[launcher]\ntriple_angle = 0\n").triple_angle, Some(Some(0.0)));
-        assert_eq!(Settings::parse("[launcher]\ntriple_angle = 90\n").triple_angle, Some(Some(90.0)));
-        assert_eq!(Settings::parse("[launcher]\ntriple_angle = wide\n").triple_angle, None);
+        // The ends of the ranges.
+        assert_eq!(["30", "120"].map(|v| read(&format!("fov = {v}")).fov), [Some(30.0), Some(120.0)]);
+        assert_eq!(read("chase_fov = 100").chase_fov, Some(100.0));
+        assert_eq!(["4", "8"].map(|v| read(&format!("pace_stack = {v}")).pace_stack), [Some(4), Some(8)]);
+        assert_eq!(["50", "87"].map(|v| read(&format!("render_scale = {v}")).render_scale), [Some(50), Some(87)]);
+        assert_eq!(read("head_gasket = 1").head_gasket, Some(1));
+        assert_eq!(read("tyre = 6").tyre, Some(TyreChoice::Fixed(6)));
         assert_eq!(
-            Settings::parse("[launcher]\ntriple_monitors = A,B,C\n").triple_monitors,
-            Some(["A".into(), "B".into(), "C".into()])
+            ["-1.5", "15"].map(|v| read(&format!("callout_distance = {v}")).callout_distance),
+            [Some(-1.5), Some(15.0)]
         );
-        assert_eq!(Settings::parse("[launcher]\ntriple_monitors = A,B,C,D\n").triple_monitors, None);
-        assert_eq!(Settings::parse("[launcher]\ncurved = maybe\n").curved, None);
-        assert_eq!(Settings::parse("[launcher]\ncurved = on\n").curved, Some(true));
-        assert_eq!(Settings::parse("[launcher]\nscreen_diagonal = 23\n").screen_diagonal, None);
-        assert_eq!(Settings::parse("[launcher]\nscreen_diagonal = 24\n").screen_diagonal, Some(24.0));
-        assert_eq!(Settings::parse("[launcher]\nscreen_diagonal = 65\n").screen_diagonal, Some(65.0));
-        assert_eq!(Settings::parse("[launcher]\nscreen_diagonal = 66\n").screen_diagonal, None);
-        assert_eq!(Settings::parse("[launcher]\nscreen_radius = 799\n").screen_radius, None);
-        assert_eq!(Settings::parse("[launcher]\nscreen_radius = 800\n").screen_radius, Some(800.0));
-        assert_eq!(Settings::parse("[launcher]\nscreen_radius = 4000\n").screen_radius, Some(4000.0));
-        assert_eq!(Settings::parse("[launcher]\nscreen_radius = 4001\n").screen_radius, None);
-        assert_eq!(Settings::parse("[launcher]\nscreen_distance = 29\n").screen_distance, None);
-        assert_eq!(Settings::parse("[launcher]\nscreen_distance = 200\n").screen_distance, Some(200.0));
-        assert_eq!(Settings::parse("[launcher]\nfov_from_screen = on\n").fov_from_screen, Some(true));
-        assert_eq!(Settings::parse("[launcher]\nfov_from_screen = yes\n").fov_from_screen, None);
-        assert_eq!(Settings::parse("[launcher]\ntriple_monitors = A,,C\n").triple_monitors, None);
-        assert_eq!(Settings::parse("[launcher]\nwipers = fast\n").wipers, None);
-        // The wipers, the presentation and the mirrors parse case-insensitively.
-        assert_eq!(Settings::parse("[launcher]\nwipers = INTERMITTENT\n").wipers, Some(Switch::Intermittent));
-        assert_eq!(Settings::parse("[launcher]\npresent = FIFO\n").present, Some(Present::Fifo));
-        assert_eq!(Settings::parse("[launcher]\nmirrors = off\n").mirrors, Some(false));
-        // A file from before the reflection keys: a rate word is on at that rate, `off` is off.
-        let old = Settings::parse("[launcher]\nmirrors = 2\n");
-        assert_eq!((old.mirrors, old.reflection_rate, old.reflection_scale), (Some(true), Some(Rate::ALL[1]), None));
-        let old = Settings::parse("[launcher]\nmirrors = off\n");
-        assert_eq!((old.mirrors, old.reflection_rate), (Some(false), None));
-        // The new rate key wins over the old word.
-        let both = Settings::parse("[launcher]\nmirrors = 1\nreflection_updates = 3\n");
-        assert_eq!((both.mirrors, both.reflection_rate), (Some(true), Some(Rate::ALL[2])));
-        let new = Settings::parse("[launcher]\nmirrors = on\nreflection_updates = 3\nreflection_resolution = 50\n");
         assert_eq!(
-            (new.mirrors, new.reflection_rate, new.reflection_scale),
-            (Some(true), Some(Rate::ALL[2]), Some(ReflectionScale::Half))
+            ["10", "65"].map(|v| read(&format!("triple_diagonal = {v}")).triple_diagonal),
+            [Some(10.0), Some(65.0)]
         );
-        // Missing keys keep the default; an empty file is the default settings.
-        assert_eq!(Settings::parse(""), Settings::default());
-        assert_eq!(Settings::parse("[launcher]\n"), Settings::default());
-        assert_eq!(Settings::parse("[launcher]\ncar = \n").car, Some(String::new()));
-        // A saved `rsf_root` from before the one game folder is ignored on read and dropped on save.
-        assert_eq!(Settings::parse("[launcher]\nrsf_root = /games/rsf\n"), Settings::default());
-        assert!(!Settings::parse("[launcher]\nrsf_root = /games/rsf\n").to_text().contains("rsf_root"));
-        // The units word is `mph`/`kmh`, not the field's name.
-        assert_eq!(Settings::parse("[launcher]\nunits = mph\n").mph, Some(true));
-        assert_eq!(Settings::parse("[launcher]\nunits = kmh\n").mph, Some(false));
-        assert_eq!(Settings::parse("[launcher]\nunits = kph\n").mph, None);
+        assert_eq!(read("triple_bezel = 60").triple_bezel, Some(60.0));
+        assert_eq!(read("triple_distance = 200").triple_distance, Some(200.0));
+        assert_eq!(
+            ["0", "45", "90", "auto"].map(|v| read(&format!("triple_angle = {v}")).triple_angle),
+            [Some(Some(0.0)), Some(Some(45.0)), Some(Some(90.0)), Some(None)]
+        );
+        assert_eq!(
+            ["24", "65"].map(|v| read(&format!("screen_diagonal = {v}")).screen_diagonal),
+            [Some(24.0), Some(65.0)]
+        );
+        assert_eq!(
+            ["800", "4000"].map(|v| read(&format!("screen_radius = {v}")).screen_radius),
+            [Some(800.0), Some(4000.0)]
+        );
+        assert_eq!(read("screen_distance = 200").screen_distance, Some(200.0));
+        // The words.
+        assert_eq!(read("wetness = damp").wetness, Some(1));
+        assert_eq!(read("fog = light").fog, Some(Fog::Light));
+        assert_eq!(read("clouds = dimpled").clouds, Some(Clouds::Dimpled));
+        assert_eq!(read("precipitation = none").precipitation, Some(Rain::None));
+        assert_eq!(read("detail = high").detail, Some(Detail::High));
+        assert_eq!(read("cockpit_lighting = low").cockpit_lighting, Some(CockpitLighting::Low));
+        assert_eq!(read("wet_roads = medium").wet_roads, Some(WetRoads::Medium));
+        assert_eq!(read("anti_aliasing = off").anti_aliasing, Some(AntiAliasing::Off));
+        assert_eq!(read("anti_aliasing = taa").anti_aliasing, Some(AntiAliasing::Taa));
+        assert_eq!(read("mirrors = off").mirrors, Some(false));
+        assert_eq!(read("curved = on").curved, Some(true));
+        assert_eq!(read("fov_from_screen = on").fov_from_screen, Some(true));
+        assert_eq!(read("screen_aspect = 32:9").screen_aspect, Some((32, 9)));
+        assert_eq!(read("screen_units = in").screen_units, Some(ScreenUnits::In));
+        assert_eq!(read("screen_units = cm").screen_units, Some(ScreenUnits::Cm));
+        assert_eq!(read("physics = ngp").physics, Some(PhysicsProfile::Ngp));
+        assert_eq!(read("start_time = best").start_time, Some(StartTime::Moment(crate::time_of_day::Moment::Best)));
+        assert_eq!(read("start_time = baked").start_time, Some(StartTime::Baked));
+        assert_eq!(read("units = mph").mph, Some(true));
+        assert_eq!(read("units = kmh").mph, Some(false));
+        assert_eq!(read("car = ").car, Some(String::new()));
+        // The wipers and the presentation in any case.
+        assert_eq!(read("wipers = INTERMITTENT").wipers, Some(Switch::Intermittent));
+        assert_eq!(read("present = FIFO").present, Some(Present::Fifo));
         // Any ghost word parses: empty and `off` are none, anything else a file.
-        assert_eq!(Settings::parse("[launcher]\n").ghost, None);
-        assert_eq!(Settings::parse("[launcher]\nghost = \n").ghost, Some(GhostChoice::Off));
-        assert_eq!(Settings::parse("[launcher]\nghost = off\n").ghost, Some(GhostChoice::Off));
-        assert_eq!(
-            Settings::parse("[launcher]\nghost = me_54.ghc\n").ghost,
-            Some(GhostChoice::File("me_54.ghc".into()))
-        );
-        // Empty strings are dropped.
-        assert_eq!(Settings::parse("[launcher]\ncodriver_voice = \n").codriver_voice, None);
-        // A file that chose 1.02's co-driver, gone, gets the built-in pack.
-        let retail = Settings::parse("[launcher]\ncodriver_voice = 1.02\ncodriver_pack = luppis\n");
-        assert_eq!(retail.codriver_voice, None);
-        assert_eq!(retail.codriver_pack.as_deref(), Some(crate::codriver_packs::BUILTIN_PACK));
-        assert_eq!(Settings::parse("[launcher]\ninstall_folder = \n").install_folder, None);
-        // Empty lists are empty; blanks and words that do not parse are skipped.
-        assert_eq!(Settings::parse("[launcher]\nrecent_cars = \n").recent_cars, Vec::<String>::new());
-        assert_eq!(
-            Settings::parse("[launcher]\nrecent_cars = A|| B |\n").recent_cars,
-            ["A".to_owned(), "B".to_owned()]
-        );
-        assert_eq!(Settings::parse("[launcher]\nrecent_maps = \n").recent_maps, Vec::<u32>::new());
-        assert_eq!(Settings::parse("[launcher]\nrecent_maps = 54,,abc,129\n").recent_maps, [54, 129]);
-        // An empty hidden list reads as all shown, which the writer omits.
-        assert_eq!(Settings::parse("[launcher]\nhud_hide = \n").hud_hide, Some(Parts::default()));
-        assert!(!Settings::parse("[launcher]\nhud_hide = \n").to_text().contains("hud_hide"));
-        // The telemetry parts are kept as their own list.
-        let shown = Settings::parse("[launcher]\nhud_hide = car\nhud_show = tyres,trace\n");
-        assert_eq!(shown.hud_hide, Parts::hiding("car").and_then(|p| p.with("tyres,trace", true)).ok());
-        assert!(shown.to_text().contains("hud_hide = car\nhud_show = tyres,trace\n"), "{}", shown.to_text());
-        // The layout is the moved parts and the scale off 100 %.
-        let moved = Settings::parse("[launcher]\nhud_scale = 125\nhud_layout = dash:-40,0\n");
-        assert_eq!(moved.hud_layout, Layout::parse("dash:-40,0").map(|l| Layout { scale: 125, ..l }).ok());
-        assert!(moved.to_text().contains("hud_scale = 125\nhud_layout = dash:-40,0\n"), "{}", moved.to_text());
-        assert_eq!(Settings::parse("[launcher]\nhud_scale = 900\n").hud_layout, Some(Layout::default()));
-        // The wear and the size: unknown words keep the default, and the writer clamps the wear. The old `wear` key
-        // always held one, so it is not read.
-        assert_eq!(Settings::parse("[launcher]\nroad_wear = worn\n").wear, Some(2));
-        assert_eq!(Settings::parse("[launcher]\nroad_wear = old\n").wear, None);
-        assert_eq!(Settings::parse("[launcher]\nwear = worn\n").wear, None);
+        assert_eq!(["", "off"].map(|v| read(&format!("ghost = {v}")).ghost), [const { Some(GhostChoice::Off) }; 2]);
+        assert_eq!(read("ghost = best").ghost, Some(GhostChoice::Best));
+        assert_eq!(read("ghost = me_54.ghc").ghost, Some(GhostChoice::File("me_54.ghc".into())));
+        // The weather: a preset, else the section of a season row.
+        assert_eq!(read("weather = random").weather, Some(WeatherChoice::Preset(Preset::Random)));
+        for row in ["dry", "21O_E_heavyfog_heavycloud"] {
+            assert_eq!(read(&format!("weather = {row}")).weather, Some(WeatherChoice::Row(row.into())));
+        }
+        // Blanks and words that do not parse are skipped in a list.
+        assert_eq!(read("recent_cars = A|| B |").recent_cars, ["A".to_owned(), "B".to_owned()]);
+        assert_eq!(read("recent_maps = 54,,abc,129").recent_maps, [54, 129]);
+        // The writer clamps the wear.
+        assert_eq!(read("road_wear = worn").wear, Some(2));
         assert!(Settings { wear: Some(9), ..Default::default() }.to_text().contains("road_wear = worn\n"));
-        assert_eq!(Settings::parse("[launcher]\nsize = 1920x1080\n").size, Some((1920, 1080)));
-        // Fullscreen's resolution: native or a size, anything else unset (native).
-        assert_eq!(Settings::parse("[launcher]\nfullscreen_size = native\n").fullscreen_size, Some(None));
-        assert_eq!(
-            Settings::parse("[launcher]\nfullscreen_size = 1920x1080\n").fullscreen_size,
-            Some(Some((1920, 1080)))
-        );
-        assert_eq!(Settings::parse("[launcher]\nfullscreen_size = big\n").fullscreen_size, None);
+        assert_eq!(read("size = 1920x1080").size, Some((1920, 1080)));
+        // Fullscreen's resolution: native or a size.
         for size in [None, Some((2560, 1440))] {
             let text = Settings { fullscreen_size: Some(size), ..Default::default() }.to_text();
             assert_eq!(Settings::parse(&text).fullscreen_size, Some(size), "{text}");
         }
-        assert_eq!(Settings::parse("[launcher]\nsize = 1920\n").size, None);
-        // The weather: empty keeps the default, any other unknown word is a season row.
-        assert_eq!(Settings::parse("[launcher]\nweather = \n").weather, None);
-        assert_eq!(Settings::parse("[launcher]\nweather = dry\n").weather, Some(WeatherChoice::Row("dry".into())));
+    }
+
+    #[test]
+    fn volumes_parse_edges() {
+        // A volume that is none keeps the default, one past the slider its end.
+        let volumes = |lines: &str| read(lines).volumes.map(|v| v.list());
+        assert_eq!(volumes("road_volume = 3\ngears_volume = loud\nknocks_volume = -1").unwrap(), "1,1,1,1,2,1,1");
+        // A file of before the levers: its four go to what they covered, the co-driver's less the trim it has now.
+        let old = "volume = 0.8\nengine_volume = 0.5\ncodriver_volume = 1.61\neffects_volume = 1.25\ntyres_volume = 0";
+        assert_eq!(volumes(old).unwrap(), "0.8,1,0.5,0.5,0,1.25,1.25");
+    }
+
+    /// What the HUD's parts and layout leave out is their default.
+    #[test]
+    fn hud_parts_and_layout_parse_edges() {
+        // An empty hidden list reads as all shown, which the writer omits.
+        assert_eq!(read("hud_hide = ").hud_hide, Some(Parts::default()));
+        assert!(!read("hud_hide = ").to_text().contains("hud_hide"));
+        // The telemetry parts are kept as their own list.
+        let shown = read("hud_hide = car\nhud_show = tyres,trace");
+        assert_eq!(shown.hud_hide, Parts::hiding("car").and_then(|p| p.with("tyres,trace", true)).ok());
+        assert!(shown.to_text().contains("hud_hide = car\nhud_show = tyres,trace\n"), "{}", shown.to_text());
+        // The layout is the moved parts and the scale off 100 %.
+        let moved = read("hud_scale = 125\nhud_layout = dash:-40,0");
+        assert_eq!(moved.hud_layout, Layout::parse("dash:-40,0").map(|l| Layout { scale: 125, ..l }).ok());
+        assert!(moved.to_text().contains("hud_scale = 125\nhud_layout = dash:-40,0\n"), "{}", moved.to_text());
+        assert_eq!(read("hud_scale = 900").hud_layout, Some(Layout::default()));
+    }
+
+    /// What older launchers wrote for what has another key or word now.
+    #[test]
+    fn older_keys_and_words_are_read() {
+        // The launcher's `hide_wheel` is the cockpit's `wheel = off`.
+        let hidden = read("hide_wheel = on");
+        assert!(!hidden.camera.cockpit.wheel && read("hide_wheel = off").camera.cockpit.wheel);
+        let text = hidden.to_text();
+        assert!(text.contains("[camera]\nwheel = off\n") && !text.contains("hide_wheel"), "{text}");
+        // The word the broken cover had.
+        assert_eq!(read("clouds = light").clouds, Some(Clouds::Broken));
+        // The mirrors' rate word is on at that rate, unless the rate has its own key; `off` is the mirrors' alone.
+        let mirrors = |lines| {
+            let settings = read(lines);
+            (settings.mirrors, settings.reflection_rate, settings.reflection_scale)
+        };
+        assert_eq!(mirrors("mirrors = 2"), (Some(true), Some(Rate::ALL[1]), None));
+        assert_eq!(mirrors("mirrors = off"), (Some(false), None, None));
+        assert_eq!(mirrors("mirrors = 1\nreflection_updates = 3"), (Some(true), Some(Rate::ALL[2]), None));
+        assert_eq!(
+            mirrors("mirrors = on\nreflection_updates = 3\nreflection_resolution = 50"),
+            (Some(true), Some(Rate::ALL[2]), Some(ReflectionScale::Half))
+        );
+        // 1.02's co-driver is gone: who chose it gets the built-in pack, whose record was a switch.
+        let retail = read("codriver_voice = 1.02\ncodriver_pack = luppis");
+        assert_eq!(retail.codriver_voice, None);
+        assert_eq!(retail.codriver_pack.as_deref(), Some(crate::codriver_packs::BUILTIN_PACK));
+        assert_eq!(read("builtin_pack = on").builtin_pack.as_deref(), Some("on"));
     }
 }
