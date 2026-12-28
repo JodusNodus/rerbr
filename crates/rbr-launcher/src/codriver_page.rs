@@ -652,8 +652,8 @@ mod tests {
         );
         let home = root.join("home");
         std::fs::create_dir_all(&home).unwrap();
-        crate::codriver_packs::import(&home, &download, &std::sync::atomic::AtomicBool::new(false)).unwrap();
-        crate::codriver_packs::import(&home, &notes_src, &std::sync::atomic::AtomicBool::new(false)).unwrap();
+        crate::codriver_packs::import_path(&home, &download).unwrap();
+        crate::codriver_packs::import_path(&home, &notes_src).unwrap();
         let start_in = |home: &Path| {
             crate::test_start(home.join(SETTINGS_FILE), Some(data.clone().into()), Some(patch.clone().into()))
         };
@@ -808,10 +808,9 @@ mod tests {
             ("Rita Fullon B", "RitaFullonV3 (benofficial2)", numeric_b, false),
             ("Darren", "Darren V3", numeric_a, false),
         ];
-        let no_cancel = std::sync::atomic::AtomicBool::new(false);
         for (name, folder, grades, first) in installs {
             let download = v3_install(&root.join("downloads"), name, folder, grades, first);
-            crate::codriver_packs::import(&home, &download, &no_cancel).unwrap();
+            crate::codriver_packs::import_path(&home, &download).unwrap();
         }
         let start = crate::test_start(home.join(SETTINGS_FILE), Some(data.into()), Some(patch.into()));
         let settings = Settings {
@@ -906,9 +905,8 @@ mod tests {
         write(notes_src.join("Somewhere/Somewhere Fast.ini"), note);
         let home = root.join("home");
         std::fs::create_dir_all(&home).unwrap();
-        let no_cancel = std::sync::atomic::AtomicBool::new(false);
-        crate::codriver_packs::import(&home, &download, &no_cancel).unwrap();
-        crate::codriver_packs::import(&home, &notes_src, &no_cancel).unwrap();
+        crate::codriver_packs::import_path(&home, &download).unwrap();
+        crate::codriver_packs::import_path(&home, &notes_src).unwrap();
         let start = crate::test_start(home.join(SETTINGS_FILE), Some(data.into()), Some(patch.into()));
         let settings = Settings {
             map: Some(54),

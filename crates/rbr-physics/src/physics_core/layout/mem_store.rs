@@ -16,7 +16,6 @@ use crate::rigid_body::layout::{HeldSolid, Solid};
 // The definition (`CPhysics::CDef`): the values of `Flags`, `DbgFlags` and `MaxTimeStep`.
 /// The definition's `vecGravity` key (an NTweak vector: its header, then the gravity at `+0x10`), and the gravity.
 const GRAVITY_KEY_AT: u32 = 0x160a0;
-const GRAVITY_KEY_VALUE_AT: u32 = 0x10;
 /// The sentinel -0x160a0 in the definition's place makes the original read the key at address 0.
 const NO_GRAVITY: u32 = GRAVITY_KEY_AT.wrapping_neg();
 // The state and its nodes.
@@ -376,10 +375,6 @@ impl<S: CoreFields> CoreStore for S {
 
     fn mount_point(&self, car: u32) -> Vec4 {
         self.defs().mounted(car).mount_point
-    }
-
-    fn copy_key_gravity(&mut self, key: u32, to: u32) {
-        CoreStore::copy_vec4(self, key + GRAVITY_KEY_VALUE_AT, to);
     }
 
     fn gravity_key(&self) -> u32 {

@@ -86,7 +86,7 @@ impl EdgeHitsCalls for D8CallsAt<'_> {
         let mem = &mut self.mem.clone();
         self.host.ran_direct();
         let esp = self.host.call_esp(0);
-        // The second point is the zero vector (`ZERO_VEC4`: cleared at init, never written).
+        // The second point is the zero vector (the original's global, cleared at init and never written).
         let points = [aux, Vec4::default()];
         init_full_values(self.host, mem, esp, event, [0, self.this, 0], &record.words(), points)
     }
@@ -119,8 +119,6 @@ struct VfD0Calls<'a> {
     mem: Mem,
     esp: u32,
 }
-
-impl VfD0Calls<'_> {}
 
 impl GridContactHost for VfD0Calls<'_> {
     fn collide_init(&mut self, other: u32, body: u32, list: u32) -> u32 {
@@ -303,14 +301,12 @@ impl GridHitCalls<ContactEnd> for E8CallsAt<'_> {
 }
 
 /// The calls of CBody::VfF4 through the host, each at the entry stack pointer the original gives its callee (`sp` is
-/// the saved-register frame's bottom, `layout::box_edge_hit_sp`).
+/// the saved-register frame's bottom).
 struct F4CallsAt<'a> {
     mem: &'a mut Mem,
     host: &'a dyn Host,
     this: u32,
 }
-
-impl F4CallsAt<'_> {}
 
 impl BoxEdgeHitCalls<ContactEnd> for F4CallsAt<'_> {
     fn second_transform(&mut self) -> u32 {

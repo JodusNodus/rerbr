@@ -1,27 +1,9 @@
-//! `E44MatTable`: the build, the stores and the slot lookups.
+//! `E44MatTable`: the stores and the slot lookups.
 
-use crate::entities::material_table::{MaterialEntry, MaterialTable};
+use crate::entities::material_table::MaterialTable;
 use crate::mem::Mem;
 
 pub use rbr_world::stage::store::{SLOT_SIZE, TABLE_COUNT, TABLE_SELF};
-
-/// Source record of `E44MatTable::Build`: the count at +0x700, the tags at +0x200, the low bytes at +0
-/// and the high words at +0x300 (one per entry, in order).
-const SRC_COUNT: u32 = 0x700;
-const SRC_TAGS: u32 = 0x200;
-const SRC_HIGH: u32 = 0x300;
-/// `E44MatTable::Build` (0x520190), thiscall `(src)`: fills the table at `at` from the source record `src`.
-pub fn build_material_table(mem: &mut Mem, at: u32, src: u32) {
-    let count = mem.u32(src + SRC_COUNT);
-    let entries: Vec<MaterialEntry> = (0..count)
-        .map(|i| MaterialEntry {
-            tag: mem.u8(src + SRC_TAGS + i),
-            low: mem.u8(src + i),
-            high: mem.u32(src + SRC_HIGH + 4 * i),
-        })
-        .collect();
-    store_material_table(mem, at, &MaterialTable::build(at, &entries));
-}
 
 /// The stores of `E44MatTable::Build` (0x520190): the table at `at`.
 pub fn store_material_table(mem: &mut Mem, at: u32, table: &MaterialTable) {

@@ -2,7 +2,6 @@
 
 use super::drive_objects::IntLane;
 use super::drive_typed::DriveView;
-use super::drive_typed::{DriveStateObj, WheelObj};
 use super::worker::{DriveWorker, GearWork};
 use crate::mem::Mem;
 
@@ -13,11 +12,6 @@ const CURVE_ROW_STRIDE: u32 = 0xB0;
 pub(super) const CURVE_TABLE_A_AT: u32 = 0x59C;
 pub(super) const CURVE_TABLE_B_AT: u32 = 0x5C4;
 pub(super) const CURVE_TABLE_C_AT: u32 = 0x5EC;
-
-/// The ratio ring of the drive state at `state` (`E39_RatioCA0`'s argument).
-pub fn ratio_ring_at(state: u32) -> u32 {
-    state + DriveStateObj::ring.at
-}
 
 /// The def's brake block of wheel `k` (`+0x12c`, 240 bytes a block, the tweak keys `BrakeRatio_*` at `+0xe0` in it):
 /// `Hook4160`'s second argument.
@@ -82,7 +76,7 @@ impl CurveTables {
     }
 }
 
-/// The drive state's words the curve workers read and update (`b`, also Hook4160's `a1`, a wheel's [`WheelObj`]): the
+/// The drive state's words the curve workers read and update (`b`, also Hook4160's `a1`, a wheel's `WheelObj`): the
 /// position (an `IntLane` at `+0x70`), the slope (`+0x1c`), the term's gain (`+0xac`), the lane (an `IntLane` at `+0x80`)
 /// and the counter (an `IntLane` at `+0xb8`, its value at `+0xc4`). Names are ours.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -92,26 +86,6 @@ pub struct CurveState {
     pub term_gain: f32,
     pub lane: IntLane,
     pub counter: IntLane,
-}
-
-impl CurveState {
-    /// The curve state at `at` on the image: for a pointer no held drive's wheel has.
-    pub fn load(mem: &Mem, at: u32) -> Self {
-        CurveState {
-            pos: WheelObj::pos.load(mem, at),
-            slope: mem.f32(at + WheelObj::prev_force.at + 4),
-            term_gain: WheelObj::term_gain.load(mem, at),
-            lane: WheelObj::lane.load(mem, at),
-            counter: WheelObj::counter.load(mem, at),
-        }
-    }
-
-    /// Writes the position, the lane and the counter at `at` on the image.
-    pub fn store(&self, mem: &mut Mem, at: u32) {
-        WheelObj::pos.store(mem, at, self.pos);
-        WheelObj::lane.store(mem, at, self.lane);
-        WheelObj::counter.store(mem, at, self.counter);
-    }
 }
 
 /// The input block of Hook4160 (`x`, the drive's `+0x10`): the values of the drive's brake torque lane (`+0x60`, the

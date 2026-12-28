@@ -60,15 +60,6 @@ impl Mat {
     }
 }
 
-/// `force[i] += v[i] * force_scale`, the four lanes. The original adds the product to the force (`v * k + force`), which
-/// is the same bits in either order.
-pub fn accumulate_force(force: &mut Vec4, v: Vec4, force_scale: f32) {
-    force.x += v.x * force_scale;
-    force.y += v.y * force_scale;
-    force.z += v.z * force_scale;
-    force.w += v.w * force_scale;
-}
-
 /// The gravity force on a body: `walked` is the gravity carried through the body's frame, scaled by
 /// `1 / inverse_mass`. None when the inverse mass is 0, the case where the original makes no walk and no accumulate. The
 /// caller adds the result to the force with `accumulate_force`.

@@ -365,8 +365,8 @@ pub(super) fn car_damage(hit: &StepContacts, mass: f32, strike: Option<&Strike>)
 const SOIL_SLIP: f32 = 2.92;
 const SOIL_LATERAL: f32 = 4.87;
 
-/// One wheel's `CSigTyreNoise` block (`rbr_recording::sound`, `tyres`) from our wheel: `slot` is the parked car's word
-/// 0, `at` where it meets the road, in the world. The words `rbr-sound` reads, with NGP's meaning and ours:
+/// One wheel's `CSigTyreNoise` block (`rbr_recording::sound`, `tyres`) from our wheel: `slot` is its number, `at` where it
+/// meets the road, in the world. The words `rbr-sound` reads, with NGP's meaning and ours:
 /// `[4]` the scaled grip maximum `0.75 * phase + 0.5`, NGP's slip phase 1 at the friction peak and 2 sliding; ours the
 /// brush's combined slip psi (1 where the patch slides whole, the force's peak for a pure slip), so the skid fades in
 /// from psi 0.5 and is full at 1; `[5]` the tyre factor, the normal force (N); `[8]` the spin slip, rad/s;
@@ -415,7 +415,7 @@ pub(super) fn rim_grinds(
         .collect()
 }
 
-/// One strut's damper signal words: `owner` the parked car's id, the peak (the strut's velocity, which `rbr-sound`
+/// One strut's damper signal words: `owner` the wheel's number, the peak (the strut's velocity, which `rbr-sound`
 /// takes its frame maximum of from `strut_velocity`), the bump (the compression speed while the strut rides its
 /// bump rubber, as NGP's `bump_velocity`), no droop velocity (unread), valid.
 fn damper_words(owner: u32, heard: &rerbr_car_physics::WheelSound) -> [u32; 5] {

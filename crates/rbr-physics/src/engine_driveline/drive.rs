@@ -1,22 +1,10 @@
-//! The drive's accessors: the setters of the input lanes (throttle, brake, clutch), the commanded gear, and the
-//! getters of the engine speed, gear and drive speed key. `tests/engine_driveline_vectors.rs` checks each against
-//! recorded calls of the original.
+//! The drive's getters of the engine speed and the drive speed key, a gear's ratio and the setup's terms.
 
-use super::layout::{Drive, DriveState};
-
-/// The clutch slip (1 = slipping).
-pub fn set_clutch_slip(drive: &mut Drive, v: f32) {
-    drive.clutch_slip.set(v);
-}
+use super::layout::DriveState;
 
 /// The engine speed, rad/s.
 pub fn engine_speed(state: &DriveState) -> f32 {
     state.engine_speed
-}
-
-/// The gear.
-pub fn gear(state: &DriveState) -> i32 {
-    state.gear
 }
 
 /// The drive speed key the diff locks read. The wheel workers set it to the speed of the driven terms; the clutch

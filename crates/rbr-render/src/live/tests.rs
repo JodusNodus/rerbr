@@ -76,7 +76,7 @@ fn a_split_record_between_the_damage_and_the_scenery_is_read() {
 }
 
 #[test]
-fn live_frames_take_live_py_s_hud1_and_the_standalone_s_hud2() {
+fn live_frames_take_a_hud1_without_a_race_and_a_hud2_with_one() {
     let car = 8;
     let mut frame = Vec::new();
     for w in [MAGIC, 1, 2, 1, car as u32] {

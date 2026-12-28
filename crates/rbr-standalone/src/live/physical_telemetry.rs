@@ -1,5 +1,5 @@
 //! `--telemetry-udp` for our physical car (`--physics physical --live`): the same 664-byte packet as NGP's
-//! ([`super::telemetry`]), filled from the car's own state in place of the parked NGP car's memory. Units, axes and the
+//! ([`super::telemetry`]), filled from the car's own state. Units, axes and the
 //! sending rules are NGP's (km/h, rpm, g, degrees, K, Pa; one packet per live frame after its last step).
 //!
 //! One source per field, as [`super::telemetry::packet`]'s are the exe's:

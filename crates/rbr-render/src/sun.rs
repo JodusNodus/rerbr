@@ -14,6 +14,9 @@ use glam::camera::lh::{proj::directx, view};
 use glam::{Mat4, Vec3};
 
 pub(crate) const SHADER: &str = include_str!("sun.wgsl");
+#[cfg(test)]
+crate::shader_check::wgsl_builds!(the_sun_shader_builds, SHADER);
+
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 /// Texels across each cascade.
 pub(crate) const SIZE: u32 = 2048;

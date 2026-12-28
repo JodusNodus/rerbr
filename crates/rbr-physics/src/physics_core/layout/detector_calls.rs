@@ -11,9 +11,7 @@ use super::step_forward::STEP_NODE_NEXT_AT;
 use super::typed::CoreFields;
 use crate::collision::grid_copy::{ContactEnd, FramedGrid, GridCopy};
 use crate::collision::layout::CollisionView;
-use crate::collision::layout::Vec4Pair;
 use crate::math::vec::Vec3;
-use crate::mem::Mem;
 use crate::physics_core::detect::Xy;
 use crate::physics_core::detectors::{all_below_zero, probe_box, probe_skips, PROBE_MAX_HITS};
 use crate::store::Raw;
@@ -23,7 +21,6 @@ const GRID_DISABLED_AT: u32 = 0x67c;
 const GRID_SOLID_AT: u32 = 0x68d;
 /// An entity's flag word (+0x60) and a cell node's entity (+0xc).
 const ENTITY_FLAGS_AT: u32 = 0x60;
-const CELL_NODE_ENTITY_AT: u32 = 0xc;
 /// A state's entity lists the detectors walk: +0x450 (the bodies) and +0x470 (the walls: `CState::RegWall` files an
 /// entity there when its slot 0x88 answers; the stage load's walls are there, `tests/load_stage.rs`).
 pub(super) const STATE_BODIES_AT: u32 = 0x450;
@@ -151,89 +148,6 @@ pub fn kernel_collect(view: &mut CollisionView, host: &mut impl KernelHost, args
         }
     }
     hits
-}
-
-/// What `E46_Kernel5bd0`'s tests read of the entity at a cell node: the entity, its flags, its vtable's
-/// slots 0x118 (the grid getter) and 0xcc (the box test), its body grid (+0x64) and that grid's solid byte, and its body
-/// bounds (+0x80); the addresses read are in `reads`. For a cache of the tests (a host's
-/// [`KernelHost::tests`]).
-#[derive(Clone, Copy, Debug)]
-pub struct KernelEntity {
-    pub entity: u32,
-    pub flags: u32,
-    pub grid_slot: u32,
-    pub overlap_slot: u32,
-    pub grid: u32,
-    pub solid: u8,
-    pub bounds: Option<Vec4Pair>,
-    pub reads: [u32; 10],
-}
-
-/// [`KernelEntity`] of the cell node `node`, read from the pages alone (`Mem::paged_u32`): `None` when a word other
-/// than the grid's or the bounds' is not there. The grid's byte is read when the grid is set, the bounds as they are
-/// there and only for an entity whose grid getter `has_bounds` (a body's: another's words there may be its cell link). The node's next is not read: the cells' lists may be held (`KernelHost::cell_next`).
-pub fn kernel_entity(
-    mem: &Mem,
-    entities: Option<&crate::entities::layout::Entities>,
-    node: u32,
-    has_bounds: impl Fn(u32) -> bool,
-) -> Option<KernelEntity> {
-    use crate::collision::layout::{Vec4, Vec4Pair};
-    const BODY_GRID_AT: u32 = 0x64;
-    const BODY_BOUNDS_AT: u32 = 0x80;
-    let entity = mem.paged_u32(node + CELL_NODE_ENTITY_AT)?;
-    let flags = match entities.and_then(|e| e.flags_at(entity)) {
-        Some(f) => f,
-        None => mem.paged_u32(entity + ENTITY_FLAGS_AT)?,
-    };
-    let vtable = mem.paged_u32(entity)?;
-    let grid_slot = crate::exe_view::slot(vtable, 0x118);
-    let overlap_slot = crate::exe_view::slot(vtable, 0xcc);
-    let grid = match entities.and_then(|e| e.grid_at(entity)) {
-        Some(g) => g,
-        None => mem.paged_u32(entity + BODY_GRID_AT)?,
-    };
-    let solid_at = grid.wrapping_add(GRID_SOLID_AT);
-    let solid = match grid {
-        0 => 0,
-        _ => (mem.paged_u32(solid_at & !3)? >> (8 * (solid_at % 4))) as u8,
-    };
-    let bounds_at = if has_bounds(grid_slot) { entity + BODY_BOUNDS_AT } else { entity };
-    let bounds = if has_bounds(grid_slot) {
-        if let Some((lower, upper)) = entities.and_then(|e| e.bounds_at(entity)) {
-            Some(Vec4Pair { lower: Vec4::from(lower), upper: Vec4::from(upper) })
-        } else {
-            let mut lanes = [0; 8];
-            let mapped =
-                (0..8).all(|k| mem.paged_u32(entity + BODY_BOUNDS_AT + 4 * k as u32).map(|w| lanes[k] = w).is_some());
-            mapped.then_some(lanes).map(|w| {
-                let v = |k: usize| Vec4 {
-                    x: f32::from_bits(w[k]),
-                    y: f32::from_bits(w[k + 1]),
-                    z: f32::from_bits(w[k + 2]),
-                    w: f32::from_bits(w[k + 3]),
-                };
-                Vec4Pair { lower: v(0), upper: v(4) }
-            })
-        }
-    } else {
-        None
-    };
-    let held = entities.is_some_and(|e| e.id(entity).is_some());
-    let held_bounds = entities.is_some_and(|e| e.bounds_at(entity).is_some());
-    let reads = [
-        node + CELL_NODE_ENTITY_AT,
-        node + CELL_NODE_ENTITY_AT,
-        entity,
-        if held { entity } else { entity + ENTITY_FLAGS_AT },
-        if held { entity } else { entity + BODY_GRID_AT },
-        vtable + 0x118,
-        vtable + 0xcc,
-        if grid == 0 { entity } else { solid_at },
-        if held_bounds || bounds_at == entity { entity } else { bounds_at },
-        if held_bounds || bounds_at == entity { entity } else { bounds_at + 0x1f },
-    ];
-    Some(KernelEntity { entity, flags, grid_slot, overlap_slot, grid, solid, bounds, reads })
 }
 
 /// `CL1CollisionDetector::Vf04` (0x526ad0) on the detector `this` (+4 a float word, +8 a word) with `other`. With

@@ -62,7 +62,7 @@ impl Kind for Codriver {
     fn add(&self, item: &Item, ctx: &Ctx) -> Vec<Outcome> {
         ctx.step("Adding co-driver");
         let name = item.src.name();
-        match import(ctx.home, item.src.path(), ctx.cancel) {
+        match import(ctx.home, item.src, ctx.cancel) {
             Ok(lines) => lines.iter().map(|l| outcome(&name, l)).collect(),
             Err(e) => vec![Outcome::failed(&name, "co-driver", e).refreshing(Refresh::Codriver)],
         }

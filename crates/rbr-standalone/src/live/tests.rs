@@ -1224,19 +1224,21 @@ fn the_physical_car_passing_beside_a_script_character_s_box_is_not_assisted() {
     });
 }
 
-/// The same marshal standing in the car's line (the item moved sideways onto it): the car driven straight into it is
+/// The boxes with the start's marshal moved sideways into the car's line.
+fn onto_the_line(live: &Live) -> Vec<[f32; 3]> {
+    let start = rbr_physics::step::read::car_pose(live.runner());
+    let (k, ahead, _) = marshal_at_the_start(live);
+    let (f, c) = (start.forward(), live.characters[k]);
+    let mut boxes = live.characters.clone();
+    boxes[k] = [start.position[0] + ahead * f[0], start.position[1] + ahead * f[1], c[2]];
+    boxes
+}
+
+/// The same marshal standing in the car's line ([`onto_the_line`]): the car driven straight into it is
 /// assisted once, however long its body stays in contact: the race clock takes the outside assistance (and the
 /// spectators' car words rise, `the_physical_car_s_call_for_help_raises_the_flip_spectators_words`).
 #[test]
 fn the_physical_car_driven_into_a_script_character_s_box_is_assisted_once() {
-    fn onto_the_line(live: &Live) -> Vec<[f32; 3]> {
-        let start = rbr_physics::step::read::car_pose(live.runner());
-        let (k, ahead, _) = marshal_at_the_start(live);
-        let (f, c) = (start.forward(), live.characters[k]);
-        let mut boxes = live.characters.clone();
-        boxes[k] = [start.position[0] + ahead * f[0], start.position[1] + ahead * f[1], c[2]];
-        boxes
-    }
     with_physical_live(Some("track-11_O"), Some(onto_the_line), |live| {
         let (k, ..) = marshal_at_the_start(live);
         let (restarts, _) = drive_straight(live, k, 4500);
@@ -1325,13 +1327,13 @@ fn simhub_socket(live: &mut Live) -> std::net::UdpSocket {
 /// The SimHub packet of the last frame, when it sent one, against the records the HUD draws and `ngp`, NGP's packet of
 /// the same frame: whether there was one.
 fn simhub_shows_the_hud_s_values(socket: &std::net::UdpSocket, live: &Live, ngp: &[u8]) -> bool {
-    use rbr_recording::{dash::Dash, gearbox::Gearbox, hud::Hud, shift::ShiftPoints};
+    use rbr_recording::{gearbox::Gearbox, hud::Hud, shift::ShiftPoints};
     let mut bytes = [0; 1024];
     let Ok(n) = socket.recv(&mut bytes) else { return false };
     assert_eq!(n, 734, "the packet's length");
     let f32_at = |b: &[u8], at: usize| f32::from_le_bytes(b[at..at + 4].try_into().unwrap());
     let hud = Hud::read(&mut &live.last.hud[..]).unwrap();
-    let dash = Dash::from_bytes(&live.last.dash).unwrap();
+    let dash = &live.last.dash;
     let records = [live.last.gearbox.as_slice(), b"SCN1"].concat();
     let records = rbr_recording::live::read_records(&mut &records[..]).unwrap();
     let gears = Gearbox::from_payload(&records[0].1).unwrap();
@@ -2311,9 +2313,9 @@ fn the_physical_car_drives_live_in_place_of_ngp_s() {
         eprintln!("moved props on the straight: {:?}", thrown.iter().map(|p| p.handle).collect::<Vec<_>>());
         // The sound's gear whine words are ours: in gear under load the gearbox's load (the clutch's torque over
         // NGP's cap) is over the sound's quiet level, and the dash's water is the placeholder.
-        let sound = rbr_recording::sound::Sound::from_bytes(&live.last.sound).unwrap();
+        let sound = live.last.sound;
         let caps = rbr_recording::sound::NgpSound::from_bytes(&live.last.ngp_sound[8..]).unwrap();
-        let dash = rbr_recording::dash::Dash::from_bytes(&live.last.dash).unwrap();
+        let dash = &live.last.dash;
         let word = |i: usize| sound.drivetrain_f32(i);
         eprintln!(
             "whine: input {:.1} rad/s, pinion {}, drive {:.1} rad/s, ring {}, loads {:.1}/{:.1} N m (caps {}/{}); water {} boost {}",
@@ -2336,7 +2338,7 @@ fn the_physical_car_drives_live_in_place_of_ngp_s() {
         };
         let moving = live.physical().unwrap().pose().speed();
         live.answer(&payload(&help, 0)).unwrap();
-        let dash = rbr_recording::dash::Dash::from_bytes(&live.last.dash).unwrap();
+        let dash = &live.last.dash;
         assert!(moving > 1.5 && dash.problem == Some(4), "{moving} m/s: problem {:?}", dash.problem);
         // The crash: the left turn held on off the road into the stage's scenery.
         let left = QuantizedControl { throttle: 200, steering: -60, ..QuantizedControl::default() };
@@ -2387,7 +2389,7 @@ fn the_physical_car_drives_live_in_place_of_ngp_s() {
         let mut ignitions = 0;
         for _ in 0..1440 {
             live.answer(&payload(&cranking.car_control(), 0)).unwrap();
-            let sound = rbr_recording::sound::Sound::from_bytes(&live.last.sound).unwrap();
+            let sound = live.last.sound;
             let min_rpm = rbr_recording::sound::NgpSound::from_bytes(&live.last.ngp_sound[8..]).unwrap().min_rpm;
             let stopped = rbr_sound::engine::EngineNoise::from_payload(&sound.engine, min_rpm).stopped;
             let out = effects.step(&sound, stopped, true, 0.0, 0.007, || 0);
@@ -2540,6 +2542,105 @@ fn the_physical_car_s_crash_is_in_the_damage_records() {
     });
 }
 
+/// What an answer says happened since the one before it, counted.
+#[derive(Debug, Default, PartialEq)]
+struct Happened {
+    /// PEV1's impacts and rims on the ground.
+    impacts: usize,
+    rims: usize,
+    /// SND1's engine fires and speech codes.
+    emits: u32,
+    /// FLW1's helicopter call and race end.
+    helicopter: bool,
+    ended: bool,
+}
+
+fn happened(answer: &[u8]) -> Happened {
+    use rbr_recording::particles::{Event, PEV1};
+    let (_, rest) = answer.split_at(FRAME_BYTES + HUD2_BYTES + DMG1_BYTES);
+    let records = records::read_records(&mut &rest[..]).unwrap();
+    let body = |tag| &records.iter().find(|(t, _)| *t == tag).unwrap().1[..];
+    let events = particles::read_events(body(PEV1)).unwrap();
+    let sound = rbr_recording::sound::Sound::from_bytes(body(SND1)).unwrap();
+    let flow = Flow::from_payload(body(rbr_recording::flow::FLW1)).unwrap();
+    Happened {
+        impacts: events.iter().filter(|e| matches!(e, Event::CarDamage(_))).count(),
+        rims: events.iter().filter(|e| matches!(e, Event::Rim(_))).count(),
+        emits: sound.fires + sound.speech.count_ones(),
+        helicopter: flow.helicopter_called,
+        ended: flow.ended,
+    }
+}
+
+/// The physical car racing at Realistic damage on two flat front tyres, whose rims are on the ground.
+fn on_the_rims() -> Fiesta {
+    let mut state = rerbr_car_damage::DamageState::new(rerbr_car_damage::Level::Realistic, 1);
+    state.set_tyre_deflation(0, 1.0);
+    state.set_tyre_deflation(1, 1.0);
+    Fiesta {
+        damage: Some(rbr_gameplay::race_options::DamageLevel::Realistic),
+        carried: Some(state.to_carried()),
+        aids: true,
+        ..Fiesta::default()
+    }
+}
+
+/// The frames of `input` up to the next real-time answer (5 or 6 steps), and what it says happened.
+fn next_answer(live: &mut Live, answering: &mut realtime::Answering, input: Input) -> Happened {
+    loop {
+        live.run(&input.to_bytes(), 1).unwrap();
+        if let Some(answer) = answering.after(live, 1, input) {
+            return happened(&answer);
+        }
+    }
+}
+
+/// An event is in one answer. The race ends in the frame after a hit: the answers of the car that stands there bring
+/// neither the hit nor the rim on the ground again, and the end, between two answers, is in the next one alone.
+#[test]
+fn a_hit_before_the_race_s_end_is_in_one_answer() {
+    with_fiesta_live(on_the_rims(), None, None, |live| {
+        let mut answering = realtime::Answering::new(live);
+        let go = Input { throttle: 1.0, ..Input::default() };
+        let hit = (0..3000).map(|_| next_answer(live, &mut answering, go)).find(|h| h.impacts > 0 && h.rims > 0);
+        assert!(hit.as_ref().is_some_and(|h| !h.ended), "the car straight on hits something on its rims: {hit:?}");
+        let retired = next_answer(live, &mut answering, Input { flags: RETIRE, ..go });
+        assert_eq!(retired, Happened { ended: true, ..Happened::default() });
+        for _ in 0..5 {
+            assert_eq!(next_answer(live, &mut answering, go), Happened::default(), "the end page");
+        }
+    });
+}
+
+/// The same behind a message box: the car hits the start's marshal in a race without assistance, and the box the
+/// rescue helicopter leaves behind pauses the game until its accept ends the race.
+#[test]
+fn a_message_box_s_pause_brings_no_event_again() {
+    with_fiesta_live(on_the_rims(), Some("track-11_O"), Some(onto_the_line), |live| {
+        let mode = rbr_gameplay::flow::FlowMode::CHAMPIONSHIP.0;
+        let settings = rbr_gameplay::race_clock::AssistSettings { mode, rally_level: 2, ..live.game.assist_settings() };
+        live.game.set_assist_settings(settings);
+        let mut answering = realtime::Answering::new(live);
+        let go = Input { throttle: 1.0, ..Input::default() };
+        let (mut last, mut calls) = (Happened::default(), 0);
+        for _ in 0..6000 {
+            if live.game.flow().message().is_some() {
+                break;
+            }
+            last = next_answer(live, &mut answering, go);
+            calls += u32::from(last.helicopter);
+        }
+        assert_eq!(live.game.stage().state(), State::Menu, "the box is up");
+        assert!(last.rims > 0 && calls == 1, "{last:?}, {calls} calls");
+        for _ in 0..5 {
+            assert_eq!(next_answer(live, &mut answering, go), Happened::default(), "the pause");
+        }
+        let accepted = next_answer(live, &mut answering, Input { flags: ACCEPT_MESSAGE, ..go });
+        assert_eq!(accepted, Happened { ended: true, ..Happened::default() });
+        assert_eq!(next_answer(live, &mut answering, go), Happened::default(), "the end page");
+    });
+}
+
 /// The repair part ids the HUD's car status and the service park read (`rbr_gameplay::car_damage::severity`).
 const PART_IDS: [u32; 38] = [
     10, 11, 12, 13, 21, 22, 23, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 40, 41, 42, 43, 44, 45, 46, 47, 50, 51, 52, 90,
@@ -2577,9 +2678,8 @@ fn the_crash_table_of_both_cars() {
                 // NGP's strongest impact is its strongest `CSigCarDamage` emit's (+0x10); ours the rules' peak.
                 let mut peak = 0.0f32;
                 let mut watch = |live: &Live| {
-                    let events = rbr_recording::particles::read_events(&live.last.events[8..]).unwrap();
-                    for e in events {
-                        if let rbr_recording::particles::Event::CarDamage(d) = e {
+                    for (kind, body) in &live.last.events {
+                        if let Some(particles::Event::CarDamage(d)) = particles::Event::from_payload(*kind, body) {
                             peak = peak.max(d.force);
                         }
                     }
@@ -2621,8 +2721,7 @@ fn ngp_s_damage_at_each_level() {
             let mut first = None;
             for n in 0..9000 {
                 drive_on(live, n, n + 1, |_| false);
-                let events = rbr_recording::particles::read_events(&live.last.events[8..]).unwrap();
-                emits += events.iter().filter(|e| matches!(e, rbr_recording::particles::Event::CarDamage(_))).count();
+                emits += live.last.events.iter().filter(|(kind, _)| *kind == particles::CAR_DAMAGE).count();
                 if emits > 0 && first.is_none() {
                     first = Some(n);
                 }
@@ -2699,7 +2798,7 @@ fn a_physical_drive_replays_bit_for_bit_on_a_fresh_boot_and_after_a_restart() {
                 live.answer(&payload).unwrap();
                 live.next_step() - live.start
             } else {
-                live.run(&payload, periods, false).unwrap().1
+                live.run(&payload, periods).unwrap().1
             };
             frames.push(Logged { payload, periods, substeps, digest: super::realtime::digest(live) });
         };

@@ -4,11 +4,12 @@ One description of a car that every physics model can run from: NGP's (through a
 own experimental models, an AC-style model, and models we have not written yet. It describes the car as built, not any
 simulator's parameters. Agreed with the user 2026-12-09 as the direction; steps 1-3 (below) are on `main`.
 
-Starting point: `crates/rbr-car-spec` v1 (branch `tools/ac-car-poc`, the AC car work): a typed `CarSpec` in SI units and
-ReRBR's frame, JSON, no NGP names; AC cars convert into it and an adapter writes an NGP pack from it
-(`notes/ac-cars.md` "Car spec" at `02b0c491a`; the AC car import was dropped 2026-12-24). The design plans that motivated this note
-(`notes/ac-physics-integration.md`, `notes/ac-physics-driveline.md`, `notes/ac-physics-suspension.md`) are research
-now; our physics' route is [physical-car.md](physical-car.md).
+The description is `rbr_car_spec::car::Car`, a `car.json` of version 5, the only one read: a file of another version is
+refused with its version and the advice to install or convert the car again (`Car::from_json`). What drives or fills a car
+reads it with `rbr_ngp_car::read_car`, which also puts what a car with an NGP pack may lack in its field: where a double
+wishbone's hardpoints stand in the car's frame, and a garage range kept in NGP's name. The design plans that motivated
+this note (`notes/ac-physics-integration.md`, `notes/ac-physics-driveline.md`, `notes/ac-physics-suspension.md`) are
+research now; our physics' route is [physical-car.md](physical-car.md).
 
 ## Principles
 
@@ -22,26 +23,20 @@ now; our physics' route is [physical-car.md](physical-car.md).
 - Every rate is along its element's own line: springs, helper, bump stops in N/m of element length change, dampers
   (fast stages included) in N·s/m of element speed; the element relates to the wheel by `motion_ratio_at_init`. A
   source with only wheel rates (AC) states them as an equivalent element at the wheel with `motion_ratio_at_init = 1.0`
-  explicitly (with provenance). No field has a source-dependent meaning. Spec v5: NGP loads its strut travel with the
+  explicitly (with provenance). No field has a source-dependent meaning. NGP loads its strut travel with the
   tyre force along the knuckle's slide axis, so a pack's strut rates are not element rates; the import multiplies
   spring, helper, damping (fast stages included), bump stop rate and damping, their setup ranges and the anti-roll bar
   by `MR / c` (MR = wheel-centre rise per metre of NGP travel at the rest travel, c = the slide axis' vertical part),
   which gives NGP's wheel force and rate at rest through virtual work; the export divides back on the same geometry,
   lossless (`rbr_ngp_car::strut_rates`). Factors 1.039-1.269 over the 42 RSF packs; left and right equal, so the
-  roll bar's mean factor is exact. Lengths and thresholds are unchanged. v3/v4 files whose namespace carries those
-  holes are refused by `Car::from_json`; `rbr_ngp_car::upgrade` (`read_car`, which the standalone's `--car-spec`
-  and `ngp-car` use; the launcher lists such a file as it is) converts them in place, factors from the car's own
-  pack: an AC rate (provenance `ac` on either corner of the axle) times MR², any other times the factor; the
-  knuckle points, the ratio at the centre and the hub offset from the pack's import. `fill` gives AC's wheel
+  roll bar's mean factor is exact. Lengths and thresholds are unchanged. `fill` gives AC's wheel
   rates as the filled strut's element rates (`k MR²`, provenance derived) and writes `k MR² / factor` to the pack
   (a first fill for the geometry, a second for the rates and the springs' free lengths), so NGP's wheel rate at
-  init is AC's: the pack figures of the 5 installed AC conversions rise x1.02-1.22 (before, NGP ran AC's wheel
-  rate as its strut figure). The 5 (copies) upgrade and read back as v5 (`filled_specs_before_version_5_upgrade`,
-  `RBR_CAR_SPECS`). `fill` also keeps the import's tyre figures the source lacks (carcass, tread): the export
+  init is AC's. `fill` also keeps the import's tyre figures the source lacks (carcass, tread): the export
   needed them.
 - Curves are values: a scalar, a 1D or 2D table, each with units (torque against rpm and throttle, lift against ride
   height and pitch).
-- SI units, ISO 8855 frame (x forward, y left, z up), as v1.
+- SI units, ISO 8855 frame (x forward, y left, z up).
 - Simulator namespaces hold what only one simulator needs (`ngp.*`: thermal constants, damage hinges, tyre tables;
   `ac.*`: AC-only extras). The core stays neutral; core plus a namespace round-trips that simulator's car losslessly.
 - One car, plus variants and setups: the core fields are the car in its base configuration with its base setup (for NGP,
@@ -105,12 +100,7 @@ synthesis (peer selection, key filling, the pack write) into the NGP module, wor
 3. Our models run from the core alone.
 4. A car described only by published figures still gives a drivable car through documented derivations.
 
-## From v1 to this
-
-v1 lacks: suspension kinds beyond strut and double wishbone, the powertrain graph (it has a flat diff list), curves as
-values, per-value provenance (the converter's report has it, the spec does not), description levels, simulator
-namespaces, setup parameters. Evolve v1 rather than start over; first milestone test 1 (the NGP round trip), which proves
-the format on 42 known cars without any new physics.
+## Prior art and timing
 
 Prior art to read before the schema (from memory, not re-checked): MSC Adams/Car (templates per suspension and driveline
 kind, hardpoints, subsystems), Project Chrono's vehicle JSON (modular suspension, driveline and tyre templates).
@@ -120,12 +110,10 @@ whether deeper physics changes are worth it.
 
 ## State (step 1: the NGP round trip, no physics change)
 
-Built: `crates/rbr-car-spec` (v1 as on the AC branch, plus `car.rs`, version 2) and `crates/rbr-ngp-car` (pack -> car ->
-pack, `ngp-car coverage|import|export`). Version 2: every field optional; per-field `provenance` map (`Source`: measured,
-published, derived(rule), ac, ngp, guess; a field without an entry has the file's `source`, so numbers stay plain);
-`Curve`/`Curve2` with axis units; plain fields with `variants`/`setups` patches over them (version 3, below);
-`namespaces`. A v1 file reads by upgrade (`Car::from_v1`; only `tyre_model` and the body's `cg_x` are dropped), another
-version is refused.
+Built: `crates/rbr-car-spec` and `crates/rbr-ngp-car` (pack -> car -> pack, `ngp-car coverage|import|export`). Every
+field optional; per-field `provenance` map (`Source`: measured, published, derived(rule), ac, ngp, guess; a field without
+an entry has the file's `source`, so numbers stay plain); `Curve` with axis units; plain fields with
+`variants`/`setups` patches over them (below); `namespaces`.
 
 - Namespace form: the pack's files verbatim, as lines of text, with `{{field}}` where the core owns a value. Not key records:
   the game's reader is a schema-less token stream (comments included, tables as bare number rows), so a record form would
@@ -166,7 +154,7 @@ entered the core; it stays verbatim in `ngp.*`):
 | `mass` | `InverseMass` (CAR_ROOT; also `CarOptions`) | 1/x |
 | `inertia` [roll, pitch, yaw] | `vecLocalInverseInertiaDiagonal` | [1/y, 1/x, 1/z] |
 | `cg` | `vecCenterOfGravity` (CAR_BODY; `CarOptions`) | frame |
-| `aero.frontal_area`, `drag_coefficient` | `FrontArea`, `DragCoefficient` | area as is; Cd = `DragCoefficient` / 1.2040719 (NGP's drag `0.5 (rho / 1.2040719) x A v^2`; spec v4) |
+| `aero.frontal_area`, `drag_coefficient` | `FrontArea`, `DragCoefficient` | area as is; Cd = `DragCoefficient` / 1.2040719 (NGP's drag `0.5 (rho / 1.2040719) x A v^2`) |
 | `aero.downforce` (at 150 km/h) | `FrontDownforce_NGP`, `RearDownforce_NGP` | as is, speed 150/3.6 |
 | `tyre_radius` | `EffWheelRadius` | as is |
 | `tyres[a]` | `CarcassRadius_NGP`, `TreadDepth_NGP`, `TreadWidth_NGP`, `HubOffset_NGP`, `CarcassStiffnessVertical_NGP` | Per surface. Outer radius is carcass radius plus tread depth. Both wheels follow an axle edit when they agree. A differing right wheel stays verbatim in the namespace (`tests/synthetic.rs`). |
@@ -188,17 +176,9 @@ entered the core; it stays verbatim in `ngp.*`):
 | `axles[a].anti_roll_bar` | `{Front,Rear}RollBarStiffness` | as is, per metre of element travel difference (NGP applies it to the strut-travel difference along the strut; AC per hub-height difference, its element being the wheel at ratio 1) |
 | `corners[w].fast_rebound_damping`, `fast_rebound_threshold` | `HighSpeedDampingRebound{..}_NGP`, `HighSpeedBreakRebound{..}_NGP` (per axle in its setup) | as is; the axle figure fills both corners, the hole is the axle key's (export requires the corners to agree) |
 
-**Version 3.** The strut terms above were version 2's `spring_free_length` (offset by the helper's minimum),
-`helper_spring_min_length`/`helper_spring_length`, `bump_stop_pos`/`droop_stop_pos` in the strut coordinate
-(`StrutPlatformHeight` + travel), the corner rubber's and the axle setup's bump-stop figures side by side, a
-mapped diff's `*DiffMaxTorque` in `preload_torque`, and tarmac-only lock curves. Version 3 removes those:
-`Car::from_json` migrates a version 2 file (the lengths plus the namespace's `StrutDimZ` where one is carried,
-the axle-over-corner resolution, a mapped diff's torque to `scale_torque`) and still upgrades version 1. The same
-version 3 then drops `Layered`/`LayeredCurve` for plain fields: the core is the base car with its base setup, a
-surface file's differing value is its variant's patch and a default setup's its patch, the lock curves and the setup
-ranges included (ranges are variant patches, `setup.<parameter>.<min|max|step>`); `Car::resolve` applies them, and the
-v2 migration places each old override the same way (a setup field's into `default-<surface>`, else into the variant).
-An installed AC spec carried no strut lengths, so its migration is the bump-stop rate to the corners.
+**Patches.** The core is the base car with its base setup: a surface file's differing value is its variant's patch and a
+default setup's its patch, the lock curves and the setup ranges included (ranges are variant patches,
+`setup.<parameter>.<min|max|step>`); `Car::resolve` applies them.
 
 **How an AC car fills the aligned fields** (one line each; the importer is gone, 2026-12-24: kept for the
 fields' meaning against AC's keys):
@@ -214,7 +194,7 @@ fields' meaning against AC's keys):
 - `preload_torque`: `PRELOAD` / `{FRONT,CENTRE,REAR}_DIFF_PRELOAD` as read today (a preload for every kind now).
 - `lock_throttle` / `lock_brake` / `lock_speed`: AC gives scalar `POWER`/`COAST` locks — `[(0,0),(1,power)]` / `[(0,0),(1,coast)]`, the same on every surface; no speed map.
 
-The steering target is `slew x MaxSteeringLock x SteeringRackRatio` (`crates/rbr-physics/src/car_body/controls.rs`; the wheel pose takes it as a rack displacement in metres along the steering axis, `wheel/refresh.rs`), so `MaxSteeringLock` is the steering wheel's turns from centre to full lock (lock-to-lock `x 720` degrees, `rbr_input::wheel_rotation::car_degrees`) and `SteeringRackRatio` the rack travel per turn, m. The road wheels' lock follows from the rack travel at full lock through the linkage (per wheel, inner != outer): it is no longer a stored field (`Steering::rack_travel_at_full_lock` gives the travel; a full-lock pose view could derive the angles later). The `MaxSteeringLockRange` setup parameter names `steering.steering_wheel_lock_rad` with the same turns-to-rad conversion. Specs written with the old field name lose the lock on reading (no alias: its numbers were turns) and the init's hole fill then fails naming `steering.steering_wheel_lock_rad`; no distributed v2 specs predate the rename. A v1 file's `steering.lock_deg` (one side, degrees) upgrades to the rad field; its `ratio` still has no v2 field.
+The steering target is `slew x MaxSteeringLock x SteeringRackRatio` (`crates/rbr-physics/src/car_body/controls.rs`; the wheel pose takes it as a rack displacement in metres along the steering axis, `wheel/refresh.rs`), so `MaxSteeringLock` is the steering wheel's turns from centre to full lock (lock-to-lock `x 720` degrees, `rbr_input::wheel_rotation::car_degrees`) and `SteeringRackRatio` the rack travel per turn, m. The road wheels' lock follows from the rack travel at full lock through the linkage (per wheel, inner != outer): it is no longer a stored field (`Steering::rack_travel_at_full_lock` gives the travel; a full-lock pose view could derive the angles later). The `MaxSteeringLockRange` setup parameter names `steering.steering_wheel_lock_rad` with the same turns-to-rad conversion.
 
 The initial import wrote back 60 core fields (59 slots, one per core value or per-wheel/axle value, plus the torque curve, 16 + 16 + 1 keys); derived views: 5. Left in the namespace
 as candidates: `EngineMass_NGP` (the
@@ -238,7 +218,7 @@ Not verified (step 1): drives on gravel or snow, other stages, packs of the adde
 ## State (step 2: the physics takes the spec as its input; three groups join the core)
 
 **Entry point.** `rbr-standalone --car-spec FILE.json --car-model PATH` (also with `--rsf-car KEY`, where the spec replaces that
-car's pack and the model stays RSF's; `--live` and `--autopilot` alike, one binary): `car_spec.rs` reads the v2 spec,
+car's pack and the model stays RSF's; `--live` and `--autopilot` alike, one binary): `car_spec.rs` reads the spec,
 refuses one without an `ngp` namespace ("the faithful physics needs it"), writes `rbr_ngp_car::export` to a temporary
 folder (`Pack` is a path, not bytes; removed on drop) and the car init runs unchanged on it. Not accepted by the viewer, the
 sound crate or the launcher yet (they forward `car_pack::Flags`). `ngp-car import PACK OUT.json` existed already.
@@ -267,7 +247,7 @@ Frame: positions are in the source's frame, which the core says instead of assum
 (on the rear axle's x and the centre plane; z about 0.2 m above the ground at the init pose, and the CG at x 1.385, z 0.32 in
 the Fiesta Rally2). `Car::reference` (derived) gives `rear_axle_x` and `origin_height_at_init` so a model can move to the
 ground-origin frame; the core values stay the pack's, because shifting them by a derived offset would put the offset in the
-round trip. The v1 frame text (origin on the ground) holds for v1 files only. Positions of the strut view are for the
+round trip. Positions of the strut view are for the
 struts at the physics' init travel (`0.67 droop + 0.33 bump`, near full extension), not the loaded car: the live struts sit
 0.13 m (Fiesta Rally2 front) to 0.10 m shorter, the origin about 0.08 m lower. `at_init` is checked against live wheels
 (`--trace-hubs` on the autopilot trace, `ngp-car pose PACK T...` for the view at given travels): with the live strut travels
@@ -364,7 +344,7 @@ value. A car that already has an `ngp` namespace is refused. `ngp-car fill CAR.j
 exposes it. The suspension fit moved here from the AC converter; `--donor` is a fill whose peers are prefiltered
 to the donor pack. A car with variants or setups is filled per surface (2026-12-18): each surface's `{s}.lsp`, `r_{s}.lsp` and `setups/d_{s}.lsp` come from a fill of `resolve(variant_for(s), default_setup_for(s))`, the common file from the first surface's, so the Golf's gravel and snow files carry gravel's springs, bars, ride and camber (tarmac front spring 84808, gravel 56717 N/m); a car with none is filled as before. `r_{s}.lsp`'s spring, damper and ride-height ranges widen (end only, step kept) to hold the car's own default (`tests/golf_fill.rs`). The AC converter now only imports: AC data -> core (+ provenance), in `rbr-ac-cars::spec`.
 
-Core additions (physical, all optional; `Car::from_v1` fills them from a v1 file): per-axle hardpoints, kind, kind
+Core additions (physical, all optional): per-axle hardpoints, kind, kind
 name and track (`parts::AxleGeometry`, left wheel); per-axle tyre width, radius and rim (`tyres`); disc outer
 radius and mass per axle and the brake torque total, front share and handbrake torque (`brakes`); the steering
 ratio; static camber per axle (`axles[a].static_camber_deg`); engine displacement and mass; and
@@ -379,7 +359,7 @@ see `Brakes::max_torque`), steering ratio (`SteeringRackRatio` is slot-owned as 
 source states is wheel-angle over road-wheel-angle), static camber (`WheelAxisInclination` is slot-owned as the
 setup's inclination). There is no drag-area field: the core holds `Cd` and `A`; a fill that finds `A` unset and
 `Cd` set from an AC car with no measured outline divides the drag area by the reference pack's area (marked
-Derived). Toe (v1's `toe_out`) is dropped: the toe comes from the geometry.
+Derived). The toe comes from the geometry.
 
 Proof (this branch): the five AC test cars' filled specs drive bit-identical to the pre-move nearest-peer specs
 (stage 504 flat-out, 12000 steps, traces compared); across the 431-car AC survey every namespace differs from the
@@ -387,7 +367,7 @@ pre-fill spec by the `CylinderVolume_NGP` hole alone and every pre-existing core
 fields are populated). The single nearest peer replaces the median of seven everywhere (launcher `add` included;
 the five cars' pace both ways: `notes/ac-cars.md` at `02b0c491a`).
 
-## Optional fields after v5 (`physics/car-spec-fields`, 2026-12-12; no version bump, absent = the old fallback)
+## Optional fields (`physics/car-spec-fields`, 2026-12-12; absent = the fallback)
 
 From the evidence round (`notes/vehicle-dynamics-evidence.md`); all `skip_serializing_if` none, so a car without them
 writes as before. A variant or setup may patch one its base leaves out: `Car::resolve` inserts a missing key and checks
@@ -401,7 +381,7 @@ the patched car still carries it (an unknown key is refused as before).
 | `driveline.clutch_capacity` | N·m | AC `[CLUTCH] MAX_TORQUE` (0 = AC's 450 placeholder: left absent) | 1.6 x peak torque |
 | `steering.road_wheel_lock_rad` | rad, inner wheel | AC `STEER_LOCK / STEER_RATIO` (derived) | 0.08 m steering arm (straight table) |
 | `tyres[a].vertical_stiffness` | N/m | AC tyres.ini `RATE`; NGP `CarcassStiffnessVertical_NGP` (slot, per axle like the carcass keys; no RSF pack states it) | no use yet |
-| `axle_geometry[0].caster`, `kingpin_inclination` | rad | AC: `derive::steering_axis` over the front hardpoints (strut top or upper joint to lower joint) | - |
+| `axle_geometry[0].caster`, `kingpin_inclination` | rad | the front hardpoints' line from the strut top or upper joint to the lower joint | - |
 | `axle_geometry[a].hardpoints_origin` | m | where the hardpoints' frame stands in the car's, set by `rbr_ngp_car::geometry::place_hardpoints` on a double wishbone (the fill, and every car read), by hand for a live axle; absent: the points are not placed and not driven on | - |
 | `axle_geometry[0].scrub_radius` | m, + axis inboard of the patch | as above | - |
 | `suspension[w].lower_arm_pivot`, `lower_arm_axis` on a `semi_trailing_arm` (0.1.40) | m, unit vector: a bush and the line through both | by hand; no importer | the wheels move straight up and down |

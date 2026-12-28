@@ -1193,6 +1193,14 @@ Research (2026-11-08); raw files outside the repository, derived figures per dri
   Montmell 1 (wheel change) left out. The afternoon (rain and mud, tyres mixed and mostly unstated): Querol 2
   0.80-0.91, El Montmell 2 0.77-0.84 over all apexes. Both levels read above the game's (wet tyre 0.85, dry tyre 0.79
   under 60 km/h); not changed on one rally.
+- A dry tyre's cornering in the wet (2026-12-28, scratch; `m3rlin45-gt86-track-logs-2025-26`: one GT86, Sodegaura and
+  Tsukuba, sport road tyres (A052, RE-71RS) or unnamed). The p90 of lateral g in the 25 m squares the dry sessions
+  corner at over 1 g, in sessions its notes call wet over the dry ones' median: 0.77 under 68 km/h, 0.73 over 90, single
+  sessions 0.69-0.86; damp mostly 0.90-1.02; one soaked day 0.46-0.55. Weak: one car, the water unmeasured, no
+  semi-slick known among them. Its wet stops with the anti-lock working hold 0.62-0.78 g; its dry ones only 0.73-0.84,
+  not the tyre's limit. Set by it: the dry types' wet `side` 1.10 → 1.16 (0.1.57), +3.4 % at the peak and 2.5-3 % at
+  six of our cars on the pad. Full wets then hold 1.07 / 1.11 / 1.16 of a dry tyre's wet side peak at 60 / 100 / 140
+  km/h (was 1.11 / 1.15 / 1.20), against España's 1.01-1.05 / 1.10 / 1.19 above.
 - AC EVO's rain, a wet tyre and a slick on one car (2026-12-13; another simulator, context only; the user's laps, its
   shared memory logged at the physics rate, `~/acevo-telemetry`). Mazda MX-5 ND Cup, Nordschleife, static rain preset,
   green track: one lap on "Wet (W)", then 6 min on "Slicks (S)"; the dry reference the same car on slicks, 2026-11-13.

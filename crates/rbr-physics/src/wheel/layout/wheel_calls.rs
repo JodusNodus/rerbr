@@ -3,7 +3,7 @@
 
 use super::fields::{
     BLOCK_CLAMP_A, BLOCK_CLAMP_B, BLOCK_DIFF, BLOCK_TAG_1, BLOCK_TAG_2, BLOCK_TOTAL, BLOCK_WEIGHT, CAR_FLAG_XFORM,
-    EDGE_ACROSS, FLAG_PAIR_TAG, RAY_BLOCK_WORDS, RAY_DISTANCE, RAY_NORMAL, RAY_VALID, STRUT, STRUT_INNER_BUMP_POS,
+    FLAG_PAIR_TAG, RAY_BLOCK_WORDS, RAY_DISTANCE, RAY_NORMAL, RAY_VALID, STRUT, STRUT_INNER_BUMP_POS,
     STRUT_OUTER_BUMP_POS, STRUT_TWEAK, XFORM_PAIRS,
 };
 use super::host::{transform_call, CarSlotCalls, CarXform, SlotCalls, StrutCalls, WalkCalls};
@@ -47,25 +47,10 @@ pub fn update_ray_block<S: WheelStore>(
 }
 
 // The edge functions: each runs one original function in its order. They read the inputs and store the results between
-// the host calls, as the asm does; the ports they call are pure. The tests and the binding call these.
+// the host calls, as the asm does; the ports they call are pure.
 
-/// `Blend4` (0x539180): the carcass edges, `b` moved along the axle `a` by plus (`c`) and minus (`d`) half the tyre's
-/// `CarcassWidth`. `c` is stored before `a` and `b` are read again for `d`, as the asm does, so an overlap of `c` with an
-/// operand gives the asm's `d`.
-pub fn carcass_edges<S: WheelStore>(mem: &mut S, this: u32, a_at: u32, b_at: u32, c_at: u32, d_at: u32) {
-    let k = mem.load_carcass_width(this) * 0.5;
-    let c = hub::along_axle(Vec4::load(mem, a_at), k, Vec4::load(mem, b_at));
-    c.store(mem, c_at);
-    let d = hub::along_axle(Vec4::load(mem, a_at), 0.0 - k, Vec4::load(mem, b_at));
-    d.store(mem, d_at);
-    mem.set(this, slot::carcass_edge_minus, d);
-    mem.set(this, slot::carcass_edge_plus, c);
-    mem.set(this, slot::carcass_edge_plus_copy, c);
-    mem.set(this, slot::carcass_edge_minus_copy, d);
-}
-
-/// `Blend4` (0x539180): the carcass edges, `hub` moved along `WORLD_AXLE` by plus and minus half the tyre's
-/// `CarcassWidth`, stored directly into the wheel's edge slots without frame temporaries.
+/// `Blend4` (0x539180): the carcass edges, `hub` moved along the world axle by plus and minus half the tyre's
+/// `CarcassWidth`, stored to the wheel's edge slots.
 pub fn carcass_edges_typed<S: WheelStore>(mem: &mut S, this: u32, hub: Vec4) {
     let axle = mem.get(this, slot::world_axle);
     let k = mem.load_carcass_width(this) * 0.5;
@@ -124,13 +109,7 @@ pub fn steering_walk<S: WheelStore>(host: &mut impl WalkCalls, mem: &mut S, this
     v
 }
 
-/// `M3AFB0` (0x53afb0): runs `steering_walk`, then writes the spin's cross product to the caller's `p`.
-pub fn spin_cross<S: WheelStore>(host: &mut impl WalkCalls, mem: &mut S, this: u32, p: u32) {
-    let cross = spin_cross_typed(host, mem, this);
-    cross.store(mem, p);
-}
-
-/// `M3AFB0` (0x53afb0) returning the spin cross vector directly.
+/// `M3AFB0` (0x53afb0): runs `steering_walk`, then returns the spin's cross product.
 pub fn spin_cross_typed<S: WheelStore>(host: &mut impl WalkCalls, mem: &mut S, this: u32) -> Vec3 {
     let walk = steering_walk(host, mem, this);
     walk::spin_cross(walk, mem.get(this, slot::axle), mem.get(this, slot::spin_rate))
@@ -204,38 +183,6 @@ pub fn forward_to_car_and_clear<S: WheelStore>(host: &mut impl CarSlotCalls, mem
     mem.set(this, slot::car_scratch_word, 0);
 }
 
-/// `CWheel::Unk94d0` (0x5394d0, thiscall on the wheel; stack `block`, `v`, `acc` and two words it does not read; `ret
-/// 0x14`): `axis_force::axis_force` of the `velocity` on the edge ray block `block` (its normal and its `+0x5c`
-/// scale), into the accumulator at `acc` and `this+0xe40` (name ours). `residue` is the remainder's lane 3, 0.0 where
-/// the original leaves its stack word unwritten (`crate::RESIDUE` on the runner). Returns eax, the copy's destination.
-pub fn edge_force<S: WheelStore>(
-    mem: &mut S,
-    this: u32,
-    blk: Slot<[u32; RAY_BLOCK_WORDS]>,
-    velocity: Vec4,
-    acc: u32,
-    residue: f32,
-) -> u32 {
-    let block = mem.get(this, blk);
-    let input = AxisForceIn {
-        axis: Vec4 {
-            x: f32::from_bits(block[(RAY_NORMAL / 4) as usize]),
-            y: f32::from_bits(block[(RAY_NORMAL / 4 + 1) as usize]),
-            z: f32::from_bits(block[(RAY_NORMAL / 4 + 2) as usize]),
-            w: f32::from_bits(block[(RAY_NORMAL / 4 + 3) as usize]),
-        },
-        scale: f32::from_bits(block[(BLOCK_CLAMP_A / 4) as usize]),
-        probe_direction: mem.get(this, slot::probe_direction),
-        velocity,
-        force: Vec4::load(mem, acc),
-        residue,
-    };
-    let out = axis_force::axis_force(&input);
-    out.force.store(mem, acc);
-    mem.set(this, slot::edge_across, out.across);
-    this + EDGE_ACROSS
-}
-
 /// Whether an edge ray block is gated on: its valid word is nonzero and its `+0x5c` scale is not zero (a NaN scale counts
 /// as nonzero, as the asm's `ucomiss` pair gives).
 fn gated_on<S: WheelStore>(mem: &S, this: u32, blk: Slot<[u32; RAY_BLOCK_WORDS]>) -> bool {
@@ -244,7 +191,8 @@ fn gated_on<S: WheelStore>(mem: &S, this: u32, blk: Slot<[u32; RAY_BLOCK_WORDS]>
 }
 
 /// The edge velocity of `Unk97a0`: the cross of the world axle and the probe direction scaled by the spin rate
-/// times 0.2, plus the hub's velocity (lane 3 zero, as [`edge_forces`] notes).
+/// times 0.2, plus the hub's velocity. Lane 3 is zero: the asm's four-lane multiply carries the stack's old
+/// lane there, which the axis force does not read.
 fn edge_velocity<S: WheelStore>(mem: &S, this: u32) -> Vec4 {
     let cross = mem.get(this, slot::world_axle).cross3(mem.get(this, slot::probe_direction));
     let k = mem.get(this, slot::spin_rate) * 0.2;
@@ -252,29 +200,8 @@ fn edge_velocity<S: WheelStore>(mem: &S, this: u32) -> Vec4 {
     Vec4 { x: hub.x + k * cross.x, y: hub.y + k * cross.y, z: hub.z + k * cross.z, w: 0.0 }
 }
 
-/// `CWheel::Unk97a0` (0x5397a0; returns 1 when an edge block is gated on) (name ours). The vector `v`, the velocity
-/// of the edge, is the cross of the world axle and the probe direction, scaled by the spin rate times 0.2, plus the
-/// hub's velocity. Each gated-on edge block (the plus edge's first) gets `v` through [`edge_force`], into the
-/// accumulator at `acc`. The port sets the cross's lane 3 and `v`'s lane 3 to 0. The asm's four-lane multiply carries
-/// the stack's old lane 3 through the cross into `v`, but `edge_force` reads only `v`'s first three lanes, so it has
-/// no effect.
-pub fn edge_forces<S: WheelStore>(mem: &mut S, this: u32, acc: u32) -> bool {
-    let on_plus = gated_on(mem, this, slot::ray_edge_plus);
-    let on_minus = gated_on(mem, this, slot::ray_edge_minus);
-    if !on_plus && !on_minus {
-        return false;
-    }
-    let v = edge_velocity(mem, this);
-    if on_plus {
-        edge_force(mem, this, slot::ray_edge_plus, v, acc, 0.0);
-    }
-    if on_minus {
-        edge_force(mem, this, slot::ray_edge_minus, v, acc, 0.0);
-    }
-    true
-}
-
-/// [`edge_forces`] taking and returning `force` directly without staging through a stack slot.
+/// `CWheel::Unk97a0` (0x5397a0; name ours): `force` with the force of each gated-on edge block added, the plus edge's
+/// first; `force` as it is without one.
 pub fn edge_forces_typed<S: WheelStore>(mem: &mut S, this: u32, mut force: Vec4) -> Vec4 {
     let on_plus = gated_on(mem, this, slot::ray_edge_plus);
     let on_minus = gated_on(mem, this, slot::ray_edge_minus);

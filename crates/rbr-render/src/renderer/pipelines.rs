@@ -32,6 +32,13 @@ pub(crate) const SHADER: &str = concat!(
     include_str!("../grass_card.wgsl"),
     include_str!("../grass_cards.wgsl")
 );
+#[cfg(test)]
+crate::shader_check::wgsl_builds!(the_stage_shader_builds, SHADER, {
+    let mut sets = crate::shader_check::flags(&["ALPHA_TEST", "CABIN", "MIRRORS", "GRASS"]);
+    sets.push(vec![("CABIN", 1.0), ("CABIN_LOW", 1.0)]);
+    sets.push(vec![("SSR_RAYS", 1.0), ("SSR_ITERATIONS", 32.0)]);
+    sets
+});
 
 /// The pipeline state of a draw.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

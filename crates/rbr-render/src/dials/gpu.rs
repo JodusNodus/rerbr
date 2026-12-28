@@ -17,7 +17,9 @@ const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 /// The fewest texels across a face's largest region in a level its later draws redraw: a level with fewer is sampled
 /// for a gauge a few pixels across on screen.
 const SMALLEST: u32 = 8;
-pub(crate) const SHADER: &str = include_str!("dials.wgsl");
+const SHADER: &str = include_str!("dials.wgsl");
+#[cfg(test)]
+crate::shader_check::wgsl_builds!(the_dials_shader_builds, SHADER);
 
 /// An atlas sprite placed on the texture: its corners in texels of the texture's top level and in the atlas
 /// (normalised), in the order top left, top right, bottom left, bottom right of the sprite, and its RGBA colour.

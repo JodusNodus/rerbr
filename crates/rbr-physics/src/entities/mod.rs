@@ -5,7 +5,6 @@
 
 pub mod carry;
 pub mod collide;
-pub mod def;
 pub mod dummy;
 pub mod exclusion;
 pub mod frame;
@@ -14,14 +13,12 @@ pub mod hinge_advance;
 pub mod hinge_axes;
 pub mod hinge_car_transform;
 pub mod hinge_detach;
-pub mod hinge_frame_walks;
 pub mod hinge_impulse;
 pub mod hinge_limits;
 pub mod hinge_offset;
 pub mod hinge_pivot;
 pub mod hinge_pose;
 pub mod hinge_refresh;
-pub mod hinge_signals;
 pub mod hinge_slip;
 pub mod hinge_solve;
 pub mod hinge_step;

@@ -37,7 +37,7 @@ rerbr-tracks → `publish.py` in rerbr-content → published. Publishing is alwa
 | Area | Note |
 | --- | --- |
 | Scope, "done means", milestones | `notes/rust-plan.md` |
-| Current state, each system's state, open items, decisions | `notes/status.md` |
+| Current state, each system's state, open items, decisions | `notes/status.md`; replaced decisions: `notes/decisions-archive.md` |
 | Physics: step, x87 and float rules, store seam, subsystems | `notes/physics.md` |
 | NGP 7.4.778, force feedback, H-shifter | `notes/ngp.md` |
 | File formats | `notes/formats.md`; key tables `data/physics-lsp-fields.md`, `data/ngp-lsp-keys.md` |
@@ -91,6 +91,7 @@ rerbr-tracks → `publish.py` in rerbr-content → published. Publishing is alwa
 | `crates/rbr-ac-tracks` | Assetto Corsa tracks as BTB stages (experimental): KN5 and AI readers, the import the launcher's Add calls |
 | `crates/rbr-image` | Image decoding (JPEG, PNG, BMP, every DDS layout) and DXT1/DXT5/BC7 encoding with mips, for the renderer and the converters |
 | `crates/rbr-btb-writer` | The BTB stage writing the converters share (experimental): textures, meshes, road, pacenotes, collision checks, stage preparation |
+| `crates/rbr-stage-edits` | Hand edits of a built stage (ours): props placed, generated objects removed or changed, in a JSON beside the stage's sources; written by the viewer's edit mode, applied by rerbr-tracks' build |
 | `crates/rbr-car-model` | The car model writer our cars' models are made with (`notes/car-model.md`): pieces, styles, the template's model and ini, the shaders file |
 | `crates/rbr-dirt-rally` | DiRT Rally stages as BTB stages (experimental): readers of the player's install (PSSG, binary XML, JPAK collision), kept in this crate, and the import on the shared BTB writer |
 | `crates/rbr-math` | Shared vector, quaternion, matrix and x87-compatible math primitives used by physics, gameplay and rendering |
@@ -108,7 +109,7 @@ rerbr-tracks → `publish.py` in rerbr-content → published. Publishing is alwa
 | `crates/rerbr-tyre-model` | The tyre models' physics (ours): `brush`, `loose`, `thermal`, `bore` over their own inputs, no `rbr-physics` |
 | `crates/rbr-gameplay` | Gameplay loop: input to car control, tick, stage events, timing, race flow |
 | `crates/rbr-season` | The championship (ours): built rallies and seasons on any installed stages; the 1.02 AI engine (`ai`), service park, field, tracks, standings, save |
-| `crates/rbr-car-spec` | The car description (ours, design `notes/car-model.md`): v1 for AC cars, v2 with sources, curves, per-surface values and simulator namespaces |
+| `crates/rbr-car-spec` | The car description, `car.json` (ours, design `notes/car-model.md`): the core with sources, curves and per-surface values, and simulator namespaces; one version is read |
 | `crates/rbr-ngp-car` | NGP packs as car specs and back, lossless (`ngp-car`): the core where a key's meaning is clear, the rest verbatim in `ngp`; and our cars' own NGP values (`own`), made from their core and laid over an installed pack |
 | `crates/rbr-session` | Sessions (ours): course, format, timing events, lap timing and end rules over the 1.02 loop |
 | `crates/rbr-school` | Rally school: lessons, filter bank, verdict, on `rbr_gameplay::format` |
@@ -120,6 +121,7 @@ rerbr-tracks → `publish.py` in rerbr-content → published. Publishing is alwa
 | `crates/rbr-recording` | Harness recording and live record readers |
 | `harness/` | Plugin, recorder, playback runs, drive compare |
 | `RBR_RECORDINGS` | Recorded drives (`drive-*.bin`, RSF sessions); not in git, published set via `scripts/fetch-test-data.sh` |
+| `docs/` | The development guide, the install guide, the physics map, packs, a car's folder, the reference shots |
 | `original/` | Original binaries and game data (gitignored, `SHA256SUMS` only) |
 | `data/` | Test data hashes and file lists, generator inputs |
 | `scripts/` | `rust-check.sh`, `gate.sh` (the checks' car on Playground), `checks-car.sh` (fetches that car), `same-drive.sh` (its drives recorded on one system and replayed on another), `ngp-playground-check.sh` (the NGP Golf on Playground), `compat-check.sh` (Rust tests with installed data), `test.sh` (a crate's tests, binaries side by side), `heavy.sh` (the machine-wide queue), `dev-env.sh` (the `dev.env` folders), `render-shots.py` (reference shots, `data/shots.json`), `weather-sheet.py` (local weather reference), `grade-chart.py` (the `viewer --chart` ColorChecker read against its own colours), `bench.py` (worst-case frame rate), `make-hrtf.py` (the headphone mode's filters), `sound-listen.sh` (1.02's sounds against ours on a local page), `school-sweep.sh` (every lesson headless), `stage-sweep.sh` (every RSF stage headless), generators of Rust tables, NGP tools |
@@ -137,6 +139,10 @@ Treat `original/`, `build/` and the recordings as local data. Do not commit thei
 - One module or crate per system. Shared files (`renderer.rs`, `viewer.rs`, both `live.rs`, `lib.rs`, `Cargo.toml`,
   the README tables) get small hooks only. Data parsers go in `rbr-formats` (DiRT Rally's stay in `rbr-dirt-rally`), one module per format, with a test over
   every retail file it covers (`RBR_DATA`).
+- The next change copies what it finds here. Extend the shared helper instead of writing a local copy of it, and when the
+  second copy appears, make it shared in that change.
+- Never branch on an error's text: give the error a type.
+- A comment states the rule and why it holds. Dates, measurements and what was tried go in the area's note.
 - Physics ports are pure functions over typed values; memory access (`Mem`, raw offsets) only in the subsystem's
   `layout.rs` or `layout/` directory.
 - Never commit game files: no binaries, data, community content or anything extracted from them. The exceptions are

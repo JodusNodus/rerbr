@@ -4,9 +4,8 @@ use super::frame::{Outside, Table};
 use super::frame_types::{Frame, StateWords, SOIL_DENSITY};
 use crate::spring_damper::{ForceTerms, HeatCapacity, UpdateTerms};
 use crate::tyre::forces::RollingInput;
-use crate::tyre::friction_limits::{BlendPair, LimitsInput};
+use crate::tyre::friction_limits::BlendPair;
 use crate::tyre::heat::{HeatInput, HeatOutput};
-use crate::tyre::hold::HoldInput;
 use crate::tyre::patch_forces::PatchInput;
 use crate::tyre::relax::{RelaxInput, RelaxOutput, SectorInput, SectorOutput};
 use crate::tyre::slip::{ContactAxes, Slip};
@@ -60,24 +59,6 @@ pub fn rolling_input(f: &Frame) -> RollingInput {
         normal_force: s.normal_force,
         sliding_weight: s.sliding_weight,
         spin: s.spin,
-    }
-}
-
-/// The hold's inputs from the frame; `dt` is the time step.
-pub fn hold_input(f: &Frame, dt: f32) -> HoldInput {
-    let (s, st) = (&f.scratch, &f.state);
-    HoldInput {
-        sticking_weight: s.sticking_weight,
-        active: st.active,
-        speed: s.speed,
-        normal_force: s.normal_force,
-        kinetic_friction: s.kinetic_friction,
-        lateral: s.contact_frame.lateral,
-        rolling: s.contact_frame.rolling,
-        normal: s.contact_frame.normal,
-        direction: st.hold_direction,
-        dt,
-        both_ways: false,
     }
 }
 
@@ -158,30 +139,6 @@ fn load_blend(f: &Frame) -> Result<[BlendPair; 4], Outside> {
         blend(&d.cornering_peak_slip_by_load)?,
         blend(&d.traction_peak_slip_by_load)?,
     ])
-}
-
-/// The friction limits' inputs from the frame: the stiffnesses pass through; the shares and the scales are the
-/// caller's.
-pub fn limits_input(
-    f: &Frame,
-    stiffnesses: [f32; 2],
-    shares: [f32; 2],
-    scales: [f32; 2],
-) -> Result<LimitsInput, Outside> {
-    let [cornering_friction, traction_friction, cornering_peak_slip, traction_peak_slip] = load_blend(f)?;
-    Ok(LimitsInput {
-        weight: f.state.load_segment.frac,
-        cornering_friction,
-        traction_friction,
-        cornering_peak_slip,
-        traction_peak_slip,
-        lateral_share: shares[0],
-        longitudinal_share: shares[1],
-        static_scale: scales[0],
-        kinetic_scale: scales[1],
-        cornering_stiffness: stiffnesses[0],
-        traction_stiffness: stiffnesses[1],
-    })
 }
 
 /// The patch forces' inputs from the frame. (The original reads the record at `this+0x20`, so its words are scratch

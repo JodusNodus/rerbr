@@ -211,11 +211,15 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   drive (`Form::lacks`) is no car or no stage, with Get cars… or Get stages…. The launch footer names the physics.
 - The window's state goes in `App::exiting`, not after `run_app`: egui's clipboard thread uses the event loop's Wayland
   connection as it ends, and closing the launcher crashed (#39, 2026-12-27; 3 of 3 closes under sway, none since).
+- Every setting is saved by one rule (`Form::save_changes`, each frame): what `Form::settings` gives is compared with what was
+  last written, so a new setting needs no save of its own. Not in the middle of a drag, while a text field has the keyboard
+  or for the place in an open browser. What the viewer or a page writes at once (the force feedback's strength and
+  smoothing, `[ffb_cars]`, `[ffb_load]`, `[camera]`) is kept from the file.
 - Settings > General > Physics offers NGP 7 (default) and Experimental (Physical). The launcher saves
   `[launcher] physics = ngp` or `physical`. `Settings::parse` migrates the former switch's `experimental`,
   `experimental-brush` and `experimental-path` to `physical`. Existing recordings retain their original profiles.
-  The panel links to `docs/experimental-physics.md`. A session override (`rerbr --physics NAME`) leaves settings
-  unchanged and runs the named profile, including `experimental` for the older model on NGP.
+  The panel links to `docs/experimental-physics.md`. A session override (`rerbr --physics ngp` or `physical`) leaves settings
+  unchanged.
   Developer profiles keep no championship results or school verdicts (`PhysicsProfile::keeps_championship`).
   Stage records, personal bests and circuit laps are kept per line (major.minor, a patch keeps
   them; `PhysicsId::line`) in their own folder of `SavedGames` (`SavedGames/physics/<profile>@<major.minor.0>/`, `rbr_standalone::saves`; the player's input filter is still
@@ -286,7 +290,7 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   every later one fails its CRC (sevenz-rust2 0.24 does not skip them itself);
   NGP car pieces (physics, model and banks dropped together) as one `car_packs::Download`; NGP's package to
   `NGP 7.4.778/`; a disc image is offered for import on the Sources list; a car skin to its car (`content/kind/skin.rs`, below).
-  Refused with the reason: `.rar`, non-NSIS installers, encrypted stages, a lone model or banks, anything else. The
+  Refused with the reason: non-NSIS installers, encrypted stages, a lone model or banks, anything else. The
   Downloads folder is not scanned (user, 2026-11-18): only what is dropped or chosen is added. Links: RSF's stage download, BTBfin, RBR Czech's
   stage list (its installers are read, never run).
 - Classic stages (`content/kind/classic/`): RSF-shaped folders (`Tracks<id>.ini`) or loose `track-<n>_<L>.*` files
@@ -459,7 +463,7 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   train from the list's `cat`/`trans` (`RallyN` as `Rally N`, bare `A5`..`A8` as `Group A5`..;
   `car_packs::backfill`), so the browser classes and drive-filters them like the other pack cars.
 - Spec cars (ours, `<player>/vehicles/<id>/`, `catalog::add_vehicles`; the folder is defined in `docs/cars.md`): one folder per car, scanned like the
-  player's `tracks/` (no index file): `car.json` (the v2 spec: name, optional group/year, drive from
+  player's `tracks/` (no index file): `car.json` (the car spec: name, optional group/year, drive from
   `driveline.layout`, an `ngp` namespace required to start), exactly one model `Cars/<model>/<file>.sgc` (none:
   the retail stand-in; more: unavailable with the reason), at most one `AudioFMOD/<bank>.bank`, skins in the
   model's folder. Key `spec-<id>`; started as `--car-spec <folder>/car.json --car-model PATH [--car-bank PATH]
@@ -705,8 +709,7 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   runs back to back (`--replay-pace free`), not in lockstep (`--frames -` takes no `--replay` beside it);
   `--at-drive` takes no `--replay`. `rbr-standalone --live ... --replay F --replay-pace free --replay-trace OUT`
   writes each stepped frame's car and tyres as text (research, read-only; `replay_trace.rs`; with `--tyre-probe F
-  [--tyre-probe-every N]` the tyre frames as the autopilot's probe, `harness/replay_gg.py`). `--replay-tyre STEP:MODEL` (research) runs the replay checked to
-  STEP, then fits the tyre model MODEL (`ngp`, `brush`) afresh and runs the drive's inputs on uncompared.
+  [--tyre-probe-every N]` the tyre frames as the autopilot's probe, `harness/replay_gg.py`).
 - Championship layout (redesign, 2026-11-18): one setup screen (presets list left, the builder's Event / Rules / Length panels right,
   the itinerary editor in a collapsible section, a saved championship as a Continue bar with Abandon… behind a confirmation, the live
   summary and Start with its blocking reason in the pinned footer; no separate builder view, the first preset is selected on open).

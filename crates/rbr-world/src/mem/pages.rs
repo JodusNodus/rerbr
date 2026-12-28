@@ -195,17 +195,6 @@ impl Pages {
         self.flat.epoch.fetch_add(1, Ordering::Relaxed)
     }
 
-    /// The pages something wrote after `epoch` ended, ascending (after epoch 0: every mapped page).
-    pub fn pages_written_after(&self, epoch: u64) -> impl Iterator<Item = u32> + '_ {
-        let pages = (0..PAGES).map(|p| (p as u32).wrapping_mul(PAGE));
-        pages.filter(move |&at| self.mark(at).load(Ordering::Relaxed) > epoch)
-    }
-
-    /// The words of the page at `at`.
-    pub fn page_words(&self, at: u32) -> impl Iterator<Item = u32> + '_ {
-        (0..PAGE / 4).map(move |k| self.cell((at & !(PAGE - 1)) + 4 * k).load(Ordering::Relaxed))
-    }
-
     /// Whether something wrote the page holding `at` after `epoch` ended ([`Pages::end_epoch`]).
     #[inline]
     pub fn written_after(&self, at: u32, epoch: u64) -> bool {
@@ -236,37 +225,6 @@ impl Pages {
         }
         let mut bytes = [[0; 4]; N];
         self.read(at, bytes.as_flattened_mut()).then(|| bytes.map(u32::from_le_bytes))
-    }
-
-    /// [`Pages::words`] into `out`: false, with `out` unchanged, when they are not aligned in one page or the page is
-    /// unmapped.
-    #[inline]
-    pub fn words_into<const N: usize>(&self, at: u32, out: &mut [u32; N]) -> bool {
-        let o = (at % PAGE) as usize;
-        if !at.is_multiple_of(4) || o + 4 * N > PAGE as usize || !self.mapped(at) {
-            return false;
-        }
-        (0..N).for_each(|k| seen_read(at + 4 * k as u32));
-        for (word, cell) in out.iter_mut().zip(self.cells::<N>(at)) {
-            *word = cell.load(Ordering::Relaxed);
-        }
-        true
-    }
-
-    /// Writes the `N` little-endian words from `at` when they are aligned in one page; false (nothing written)
-    /// otherwise.
-    #[inline]
-    pub fn set_words<const N: usize>(&self, at: u32, words: [u32; N]) -> bool {
-        let o = (at % PAGE) as usize;
-        if !at.is_multiple_of(4) || o + 4 * N > PAGE as usize {
-            return false;
-        }
-        self.touch(at);
-        (0..N).for_each(|k| seen_write(at + 4 * k as u32));
-        for (cell, word) in self.cells::<N>(at).iter().zip(words) {
-            cell.store(word, Ordering::Relaxed);
-        }
-        true
     }
 
     /// Writes the byte `value` at `at`.

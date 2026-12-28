@@ -49,8 +49,6 @@ pub struct SlipHandles {
 pub trait SlipCalls {
     /// The 16 bytes at `from` (`E01Vec4::CopyFrom` into the original's frame).
     fn copy_vector(&mut self, from: u32) -> Vec4;
-    /// The row at `at` (a handle of the inputs).
-    fn row(&mut self, at: u32) -> Vec4;
     /// Carries the row `vector` from `receiver`'s frame into `car`'s (the original's output at `out`); returns the
     /// output's three floats.
     fn carry(&mut self, receiver: u32, vector: Vec4, car: u32, out: u32) -> [f32; 3];

@@ -11,6 +11,9 @@ use glam::camera::lh::{proj::directx, view};
 use glam::{Mat4, Vec2, Vec3, Vec3Swizzles};
 
 pub(crate) const SHADER: &str = include_str!("sky_occlusion.wgsl");
+#[cfg(test)]
+crate::shader_check::wgsl_builds!(the_sky_occlusion_shader_builds, SHADER);
+
 /// Directions over the sky, spread evenly over the hemisphere (equal solid angles).
 pub(crate) const DIRECTIONS: usize = 32;
 /// A tile's side, metres, and texels across its depth map.

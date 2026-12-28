@@ -213,25 +213,14 @@ pub struct Args {
     pub profile: Option<String>,
     /// `--events-out`: the recording's particle and lamp records through the live boot (`events_out.rs`).
     pub events_out: Option<PathBuf>,
-    /// `--recorded-payload` and `--trace-out` (headless runs, `headless/trace.rs`).
+    /// `--recorded-payload` (headless runs, `headless/recorded.rs`).
     pub recorded_payload: bool,
-    pub extra_payloads: Option<PathBuf>,
-    /// `--wall-clock FILE` (with `--recorded-payload`): the recording's wall clock per step for NGP's starter.
-    pub wall_clock: Option<PathBuf>,
-    pub trace_out: Option<PathBuf>,
-    /// `--trace-ext-out FILE` (headless): write only the `.ext` sidecar, skipping the large FRM1 trace.
-    pub trace_ext_out: Option<PathBuf>,
-    /// `--stop-on-diff` (headless): stop at the first step whose unmasked car/wheel words differ from the recording.
-    pub stop_on_diff: bool,
     /// `--telemetry-out FILE` (with `--recording`, research tooling): our UDP telemetry packet after each driving
     /// step, as `harness/telemetry_udp.py` captures the original's (`live/telemetry.rs`).
     pub telemetry_out: Option<PathBuf>,
     /// `--steer-breakdown FILE` (with `--recording` or `--autopilot`, research tooling): what NGP's steering torque is
     /// made of, a CSV row per step (`headless/steer.rs`; the autopilot's rows have no controls).
     pub steer_breakdown: Option<PathBuf>,
-    /// `--ffb-settings ENABLED,STRENGTH,INVERSE,DEAD_ZONE,THRESHOLD` (with `--trace-out`): the player's settings the
-    /// trace's magnitude takes (`rbr_gameplay::ffb::Settings`; default on, 1, normal, no dead zone).
-    pub ffb_settings: rbr_gameplay::ffb::Settings,
     /// `--physics ngp|physical|physical-classic`: the physics profile (`profile`); `ngp`, the default, steps NGP 7's as it is,
     /// `physical` our physical car. The retired experimental profiles are refused, naming the `ngp-frozen` build.
     pub physics: Profile,
@@ -296,7 +285,7 @@ fn on_off(flag: &str, value: &str) -> Result<bool, String> {
 }
 
 /// `--help`'s text.
-pub const USAGE: &str = "usage: rbr-standalone --recording X --stage NAME --boot [--steps N] [--data DIR] [--events-out FILE] [--recorded-payload [--extra-payloads FILE] [--wall-clock FILE]] [--trace-out FILE [--ffb-settings E,S,I,DZ,T]] [--telemetry-out FILE (our UDP telemetry packet after each driving step, for harness/telemetry_udp.py)] [--steer-breakdown FILE (what the steering torque is made of, a CSV row per step)] [WEATHER]
+pub const USAGE: &str = "usage: rbr-standalone --recording X --stage NAME --boot [--steps N] [--data DIR] [--events-out FILE] [--recorded-payload] [--telemetry-out FILE (our UDP telemetry packet after each driving step, for harness/telemetry_udp.py)] [--steer-breakdown FILE (what the steering torque is made of, a CSV row per step)] [WEATHER]
        rbr-standalone --live --stage NAME --boot [WEATHER] [--car N] [--data DIR] [--callout-distance F] [--marker-threshold F]
        WEATHER: [--weather 0|1|2] [--tyre N] [--wear new|normal|worn] [--wetness dry|damp|wet] [--surface gravel|tarmac|snow] [--btb MAP] [--season-row N] [--rand-seed N] [--setup FILE (NGP: an NGP setup .lsp; physical: its own setup .json)]
        NGP (required with --boot unless --physics physical): --ngp-physics FILE [--rsf-car ID|PACK | --car-pack DIR|--car-spec FILE.json --car-model PATH [--car-bank PATH] [--car-key KEY]] [--ffb-sensitivity G,T,S] [--head-gasket-durability N]
@@ -330,7 +319,6 @@ pub(crate) fn parse(
     let (mut stage_dir, mut rsf_stage): (Option<PathBuf>, Option<u32>) = (None, None);
     let (mut skill, mut championship_damage): (Option<Skill>, Option<DamageLevel>) = (None, None);
     let mut false_starts: Option<u8> = None;
-    let mut ffb_settings: Option<rbr_gameplay::ffb::Settings> = None;
     while let Some(flag) = it.next() {
         if flag == "--help" || flag == "-h" {
             println!("{USAGE}");
@@ -363,10 +351,6 @@ pub(crate) fn parse(
         }
         if flag == "--recorded-payload" {
             args.recorded_payload = true;
-            continue;
-        }
-        if flag == "--stop-on-diff" {
-            args.stop_on_diff = true;
             continue;
         }
         let value = it.next().ok_or(format!("{flag}: no value"))?;
@@ -545,17 +529,8 @@ pub(crate) fn parse(
             "--saves" => args.saves = Some(PathBuf::from(value)),
             "--profile" => args.profile = Some(value.to_owned()),
             "--events-out" => args.events_out = Some(PathBuf::from(value)),
-            "--trace-out" => args.trace_out = Some(PathBuf::from(value)),
-            "--trace-ext-out" => args.trace_ext_out = Some(PathBuf::from(value)),
             "--telemetry-out" => args.telemetry_out = Some(PathBuf::from(value)),
             "--steer-breakdown" => args.steer_breakdown = Some(PathBuf::from(value)),
-            "--ffb-settings" => {
-                ffb_settings = Some(ffb_settings_of(&value).ok_or(format!(
-                    "--ffb-settings {value}: ENABLED,STRENGTH,INVERSE,DEAD_ZONE,THRESHOLD (0 or 1, then numbers)"
-                ))?)
-            }
-            "--extra-payloads" => args.extra_payloads = Some(PathBuf::from(value)),
-            "--wall-clock" => args.wall_clock = Some(PathBuf::from(value)),
             "--season-row" => args.season_row = Some(parsed("--season-row", &value)?),
             "--rand-seed" => args.rand_seed = Some(parsed("--rand-seed", &value)?),
             "--damage" => {
@@ -689,25 +664,14 @@ pub(crate) fn parse(
     if args.events_out.is_some() && (args.live || args.recording.is_none() || args.autopilot.is_some()) {
         return Err("--events-out needs --recording, and no --live or --autopilot".into());
     }
-    if (args.recorded_payload || args.trace_out.is_some() || args.trace_ext_out.is_some() || args.stop_on_diff)
-        && (args.live || args.recording.is_none() || args.autopilot.is_some())
-    {
-        return Err("--recorded-payload and --trace-out need --recording, and no --live or --autopilot".into());
-    }
-    if args.trace_out.is_some() && args.trace_ext_out.is_some() {
-        return Err("--trace-out and --trace-ext-out cannot both be given".into());
+    if args.recorded_payload && (args.live || args.recording.is_none() || args.autopilot.is_some()) {
+        return Err("--recorded-payload needs --recording, and no --live or --autopilot".into());
     }
     if args.telemetry_out.is_some() && (args.live || args.recording.is_none() || args.autopilot.is_some()) {
         return Err("--telemetry-out needs --recording, and no --live or --autopilot".into());
     }
     if args.steer_breakdown.is_some() && (args.live || (args.recording.is_none() && args.autopilot.is_none())) {
         return Err("--steer-breakdown needs --recording or --autopilot, and no --live".into());
-    }
-    if ffb_settings.is_some() && args.trace_out.is_none() && args.trace_ext_out.is_none() {
-        return Err("--ffb-settings needs --trace-out".into());
-    }
-    if (args.extra_payloads.is_some() || args.wall_clock.is_some()) && !args.recorded_payload {
-        return Err("--extra-payloads and --wall-clock need --recorded-payload".into());
     }
     if args.physics.is_physical() {
         // Our physical car (slices 4 and 5): headless autopilot stage runs, and the live drive
@@ -906,25 +870,8 @@ pub(crate) fn parse(
         data: data.ok_or("--data or RBR_DATA is required")?,
         championship,
         false_starts: false_starts.unwrap_or(0),
-        ffb_settings: ffb_settings.unwrap_or_default(),
         ..args
     })
-}
-
-/// `--ffb-settings`' five values.
-fn ffb_settings_of(value: &str) -> Option<rbr_gameplay::ffb::Settings> {
-    let v: Vec<f32> = value.split(',').map(|v| v.trim().parse().ok()).collect::<Option<_>>()?;
-    let flag = |x: f32| (x == 0.0 || x == 1.0).then_some(x == 1.0);
-    match v[..] {
-        [enabled, strength, inverse, dead_zone, dead_zone_threshold] => Some(rbr_gameplay::ffb::Settings {
-            enabled: flag(enabled)?,
-            strength,
-            inverse: flag(inverse)?,
-            dead_zone,
-            dead_zone_threshold,
-        }),
-        _ => None,
-    }
 }
 
 /// `G,T,S` as three whole percentages.
@@ -1202,29 +1149,7 @@ mod tests {
                 assert_eq!(a.damage_out, Some(PathBuf::from("OUT2")));
                 assert_eq!(a.result_out, Some(PathBuf::from("RES")));
             }),
-            (
-                format!(
-                    "{REC} --recorded-payload --extra-payloads EP --wall-clock WC --trace-out T --ffb-settings 1,0.5,0,0.1,0.2"
-                ),
-                |a| {
-                    assert!(a.recorded_payload);
-                    assert_eq!(a.extra_payloads, Some(PathBuf::from("EP")));
-                    assert_eq!(a.wall_clock, Some(PathBuf::from("WC")));
-                    assert_eq!(a.trace_out, Some(PathBuf::from("T")));
-                    assert!(a.ffb_settings.enabled && !a.ffb_settings.inverse);
-                    assert_eq!(a.ffb_settings.strength, 0.5);
-                },
-            ),
-            (
-                format!("{REC} --recorded-payload --trace-ext-out T.ext --stop-on-diff --ffb-settings 1,0.5,0,0.1,0.2"),
-                |a| {
-                    assert!(a.recorded_payload);
-                    assert!(a.stop_on_diff);
-                    assert_eq!(a.trace_ext_out, Some(PathBuf::from("T.ext")));
-                    assert!(a.trace_out.is_none());
-                    assert_eq!(a.ffb_settings.strength, 0.5);
-                },
-            ),
+            (format!("{REC} --recorded-payload"), |a| assert!(a.recorded_payload)),
             (format!("{BOOT_REC} --events-out E"), |a| assert_eq!(a.events_out, Some(PathBuf::from("E")))),
             (format!("{LIVE} --frames F"), |a| assert_eq!(a.frames.as_deref(), Some("F"))),
             (format!("{LIVE} --telemetry-udp 127.0.0.1:6776"), |a| {
@@ -1396,14 +1321,6 @@ mod tests {
             ),
             (format!("{BOOT} --ffb-sensitivity 90,80"), "--ffb-sensitivity 90,80: three percentages, G,T,S"),
             (format!("{BOOT} --head-gasket-durability x"), "--head-gasket-durability x: an integer"),
-            (
-                format!("{REC} --recorded-payload --trace-out T --ffb-settings 1,2"),
-                "--ffb-settings 1,2: ENABLED,STRENGTH,INVERSE,DEAD_ZONE,THRESHOLD (0 or 1, then numbers)",
-            ),
-            (
-                format!("{REC} --recorded-payload --trace-out T --ffb-settings 2,1,0,0,0"),
-                "--ffb-settings 2,1,0,0,0: ENABLED,STRENGTH,INVERSE,DEAD_ZONE,THRESHOLD (0 or 1, then numbers)",
-            ),
             (format!("{LIVE} --start-time 9"), "--start-time 9: H:MM"),
             (format!("{LIVE} --telemetry-udp 127.0.0.1"), "--telemetry-udp 127.0.0.1: ADDR:PORT"),
             (format!("{BOOT} --telemetry-udp 127.0.0.1:6776"), "--telemetry-udp needs --live"),
@@ -1429,15 +1346,12 @@ mod tests {
             ),
             (
                 format!("{LIVE} --recorded-payload"),
-                "--recorded-payload and --trace-out need --recording, and no --live or --autopilot",
+                "--recorded-payload needs --recording, and no --live or --autopilot",
             ),
             (
                 format!("{LIVE} --steer-breakdown S.csv"),
                 "--steer-breakdown needs --recording or --autopilot, and no --live",
             ),
-            (format!("{REC} --trace-out T --trace-ext-out E"), "--trace-out and --trace-ext-out cannot both be given"),
-            (format!("{REC} --recorded-payload --ffb-settings 1,1,0,0,0"), "--ffb-settings needs --trace-out"),
-            (format!("{REC} --extra-payloads EP"), "--extra-payloads and --wall-clock need --recorded-payload"),
             (format!("{REC} --pilot autopilot"), "--pilot needs --live"),
             (format!("{REC} --frames-out F"), "--frames-out and --frames need --live"),
             (format!("{REC} --key-steering 1,1"), "--stick-steering and --key-steering need --live"),

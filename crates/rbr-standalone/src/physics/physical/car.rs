@@ -248,6 +248,7 @@ impl Physical {
         }
         self.rescue = Rescue::default();
         self.walls = Walls::default();
+        self.impacts.clear();
         // The discs at the start's heat as the build made them, whatever the last drive heated.
         self.car.restart_discs();
         // The damage as the stage started it, and the car's parts with it, before the settle.

@@ -93,22 +93,6 @@ impl<W: SolidWords> RigidStore for W {
         set_vec4(self, at, row);
     }
 
-    fn store_row3(&mut self, at: u32, row: Vec4) {
-        set_f(self, at, row.x);
-        set_f(self, at + 4, row.y);
-        set_f(self, at + 8, row.z);
-    }
-
-    fn vec3(&self, at: u32) -> Vec3 {
-        vec3(self, at)
-    }
-
-    fn store_vec3(&mut self, at: u32, value: Vec3) {
-        set_f(self, at, value.x);
-        set_f(self, at + 4, value.y);
-        set_f(self, at + 8, value.z);
-    }
-
     fn row_frame(&self, this: u32) -> RowFrame {
         RowFrame { m: floats(self, this + MATRIX), origin: vec3(self, this + POSITION).extend(0.0) }
     }

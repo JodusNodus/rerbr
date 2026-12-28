@@ -170,9 +170,9 @@ above, floor 0.6. Values, sources, grades and the NGP cross-check per value: `da
 temperature". `Brush::with_thermal` (the catalogue's `Built.thermal`), `Tyre::tread_report`, `Car::tread_reports`; the
 physical autopilot prints the range.
 
-Not in it: wear (a separate model, "Tyre wear" below); the stiffness's temperature factor (`bulk_temp` stays at the calibration point: the
-brush's −0.45 %/K is a passenger tyre's, and normalised to a 100 °C window it would stiffen a cold hard compound 1.9
-times; if it is fed later, the types' `c_alpha` stands for 75 °C, MegaRide's R888R fit, so `t_cal` is 348 K there); the carcass hysteresis beyond the rolling resistance (West & Limebeer's fitted deflection term p2 is 0.006, 0, 0.0125 and 0 for their four tyres, so none is added); NGP's air temperature
+Not in it: wear (a separate model, "Tyre wear" below); a stiffness factor by temperature (the
+published −0.45 %/K is a passenger tyre's, and normalised to a 100 °C window it would stiffen a cold hard compound 1.9
+times; the types' `c_alpha` stands for 75 °C, MegaRide's R888R fit); the carcass hysteresis beyond the rolling resistance (West & Limebeer's fitted deflection term p2 is 0.006, 0, 0.0125 and 0 for their four tyres, so none is added); NGP's air temperature
 and weather (ours: "Stage temperatures" below, with the start's).
 
 ### Stage temperatures (0.1.33)
@@ -401,8 +401,8 @@ stays at its depth for the heat capacities.
   dry, by the longer slides.
 - **Grip** (0.1.33, user 2026-12-24; G): times `1 - 0.10 worn²` (`tread::wear_grip`), on every surface: 0.2 % off after a stage, 2 % at
   45 % worn, a tenth worn out. The shape stands for a tyre that holds and then goes off. The published evidence is of road and semi-slick
-  tyres, whose dry grip rises a little as they wear (`notes/physical-damage.md` "Phase 5", 3), so the brush's own dry and stiffness terms
-  stay a new tread's. Its wet term does follow the wear (`EvalInput::groove_remaining`): nil in a film under half worn, more in standing water.
+  tyres, whose dry grip rises a little as they wear (`notes/physical-damage.md` "Phase 5", 3), so the brush has no dry or stiffness term
+  for wear. Its wet term does follow the wear (`EvalInput::groove_remaining`): nil in a film under half worn, more in standing water.
 - **Gravel soft against hard**: the soft's 2.4 % less on dry gravel stood for wear (a team's "too soft" in the dry), so it is gone (owner,
   2026-12-24, over the 2026-12-16 decision): new, they grip alike in the dry and the soft is 1.2 / 2.4 % ahead at wetness 0.5 / 1 (`data/tyres/SOURCES.md`).
 - **Carried** between a championship's stages until a service, which fits new tyres (`notes/physical-damage.md` "Phase 5", 4).
@@ -472,8 +472,8 @@ and on a hot day all of it: 2, 6 and 10 % of its grip (estimated from both table
 
 ## Sliding level (2026-12-20)
 
-- Formula (`brush.rs` `mu_axis`, `friction_at`): μ = [μ_k·kr + (μ_s·sr − μ_k·kr)·s]·exp(−0.008 v_s)
-  · (Fz/Fz0)^(n−1), with sr = kr = 1 since 0.1.51: μ_s and μ_k are the grip row's `side` or `brake` and its `locked`, at the
+- Formula (`brush.rs` `mu_axis`, `friction_at`): μ = [μ_k + (μ_s − μ_k)·s]·exp(−0.008 v_s)
+  · (Fz/Fz0)^(n−1): μ_s and μ_k are the grip row's `side` or `brake` and its `locked`, at the
   material's friction. The static share s is exp(−(v_s/7)³) braking and, since 0.1.47,
   exp(−(sin α / `slide_slip`)²) sideways (`lateral_static_share`; wet 2.5 times the slip and 0.6 of the lead). `slide_slip`
   is 0.2, 0.3 on the Classic set. A locked wheel slides at v_s = vehicle speed; a rolling tyre above 16.7 m/s takes

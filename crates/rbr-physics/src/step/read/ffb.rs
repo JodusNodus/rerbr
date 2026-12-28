@@ -61,14 +61,9 @@ fn caster_tyre(s: &State, wheel: u32) -> Option<(f32, f32)> {
     })
 }
 
-/// A steered wheel's tyre for the caster trail: its effective radius (m) and its contact's longitudinal velocity
-/// (m/s). `None` for a wheel not built.
-pub fn steered_wheel_tyre(runner: &Runner, wheel: u32) -> Option<(f32, f32)> {
-    state(runner, |s| caster_tyre(s, wheel))
-}
-
-/// [`steered_wheel_tyre`] for each entry of `step` (the frame's last step), in order, with the rack ratio that puts
-/// their sum in NGP's torque units.
+/// The tyre for the caster trail of each entry of `step` (the frame's last step), in order: its effective radius (m)
+/// and its contact's longitudinal velocity (m/s), `None` for a wheel not built. With the rack ratio that puts their
+/// sum in NGP's torque units.
 pub fn caster_inputs(runner: &Runner, step: &[SteerTorque]) -> (Vec<Option<(f32, f32)>>, f32) {
     state(runner, |s| {
         let tyres = step.iter().map(|torque| caster_tyre(s, torque.wheel)).collect();

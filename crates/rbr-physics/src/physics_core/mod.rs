@@ -6,7 +6,6 @@
 pub mod accumulate;
 pub mod contact;
 pub mod contact_loop;
-pub mod debug;
 pub mod detect;
 pub mod detectors;
 pub mod emit;

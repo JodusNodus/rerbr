@@ -35,7 +35,7 @@ const HOT_WEAR: f64 = 0.02;
 const WEAR_GRIP_LOSS: f64 = 0.10;
 
 /// The grip factor of a tread worn by `worn` (0 new to 1): 1 new, falling as the square of the wear (the blocks' edges
-/// round off slowly and the tread goes off at its end). Not the brush's own wear terms, a summer road tyre's, whose dry
+/// round off slowly and the tread goes off at its end). Not a summer road tyre's, whose dry
 /// grip rises as it wears (`notes/tyre-catalogue.md` "Tyre wear").
 pub fn wear_grip(worn: f64) -> f64 {
     1.0 - WEAR_GRIP_LOSS * worn * worn

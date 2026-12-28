@@ -240,108 +240,42 @@ pub trait Tyre {
     }
 }
 
-/// The tyre's vertical behaviour: how far it deflects under a load, for [`Force::loaded_radius`] and the
-/// contact patch's length. `stiffness` is the carcass's vertical stiffness (N/m); with a tread elasticity
-/// (N/m at the patch, the units of `rbr-physics`'s `TreadElasticity` word) the deflection follows NGP's
-/// contact solve on a hard surface (carcass quadratic and tread in parallel, `tyre::contact_patch`),
-/// bisected for the load; without one it is the plain `load / stiffness`.
+/// The tyre's vertical behaviour, a spring: how far it deflects under a load, for [`Force::loaded_radius`].
 #[derive(Clone, Copy, Debug)]
 pub struct Vertical {
-    /// Carcass vertical stiffness, N/m.
+    /// Vertical stiffness, N/m.
     pub stiffness: f64,
-    /// Tread elasticity, N/m at the patch (0: no tread term).
-    pub tread_elasticity: f64,
-    /// The pressure ratio the carcass force's air term takes.
-    pub pressure_ratio: f64,
-    /// Inflation pressure, Pa.
-    pub air_pressure: f64,
-    /// Carcass width, m.
-    pub carcass_width: f64,
-    /// Carcass thickness, m.
-    pub thickness: f64,
-    /// Tread depth, m (new).
-    pub tread_depth: f64,
-    /// The tread's share of the contact patch (`TreadCoverage`).
-    pub coverage: f64,
 }
 
 impl Vertical {
-    /// A plain vertical spring (no tread term): the deflection is `load / stiffness`.
+    /// A spring of `stiffness` N/m: the deflection is `load / stiffness`.
     pub fn spring(stiffness: f64) -> Vertical {
-        Vertical {
-            stiffness,
-            tread_elasticity: 0.0,
-            pressure_ratio: 0.0,
-            air_pressure: 0.0,
-            carcass_width: 0.0,
-            thickness: 0.0,
-            tread_depth: 0.0,
-            coverage: 0.0,
-        }
+        Vertical { stiffness }
     }
 }
 
-/// The tyre's vertical force at penetration `pen` (m) at the outer radius `outer`: the inverse of [`penetration`]
-/// (NGP's `contact_patch` quadratic branch in f64 with a tread term; the plain spring without one). Zero at or
-/// under zero penetration.
-pub fn vertical_force(pen: f64, outer: f64, v: &Vertical) -> f64 {
+/// The tyre's vertical force at penetration `pen` (m): the inverse of [`penetration`]. Zero at or under zero
+/// penetration.
+pub fn vertical_force(pen: f64, v: &Vertical) -> f64 {
     if pen.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater) {
         return 0.0;
     }
-    if v.tread_elasticity <= 0.0 || v.stiffness <= 0.0 {
-        return pen * v.stiffness.max(0.0);
-    }
-    let pen = pen.min(outer * 0.5);
-
-    let half = ((2.0 * outer - pen) * pen).max(0.0).sqrt();
-    if half <= 0.0 {
-        return 0.0;
-    }
-    let hub = outer - pen;
-    let tread_area = v.coverage * 2.0 * half * v.carcass_width;
-    let pressure_stiffness = v.pressure_ratio * v.air_pressure;
-    let chord_lever = pen / half * hub;
-    let chord_excess = chord_lever - half;
-    let quad_shape = chord_excess / (pen * pen);
-    let linear_shape = chord_lever - quad_shape * pen * 2.0;
-    let linear = linear_shape * pressure_stiffness * v.carcass_width * 2.0 + v.stiffness;
-    let quadratic = quad_shape * pressure_stiffness * v.carcass_width * 2.0;
-    let tread_stiffness = v.tread_elasticity * tread_area / (v.thickness + v.tread_depth).max(1e-9);
-    if quadratic == 0.0 {
-        return pen * (v.stiffness + tread_stiffness);
-    }
-    let u2 = (linear + tread_stiffness) / quadratic;
-    let v5 = u2 * u2 * 0.25 + tread_stiffness * pen / quadratic;
-    let deflection = -u2 * 0.5 - v5.max(0.0).sqrt();
-    (quadratic * deflection + linear) * deflection
+    pen * v.stiffness.max(0.0)
 }
 
 /// The tyre's penetration under `load` (N) at the outer radius `outer` (m): how far the hub sits below the
-/// unloaded radius. The hard-surface solve of [`Vertical`] with a tread term, bisected on the penetration;
-/// the plain spring without one. Always within `[0, outer / 2]`.
+/// unloaded radius. Always within `[0, outer / 2]`.
 pub fn penetration(load: f64, outer: f64, v: &Vertical) -> f64 {
     if load.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater)
         || outer.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater)
     {
         return 0.0;
     }
-    if v.tread_elasticity <= 0.0 || v.stiffness <= 0.0 {
-        return if v.stiffness > 0.0 { (load / v.stiffness).min(outer * 0.5) } else { 0.0 };
+    if v.stiffness > 0.0 {
+        (load / v.stiffness).min(outer * 0.5)
+    } else {
+        0.0
     }
-    let force_at = |pen: f64| vertical_force(pen, outer, v);
-    let (mut lo, mut hi) = (0.0f64, outer * 0.5);
-    if force_at(hi) < load {
-        return hi;
-    }
-    for _ in 0..40 {
-        let mid = 0.5 * (lo + hi);
-        if force_at(mid) < load {
-            lo = mid;
-        } else {
-            hi = mid;
-        }
-    }
-    0.5 * (lo + hi)
 }
 
 /// The hub's height over the ground under `load` at the outer radius `outer`: `outer` less the penetration.
@@ -416,7 +350,7 @@ impl BrushCompound {
     }
 }
 
-/// A calibration with every friction level and factor 1 and no stiffness: a compound's friction is its grip table's, which
+/// A calibration with every friction level 1 and no stiffness: a compound's friction is its grip table's, which
 /// each contact puts in ([`Grip`]).
 pub(crate) const UNIT_CALIBRATION: Calibration = Calibration {
     fz0: 4_000.0,
@@ -427,13 +361,6 @@ pub(crate) const UNIT_CALIBRATION: Calibration = Calibration {
     mu_xs: 1.0,
     mu_xk: 1.0,
     slide_slip: 0.0,
-    t_cal: 300.0,
-    d_cal: 1.0,
-    pf_cal: 1.0,
-    w_cal: 0.0,
-    surf_s_cal: 1.0,
-    surf_k_cal: 1.0,
-    temp_grip_cal: 1.0,
     thin_film_loss: 0.0,
 };
 
@@ -559,7 +486,7 @@ impl Brush {
         let v = &self.compound.vertical;
         let pen = penetration(load, outer, v);
         let Some(f) = self.flat.as_ref().filter(|f| pen > f.bottom(outer)) else { return pen };
-        let total = |d: f64| vertical_force(d, outer, v) + f.rim_force(d, outer);
+        let total = |d: f64| vertical_force(d, v) + f.rim_force(d, outer);
         let (mut lo, mut hi) = (f.bottom(outer), outer * 0.5);
         if total(hi) < load {
             return hi;
@@ -651,7 +578,7 @@ impl Tyre for Brush {
     }
 
     fn vertical_force(&self, deflection: f32, radius: f32) -> f32 {
-        let tyre = vertical_force(f64::from(deflection), f64::from(radius), &self.compound.vertical);
+        let tyre = vertical_force(f64::from(deflection), &self.compound.vertical);
         match &self.flat {
             Some(f) => (tyre + f.rim_force(f64::from(deflection), f64::from(radius))) as f32,
             None => tyre as f32,
@@ -795,18 +722,11 @@ impl Tyre for Brush {
             vy: f64::from(x.v_left) + camber_slip,
             spin: f64::from(x.spin),
             radius: f64::from(x.radius),
-            bulk_temp: cal.t_cal,
-            // A new tread's, whatever the wear: the brush's dry wear terms are a road tyre's ([`tread::wear_grip`]).
-            tread_remaining: 1.0,
             groove_remaining: 1.0 - worn,
-            pressure: 0.0,
-            pressure_factor: 1.0,
+            low_mu: 1.0,
             wetness: x.surface.mean(|k| f64::from(x.surface.wetness[k])),
             water_depth: x.surface.water_depth.map(f64::from),
-            hydroplaning: true,
             temp_grip: warmth * wear,
-            surf_static: 1.0,
-            surf_kinetic: 1.0,
         };
         // Water deeper than the tread carries the tyre on soil as on a road.
         let lift = e.water_depth.map_or(1.0, |h| {
@@ -818,7 +738,7 @@ impl Tyre for Brush {
             match loose(k) {
                 Some(l) => {
                     let soil = Soil::of(x.surface.class[k], f64::from(x.surface.soil_depth[k]));
-                    let e = EvalInput { bulk_temp: l.cal.t_cal, temp_grip: wear, wetness, ..e };
+                    let e = EvalInput { temp_grip: wear, wetness, ..e };
                     loose::physical(&e, l, soil, &grip[k].times(lift))
                 }
                 None => {
@@ -830,7 +750,7 @@ impl Tyre for Brush {
                         mu_xk: sliding,
                         ..*cal
                     };
-                    let e = EvalInput { pressure_factor: low_mu[k], wetness, ..e };
+                    let e = EvalInput { low_mu: low_mu[k], wetness, ..e };
                     brush::eval(&e, &cal.with_camber(f64::from(x.camber_sin), self.compound.camber_mu))
                 }
             }
@@ -888,7 +808,7 @@ impl Tyre for Brush {
         let zero_slip = |c0: fn(&Calibration) -> f64, m: f64| {
             x.surface.mean(|k| {
                 let cal = loose(k).map_or(cal, |l| &l.cal);
-                brush::stiffness_at(fz, cal.t_cal, 1.0, low_mu[k], c0(cal), m, cal)
+                brush::stiffness_at(fz, low_mu[k], c0(cal), m, cal)
             })
         };
         let patch = bore::Patch::new(&bore::PatchInput {
@@ -912,7 +832,7 @@ impl Tyre for Brush {
             let all = self.compound.rolling_coefficient(&x.surface, 0.0);
             let rolling_heat_share = if hard < 1.0 && all > 0.0 { f64::from(own / all).clamp(0.0, 1.0) } else { 1.0 };
             let low_mu = x.surface.mean(|k| low_mu[k]);
-            let stiffness = |c0: f64, m: f64| brush::stiffness_at(fz, cal.t_cal, e.tread_remaining, low_mu, c0, m, cal);
+            let stiffness = |c0: f64, m: f64| brush::stiffness_at(fz, low_mu, c0, m, cal);
             let input = tread::Input {
                 dt: f64::from(x.dt),
                 slip_long: (fx * (e.vx + vr)).abs(),
@@ -1329,6 +1249,7 @@ mod tests {
         // The default vertical spring: 4 kN deflects 8 mm.
         let loaded = loaded_radius(0.315, 4000.0, &Vertical::spring(500_000.0));
         assert!((loaded - (0.315 - 0.008)).abs() < 1e-9, "{loaded}");
+        assert_eq!(penetration(0.0, 0.315, &Vertical::spring(500_000.0)), 0.0);
         // Airborne: no deflection, no force, and the held deflection is cleared.
         let off = t.contact(&Input { load: 0.0, ..rolling(0.0, 0.0) });
         assert_eq!((off.forward, off.left, off.loaded_radius), (0.0, 0.0, 0.315));
@@ -1390,25 +1311,6 @@ mod tests {
         assert!((b / a - 0.5).abs() < 0.03, "{a} {b}");
     }
 
-    #[test]
-    fn the_ngp_style_vertical_solve_deflects_like_the_contact_patch() {
-        // The Fiesta Rally2's probed point (kind 0 preset scaled by its car's ratio, 2 bar): 3905 N over a
-        // 0.315 m wheel patches 0.146 m long, a penetration of about 8.6 mm.
-        let v = Vertical {
-            stiffness: 255_000.0,
-            tread_elasticity: 1_021_000.0,
-            pressure_ratio: 0.7,
-            air_pressure: 200_000.0,
-            carcass_width: 0.228,
-            thickness: 0.005,
-            tread_depth: 0.01,
-            coverage: 0.83,
-        };
-        let pen = penetration(3905.0, 0.315, &v);
-        assert!((pen - 0.0086).abs() < 0.0015, "penetration {pen}");
-        assert_eq!(penetration(0.0, 0.315, &v), 0.0);
-    }
-
     /// `rolling` on 15 mm of dry gravel (NGP's class 1), the world's static friction 0.9.
     fn on_gravel(x: Input) -> Input {
         Input {
@@ -1453,17 +1355,11 @@ mod tests {
             vy: f64::from(x.v_left),
             spin: f64::from(x.spin),
             radius: f64::from(ROLLS),
-            bulk_temp: loose.cal.t_cal,
-            tread_remaining: 1.0,
             groove_remaining: 1.0,
-            pressure: 0.0,
-            pressure_factor: 1.0,
+            low_mu: 1.0,
             wetness: 0.0,
             water_depth: None,
-            hydroplaning: true,
             temp_grip: 1.0,
-            surf_static: 1.0,
-            surf_kinetic: 1.0,
         };
         let grip = default_compound().grip_on(&x.surface, 0);
         assert_eq!((grip.side, grip.brake), (0.9f32.into(), 0.9f32.into()));

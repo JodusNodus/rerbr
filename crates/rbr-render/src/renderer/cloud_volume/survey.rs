@@ -10,6 +10,13 @@ use bytemuck::Zeroable;
 use glam::{Vec2, Vec3};
 use wgpu::util::DeviceExt;
 
+/// The stage's shader with the survey's fragment entry point.
+fn source() -> String {
+    format!("{SHADER}\n{}", include_str!("survey.wgsl"))
+}
+#[cfg(test)]
+crate::shader_check::wgsl_builds!(the_cloud_survey_shader_builds, source());
+
 /// A reusable GPU survey of the entire upper hemisphere. See `examples/cloud_survey.rs`.
 pub struct CloudSurvey {
     gpu: Gpu,
@@ -26,7 +33,7 @@ impl CloudSurvey {
     /// Builds only the clouds' resources and two diagnostic pipelines. This does not construct a stage renderer.
     pub fn new(gpu: &Gpu) -> Self {
         let device = &gpu.device;
-        let shader = gpu_util::shader(device, "cloud survey", &format!("{SHADER}\n{}", include_str!("survey.wgsl")));
+        let shader = gpu_util::shader(device, "cloud survey", &source());
         let pipeline = |entry: &str, format: wgpu::TextureFormat| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(entry),

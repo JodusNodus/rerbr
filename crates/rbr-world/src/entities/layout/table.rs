@@ -213,13 +213,6 @@ impl HeldMesh {
         }
         (off == Self::VERTICES_AT).then_some(self.vertices)
     }
-
-    fn mix(self, mix: &mut impl FnMut(u32)) {
-        self.lower.into_iter().for_each(&mut *mix);
-        self.upper.into_iter().for_each(&mut *mix);
-        mix(self.vertices);
-        self.tags.into_iter().for_each(&mut *mix);
-    }
 }
 
 /// A fence dummy object's (`CDummyObject`) held typed fields:
@@ -284,14 +277,6 @@ impl HeldDummy {
             _ => false,
         }
     }
-
-    fn mix(self, mix: &mut impl FnMut(u32)) {
-        mix(self.span);
-        mix(self.post);
-        self.center.into_iter().for_each(&mut *mix);
-        self.half.into_iter().for_each(&mut *mix);
-        mix(self.group);
-    }
 }
 
 /// A brake wall's (`E34WallVf`) held typed fields:
@@ -326,11 +311,6 @@ impl HeldWall {
             return true;
         }
         false
-    }
-
-    fn mix(self, mix: &mut impl FnMut(u32)) {
-        mix(self.latch);
-        mix(self.mesh);
     }
 }
 
@@ -382,12 +362,6 @@ impl HeldCarBody {
             _ => return false,
         }
         true
-    }
-
-    fn mix(self, mix: &mut impl FnMut(u32)) {
-        mix(self.flag);
-        self.plus.into_iter().for_each(&mut *mix);
-        self.minus.into_iter().for_each(&mut *mix);
     }
 }
 
@@ -714,28 +688,6 @@ impl HeldWorld {
             }
         }
     }
-
-    fn mix(self, mix: &mut impl FnMut(u32)) {
-        match self {
-            HeldWorld::Ground => mix(0),
-            HeldWorld::Wall(w) => {
-                mix(1);
-                w.mix(mix);
-            }
-            HeldWorld::Dummy(d) => {
-                mix(2);
-                d.mix(mix);
-            }
-            HeldWorld::Mesh(m) => {
-                mix(3);
-                m.mix(mix);
-            }
-            HeldWorld::CarBody(b) => {
-                mix(4);
-                b.mix(mix);
-            }
-        }
-    }
 }
 
 /// Whether `kind` holds a body's AABB bounds at `+0x80..+0xa0` (`CBody`'s `CState` bounds).
@@ -917,8 +869,6 @@ pub struct Entities {
     car: Vec<(u32, u32, EntityId)>,
     /// From the first car's start to the last one's end: words outside it skip the car's table.
     car_range: Range<u32>,
-    /// From the lowest held solid span's start to the highest one's end: most words a store asks for are outside it.
-    bounds: Range<u32>,
     /// From the first entry's address to the last one's end: words outside it are no entry's.
     range: Range<u32>,
     /// The car whose body slots are held (car+0x470..+0x49c), 0 for none.
@@ -1097,23 +1047,6 @@ impl Entities {
             (Some(&(lo, _, _)), Some(&(_, hi, _))) => lo..hi,
             _ => 0..0,
         };
-        let bounds = {
-            let mut lo = u32::MAX;
-            let mut hi = 0;
-            for e in &entries {
-                if let Some(s) = &e.solid {
-                    // The held span's start (as `rigid_body::layout::typed::HELD`'s): most words a store asks for lie
-                    // outside every span.
-                    lo = lo.min(e.at + 0x100);
-                    hi = hi.max(e.at + s.size());
-                }
-            }
-            if hi > lo {
-                lo..hi
-            } else {
-                0..0
-            }
-        };
         let range = match (entries.first(), entries.last()) {
             (Some(lo), Some(hi)) => lo.at..hi.at + hi.extent(),
             _ => 0..0,
@@ -1135,7 +1068,6 @@ impl Entities {
             starts,
             car: car_ids,
             car_range,
-            bounds,
             range,
             car_at: car,
             slots: Cell::new(slot_ids),
@@ -1195,29 +1127,9 @@ impl Entities {
         }
     }
 
-    /// The `CEntityFrame` at `at` as a step sees it: [`Entities::frame_at`] where the table holds the frame,
-    /// else its words as [`Entities::word`] has them (a frame copy's).
-    pub fn entity_frame(&self, mem: &Mem, at: u32) -> crate::entities::frame::EntityFrame {
-        self.frame_at(at).unwrap_or_else(|| crate::entities::frame::EntityFrame {
-            parent: self.word(mem, at + super::const_words::FRAME_PARENT),
-            depth: self.word(mem, at + super::const_words::FRAME_DEPTH),
-            owner: self.word(mem, at + super::const_words::FRAME_OWNER),
-        })
-    }
-
     /// The root identity node's address (0 without one).
     pub fn identity_at(&self) -> u32 {
         self.identity_at
-    }
-
-    /// The root identity node's first four words (vtable, child, depth, owner).
-    pub fn identity_words(&self) -> [u32; 4] {
-        self.identity_words
-    }
-
-    /// Every possible boot cell link and its entity, from the explicit constructor membership.
-    pub fn boot_cell_links(&self) -> impl Iterator<Item = (u32, u32)> + '_ {
-        self.entries.iter().filter_map(|e| cell_link_offset(e.kind).map(|offset| (e.at + offset, e.at)))
     }
 
     /// Each owned word of `e` at its image address, as (address, typed value): [`Entities::image_words_at`]'s
@@ -1352,51 +1264,6 @@ impl Entities {
             }
         }
         out
-    }
-
-    /// FNV-1a 64-bit hash over the heads, the body slots and every entry's address, list words, relations,
-    /// exclusion set and solid words.
-    pub fn words_hash(&self) -> u64 {
-        let mut h = 0xcbf2_9ce4_8422_2325u64;
-        let mut mix = |w: u32| h = (h ^ u64::from(w)).wrapping_mul(0x0000_0100_0000_01b3);
-        mix(self.state);
-        mix(self.car_at);
-        self.heads.get().into_iter().for_each(|head| {
-            mix(head.first.map_or(u32::MAX, |id| id.0));
-            mix(head.last.map_or(u32::MAX, |id| id.0));
-            mix(head.count);
-        });
-        self.slots.get().into_iter().for_each(|id| mix(id.map_or(u32::MAX, |id| id.0)));
-        for e in &self.entries {
-            mix(e.at);
-            let links = e.lists.get();
-            mix(links.next.map_or(u32::MAX, |id| id.0));
-            mix(links.prev.map_or(u32::MAX, |id| id.0));
-            mix(links.list);
-            mix(links.child_head.map_or(u32::MAX, |id| id.0));
-            mix(links.child_tail.map_or(u32::MAX, |id| id.0));
-            mix(links.child_count);
-            mix(e.flags.get());
-            mix(e.grid.get());
-            if has_bounds(e.kind) {
-                e.bounds.get().into_iter().for_each(&mut mix);
-            }
-            mix(e.parent.get().map_or(u32::MAX, |id| id.0));
-            mix(e.owner.get().map_or(u32::MAX, |id| id.0));
-            e.frames.get().into_iter().for_each(&mut mix);
-            mix(e.state_vtable.get());
-            mix(e.state_owner.get());
-            mix(e.excl_set);
-            mix(e.excl_count.get());
-            e.excl_members.iter().for_each(|m| mix(m.get().map_or(u32::MAX, |id| id.0)));
-            if let Some(s) = &e.solid {
-                s.for_each_word(&mut mix);
-            }
-            if let Some(w) = &e.world {
-                w.get().mix(&mut mix);
-            }
-        }
-        h
     }
 
     /// The flags word (+0x60) of `id`.
@@ -1622,12 +1489,6 @@ impl Entities {
             self.last.set(k);
         }
         Some((e, off))
-    }
-
-    /// Whether the `len` bytes from `at` reach a held solid span: a block that does not is the image's.
-    #[inline]
-    pub fn reaches(&self, at: u32, len: u32) -> bool {
-        at < self.bounds.end && at.saturating_add(len) > self.bounds.start
     }
 
     /// The state list head word at `at`: (list, word) when `at` is a list's head, tail or count.

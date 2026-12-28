@@ -169,18 +169,13 @@ f64, `wheel/refresh.rs`), `linkage::solve` is the car's own linkage as rigid bod
   camber at the default travel, its spring length rebuilt for AC's load and rate there, and the ranges set around it; if
   the camber does not settle the axle's springs and camber stay the baseline's. A note names each.
 
-## Derived groups (`rbr_car_spec::derive`)
+## NGP keys from the core (`rbr_ngp_car::fill`)
 
-Each constant and its evidence is in the doc comment. Where a car's source is silent:
+Each constant and its evidence is in the doc comment.
 
-- Frontal area: the projected silhouette of the best-LOD KN5's exterior meshes (body, glass, tyres; not the cabin, crew or helpers; `model::frontal_area`) on 1 cm cells, so the real area, no fill factor to guess.
-  R2 2.12 m2 (77 % of its bounding box), Yaris 2.48 (78 %); installed NGP cars 1.85-2.29 (R2 2.17). NGP's `DragCoefficient` is `CdA / A`, so the drag force does not depend on `A` (drives with and without it: identical).
-  Written to `FrontArea`. Protected models' positions are plain: their outline counts.
-- Brake discs: outer radius `0.75 x rim radius` (typical fitments 0.72-0.77; the 42 packs' effective radius is 0.63 of the rim radius at the median, 0.54-0.79; this gives 0.61). Mass: the heat of a stop from
-  200 km/h on that axle's share of the braking (the front share of `max_torque`), `share x M v^2 / (4 c dT)` with `dT` 200 K, `c` 450 J/(kg K), held between an 8 mm and a 32 mm ring of cast iron. R2: front 171 mm, 6.8 kg, rear 3.3 kg (NGP R2: 7.3 and 2.7).
-  NGP keys: `BrakeMass` as is, `BrakeRadiusEff` = 0.81 of the outer radius (the middle of a 0.62 ring), `BrakePlateArea` = 0.857 of the ring's two faces (median of 84 installed discs), `BrakeVentArea` = 1.05 of it (61 of 73).
-  The pedal pressures are solved after, with the new radius. The brake torque itself only enters through the front share.
-- Engine: displacement from `ui_car.json` where it states one (a number with cc, cm3 or litre in `specs` or `description`: 30 of 432 cars), else `2 P / (bmep n)` from peak power at its rpm, bmep 12.6 bar naturally aspirated, 25.1 bar turbo (the
-  engine calibration's 200 N m per litre). Against the 30 stated: median ratio 0.92 (turbo 19 cars 0.99, naturally aspirated 11 cars 0.89), 19 of 30 within a third (`examples/displacement_check`), so a guess to 30 % at best. Mass 70 kg per litre
-  (a 1.0 L three-cylinder about 95 kg, a 2.0 L four 140, a 3.0 L six 190, from memory, not checked). NGP: `CylinderVolume_NGP` is a quarter of the displacement on every car (`rbr-engine`), `EngineMass_NGP` its thermal mass, 20.0 kg per litre in all 42 packs (19.5-20.5), so the spec's mass times 20/70.
-  NGP's torque does not come from these keys (the WOT table): the R2's drive with and without the three groups is identical (12.73 s, 15.92 s, 39.2 m/s).
+- `FrontArea` is the core's frontal area. NGP's `DragCoefficient` is `CdA / A`, so the drag force does not depend on it.
+- Brake discs: `BrakeMass` as is, `BrakeRadiusEff` 0.81 of the outer radius (the middle of a 0.62 ring), `BrakePlateArea` 0.857 of the
+  ring's two faces (median of 84 installed discs), `BrakeVentArea` 1.05 of it (61 of 73). The pedal pressures are solved after, with
+  the new radius.
+- Engine: `CylinderVolume_NGP` is a quarter of the displacement on every car (`rbr-engine`), `EngineMass_NGP` its thermal mass, 20.0 kg
+  per litre in all 42 packs (19.5-20.5), so the spec's mass times 20/70. NGP's torque does not come from these keys (the WOT table).

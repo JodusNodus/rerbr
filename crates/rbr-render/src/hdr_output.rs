@@ -11,7 +11,9 @@ use crate::gpu_util::{self, UNIFORM};
 use crate::present::HDR_FORMAT;
 use crate::renderer::TEXTURE;
 
-pub(crate) const SHADER: &str = include_str!("hdr_output.wgsl");
+const SHADER: &str = include_str!("hdr_output.wgsl");
+#[cfg(test)]
+crate::shader_check::wgsl_builds!(the_hdr_output_shader_builds, SHADER, crate::shader_check::flags(&["PQ"]));
 
 /// HDR10's reference paper white, cd/m2 (ITU-R BT.2408), where the display does not report the desktop's.
 pub const PAPER_WHITE: f32 = 203.0;

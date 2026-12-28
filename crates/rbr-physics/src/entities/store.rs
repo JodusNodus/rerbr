@@ -10,7 +10,6 @@ use super::hinge_slip::SlipInput;
 use super::hinge_solve::{EntryTerms, SolveTerms};
 use super::hinge_stops::Limits;
 use super::layout::EntityId;
-use super::transform::Transform;
 use super::walk::Node;
 use crate::math::vec::Vec3;
 use crate::store::defs::Defs;
@@ -54,9 +53,6 @@ pub trait HingeStore {
     fn store_rotation_block(&mut self, body: EntityId, block: &RotationBlock);
 
     fn slip_input(&self, body: EntityId) -> SlipInput;
-    /// The car state's speed word (named by use: the slip term squares it; `state` is the state object, from
-    /// `slip_input`).
-    fn car_speed(&self, state: u32) -> f32;
     fn pivot_input(&self, body: EntityId) -> PivotInput;
     fn store_pivot(&mut self, body: EntityId, pivot: &Pivot);
     /// The definition's settle vector when its gate is set, else 0.
@@ -95,8 +91,6 @@ pub trait HingeStore {
 pub trait EntityStore: Raw {
     /// The root identity object.
     fn identity(&self) -> u32;
-    /// Clears the force and then the torque accumulator. Returns the torque accumulator's address.
-    fn clear_accumulators(&mut self, this: u32) -> u32;
 
     /// The collision systems of the ground probe and of the entity collisions.
     fn probe_host(&self) -> u32;
@@ -104,9 +98,7 @@ pub trait EntityStore: Raw {
     fn grid_count(&self, grid: u32) -> u32;
 
     fn load_node(&self, at: u32) -> Node;
-    fn store_pair(&mut self, node: u32, first: u32, second: u32) -> u32;
     fn load_entity_frame(&self, at: u32) -> EntityFrame;
-    fn load_transform(&self, at: u32) -> Transform;
     /// The flags object and its flag byte.
     fn entity_flags(&self, defs: &Defs) -> (u32, u8);
     /// The dummy's box centre and half extents.
@@ -119,7 +111,6 @@ pub trait EntityStore: Raw {
     fn mark_segment_hit(&mut self, segment: u32);
     /// Four floats at `at`, and their store.
     fn vec4(&self, at: u32) -> [f32; 4];
-    fn store_vec4(&mut self, at: u32, value: [f32; 4]);
     fn store_vec3(&mut self, at: u32, value: Vec3);
 
     /// The entity's exclusion set (the array's address, 0 for none) and its store. The array holds `[count, members...]`.
@@ -127,6 +118,5 @@ pub trait EntityStore: Raw {
     fn store_exclusion_set(&mut self, entity: u32, set: u32);
     fn exclusion_count(&self, set: u32) -> u32;
     fn store_exclusion_count(&mut self, set: u32, count: u32);
-    fn exclusion_member(&self, set: u32, index: u32) -> u32;
     fn store_exclusion_member(&mut self, set: u32, index: u32, member: u32);
 }

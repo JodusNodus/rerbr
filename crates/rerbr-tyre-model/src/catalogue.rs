@@ -61,6 +61,7 @@ pub struct BrushData {
     pub c_alpha: f64,
     /// [`Calibration::slide_slip`].
     pub slide_slip: f64,
+    /// [`Calibration::thin_film_loss`].
     pub thin_film_loss: f64,
 }
 
@@ -315,6 +316,20 @@ mod tests {
         // A stated vertical stiffness replaces the law's.
         let stated = t.build(&Size { vertical_stiffness: Some(250_000.0), ..big });
         assert_eq!(stated.compound.vertical.stiffness, 250_000.0);
+    }
+
+    #[test]
+    fn a_wet_tarmac_tyre_loses_less_with_speed_on_a_wet_road_than_a_dry_one() {
+        let film = |name: &str, kmh: f64| brush::thin_film(1.0, kmh / 3.6, by_name(name).unwrap().brush.thin_film_loss);
+        // The wet tyre over the dry one, on top of NGP's 1.076: España 2018's full wets over the others 1.10 (1.07-1.12)
+        // at 98 km/h and 1.19 at 138 (5 apexes), nothing below 60 km/h.
+        let gain = |kmh: f64| film("rally-tarmac-wet", kmh) / film("rally-tarmac-dry", kmh);
+        assert_eq!(gain(50.0), 1.0);
+        assert!((1.07..=1.12).contains(&(1.076 * gain(98.0))), "{}", 1.076 * gain(98.0));
+        assert!((1.14..=1.20).contains(&(1.076 * gain(138.0))), "{}", 1.076 * gain(138.0));
+        // The dry tyre's stops (`tarmac-wet-speed-loss`): the mean factor of a stop from 100 km/h over one from 80.
+        let stop = |from: f64| (0..=1000).map(|i| film("rally-tarmac-dry", from * f64::from(i) / 1000.0)).sum::<f64>();
+        assert!(stop(100.0) / stop(80.0) >= 0.97, "{}", stop(100.0) / stop(80.0));
     }
 
     #[test]

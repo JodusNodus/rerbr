@@ -82,24 +82,6 @@ pub fn reset_damage<S: CarStore>(calls: &mut impl ResetDamageCalls<S>, mem: &mut
     }
 }
 
-/// Copies the damage state from `src` into the handler: eight groups of eight (a zone word, then a float, each pair in
-/// turn), then the tail, as one flat sequence in that order (the source is read before its word is written).
-pub fn copy_from<S: CarStore>(mem: &mut S, handler: u32, src: u32) {
-    for z in 0..at::ZONES {
-        copy_word(mem, at::zone_at(handler, z), at::zone_at(src, z));
-        copy_word(mem, at::float_at(handler, z), at::float_at(src, z));
-    }
-    for i in 0..at::TAIL_WORDS {
-        copy_word(mem, at::tail_word_at(handler, i), at::tail_word_at(src, i));
-    }
-}
-
-/// One word, read from `src` and written to `dst`.
-fn copy_word<S: CarStore>(mem: &mut S, dst: u32, src: u32) {
-    let value = mem.u32(src);
-    mem.set_u32(dst, value);
-}
-
 /// Appends a functor entry to the damage-ops table: the function for `idx`, three zero words, then `b`, `a` and `c`, at
 /// the table's count, and counts it. Returns false, and changes nothing, when the table is full, `idx` is outside 0..29,
 /// or the original's switch leaves it out.

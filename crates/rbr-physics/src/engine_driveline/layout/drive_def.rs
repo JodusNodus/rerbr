@@ -4,8 +4,6 @@
 //! physics definition's gear guard bit) and the gear bands. The image readers are here too: the per-call path reads
 //! them.
 
-use std::ops::Range;
-
 use super::curve::{brake_block_at, curve_row_at, BrakeBlock, CurveRow, CurveTables};
 use super::drive_objects::DriveDef;
 use super::worker::{GearBand, WorkerDef};
@@ -24,8 +22,6 @@ const DEF_GEAR_WORD: u32 = 0x6a4;
 const DEF_WORD_9D4: u32 = 0x9d4;
 /// The gears whose band the typed definition holds (a gear past them reads the image, as the original's index does).
 const BANDS: usize = GEARS;
-/// The bytes of the definition the readers read, from the first axle's direction to the gear trim's reach.
-pub const DRIVE_DEF_BYTES: Range<u32> = 0x18..0xA88;
 
 /// The gear count at `def` (the VCU's gear setter clamps to it).
 pub fn gear_count_at(mem: &Mem, def: u32) -> u32 {
@@ -131,13 +127,5 @@ impl DriveDefinition {
     /// The band of `gear`, if held.
     pub fn band(&self, gear: u32) -> Option<GearBand> {
         self.bands.get(gear as usize).copied()
-    }
-
-    /// Every answer against the image's at `def`: the bytes compared, or the first that differs.
-    pub fn differential(&self, mem: &Mem, def: u32) -> Result<usize, String> {
-        if *self != Self::lift(mem, def, crate::physics_core::layout::def_flags(mem)) {
-            return Err(format!("drive def at {def:#010x}: the typed definition differs from the image's"));
-        }
-        Ok(std::mem::size_of::<Self>())
     }
 }

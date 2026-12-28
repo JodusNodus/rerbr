@@ -22,21 +22,3 @@ pub trait BodyResetHost {
     /// `CEntity::Vf40` (0x51a4b0) on the body.
     fn reset_entity(&mut self, body: u32) -> u32;
 }
-
-/// Calls outside CBody::Vf44 (0x4e1140): grid selection (E36SelectTable) and the base entity walk. The host owns the
-/// memory it touches.
-pub trait GridSelectHost {
-    /// `E36SelectTable` (0x4f5ca0) on the object: the grid it selects.
-    fn select_table(&mut self, object: u32) -> u32;
-}
-
-/// CBody::Vf10C (0x4e11b0): reports whether a grid has been attached (`grid` is the CBody's grid pointer).
-pub fn has_grid(grid: u32) -> bool {
-    grid != 0
-}
-
-/// CBody::Vf110 (0x4e11c0): reports whether the attached grid is active. `active` is the grid's status byte, or `None`
-/// when no grid is attached (the byte is not read then).
-pub fn grid_active(active: Option<u8>) -> bool {
-    active.is_some_and(|flag| flag != 0)
-}

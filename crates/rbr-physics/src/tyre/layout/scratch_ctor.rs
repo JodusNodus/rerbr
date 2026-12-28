@@ -215,6 +215,3 @@ pub fn construct_scratch(mem: &mut Mem, this: u32, def: u32, state: u32, record:
     mem.set_u32(this + STATE, state);
     mem.set_u32(this + 0x410, record);
 }
-
-/// The scratch's allocation size: `operator new(0x3f0)` in `CreateScratch`.
-pub const SCRATCH_SIZE: u32 = 0x3F0;

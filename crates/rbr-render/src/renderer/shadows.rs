@@ -460,7 +460,10 @@ pub(super) fn filter_steps(matrices: [Mat4; 2]) -> [f32; 2] {
 }
 
 /// The depth range pass's shader (`shadow_range.wgsl`).
-pub(crate) const RANGE_SHADER: &str = include_str!("../shadow_range.wgsl");
+const RANGE_SHADER: &str = include_str!("../shadow_range.wgsl");
+#[cfg(test)]
+crate::shader_check::wgsl_builds!(the_shadow_range_shader_builds, RANGE_SHADER);
+
 /// Texels a side of [`ShadowRange`]'s cells (`RANGE_CELL` in `shadow_range.wgsl` and `shader.wgsl`).
 const RANGE_CELL: u32 = 4;
 

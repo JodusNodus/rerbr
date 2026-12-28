@@ -17,27 +17,14 @@ pub const HUB_POSITION: u32 = 0x140;
 pub const ORIENTATION: u32 = 0x100;
 /// `this+0x11c` and `+0x128`: the second and third rows of the body's matrix (three words each, the matrix from
 /// `+0x110`, `rigid_body::layout`). The step takes them through the car into the world: the third, negated, is
-/// `PROBE_DIRECTION`.
+/// `slot::probe_direction`.
 pub const MATRIX_ROW_1: u32 = 0x11C;
 pub const MATRIX_ROW_2: u32 = 0x128;
-/// Vector `this+0xa90`: `WORLD_AXLE x PROBE_DIRECTION` (lanes 0..2; the ground probe stores it, lane 3 keeps its old
+/// Vector `this+0xa90`: `slot::world_axle` x `slot::probe_direction` (lanes 0..2; the ground probe stores it, lane 3 keeps its old
 /// value), the axis `Unk9290` dots the ray normals with and scales into its output.
 pub const FRAME_AXIS: u32 = 0xA90;
-/// Vector `this+0xa70`: the wheel axle (`AXLE`) through the car's transform, in the world (`M3DD30`). `Blend4` moves along
-/// it by half the carcass width; `Unk9290` adds it scaled by its `second` term.
-pub const WORLD_AXLE: u32 = 0xA70;
-/// Vector `this+0xa80`: the ground probe's direction, the matrix's third row through the car, negated (`M3DD30`). Each
-/// ray is one unit along it from its start, and the contact point is the hub plus it times the contact distance.
-/// `Unk9290` adds it scaled by its `first` term.
-pub const PROBE_DIRECTION: u32 = 0xA80;
-/// Vector `this+0xa30`: the hub in the world (`M3DD30` copies the car's transform of `HUB_POSITION`), the centre ray's
-/// start.
-pub const WORLD_HUB: u32 = 0xA30;
-/// Vectors `this+0xa20` and `+0xa40`: the carcass edges `Blend4` writes, the world hub moved by minus and plus half the
-/// tyre's `CarcassWidth` along `WORLD_AXLE` (its `d` and `c`), the starts of the two edge rays. `+0xe00` and `+0xde0` take
-/// the same two vectors.
-pub const CARCASS_EDGE_MINUS: u32 = 0xA20;
-pub const CARCASS_EDGE_PLUS: u32 = 0xA40;
+/// Vectors `this+0xde0` and `+0xe00`: copies of the carcass edges `slot::carcass_edge_plus` and `_minus`, the starts of
+/// the two edge rays.
 pub const CARCASS_EDGE_PLUS_COPY: u32 = 0xDE0;
 pub const CARCASS_EDGE_MINUS_COPY: u32 = 0xE00;
 
@@ -46,8 +33,6 @@ pub const TYRE_DEF_HUB_OFFSET: u32 = 0x6C;
 /// The tyre's `CarcassWidth` (`tyre_def+0xcc`), which `Blend4` halves.
 pub const TYRE_DEF_CARCASS_WIDTH: u32 = 0xCC;
 
-/// `this+0x8b4`: the arm NGP's downforce moment reads per wheel (named by use: `apply_downforce`).
-pub const ARM: u32 = 0x8B4;
 /// `this+0x34`: the CDef, the wheel's setup (`CWheel::m_def`, `RBR_E51_WheelA.cpp:41`).
 pub const DEF: u32 = 0x34;
 /// `this+0x44`: the car `M3A8A0` makes its transforms on (`RBR_E51_WheelA.cpp:41`), kept when its flags carry bit 3.
@@ -117,7 +102,8 @@ pub const STRUT_DIR: u32 = 0x9A0;
 pub const WALK_OUT: u32 = 0xC10;
 /// `this+0xa50`: the spin rate `M3AFB0` scales the vectors by (`RBR_E51_WheelA.cpp:247-250`).
 pub const SPIN_RATE: u32 = 0xA50;
-/// `this+0xaa0`: the contact distance the ground probe stores (the contact point is the world hub plus `PROBE_DIRECTION`
+/// `this+0xaa0`: the contact distance the ground probe stores (the contact point is the world hub plus
+/// `slot::probe_direction`
 /// times it), the scale the FMOD block multiplies the spin rate by for the wheel's rim speed (|ωR|, m/s).
 pub const SPEED_SCALE: u32 = 0xAA0;
 /// `this+0x9e0`: the wheel axle, the first row of the wheel's rotation (`M3AFB0` scales it by the spin, `Copy100` by the hub offset).
@@ -208,10 +194,6 @@ pub const CAR_SCRATCH_WORD: u32 = 0xA10;
 pub const RAY_BLOCK_WORDS: usize = 0x70 / 4;
 /// The centre ray's block (`+0xc20`).
 pub const RAY_CENTRE: u32 = 0xC20;
-/// The block of the ray from `CARCASS_EDGE_MINUS` (`+0xc90`).
-pub const RAY_EDGE_MINUS: u32 = 0xC90;
-/// The block of the ray from `CARCASS_EDGE_PLUS` (`+0xd00`).
-pub const RAY_EDGE_PLUS: u32 = 0xD00;
 /// A block's hit word (`+0`): the cast's mesh-query result, then 1 on a hit.
 pub const RAY_HIT: u32 = 0x0;
 /// A block's second word (`+4`): cleared on a miss, and read by the blend as the block's "valid" flag.
@@ -251,9 +233,6 @@ pub const SECTOR_VALUE_B: u32 = 0xD74;
 pub const SWEEP_RESIDUE: u32 = 0xD78;
 /// `this+0xd7c`: the object of the nearest hit with bit 4 of its flags (0 for none); the step takes its point velocity.
 pub const GROUND_BODY: u32 = 0xD7C;
-/// `this+0xa60`: the hub's velocity in the world: the car's velocity at the hub plus the strut's velocity along the
-/// knuckle's axis (`M3DD30`). `Unk97a0` adds its scaled cross product to it.
-pub const HUB_VELOCITY: u32 = 0xA60;
 /// `this+0xe40`: the across-normal part of the velocity of the last `Unk94d0` (name ours).
 pub const EDGE_ACROSS: u32 = 0xE40;
 /// `this+0xe70`, `+0xe74`, `+0xe78`, `+0xe7c`: the step's anti-roll bar, spring, damper and strut forces.
@@ -262,14 +241,8 @@ pub const SPRING_FORCE: u32 = 0xE74;
 pub const DAMPER_FORCE: u32 = 0xE78;
 pub const STRUT_FORCE: u32 = 0xE7C;
 
-/// The CDef's inverse mass (`+0x16c`, `CSolid::CDef`'s InverseMass, `m_inverseMass`): the strut step's `m`.
-pub const DEF_INVERSE_MASS: u32 = 0x16C;
-
 /// The CDef's material manager (`+0x18`, `RBR_E51_WheelB.cpp:152`).
 pub const DEF_MATERIALS: u32 = 0x18;
-/// The CDef's flags word (`+0x160cc`) and the tag it gives the block's pair (`+0x1614c`, `RBR_E51_WheelB.cpp:203`).
-pub const DEF_FLAGS: u32 = 0x160CC;
-pub const DEF_PAIR_TAG: u32 = 0x1614C;
 /// The flag bit that makes `M3D460` take the pair tag.
 pub const FLAG_PAIR_TAG: u32 = 0x40000;
 /// A material's fields `M3D230` reads: the divisor (`+0xd8`), the gain (`+0xc8`) and the two lerped values (`+0x18`,
@@ -284,7 +257,6 @@ pub const MAT_LERP_B: u32 = 0xB8;
 pub const STRUT: u32 = 0xEC4;
 /// The damper signal words in the wheel (`WHEEL_DAMPER_SIGNAL` in the packet): the strut's +0x1c, five words.
 pub const DAMPER_SIGNAL: u32 = STRUT + 0x1c;
-pub const CBASE_NAME: u32 = 0x4;
 /// The `CBase` whose dirty flag `M3D030` sets (`this+0x5b0`).
 pub const STRUT_TWEAK: u32 = 0x5B0;
 /// `this+0x5bc`: the strut's length: `M3D030` stores the blend of the name's floats here, and `M3DD30` and `M3B900`

@@ -447,10 +447,3 @@ pub struct LaneScale {
     pub scale: f32,
     pub gate: u32,
 }
-
-impl LaneScale {
-    /// The record at `at` (`M5970`'s argument, the caller's).
-    pub fn load(mem: &Mem, at: u32) -> Self {
-        LaneScale { scale: mem.f32(at + 8), gate: mem.u32(at + 0x1C) }
-    }
-}

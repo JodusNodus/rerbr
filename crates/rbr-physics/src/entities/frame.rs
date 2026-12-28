@@ -57,21 +57,6 @@ pub fn entity_hook(frame: &EntityFrame, hook: Hook, a: u32, b: u32, owner: &mut 
     a
 }
 
-/// Three entity slots that return their first argument.
-pub fn entity_result(_this: u32, a: u32, _b: u32) -> u32 {
-    a
-}
-
-/// An old frame's hook: with depth 0 nothing; else the owner's gate picks the hook's form (`X` for gate 0, `Y` otherwise).
-/// Returns `a`.
-pub fn old_hook(frame: &EntityFrame, hook: Hook, a: u32, b: u32, owner: &mut impl Owner) -> u32 {
-    if frame.depth != 0 {
-        let form = if owner.gate(frame.owner) == 0 { Form::X } else { Form::Y };
-        owner.hook(frame.owner, hook, form, a, b);
-    }
-    a
-}
-
 /// What a new frame hangs under: the frame of an entity (the frame or old frame of the entity), or the root
 /// (no entity: depth 1, under the root identity object `identity`).
 pub enum Under {

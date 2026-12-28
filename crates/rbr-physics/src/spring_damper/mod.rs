@@ -215,14 +215,6 @@ pub fn heat_flow(hot: f32, cold: f32, coefficient: f32, area: f32) -> f64 {
     round_x87(scaled * area as f64)
 }
 
-/// Conduction through an area, W: `-(gradient * conductivity * area)`, with each product
-/// rounded to x87 precision. NGP replaces it with `tyre::heat_transfer::conduction`, which runs
-/// the same product in f64.
-pub fn conduction(gradient: f32, conductivity: f32, area: f32) -> f64 {
-    let product = round_x87(gradient as f64 * conductivity as f64);
-    -round_x87(product * area as f64)
-}
-
 /// Kelvin to Celsius: `kelvin - 273.15`, rounded to x87 precision.
 pub fn kelvin_to_celsius(kelvin: f32) -> f64 {
     round_x87(kelvin as f64 - KELVIN_OFFSET as f64)

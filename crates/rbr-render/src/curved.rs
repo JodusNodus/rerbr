@@ -10,7 +10,9 @@ use crate::renderer::TEXTURE;
 use crate::triple::{self, Curved};
 use bytemuck::{Pod, Zeroable};
 
-pub(crate) const SHADER: &str = include_str!("curved.wgsl");
+const SHADER: &str = include_str!("curved.wgsl");
+#[cfg(test)]
+crate::shader_check::wgsl_builds!(the_curved_warp_shader_builds, SHADER);
 
 /// What the warp pass reads: the cylinder (curve-centre depth `c`, `radius`, half-angle `alpha`), the panel height
 /// `height` and the flat view's half-tangents (`tx`, `ty`), plus the eye-to-middle depth `middle`.
