@@ -5,7 +5,7 @@
 //! 0.001. All SSE.
 //!
 //! NGP times the hold by the wall clock (in us, stamped while the ignition is clear); the caller gives the hold, by
-//! simulation time ([`sim_held`]) so a playback cranks for the same steps at any speed, or by a recording's clock.
+//! simulation time ([`sim_held`]), so a playback cranks for the same steps at any speed.
 
 use crate::engine_driveline::layout::DriveWorker;
 

@@ -1,8 +1,6 @@
 //! The car's engine as NGP's car init left it in the definitions, for readers outside the step (an engine model's
 //! fit, the autopilot's start curve). Keys in `data/ngp-lsp-keys.md` (a key's word is at its offset + 0xc).
 
-/// NGP's engine-mode word: bit 1 says the init converted the torque knots' speeds from rpm to rad/s.
-pub const NGP_ENGINE_MODES: u32 = 0x1017_67d4;
 /// The engine definition's torque curve: 16 knots of 0x20 bytes, the speed at +0 and the torque fraction at +0x10.
 const DEF_TORQUE_KNOTS: u32 = 0x2250;
 const DEF_CYLINDER_VOLUME: u32 = 0x2650;

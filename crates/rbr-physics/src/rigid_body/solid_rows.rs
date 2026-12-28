@@ -1,27 +1,16 @@
-//! The body's row and point calls over the store: the row transforms and folds, the inverse mass, the point
+//! The body's row and point calls over the store: the map of a row transform, the inverse mass, the point
 //! velocity, the response and the velocity clamp.
 
 use super::dot::{self, ResponseInput};
 use super::response::ResponseHost;
-use super::rows::{RowFrame, RowKind, RowMap};
+use super::rows::{RowKind, RowMap};
 use super::store::RigidStore;
-use super::{impulse, response, rows};
-use crate::math::quat::Quat;
+use super::{impulse, response};
 use crate::math::vec::Vec3;
 use crate::rigid_body::layout::Vec4;
 
-/// The body's matrix times the `count` rows at `rows`, stored back in place.
-pub fn transform_body_rows<S: RigidStore>(store: &mut S, this: u32, rows: u32, count: u32) {
-    update_body_rows(store, this, rows, count, rows::transform_rows);
-}
-
-/// The same round trip with the three-lane transform.
-pub fn transform_body_rows3<S: RigidStore>(store: &mut S, this: u32, rows: u32, count: u32) {
-    update_body_rows(store, this, rows, count, rows::transform_rows3);
-}
-
-/// The body's map of `kind` with the pose it reads now: what the row loops below do to rows that are not the body's
-/// own words, as a value.
+/// The body's map of `kind` with the pose it reads now: what a row call does to rows that are not the body's own
+/// words, as a value.
 pub fn row_map<S: RigidStore>(store: &S, this: u32, kind: RowKind) -> RowMap {
     match kind {
         RowKind::PointsOut => RowMap::PointsOut { matrix: store.matrix(this), origin: store.position(this) },
@@ -38,27 +27,6 @@ pub fn row_map<S: RigidStore>(store: &S, this: u32, kind: RowKind) -> RowMap {
         RowKind::StartRows3 => RowMap::StartRows3(store.start_orientation(this)),
         RowKind::Fold => RowMap::Fold(store.row_frame(this)),
     }
-}
-
-/// Subtracts the body's position from every row, then transforms its first three lanes by the body's matrix. The
-/// origin is read once and all four lanes change; the matrix is read anew for each row and lane 3 keeps the
-/// subtracted value.
-pub fn rows_to_body<S: RigidStore>(store: &mut S, this: u32, rows: u32, count: u32) -> u32 {
-    let origin = store.position(this);
-    for k in 0..count {
-        let at = rows + 16 * k;
-        let mut row = store.row(at);
-        super::rows::subtract_origin_row(&mut row, origin);
-        store.store_row(at, row);
-    }
-    for k in 0..count {
-        let matrix = store.matrix_words(this);
-        let at = rows + 16 * k;
-        let mut row = store.row(at);
-        super::rows::transform_matrix_row(&matrix, &mut row);
-        store.store_row3(at, row);
-    }
-    rows
 }
 
 /// The definition's inverse mass.
@@ -117,68 +85,6 @@ pub fn clamp_velocity_along<S: RigidStore>(
         store.store_linear_velocity(this, updated);
     }
     store.linear_velocity_at(this)
-}
-
-/// The same round trip with the origin folded into the fourth lane.
-pub fn fold_body_rows<S: RigidStore>(store: &mut S, this: u32, rows: u32, count: u32) {
-    update_body_rows(store, this, rows, count, rows::fold_origin_rows);
-}
-
-/// The quaternion loops: the body's start orientation and the vector at the start position are read again for each
-/// row, and `transform` runs on that row.
-pub fn quat_plus_body_rows<S: RigidStore>(store: &mut S, this: u32, rows: u32, count: u32) {
-    update_body_quat_rows(store, this, rows, count, rows::quat_plus_rows);
-}
-
-/// The same round trip with the difference-rotation.
-pub fn quat_diff_body_rows<S: RigidStore>(store: &mut S, this: u32, rows: u32, count: u32) {
-    update_body_quat_rows(store, this, rows, count, rows::quat_diff_rows);
-}
-
-/// The same round trip without the offset.
-pub fn quat_transform_body_rows<S: RigidStore>(store: &mut S, this: u32, rows: u32, count: u32) {
-    update_body_quat_rows(store, this, rows, count, |q, _, rows| rows::quat_transform_rows(q, rows));
-}
-
-fn update_body_quat_rows<S: RigidStore>(
-    store: &mut S,
-    this: u32,
-    rows: u32,
-    count: u32,
-    transform: fn(Quat, Vec4, &mut [Vec4]),
-) {
-    for k in 0..count {
-        let q = store.start_orientation(this);
-        let offset = store.start_offset(this);
-        let at = rows + 16 * k;
-        let mut row = [store.row(at)];
-        transform(q, offset, &mut row);
-        store.store_row(at, row[0]);
-    }
-}
-
-/// The quaternion's matrix rebuilt for each row.
-pub fn body_rotate_rows<S: RigidStore>(store: &mut S, this: u32, rows: u32, count: u32) {
-    update_body_quat_rows(store, this, rows, count, |q, _, rows| rows::rotate_rows(q, rows));
-}
-
-/// Runs `transform` on each of the `count` rows at `rows`, one row at a time: the body's matrix and origin are read
-/// again for each row, as the original's loops read them (so a row that overlaps the matrix sees the stores made before
-/// it).
-fn update_body_rows<S: RigidStore>(
-    store: &mut S,
-    this: u32,
-    rows: u32,
-    count: u32,
-    transform: fn(&RowFrame, &mut [Vec4]),
-) {
-    for k in 0..count {
-        let frame = store.row_frame(this);
-        let at = rows + 16 * k;
-        let mut row = [store.row(at)];
-        transform(&frame, &mut row);
-        store.store_row(at, row[0]);
-    }
 }
 
 /// Scales the `n` rows at `dst` by the matrix, then adds the origin to them. Returns `dst`. The matrix and origin are

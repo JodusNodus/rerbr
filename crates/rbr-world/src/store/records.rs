@@ -9,16 +9,11 @@
 /// the NTweak walk run on either.
 pub trait Words {
     fn u8(&self, at: u32) -> u8;
-    fn set_u8(&mut self, at: u32, value: u8);
     fn u32(&self, at: u32) -> u32;
     fn set_u32(&mut self, at: u32, value: u32);
     /// Writes `bytes` from `at`.
     fn write(&mut self, at: u32, bytes: &[u8]);
 
-    #[inline]
-    fn f32(&self, at: u32) -> f32 {
-        f32::from_bits(self.u32(at))
-    }
     #[inline]
     fn set_f32(&mut self, at: u32, value: f32) {
         self.set_u32(at, value.to_bits());
@@ -29,10 +24,6 @@ impl Words for crate::mem::Mem {
     #[inline]
     fn u8(&self, at: u32) -> u8 {
         crate::mem::Mem::u8(self, at)
-    }
-    #[inline]
-    fn set_u8(&mut self, at: u32, value: u8) {
-        crate::mem::Mem::set_u8(self, at, value)
     }
     #[inline]
     fn u32(&self, at: u32) -> u32 {
@@ -142,9 +133,6 @@ impl Records {
 impl Words for Records {
     fn u8(&self, at: u32) -> u8 {
         self.get(at, 1)[0]
-    }
-    fn set_u8(&mut self, at: u32, value: u8) {
-        self.get_mut(at, 1)[0] = value;
     }
     fn u32(&self, at: u32) -> u32 {
         u32::from_le_bytes(self.get(at, 4).try_into().expect("a word"))

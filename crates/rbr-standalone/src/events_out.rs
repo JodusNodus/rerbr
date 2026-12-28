@@ -69,7 +69,7 @@ pub fn write(mut live: Live, stage: &StageData, recording: &Path, out: &Path) ->
                 }
             }
             let length = records.iter().map(|r| r.len()).sum::<usize>() as u32;
-            [&live.next_step().to_le_bytes()[..], &length.to_le_bytes(), records[0], records[1]]
+            [&live.next_step().to_le_bytes()[..], &length.to_le_bytes(), &records[0], &records[1]]
                 .iter()
                 .try_for_each(|bytes| file.write_all(bytes))
                 .map_err(|e| format!("{}: {e}", out.display()))?;

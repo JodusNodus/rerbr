@@ -1,5 +1,5 @@
-//! The damage record a live stepping process writes after each HUD record (`harness/live.py`'s `damage`,
-//! `rbr-standalone --live`), which the viewer dents the car from (`notes/renderer.md` "Damage visuals").
+//! The damage record a live stepping process writes after each HUD record (`rbr-standalone --live`), which the viewer
+//! dents the car from (`notes/renderer.md` "Damage visuals").
 //! Little-endian:
 //!
 //! ```text

@@ -1,6 +1,6 @@
 //! The pause-menu record `rbr-standalone --live` writes after each answer's other tagged records, before SCN1 (ours):
 //! where the race stands for the viewer's pause menu (`rbr_gameplay::pause_menu`), so it shows the game's items for
-//! the mode and the moment. A reader without the record (`harness/live.py`, an older process) offers the quick rally's
+//! the mode and the moment. A viewer that gets no record (an older process) offers the quick rally's
 //! page without the call for help and the retire. Little-endian body:
 //!
 //! ```text

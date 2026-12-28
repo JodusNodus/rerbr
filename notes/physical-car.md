@@ -8,7 +8,7 @@ physics, the core only, never reads a namespace"). NGP's faithful car (the port)
 - First milestone: NGP pack -> spec (core plus `ngp.*`, `rbr-ngp-car`) -> the core only -> our physical car -> it drives
   close enough to NGP's faithful physics on every installed NGP car. Not bit-exact: NGP is the reference, "close
   enough" is the bar, measured by the closeness tests below.
-- At that milestone NGP is frozen (`notes/status.md` 2026-12-10): the last bit-exact build is tagged, the main line
+- At that milestone NGP is frozen (`notes/decisions-archive.md` 2026-12-10): the last bit-exact build is tagged, the main line
   drops the bit-exact rule, and `rerbr-car-tests` with our own traces becomes the gate. Until then NGP and the world
   stay bit-exact.
 - Then the physical car is improved deliberately away from that baseline (one named change at a time, measured), and AC
@@ -16,7 +16,7 @@ physics, the core only, never reads a namespace"). NGP's faithful car (the port)
 
 Non-goals (first milestone): bit-exactness; damage, detachable parts, fluids (tyre temperatures and wear came later, below); NGP's quirks
 (they stay in `ngp.*`); a new world: stage, ground, objects and their step stay `rbr-physics`'s; changing NGP's port or
-the gate; championships and school (NGP only, `notes/status.md` 2026-12-09).
+the gate; championships and school (NGP only, `notes/decisions-archive.md` 2026-12-09).
 
 Second reference: rustyAC (`~/Projects/rustyAC`, Assetto Corsa 1.16's physics in Rust: `crates/rustyac-physics`, its
 oracles `tools/car_oracle`, `chassis_compare`, `tyre_oracle`) shows how a complete physical car models each subsystem
@@ -386,7 +386,7 @@ What exists (2026-12-10):
 | Need | Today | Car-neutral? |
 | --- | --- | --- |
 | Controls | `rbr_gameplay::control::CarControl` (the `CSigCarControl` payload decoded: pedals, steering -1..1, flags, gear); the step takes the 32-byte payload (`Playback::step(Option<&[u8; CONTROL_BYTES]>, substeps)`) | yes (the typed form) |
-| Step | `Playback::step` runs the whole `StepForward` on the image: the car is slots of the world's walk (`notes/physics.md` "Step"); no `World` type yet (`notes/status.md` 2026-12-09 names `World::step` as the target) | no |
+| Step | `Playback::step` runs the whole `StepForward` on the image: the car is slots of the world's walk (`notes/physics.md` "Step"); no `World` type yet (`notes/decisions-archive.md` 2026-12-09 names `World::step` as the target) | no |
 | Pose | `rbr_physics::step::read::frame_bytes` -> `rbr_recording::pose::{car_pose, wheel_pose}` (`CarPose` position, quaternion, velocity; `WheelPose` anchor, orientation, axle, hub offset, roll, strut travel): image bytes parsed; the renderer, cameras and the autopilot's `Sense` read it | types yes, source no |
 | Reads | `rbr_physics::step::read`: `car_state`, `car_speed`, `wheel_speeds`, `gearbox`, `drive_gear`, `drive_engine_speed`, `rev_limit`, `hud_gear`, `steer_state`, `ffb_inputs`/`ffb_force`, `telemetry_state`, `dash_state`, `sound_record`, `tyre_temperatures`, `damper_payloads`, `carried_damage`, `door_angles`: plain values out, but many are NGP's words (`TelemetryState` "in the image's units", `sound_record` the FMOD block) | partly |
 | Ground | the wheel's probe `E51Wheel::M3D520` (`wheel/layout/probe.rs`) casts its rays through `collision::mesh::mesh_ray_query` (generic over `CollisionStore`, by address); the hit is a `SurfaceRecord` (point, normal, two surface tags and their blend); materials and wetness from the stage's `.mat` table (`wheel::tag_blend`, `notes/physics.md` "Scenery") | geometry yes, entry no |
@@ -458,7 +458,7 @@ Missing now (each a slice of its own, bit-exact for NGP, `scripts/same-build.sh`
 
 Why not replay recorded controls open loop: a car on a road is chaotic; a millimetre or a 0.1 % force difference grows
 until the car leaves the line and the run means nothing (old 0.1.0 `experimental` replays drift once re-run with the
-tyre, `notes/status.md` 2026-12-09; the recordings' own word noise needs masks, `notes/verification.md` "Masks"). Even
+tyre, `notes/decisions-archive.md` 2026-12-09; the recordings' own word noise needs masks, `notes/verification.md` "Masks"). Even
 NGP against a perturbed NGP diverges that way. So the comparison is (a) open-loop manoeuvres short enough to stay below
 divergence, from a fixed steady state on a flat pad, and (b) closed-loop autopilot stage runs, where the driver absorbs
 the differences and the outcome (time, speeds) is compared, as a driver's would be (`ngp-path` on RSF 345's first 2 km:
@@ -1832,10 +1832,9 @@ clutch round (plain, flat, noise 0; `911_sc_rs` for the 911), before -> after: p
   NGP's temperatures and per-step static friction, not our car's tyre input. Fixed on the way: a braked
   wheel at exactly zero spin got no brake torque for a step (chattering 0 / 2.6 rad/s); it now holds
   while the brake can (distances +0.3 %).
-- Decided and done (user, 2026-12-12; spec v4, `migrate_v3`): the core's `aero.drag_coefficient` is
+- Decided and done (user, 2026-12-12): the core's `aero.drag_coefficient` is
   the true Cd; `rbr-ngp-car` imports `DragCoefficient / 1.2040719` and exports it back (the f32 read-back
-  check holds on all 42 packs; `fill` writes Cd x 1.2040719); a v3 car whose coefficient came from a
-  pack (source `ngp`, the namespace's hole) is divided on load, an AC conversion's kept. Downforce needs
+  check holds on all 42 packs; `fill` writes Cd x 1.2040719). Downforce needs
   nothing: NGP's forces are newtons at its reference density. New core field `tyres[a].spin_inertia`
   (kg m², per wheel), from AC's `ANGULAR_INERTIA`; NGP packs state none (NGP's wheels are a fixed
   1.0 kg m², `vehicle-dynamics-driveline.md`), so they take the default, now 3 % of the car's mass as
@@ -1930,9 +1929,6 @@ the table its other data gives, as before.
   diverge at rest, 20 before.
 - Open: 41 of 581 wishbone axles keep the reference pack's helper spring, which softens AC's wheel
   rate (Escort Mk II rear 16 kN/m for 39).
-- Version 2 files (AC cars added before 2026-12-11) read again: a garage range under an NGP name whose value has a core
-  field since moves to it (`rename_ranges`). They have no free lengths or bump stops, and a kept axle at the reference's
-  wheelbase, so they ride on fallbacks: add such a car again.
 
 ## Braked wheels and the stance at rest (0.1.29)
 
@@ -2303,8 +2299,8 @@ RWD, C2 FWD, Audi quattro A2 AWD, VW Golf). Both cars lock all four wheels withi
 | Aero, rolling, engine (clutch open) | not a term of the gap | | declutched at 1.0 pedal on both |
 
 - Cause 1 (fixed): the car handed the brush the world's kinetic friction (pad tag 37: 1.04) next to the static one (1.30).
-  The brush's sliding μ_C is already fitted to published locked-wheel data (the pack compounds calibrate at a unit surface,
-  `surf_s_cal = surf_k_cal = 1`) and NGP's hook feeds the static grip to both (`notes/tyre-evidence.md` "Grip"). So the
+  The brush's sliding μ_C is already fitted to published locked-wheel data (the pack compounds calibrate at a unit
+  surface) and NGP's hook feeds the static grip to both (`notes/tyre-evidence.md` "Grip"). So the
   material's kinetic over static (0.8) was counted twice: locked μ 0.74 against 0.95, and the same fall past the peak in
   every sliding wheel. The car now passes the static level as the one grip (`car.rs`, test
   `the_tyres_get_the_surface_s_static_friction_as_their_grip`).
@@ -2569,7 +2565,7 @@ Growth by fidelity: a minimal complete car first, then measure, then raise the s
      override the corner's at NGP's init); one bump-stop rate and damping per corner; a mapped diff's scale torque
      its own field, not `preload_torque` read differently by kind; the lock curves layered like the other setup
      values. NGP's coordinates convert in `rbr-ngp-car` (round trip kept), so an AC or other importer fills the
-     same fields without NGP's frame. Done 2026-12-11 (`physics/align-core`, spec version 3 with a v2 migration):
+     same fields without NGP's frame. Done 2026-12-11 (`physics/align-core`):
      strut lengths from the foot (main spring zero, helper span, bump/droop lengths), the helper's minimum length
      left verbatim in `ngp.*`, one effective bump-stop rate/damping/rebound per corner, `scale_torque`, layered
      lock curves; round trip and init trees bit-equal on the 42 packs, the physical car's pace unchanged but for

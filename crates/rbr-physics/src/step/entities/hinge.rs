@@ -113,10 +113,6 @@ impl SlipCalls for SlipHost<'_> {
         crate::step::collision::copy_vec4_of(self.host, &mut self.mem, from)
     }
 
-    fn row(&mut self, at: u32) -> Vec4 {
-        crate::step::entities::load_row(self.host, &mut self.mem, at)
-    }
-
     fn carry(&mut self, receiver: u32, row: Vec4, b: u32, out: u32) -> [f32; 3] {
         let done = crate::step::entities::mb560(self.host, &mut self.mem, receiver, row, b, out);
         [done.x, done.y, done.z]

@@ -5,9 +5,8 @@ use super::entity_slots::EXCL_SET;
 use super::frames::identity_root;
 use crate::entities::frame::EntityFrame;
 use crate::entities::store::EntityStore;
-use crate::entities::transform::Transform;
 use crate::entities::walk::Node;
-use crate::math::vec::{Vec3, Vec4};
+use crate::math::vec::Vec3;
 use crate::mem::Mem;
 
 use crate::rigid_body::layout::SolidWords;
@@ -23,8 +22,6 @@ const BODY_TORQUE: u32 = 0x310;
 /// pair node holds (`E43PairWalk::MD50`, `MD70`).
 pub(crate) const NODE_CHILD: u32 = 0x04;
 pub(crate) const NODE_DEPTH: u32 = 0x08;
-const PAIR_FIRST: u32 = 0x00;
-const PAIR_SECOND: u32 = 0x04;
 
 const GRID_COUNT_FIRST: u32 = 0x68D;
 
@@ -52,10 +49,6 @@ impl EntityStore for Mem {
         identity_root()
     }
 
-    fn clear_accumulators(&mut self, this: u32) -> u32 {
-        clear_solid_accumulators(self, this)
-    }
-
     fn probe_host(&self) -> u32 {
         stage::layout::CollisionQuery::GroundProbe.system(self)
     }
@@ -68,22 +61,12 @@ impl EntityStore for Mem {
         Node { child: self.u32(at + NODE_CHILD), depth: self.u32(at + NODE_DEPTH) }
     }
 
-    fn store_pair(&mut self, node: u32, first: u32, second: u32) -> u32 {
-        self.set_u32(node + PAIR_FIRST, first);
-        self.set_u32(node + PAIR_SECOND, second);
-        node
-    }
-
     fn load_entity_frame(&self, at: u32) -> EntityFrame {
         EntityFrame {
             parent: self.u32(at + FRAME_PARENT),
             depth: self.u32(at + FRAME_DEPTH),
             owner: self.u32(at + FRAME_OWNER),
         }
-    }
-
-    fn load_transform(&self, at: u32) -> Transform {
-        Transform { matrix: self.u32(at), node: self.u32(at + 4) }
     }
 
     fn entity_flags(&self, defs: &Defs) -> (u32, u8) {
@@ -116,10 +99,6 @@ impl EntityStore for Mem {
         self.f32s(at)
     }
 
-    fn store_vec4(&mut self, at: u32, value: [f32; 4]) {
-        Vec4::from(value).store(self, at);
-    }
-
     fn store_vec3(&mut self, at: u32, value: Vec3) {
         self.set_f32(at, value.x);
         self.set_f32(at + 4, value.y);
@@ -140,10 +119,6 @@ impl EntityStore for Mem {
 
     fn store_exclusion_count(&mut self, set: u32, count: u32) {
         self.set_u32(set, count);
-    }
-
-    fn exclusion_member(&self, set: u32, index: u32) -> u32 {
-        self.u32(set + (index + 1) * 4)
     }
 
     fn store_exclusion_member(&mut self, set: u32, index: u32, member: u32) {

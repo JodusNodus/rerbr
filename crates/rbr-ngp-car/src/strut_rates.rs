@@ -1,4 +1,4 @@
-//! NGP's strut rates in the core's meaning (spec v5): true element rates.
+//! NGP's strut rates in the core's meaning: true element rates.
 //!
 //! NGP loads its strut travel `q` with the tyre force along the knuckle's slide axis, so a pack's spring, damper,
 //! helper, bump-stop and roll-bar figures per metre of `q` are not the rates of an element whose force reaches the
@@ -68,14 +68,6 @@ pub static FIELDS: std::sync::LazyLock<Vec<String>> = std::sync::LazyLock::new(|
     out.extend(AXLES.iter().map(|a| format!("axles.{a}.anti_roll_bar")));
     out
 });
-
-/// Rates stated at the wheel (an element at the wheel, AC's) as the rates of the pack's strut, in the core's
-/// meaning: times the ratio squared (`k_wheel = k_element / MR^2`), per surface, for the fields `keep` takes. The
-/// pack's export then writes `k / factor`, which gives NGP the same wheel rate at init.
-pub fn wheel_rates_on_the_strut(car: &mut Car, pack: &[PackFile], keep: &dyn Fn(&str) -> bool) -> Result<(), String> {
-    let squared = motion_ratios(pack).into_iter().map(|(s, r)| (s, r.map(|r| r * r))).collect();
-    convert_fields(car, &squared, true, keep)
-}
 
 /// The wheel centre's rise per metre of strut travel at the rest travel ([`derive::centre_motion_ratio`]), per
 /// surface and wheel as [`factors`]; 1 where a pose fails.

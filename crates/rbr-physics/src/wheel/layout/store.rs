@@ -20,12 +20,6 @@ pub trait WheelStore: Raw {
     /// The field `slot` of the state of the wheel at `this`.
     fn get<T: Value>(&self, this: u32, slot: Slot<T>) -> T;
 
-    /// Word `index` of the blend ops block at `ops` (the tyre's `this + BLEND_OPS`): the held wheel's
-    /// word where held, else the image's.
-    fn blend_ops_word(&self, ops: u32, index: u32) -> u32 {
-        self.u32(ops + 4 * index)
-    }
-
     /// Stores word `index` of the blend ops block at `ops`: the held wheel's word where held, else the image's.
     fn set_blend_ops_word(&mut self, ops: u32, index: u32, value: u32) {
         self.set_u32(ops + 4 * index, value);
@@ -132,10 +126,6 @@ pub trait WheelStore: Raw {
     /// The flags byte of a car (`car+0x60`).
     fn car_flags(&self, car: u32) -> u8 {
         self.solid_u32(car + CAR_FLAGS) as u8
-    }
-    /// A float of the CDef at `off`.
-    fn load_def_f32(&self, this: u32, off: u32) -> f32 {
-        self.def_f32(self.load_def(this), off)
     }
     /// A vector of the CDef at `off` (`DEF_*`).
     fn load_def_vec(&self, this: u32, off: u32) -> Vec4 {

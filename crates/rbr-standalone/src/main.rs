@@ -3,7 +3,7 @@
 //! original code, from the boot's memory image, and the car and the wheels are compared with the recording after
 //! every step.
 //!
-//! Usage: rbr-standalone --recording X --stage NAME --boot [--steps N] [--data DIR] [--events-out FILE] [--recorded-payload [--extra-payloads FILE] [--wall-clock FILE]] [--trace-out FILE] [WEATHER]
+//! Usage: rbr-standalone --recording X --stage NAME --boot [--steps N] [--data DIR] [--events-out FILE] [--recorded-payload] [WEATHER]
 //!        rbr-standalone --live --stage NAME --boot [WEATHER] [--car N] [--data DIR]
 //!        rbr-standalone --autopilot OUT --boot [--car N] [WEATHER] --stage NAME [--steps N] [--top-speed M/S] [--aim X,Y[,COAST]] [--data DIR]
 //!
@@ -71,7 +71,8 @@
 //! runs the replay's frames of its last start in place of the viewer's input, on the clock (`--replay-pace clock`, the
 //! viewer's PAUSE, RESUME and RESTART as in a drive) or back to back (`free`, for a video), compared frame by frame.
 //! `--replay-trace FILE` (with `--replay`) writes the car's state and each wheel's tyre after each frame
-//! (`replay_trace.rs`, research tooling, read-only), and with `--tyre-probe FILE` the wheels' tyre frames. `--replay-tyre STEP:MODEL` changes the tyre model at STEP and runs the drive's inputs on uncompared (research). A replay writes no other files: neither the records (`--saves` is read for the profile's input filter) nor the rally's.
+//! (`replay_trace.rs`, research tooling, read-only), and with `--tyre-probe FILE` the wheels' tyre frames. A replay
+//! writes no other files: neither the records (`--saves` is read for the profile's input filter) nor the rally's.
 //!
 //! `--telemetry-udp ADDR:PORT` (with `--live`, off by default) sends NGP's UDP telemetry packet after each driving
 //! frame (`live/telemetry.rs`); a replay sends none, as NGP.
@@ -82,13 +83,7 @@
 //! PTC1 and PEV1 records of each step it answers (`events_out.rs`): the viewer's playback takes the lamps from them.
 //!
 //! `--recorded-payload` (headless) feeds each step the recorded payload as it is instead of the replay entry rounded
-//! from it (an NGP live drive's is unquantized); `--trace-out FILE` writes our car and wheels after each step as FRM1
-//! frames, with the force-feedback force, engine speed, gear, tyre slip, application state and the wheel's magnitude
-//! (with `--ffb-settings`) in `FILE.ext` (`headless/trace.rs`);
-//! `--extra-payloads FILE` (with `--recorded-payload`) emits more payloads before a step's own: records of `u32 pre`
-//! and the 0x20-byte payload, for a step whose control input took more than one (an RSF session's CTL1).
-//! `--wall-clock FILE` (with `--recorded-payload`) times NGP's starter by the recording's clock: records of `u32 pre` and
-//! `u64 us` (an RSF session's STP1).
+//! from it (an NGP live drive's is unquantized; `headless/recorded.rs`).
 //!
 //! `--autopilot OUT --boot` drives from the stage start (`live::Live::boot`, the race as `--live --boot` takes it)
 //! with a driveline-following controller (`autopilot/`) for at most `--steps` steps (`--top-speed`: the controller's top speed, m/s) and
@@ -414,12 +409,10 @@ fn events(args: &Args, out: &Path, data: &Data, race: &boot::Race, stage: &Stage
     }
 }
 
-/// `--autopilot OUT --physics physical`: our physical car on the booted stage (`autopilot/physical.rs`):
-/// the stage boots as the NGP drive's, the car is built from the chosen car's spec core (the surface's
-/// variant and default setup, the calibrated brush tyres — `brush-default` for a `--car-spec` car, which
-/// has no pack wheels to calibrate from — and the profile's `curve` engine) and driven by the autopilot
-/// through the contract to the stage's end or `--steps`. `OUT` (and `--trace-speed`, the same text) is the
-/// trace, not a playback: no FRM1 frames exist for a car outside the image. NGP's car is never stepped.
+/// `--autopilot OUT --physics physical`: our physical car on the stage booted alone, built as a live drive's
+/// ([`physical::build`]: the catalogue tyres, the profile's engine) and driven by the autopilot to the stage's end or
+/// `--steps` (`autopilot/physical.rs`). `OUT` (and `--trace-speed`, the same text) is the trace, not a playback: no FRM1
+/// frames exist for a car outside the image.
 fn autopilot_physical(args: &Args, out: &Path, data: &Data, race: &boot::Race, stage: &StageData) -> ExitCode {
     let r = run_guarded("the physical autopilot", || {
         let chosen = physical::race_car(race, args.pack_car.spec.as_deref())?;

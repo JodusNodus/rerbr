@@ -193,9 +193,8 @@ pub(super) fn drive(
                 throttle: word(0),
                 clutch: word(3),
                 engagement,
-                boost: rbr_recording::dash::Dash::from_bytes(&live.last.dash).map_or(0.0, |d| d.boost),
-                boost_ratio: rbr_recording::sound::Sound::from_bytes(&live.last.sound)
-                    .map_or(0.0, |s| f32::from_bits(s.engine[3])),
+                boost: live.last.dash.boost,
+                boost_ratio: f32::from_bits(live.last.sound.engine[3]),
             };
             samples.push(s);
             if s.t > seconds || s.kmh > 125.0 {

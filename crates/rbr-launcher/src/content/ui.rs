@@ -217,11 +217,9 @@ impl Form {
             let to = self.here().join(crate::ngp_install::KEPT);
             self.ngp_dll.path = to.join("NGP.dll").display().to_string();
             self.ngp_physics = to.join("physics.rbz").display().to_string();
-            self.save();
             self.reload = true;
         }
         if added(Refresh::Packs) {
-            self.save();
             self.reload = true;
         }
         let disc = outcomes.iter().find_map(|o| match &o.goto {

@@ -19,7 +19,10 @@ use super::model::FILM_CELLS;
 use crate::gpu_util;
 use crate::uploads::Uploads;
 
-pub(crate) const SHADER: &str = include_str!("sim.wgsl");
+const SHADER: &str = include_str!("sim.wgsl");
+#[cfg(test)]
+crate::shader_check::wgsl_builds!(the_glass_sim_shader_builds, SHADER);
+
 /// The bead slots (`sim.wgsl`'s `CAP`).
 pub const CAPACITY: u32 = 1 << 16;
 /// The simulation's fixed step, seconds.

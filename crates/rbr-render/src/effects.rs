@@ -18,9 +18,12 @@ pub(crate) const HEADER: &str = concat!(include_str!("effects.wgsl"), include_st
 const RAIN: &str = include_str!("rain.wgsl");
 
 /// The rain's shader.
-pub(crate) fn rain_source() -> String {
+fn rain_source() -> String {
     format!("{RAIN}\n{HEADER}")
 }
+#[cfg(test)]
+crate::shader_check::wgsl_builds!(the_rain_shader_builds, rain_source(), [vec![("NEAR_COUNT", 1.0)]]);
+
 /// Drops or flakes in the near and far layers at full rain or snow (the near count `rain.wgsl`'s `NEAR_COUNT`).
 const NEAR_COUNT: u32 = 56000;
 const FAR_COUNT: u32 = 140000;

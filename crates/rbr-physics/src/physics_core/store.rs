@@ -125,8 +125,6 @@ pub trait CoreStore: Raw {
     fn mount_point(&self, car: u32) -> Vec4;
     /// The address of the definition's `vecGravity` key (null only for the sentinel definition).
     fn gravity_key(&self) -> u32;
-    /// Copies the gravity vector of the `vecGravity` key at `key` to `to`, as four words.
-    fn copy_key_gravity(&mut self, key: u32, to: u32);
     fn mounted_event_sent(&self, body: EntityId) -> u32;
     fn set_mounted_event_sent(&mut self, body: EntityId, value: u32);
     /// The motion terms of the body the point velocity reads.
@@ -141,12 +139,4 @@ pub trait CoreStore: Raw {
     fn accumulate_out(&self, temp: u32) -> u32;
     /// The gravity vector (the definition's four words).
     fn gravity(&self) -> Vec4;
-
-    /// Copies the 16 bytes of the vector at `from` to `to` (as four words, so the bits are kept).
-    fn copy_vec4(&mut self, from: u32, to: u32) {
-        let words = [0, 4, 8, 12].map(|k| self.u32(from + k));
-        for (k, value) in [0, 4, 8, 12].into_iter().zip(words) {
-            self.set_u32(to + k, value);
-        }
-    }
 }

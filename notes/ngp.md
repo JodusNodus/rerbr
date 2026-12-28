@@ -15,7 +15,7 @@ while empty and blocks Start when missing or unsupported). No plugin instruction
 `.text` and applies no executable patches. Named callees select the NGP bindings, typed boot settings
 (`ngp::layout::runtime::Runtime`) the collision copies, damage gate and head-gasket coefficients
 (`rbr-step/src/ngp/`). drive2 attempt 5 is physics PASS 84084/84084 with the DLL inputs and without code bytes.
-Cars: NGP's `physics.rbz` (`--ngp-physics`) and community packs (`--rsf-car`, `rbr_formats::rsf`); a v2 car spec with an `ngp` namespace (`--car-spec FILE`, `notes/car-model.md`) is written as a pack in a temporary folder and loaded as one.
+Cars: NGP's `physics.rbz` (`--ngp-physics`) and community packs (`--rsf-car`, `rbr_formats::rsf`); a car spec with an `ngp` namespace (`--car-spec FILE`, `notes/car-model.md`) is loaded from memory, no pack is written.
 
 ReRBR steps NGP physics only (user decision): `rbr-standalone --boot` needs `--ngp-physics` and refuses a 1.02
 snapshot; the launcher and the viewer's `--live` go through it. The archived exactness proof (checkout `dfa33a13b`) is `harness/rsf_compare.py
@@ -61,7 +61,7 @@ refused (`validate`). RSF's 7.5.779 and later releases are checked, then added, 
 - `.rdata`: `CBase::Parse` replaced in 8 `NTweak` vtables (key parsers); no physics vtable slot changes
   (`StepForward`'s `0x73f994` untouched, the harness hook coexists).
 - NGP reaches the original through `0x101109d0` (exe VA -> pristine code). Its trampolines and emit wrappers run
-  the original they stand for (`ngp::original_for`); hosts select named callees (`ngp::Call`) and relocate the NGP
+  the original they stand for; hosts select named callees (`ngp::Call`) and relocate the NGP
   addresses to the snapshot's base.
 - `g_7c755c` (collision system): all 21 operands reading it point at a heap variable holding NGP's own copy (list
   built at `0x1008c6d7`). The boot constructs three copies (`stage::layout::init::collision_copies`) and supplies
@@ -563,9 +563,9 @@ and G923 PS (crossover-ffb, `notes/references`); type-checked for Windows only, 
 
 ### RSF settings
 
-What an RSF drive's force feedback, wheel and aids take (`rbr_formats::rsf::settings`, CLI `rsf-settings`;
-the archived `harness/rsf_compare.py`; the launcher imports none of them). Keys, addresses, defaults and precedence are in the
-module docs; drive observations only:
+What an RSF drive's force feedback, wheel and aids take. The launcher imports the cars' sensitivities alone
+(`rbr_formats::rsf::settings`: keys, addresses, default and precedence); the other keys stand where their value is used
+(`rbr_gameplay::{ffb, poll, race_options}`, `head_gasket` in `rbr-physics`). Drive observations only:
 
 - Sensitivity: drive2 runs 280/250/280, S 110 x 250 % = 275 maps the recorded torque exactly. The driven cars'
   per-car keys are empty; how a per-car value would reach NGP is unconfirmed.

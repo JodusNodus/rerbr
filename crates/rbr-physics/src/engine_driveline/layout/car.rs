@@ -12,7 +12,7 @@ use crate::engine_driveline::layout::{
     self, wheel_at, with_worker, CurveState, DriveDefinition, DriveView, EngineObjects, EngineOwn, EngineState,
     EngineTuning, EngineView,
 };
-use crate::engine_driveline::{axle, diff, drive, drive_curve, engine, mat4, starter};
+use crate::engine_driveline::{axle, diff, drive_curve, engine, mat4, starter};
 use crate::mem::Mem;
 use crate::ngp::layout::address as ngp;
 use crate::store::typed::Typed;
@@ -68,13 +68,6 @@ pub fn drive_car(typed: &Typed, drive: u32) -> u32 {
     typed.car.drive.car()
 }
 
-/// `CDrive::Set4820`'s body (0x504820) on the drive's store: the clutch slip into its lanes.
-pub fn clutch_slip(d: &mut DriveView, slip: f32) {
-    let mut lanes = d.lanes();
-    drive::set_clutch_slip(&mut lanes, slip);
-    d.store_lanes(&lanes);
-}
-
 /// `CEngine::SetScratch08`'s body (0x50eb90) on the engine's store: the pedal's word.
 pub fn engine_pedal(e: &mut EngineView, engine: u32, pedal: u32) {
     let mut this = EngineOwn::load(e, engine);
@@ -106,7 +99,7 @@ pub fn engine_running(typed: &Typed, mem: &mut Mem, engine: u32) -> bool {
     })
 }
 
-/// `0x100456c0`'s work, timed by simulation time (the hold kept at NGP's stamp) or by the wall clock set for the step.
+/// `0x100456c0`'s work, timed by simulation time (the hold kept at NGP's stamp).
 pub fn starter_step(typed: &Typed, mem: &mut Mem, drive: u32, dt: f32) -> f32 {
     ngp::at(0x1017_6718).expect("hooked only with NGP");
     let kept = typed.ngp_engine.borrow().starter_held;
@@ -114,15 +107,8 @@ pub fn starter_step(typed: &Typed, mem: &mut Mem, drive: u32, dt: f32) -> f32 {
     let (v, kept) = on_drive(typed, mem, drive, |d| {
         with_worker(d, |w| {
             let gated = w.own.lane_gate != 0;
-            let (held, kept) = match ngp::wall_clock() {
-                Some(now) if gated => (now.wrapping_sub(kept), kept),
-                Some(now) => (0, now),
-                None => {
-                    let held = starter::sim_held(gated, dt, kept);
-                    (held, held)
-                }
-            };
-            (starter::starter(w, dt, band, held), kept)
+            let held = starter::sim_held(gated, dt, kept);
+            (starter::starter(w, dt, band, held), held)
         })
     });
     typed.ngp_engine.borrow_mut().starter_held = kept;

@@ -1,63 +1,5 @@
-//! Starting a live run: from the boot image ([`Live::boot`]),
-//! the load settle, and restarting it.
-//! Live mode (`rbr-standalone --live --boot --stage NAME`): the viewer's stepping
-//! process, speaking `harness/live.py`'s protocol (`rbr-render`'s `live`). Per 32-byte control payload on stdin it
-//! writes one FRM1 frame, a 32-byte HUD2 record (`rbr_recording::hud`: live.py's HUD1 and the race clock) and a DMG1
-//! record (`rbr_recording::damage`: the damage zones and the last damage event) on stdout, then the tagged records
-//! (`rbr_recording::live`): the step's tyre-particle payloads (PTC1, `rbr_recording::particles`), the detached parts
-//! (DET1, `rbr_recording::detach`), the attached doors' hinge angles (DOR1, `rbr_recording::detach::DOR1`), the
-//! sound inputs (SND1, `rbr_recording::sound`), the step's pace-note callouts (PCN1, `rbr_recording::pacenote`), the splits (SPL1, `rbr_recording::splits`), the HUD's dash values (DSH1,
-//! `rbr_recording::dash`), the camera's mode and start orbit (CAM1, `rbr_recording::camera`), the race flow's events
-//! (FLW1, `rbr_recording::flow`) and the steering force (FFB1, `rbr_recording::ffb`), the step clock (CLK1,
-//! `rbr_recording::clock`), under NGP its sound words (NSD1, `rbr_recording::sound::NgpSound`, after FFB1), the gear
-//! ratios and drive speed (GBX1, `rbr_recording::gearbox`), the shift points (SHF1, `rbr_recording::shift`), the tyres' hub offsets (HUB1, `rbr_recording::hub`) and temperatures (TYR1, `rbr_recording::tyre`), the pause
-//! menu's (MNU1, `rbr_recording::menu`), what NGP's FMOD block takes from the car (FMB1,
-//! `rbr_recording::sound::FmodBlock`), the damage handler's carried words for the HUD's car status (CDM1,
-//! `rbr_recording::damage::CDM1`), the car's control the last step took (CTL1, `rbr_recording::live::CTL1`), and
-//! last the SCN1 scenery poses: the frame's pre and post count from the image's step, and the car and wheels after
-//! the payload's step.
-//!
-//! Each payload is one `Game::frame`: the gameplay loop emits the payload and the Rust physics runs
-//! `StepForward(1)` on the image's memory for each of the frame's substeps, as the headless run does
-//! (`crate::physics::Runner`). A payload is one step of wall time (one substep) unless [`Live::pace`] gives it a frame time: the
-//! viewer's `--live` sends one per 7 ms (1.02's step), which under NGP's 1/720 s step is a frame of 5 or 6 substeps
-//! (the frame clock carries the rest), so every clock the game ticks by the frame's time (the countdown, the camera's
-//! orbit, the race clock, the finish timer) runs at real speed under both. Such a frame's records are the frame's: the
-//! car after its last step, its events, and each wheel's last tyre payload. The game's clock and time card do not
-//! feed the physics.
-//!
-//! `--live --boot --stage NAME --car N` starts from the boot's image instead (`boot::build`, the
-//! stage start): before the first payload the game runs the load settle as the headless boot run does. With the
-//! camera's go timer (`rbr_gameplay::camera_go`, `--live --boot`), the payloads are then the frames of the countdown
-//! (state 10: the camera's start orbit, no physics step; answered with the car as it stands, pre equal to post and no
-//! substeps) until the camera gives the go and the driving starts. Each payload stands for its frame time, as in the
-//! drive, so the go comes after `pi / 1.2` s of frames (375 of 7 ms). In a championship (modes 3 to 5) the orbit gives
-//! no go: the player's confirm, an input payload's `ACCEPT_MESSAGE` (a recorded payload confirms at once), arms the 2 s
-//! countdown (`FrameInput::confirm`). Without the timer (the autopilot
-//! and the recorded-boot checks) the go comes before the first payload, as the headless boot gives it at the
-//! recording's step; a lesson's brief still waits for the first payload's confirm. Each payload of the drive is one frame of one step, from the settle's last step.
-//!
-//! A payload with the call-for-help flag (quantized 0x20, the viewer's call for help) gives the game that request
-//! (`FrameInput::help_call`) instead of the flag, so the race clock's gate applies; the assist and its penalty are
-//! logged to stderr.
-//!
-//! A retire's message box (`MSG_RETIRE_BYSTAND`, `MSG_RETIRE_OFFSTAGE`) pauses the game (state 2): the payloads are
-//! answered without a step, FLW1 says the box is up, until an input payload with `ACCEPT_MESSAGE` accepts it and the
-//! race ends. A recorded payload (the autopilot, the recorded checks) accepts it at once: ours, a recorded drive has no
-//! player to read the box.
-//!
-//! The viewer's pause menu (`rbr_gameplay::pause_menu`) pauses by sending nothing. Each answer ends with a pause-menu
-//! record (MNU1, `rbr_recording::menu`, before SCN1): the mode, whether the game is driving with no box up, whether the
-//! call for help is offered and whether the race is over. An input payload with `RETIRE` (the menu's confirmed
-//! retire) ends the race retired on its frame, with no step.
-//!
-//! The race flow runs as in the headless run: past the finish line the car is still driven until the finish timer
-//! (20 s) or the end-of-stage marker ends the race. From then on (the application state 9, the end page) no payload is
-//! stepped: each is answered with the last frame, whose split record (SPL1) says the race is over and how it ended.
-//!
-//! A call the runner cannot run stops the run. The stop goes to stderr once, and from then on every payload is
-//! answered with the last good frame and HUD, so the car freezes and the viewer stays up. A payload that is not
-//! quantized is a protocol error and ends the run.
+//! Starting a live run: the boot ([`Live::boot`], [`Live::boot_physical`]), the load settle, and restarting it; and what
+//! follows a championship stage ([`RallyNext`]).
 
 use super::picture::{damper_frame, dash, race_hud, split_record, Picture};
 use super::{Live, Pending};
@@ -79,6 +21,7 @@ use rbr_recording::sound::TyreMax;
 use rbr_recording::CONTROL_BYTES;
 use std::panic::{self, AssertUnwindSafe};
 
+/// What follows a championship stage (`--rally-next`): the end page of a finish in a car that can't drive is 0x18
 /// unless the stage is the rally's last (the season's stage index 5), and its text names the service or the next stage
 /// (`CFailedSeasonFinishedWithBadCarUI::vf0c`, 0x5b6900).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -245,8 +188,7 @@ impl<'a> Live<'a> {
             &[],
             0,
             None,
-        )
-        .to_bytes();
+        );
         last
     }
 

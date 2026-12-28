@@ -463,6 +463,7 @@ impl Form {
             physics: settings.physics.unwrap_or_default(),
             session_physics: None,
             controls: ControlsPage::new(),
+            saved: None,
             read_only: false,
         };
         if let Some(error) = install_error {
@@ -478,27 +479,17 @@ impl Form {
         form
     }
 
-    /// Writes the selection and the bindings to the settings file; whether it worked.
-    pub fn save(&self) -> bool {
-        if self.read_only {
-            return false;
-        }
-        let mut viewer = read_settings(&self.paths.settings);
-        move_renamed_keys(&mut viewer, &self.catalog.renamed);
+    /// The settings as the form has them. What the viewer writes while driving and the pages at once (the force
+    /// feedback's strength and smoothing, `[ffb_cars]`, `[ffb_load]` and `[camera]`) is left at its default:
+    /// [`Form::save`] keeps the file's.
+    pub fn settings(&self) -> Settings {
         // The list decides; the settings keep its first folder for the scripts that read them (`crate::sources`).
-        let (install_folder, no_install) = match &self.sources {
-            Some(list) => {
-                if let Err(e) = list.write(&self.here()) {
-                    eprintln!("launcher: {e}");
-                }
-                list.settings_keys()
-            }
-            None => (viewer.install_folder.clone(), viewer.no_install),
-        };
-        let settings = Settings {
+        let (install_folder, no_install) =
+            self.sources.as_ref().map_or((None, None), crate::sources::List::settings_keys);
+        let file_s = rbr_input::ffb::Options::default();
+        Settings {
             car: self.car().map(|c| c.name.clone()),
-            // No stage listed (no install, or the last one removed): keep the saved one.
-            map: self.catalog.maps.get(self.map).map(|m| m.number).or(viewer.map),
+            map: self.catalog.maps.get(self.map).map(|m| m.number),
             circuit: self.circuit.map,
             circuit_laps: Some(self.circuit.laps),
             circuit_notes: Some(self.circuit.pace_notes),
@@ -590,22 +581,70 @@ impl Form {
             head_gasket: Some(self.head_gasket),
             physics: Some(self.physics),
             bindings: self.bindings.clone(),
-            // The strength and the smoothing too: the pause menu sets them while driving, the Controls page writes
-            // them at once.
             ffb: rbr_input::ffb::Options {
-                settings: rbr_gameplay::ffb::Settings { strength: viewer.ffb.settings.strength, ..self.ffb.settings },
-                smoothing: viewer.ffb.smoothing,
+                settings: rbr_gameplay::ffb::Settings { strength: file_s.settings.strength, ..self.ffb.settings },
+                smoothing: file_s.smoothing,
                 ..self.ffb.clone()
             },
-            // The viewer owns these: carried over from the file as it is now, earlier car keys moved.
-            ffb_cars: viewer.ffb_cars,
-            ffb_load: viewer.ffb_load,
-            camera: viewer.camera,
+            ffb_cars: Default::default(),
+            ffb_load: Default::default(),
+            camera: Default::default(),
             gearboxes: self.gearboxes.clone(),
             setups: self.setup.choices.clone(),
             telemetry_udp: super::udp_address(&self.telemetry_udp).map(str::to_owned),
             simhub: super::udp_address(&self.simhub).map(str::to_owned),
-        };
+        }
+    }
+
+    /// Whether [`Form::settings`] differ from the ones last written (or opened with). Where an open browser stands
+    /// (its search, scroll and row) counts once it closes.
+    pub fn unsaved(&self) -> bool {
+        self.saved.as_ref().is_some_and(|saved| {
+            let mut now = self.settings();
+            if self.stage_browser.open {
+                now.stage_browser = saved.stage_browser.clone();
+            }
+            if self.car_browser.open {
+                now.car_browser = saved.car_browser.clone();
+            }
+            now != *saved
+        })
+    }
+
+    /// Each frame: saves what changed, whichever setting it is. Not what the form opened with, nor in the middle of a
+    /// drag or while a text field has the keyboard: the difference is still there after it.
+    pub fn save_changes(&mut self, ctx: &egui::Context) {
+        if self.saved.is_none() {
+            self.saved = Some(self.settings());
+        }
+        if !ctx.input(|i| i.pointer.any_down()) && !ctx.text_edit_focused() && self.unsaved() {
+            self.save();
+        }
+    }
+
+    /// Writes [`Form::settings`] to the settings file, with the file's own for what they leave out; whether it worked.
+    pub fn save(&mut self) -> bool {
+        if self.read_only {
+            return false;
+        }
+        let mut settings = self.settings();
+        // A write that fails is not tried again at every frame.
+        self.saved = Some(settings.clone());
+        let mut file = read_settings(&self.paths.settings);
+        move_renamed_keys(&mut file, &self.catalog.renamed);
+        // No stage listed (no install, or the last one removed): keep the saved one.
+        settings.map = settings.map.or(file.map);
+        match &self.sources {
+            Some(list) => {
+                if let Err(e) = list.write(&self.here()) {
+                    eprintln!("launcher: {e}");
+                }
+            }
+            None => (settings.install_folder, settings.no_install) = (file.install_folder, file.no_install),
+        }
+        settings.ffb.settings.strength = file.ffb.settings.strength;
+        settings.ffb.smoothing = file.ffb.smoothing;
+        (settings.ffb_cars, settings.ffb_load, settings.camera) = (file.ffb_cars, file.ffb_load, file.camera);
         rbr_formats::saves::edit_text(&self.paths.settings, |_| settings.to_text())
             .map_err(|e| eprintln!("launcher: {}: {e}", self.paths.settings.display()))
             .is_ok()
@@ -614,6 +653,7 @@ impl Form {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rbr_sound::Lever;
 
     /// Saved FFB sensitivities and camera nudges follow a car to its new key; one already there stays.
     #[test]
@@ -769,7 +809,7 @@ mod tests {
         list.write(&player).unwrap();
         let settings_file = player.join(crate::SETTINGS_FILE);
         let start = crate::test_start(settings_file.clone(), None, None);
-        let form = load(&start, read_settings(&settings_file)).expect("two sources load");
+        let mut form = load(&start, read_settings(&settings_file)).expect("two sources load");
         assert!(!form.no_install);
         assert_eq!((form.paths.data.clone(), form.paths.layers.clone()), (rsf.clone(), vec![disc.clone()]));
         let names: Vec<String> = list.sources.iter().map(Source::label).collect();
@@ -813,13 +853,9 @@ mod tests {
         std::fs::remove_dir_all(&player).unwrap();
     }
 
-    /// Saving carries the viewer's `[ffb_cars]`, `[ffb_load]` and strength over from the file as it
-    /// is, leaving the form's own alone, earlier car keys moved.
-    #[test]
-    fn saving_carries_the_viewer_s_ffb_cars_over() {
-        let here = crate::test_dir("settings-ffb-cars-carry");
-        let settings = here.join(crate::SETTINGS_FILE);
-        std::fs::write(&settings, "[launcher]\ncar = COROLLA\n[ffb_cars]\nrsf-24 = 90,100,110\n").unwrap();
+    /// The form of the settings file `settings`, with one car and one stage and no game.
+    fn one_car(settings: &Path) -> Form {
+        let here = settings.parent().unwrap();
         let catalog = Catalog {
             cars: vec![Car { name: "COROLLA".into(), ..Default::default() }],
             all_cars: Vec::new(),
@@ -839,11 +875,76 @@ mod tests {
             rsf: None,
             viewer: PathBuf::from("/bin/viewer"),
             standalone: PathBuf::from("/bin/rbr-standalone"),
-            settings: settings.clone(),
+            settings: settings.to_path_buf(),
         };
         let season = Season { rows: Vec::new(), nice: Vec::new(), bad: Vec::new(), sky: None };
         let data = Data::new(here.join("data"), None);
-        let mut form = Form::new(catalog, &read_settings(&settings), paths, data, season, install::Folder::default());
+        Form::new(catalog, &read_settings(settings), paths, data, season, install::Folder::default())
+    }
+
+    /// A form opened and left alone writes nothing; any setting changed in it is written once, not before the button is
+    /// up and the text field left.
+    #[test]
+    fn a_changed_setting_is_written_once() {
+        use egui::{Event, Id, Modifiers, PointerButton, Pos2};
+        let here = crate::test_dir("settings-changed");
+        let settings = here.join(crate::SETTINGS_FILE);
+        let mut form = one_car(&settings);
+        let ctx = egui::Context::default();
+        let field = Id::unique("a text field");
+        let frame = |form: &mut Form, events: Vec<Event>| {
+            ctx.run_pass(egui::RawInput { events, ..Default::default() }, |ctx| {
+                ctx.root_ui(|ui| ui.add(egui::TextEdit::singleline(&mut String::new()).id(field)));
+                form.save_changes(ctx);
+            })
+            .textures_delta
+            .clear();
+        };
+        let button = |pressed| {
+            let (pos, button) = (Pos2::new(500.0, 500.0), PointerButton::Primary);
+            vec![Event::PointerMoved(pos), Event::PointerButton { pos, button, pressed, modifiers: Modifiers::NONE }]
+        };
+        frame(&mut form, Vec::new());
+        frame(&mut form, Vec::new());
+        assert!(!form.unsaved() && !settings.exists());
+
+        form.volumes[Lever::Overall] = 0.5;
+        assert!(form.unsaved());
+        frame(&mut form, button(true));
+        assert!(form.unsaved() && !settings.exists());
+        frame(&mut form, button(false));
+        assert_eq!(read_settings(&settings).volumes, Some(form.volumes));
+
+        form.hud.mph = true;
+        assert!(form.unsaved());
+        ctx.memory_mut(|m| m.request_focus(field));
+        frame(&mut form, Vec::new());
+        assert_eq!(read_settings(&settings).mph, Some(false));
+        ctx.memory_mut(|m| m.surrender_focus(field));
+        frame(&mut form, Vec::new());
+        assert_eq!(read_settings(&settings).mph, Some(true));
+
+        // An open browser's place waits for it to close.
+        form.stage_browser.open_on(0, &[], None);
+        assert!(!form.unsaved());
+        form.stage_browser.open = false;
+        assert!(form.unsaved());
+        frame(&mut form, Vec::new());
+
+        std::fs::remove_file(&settings).unwrap();
+        frame(&mut form, Vec::new());
+        assert!(!form.unsaved() && !settings.exists());
+        std::fs::remove_dir_all(&here).unwrap();
+    }
+
+    /// Saving carries the viewer's `[ffb_cars]`, `[ffb_load]` and strength over from the file as it
+    /// is, leaving the form's own alone, earlier car keys moved.
+    #[test]
+    fn saving_carries_the_viewer_s_ffb_cars_over() {
+        let here = crate::test_dir("settings-ffb-cars-carry");
+        let settings = here.join(crate::SETTINGS_FILE);
+        std::fs::write(&settings, "[launcher]\ncar = COROLLA\n[ffb_cars]\nrsf-24 = 90,100,110\n").unwrap();
+        let mut form = one_car(&settings);
         assert_eq!(form.ffb_cars.cars, [("rsf-24".to_owned(), [90, 100, 110])].into());
         assert!(form.save());
         let text = std::fs::read_to_string(&settings).unwrap();

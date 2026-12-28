@@ -31,14 +31,13 @@ pub use construct::{
     starts_off,
 };
 pub use curve::{
-    brake_block_at, curve_input_at, curve_row_at, ratio_ring_at, with_gear, with_worker, BrakeBlock, CurveInput,
-    CurveRow, CurveState, CurveTables,
+    brake_block_at, curve_input_at, curve_row_at, with_gear, with_worker, BrakeBlock, CurveInput, CurveRow, CurveState,
+    CurveTables,
 };
 pub use drive_calls::{
-    clear_drive_lanes, clear_lanes, distance_at, drive_gate, mat4_inverse_transposed, set_diff_lock,
-    set_wheel_offset_and_bias, table_entry_field_at, wheel_prev_force, wheel_slip, DRIVE_SCRATCH,
+    clear_drive_lanes, clear_lanes, distance_at, drive_gate, set_wheel_offset_and_bias, wheel_prev_force, wheel_slip,
 };
-pub use drive_def::{DriveDefinition, DriveTables, DRIVE_DEF_BYTES};
+pub use drive_def::{DriveDefinition, DriveTables};
 pub use drive_line::{
     block_size, entries_held, entry_at, last_distance, sample, spline_at, COUNT_AT, MAX_ENTRIES, STRIDE,
 };
@@ -52,7 +51,7 @@ pub use engine_calls::{
     exhaust_blend_at, options_first_gate, pedal_cosine, rev_gate, set_cut_flags, slot_roll, torque_curve, ROLL_TABLE,
 };
 pub use engine_definition::{turbo, EngineDefinition, BAND_TABLE, BOOST_TABLE, ENGINE_DEF_BYTES, EXHAUST_ROWS};
-pub use engine_figures::{engine_figures, EngineFigures, NGP_ENGINE_MODES};
+pub use engine_figures::{engine_figures, EngineFigures};
 pub use engine_objects::{EngineDef, EngineObjects, EngineOptions, EngineOwn, EngineState, EngineTuning, LoadDef};
 pub use engine_sim::{
     crank_tick, engine_step, engine_torque, fuel_air_terms, heat_step, intake_entry_update, intake_state_reset,

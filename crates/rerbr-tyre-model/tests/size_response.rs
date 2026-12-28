@@ -62,7 +62,7 @@ fn sweep(catalogue: bool) {
                 let ca = one.left.abs() / one.lat_slip.abs();
                 let small = at(0.5, 0.0);
                 let trail = small.moment_up.abs() / small.left.abs() * 1000.0;
-                let kz = rerbr_tyre_model::wheel::vertical_force(0.001, f64::from(radius), &compound.vertical) / 0.001;
+                let kz = rerbr_tyre_model::wheel::vertical_force(0.001, &compound.vertical) / 0.001;
                 println!(
                     "{load:6.0} {width:6.2} {radius:8.2}  {muy:6.3} {mux:6.3}  {ca:12.0}  {trail:8.2}  {:8.2}  {:7.0}",
                     ca / load,

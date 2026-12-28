@@ -16,7 +16,9 @@ use crate::renderer::{depth_binding, DEPTH_FORMAT};
 /// 1080 lines. A smaller frame draws them at its own size, as before.
 pub(crate) const REDUCE_FROM: u32 = 1800;
 
-pub(crate) const SHADER: &str = concat!(include_str!("particle_target.wgsl"), include_str!("particle_layer.wgsl"));
+const SHADER: &str = concat!(include_str!("particle_target.wgsl"), include_str!("particle_layer.wgsl"));
+#[cfg(test)]
+crate::shader_check::wgsl_builds!(the_particle_target_shader_builds, SHADER);
 
 /// What the frame's transmittance through the particles starts as: no particle, the frame unchanged.
 const CLEAR: wgpu::Color = wgpu::Color { r: 0.0, g: 0.0, b: 0.0, a: 1.0 };

@@ -55,7 +55,7 @@ pub trait StepCalls {
     fn set_roll_bar_cell(&mut self, car: u32, id: u32, slot: u32, v: f32);
     /// `CE36SubBlock::Init` (0x4f3e80) on the frame's tyre-particle tags block.
     fn init_sub_block(&mut self);
-    /// `CSolid::Step76` (0x529c80, `rigid_body::solid_rows::point_velocity`) on the body `body`: the velocity of the
+    /// `CSolid::Step76` (0x529c80, `rigid_body::solid_rows::point_velocity_at`) on the body `body`: the velocity of the
     /// point, three lanes.
     fn point_velocity(&mut self, body: u32, point: Vec4) -> Vec3;
     /// `CSpringDamper::Step` (0x52e090) on the strut: its three outputs for `input`.
@@ -68,16 +68,17 @@ pub trait StepCalls {
     fn relax_count(&mut self, scratch: u32, x: f32);
     /// `CTyre::CScratch::Step` (0x5360c0) on the scratch with `args`, returning its outputs.
     fn tyre_step(&mut self, scratch: u32, args: StepArgs) -> StepOut;
-    /// `CWheel::Blend4` (0x539180, [`carcass_edges`](super::carcass_edges)) with the axle at `this + WORLD_AXLE` and
-    /// the world hub. The step reads neither of its outs.
+    /// `CWheel::Blend4` (0x539180, [`carcass_edges_typed`](super::carcass_edges_typed)) with the wheel's
+    /// world axle and the world hub `hub`. The step reads neither of its outs.
     fn carcass_edges(&mut self, this: u32, hub: Vec4);
-    /// `CWheel::Unk97a0` (0x5397a0, [`edge_forces`](super::edge_forces)): the force with the gated edge part.
+    /// `CWheel::Unk97a0` (0x5397a0, [`edge_forces_typed`](super::edge_forces_typed)): the force with the gated edge
+    /// part.
     fn edge_forces(&mut self, this: u32, force: Vec4) -> Vec4;
     /// `E51Wheel::M3AB90` (0x53ab90, [`deform_top_mount`](super::deform_top_mount)).
     fn deform_top_mount(&mut self, this: u32);
     /// `E51Wheel::M3AC50` (0x53ac50, [`apply_hub_torque`](super::apply_hub_torque)).
     fn apply_hub_torque(&mut self, this: u32, torque: f32);
-    /// `E51Wheel::M3AFB0` (0x53afb0, [`spin_cross`](super::spin_cross)), three lanes.
+    /// `E51Wheel::M3AFB0` (0x53afb0, [`spin_cross_typed`](super::spin_cross_typed)), three lanes.
     fn spin_cross(&mut self, this: u32) -> Vec3;
     /// `E51MultiTire::Emit` (0x53d0d0) of the tyre-particle signal `multi_tire`, with the block the tyre step left,
     /// the wheel's index and tags and the contact normal.

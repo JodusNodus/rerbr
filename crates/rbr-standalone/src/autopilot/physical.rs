@@ -1,26 +1,18 @@
-//! Our physical car on a real stage (`--physics physical --autopilot`, slice 4): the stage boots as
-//! today and stays the world — `StageWorld` ground and surfaces for the car, the typed `DriveLine` for its
-//! progress, the stage's `.trk` driveline for the controller — while the car itself is
-//! `rerbr-car-physics`' (built by [`physical::build_physical_car`] from the chosen car's spec core),
-//! placed at the pose the boot gave NGP's car and stepped at its own step (0.007 s) through the contract.
-//! The autopilot drives it through [`SenseCar`]: `pose`, `wheels`, `drive` and `DriveLine::progress`, never
-//! through NGP's image.
+//! Our physical car on a real stage (`--physics physical --autopilot`): the stage is booted alone, without NGP's car,
+//! and is the world — `StageWorld` ground and surfaces for the car, the typed `DriveLine` for its progress, the stage's
+//! `.trk` driveline for the controller — while the car is built as a live drive's ([`physical::build`]), placed at the
+//! stage's start and stepped at its own step (0.007 s) through the contract. The autopilot drives it through
+//! [`SenseCar`]: `pose`, `wheels`, `drive` and `DriveLine::progress`.
 //!
-//! NGP's car stays where the boot left it: `live` is never stepped by this loop, so its car sits parked and
-//! frozen at the start in the booted world. It cannot interfere: there are no contacts between the cars yet
-//! (contract item 5), and the ground queries run over the stage's static meshes, as they do under the pad
-//! closeness tests with NGP's car parked beside the physical one. The gameplay loop (countdown, timing,
-//! finish) is not stepped either: the loop holds the handbrake for the race clock's countdown itself, and
-//! the drive ends at the finish line (the driveline's end without one), at `stop_distance` (the closeness tests' first
-//! 5 km), when the controller gives up (stuck, rolled), when the car is over `OFF_ROAD` m off the driveline for
-//! `OFF_ROAD_STEPS` steps, or when it falls (no wheel on the ground, sinking) or its pose goes non-finite.
+//! The gameplay loop (countdown, timing, finish) is not stepped: this loop holds the handbrake for the race clock's
+//! countdown itself, and the drive ends at the finish line (the driveline's end without one), at `stop_distance` (the
+//! closeness tests' first 5 km), when the controller gives up (stuck, rolled), when the car is over `OFF_ROAD` m off the
+//! driveline for `OFF_ROAD_STEPS` steps, or when it falls (no wheel on the ground, sinking) or its pose goes non-finite.
 //! Saves, records and replays are out of scope (rejected in `args`).
 //!
 //! The controller is the same [`Driver`] the NGP drive runs, at its 7 ms step (`per == 1`, so none of its
 //! NGP-only launch, declutch and stall logic runs: our car has its own clutch, and no clutch help). The
-//! countdown holds the handbrake with the engine revved in neutral, as the NGP drive does. On gravel the
-//! brush runs at the world's friction for the surface: the loose-surface tyre is not wired through the
-//! `Tyre` interface yet (slice 4 reports the behaviour as it is).
+//! countdown holds the handbrake with the engine revved in neutral, as the NGP drive does.
 
 use std::fmt::Write as _;
 

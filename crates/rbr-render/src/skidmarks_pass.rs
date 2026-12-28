@@ -12,8 +12,10 @@ use crate::tyre_marks;
 use crate::uploads::Uploads;
 
 /// The shader of [`SkidPass::tyres`].
-pub(crate) const TYRE_SHADER: &str =
+const TYRE_SHADER: &str =
     concat!(include_str!("skidmarks.wgsl"), include_str!("tyre_marks.wgsl"), include_str!("lamps.wgsl"));
+#[cfg(test)]
+crate::shader_check::wgsl_builds!(the_tyre_marks_shader_builds, TYRE_SHADER);
 
 /// One triangle corner: its stage position, the coordinates across and along the mark, and its look in `cell` and
 /// `rgba` ([`tyre_vertices`]).

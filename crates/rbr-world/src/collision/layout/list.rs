@@ -5,16 +5,6 @@ use crate::store::Raw;
 
 const FREE_LIST_TAIL: u32 = 0x008e_f7f8;
 
-/// E37First (0x4f4b50): return the first word at the list head.
-pub fn first<W: Raw + ?Sized>(mem: &W, object: u32) -> u32 {
-    mem.u32(object)
-}
-
-/// E37At8 (0x4f4b70) (name ours): the list's count (its head's word at +8).
-pub fn count<W: Raw + ?Sized>(mem: &W, object: u32) -> u32 {
-    mem.u32(object + 8)
-}
-
 /// E37ListOps::Insert (0x4f4b90): push a node at the list head and update its links/count.
 pub fn insert<W: Raw + ?Sized>(mem: &mut W, head: u32, node: u32) {
     let first = mem.u32(head);

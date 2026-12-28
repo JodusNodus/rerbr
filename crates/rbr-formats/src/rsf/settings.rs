@@ -1,77 +1,19 @@
-//! The settings of an RSF drive that change its force feedback, the wheel or the driver aids (`notes/ngp.md` "RSF
-//! settings"), resolved
-//! for one car: from an RSF install's files ([`Sources::install`]) or from a recorded session's `meta.txt`
-//! ([`Sources::session`]). Reading is pure (text in, typed values out) but for [`Sources::install`]'s file reads.
+//! An RSF install's force-feedback sensitivity for one car (`notes/ngp.md` "RSF settings"), resolved as NGP takes it.
+//! Reading is pure (text in, typed values out) but for [`Sources::install`]'s file reads.
 //!
 //! - `RichardBurnsRally.ini` `[NGP]`: `ForceFeedbackSensitivity<Surface>` (NGP `0x1007a500`, default 100) and
 //!   `ForceFeedbackSensitivity<Surface>_Car<slot>` (`0x1007a630`, default 0); car init (`0x1003f5b0`) takes the slot's
-//!   when above 0, else the global one when above 0, and scales `S` by it unless it is 100. `ffbDeadZone`,
-//!   `ffbDeadZoneThreshold` (`0x10064620`), `ffbRate`, `inputRate`, and `headGasketDurability` (`0x100e71f0`: from 2 on
-//!   it patches the engine's `0x50d9c4`).
+//!   when above 0, else the global one when above 0, and scales `S` by it unless it is 100.
 //! - `rallysimfans_personal.ini` `[car<id>]`: `forcefeedbacksensitivity<surface>` (RSF's per-car override; taken here
 //!   before the slot's key, as RSF's launcher offers it; not yet seen set in a drive). Only these keys are read: the
 //!   file may hold account data.
-//! - `input.ini` `[Settings]`: `Invert<Axis>Axis` ([`INVERT_KEYS`]; `USInputManagerImpl` +0x254..+0x268).
-//! - The game's profile (`SavedGames/pf<name>.rbr`, the newest): `FRCFEEDBK`, `STRENGTH`, `DIRECTION`, and the aids
-//!   `GEAR_PROT`, `CS_NEUTRALLOCK`, `CLUTCH_HLP` (`SGearSettings`, the globals `0x1660ea0..ea8` the car's control unit
-//!   takes, car `+0x894..+0x89c`; the automatic gearbox, `0x1660814`, is per player and not in it).
 
 use std::path::Path;
 
 use crate::ini;
-use crate::saves::profile::ProfileFile;
 
 /// The surfaces of the per-surface values, in NGP's `SetupSpec` order (0 gravel, 1 tarmac, 2 snow).
-pub const SURFACES: [&str; 3] = ["Gravel", "Tarmac", "Snow"];
-
-/// `input.ini`'s keys, in `rbr_gameplay::poll::Invert` order.
-pub const INVERT_KEYS: [&str; 6] = [
-    "InvertSteeringAxis",
-    "InvertThrottleAxis",
-    "InvertBrakeAxis",
-    "InvertCombinedAxis",
-    "InvertHandbrakeAxis",
-    "InvertClutchAxis",
-];
-
-/// Where a value came from.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Source {
-    /// `rallysimfans_personal.ini` `[car<id>]`.
-    Car,
-    /// `[NGP]`'s `_Car<slot>` key.
-    Slot,
-    /// `[NGP]`'s key for every car.
-    Ngp,
-    /// The game's profile, by its file name.
-    Profile(String),
-    /// Nothing set: NGP's or the game's default.
-    Default,
-}
-
-impl Source {
-    pub fn name(&self) -> String {
-        match self {
-            Source::Car => "rallysimfans_personal.ini".to_owned(),
-            Source::Slot => "[NGP] _Car".to_owned(),
-            Source::Ngp => "[NGP]".to_owned(),
-            Source::Profile(name) => name.clone(),
-            Source::Default => "default".to_owned(),
-        }
-    }
-}
-
-/// The game's options a drive takes: force feedback (`SForceFeedBackSettings`) and driver aids (`SGearSettings`).
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Game {
-    pub enabled: bool,
-    pub strength: f32,
-    /// `DIRECTION` 0 (`INVERSE`).
-    pub inverse: bool,
-    pub gear_guard: bool,
-    pub neutral_lock: bool,
-    pub clutch_help: bool,
-}
+const SURFACES: [&str; 3] = ["Gravel", "Tarmac", "Snow"];
 
 /// The raw values, as the files hold them.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -80,30 +22,13 @@ pub struct Sources {
     pub ngp: Vec<(String, String)>,
     /// The car's `forcefeedbacksensitivity<surface>` (empty values left out).
     pub car: Vec<(String, String)>,
-    /// The game's options and the profile's file name.
-    pub game: Option<(Game, String)>,
-    /// `input.ini`'s inverted axes, [`INVERT_KEYS`] order.
-    pub invert: [bool; 6],
 }
 
 /// The settings a drive of the car runs with.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Settings {
-    /// NGP's force-feedback sensitivity percent per surface (100 leaves `S`), [`SURFACES`] order.
+    /// NGP's force-feedback sensitivity percent per surface (100 leaves `S`): gravel, tarmac, snow.
     pub sensitivity: [i32; 3],
-    pub sensitivity_source: [Source; 3],
-    /// `ffbDeadZone` (a steering input) and `ffbDeadZoneThreshold` (a fraction of the full force).
-    pub dead_zone: f32,
-    pub dead_zone_threshold: f32,
-    /// `ffbRate` and `inputRate`, Hz (NGP's threads; 0 off).
-    pub ffb_rate: u32,
-    pub input_rate: u32,
-    /// `headGasketDurability` (1, NGP's default, and below 2 leave the engine alone).
-    pub head_gasket_durability: i32,
-    /// The game's options; `None` without a profile.
-    pub game: Option<(Game, Source)>,
-    /// `input.ini`'s inverted axes, [`INVERT_KEYS`] order.
-    pub invert: [bool; 6],
 }
 
 /// The entries of `section` in `text` (an ini), names as written.
@@ -130,140 +55,29 @@ pub fn personal(text: &str, car: u32) -> Vec<(String, String)> {
     section(text, &format!("car{car}")).into_iter().filter(|(k, v)| car_key(k) && !v.is_empty()).collect()
 }
 
-/// `input.ini`'s inverted axes ([`INVERT_KEYS`]): `true` or `1`.
-pub fn invert(text: &str) -> [bool; 6] {
-    let settings = section(text, "Settings");
-    INVERT_KEYS
-        .map(|k| get(&settings, k).is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "true" | "1")))
-}
-
-/// The game's options of a profile file (`pf<name>.rbr`).
-pub fn game_options(profile: &[u8]) -> Result<Game, String> {
-    let menu = ProfileFile::read(profile).map_err(|e| e.to_string())?.menu;
-    let (f, g) = (menu.force_feedback, menu.gear);
-    Ok(Game {
-        enabled: f.enabled != 0,
-        strength: f.strength,
-        inverse: f.direction == 0,
-        gear_guard: g.gear_protection != 0,
-        neutral_lock: g.neutral_lock != 0,
-        clutch_help: g.clutch_help != 0,
-    })
-}
-
 impl Sources {
-    /// The values a session's `meta.txt` recorded as it began: `before.ini.NGP.<key>` and
-    /// `before.rsf.car<id>.<key>` (rec/capture's `scripts/rsf-session.sh`).
-    pub fn session(meta: &str, car: u32) -> Sources {
-        let lines = meta.lines().filter_map(|l| l.trim_end_matches('\r').split_once('='));
-        let car_prefix = format!("before.rsf.car{car}.");
-        let (mut ngp, mut keys) = (Vec::new(), Vec::new());
-        for (key, value) in lines {
-            if let Some(k) = key.strip_prefix("before.ini.NGP.") {
-                ngp.push((k.to_owned(), value.trim().to_owned()));
-            } else if let Some(k) = key.strip_prefix(&car_prefix).filter(|k| car_key(k)) {
-                if !value.trim().is_empty() {
-                    keys.push((k.to_owned(), value.trim().to_owned()));
-                }
-            }
-        }
-        Sources { ngp, car: keys, ..Sources::default() }
-    }
-
     /// The values of the RSF install at `root` for RSF car `car`; a file that is not there leaves its values unset.
     pub fn install(root: &Path, car: u32) -> Sources {
         let text = |path: &str| std::fs::read(root.join(path)).ok().map(|b| String::from_utf8_lossy(&b).into_owned());
         Sources {
             ngp: text("RichardBurnsRally.ini").map(|t| section(&t, "NGP")).unwrap_or_default(),
             car: text("rallysimfans_personal.ini").map(|t| personal(&t, car)).unwrap_or_default(),
-            game: newest(&root.join("SavedGames"), "pf", "rbr")
-                .and_then(|path| Some((game_options(&std::fs::read(&path).ok()?).ok()?, file_name(&path)))),
-            invert: text("input.ini").map_or([false; 6], |t| invert(&t)),
         }
     }
 
     /// The settings for the car in game slot `slot`.
     pub fn resolve(&self, slot: u32) -> Settings {
-        let number = |key: &str| get(&self.ngp, key).and_then(|v| v.trim().parse::<f32>().ok());
         let percent = |entries: &[(String, String)], key: &str| {
             get(entries, key).and_then(|v| v.trim().parse::<f32>().ok()).map(|v| v as i32).filter(|v| *v > 0)
         };
-        let mut sensitivity = [100; 3];
-        let mut sensitivity_source = [Source::Default, Source::Default, Source::Default];
-        for (k, surface) in SURFACES.iter().enumerate() {
+        let sensitivity = SURFACES.map(|surface| {
             let key = format!("ForceFeedbackSensitivity{surface}");
-            let found = percent(&self.car, &key)
-                .map(|v| (v, Source::Car))
-                .or_else(|| percent(&self.ngp, &format!("{key}_Car{slot}")).map(|v| (v, Source::Slot)))
-                .or_else(|| percent(&self.ngp, &key).map(|v| (v, Source::Ngp)));
-            if let Some((value, source)) = found {
-                (sensitivity[k], sensitivity_source[k]) = (value, source);
-            }
-        }
-        Settings {
-            sensitivity,
-            sensitivity_source,
-            dead_zone: number("ffbDeadZone").unwrap_or(0.0),
-            dead_zone_threshold: number("ffbDeadZoneThreshold").unwrap_or(0.0),
-            ffb_rate: number("ffbRate").map_or(1000, |v| v as u32),
-            input_rate: number("inputRate").map_or(1000, |v| v as u32),
-            head_gasket_durability: number("headGasketDurability").map_or(1, |v| v as i32),
-            game: self.game.as_ref().map(|(f, name)| (*f, Source::Profile(name.clone()))),
-            invert: self.invert,
-        }
-    }
-}
-
-fn on_off(on: bool) -> &'static str {
-    if on {
-        "on"
-    } else {
-        "off"
-    }
-}
-
-fn file_name(path: &Path) -> String {
-    path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
-}
-
-/// The most recently written `<prefix>*.<extension>` in `dir` (case-insensitive): `pf`, `rbr` the profile last
-/// played, `pf`, `acm` its action map.
-pub fn newest(dir: &Path, prefix: &str, extension: &str) -> Option<std::path::PathBuf> {
-    std::fs::read_dir(dir)
-        .ok()?
-        .flatten()
-        .filter(|e| {
-            let name = e.file_name().to_string_lossy().to_ascii_lowercase();
-            name.starts_with(prefix) && name.ends_with(&format!(".{extension}"))
-        })
-        .max_by_key(|e| e.metadata().and_then(|m| m.modified()).ok())
-        .map(|e| e.path())
-}
-
-impl Settings {
-    /// One line per value with its source, for the launcher and `rsf-settings`.
-    pub fn describe(&self) -> Vec<String> {
-        let mut out: Vec<String> = SURFACES
-            .iter()
-            .zip(self.sensitivity.iter().zip(&self.sensitivity_source))
-            .map(|(s, (v, source))| format!("sensitivity {} {v}% ({})", s.to_ascii_lowercase(), source.name()))
-            .collect();
-        out.push(format!("dead zone {} threshold {} ([NGP])", self.dead_zone, self.dead_zone_threshold));
-        out.push(format!("ffb rate {} Hz, input rate {} Hz ([NGP])", self.ffb_rate, self.input_rate));
-        out.push(match &self.game {
-            Some((g, source)) => format!(
-                "game force feedback {}, strength {}, {}; gear guard {}, neutral lock {}, clutch help {} ({})",
-                if g.enabled { "on" } else { "off" },
-                g.strength,
-                if g.inverse { "inverse" } else { "normal" },
-                on_off(g.gear_guard),
-                on_off(g.neutral_lock),
-                on_off(g.clutch_help),
-                source.name()
-            ),
-            None => "game options: no profile".to_owned(),
+            percent(&self.car, &key)
+                .or_else(|| percent(&self.ngp, &format!("{key}_Car{slot}")))
+                .or_else(|| percent(&self.ngp, &key))
+                .unwrap_or(100)
         });
-        out
+        Settings { sensitivity }
     }
 }
 
@@ -287,14 +101,10 @@ mod tests {
                 ("ForceFeedbackSensitivityTarmac_Car4", "90"),
             ]),
             car: entries(&[("forcefeedbacksensitivitygravel", "352")]),
-            ..Sources::default()
         };
-        let r = s.resolve(5);
-        assert_eq!(r.sensitivity, [352, 120, 100]);
-        assert_eq!(r.sensitivity_source, [Source::Car, Source::Slot, Source::Default]);
+        assert_eq!(s.resolve(5).sensitivity, [352, 120, 100]);
         assert_eq!(s.resolve(4).sensitivity, [352, 90, 100]);
-        assert_eq!((r.ffb_rate, r.input_rate, r.head_gasket_durability, r.dead_zone), (1000, 1000, 1, 0.0));
-        assert_eq!(r.game, None);
+        assert_eq!(Sources { car: vec![], ..s }.resolve(5).sensitivity, [280, 120, 100]);
     }
 
     #[test]
@@ -303,57 +113,5 @@ mod tests {
                     [car87]\r\nforcefeedbacksensitivitygravel=300\r\n";
         assert_eq!(personal(text, 88), entries(&[]));
         assert_eq!(personal(text, 87), entries(&[("forcefeedbacksensitivitygravel", "300")]));
-    }
-
-    #[test]
-    fn a_sessions_meta_lines() {
-        let meta = "session=x\nbefore.ini.NGP.ffbRate=500\nbefore.ini.NGP.ForceFeedbackSensitivityTarmac=250\n\
-                    after.ini.NGP.ffbRate=1\nbefore.rsf.car88.steeringrotation=\nbefore.rsf.car88.\
-                    forcefeedbacksensitivitysnow=310\nbefore.rsf.car87.forcefeedbacksensitivitysnow=1\n";
-        let s = Sources::session(meta, 88);
-        assert_eq!(s.car, entries(&[("forcefeedbacksensitivitysnow", "310")]));
-        let r = s.resolve(5);
-        assert_eq!((r.sensitivity, r.ffb_rate), ([100, 250, 310], 500));
-    }
-
-    /// The recorded RSF sessions' meta.txt (`RBR_RECORDINGS/rsf/drive*`): RSF's [NGP] as the user drives it.
-    #[test]
-    fn the_recorded_sessions() {
-        let Some(root) = std::env::var_os("RBR_RECORDINGS").map(std::path::PathBuf::from) else { return };
-        let mut seen = 0;
-        for session in ["drive1", "drive2"] {
-            let Ok(meta) = std::fs::read_to_string(root.join("rsf").join(session).join("meta.txt")) else { continue };
-            for car in [55, 67, 80, 87, 88] {
-                let r = Sources::session(&meta, car).resolve(5);
-                assert_eq!(r.sensitivity, [280, 250, 280], "{session} car {car}");
-                assert_eq!(r.sensitivity_source, [Source::Ngp, Source::Ngp, Source::Ngp]);
-                assert_eq!((r.dead_zone, r.dead_zone_threshold, r.ffb_rate, r.input_rate), (0.0, 0.0, 1000, 1000));
-                assert_eq!(r.head_gasket_durability, 10);
-            }
-            seen += 1;
-        }
-        let present =
-            ["drive1", "drive2"].iter().filter(|s| root.join("rsf").join(s).join("meta.txt").is_file()).count();
-        assert_eq!(seen, present);
-        if present == 0 {
-            eprintln!("skipped: no RSF session under $RBR_RECORDINGS/rsf");
-        }
-    }
-
-    #[test]
-    fn input_ini_and_the_newest_file() {
-        let text = "[Settings]\r\nInvertSteeringAxis = false\r\nInvertThrottleAxis = true\r\nInvertClutchAxis = 1\r\n";
-        assert_eq!(invert(text), [false, true, false, false, false, true]);
-        let dir = std::env::temp_dir().join(format!("rsf-newest-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("pfA.acm"), b"").unwrap();
-        std::fs::write(dir.join("PFB.ACM"), b"").unwrap();
-        std::fs::write(dir.join("pfB.rbr"), b"").unwrap();
-        let file = std::fs::File::options().write(true).open(dir.join("pfA.acm")).unwrap();
-        file.set_modified(std::time::SystemTime::now() + std::time::Duration::from_secs(10)).unwrap();
-        assert_eq!(newest(&dir, "pf", "acm"), Some(dir.join("pfA.acm")));
-        assert_eq!(newest(&dir, "pf", "rbr"), Some(dir.join("pfB.rbr")));
-        assert_eq!(newest(&dir, "pf", "dat"), None);
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -15,13 +15,9 @@ pub fn grid_walk_frame(sp: u32) -> GridWalkFrame {
 }
 
 impl GridWalkFrame {
-    /// The query slot's output words: the material (twice: the original passes it for two), the hit, the distance
-    /// words `U` and `T`, and the normal.
-    pub const MATERIAL: u32 = 0x1c;
+    /// The query slot's output words: the hit and the normal.
     pub const HIT: u32 = 0x20;
     pub const NORMAL: u32 = 0x40;
-    pub const U: u32 = 0x64;
-    pub const T: u32 = 0x6c;
     /// The edge contact's midpoint (its w lane the stack's until its compose writes it).
     pub const EDGE_MID: u32 = 0x90;
     pub const AT: u32 = 0xc0;

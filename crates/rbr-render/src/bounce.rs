@@ -18,6 +18,11 @@ use glam::Vec3;
 
 pub(crate) const SHADER: &str = include_str!("bounce.wgsl");
 pub(crate) const SURFACE_SHADER: &str = concat!(include_str!("bounce_surface.wgsl"), include_str!("albedo.wgsl"));
+#[cfg(test)]
+crate::shader_check::wgsl_builds!(the_bounce_shader_builds, SHADER);
+#[cfg(test)]
+crate::shader_check::wgsl_builds!(the_bounce_surface_shader_builds, SURFACE_SHADER);
+
 /// Directions in each hemisphere, spread evenly (equal solid angles).
 pub(crate) const DIRECTIONS: usize = 24;
 /// Texels across a tile's map of the lit surfaces (a metre each): the bounce varies slowly.

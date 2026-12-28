@@ -92,7 +92,6 @@ impl GatedCalls for Walk<'_> {
             ChildCall::Force => dispatch::force_input(self.host, &mut self.mem, sp, child),
             ChildCall::Torque => dispatch::force_to_accel(self.host, &mut self.mem, sp, child),
             ChildCall::Integrate(p) => dispatch::integrate(self.host, &mut self.mem, sp, child, f32::from_bits(p)),
-            ChildCall::UnknownPass | ChildCall::UnknownArgPass(_) => unreachable!("no binding walks {call:?}"),
         }
     }
 }

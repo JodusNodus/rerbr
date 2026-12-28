@@ -377,10 +377,8 @@ fn spec_car(folder: &Path, retail: &[cars::CarEntry], no_retail: bool) -> Car {
         found_in: vec![crate::sources::PLAYER.to_owned()],
         ..Car::default()
     };
-    // The listing's figures (name, group, drive) do not depend on the strut rates' version: a version 4 spec with
-    // NGP's old rates lists, and the race reads it through `rbr_ngp_car::read_car`, which converts them.
     let text = std::fs::read_to_string(&spec_path).map_err(|e| format!("{}: {e}", spec_path.display()));
-    let spec = match text.and_then(|t| rbr_car_spec::car::Car::from_json_keeping_strut_rates(&t).map(|(c, _)| c)) {
+    let spec = match text.and_then(|t| rbr_car_spec::car::Car::from_json(&t)) {
         Ok(spec) => spec,
         Err(e) => return Car { model: Err(format!("car.json: {e}")), ..base },
     };

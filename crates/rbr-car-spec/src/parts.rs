@@ -1,12 +1,57 @@
-//! The suspension geometry, the differentials and the setup parameters of a version 2 car (`notes/car-model.md`).
+//! The suspension geometry, the differentials and the setup parameters of a car (`notes/car-model.md`).
 //!
-//! Positions and directions are in the frame of [`crate::car::Car::cg`] (ISO 8855 axes, the source's origin: see [`Reference`]), metres and
-//! radians. What a source holds as a plain number is a field here; what it holds as a fit or an encoding is a derived
+//! Positions and directions are in the frame of [`crate::car`] (ISO 8855 axes, the source's origin: see [`Reference`]),
+//! metres and radians. What a source holds as a plain number is a field here; what it holds as a fit or an encoding is a derived
 //! view (`Source::Derived` in the car's provenance) that models can read: [`InitPose`], [`Diff::kind`].
 use crate::car::Curve;
-use crate::{Hardpoints, Point, UpperArm};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+
+/// A point `[x, y, z]`, m.
+pub type Point = [f64; 3];
+
+/// The two fixed points of a track rod (the steering arm).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TrackRod {
+    /// The end on the body (the rack), m.
+    pub inner: Point,
+    /// The end on the hub, m.
+    pub outer: Point,
+}
+
+/// An upper wishbone.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct UpperArm {
+    /// Body pivots: `[front, rear]`, m.
+    pub pivots: [Point; 2],
+    /// The ball joint on the hub, m.
+    pub ball_joint: Point,
+}
+
+/// A strut: the damper and spring unit fixed to the hub.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Strut {
+    /// The top mount on the body, m.
+    pub top: Point,
+    /// The bottom end on the hub, m.
+    pub bottom: Point,
+}
+
+/// An axle's hardpoints at rest (static ride height, wheels straight), for the left wheel (`y > 0`; the right is the
+/// mirror). Their origin is on the ground under the rear axle, on the centre plane:
+/// [`AxleGeometry::hardpoints_origin`] places it in the car's frame.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Hardpoints {
+    /// The lower arm's body pivots: `[front, rear]`, m.
+    pub lower_pivots: [Point; 2],
+    /// The lower arm's ball joint on the hub, m.
+    pub lower_ball_joint: Point,
+    /// The upper wishbone of a double-wishbone axle.
+    pub upper: Option<UpperArm>,
+    /// The strut of a strut axle.
+    pub strut: Option<Strut>,
+    pub track_rod: TrackRod,
+}
 
 /// How a wheel is located.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -71,9 +116,9 @@ pub struct AxleGeometry {
     /// springs, dampers and stops of `corners` work there.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub spring_base: Option<f64>,
-    /// The steering axis at rest, wheels straight (`derive::steering_axis` over the hardpoints; caster 2-6.5°, KPI
-    /// 9-15° on road and rally fronts, `notes/vehicle-dynamics-evidence.md`, front axle geometry row). Caster, rad,
-    /// positive with the axis's top behind its foot.
+    /// The steering axis at rest, wheels straight: the line from the lower ball joint to the upper one, or to the strut's
+    /// top mount (caster 2-6.5°, KPI 9-15° on road and rally fronts, `notes/vehicle-dynamics-evidence.md`, front axle
+    /// geometry row). Caster, rad, positive with the axis's top behind its foot.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub caster: Option<f64>,
     /// Kingpin inclination, rad, positive with the axis's top inboard.

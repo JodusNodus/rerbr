@@ -16,6 +16,9 @@ use glam::{Mat4, Vec3};
 
 /// The mip chain's downsampling shader.
 pub(crate) const BLIT: &str = include_str!("../blit.wgsl");
+#[cfg(test)]
+crate::shader_check::wgsl_builds!(the_blit_shader_builds, BLIT);
+
 /// The car's reflection (renderer choice standing in for the game's reflection cube, `notes/formats.md` "Shaders and vertex layouts"): the stage without
 /// the car, drawn into a cube map `REFLECTION_SIZE` texels square at the car's centre. All six faces are drawn on the
 /// first frame, then one face per frame.
@@ -383,6 +386,8 @@ const TRACED: [wgpu::TextureFormat; 3] =
     [wgpu::TextureFormat::Rgba16Float, wgpu::TextureFormat::R32Float, wgpu::TextureFormat::Rgba16Float];
 /// The composite's shader (`reflection_composite.wgsl`).
 const COMPOSITE: &str = include_str!("../reflection_composite.wgsl");
+#[cfg(test)]
+crate::shader_check::wgsl_builds!(the_reflection_composite_shader_builds, COMPOSITE);
 
 impl ScreenReflection {
     /// `shader` with the stage draws' vertex entry point ([`vertex_entry`](super::pipelines::vertex_entry)) and the

@@ -5,7 +5,7 @@ use crate::mem::Mem;
 use crate::store::Raw;
 
 use super::grid_hosts::GRID_TABLE_BANK;
-use crate::collision::cells::{self, SampleCorners};
+use crate::collision::cells::{self};
 use crate::collision::mesh_grid::{self as col_grid, MeshDesc, MeshGrid as ColGridData};
 pub(super) use crate::exe_view::PHYSICS_GLOBAL;
 use crate::math::vec::Vec4;
@@ -28,41 +28,6 @@ pub fn select_table(mem: &Mem, object: u32) -> u32 {
         _ => return 0,
     };
     GRID_TABLE_BANK.wrapping_add(index.wrapping_mul(ColGrid::SIZE as u32))
-}
-
-/// CColGrid::SampleA (0x4e0840) (name ours): the surface sample along an edge. Inputs are the edge-pair index and the
-/// interpolation parameter; the output tuple is `(o1, o2)`, matching the original pointer write order.
-pub fn edge_sample<R: Raw + ?Sized>(mem: &R, grid: u32, index: usize, t: f32) -> (u32, u32) {
-    let grid = ColGrid::new(grid);
-    let data = grid.data(mem);
-    if data == 0 {
-        return (0, 0);
-    }
-
-    let pair = grid.pair(mem, index);
-    let pb0 = data.wrapping_add(u32::from(pair[4]) * 2);
-    let pb1 = data.wrapping_add(u32::from(pair[5]) * 2);
-    let corners = SampleCorners {
-        x0: f32::from(mem.u8(pb0)),
-        y0: f32::from(mem.u8(pb0 + 1)),
-        x1: f32::from(mem.u8(pb1)),
-        y1: f32::from(mem.u8(pb1 + 1)),
-    };
-    let (fx, fy) = cells::blend_sample(corners, t);
-
-    let width = grid.width(mem);
-    let table_a = grid.sample_table_a(mem);
-    let o2 = u32::from(mem.u8(table_a.wrapping_add(cells::sample_index(width, fx, fy) as u32)));
-    let height = grid.height(mem);
-    let table_b = grid.sample_table_b(mem);
-    let o1 = u32::from(mem.u8(table_b.wrapping_add(cells::sample_index(height, fx, fy) as u32)));
-    (o1, o2)
-}
-
-/// CColGrid::SampleA and SampleB (0x4e0840, 0x4e0950) store their pair: `o2` first, then `o1`.
-pub fn store_samples(mem: &mut Mem, out_1: u32, out_2: u32, (o1, o2): (u32, u32)) {
-    mem.set_u32(out_2, o2);
-    mem.set_u32(out_1, o1);
 }
 
 /// CColGrid::SampleB (0x4e0950) (name ours): the surface sample at a vertex; as `edge_sample`, but at the point the
@@ -88,9 +53,6 @@ pub fn vertex_sample<R: Raw + ?Sized>(mem: &R, grid: u32, index: usize) -> (u32,
     (o1, o2)
 }
 
-/// The `CColGrid` bytes `ColGrid` names (`collision/README.md` (git 9c28c0b8), the `CColGrid::Flag68x` rows).
-const GRID_STATUS_FLAG: u32 = 0x68a;
-const GRID_ACTIVE: u32 = 0x68b;
 const GRID_PAIR_COUNT: u32 = 0x68c;
 const GRID_EDGE_COUNT: u32 = 0x68d;
 pub(in crate::collision) const GRID_TAG: u32 = 0x68f;
@@ -106,11 +68,6 @@ impl ColGrid {
 
     pub const fn new(base: u32) -> Self {
         Self { base }
-    }
-
-    pub fn vector<R: Raw + ?Sized>(self, mem: &R) -> Vec4 {
-        let at = self.base + 0x20;
-        Vec4 { x: mem.f32(at), y: mem.f32(at + 4), z: mem.f32(at + 8), w: mem.f32(at + 12) }
     }
 
     pub fn data<R: Raw + ?Sized>(self, mem: &R) -> u32 {
@@ -133,26 +90,8 @@ impl ColGrid {
         mem.u32(self.base + 0x40c)
     }
 
-    pub fn pair<R: Raw + ?Sized>(self, mem: &R, index: usize) -> [u8; 6] {
-        let at = self.base + 0x484 + index as u32 * 6;
-        [mem.u8(at), mem.u8(at + 1), mem.u8(at + 2), mem.u8(at + 3), mem.u8(at + 4), mem.u8(at + 5)]
-    }
-
     pub fn sample_index<R: Raw + ?Sized>(self, mem: &R, index: usize) -> u8 {
         mem.u8(self.base + 0x690 + index as u32)
-    }
-
-    pub fn event_flags<R: Raw + ?Sized>(self, mem: &R) -> (u8, u8) {
-        (mem.u8(self.base + 0x688), mem.u8(self.base + 0x689))
-    }
-
-    /// The status byte at +0x68a. Its meaning is not known yet (`collision/README.md` (git 9c28c0b8)).
-    pub fn status_flag<R: Raw + ?Sized>(self, mem: &R) -> u8 {
-        mem.u8(self.base + GRID_STATUS_FLAG)
-    }
-
-    pub fn active<R: Raw + ?Sized>(self, mem: &R) -> u8 {
-        mem.u8(self.base + GRID_ACTIVE)
     }
 
     pub fn pair_count<R: Raw + ?Sized>(self, mem: &R) -> u8 {
@@ -287,16 +226,6 @@ pub fn load_mesh_desc(mem: &Mem, at: u32) -> MeshDesc {
         shape: mem.u32(at + 0x2c),
         material: mem.u8(at + 0x30),
     }
-}
-
-/// `E37GridOps::Build9CD0` (0x4f9cd0) on the grid at `grid` from the descriptor at `desc`: its vertices (16 bytes
-/// apart, as many as the grid's byte count) and its 7-byte faces.
-pub fn build_col_grid(mem: &mut Mem, grid: u32, desc: u32) {
-    let mut data = load_col_grid(mem, grid);
-    let d = load_mesh_desc(mem, desc);
-    let (vertices, faces) = desc_arrays(mem, desc, &d);
-    col_grid::build(&mut data, &d, &vertices, &faces);
-    store_col_grid(mem, grid, &data);
 }
 
 /// The descriptor's vertices (as many as its count's low byte) and faces, read from their arrays.

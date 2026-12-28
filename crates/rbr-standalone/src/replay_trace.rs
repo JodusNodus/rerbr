@@ -64,7 +64,7 @@ impl ReplayTrace {
         if self.first.is_none() {
             self.header(if physical.is_some() { PHYSICAL_WHEEL_HEADER } else { WHEEL_HEADER })?;
         }
-        // Our car's card is the game's: the image's time keeper follows NGP's parked car.
+        // Our car's card is the game's: its boot has no image time keeper to follow it.
         let card = match physical {
             Some(_) => live.game().time_card(),
             None => rbr_physics::step::read::time_keeper(runner).card,

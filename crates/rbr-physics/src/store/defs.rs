@@ -261,21 +261,10 @@ impl Defs {
         }
     }
 
-    /// The mounted definition at `at`; a step reads only the held ones.
-    #[inline]
-    pub fn mounted(&self, at: u32) -> &crate::physics_core::layout::MountedDef {
-        self.world.mounted(at)
-    }
-
     /// The solid definition at `at`, if held.
     #[inline]
     pub fn solid(&self, at: u32) -> Option<&crate::rigid_body::layout::Def> {
         self.world.solid(at)
-    }
-
-    /// The position of the solid definition at `at` among the held ones, in the registry's order.
-    pub fn solid_position(&self, at: u32) -> Option<usize> {
-        self.world.solid_position(at)
     }
 
     /// The strut definition at `at`, if held.
@@ -288,12 +277,6 @@ impl Defs {
     #[inline]
     pub fn tyre(&self, at: u32) -> Option<&TyreDef> {
         find(&self.tyres, at)
-    }
-
-    /// The hinged definition at `at`, if held.
-    #[inline]
-    pub fn hinge(&self, at: u32) -> Option<&crate::entities::layout::HingeDef> {
-        self.world.hinge(at)
     }
 
     /// The VCU's definition at `at`, if held.

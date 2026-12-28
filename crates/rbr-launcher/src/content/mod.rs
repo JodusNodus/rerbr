@@ -72,7 +72,7 @@ pub const REFUSED: &str = "Can't be added: other installers (.msi, or an .exe th
 /// A source's name without its archive end.
 pub fn stem(name: &str) -> &str {
     let lower = name.to_ascii_lowercase();
-    [".zip", ".7z"].iter().find(|e| lower.ends_with(*e)).map_or(name, |e| &name[..name.len() - e.len()])
+    [".zip", ".7z", ".rar"].iter().find(|e| lower.ends_with(*e)).map_or(name, |e| &name[..name.len() - e.len()])
 }
 
 /// What each kind finds in `src`, by the kind's place in [`KINDS`].

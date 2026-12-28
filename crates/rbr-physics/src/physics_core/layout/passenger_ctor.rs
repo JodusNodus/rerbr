@@ -7,7 +7,7 @@
 
 use crate::mem::Mem;
 use crate::physics_core::layout;
-use crate::physics_core::passenger::{self, spring_step, SpringLane};
+use crate::physics_core::passenger::{spring_step, SpringLane};
 use crate::store::records::Words;
 
 /// The `CBase` name the constructors pass (0x73e824).
@@ -72,19 +72,6 @@ pub fn construct_body(mem: &mut Mem, host: &mut impl PassengerHost, this: u32, a
 const HOST_AT: u32 = 0x14;
 /// The velocity vector of the spring (`this + 0x30`, three floats).
 const VELOCITY_AT: u32 = 0x30;
-/// The time decode's seconds with the fraction (`this + 0x10`).
-const SECONDS_AT: u32 = 0x10;
-
-/// `E45PSmalls::M3360` (0x523360, thiscall, `v` the double argument): the sign of `v` (+0), then its magnitude split into
-/// days (+4), hours (+8), minutes (+0xc) and, with the fraction, the seconds (float at +0x10).
-pub fn decode_time(mem: &mut Mem, this: u32, v: f64) {
-    let time = passenger::decode_time(v);
-    layout::set_word(mem, this, time.sign as u32);
-    layout::set_f32(mem, this + SECONDS_AT, time.seconds);
-    layout::set_word(mem, this + 4, time.days);
-    layout::set_word(mem, this + 8, time.hours);
-    layout::set_word(mem, this + 0xc, time.minutes);
-}
 
 /// `E45PSmalls::M29E0` (0x5229e0, thiscall, `dt`): the spring of the three lanes. With `k = dt * -0.1`, each lane is
 /// `f = 900*(h8 - h16) + 30000*(h28 - h36) + 10*v`, `h8 += f*k`, `h28 += h8*dt` (the host's words `h[i]` at +4i).

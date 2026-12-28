@@ -2,7 +2,7 @@
 
 References for our own car physics' body/suspension/steering (`notes/physical-car.md` slices 1-5). Sources are in
 `~/rerbr-dev/references/sources/<author-year-slug>/` (never committed; this note cites the slug). Nothing here
-is quoted at length. "Core" below is `rbr_car_spec::car` v3 (`notes/physical-car.md` "Spec fields per subsystem").
+is quoted at length. "Core" below is `rbr_car_spec::car` (`notes/physical-car.md` "Spec fields per subsystem").
 
 ## Already in the library from the tyre research
 

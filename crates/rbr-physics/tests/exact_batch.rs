@@ -9,7 +9,7 @@ use rbr_physics::mem::Mem;
 use rbr_physics::physics_core::layout::prof_calls::{EnterHost, ProfHost};
 use rbr_physics::physics_core::layout::AccumHost;
 use rbr_physics::physics_core::layout::PhysicsDef;
-use rbr_physics::physics_core::layout::{accumulate_forces, mat_scale_rows, prof_enter, vec_add, CoreView};
+use rbr_physics::physics_core::layout::{accumulate_forces, prof_enter, CoreView};
 use rbr_physics::store::defs::{Defs, Held};
 
 const BASE: u32 = 0x10000;
@@ -156,35 +156,6 @@ fn prof_enter_queues_the_sample_at_the_tail() {
     assert_eq!(prof_enter(&mut host, &mut mem, first, 0x77), 1);
     assert_eq!(host.unlinked, vec![first]);
     assert_eq!(mem.u32(0x165f110), 2);
-}
-
-#[test]
-fn vec_add_and_scale_rows_work_on_each_row() {
-    let _pc24 = Precision::Pc24.scope();
-    let mut mem = memory();
-    let (this, rows, mat) = (BASE, BASE + 0x100, BASE + 0x200);
-    for (k, v) in [1.0f32, 2.0, 3.0, 4.0].into_iter().enumerate() {
-        mem.set_f32(this + 4 * k as u32, v);
-    }
-    for (k, v) in [10.0f32, 20.0, 30.0, 40.0, 0.5, 0.5, 0.5, 0.5].into_iter().enumerate() {
-        mem.set_f32(rows + 4 * k as u32, v);
-    }
-    vec_add(&mut mem, this, rows, 2);
-    let added: Vec<f32> = (0..8).map(|k| mem.f32(rows + 4 * k)).collect();
-    assert_eq!(added, [11.0, 22.0, 33.0, 44.0, 1.5, 2.5, 3.5, 4.5]);
-
-    // The matrix diag(1, 2, 3) with a tenth float of 9: the row (1, 2, 3, 4) becomes (1, 4, 9, 27).
-    for (k, v) in [1.0f32, 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 3.0, 9.0].into_iter().enumerate() {
-        mem.set_f32(mat + 4 * k as u32, v);
-    }
-    for (k, v) in [1.0f32, 2.0, 3.0, 4.0].into_iter().enumerate() {
-        mem.set_f32(rows + 4 * k as u32, v);
-    }
-    mat_scale_rows(&mut mem, mat, rows, 0);
-    assert_eq!(mem.f32(rows + 4), 2.0);
-    mat_scale_rows(&mut mem, mat, rows, 1);
-    let scaled: Vec<f32> = (0..4).map(|k| mem.f32(rows + 4 * k)).collect();
-    assert_eq!(scaled, [1.0, 4.0, 9.0, 27.0]);
 }
 
 /// The calls of `accumulate_forces`, in order, the force it accumulates and the row it walks (the walk of the test's

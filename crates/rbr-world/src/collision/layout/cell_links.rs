@@ -135,26 +135,6 @@ impl CellLinks {
         }
     }
 
-    /// Resolves every listed link's body (+12) into an `EntityId` using `entities`, and every constructed entity's
-    /// cell link with it: a link filed after the boot is bound before its first `item` lookup, so the body word is
-    /// never read from the image in a step. Called once `Entities` is lifted from the bodies [`CellLinks::bodies`]
-    /// reported (whose own reads are install-time, of the constructors' words).
-    pub fn bind_entities(&self, image: &Mem, entities: &Entities) {
-        let mut items = self.items.borrow_mut();
-        items.clear();
-        for &link in &self.listed {
-            let body = image.u32(link + BODY_AT);
-            if let Some(id) = (body != 0).then(|| entities.id(body)).flatten() {
-                items.insert(link, id);
-            }
-        }
-        for (link, body) in entities.boot_cell_links() {
-            if let Some(id) = (body != 0).then(|| entities.id(body)).flatten() {
-                items.entry(link).or_insert(id);
-            }
-        }
-    }
-
     /// The body filed in `link` (+12), resolved through the held `EntityId` table when present.
     /// A link held here was registered at the lift or at its filing (`set` captures its body word
     /// then), so the image is read only on the per-call path without `entities`.
@@ -261,11 +241,6 @@ impl CellLinks {
         r[k as usize] = value;
     }
 
-    /// The records held so far, by address.
-    pub fn held(&self) -> Vec<u32> {
-        self.records.borrow().keys().copied().collect()
-    }
-
     /// Every held record's words at their addresses, for the frame record's lay-over: the bodies' links
     /// (`body + 0x160`) are the collision words inside the car and wheel spans it reads; the heads lie in heap
     /// blocks outside them and are filtered there. A record never written reads the image's current word.
@@ -280,18 +255,6 @@ impl CellLinks {
     /// The held records as the list code's store, the image's for the others.
     pub fn view<'a>(&'a self, image: &'a Mem) -> HeldLinks<'a> {
         HeldLinks { links: self, image }
-    }
-
-    /// Writes the held records where they differ from the image now: during the boot construction only.
-    pub fn lower(&self, mem: &mut Mem) {
-        for (&at, r) in self.records.borrow().iter() {
-            for (k, &w) in r.iter().enumerate() {
-                let word = at + 4 * k as u32;
-                if mem.u32(word) != w {
-                    mem.set_u32(word, w);
-                }
-            }
-        }
     }
 
     /// The byte ranges of every registered record, named: the typed state's alone from its registration (the boot's
@@ -322,44 +285,6 @@ impl CellLinks {
     /// The owned byte ranges, named: the three words of each record [`CellLinks::records_owned`] lists.
     pub fn owned(&self) -> Vec<(Range<u32>, String)> {
         self.records_owned().into_iter().map(|(at, name)| (at..at + 4 * WORDS, name.to_string())).collect()
-    }
-
-    /// Deterministic FNV-1a 64-bit hash over blocks, listed links, and held records (sorted by address).
-    pub fn words_hash(&self) -> u64 {
-        let mut h = 0xcbf2_9ce4_8422_2325u64;
-        let mix = |h: &mut u64, w: u32| *h = (*h ^ u64::from(w)).wrapping_mul(0x0000_0100_0000_01b3);
-        for &b in self.blocks.borrow().iter() {
-            mix(&mut h, b);
-        }
-        mix(&mut h, 0xffff_ffff);
-        for &l in &self.listed {
-            mix(&mut h, l);
-        }
-        mix(&mut h, 0xffff_fffe);
-        let mut records: Vec<(u32, [u32; 3])> = self.records.borrow().iter().map(|(&k, &v)| (k, v)).collect();
-        records.sort_unstable_by_key(|&(k, _)| k);
-        for (at, words) in records {
-            mix(&mut h, at);
-            for w in words {
-                mix(&mut h, w);
-            }
-        }
-        h
-    }
-
-    /// [`Self::words_hash`] with the captured body words (each link's `+12` as its registration took it) sorted
-    /// by link. The bound `items` are derived from them.
-    pub fn digest_hash(&self) -> u64 {
-        let mut h = self.words_hash();
-        let mut bodies: Vec<(u32, u32)> = self.bodies.borrow().iter().map(|(&k, &v)| (k, v)).collect();
-        bodies.sort_unstable_by_key(|&(k, _)| k);
-        h = (h ^ bodies.len() as u64).wrapping_mul(0x0000_0100_0000_01b3);
-        for (at, body) in bodies {
-            for w in [at, body] {
-                h = (h ^ u64::from(w)).wrapping_mul(0x0000_0100_0000_01b3);
-            }
-        }
-        h
     }
 
     /// `lower(lift(image))` of every owned record into an empty image, compared with `mem`: the bytes compared, or the

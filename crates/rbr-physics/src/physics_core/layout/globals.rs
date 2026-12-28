@@ -5,55 +5,17 @@ use crate::mem::Mem;
 
 pub use rbr_world::store::defs::{PhysicsDef, PHYSICS_TAIL};
 
-/// The subsystem globals `E46_AppInit` reads: the wall manager, the collision def and the water table.
-pub use rbr_world::exe_view::WALL_MANAGER_GLOBAL;
-/// `g_8ef7e0`: the zero vector. An `E09Vec4` that `E46_AppInit` clears and nothing writes again (the original only
-/// passes its address). Every collision event gets it as `CCollisionEvent::InitFull`'s fourth argument
-/// (`E33MakeEvent`'s seventh): `InitFull` copies it to the event's +0xd0 and runs it through the body transform
-/// (`E43PairWalk::MB560`).
-pub const ZERO_VEC4: u32 = 0x008e_f7e0;
 /// The signal manager (`g_signalManager`).
 pub use rbr_world::exe_view::SIGNAL_MANAGER;
 /// The replay manager (`g_e19Ptr893634`), the telemetry receiver of the contact loop.
 pub use rbr_world::exe_view::TELEMETRY_GLOBAL;
+/// The subsystem globals `E46_AppInit` reads: the wall manager, the collision def and the water table.
+pub use rbr_world::exe_view::WALL_MANAGER_GLOBAL;
 
 pub use rbr_world::exe_view::wall_manager;
 
 pub fn signal_manager<R: crate::store::Raw + ?Sized>(mem: &R) -> u32 {
     crate::exe_view::signal_manager(mem)
-}
-
-/// A registrar node linked into the signal manager by `E46_AppInit`: the node, the manager's list head (its tail is at
-/// +4 and its count at +8), and the globals that keep the previous tail (`prev`), a zero (`zero`) and the head's
-/// address (`list`).
-pub struct Registrar {
-    pub node: u32,
-    pub head: u32,
-    pub prev: u32,
-    pub zero: u32,
-    pub list: u32,
-}
-
-/// The two registrar nodes `E46_AppInit` links, in the original's order.
-pub const REGISTRARS: [Registrar; 2] = [
-    Registrar { node: 0x0165_a338, head: 0x2e00, prev: 0x0165_a340, zero: 0x0165_a33c, list: 0x0165_a344 },
-    Registrar { node: 0x0165_a39c, head: 0x3660, prev: 0x0165_a3a4, zero: 0x0165_a3a0, list: 0x0165_a3a8 },
-];
-
-/// The target of a wall relay (`E43HostRel` +0x18): the list whose count the release lowers.
-pub fn relay_target(mem: &Mem, relay: u32) -> u32 {
-    mem.u32(relay + 0x18)
-}
-
-/// The link of a wall relay (`E43HostRel` +0x10), the one `E34Link10::UnlinkA` takes.
-pub fn relay_link(relay: u32) -> u32 {
-    relay + 0x10
-}
-
-/// Lowers the count (+0x08) of the list at `target` by one.
-pub fn release_target(mem: &mut Mem, target: u32) {
-    let count = mem.u32(target + 8);
-    mem.set_u32(target + 8, count.wrapping_sub(1));
 }
 
 /// The state of a `CPhysics` (+0x20).

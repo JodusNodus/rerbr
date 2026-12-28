@@ -82,11 +82,6 @@ impl WorldHandle {
         self.defs.physics_def()
     }
 
-    /// The physics step's maximum time step.
-    pub fn max_time_step(&self) -> f32 {
-        self.defs.max_time_step()
-    }
-
     /// The start pose (at rest), where the handle holds the start.
     pub fn start_pose(&self) -> Option<CarPose> {
         self.start.map(|(position, orientation)| CarPose { position, orientation, velocity: [0.0; 3] })

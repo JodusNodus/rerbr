@@ -500,11 +500,6 @@ impl SetupOptions {
     }
 }
 
-/// The drive options of `CCompleteCarSetupOptions` at `options`.
-pub fn drive_options(options: u32) -> u32 {
-    options + DRIVE_OPTIONS
-}
-
 /// The tyre type `n` (`TyreType00` to `06`) of `CCompleteCarSetupOptions` at `options`.
 pub fn tyre_type(options: u32, n: u32) -> u32 {
     nth(options, TYRE_TYPES, n)

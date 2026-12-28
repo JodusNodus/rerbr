@@ -63,15 +63,6 @@ pub struct IntLane {
 }
 
 impl IntLane {
-    pub fn load<R: Raw + ?Sized>(mem: &R, at: u32) -> Self {
-        IntLane { dirty: mem.u32(at + 0x08), value: mem.u32(at + 0x0c) as i32 }
-    }
-
-    pub fn store<R: Raw + ?Sized>(&self, mem: &mut R, at: u32) {
-        mem.set_u32(at + 0x08, self.dirty);
-        mem.set_u32(at + 0x0c, self.value as u32);
-    }
-
     /// A write: the dirty flag is set and the value replaced.
     pub fn set(&mut self, value: i32) {
         self.dirty = 1;
@@ -150,19 +141,6 @@ pub struct DriveState {
     pub gear: i32,
     /// The commanded gear (`+0x564` header, value at `+0x570`), written by `Set47B0`.
     pub commanded_gear: IntLane,
-}
-
-impl DriveState {
-    /// The state at `at` as the image holds it: for the readers between steps (telemetry, the picture).
-    pub fn load(mem: &Mem, at: u32) -> Self {
-        use super::drive_typed::DriveStateObj as S;
-        DriveState {
-            drive_speed_key: S::drive_speed_key.load(mem, at),
-            engine_speed: S::engine_speed.load(mem, at),
-            gear: S::gear.load(mem, at) as i32,
-            commanded_gear: S::commanded.load(mem, at),
-        }
-    }
 }
 
 /// Where the drive's objects are: the definition (`this+4`), the state (`this+8`) and the damage block (`this+0x170`).

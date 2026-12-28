@@ -33,8 +33,6 @@ pub const TAG_DISTANCE: u32 = 0x0d;
 pub const TAG_CREST: u32 = 16;
 /// Jump.
 pub const TAG_JUMP: u32 = 20;
-/// Bridge (spoken with ONTO, not INTO).
-pub const TAG_BRIDGE: u32 = 0x1b;
 /// Most split keys the timekeeper keeps (`CTimeKeeper::Load` stops at 16).
 pub const MAX_SPLITS: usize = 16;
 /// Animation set name the loader selects with `_stricmp` (`FUN_004789b0`).

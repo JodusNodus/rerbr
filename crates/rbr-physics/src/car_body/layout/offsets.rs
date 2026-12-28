@@ -3,29 +3,6 @@
 
 use crate::store::Raw;
 
-/// The emitter's busy word (+0), its source pointer (+4: to the word holding the signal's index), the list of the
-/// receivers of every signal (+0x208) and the lists per index (+8, sixteen bytes each).
-pub fn emitter_busy_at(emitter: u32) -> u32 {
-    emitter
-}
-
-pub fn emitter_source_at(emitter: u32) -> u32 {
-    emitter + 4
-}
-
-pub fn all_receivers_at(emitter: u32) -> u32 {
-    emitter + 0x208
-}
-
-pub fn index_receivers_at(emitter: u32, index: u32) -> u32 {
-    emitter + 8 + 16 * index
-}
-
-/// A receiver node's next pointer (+4).
-pub fn next_receiver_at(node: u32) -> u32 {
-    node + 4
-}
-
 /// The signal manager's emitter at `offset`, found through the global pointer.
 pub fn signal_at<R: Raw + ?Sized>(mem: &R, offset: u32) -> u32 {
     crate::exe_view::signal_manager(mem) + offset
@@ -41,11 +18,6 @@ pub fn damage_source_at(car: u32) -> u32 {
     car + 0x3CC
 }
 
-/// The car's position lanes (+0x140, four words).
-pub fn position_at(car: u32) -> u32 {
-    car + 0x140
-}
-
 /// The car's position along the drive line (+0x17c): a float, the index plus a fraction.
 pub fn drive_line_position_at(car: u32) -> u32 {
     car + 0x17C
@@ -56,13 +28,8 @@ pub fn drive_line_position_at(car: u32) -> u32 {
 pub mod control {
     pub const THROTTLE: u32 = 0x00;
     pub const BRAKE: u32 = 0x04;
-    pub const HANDBRAKE: u32 = 0x08;
-    pub const CLUTCH: u32 = 0x0C;
     pub const STEERING: u32 = 0x10;
     pub const FLAGS: u32 = 0x14;
-    pub const AUX: u32 = 0x1C;
-    /// The payload's size, bytes.
-    pub const SIZE: u32 = 0x20;
     /// The flags: call for help, and reset.
     pub const FLAG_CALL_FOR_HELP: u32 = 0x10;
     pub const FLAG_RESET: u32 = 0x20;
@@ -128,11 +95,3 @@ pub const CAR_INIT_EMITTER_AT: u32 = 0xE868;
 /// The signal manager's retire emitter and stand-still emitter.
 pub const RETIRE_EMITTER_AT: u32 = 0xABB0;
 pub const STAND_STILL_EMITTER_AT: u32 = 0xCB18;
-
-/// The words of a tweak triple and of the binary block it loads from (`tweak::load_binary`).
-pub const TWEAK_BLOCK_WORDS: usize = 4;
-
-/// Word `i` of a tweak triple or of its binary block.
-pub fn tweak_word_at(at: u32, i: u32) -> u32 {
-    at + 4 * i
-}
