@@ -186,7 +186,7 @@ impl Form {
         }
     }
 
-    /// The Settings group's header: the title and the General, Controls and Graphics & sound tabs. Returns the page
+    /// The Settings group's header: the title and the General, Controls, Graphics and Sound tabs. Returns the page
     /// a tab opens.
     pub(crate) fn settings_header(&mut self, ui: &mut Ui) -> Option<Page> {
         kit::page_header(ui, "Settings", None, |_| {});

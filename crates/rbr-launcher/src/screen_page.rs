@@ -1,4 +1,4 @@
-//! The Graphics & sound page's Screen section (ours): what the player drives on, one screen or three like
+//! The Graphics page's Screen section (ours): what the player drives on, one screen or three like
 //! screens side by side, its size and the eye's distance, and whether the in-car views' field of view follows from
 //! them ([`Form::matched_fov`]) or is set by hand.
 //!
