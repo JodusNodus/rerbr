@@ -1074,9 +1074,12 @@ probably fit the wrong hour.
   `-vecCenterOfGravity` as the original draws it (`CCar::Vf28x`, the golden ghost save; HUB1's `root`), and each wheel at
   its tyre centre's height. Fitted to the models' tarmac nodes before, 8 of 9 RSF cars sampled on gravel sat 12-57 mm too
   low over their wheels (Fiesta WRC 2014 57, Impreza N14 46, Escort Mk II 31); the models' gravel nodes are mostly at the
-  tarmac height, so they do not give it. Recordings and cars of our own spec (our Golf, AC imports: their physics' origin
-  is not the model's, the Golf's 11 cm lower) carry no root and keep the node fit. Particles and tyre marks take the
-  physics. The physical car's collision hull follows the same rule (`physical::fit_body_hull`).
+  tarmac height, so they do not give it. Our own cars too (2026-12-28, #42): their physics' origin is on the ground at the
+  tarmac ride, their models' 12 cm over it (`Race::model_origin`; on NGP the filled files have the model's own). Fitted to
+  the nodes until then, their bodies sat 22-66 mm too low on gravel, and the Saxo, whose gravel ride is 57 mm higher behind
+  than in front, had its front wheels 27 mm in the road and its rear ones as much over it. A recording has no root: its body
+  is at the wheels' mean, its wheels at their centres' heights. Particles and tyre marks take the physics. The physical
+  car's collision hull follows the same rule (`physical::fit_body_hull`).
 - Wheel rest places (2026-11-11, `car/wheels.rs`, `tests/wheel_data.rs`): 10 of 108 installed models stack their
   tarmac wheels at one node (RSF's Fiesta Rally2 and WRC 2019, DS3 WRC, i20 R5, Rally2, WRC 2017/2020/2021, Polo WRC
   2016, Lada VFTS), turned for one side (i20s right, the others left); the Porsche 911 GT3 RS swaps its front and

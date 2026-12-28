@@ -801,23 +801,7 @@ impl ControlsPage {
     /// wheel when changed, and by the viewer when a drive starts.
     fn rotation_ui(&mut self, rows: &mut Rows, ffb: &mut ffb::Options, car: Option<(&str, Option<u16>)>) {
         let mut commit = false;
-        row_tip(rows, "Steering rotation", ROTATION_HELP, |ui| {
-            const MODES: [(Option<bool>, &str); 3] =
-                [(None, "Wheel as it is"), (Some(false), "Same for every car"), (Some(true), "Each car's own, up to")];
-            let mut mode = ffb.rotation.map(|_| ffb.rotation_per_car);
-            let mut degrees = ffb.rotation.unwrap_or(900);
-            if let Some(per_car) = mode {
-                commit |= degrees_ui(ui, &mut degrees, "");
-                ffb.rotation_per_car = per_car;
-            }
-            let name = MODES.iter().find(|(m, _)| *m == mode).map_or("", |(_, n)| n);
-            ComboBox::from_id_salt("rotation").selected_text(name).show_ui(ui, |ui| {
-                for (m, n) in MODES {
-                    commit |= ui.selectable_value(&mut mode, m, n).changed();
-                }
-            });
-            ffb.rotation = mode.map(|_| degrees);
-        });
+        row_tip(rows, "Steering rotation", ROTATION_HELP, |ui| commit = rotation_choice(ui, ffb));
         row_tip(rows, "Lock stop", LOCK_STOP_HELP, |ui| {
             let mut soft = ffb.wheel_rotation.is_some();
             let mut degrees = ffb.wheel_rotation.unwrap_or(900);
@@ -1041,6 +1025,24 @@ fn degrees_ui(ui: &mut Ui, degrees: &mut u16, prefix: &str) -> bool {
     (r.changed() && !r.dragged()) || r.drag_stopped()
 }
 
+/// Which rotation the wheel gets, and its degrees; whether the choice settled on a new one.
+fn rotation_choice(ui: &mut Ui, ffb: &mut ffb::Options) -> bool {
+    const MODES: [(Option<bool>, &str); 3] =
+        [(None, "Wheel as it is"), (Some(false), "Same for every car"), (Some(true), "Each car's own, up to")];
+    let mut mode = ffb.rotation.map(|_| ffb.rotation_per_car);
+    let mut degrees = ffb.rotation.unwrap_or(900);
+    let mut commit = mode.is_some() && degrees_ui(ui, &mut degrees, "");
+    let name = MODES.iter().find(|(m, _)| *m == mode).map_or("", |(_, n)| n);
+    ComboBox::from_id_salt("rotation").selected_text(name).show_ui(ui, |ui| {
+        for (m, n) in MODES {
+            commit |= ui.selectable_value(&mut mode, m, n).changed();
+        }
+    });
+    ffb.rotation = mode.map(|_| degrees);
+    ffb.rotation_per_car = mode.unwrap_or(ffb.rotation_per_car);
+    commit
+}
+
 /// What the selected car, `car` (its name and lock, degrees, when its setup loaded), gets from the rotation settings,
 /// worked out as the drive does (`ffb::Options::rotation_for`, `SoftLock::new`); `settable` when a wheel's driver
 /// takes the rotation.
@@ -1240,6 +1242,45 @@ mod tests {
             "Full lock at your wheel's own end, whatever it is set to."
         );
     }
+
+    /// A choice picked in "Steering rotation" stays, also from one rotation to the other.
+    #[test]
+    fn a_picked_rotation_choice_stays() {
+        let ctx = egui::Context::default();
+        crate::theme::apply(&ctx);
+        let mut ffb = ffb::Options::default();
+        let mut click = |label: &str| {
+            let mut frame = |events| {
+                let screen_rect = Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(600.0, 400.0)));
+                let input = egui::RawInput { screen_rect, events, ..Default::default() };
+                let mut out = ctx.run_ui(input, |ui| _ = rotation_choice(ui, &mut ffb));
+                out.textures_delta.clear();
+                out
+            };
+            frame(vec![]);
+            let at = frame(vec![]).shapes.iter().find_map(|s| match &s.shape {
+                egui::Shape::Text(t) if t.galley.text() == label => Some(t.pos + t.galley.rect.center().to_vec2()),
+                _ => None,
+            });
+            let pos = at.unwrap_or_else(|| panic!("no {label}"));
+            frame(vec![egui::Event::PointerMoved(pos)]);
+            for pressed in [true, false] {
+                let button = egui::PointerButton::Primary;
+                frame(vec![egui::Event::PointerButton { pos, button, pressed, modifiers: Default::default() }]);
+            }
+            (ffb.rotation, ffb.rotation_per_car)
+        };
+        let (own, same, wheel) = ("Each car's own, up to", "Same for every car", "Wheel as it is");
+        let mut shown = wheel;
+        for (pick, want) in [(own, (Some(900), true)), (same, (Some(900), false)), (own, (Some(900), true))] {
+            click(shown);
+            assert_eq!(click(pick), want, "{shown} to {pick}");
+            shown = pick;
+        }
+        click(shown);
+        assert_eq!(click(wheel).0, None);
+    }
+
     use rbr_input::bindings::Device;
 
     const G923: Device = Device { vendor: 0x046d, product: 0xc266, index: 0 };
