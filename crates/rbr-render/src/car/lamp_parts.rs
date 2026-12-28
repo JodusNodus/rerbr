@@ -32,11 +32,6 @@ pub enum LightPod {
 impl LightPod {
     pub const ALL: [LightPod; 3] = [LightPod::Auto, LightPod::On, LightPod::Off];
 
-    /// The choice of this [`LightPod::name`].
-    pub fn parse(text: &str) -> Option<LightPod> {
-        LightPod::ALL.into_iter().find(|pod| pod.name() == text)
-    }
-
     pub fn name(self) -> &'static str {
         match self {
             LightPod::Auto => "auto",
@@ -58,6 +53,7 @@ impl LightPod {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::options::named;
 
     #[test]
     fn the_pod_goes_on_by_the_stages_light_or_the_players_choice() {
@@ -65,6 +61,6 @@ mod tests {
         assert_eq!(parts(false), [LampParts::Installed, LampParts::All, LampParts::Installed]);
         assert_eq!(parts(true), [LampParts::All, LampParts::All, LampParts::Headlights]);
         assert_eq!([true, false].map(LampParts::from), [LampParts::All, LampParts::Installed]);
-        assert_eq!(LightPod::ALL.map(|pod| LightPod::parse(pod.name())), LightPod::ALL.map(Some));
+        assert_eq!(LightPod::ALL.map(|pod| named(&LightPod::ALL, LightPod::name, pod.name())), LightPod::ALL.map(Some));
     }
 }

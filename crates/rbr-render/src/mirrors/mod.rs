@@ -37,11 +37,6 @@ impl Rate {
     pub const OFF: Rate = Rate(0);
 
     /// `1`, `2`, `3` or `off`.
-    pub fn parse(text: &str) -> Option<Rate> {
-        Rate::ALL.into_iter().find(|rate| rate.name() == text)
-    }
-
-    /// Its [`Rate::parse`] name.
     pub fn name(self) -> String {
         match self {
             Rate::OFF => "off".to_owned(),

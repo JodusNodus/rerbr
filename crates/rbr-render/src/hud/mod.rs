@@ -20,6 +20,7 @@ use egui::{Pos2, Rect, Vec2};
 use rbr_recording::splits::Splits;
 
 use crate::live::RaceHud;
+use crate::options::named;
 
 pub mod camera_page;
 pub mod ffb_page;
@@ -164,7 +165,7 @@ impl Parts {
     /// [`Part::RETIRED`] name names nothing.
     pub fn with(mut self, list: &str, shown: bool) -> Result<Parts, String> {
         for name in list.split(',').filter(|n| !n.is_empty() && !Part::RETIRED.contains(n)) {
-            let part = Part::ALL.into_iter().find(|p| p.name() == name).ok_or(format!("no HUD part {name}"))?;
+            let part = named(&Part::ALL, Part::name, name).ok_or(format!("no HUD part {name}"))?;
             self.0[part as usize] = shown;
         }
         Ok(self)

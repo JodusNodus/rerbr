@@ -15,6 +15,7 @@ use rbr_render::hud::model::STACK_MAX;
 use rbr_render::hud::pace::{CardMode, PaceCard, CARD_SCALES};
 use rbr_render::hud::Parts;
 use rbr_render::mirrors::Rate;
+use rbr_render::options::named;
 use rbr_render::present::Present;
 use rbr_render::renderer::{AntiAliasing, CockpitLighting, Detail, ReflectionScale};
 use rbr_sound::mixer::Listening;
@@ -443,6 +444,11 @@ impl Launcher<'_> {
         self.get(key).as_deref().and_then(T::parse)
     }
 
+    /// One of `all` by its `name`.
+    fn one_of<T: Copy, N: AsRef<str>>(&self, key: &str, all: &[T], name: impl Fn(T) -> N) -> Option<T> {
+        named(all, name, &self.get(key)?)
+    }
+
     /// A value parsed from its text.
     fn parsed<T>(&self, key: &str, parse: impl Fn(&str) -> Option<T>) -> Option<T> {
         self.get(key).as_deref().and_then(parse)
@@ -581,7 +587,7 @@ impl Settings {
             pace_card: match (launcher.get("pace_card"), launcher.number::<u16>("pace_card_scale")) {
                 (None, None) => None,
                 (mode, scale) => Some(PaceCard {
-                    mode: mode.and_then(|m| CardMode::parse(&m)).unwrap_or_default(),
+                    mode: mode.and_then(|m| named(&CardMode::ALL, CardMode::name, &m)).unwrap_or_default(),
                     scale: scale.filter(|s| CARD_SCALES.contains(s)).unwrap_or(100),
                 }),
             },
@@ -603,7 +609,7 @@ impl Settings {
             motion_blur: launcher.on_off("motion_blur"),
             relief: launcher.on_off("road_relief"),
             render_scale: launcher.number("render_scale").filter(|v| RENDER_SCALES.contains(v)),
-            anti_aliasing: launcher.parsed("anti_aliasing", AntiAliasing::parse),
+            anti_aliasing: launcher.one_of("anti_aliasing", &AntiAliasing::ALL, AntiAliasing::name),
             wet_roads: launcher.choice("wet_roads"),
             detail: launcher.choice("detail"),
             cockpit_lighting: launcher.choice("cockpit_lighting"),
@@ -613,13 +619,13 @@ impl Settings {
             mirrors: launcher.parsed("mirrors", |word| match word {
                 "off" => Some(false),
                 "on" => Some(true),
-                _ => Rate::parse(word).map(|_| true),
+                _ => named(&Rate::ALL, Rate::name, word).map(|_| true),
             }),
             reflection_rate: launcher
-                .parsed("reflection_updates", Rate::parse)
+                .one_of("reflection_updates", &Rate::ALL, Rate::name)
                 // The old `mirrors` word's rate; its `off` is the mirrors', not the reflections'.
-                .or_else(|| launcher.parsed("mirrors", Rate::parse).filter(|rate| !rate.off())),
-            reflection_scale: launcher.parsed("reflection_resolution", ReflectionScale::parse),
+                .or_else(|| launcher.one_of("mirrors", &Rate::ALL, Rate::name).filter(|rate| !rate.off())),
+            reflection_scale: launcher.one_of("reflection_resolution", &ReflectionScale::ALL, ReflectionScale::name),
             fullscreen: launcher.on_off("fullscreen"),
             fullscreen_size: launcher.parsed("fullscreen_size", |text| {
                 if text == "native" {
@@ -911,7 +917,7 @@ mod tests {
             present: Some(Present::Immediate),
             max_fps: Some(120),
             mirrors: Some(true),
-            reflection_rate: Rate::parse("2"),
+            reflection_rate: Some(Rate::ALL[1]),
             reflection_scale: Some(ReflectionScale::ThreeQuarters),
             fullscreen: Some(false),
             fullscreen_size: Some(Some((2560, 1440))),
@@ -1514,16 +1520,16 @@ mod tests {
         assert_eq!(Settings::parse("[launcher]\nmirrors = off\n").mirrors, Some(false));
         // A file from before the reflection keys: a rate word is on at that rate, `off` is off.
         let old = Settings::parse("[launcher]\nmirrors = 2\n");
-        assert_eq!((old.mirrors, old.reflection_rate, old.reflection_scale), (Some(true), Rate::parse("2"), None));
+        assert_eq!((old.mirrors, old.reflection_rate, old.reflection_scale), (Some(true), Some(Rate::ALL[1]), None));
         let old = Settings::parse("[launcher]\nmirrors = off\n");
         assert_eq!((old.mirrors, old.reflection_rate), (Some(false), None));
         // The new rate key wins over the old word.
         let both = Settings::parse("[launcher]\nmirrors = 1\nreflection_updates = 3\n");
-        assert_eq!((both.mirrors, both.reflection_rate), (Some(true), Rate::parse("3")));
+        assert_eq!((both.mirrors, both.reflection_rate), (Some(true), Some(Rate::ALL[2])));
         let new = Settings::parse("[launcher]\nmirrors = on\nreflection_updates = 3\nreflection_resolution = 50\n");
         assert_eq!(
             (new.mirrors, new.reflection_rate, new.reflection_scale),
-            (Some(true), Rate::parse("3"), Some(ReflectionScale::Half))
+            (Some(true), Some(Rate::ALL[2]), Some(ReflectionScale::Half))
         );
         // Missing keys keep the default; an empty file is the default settings.
         assert_eq!(Settings::parse(""), Settings::default());

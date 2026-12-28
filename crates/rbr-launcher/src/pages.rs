@@ -182,7 +182,7 @@ pub trait Choice: Copy + PartialEq + 'static {
     fn label(self) -> &'static str;
     /// The settings word's value; `None` for anything else (unknown text keeps the default).
     fn parse(text: &str) -> Option<Self> {
-        Self::ALL.iter().copied().find(|choice| choice.name() == text)
+        rbr_render::options::named(Self::ALL, Self::name, text)
     }
 }
 

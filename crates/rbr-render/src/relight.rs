@@ -432,10 +432,6 @@ impl Moment {
         }
     }
 
-    pub fn parse(word: &str) -> Option<Moment> {
-        Self::ALL.into_iter().find(|m| m.word() == word)
-    }
-
     /// The moment's local solar hour at `site` ([`site`]), to the minute, where the stage does not move it: dusk the sun
     /// 3 degrees down, inside civil twilight; night 12 down, well past [`NIGHT`]; midday solar noon. Golden hour is
     /// [`GOLDEN`] up in the evening, best light [`BEST_FALLBACK`] (each lowered to half the day's highest where the sun
