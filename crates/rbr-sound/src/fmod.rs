@@ -634,13 +634,14 @@ impl FmodCar {
         }
         let inside = jobs.iter().filter(|(_, _, on)| on.is_some());
         let fires = engine::fires(inside.map(|(wave, cycles, _)| (&**wave, *cycles)));
+        let threads = std::thread::available_parallelism().map_or(4, usize::from);
         let cleared: Vec<_> = std::thread::scope(|s| {
             let clear = |(wave, cycles, on): &(Arc<Wave>, usize, Option<bool>)| match on {
                 Some(on) => engine::clear(wave, *cycles, fires, *on),
                 None => engine::clear_outside(wave, *cycles),
             };
             let threads: Vec<_> = jobs
-                .chunks(jobs.len().div_ceil(4).max(1))
+                .chunks(jobs.len().div_ceil(threads).max(1))
                 .map(|part| s.spawn(move || part.iter().map(clear).collect::<Vec<_>>()))
                 .collect();
             threads.into_iter().flat_map(|t| t.join().expect("a loop cleared")).collect()
