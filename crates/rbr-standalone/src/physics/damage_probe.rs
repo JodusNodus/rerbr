@@ -38,25 +38,10 @@ impl WorldQuery for Pad {
         if t < 0.0 || t > len {
             return None;
         }
-        Some(GroundHit {
-            point: std::array::from_fn(|a| from[a] + dir[a] * t),
-            normal: [0.0, 0.0, 1.0],
-            surface_tags: [2, 2],
-            surface_blend: 0.0,
-            wetness: 0.0,
-            soil_depth: 0.0,
-            water_depth: None,
-        })
+        Some(GroundHit::flat(std::array::from_fn(|a| from[a] + dir[a] * t), 2))
     }
     fn surface(&self, _tag: u32) -> SurfaceRead {
-        SurfaceRead {
-            class: 2,
-            friction_static: 1.0,
-            friction_kinetic: 0.8,
-            wetness: 0.0,
-            soil_depth: 0.0,
-            resistance: 0.0,
-        }
+        SurfaceRead::dry(2, [1.0, 0.8])
     }
     fn ground_triangles(&self, low: [f32; 3], high: [f32; 3], out: &mut Vec<[[f32; 3]; 3]>) {
         out.clear();

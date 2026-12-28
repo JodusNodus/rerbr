@@ -1,47 +1,11 @@
-//! Test support (ours): a flat plane `WorldQuery` and the small drivers the tests and the comparison
-//! example use. Kept in the crate so the integration tests and `examples/pace` share one plane and one
-//! automatic shift; the automatic shift is for tests only — driving aids belong in gameplay.
+//! Test support (ours): the small drivers the tests and the comparison example run on the flat plane. Kept in the
+//! crate so the integration tests and `examples/pace` share one automatic shift; it is for tests only — driving aids
+//! belong in gameplay.
 
-use crate::defaults;
 use crate::Car;
 use glam::Vec3;
-use rerbr_car_contract::{CarControl, CarPhysics, CarPose, GroundHit, SurfaceRead, WorldQuery};
-
-/// The flat plane: ground at z = 0, one dry tarmac material.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct FlatPlane;
-
-impl WorldQuery for FlatPlane {
-    fn ground(&self, from: [f32; 3], dir: [f32; 3], len: f32) -> Option<GroundHit> {
-        if dir[2] >= 0.0 || len < 0.0 {
-            return None;
-        }
-        let t = -from[2] / dir[2];
-        if t < 0.0 || t > len {
-            return None;
-        }
-        Some(GroundHit {
-            point: (Vec3::from_array(from) + Vec3::from_array(dir) * t).to_array(),
-            normal: [0.0, 0.0, 1.0],
-            surface_tags: [defaults::PLANE_TAG, defaults::PLANE_TAG],
-            surface_blend: 0.0,
-            wetness: 0.0,
-            soil_depth: 0.0,
-            water_depth: None,
-        })
-    }
-
-    fn surface(&self, tag: u32) -> SurfaceRead {
-        SurfaceRead {
-            class: tag,
-            friction_static: defaults::PLANE_FRICTION_STATIC,
-            friction_kinetic: defaults::PLANE_FRICTION_KINETIC,
-            wetness: 0.0,
-            soil_depth: 0.0,
-            resistance: 0.0,
-        }
-    }
-}
+pub use rerbr_car_contract::worlds::FlatPlane;
+use rerbr_car_contract::{CarControl, CarPhysics, CarPose};
 
 /// The ISO-to-contract-body component map (the contract's body frame: x left, y back, z up; the spec's ISO
 /// frame: x forward, y left, z up).

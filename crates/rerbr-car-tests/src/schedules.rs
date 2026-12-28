@@ -708,9 +708,8 @@ fn rest_dump(car: &dyn CarPhysics, world: &dyn WorldQuery) {
 mod tests {
     use super::*;
     use crate::metrics::{analyse_brake, analyse_pace};
-    use rerbr_car_contract::{
-        BodyRead, CarPhysics, CarPose, DriveRead, GroundHit, SteerRead, SurfaceRead, WheelPose, WheelRead, WorldQuery,
-    };
+    use rerbr_car_contract::worlds::Empty;
+    use rerbr_car_contract::{BodyRead, CarPhysics, CarPose, DriveRead, SteerRead, WheelPose, WheelRead, WorldQuery};
 
     /// A point car: speed follows throttle with a lag, the clutch disconnects, the brake decelerates.
     struct Dummy {
@@ -796,23 +795,6 @@ mod tests {
         }
         fn apply_impulse(&mut self, _at: [f32; 3], _impulse: [f32; 3]) {}
         fn displace(&mut self, _shift: [f32; 3], _turn: [f32; 3]) {}
-    }
-
-    struct Empty;
-    impl WorldQuery for Empty {
-        fn ground(&self, _f: [f32; 3], _d: [f32; 3], _l: f32) -> Option<GroundHit> {
-            None
-        }
-        fn surface(&self, tag: u32) -> SurfaceRead {
-            SurfaceRead {
-                class: tag,
-                friction_static: 1.0,
-                friction_kinetic: 1.0,
-                wetness: 0.0,
-                soil_depth: 0.0,
-                resistance: 0.0,
-            }
-        }
     }
 
     #[test]

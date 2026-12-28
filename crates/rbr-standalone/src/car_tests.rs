@@ -25,6 +25,7 @@ use rbr_formats::car_pack;
 use rbr_formats::data::Data;
 use rbr_physics::step::runner::{RunSnapshot, Runner};
 use rbr_world::StageWorld;
+use rerbr_car_contract::worlds::Empty as NoWorld;
 use rerbr_car_contract::{CarControl, CarPhysics, CarPose, GroundHit, SurfaceRead, WorldQuery};
 use rerbr_car_tests::manoeuvre::{Kind, Manoeuvre};
 use rerbr_car_tests::metrics::StageSample as MetricSample;
@@ -295,24 +296,6 @@ fn specs() -> Vec<Spec> {
     v
 }
 
-/// A world that answers nothing (NGP's car steps on its own world).
-struct NoWorld;
-impl WorldQuery for NoWorld {
-    fn ground(&self, _from: [f32; 3], _dir: [f32; 3], _len: f32) -> Option<GroundHit> {
-        None
-    }
-    fn surface(&self, _tag: u32) -> SurfaceRead {
-        SurfaceRead {
-            class: 0,
-            friction_static: 0.0,
-            friction_kinetic: 0.0,
-            wetness: 0.0,
-            soil_depth: 0.0,
-            resistance: 0.0,
-        }
-    }
-}
-
 /// The pad as a flat plane at the pad's own height and surface (the `StageWorld` alternative).
 #[derive(Clone)]
 struct PadPlane {
@@ -332,15 +315,9 @@ impl WorldQuery for PadPlane {
         if t < 0.0 || t > len {
             return None;
         }
-        Some(GroundHit {
-            point: [from[0] + dir[0] * t, from[1] + dir[1] * t, from[2] + dir[2] * t],
-            normal: [0.0, 0.0, 1.0],
-            surface_tags: [self.tag, self.tag],
-            surface_blend: 0.0,
-            wetness: self.surface.wetness,
-            soil_depth: self.soil,
-            water_depth: None,
-        })
+        let point = [from[0] + dir[0] * t, from[1] + dir[1] * t, from[2] + dir[2] * t];
+        let (wetness, soil_depth) = (self.surface.wetness, self.soil);
+        Some(GroundHit { wetness, soil_depth, ..GroundHit::flat(point, self.tag) })
     }
     fn surface(&self, _tag: u32) -> SurfaceRead {
         self.surface

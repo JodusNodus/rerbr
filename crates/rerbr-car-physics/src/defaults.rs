@@ -225,13 +225,6 @@ pub const VISCOUS_RATED_SPEED: f64 = 100.0 * std::f64::consts::TAU / 60.0;
 /// without `viscous_torque` (a pack states only the lock fraction; NGP scales its viscous lock by the engine's
 /// peak torque). Guess, tuned only as one global figure against the viscous-centre cars' launches.
 pub const VISCOUS_TIME_S: f32 = 3.0;
-/// The plane's friction levels (the test-support world; dry tarmac fine clean, the levels NGP's stage
-/// init gives that material: static 1.30, kinetic 1.04). The tyre compounds scale these by their own
-/// factors (decision 3).
-pub const PLANE_FRICTION_STATIC: f32 = 1.30;
-pub const PLANE_FRICTION_KINETIC: f32 = 1.04;
-/// The plane's material tag and class: tarmac.
-pub const PLANE_TAG: u32 = 2;
 /// The body's collision box (contract item 5; the core states no collision shape, NGP's boxes stay in `ngp.*`),
 /// built from the wheels at init: the box runs this far past the tyres' fore and aft edges (a rally car's
 /// overhangs less the tyre, about 0.4-0.5 m), m. Guess.

@@ -1859,24 +1859,6 @@ fn ground_query_cost() {
     .unwrap();
 }
 
-/// A world that answers nothing: NGP's car ignores its world, which is the point.
-struct NoWorld;
-impl rerbr_car_contract::WorldQuery for NoWorld {
-    fn ground(&self, _from: [f32; 3], _dir: [f32; 3], _len: f32) -> Option<rerbr_car_contract::GroundHit> {
-        None
-    }
-    fn surface(&self, _tag: u32) -> rerbr_car_contract::SurfaceRead {
-        rerbr_car_contract::SurfaceRead {
-            class: 0,
-            friction_static: 0.0,
-            friction_kinetic: 0.0,
-            wetness: 0.0,
-            soil_depth: 0.0,
-            resistance: 0.0,
-        }
-    }
-}
-
 /// A prior pad manoeuvre must leave neither engine nor contact patch state in the next one.
 #[test]
 fn the_ngp_car_reset_repeats_a_fresh_drive() {
@@ -1886,7 +1868,7 @@ fn the_ngp_car_reset_repeats_a_fresh_drive() {
         let mut car = crate::physics::ngp_car::NgpCar::new(playback, 0);
         let start = car.snapshot();
         let drive = |car: &mut crate::physics::ngp_car::NgpCar| {
-            let mut world = NoWorld;
+            let mut world = rerbr_car_contract::worlds::Empty;
             for i in 0..1600 {
                 let mut control =
                     QuantizedControl { throttle: 255, steering: if i >= 1100 { 65 } else { 0 }, ..Default::default() }
@@ -1933,7 +1915,7 @@ fn the_ngp_car_wrapper_steps_identically_to_the_direct_path() {
         let (wrapped, _) = crate::physics::boot_playback(data, stage, "track-11_O", &race, true).unwrap();
         let mut car = crate::physics::ngp_car::NgpCar::new(wrapped, 0);
         let dt = car.dt();
-        let mut world = NoWorld;
+        let mut world = rerbr_car_contract::worlds::Empty;
         let (mut saw_engine, mut saw_ground) = (false, false);
         for step in 0..1700u32 {
             let control = control_at(step);

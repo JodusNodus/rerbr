@@ -492,6 +492,7 @@ mod tests {
     use super::*;
     use crate::BodyShape;
     use glam::Quat;
+    use rerbr_car_contract::worlds::Flat;
     use rerbr_car_contract::{GroundHit, SurfaceRead};
 
     /// Flat tarmac at z = `0`, as faces and rays.
@@ -499,27 +500,11 @@ mod tests {
 
     impl WorldQuery for Plane {
         fn ground(&self, from: [f32; 3], dir: [f32; 3], len: f32) -> Option<GroundHit> {
-            let t = -from[2] / dir[2];
-            (dir[2] < 0.0 && (0.0..=len).contains(&t)).then(|| GroundHit {
-                point: (Vec3::from_array(from) + Vec3::from_array(dir) * t).to_array(),
-                normal: [0.0, 0.0, 1.0],
-                surface_tags: [2, 2],
-                surface_blend: 0.0,
-                wetness: 0.0,
-                soil_depth: 0.0,
-                water_depth: None,
-            })
+            Flat::TARMAC.ground(from, dir, len)
         }
 
         fn surface(&self, tag: u32) -> SurfaceRead {
-            SurfaceRead {
-                class: tag,
-                friction_static: 1.0,
-                friction_kinetic: 1.0,
-                wetness: 0.0,
-                soil_depth: 0.0,
-                resistance: 0.0,
-            }
+            SurfaceRead::dry(tag, [1.0; 2])
         }
 
         fn ground_triangles(&self, _: [f32; 3], _: [f32; 3], out: &mut Vec<[[f32; 3]; 3]>) {

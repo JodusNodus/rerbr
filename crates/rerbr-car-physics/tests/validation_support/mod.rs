@@ -247,14 +247,15 @@ pub fn ride_rate(p: &Params, i: usize) -> f64 {
     p.wheel_rate[i] * p.tyre_rate[i] / (p.wheel_rate[i] + p.tyre_rate[i])
 }
 
+use rerbr_car_contract::worlds::Flat;
 use rerbr_tyre_model::wheel::{Input, Surface};
 
 /// The flat plane's dry tarmac as the tyre sees it.
 pub fn plane_surface() -> Surface {
     Surface {
-        class: [rerbr_car_physics::defaults::PLANE_TAG; 2],
+        class: [Flat::TARMAC.surface.class; 2],
         blend: 0.0,
-        friction: [rerbr_car_physics::defaults::PLANE_FRICTION_STATIC; 2],
+        friction: [Flat::TARMAC.surface.friction_static; 2],
         wetness: [0.0; 2],
         soil_depth: [0.0; 2],
         water_depth: None,

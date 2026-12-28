@@ -4,6 +4,7 @@
 use glam::Vec3;
 use rbr_car_spec::car::Car as SpecCar;
 use rbr_car_spec::parts::DiffKind;
+use rerbr_car_contract::worlds::Flat;
 use rerbr_car_contract::{CarControl, CarPhysics, GroundHit, SurfaceRead, WheelObstacle, WorldQuery};
 use rerbr_car_physics::support::{placed_pose, FlatPlane};
 use rerbr_car_physics::{catalogue, suspension, BuildOptions, Car, Effects};
@@ -278,8 +279,7 @@ impl WorldQuery for SlopedKerb {
             (on && (0.0..=len).contains(&t) && f.normal.dot(dir) < 0.0).then_some((t, at, f.normal))
         });
         let (_, at, normal) = hits.min_by(|a, b| a.0.total_cmp(&b.0))?;
-        let flat = FlatPlane.ground([0.0, 0.0, 1.0], [0.0, 0.0, -1.0], 2.0)?;
-        Some(GroundHit { point: at.to_array(), normal: normal.to_array(), ..flat })
+        Some(GroundHit { normal: normal.to_array(), ..GroundHit::flat(at.to_array(), Flat::TARMAC.tag) })
     }
 
     fn surface(&self, tag: u32) -> SurfaceRead {

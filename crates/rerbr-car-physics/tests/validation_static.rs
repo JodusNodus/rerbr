@@ -247,15 +247,7 @@ fn lateral_force_does_work_through_both_hub_motion_and_knuckle_turn() {
 
     let car = golf();
     let rotation = Mat3::from_rotation_x(0.05);
-    let ground = GroundHit {
-        normal: Vec3::Z.to_array(),
-        point: [0.0; 3],
-        surface_tags: [0; 2],
-        surface_blend: 0.0,
-        wetness: 0.0,
-        soil_depth: 0.0,
-        water_depth: None,
-    };
+    let ground = GroundHit::flat([0.0; 3], 0);
     let radius = 0.285;
     let rack = 0.01;
     let q = 0.061;
