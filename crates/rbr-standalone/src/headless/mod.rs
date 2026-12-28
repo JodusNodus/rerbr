@@ -534,7 +534,7 @@ pub fn run_all(args: &Args, data: &Data, stage: &StageData, race: &boot::Race, r
         let hooks = Hooks {
             recorded_payload: args.recorded_payload,
             telemetry_out: args.telemetry_out.as_deref(),
-            steer_breakdown: args.steer_breakdown.as_deref(),
+            steer_breakdown: args.measure.steer_breakdown.as_deref(),
         };
         run(data, &args.stage, race, &frames, &mask, stage, args.steps, args.marker_settings, hooks)
     });

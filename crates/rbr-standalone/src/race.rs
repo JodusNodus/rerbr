@@ -225,7 +225,7 @@ pub fn race(args: &Args, data: Data, stage: &StageData, car: u32) -> Result<(Dat
         spec_setup,
         ffb_sensitivity: args.ffb_sensitivity.unwrap_or([100; 3]),
         head_gasket_durability: args.head_gasket_durability.unwrap_or(1),
-        keep_tyre_image: args.tyre_image.is_some(),
+        keep_tyre_image: args.measure.tyre_image.is_some(),
         car_source,
         options,
         damage: carried,

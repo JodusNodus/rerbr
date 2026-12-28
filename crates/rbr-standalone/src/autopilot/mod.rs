@@ -669,55 +669,36 @@ pub struct Driver<'a> {
     pad: Option<pad::Pad>,
 }
 
-/// The pace-measurement modes of an autopilot drive (`--flat-out`, `--brake-from` and its `--brake-pedal`,
-/// `--brake-slip`, `--brake-abs`, `--brake-hold`, `--brake-declutch`, `--circle`, `--circle-ramp`, `--trace-speed`); the default drives as a race.
+/// The measurement modes and traces of an autopilot drive, a field per flag (`--help` describes them); the default
+/// drives as a race.
 #[derive(Clone, Debug, Default)]
 pub struct Measure {
     pub flat_out: bool,
-    /// `--drive-slip K` (with `--flat-out`): while the car accelerates, the throttle is modulated so the
-    /// most-slipping wheel's drive slip ratio holds near K (a driver's throttle foot, not NGP's clutch help).
     pub drive_slip: Option<f32>,
     /// The driver has the clutch pedal (`--clutch-help off`).
     pub clutch: bool,
     pub brake_from: Option<f32>,
-    /// `--brake-pedal P`, `--brake-slip K` (`Brake`) and `--brake-hold S` (s on the brake after the stop).
     pub brake_pedal: Option<f32>,
     pub brake_slip: Option<f32>,
-    /// `--brake-abs K` (`Brake::Abs`).
     pub brake_abs: Option<f32>,
     pub brake_hold: Option<f32>,
-    /// `--brake-declutch`.
     pub brake_declutch: bool,
-    /// `--brake-throttle`.
     pub brake_throttle: Option<f32>,
     pub circle: Option<Circle>,
     pub circle_ramp: Option<f32>,
-    /// `--circle-past T` (`PAST_WIDE`).
     pub circle_past: Option<f32>,
     pub trace_speed: Option<std::path::PathBuf>,
-    /// `--trace-wheels`: the trace adds the front wheels' tyre columns.
     pub trace_wheels: bool,
-    /// `--trace-hubs`: the trace adds each wheel's hub point, axle and strut travel.
     pub trace_hubs: bool,
-    /// `--trace-body`: the trace adds the body's roll and pitch and the struts' travel.
     pub trace_body: bool,
-    /// `--steer-breakdown FILE`: what NGP's steering torque is made of, a CSV row per step, without the controls
-    /// (`headless::steer`, research tooling).
     pub steer_breakdown: Option<std::path::PathBuf>,
-    /// `--tyre-probe FILE`: read-only dumps of each wheel's tyre frame (research tooling).
     pub tyre_probe: Option<std::path::PathBuf>,
-    /// `--tyre-probe-every N`: the probe's interval in steps.
     pub tyre_probe_every: Option<u32>,
-    /// `--tyre-image FILE [--tyre-image-step N]`: a memory image of the wheels' tyre footprints (research tooling).
     pub tyre_image: Option<std::path::PathBuf>,
     pub tyre_image_step: Option<u32>,
-    /// `--plan LAT,BRAKE`: the speed plan's lateral and braking acceleration (`Plan`).
     pub plan: Option<Plan>,
-    /// `--speed-zone FROM,TO,SPEED`, each given (`SpeedZone`).
     pub zones: Vec<SpeedZone>,
-    /// `--race LAT,BRAKE,SLIP`: race driving on a line across the road at the car's limits (`race`).
     pub race: Option<race::Race>,
-    /// `--manoeuvre KIND,KMH,AMP[,EXTRA]` (`pad`, on a pad stage).
     pub manoeuvre: Option<Manoeuvre>,
     /// Stop the drive once the distance along the driveline reaches this (m), if any (the closeness tests'
     /// first-5-km stage runs); the NGP drive otherwise runs to the finish or the step limit.
