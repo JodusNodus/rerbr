@@ -201,7 +201,7 @@ impl Damage {
         self.wheel_loads_acting(WHEEL_LOAD_RULES, loads, dt)
     }
 
-    /// The wheels' loads of a step (the strut's force, the hub's torque and the force along the axle,
+    /// The wheels' loads of a step (the top mount's sum, the hub's torque and the force along the axle,
     /// [`rerbr_car_physics::WheelLoads`]) through the game's wheel-load rules ([`rerbr_car_damage::wheel`]): the top
     /// mounts', steering rods' and hubs' words, for a step of `dt` (the rules are the game's per 1/720 s). True when a word
     /// changed, and always false (the words untouched) when `acting` is off; the peaks are kept either way. The level
@@ -211,10 +211,10 @@ impl Damage {
         let (level, share) = (self.state.f32(at::THRESHOLD), self.state.f32(at::WHEEL_SHARES[0]));
         for l in loads {
             let p = &mut self.peaks;
-            p.top_mount = p.top_mount.max(level * l.strut / self.limits.top_mount.0);
+            p.top_mount = p.top_mount.max(level * l.mount / self.limits.top_mount.0);
             p.hub = p.hub.max(level * l.hub_torque / self.limits.hub.0);
             p.rod = p.rod.max(level * l.axle_pull / self.limits.steering.0);
-            p.over[0] += u32::from(level * l.strut > self.limits.top_mount.0);
+            p.over[0] += u32::from(level * l.mount > self.limits.top_mount.0);
             p.over[1] += u32::from(level * l.hub_torque > self.limits.hub.0);
             p.over[2] += u32::from(level * l.axle_pull > self.limits.steering.0);
         }
@@ -223,7 +223,7 @@ impl Damage {
         }
         let by = if share > 0.0 { level / share } else { 0.0 };
         let loads = loads.map(|l| WheelLoad {
-            strut: by * l.strut,
+            mount: by * l.mount,
             hub_torque: by * l.hub_torque,
             axle_pull: by * l.axle_pull,
         });
@@ -462,7 +462,7 @@ mod tests {
     #[test]
     fn the_wheel_load_rules_wear_the_words_when_they_act_and_not_when_switched_off() {
         use rerbr_car_physics::WheelLoads;
-        let over = WheelLoads { strut: 60_000.0, hub_torque: 30_000.0, axle_pull: 50_000.0 };
+        let over = WheelLoads { mount: 60_000.0, hub_torque: 30_000.0, axle_pull: 50_000.0, ..Default::default() };
         let loads = [over, WheelLoads::default(), WheelLoads::default(), WheelLoads::default()];
         let (mut on, mut off) = (car(3), car(3));
         assert!(on.wheel_loads_acting(true, &loads, 0.007));

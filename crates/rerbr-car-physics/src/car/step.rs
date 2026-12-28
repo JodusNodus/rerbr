@@ -295,6 +295,7 @@ impl Car {
         let longitudinal = (open.r * Vec3::Z).cross(axle).normalize_or_zero();
         let mut loads = WheelLoads {
             strut: hub.strut,
+            mount: hub.mount,
             hub_torque: hub.struck.on_hub.dot(longitudinal),
             axle_pull: -axle.dot(hub.struck.force),
         };
