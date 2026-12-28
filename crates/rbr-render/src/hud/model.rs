@@ -147,11 +147,11 @@ pub struct LampSpec {
 /// The lamps 0 to 4 of the table at 0x7d1900 (lamp 5, at 999 over a constant 10000, never lights). The names follow
 /// the sensor words; the engine's (its option block +0x58) is inferred.
 pub const LAMPS: [LampSpec; 5] = [
-    LampSpec { name: "hot", mode: LampMode::Above, lit: 120.0, flash: 130.0 },
-    LampSpec { name: "brakes", mode: LampMode::Below, lit: 0.8, flash: 0.5 },
-    LampSpec { name: "engine", mode: LampMode::Below, lit: 0.8, flash: 0.2 },
-    LampSpec { name: "battery", mode: LampMode::Below, lit: 10.0, flash: 8.0 },
-    LampSpec { name: "stalled", mode: LampMode::Zero, lit: 0.0, flash: 0.0 },
+    LampSpec { name: "Overheating", mode: LampMode::Above, lit: 120.0, flash: 130.0 },
+    LampSpec { name: "Brakes", mode: LampMode::Below, lit: 0.8, flash: 0.5 },
+    LampSpec { name: "Engine", mode: LampMode::Below, lit: 0.8, flash: 0.2 },
+    LampSpec { name: "Battery", mode: LampMode::Below, lit: 10.0, flash: 8.0 },
+    LampSpec { name: "Stalled", mode: LampMode::Zero, lit: 0.0, flash: 0.0 },
 ];
 
 /// A lamp's state.
@@ -613,7 +613,8 @@ impl HudModel {
         let dash = self.dash.as_ref();
         let car = dash.and_then(|d| d.distance);
         let progress = dash.and_then(|d| {
-            let (start, finish, car) = (d.start?, d.finish?, car?);
+            // A stage whose notes hold no start: from the driveline's own, as the odometer.
+            let (start, finish, car) = (d.start.unwrap_or(0.0), d.finish?, car?);
             let length = finish - start;
             (length > 0.0).then(|| {
                 let at = |x: f32| ((x - start) / length).clamp(0.0, 1.0);
@@ -710,15 +711,16 @@ impl HudModel {
     }
 }
 
-/// The car's systems by the service park's names (`bstrings.eng`), each with its repair parts' physics ids (`repair.ini`): the radiator, water and oil pumps, oil cooler and head gasket; the turbo, its
-/// hosing and the intercooler; the gearbox, its actuator, the clutch and the three differentials; the starter, battery
-/// and electrics; the hydraulics, brake circuit and the four calipers; the windscreen, bodywork, doors and their locks,
-/// bonnet and its lock, exhaust and its mount, bumpers and wing.
+/// The car's systems as the service park has them, each with its repair parts' physics ids (`repair.ini`): the radiator,
+/// water and oil pumps, oil cooler and head gasket; the turbo, its hosing and the intercooler; the gearbox, its
+/// actuator, the clutch and the three differentials; the starter, battery and electrics; the hydraulics, brake circuit
+/// and the four calipers; the windscreen, bodywork, doors and their locks, bonnet and its lock, exhaust and its mount,
+/// bumpers and wing.
 pub const SYSTEMS: [(&str, &[u32]); 6] = [
     ("Engine", &[10, 11, 12, 13, 23]),
     ("Turbo", &[20, 21, 22]),
-    ("Gear Box", &[30, 31, 32, 90, 91, 92]),
-    ("Electrical System", &[33, 34, 36]),
+    ("Gearbox", &[30, 31, 32, 90, 91, 92]),
+    ("Electrics", &[33, 34, 36]),
     ("Brakes", &[35, 37, 108, 128, 148, 168]),
     ("Bodywork", &[28, 29, 40, 41, 42, 43, 44, 45, 46, 47, 50, 51, 52]),
 ];
@@ -963,6 +965,16 @@ mod tests {
         let card = after(&mut hud, true);
         assert_eq!(card.then.map(|(s, gap)| (s.tag, gap)), Some((8, 200.0)));
         assert!(card.linked);
+    }
+
+    #[test]
+    fn the_progress_needs_no_start_key() {
+        let progress = |start| {
+            let dash = Dash { start, finish: Some(1100.0), splits: vec![600.0], ..dash(350.0, vec![]) };
+            HudModel { dash: Some(dash), ..HudModel::default() }.view().progress
+        };
+        assert_eq!(progress(Some(100.0)), Some((0.25, vec![0.5])));
+        assert_eq!(progress(None), Some((350.0 / 1100.0, vec![600.0 / 1100.0])));
     }
 
     #[test]

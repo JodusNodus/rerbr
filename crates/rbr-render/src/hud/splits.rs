@@ -29,13 +29,13 @@ pub fn flash(record: &Splits) -> Option<(usize, Split)> {
 pub const MSG_QRBEST: &str = "Congratulations %s! You have set a new record time for this stage.";
 pub const BEAT_PERSONAL: &str = "Great drive! You've set a new personal record for the %s stage!";
 
-/// What a retired race's end page is (`flow::EndPage`'s numbers): the quick rally's ENDRACE (0x12), the
-/// championship's FAILED after a retire (0x17) or after a finish in a car that cannot go on (0x18). Ours: the wording.
+/// What a retired race's end page is (`flow::EndPage`'s numbers): the quick rally's ENDRACE (0x12) or the
+/// championship's FAILED after a retire (0x17); after a finish in a car that cannot go on (0x18) it is `super::retire`'s.
+/// Ours: the wording.
 pub fn end_page_title(page: Option<u32>) -> &'static str {
     match page {
-        Some(0x17) => "stage failed: retired",
-        Some(0x18) => "rally over: the car cannot go on",
-        _ => "retired",
+        Some(0x17) => "Retired from the rally",
+        _ => "Retired",
     }
 }
 
@@ -89,7 +89,7 @@ mod tests {
         let personal = Standing { verdict: Verdict::PersonalBest, ..standing.clone() };
         assert_eq!(verdict_text(&personal).unwrap(), "Great drive! You've set a new personal record for this stage!");
         assert_eq!(verdict_text(&Standing { verdict: Verdict::None, ..standing }), None);
-        assert_eq!(end_page_title(Some(0x12)), "retired");
+        assert_eq!([0x12, 0x17].map(|page| end_page_title(Some(page))), ["Retired", "Retired from the rally"]);
     }
 
     #[test]

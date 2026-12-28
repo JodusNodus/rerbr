@@ -1,7 +1,7 @@
 //! The launcher's look (the redesign's dark theme): colour tokens, the bundled fonts and the egui style built from
 //! them. [`apply`] runs once per egui context; the kit (`kit.rs`) and the pages take colours and fonts from here.
 
-use egui::{Color32, CornerRadius, FontDefinitions, FontFamily, FontId, Id, Stroke, TextStyle};
+use egui::{Color32, CornerRadius, FontFamily, FontId, Id, Stroke, TextStyle};
 use rbr_render::fonts as geist;
 pub use rbr_render::fonts::{medium, semibold};
 
@@ -74,19 +74,10 @@ pub fn apply(ctx: &egui::Context) {
         return;
     }
     ctx.data_mut(|d| d.insert_temp(done, true));
-    ctx.set_fonts(fonts());
+    ctx.set_fonts(geist::definitions());
     ctx.set_visuals_of(egui::Theme::Dark, visuals());
     ctx.set_theme(egui::Theme::Dark);
     ctx.all_styles_mut(style);
-}
-
-/// Geist and Geist Mono as egui's own families too.
-fn fonts() -> FontDefinitions {
-    let mut fonts = geist::definitions();
-    for (family, ours) in [(FontFamily::Proportional, geist::regular()), (FontFamily::Monospace, geist::mono())] {
-        fonts.families.insert(family, fonts.families[&ours].clone());
-    }
-    fonts
 }
 
 fn stroke(color: Color32) -> Stroke {
