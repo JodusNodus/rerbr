@@ -12,6 +12,7 @@ use std::sync::Arc;
 use std::thread::JoinHandle;
 
 use rbr_formats::data::Data;
+use rbr_formats::le::{Reader, Truncated};
 use rbr_formats::{markers, stage_files, trk};
 use rbr_gameplay::weather::Season;
 use rbr_season::config::{StageRef, Surface};
@@ -143,22 +144,16 @@ fn cache_file(cache: &Path, key: &str) -> PathBuf {
 /// The kept timed road of `key`, when it was read from `print` (any source with `None`).
 fn read_cached(cache: &Path, key: &str, print: Option<&str>) -> Option<TimedRoad> {
     let bytes = std::fs::read(cache_file(cache, key)).ok()?;
-    let rest = bytes.strip_prefix(MAGIC.as_slice())?;
-    let word = |b: &[u8], at: usize| Some(u32::from_le_bytes(b.get(at..at + 4)?.try_into().ok()?) as usize);
-    let n = word(rest, 0)?;
-    let kept = std::str::from_utf8(rest.get(4..4 + n)?).ok()?;
+    let mut r = Reader::<Truncated>::new(bytes.strip_prefix(MAGIC.as_slice())?);
+    let n = r.u32().ok()? as usize;
+    let kept = std::str::from_utf8(r.take(n).ok()?).ok()?;
     if print.is_some_and(|p| p != kept) {
         return None;
     }
-    let floats = |b: &[u8], count: usize| -> Option<Vec<f32>> {
-        let raw = b.get(4..4 + count * 4)?;
-        Some(raw.chunks_exact(4).map(|c| f32::from_le_bytes(c.try_into().unwrap())).collect())
-    };
-    let rest = &rest[4 + n..];
-    let count = word(rest, 0)?;
-    let points = floats(rest, count * 3)?.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect();
-    let rest = &rest[4 + count * 12..];
-    let splits = floats(rest, word(rest, 0)?)?;
+    let count = r.u32().ok()?;
+    let points = (0..count).map(|_| r.f32s().ok()).collect::<Option<_>>()?;
+    let count = r.u32().ok()?;
+    let splits = (0..count).map(|_| r.f32().ok()).collect::<Option<_>>()?;
     Some(TimedRoad { points, splits })
 }
 

@@ -10,6 +10,7 @@
 //! Every retail bank has 0x54d sprites (the loader stops past 0x54c: "MenuGfx bank is incosistent with the information
 //! in gendef.h"); a sprite's number is the same in each bank. The pages are DXT `.dds` textures.
 
+use crate::le::{c_str, Reader, Truncated};
 use std::fmt;
 
 /// One sprite: its page and its texture rectangle, in 0..1 of the page.
@@ -45,36 +46,25 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
+impl From<Truncated> for Error {
+    fn from(t: Truncated) -> Self {
+        Error(t.to_string())
+    }
+}
+
 const NAME_LEN: usize = 64;
 const SPRITE_LEN: usize = 36;
 
 pub fn parse(bytes: &[u8]) -> Result<Bank, Error> {
-    let u32_at = |at: usize| -> Result<u32, Error> {
-        let word = bytes.get(at..at + 4).ok_or_else(|| Error(format!("ends at {at}")))?;
-        Ok(u32::from_le_bytes(word.try_into().expect("four bytes")))
-    };
-    let (page_count, sprite_count) = (u32_at(0)? as usize, u32_at(4)? as usize);
+    let mut r = Reader::<Error>::new(bytes);
+    let (page_count, sprite_count) = (r.u32()? as usize, r.u32()? as usize);
     let sprites_at = 8 + page_count * NAME_LEN;
     if bytes.len() != sprites_at + sprite_count * SPRITE_LEN {
         return Err(Error(format!("{} bytes for {page_count} pages and {sprite_count} sprites", bytes.len())));
     }
-    let pages = bytes[8..sprites_at]
-        .chunks_exact(NAME_LEN)
-        .map(|name| {
-            let end = name.iter().position(|&b| b == 0).unwrap_or(NAME_LEN);
-            String::from_utf8_lossy(&name[..end]).into_owned()
-        })
-        .collect();
+    let pages = (0..page_count).map(|_| Ok(c_str(r.take(NAME_LEN)?))).collect::<Result<_, Error>>()?;
     let sprites = (0..sprite_count)
-        .map(|k| {
-            let at = sprites_at + k * SPRITE_LEN;
-            let float = |n: usize| f32::from_bits(u32_at(at + 4 + 4 * n).expect("in bounds"));
-            Ok(Sprite {
-                page: u32_at(at)?,
-                u: [float(0), float(1), float(2), float(3)],
-                v: [float(4), float(5), float(6), float(7)],
-            })
-        })
+        .map(|_| Ok(Sprite { page: r.u32()?, u: r.f32s()?, v: r.f32s()? }))
         .collect::<Result<_, Error>>()?;
     Ok(Bank { pages, sprites })
 }

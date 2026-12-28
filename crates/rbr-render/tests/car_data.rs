@@ -189,7 +189,7 @@ fn parts(data: &Data, name: &str) -> Vec<ini::Section> {
         .iter()
         .find(|e| e.file_name.to_ascii_uppercase().contains(&format!("\\{name}\\")))
         .unwrap_or_else(|| panic!("{name}: no Cars.ini entry"));
-    ini::parse(&read(&entry.ini_file)).expect("car ini")
+    ini::sections(&read(&entry.ini_file))
 }
 
 /// Every `CarRim` face of the tarmac wheels faces out of the car once the

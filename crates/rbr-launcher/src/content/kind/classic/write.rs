@@ -152,7 +152,7 @@ pub fn settings_text(sections: &[Section]) -> String {
 
 /// The retail `Maps/TrackSettings.ini`'s sections.
 pub fn parse_sections(bytes: &[u8]) -> Vec<Section> {
-    ini::parse(&latin1(bytes)).unwrap_or_default()
+    ini::sections(&latin1(bytes))
 }
 
 /// The surface kind of a `Tracks.ini` `Surface` value (0 tarmac, 1 gravel, 2 snow in `Tracks<id>.ini`), as

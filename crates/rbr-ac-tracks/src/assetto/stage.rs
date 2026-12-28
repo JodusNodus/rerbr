@@ -7,7 +7,7 @@ use rbr_btb_writer::{
     assembly,
     control::Control,
     corridor::{ground_near, Corridor},
-    geometry::{bounds, lod_padding, scenery_tile, Grid, Triangle, FAR_REACH},
+    geometry::{bounds, face_normal, length, lod_padding, scenery_tile, Grid, Triangle, FAR_REACH},
     ini, materials,
     mesh::{self as xwrite, XMesh},
     objects::Objects,
@@ -236,11 +236,12 @@ impl Input {
             }
             Err(e) => return Err(e),
         };
-        let sections = rbr_formats::ini::parse(&text).map_err(|e| e.to_string())?;
+        let sections = rbr_formats::ini::sections(&text);
         let mut models = Vec::new();
         let mut markers = BTreeMap::new();
         for section in sections.iter().filter(|s| s.name.to_uppercase().starts_with("MODEL_")) {
-            let name = section.get("FILE").ok_or("MODEL section has no FILE")?.split(';').next().unwrap().trim();
+            let file = section.get("FILE").ok_or("MODEL section has no FILE")?;
+            let name = rbr_formats::ini::uncommented(file, &[";"]);
             let path = source_path(&root, name)?;
             let placement = kn5::placement(triplet(section.get("POSITION"))?, triplet(section.get("ROTATION"))?);
             let model = kn5::read(&path, false, false, &placement)?;
@@ -399,18 +400,7 @@ impl Builder {
     /// The surface it draws, m².
     fn area(&self) -> f64 {
         let at = |i: u32| self.positions[i as usize].map(f64::from);
-        self.triangles
-            .iter()
-            .map(|t| {
-                let [a, b, c] = t.map(at);
-                let (u, v) = (
-                    std::array::from_fn::<f64, 3, _>(|k| b[k] - a[k]),
-                    std::array::from_fn::<f64, 3, _>(|k| c[k] - a[k]),
-                );
-                let cross = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
-                0.5 * cross.iter().map(|c| c * c).sum::<f64>().sqrt()
-            })
-            .sum()
+        self.triangles.iter().map(|t| 0.5 * length(face_normal(t.map(at)))).sum()
     }
     fn add(&mut self, triangle: &Triangle, origin: [f64; 2], visible: bool) {
         let indices = std::array::from_fn(|k| {

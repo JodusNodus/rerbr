@@ -24,6 +24,7 @@
 //! [`DEFAULT_WEAR`] are the values the retail archives are checked with.
 //! Notes: `notes/formats.md` "Stage geometry".
 
+use crate::le::{Reader, Truncated};
 use std::collections::HashMap;
 use std::fmt::{self, Display, Formatter};
 
@@ -52,6 +53,12 @@ impl Display for Error {
 
 impl std::error::Error for Error {}
 
+impl From<Truncated> for Error {
+    fn from(t: Truncated) -> Self {
+        Error::Truncated { offset: t.offset }
+    }
+}
+
 /// `TextureFilenameMap.dat`: requested archive path to the archive path to load.
 /// Keys are lower-case, with `\` separators.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -63,17 +70,15 @@ impl FilenameMap {
     /// Parses `u32 count`, then `count` pairs of NUL-terminated strings
     /// (`requested`, `target`). The file must end after the last pair.
     pub fn parse(bytes: &[u8]) -> Result<FilenameMap, Error> {
-        let count_bytes = bytes.get(..4).ok_or(Error::Truncated { offset: 0 })?;
-        let count = u32::from_le_bytes([count_bytes[0], count_bytes[1], count_bytes[2], count_bytes[3]]);
-        let mut pos = 4usize;
+        let mut r = Reader::<Error>::new(bytes);
+        let string = |r: &mut Reader<'_, Error>| r.take_cstr().map(|s| String::from_utf8_lossy(s).into_owned());
         let mut entries = HashMap::new();
-        for _ in 0..count {
-            let key = read_nul_string(bytes, &mut pos)?;
-            let value = read_nul_string(bytes, &mut pos)?;
+        for _ in 0..r.u32()? {
+            let (key, value) = (string(&mut r)?, string(&mut r)?);
             entries.insert(key.to_ascii_lowercase(), value);
         }
-        if pos != bytes.len() {
-            return Err(Error::Trailing { offset: pos });
+        if !r.is_empty() {
+            return Err(Error::Trailing { offset: r.pos() });
         }
         Ok(FilenameMap { entries })
     }
@@ -134,14 +139,6 @@ impl FilenameMap {
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }
-}
-
-fn read_nul_string(bytes: &[u8], pos: &mut usize) -> Result<String, Error> {
-    let rest = bytes.get(*pos..).ok_or(Error::Truncated { offset: *pos })?;
-    let len = rest.iter().position(|&b| b == 0).ok_or(Error::Truncated { offset: *pos })?;
-    let s = String::from_utf8_lossy(&rest[..len]).into_owned();
-    *pos += len + 1;
-    Ok(s)
 }
 
 /// Last path component of `name` without its extension (`CZipPath::m_base`).

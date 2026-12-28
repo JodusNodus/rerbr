@@ -493,10 +493,7 @@ mod tests {
     }
 
     fn read(data: &crate::data::Data, name: &str) -> String {
-        use std::io::Read;
-        let mut zip = crate::rbz::open(&data.resolve("Root/misc.rbz").unwrap()).unwrap();
-        let mut bytes = Vec::new();
-        zip.by_name(name).unwrap().read_to_end(&mut bytes).unwrap();
+        let bytes = crate::rbz::read_from(&data.resolve("Root/misc.rbz").unwrap(), name).unwrap();
         String::from_utf8_lossy(&bytes).into_owned()
     }
 

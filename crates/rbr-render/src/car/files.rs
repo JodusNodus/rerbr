@@ -135,7 +135,5 @@ pub(super) fn read_bytes(path: &Path) -> Result<Vec<u8>, Error> {
 }
 
 pub(super) fn read_ini(data: &Data, dos_path: &str) -> Result<Vec<Section>, Error> {
-    let path = resolve(data, dos_path)?;
-    let text = String::from_utf8_lossy(&read_bytes(&path)?).into_owned();
-    ini::parse(&text).map_err(|e| Error::Ini { path, line: e.line, message: e.message })
+    Ok(ini::sections(&String::from_utf8_lossy(&read_bytes(&resolve(data, dos_path)?)?)))
 }

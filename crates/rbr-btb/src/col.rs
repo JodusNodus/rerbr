@@ -432,11 +432,11 @@ fn gather(track: &Track, d3dx: D3dx) -> Result<Vec<Face>, String> {
         }
         let key = object.file.to_lowercase();
         if !meshes.contains_key(&key) {
-            let bytes = scene::read_entry(&mut zip, &format!("Objects/{}.x", object.file))?;
+            let bytes = rbz::read(&mut zip, &format!("Objects/{}.x", object.file))?;
             meshes.insert(key.clone(), load_mesh(&object.file, &bytes, &maps, d3dx)?);
         }
         let mesh = &meshes[&key];
-        let bytes = scene::read_entry(&mut zip, &format!("Objects/{}.xform", object.xform))?;
+        let bytes = rbz::read(&mut zip, &format!("Objects/{}.xform", object.xform))?;
         for m in xform::parse(&bytes).map_err(|e| format!("{}.xform: {e}", object.xform))? {
             let identity = is_identity(&m);
             let place = |i: u32| {

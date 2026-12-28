@@ -223,9 +223,8 @@ pub fn stand_in(retail: &[CarEntry], slot: usize, why: String) -> Result<Model, 
 /// skins hold 6 to 18 of its 18 textures, some its shader settings).
 pub fn selected_skin(root: &Path, folder: &str) -> Option<(String, PathBuf)> {
     let config = cars::resolve(root, &format!("Cars\\{folder}\\.rsfconfig"))?;
-    let text = std::fs::read(config).ok()?;
-    let sections = crate::ini::parse(&String::from_utf8_lossy(&text)).ok()?;
-    let skin = crate::car_parts::section(&sections, "skin")?.get("folder")?.trim().to_owned();
+    let sections = crate::ini::read(&config).ok()?;
+    let skin = crate::ini::section(&sections, "skin")?.get("folder")?.trim().to_owned();
     let dir = cars::resolve(root, &format!("Cars\\{folder}\\skins\\{skin}"))?;
     dir.is_dir().then_some((skin, dir))
 }

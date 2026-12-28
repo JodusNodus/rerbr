@@ -310,7 +310,7 @@ impl Settings {
     /// `[steering]` of the bindings file; a key missing or out of range keeps its default.
     pub fn parse(text: &str) -> Settings {
         let mut out = Settings::default();
-        let sections = rbr_formats::ini::parse(text).unwrap_or_default();
+        let sections = rbr_formats::ini::sections(text);
         let Some(section) = sections.iter().find(|s| s.name == SECTION) else {
             return out;
         };

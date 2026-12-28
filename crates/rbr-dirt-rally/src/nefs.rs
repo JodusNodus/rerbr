@@ -8,6 +8,7 @@
 //! is stored raw. Data blocks of AES entries are AES'd, with zero padding of a final partial block (NefsEdit's
 //! `PaddingMode.Zeros`: decrypt, then inflate or truncate to the plain size).
 
+use rbr_formats::le;
 use std::collections::HashMap;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
@@ -62,13 +63,11 @@ pub struct Nefs {
 }
 
 fn u16_at(b: &[u8], at: usize) -> Result<u16, String> {
-    b.get(at..at + 2).map(|v| u16::from_le_bytes([v[0], v[1]])).ok_or_else(|| "truncated header".to_string())
+    Ok(le::u16_at(b, at).ok_or("truncated header")?)
 }
 
 fn u32_at(b: &[u8], at: usize) -> Result<u32, String> {
-    b.get(at..at + 4)
-        .map(|v| u32::from_le_bytes([v[0], v[1], v[2], v[3]]))
-        .ok_or_else(|| "truncated header".to_string())
+    Ok(le::u32_at(b, at).ok_or("truncated header")?)
 }
 
 /// AES-256-ECB decrypt of `data`, zero-padded to a whole number of blocks first (a stored block whose plain or
@@ -310,11 +309,8 @@ impl Nefs {
         let shared = table(shared_at, 20, shared_at, name_at).map_err(bad)?;
         let names = h.get(name_at..block_at).ok_or_else(|| "name table past the header".to_string()).map_err(bad)?;
         let name = |offset: usize| -> Result<String, String> {
-            let end = names
-                .get(offset..)
-                .and_then(|s| s.iter().position(|&c| c == 0))
-                .ok_or_else(|| format!("name at {offset} is not NUL terminated"))?;
-            Ok(String::from_utf8_lossy(&names[offset..offset + end]).into_owned())
+            let name = le::cstr_at(names, offset).ok_or_else(|| format!("name at {offset} is not NUL terminated"))?;
+            Ok(String::from_utf8_lossy(name).into_owned())
         };
         let blocks: Vec<u32> = (0..(volume_at - block_at) / 4)
             .map(|i| u32_at(h, block_at + 4 * i))

@@ -4,6 +4,7 @@
 //! in `LNGB`; `SIDA`'s size leaves out the count), `SIDB` (NUL terminated key names), `LNGB` (NUL terminated UTF-8
 //! texts). Checked on `language_eng.lng`: 12597 keys, every offset a string.
 
+use rbr_formats::le::cstr_at;
 use std::collections::HashMap;
 
 /// A language file's texts by key.
@@ -15,9 +16,7 @@ fn u32_at(b: &[u8], at: usize) -> Option<usize> {
 }
 
 fn string(blob: &[u8], at: usize) -> Option<String> {
-    let rest = blob.get(at..)?;
-    let end = rest.iter().position(|&c| c == 0)?;
-    Some(String::from_utf8_lossy(&rest[..end]).into_owned())
+    Some(String::from_utf8_lossy(cstr_at(blob, at)?).into_owned())
 }
 
 impl Lng {

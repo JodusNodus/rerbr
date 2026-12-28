@@ -105,11 +105,7 @@ pub fn read_data() -> Result<Vec<StageTimes>, Error> {
 
 /// Reads `Misc/times.ini` from the `misc.rbz` archive at `path` (`Root/misc.rbz` in the install).
 pub fn read(path: &Path) -> Result<Vec<StageTimes>, Error> {
-    let mut archive = rbz::open(path).map_err(|e| Error::Archive(format!("{}: {e}", path.display())))?;
-    let mut entry = rbz::by_name_in(path, &mut archive, "Misc/times.ini").map_err(|e| Error::Archive(e.to_string()))?;
-    let mut text = String::new();
-    std::io::Read::read_to_string(&mut entry, &mut text).map_err(|e| Error::Archive(e.to_string()))?;
-    parse(&text)
+    parse(&String::from_utf8_lossy(&rbz::read_from(path, "Misc/times.ini").map_err(Error::Archive)?))
 }
 
 #[cfg(test)]

@@ -4,6 +4,7 @@
 //! each) of its key, a NUL-terminated ASCII string, and of its text, NUL-terminated UTF-16LE. The keys are upper case
 //! (`RADIATOR`, `MSG_REPAIRS`); the repair trees' debug names (`Radiator`) match them ignoring case.
 
+use crate::le::{c_str, u32_at};
 use std::collections::HashMap;
 
 /// A string table: key to text.
@@ -18,25 +19,22 @@ impl Strings {
 }
 
 pub fn parse(b: &[u8]) -> Result<Strings, String> {
-    let word = |at: usize| -> Result<usize, String> {
-        let w = b.get(at..at + 4).ok_or(format!("truncated at {at:#x}"))?;
-        Ok(u32::from_le_bytes([w[0], w[1], w[2], w[3]]) as usize)
-    };
+    let word = |at: usize| u32_at(b, at).map(|w| w as usize).ok_or_else(|| format!("truncated at {at:#x}"));
     if b.get(..4) != Some(b"FCOL") {
         return Err("not an FCOL string table".into());
     }
     let mut out = HashMap::new();
     for k in 0..word(4)? {
         let (key_at, text_at) = (word(8 + 8 * k)?, word(12 + 8 * k)?);
-        let key = b.get(key_at..).and_then(|s| s.split(|&c| c == 0).next()).ok_or(format!("entry {k}: bad key"))?;
+        let key = b.get(key_at..).map(c_str).ok_or_else(|| format!("entry {k}: bad key"))?;
         let text: Vec<u16> = b
             .get(text_at..)
-            .ok_or(format!("entry {k}: bad text"))?
+            .ok_or_else(|| format!("entry {k}: bad text"))?
             .chunks_exact(2)
             .map(|c| u16::from_le_bytes([c[0], c[1]]))
             .take_while(|&c| c != 0)
             .collect();
-        out.insert(String::from_utf8_lossy(key).to_ascii_uppercase(), String::from_utf16_lossy(&text));
+        out.insert(key.to_ascii_uppercase(), String::from_utf16_lossy(&text));
     }
     Ok(Strings(out))
 }
@@ -69,11 +67,7 @@ mod tests {
     /// The retail English table (`RBR_DATA`), read from the install.
     fn retail(data: &crate::data::Data) -> Strings {
         let path = data.resolve("Root/strings.rbz").expect("Root/strings.rbz");
-        let mut zip = crate::rbz::open(&path).unwrap();
-        let mut bytes = Vec::new();
-        std::io::Read::read_to_end(&mut crate::rbz::by_name(&mut zip, "Strings/bstrings.eng").unwrap(), &mut bytes)
-            .unwrap();
-        parse(&bytes).unwrap()
+        parse(&crate::rbz::read_from(&path, "Strings/bstrings.eng").unwrap()).unwrap()
     }
 
     /// The English table holds the service park's texts.

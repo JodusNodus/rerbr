@@ -1,5 +1,6 @@
 //! Fast-lane AI v7. The point records are sufficient for the course; trailing AI grid data stays unread.
 use rbr_btb_writer::road::{distance, project, Line};
+use rbr_formats::le::Reader;
 use std::path::Path;
 
 /// Physics/world axes, z up: AC `(x,y,z)` becomes `(x,-z,y)`. AC's frame is right handed with z south: Monza's
@@ -15,22 +16,20 @@ pub fn read(path: &Path) -> Result<Line, String> {
 }
 
 pub fn parse(data: &[u8]) -> Result<Line, String> {
-    if data.len() < 16 {
-        return Err("truncated AI header".into());
+    let mut r = Reader::<String>::new(data);
+    let [version, n, _, _] = r.words()?;
+    if version != 7 {
+        return Err(format!("unsupported AI version {version}"));
     }
-    let word = |offset| u32::from_le_bytes(data[offset..offset + 4].try_into().unwrap());
-    if word(0) != 7 {
-        return Err(format!("unsupported AI version {}", word(0)));
-    }
-    let n = word(4) as usize;
-    if n < 2 || n > (data.len() - 16) / 20 {
+    let n = n as usize;
+    if n < 2 || n > r.remaining() / 20 {
         return Err("invalid AI point count".into());
     }
     let mut points = Vec::with_capacity(n);
     for i in 0..n {
-        let at = 16 + i * 20;
-        let p = std::array::from_fn(|k| f32::from_le_bytes(data[at + k * 4..at + k * 4 + 4].try_into().unwrap()));
-        if !p.iter().all(|v| v.is_finite()) || word(at + 16) as usize != i {
+        let p = r.f32s()?;
+        let [_, index] = r.words()?;
+        if !p.iter().all(|v| v.is_finite()) || index as usize != i {
             return Err(format!("invalid AI point {i}"));
         }
         let p = world(p);

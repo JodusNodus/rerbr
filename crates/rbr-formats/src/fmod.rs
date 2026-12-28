@@ -37,7 +37,7 @@
 //! The strings bank names the ids (`event:/engine_int`): `STDT` holds a radix tree of path pieces, the ids, and
 //! for each id the tree node that ends its path.
 
-use crate::le::{f32_at, u16_at, u32_at};
+use crate::le::{c_str, f32_at, u16_at, u32_at, u64_at, until_nul};
 use std::collections::HashMap;
 use std::fmt;
 use std::ops::Range;
@@ -500,8 +500,7 @@ impl<'a> Objects<'a> {
             b"PRMB" => {
                 let at = if self.old { 23 } else { 26 };
                 let len = usize::from(u16_at(b, at - 2)?);
-                let name = b.get(at..at + len)?;
-                let name = String::from_utf8_lossy(name.split(|&c| c == 0).next()?).into_owned();
+                let name = c_str(b.get(at..at + len)?);
                 let param = Param { name, min: f32_at(b, at + len)?, max: f32_at(b, at + 4 + len)? };
                 self.params.push((id_at(b, 0)?, param));
             }
@@ -577,7 +576,7 @@ fn fsb5(fsb: &[u8]) -> Result<Vec<Sample>, Error> {
     let mut samples = Vec::new();
     let mut offsets = Vec::new();
     for _ in 0..count {
-        let bits = u64::from_le_bytes(fsb.get(at..at + 8).ok_or_else(short)?.try_into().unwrap());
+        let bits = u64_at(fsb, at).ok_or_else(short)?;
         at += 8;
         let mut rate = [4000, 8000, 11000, 11025, 16000, 22050, 24000, 32000, 44100, 48000, 96000]
             .get(((bits >> 1) & 0xf) as usize)
@@ -619,8 +618,7 @@ fn fsb5(fsb: &[u8]) -> Result<Vec<Sample>, Error> {
     let name_table = header + headers;
     for (k, sample) in samples.iter_mut().enumerate() {
         let at = name_table + u32_at(fsb, name_table + 4 * k).ok_or_else(short)? as usize;
-        let name = fsb.get(at..).ok_or_else(short)?.split(|&c| c == 0).next().unwrap_or_default();
-        sample.name = String::from_utf8_lossy(name).into_owned();
+        sample.name = c_str(fsb.get(at..).ok_or_else(short)?);
         let end = offsets.get(k + 1).copied().unwrap_or(data_size);
         let start = offsets[k];
         // Decreasing offsets give an inverted range, which would pass the length check below and panic in a
@@ -695,7 +693,7 @@ pub fn strings(bytes: &[u8]) -> Result<HashMap<Id, String>, Error> {
         if offset == 0xff_ffff {
             return Some(&[]);
         }
-        pool.get(offset as usize..)?.split(|&c| c == 0).next()
+        pool.get(offset as usize..).map(until_nul)
     };
     let mut out = HashMap::new();
     for (k, id) in ids.iter().enumerate().take(count) {

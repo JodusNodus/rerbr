@@ -5,6 +5,7 @@
 //! headers are found by their magic and the data file named by the volume table; each writable table by sliding over
 //! `.data` until the entries it describes are consistent with it.
 
+use rbr_formats::le::{cstr_at, u16_at, u32_at, until_nul};
 use std::path::Path;
 
 use crate::nefs::{Nefs, FLAG_AES, FLAG_DEFLATE, FLAG_DIRECTORY};
@@ -12,14 +13,6 @@ use crate::nefs::{Nefs, FLAG_AES, FLAG_DEFLATE, FLAG_DIRECTORY};
 /// Entry flag bits of format 2.0: deflate, AES, directory, duplicated, last sibling.
 const FLAGS: u16 = FLAG_DEFLATE | FLAG_AES | FLAG_DIRECTORY | 8 | 16;
 const DUPLICATED: u16 = 8;
-
-fn u16_at(b: &[u8], at: usize) -> Option<u16> {
-    Some(u16::from_le_bytes(b.get(at..at + 2)?.try_into().ok()?))
-}
-
-fn u32_at(b: &[u8], at: usize) -> Option<u32> {
-    Some(u32::from_le_bytes(b.get(at..at + 4)?.try_into().ok()?))
-}
 
 /// The file range of a PE section by name.
 fn pe_section(exe: &[u8], name: &str) -> Option<(usize, usize)> {
@@ -31,9 +24,7 @@ fn pe_section(exe: &[u8], name: &str) -> Option<(usize, usize)> {
     let table = pe + 24 + u16_at(exe, pe + 20)? as usize;
     (0..sections).find_map(|i| {
         let s = table + 40 * i;
-        let raw = exe.get(s..s + 8)?;
-        let end = raw.iter().position(|&c| c == 0).unwrap_or(8);
-        (raw[..end] == *name.as_bytes())
+        (until_nul(exe.get(s..s + 8)?) == name.as_bytes())
             .then(|| Some((u32_at(exe, s + 20)? as usize, u32_at(exe, s + 16)? as usize)))
             .flatten()
     })
@@ -61,8 +52,7 @@ fn parse_header(exe: &[u8], at: usize) -> Option<Header> {
         return None;
     }
     let from = name_at + u32_at(h, volume_at + 8)? as usize;
-    let tail = h.get(from..)?;
-    let data_file = String::from_utf8(tail[..tail.iter().position(|&c| c == 0)?].to_vec()).ok()?;
+    let data_file = String::from_utf8(cstr_at(h, from)?.to_vec()).ok()?;
     Some(Header {
         at,
         size,

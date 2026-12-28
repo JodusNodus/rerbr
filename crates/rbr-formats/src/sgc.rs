@@ -17,8 +17,7 @@
 //! (position and normal), optional UVs, an unused 4-byte stream, a `u16` triangle list, faces that
 //! name a `FaceBlock<N>` shader slot, and, for damageable panels, a morph block.
 
-use crate::le::le_bytes;
-use crate::sg_framing;
+use crate::sg_framing::{self, Reader};
 use std::collections::HashMap;
 
 pub use crate::sg_framing::FileKind;
@@ -38,12 +37,8 @@ pub const SUBTYPE_DAMAGEABLE: u32 = 3;
 const SUBTYPE_CAMERA: u32 = 11;
 const SUBTYPE_HELPER: u32 = 13;
 
-/// Vertex stream flags (`streamFlags`, the word after the vertex count).
-pub const STREAM_VERTICES: u32 = 0x1;
-pub const STREAM_UVS: u32 = 0x4;
-pub const STREAM_AUX: u32 = 0x10;
-
 pub use crate::sg_framing::Record;
+pub use crate::sg_framing::{STREAM_AUX, STREAM_UVS, STREAM_VERTICES};
 
 /// Failure to read a model. The variants live in [`sg_framing::Error`](crate::sg_framing::Error).
 ///
@@ -336,7 +331,7 @@ fn multiply_3x4(a: &[[f32; 4]; 3], b: &[[f32; 4]; 3]) -> [[f32; 4]; 3] {
 }
 
 fn element(rec: &Record<'_>) -> Result<Element, Error> {
-    let mut r = Reader::new(rec.body, rec.offset);
+    let mut r = Reader::new(rec);
     let (kind, subtype) = (rec.kind, rec.subtype);
     let out = match (kind, subtype) {
         (KIND_GEOMETRY, SUBTYPE_STATIC | SUBTYPE_DAMAGEABLE) => {
@@ -344,10 +339,7 @@ fn element(rec: &Record<'_>) -> Result<Element, Error> {
             r.skip_padding();
             Element::Mesh(mesh)
         }
-        (KIND_HELPER, SUBTYPE_HELPER) | (KIND_POINT, 0) => {
-            let name = r.cstr()?;
-            Element::Node(node(&mut r, name)?)
-        }
+        (KIND_HELPER, SUBTYPE_HELPER) | (KIND_POINT, 0) => Element::Node(r.node()?),
         (KIND_CAMERA, SUBTYPE_CAMERA) => {
             let (name, id, parent) = (r.cstr()?, r.i32()?, r.i32()?);
             // transform (56), near/far/fov (12), world (48), int (4), vec3 (12).
@@ -357,8 +349,7 @@ fn element(rec: &Record<'_>) -> Result<Element, Error> {
         (KIND_COLLISION, 0) => {
             // The car loader (0x1001f2a0, kind 0x10) moves on to the body's end after `0x1000a3f0`, so bytes after the
             // maps are not read: RSF's Escort Mk II has 64513 of them in `c_e_body`.
-            let name = r.cstr()?;
-            return Ok(Element::Collision(collision(&mut r, name)?));
+            return Ok(Element::Collision(collision(&mut r)?));
         }
         (KIND_SHADOW, 0) => {
             let (name, id, parent) = (r.cstr()?, r.i32()?, r.i32()?);
@@ -374,57 +365,10 @@ fn element(rec: &Record<'_>) -> Result<Element, Error> {
     Ok(out)
 }
 
-fn node(r: &mut Reader<'_>, name: String) -> Result<Node, Error> {
-    let id = r.i32()?;
-    let parent = r.i32()?;
-    let transform = Transform {
-        scale: r.vec3()?,
-        axis: r.vec3()?,
-        angle: r.f32()?,
-        translation: r.vec3()?,
-        axis2: r.vec3()?,
-        angle2: r.f32()?,
-    };
-    let world = [r.vec4()?, r.vec4()?, r.vec4()?];
-    Ok(Node { name, id, parent, transform, world })
-}
-
 fn mesh(r: &mut Reader<'_>, damageable: bool) -> Result<Mesh, Error> {
-    let name = r.cstr()?;
-    let node = node(r, name)?;
-    let (centre, half_extent) = (r.vec3()?, r.vec3()?);
-    let vertex_count = r.count()?;
-    let stream_flags = r.u32()?;
-
-    let vertices = if stream_flags & STREAM_VERTICES != 0 {
-        r.items(vertex_count, 24, |c| Ok(Vertex { position: c.vec3()?, normal: c.vec3()? }))?
-    } else {
-        Vec::new()
-    };
-    let uvs = if stream_flags & STREAM_UVS != 0 { r.items(vertex_count, 8, |c| c.vec2())? } else { Vec::new() };
-    let aux = if stream_flags & STREAM_AUX != 0 {
-        r.items(vertex_count, 4, |c| {
-            let b = c.take(4)?;
-            Ok(le_bytes(b))
-        })?
-    } else {
-        Vec::new()
-    };
-
-    let triangle_count = r.count()?;
-    let triangles = r.items(triangle_count, 6, |c| Ok([c.u16()?, c.u16()?, c.u16()?]))?;
-
-    let face_count = r.count()?;
-    let mut faces = Vec::new();
-    for _ in 0..face_count {
-        faces.push(Face {
-            name: r.cstr()?,
-            prim_count: r.count_u32()?,
-            min_vertex: r.count_u32()?,
-            num_vertices: r.count_u32()?,
-            start_index: r.count_u32()?,
-        });
-    }
+    let node = r.node()?;
+    let sg_framing::Geometry { bounds, stream_flags, vertices, uvs, aux, triangles, faces } = r.geometry()?;
+    let [centre, half_extent] = bounds;
 
     let mut morph_targets = Vec::new();
     if damageable {
@@ -461,10 +405,10 @@ fn mesh(r: &mut Reader<'_>, damageable: bool) -> Result<Mesh, Error> {
     })
 }
 
-/// Collision body after the name: ids, transform and world, then a vertex list, a sample list (two floats each), the
+/// Collision body: the node, then a vertex list, a sample list (two floats each), the
 /// faces (12 bytes, or 24 with sample indices when there are samples), and an optional pair of maps.
-fn collision(r: &mut Reader<'_>, name: String) -> Result<Collision, Error> {
-    let node = node(r, name)?;
+fn collision(r: &mut Reader<'_>) -> Result<Collision, Error> {
+    let node = r.node()?;
     let vertex_count = r.count()?;
     let vertices = r.items(vertex_count, 12, |c| c.vec3())?;
     let sample_count = r.u32()? as usize;
@@ -506,23 +450,10 @@ fn shadow(r: &mut Reader<'_>) -> Result<(), Error> {
     r.skip_items(element_count, 16)
 }
 
-type Reader<'a> = sg_framing::Reader<'a>;
-
-impl Reader<'_> {
-    /// Skips a zero word ending the body. Community models (the RSF cars' `evo_IX.sgc`) end every damageable mesh
-    /// with one after the morph lists; GeomCar (`0x1000acf0`) reads the record through a cursor and never checks its
-    /// end, so the game ignores it.
-    fn skip_padding(&mut self) {
-        if self.body[self.pos..] == [0; 4] {
-            self.pos += 4;
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sg_framing::RECORD_HEADER_LEN;
+    use crate::sg_framing::fixture::{f32s, file, node_body};
 
     #[test]
     fn wheel_names_give_their_class_and_wheel() {
@@ -541,33 +472,6 @@ mod tests {
         assert_eq!(by_hub(nodes, hubs, distance), [nodes[0], nodes[2], nodes[1], nodes[3]]);
         // Hubs that all take one node leave the names as they are.
         assert_eq!(by_hub(nodes, [hubs[0]; 4], distance), nodes);
-    }
-
-    /// A file from `(kind, subtype, body)` records, with the 12-byte header and the trailing flag word.
-    fn file(records: &[(u32, u32, Vec<u8>)]) -> Vec<u8> {
-        let mut out = BANNER.to_vec();
-        for (kind, subtype, body) in records {
-            for word in [RECORD_HEADER_LEN, *kind, *subtype, 1, body.len() as u32] {
-                out.extend_from_slice(&word.to_le_bytes());
-            }
-            out.extend_from_slice(body);
-        }
-        out
-    }
-
-    fn f32s(values: &[f32]) -> Vec<u8> {
-        values.iter().flat_map(|v| v.to_le_bytes()).collect()
-    }
-
-    /// Name, ids, transform (14 floats) and world (12 floats).
-    fn node_body(name: &str, id: i32, parent: i32) -> Vec<u8> {
-        let mut b = name.as_bytes().to_vec();
-        b.push(0);
-        b.extend_from_slice(&id.to_le_bytes());
-        b.extend_from_slice(&parent.to_le_bytes());
-        b.extend(f32s(&[1.0, 2.0, 3.0, 0.0, 1.0, 0.0, 0.0, 4.0, 5.0, 6.0, 0.0, 1.0, 0.0, 0.0]));
-        b.extend(f32s(&[1.0, 0.0, 0.0, 7.0, 0.0, 1.0, 0.0, 8.0, 0.0, 0.0, 1.0, 9.0]));
-        b
     }
 
     /// Mesh body with three vertices, streams 0x17, one triangle and one face. `damageable` adds a

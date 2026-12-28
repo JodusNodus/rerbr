@@ -376,9 +376,8 @@ impl Atmosphere {
             return self;
         }
         let sun = self.section.as_deref().and_then(|section| {
-            let text = std::fs::read(maps.join("TrackSettings.ini")).ok()?;
-            let sections = ini::parse(&String::from_utf8_lossy(&text)).ok()?;
-            sections.iter().find(|s| s.name.eq_ignore_ascii_case(section)).and_then(sun_dir)
+            let sections = ini::read(&maps.join("TrackSettings.ini")).ok()?;
+            ini::section(&sections, section).and_then(sun_dir)
         });
         Atmosphere { stated_sun: sun, ..self }
     }
@@ -673,13 +672,12 @@ mod tests {
 
     #[test]
     fn an_authors_section_gives_the_place_never_the_weather() {
-        let own = &ini::parse(
+        let own = &ini::sections(
             "[176M_hazy_lightcloud]\nUseFog = true\nFogEnd = 2000\nFogRed = 1\nFogGreen = 0.9\nFogBlue = 0.8\n\
              SunDir = 0 -1 0\nComment = Night\n\
              [176M_lightfog_clear]\nUseFog = true\nFogEnd = 4430\nFogRed = 0.4\nFogGreen = 0.5\nFogBlue = 0.6\n\
              [176M_heavyrain_heavycloud]\nUseFog = true\nFogEnd = 315\n",
-        )
-        .unwrap();
+        );
         let with = |i: usize| Atmosphere::of_words(own[i].name.as_str()).with_author(&own[i]);
         // The author's sun and time are kept; nothing else of the section.
         let hazy = with(0);
@@ -785,7 +783,7 @@ mod tests {
         let (mut counts, mut unmatched) = ([0usize; 3], std::collections::BTreeSet::new());
         for file in &files {
             let text = String::from_utf8_lossy(&std::fs::read(file).unwrap()).into_owned();
-            for section in ini::parse(&text).unwrap() {
+            for section in ini::sections(&text) {
                 let Some(comment) = section.get("Comment").filter(|c| !c.is_empty()) else { continue };
                 match TimeWord::parse(comment, false) {
                     Some(word) => counts[word as usize] += 1,

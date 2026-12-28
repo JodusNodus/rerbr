@@ -259,14 +259,9 @@ fn call(name: &str, section: &Section) -> Call {
 
 /// A definition file's sections, with the `;` comments after values cut off.
 fn read_ini(path: &Path) -> Result<Vec<Section>, String> {
-    let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let mut sections = ini::parse(&String::from_utf8_lossy(&bytes)).map_err(|e| format!("{}: {e}", path.display()))?;
-    for section in &mut sections {
-        for (_, value) in &mut section.entries {
-            if let Some((kept, _)) = value.split_once(';') {
-                *value = kept.trim().to_owned();
-            }
-        }
+    let mut sections = ini::read(path)?;
+    for (_, value) in sections.iter_mut().flat_map(|s| &mut s.entries) {
+        *value = ini::uncommented(value, &[";"]).to_owned();
     }
     Ok(sections)
 }

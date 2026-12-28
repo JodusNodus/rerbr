@@ -76,7 +76,7 @@ impl ProfileFile {
             0 => None,
             _ => {
                 let season = Season::read(&mut r)?;
-                let rest = r.rest();
+                let rest = r.rest()?;
                 let used = rest.iter().rposition(|&b| b != 0).map_or(0, |k| k + 1);
                 Some(SeasonSave { season, rest: rest[..used].to_vec() })
             }
@@ -501,7 +501,7 @@ impl Profile {
     }
 
     pub fn name(&self) -> String {
-        super::season::c_str(&self.name)
+        crate::le::c_str(&self.name)
     }
 
     fn read(r: &mut Reader) -> Result<Self, Error> {

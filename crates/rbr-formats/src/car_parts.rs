@@ -7,6 +7,7 @@
 //! through the `<material>_diffuse_bitmap` section and the `TextureSet0` texture set
 //! (`notes/formats.md` "Cars", `notes/formats.md` "Shaders and vertex layouts").
 
+pub use crate::ini::section;
 use crate::ini::Section;
 
 /// One face's shader class and material, as the part section names them.
@@ -16,11 +17,6 @@ pub struct FaceBlock {
     pub shader: String,
     /// Material name, for example `external::carpaint`. Equal to the face's name in the model.
     pub material: String,
-}
-
-/// The section named `name`, ignoring ASCII case. The game matches section names this way.
-pub fn section<'a>(sections: &'a [Section], name: &str) -> Option<&'a Section> {
-    sections.iter().find(|s| s.name.eq_ignore_ascii_case(name))
 }
 
 /// The face blocks of a part, in face order: `FaceBlock0`, `FaceBlock1`, ... up to the first index
@@ -190,7 +186,7 @@ mod tests {
         FriendlyName = Scrape\r\n";
 
     fn sections(text: &str) -> Vec<Section> {
-        ini::parse(text).unwrap()
+        ini::sections(text)
     }
 
     #[test]

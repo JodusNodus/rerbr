@@ -9,9 +9,9 @@
 //! `--data` (or `RBR_DATA`) and `RBR_PATCH` override the game data, the Settings page's NGP field (unsaved,
 //! `RBR_NGP_PHYSICS`) its archive.
 
-use std::io::Read;
 use std::path::{Path, PathBuf};
 
+use rbr_formats::ngp::compat::revision;
 use rbr_formats::rbz;
 
 /// What the install folder gives.
@@ -75,10 +75,7 @@ fn places(os: &str, env: impl Fn(&str) -> Option<PathBuf>) -> Vec<PathBuf> {
 
 /// The `Physics/physics.lsp` of the `physics.rbz` at `path`.
 fn physics_lsp(path: &Path) -> Option<String> {
-    let mut zip = rbz::open(path).ok()?;
-    let mut text = String::new();
-    rbz::by_name_in(path, &mut zip, "Physics/physics.lsp").ok()?.read_to_string(&mut text).ok()?;
-    Some(text)
+    String::from_utf8(rbz::read_from(path, "Physics/physics.lsp").ok()?).ok()
 }
 
 /// Whether the `physics.rbz` at `path` is NGP's.
@@ -89,12 +86,6 @@ pub fn is_ngp_archive(path: &Path) -> bool {
 /// The NGP revision the `physics.rbz` at `path` sets (`PhysicsRevision_NGP 778`), if it is NGP's.
 pub fn ngp_revision(path: &Path) -> Option<u32> {
     revision(&physics_lsp(path)?)
-}
-
-/// The number after `PhysicsRevision_NGP` in a `physics.lsp`.
-fn revision(lsp: &str) -> Option<u32> {
-    let mut words = lsp.split_whitespace().skip_while(|w| *w != "PhysicsRevision_NGP");
-    words.nth(1)?.parse().ok()
 }
 
 /// The Physics box's name for NGP with the archive's revision: the releases' version numbers (7.4.778 is NGP's

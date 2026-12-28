@@ -11,6 +11,8 @@
 //! now), but a `VCQT` block (version 1, the box as origin and size) sits at 96 and the vertices start at 144: 16 bytes
 //! each, little endian `f32` x and z as fractions of the box, `f32` y absolute, a pad word. The cell says which it is
 //! (`VCQT` at 96); on the Greece area every cell's triangles decode within its vertices. Positions are in DiRT Rally's frame.
+use rbr_formats::le;
+
 use crate::install::Route;
 
 /// One collision triangle with its surface code (`GHD+`).
@@ -27,8 +29,7 @@ impl Face {
 }
 
 fn u32_at(b: &[u8], at: usize) -> Result<u32, String> {
-    let w = b.get(at..at + 4).ok_or("cell truncated")?;
-    Ok(u32::from_le_bytes([w[0], w[1], w[2], w[3]]))
+    Ok(le::u32_at(b, at).ok_or("cell truncated")?)
 }
 
 fn f32_at(b: &[u8], at: usize) -> Result<f32, String> {

@@ -482,11 +482,6 @@ pub enum Error {
         source: std::io::Error,
     },
     Lbs(lbs::Error),
-    Ini {
-        path: PathBuf,
-        line: usize,
-        message: &'static str,
-    },
     /// A BTB track folder that does not load ([`btb`]).
     Btb(String),
     FilenameMap(stage_textures::Error),
@@ -498,7 +493,6 @@ impl Display for Error {
         match self {
             Error::Io { path, source } => write!(f, "{}: {source}", path.display()),
             Error::Lbs(e) => write!(f, "lbs: {e}"),
-            Error::Ini { path, line, message } => write!(f, "{}:{line}: {message}", path.display()),
             Error::Btb(e) => write!(f, "btb: {e}"),
             Error::FilenameMap(e) => write!(f, "TextureFilenameMap.dat: {e}"),
             Error::NoGeometry => write!(f, "no geometry chunk"),
@@ -810,12 +804,7 @@ fn driveline(maps: &Path, name: &str) -> Vec<Vec3> {
 }
 
 fn ini_sections(path: &Path) -> Result<Vec<ini::Section>, Error> {
-    let bytes = read(path)?;
-    ini::parse(&String::from_utf8_lossy(&bytes)).map_err(|e| Error::Ini {
-        path: path.to_owned(),
-        line: e.line,
-        message: e.message,
-    })
+    Ok(ini::sections(&String::from_utf8_lossy(&read(path)?)))
 }
 
 fn read(path: &Path) -> Result<Vec<u8>, Error> {

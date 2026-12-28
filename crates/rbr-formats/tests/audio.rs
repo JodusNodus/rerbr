@@ -108,7 +108,7 @@ fn patch_audio_ini_amps() {
         eprintln!("skipping: RBR_PATCH not set");
         return;
     };
-    let sections = audio::parse_ini(&std::fs::read(patch.join("audio.ini")).unwrap()).unwrap();
+    let sections = audio::parse_ini(&std::fs::read(patch.join("audio.ini")).unwrap());
     let amps = Amps::read(&sections);
     assert_eq!((amps.engine, amps.engine_transmission, amps.transmission_diff), (1.0, 0.35, 0.35));
     assert_eq!((amps.turbo, amps.blow_off_valve, amps.drive_shaft_broken), (0.2, 1.0, 1.0));

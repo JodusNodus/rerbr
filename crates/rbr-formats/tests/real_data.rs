@@ -581,7 +581,7 @@ fn all_retail_cars_resolve_and_ini_parse() {
         let path = cars::resolve(root, dos_path).unwrap_or_else(|| panic!("missing {dos_path}"));
         let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
         let text = std::str::from_utf8(&bytes).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-        let sections = ini::parse(text).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        let sections = ini::sections(text);
         assert!(!sections.is_empty(), "{}: no sections", path.display());
         sections.len()
     };
@@ -605,7 +605,7 @@ fn all_retail_cars_resolve_and_ini_parse() {
             .collect();
         assert_eq!(settings.len(), 1, "{}: settings files", folder.display());
         let bytes = std::fs::read(&settings[0]).expect("settings");
-        let sections = ini::parse(std::str::from_utf8(&bytes).expect("ascii")).expect("settings");
+        let sections = ini::sections(std::str::from_utf8(&bytes).expect("ascii"));
         assert!(sections.iter().any(|s| s.name == "Light0"), "{}", settings[0].display());
     }
 }
@@ -708,7 +708,7 @@ fn all_retail_car_parts_and_diffuse_textures_resolve() {
         let read_ini = |dos_path: &str| {
             let path = cars::resolve(root, dos_path).unwrap_or_else(|| panic!("missing {dos_path}"));
             let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-            ini::parse(&text).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+            ini::sections(&text)
         };
         let parts = read_ini(&car.ini_file);
         let shaders = read_ini(&car.shader_file);
@@ -772,12 +772,7 @@ fn all_retail_chelalic_archives_parse() {
     let root = Path::new(&data_dir);
 
     let mut archive = rbz::open(&root.join("Root/physics.rbz")).expect("physics.rbz");
-    let dat_bytes = {
-        let mut entry = archive.by_name("Physics/physics.dat").expect("physics.dat");
-        let mut bytes = Vec::new();
-        entry.read_to_end(&mut bytes).expect("read physics.dat");
-        bytes
-    };
+    let dat_bytes = rbz::read(&mut archive, "Physics/physics.dat").unwrap();
     let entries = dat::parse(&dat_bytes).expect("physics.dat");
     assert_eq!(entries.len(), 121, "physics.dat record count");
 
@@ -787,11 +782,8 @@ fn all_retail_chelalic_archives_parse() {
     for entry in entries.iter().filter(|e| !e.is_dir) {
         let rel = entry.path.strip_prefix(prefix).expect("dev path prefix");
         let data = dat::file_data(&dat_bytes, entry).expect("file data");
-        let mut rbz_entry = archive.by_name(rel).unwrap_or_else(|e| panic!("{rel}: {e}"));
-        let mut rbz_bytes = Vec::new();
-        rbz_entry.read_to_end(&mut rbz_bytes).expect("read rbz entry");
         files += 1;
-        if rbz_bytes != data {
+        if rbz::read(&mut archive, rel).unwrap() != data {
             differing.push(rel.to_owned());
         }
     }
@@ -826,8 +818,7 @@ fn all_retail_repair_ini_parse() {
         .collect();
     assert_eq!(names.len(), 8, "one repair.ini per car");
     for name in &names {
-        let mut bytes = Vec::new();
-        archive.by_name(name).expect("repair.ini entry").read_to_end(&mut bytes).expect("read repair.ini");
+        let bytes = rbz::read(&mut archive, name).unwrap();
         let text = std::str::from_utf8(&bytes).unwrap_or_else(|e| panic!("{name}: {e}"));
         // The loader's first pass counts every `{` outside `;` comments and
         // warns when it differs from the header (seven files take the
@@ -929,9 +920,7 @@ fn all_retail_lbs_parse() {
     for path in &files {
         let bytes = std::fs::read(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
         let lbs = lbs::parse(&bytes).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-        let text = std::fs::read(path.with_extension("ini")).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-        let sections =
-            ini::parse(&String::from_utf8_lossy(&text)).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        let sections = ini::read(&path.with_extension("ini")).unwrap();
         let count = |key: &str| -> u32 {
             sections
                 .iter()
@@ -1314,9 +1303,8 @@ fn all_retail_stage_textures_resolve() {
             continue;
         }
         let own_archive = format!("{}_textures.rbz", base.to_ascii_lowercase());
-        let text = std::fs::read(lbs_path.with_extension("ini")).expect("stage ini");
-        let sections = ini::parse(&String::from_utf8_lossy(&text)).expect("stage ini parses");
-        let find = |name: &str| sections.iter().find(|s| s.name.eq_ignore_ascii_case(name));
+        let sections = ini::read(&lbs_path.with_extension("ini")).expect("stage ini");
+        let find = |name: &str| ini::section(&sections, name);
         stages += 1;
         let lbs_bytes = std::fs::read(&lbs_path).expect("lbs");
         let geometry = lbs::parse(&lbs_bytes).expect("lbs parses");
@@ -1564,7 +1552,7 @@ fn all_retail_sgc_models_parse() {
         let elements = sgc::parse(&bytes).unwrap_or_else(|e| panic!("{}: {e}", sgc_path.display()));
         let ini_path = cars::resolve(root, &car.ini_file).expect("car ini path");
         let text = std::fs::read_to_string(&ini_path).expect("car ini");
-        let sections = ini::parse(&text).expect("car ini parse");
+        let sections = ini::sections(&text);
         let (_, roots) = check_car_model(&car.file_name, &elements, &sections);
         total_roots += roots;
     }

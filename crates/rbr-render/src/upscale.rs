@@ -497,43 +497,15 @@ fn bc(format: Format) -> texpresso::Format {
 }
 
 /// A DDS file in `format` (DXT1, DXT3, else DXT5) with the full mip chain of `rgba`.
-pub fn encode(format: Format, mut width: u32, mut height: u32, mut rgba: Vec<u8>) -> Vec<u8> {
-    let mut levels = Vec::new();
-    loop {
-        let mut block = vec![0; bc(format).compressed_size(width as usize, height as usize)];
-        let params = texpresso::Params::default();
-        bc(format).compress(&rgba, width as usize, height as usize, params, &mut block);
-        levels.push((width, height, block));
-        if width == 1 && height == 1 {
-            break;
-        }
-        (width, height, rgba) = rbr_image::half(width, height, &rgba);
-    }
-    let (width, height, _) = levels[0];
+pub fn encode(format: Format, width: u32, height: u32, rgba: Vec<u8>) -> Vec<u8> {
     let fourcc = match format {
-        Format::Dxt1 => b"DXT1",
-        Format::Dxt3 => b"DXT3",
-        Format::Dxt5 | Format::Rgba8 | Format::Bc7 => b"DXT5",
+        Format::Dxt1 => *b"DXT1",
+        Format::Dxt3 => *b"DXT3",
+        Format::Dxt5 | Format::Rgba8 | Format::Bc7 => *b"DXT5",
     };
-    let mut header = [0u32; 32];
-    header[0] = u32::from_le_bytes(*b"DDS ");
-    header[1] = 124;
-    // Caps, height, width, pixel format, mip count and linear size are set.
-    header[2] = 0x1 | 0x2 | 0x4 | 0x1000 | 0x2_0000 | 0x8_0000;
-    header[3] = height;
-    header[4] = width;
-    header[5] = levels[0].2.len() as u32;
-    header[7] = levels.len() as u32;
-    header[19] = 32;
-    header[20] = 0x4;
-    header[21] = u32::from_le_bytes(*fourcc);
-    // Texture, complex, mipmap.
-    header[27] = 0x1000 | 0x8 | 0x40_0000;
-    let mut file: Vec<u8> = header.iter().flat_map(|word| word.to_le_bytes()).collect();
-    for (_, _, block) in &levels {
-        file.extend_from_slice(block);
-    }
-    file
+    rbr_image::with_mips(true, width, height, rgba, fourcc, |width, height, rgba| {
+        rbr_image::compress(bc(format), Default::default(), width, height, rgba)
+    })
 }
 
 /// A block-compressed file with its mip chain completed down to 1x1, each new level the box-filtered one above
@@ -559,10 +531,7 @@ pub fn with_block_mips(bytes: &[u8]) -> Option<Vec<u8>> {
     let mut count = levels.len() as u32;
     while width > 1 || height > 1 {
         (width, height, rgba) = rbr_image::half(width, height, &rgba);
-        let format = bc(file.format);
-        let mut block = vec![0; format.compressed_size(width as usize, height as usize)];
-        let params = texpresso::Params { algorithm: texpresso::Algorithm::RangeFit, ..Default::default() };
-        format.compress(&rgba, width as usize, height as usize, params, &mut block);
+        let block = rbr_image::compress(bc(file.format), texpresso::Algorithm::RangeFit, width, height, &rgba);
         out.extend_from_slice(&block);
         count += 1;
     }
@@ -607,10 +576,7 @@ pub fn repair_mip_tail(bytes: &[u8]) -> Option<Vec<u8>> {
     let (mut width, mut height, mut rgba) = (trusted.width, trusted.height, rgba);
     for level in &levels[levels.len() - 3..] {
         (width, height, rgba) = half_alpha(width, height, &rgba);
-        let format = bc(file.format);
-        let mut block = vec![0; format.compressed_size(width as usize, height as usize)];
-        let params = texpresso::Params { algorithm: texpresso::Algorithm::RangeFit, ..Default::default() };
-        format.compress(&rgba, width as usize, height as usize, params, &mut block);
+        let block = rbr_image::compress(bc(file.format), texpresso::Algorithm::RangeFit, width, height, &rgba);
         if block.len() != level.data.len() {
             return None;
         }

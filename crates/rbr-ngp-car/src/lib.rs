@@ -28,7 +28,8 @@ pub mod tree;
 
 use rbr_car_spec::car::{Axis, Car, Corner, Curve, Namespace, NsFile, Setup, Source, Variant};
 use rbr_car_spec::parts::DiffKind;
-use scan::{atof, Entry};
+use rbr_formats::lsp::atof;
+use scan::Entry;
 use slots::{file_rank, file_role, Conv, Role, Slot, Val};
 use std::collections::BTreeMap;
 use std::path::Path;

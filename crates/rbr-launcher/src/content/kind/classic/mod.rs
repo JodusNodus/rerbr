@@ -15,7 +15,7 @@ use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-use rbr_formats::ini::Section;
+use rbr_formats::ini::{self, Section};
 use rbr_formats::rsf::{self, REQUIRED};
 use rbr_formats::stage_files;
 
@@ -153,9 +153,8 @@ fn map_entries(src: &dyn Source, stage: &find::Found, texts: &Texts) -> Result<V
             }
             continue;
         }
-        let found = write::parse_sections(bytes).into_iter().find(|s| s.name.eq_ignore_ascii_case(&map));
-        if let Some(section) = found {
-            entries = Some(section.entries);
+        if let Some(section) = ini::section(&write::parse_sections(bytes), &map) {
+            entries = Some(section.entries.clone());
             break;
         }
     }

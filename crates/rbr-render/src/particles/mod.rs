@@ -689,7 +689,7 @@ fn load_events(path: &Path) -> Result<HashMap<u32, Step>, String> {
     let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let mut out = HashMap::new();
     let mut at = 0;
-    let word = |at: usize| bytes.get(at..at + 4).map(|b| u32::from_le_bytes(b.try_into().unwrap()));
+    let word = |at: usize| rbr_formats::le::u32_at(&bytes, at);
     while let (Some(step), Some(length)) = (word(at), word(at + 4)) {
         let body = bytes.get(at + 8..at + 8 + length as usize).ok_or("a truncated step")?;
         let records = rbr_recording::live::read_records(&mut [body, &rbr_recording::live::SCN1].concat().as_slice())

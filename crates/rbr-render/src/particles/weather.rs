@@ -43,8 +43,8 @@ impl Default for TrackWeather {
 impl TrackWeather {
     /// The values of `[Track<map, two digits>]` in `text`; the defaults when the map has no section.
     pub fn parse(text: &str, map: u32) -> TrackWeather {
-        let Ok(sections) = ini::parse(text) else { return TrackWeather::default() };
-        let Some(section) = sections.iter().find(|s| s.name.eq_ignore_ascii_case(&format!("Track{map:02}"))) else {
+        let sections = ini::sections(text);
+        let Some(section) = ini::section(&sections, &format!("Track{map:02}")) else {
             return TrackWeather::default();
         };
         let float = |key: &str, default: f32| section.get(key).and_then(|v| v.trim().parse().ok()).unwrap_or(default);

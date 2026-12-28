@@ -856,7 +856,7 @@ mod tests {
     use rbr_formats::ini;
 
     fn sections(text: &str) -> Vec<Section> {
-        ini::parse(text).expect("ini")
+        ini::sections(text)
     }
 
     fn test_lamp(kind: Kind, x: f32, red: f32) -> Lamp {

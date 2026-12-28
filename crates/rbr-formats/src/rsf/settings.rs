@@ -33,12 +33,7 @@ pub struct Settings {
 
 /// The entries of `section` in `text` (an ini), names as written.
 fn section(text: &str, name: &str) -> Vec<(String, String)> {
-    ini::parse(text)
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|s| s.name.eq_ignore_ascii_case(name))
-        .flat_map(|s| s.entries)
-        .collect()
+    ini::sections(text).into_iter().filter(|s| s.name.eq_ignore_ascii_case(name)).flat_map(|s| s.entries).collect()
 }
 
 fn get<'a>(entries: &'a [(String, String)], key: &str) -> Option<&'a str> {

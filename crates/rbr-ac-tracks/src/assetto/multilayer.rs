@@ -8,6 +8,7 @@
 //! metres per UV unit, so the detail has the right scale but not the exact position. Detail finer than the baked
 //! resolution becomes its average colour.
 use crate::assetto::kn5::{Material, Model};
+use rbr_btb_writer::geometry::{cross, dot, face_normal, length};
 use rbr_image::Image;
 
 /// Bakes above this size on either side are not made; the base diffuse is kept. The renderer takes what the GPU does
@@ -279,7 +280,7 @@ pub fn bake_tile(
         let laid = |metres: &[[f64; 2]]| {
             members.iter().map(|&t| flat_area(triangles[t].map(|v| metres[v as usize]))).sum::<f64>()
         };
-        let world: f64 = corners.iter().map(|t| norm(normal(t.map(|c| c.position))) / 2.).sum();
+        let world: f64 = corners.iter().map(|t| length(face_normal(t.map(|c| c.position))) / 2.).sum();
         if let Some([a, b, d]) = square(&corners) {
             place(&|c| [a * c.uv[0] + b * c.uv[1], d * c.uv[1]], &mut metres);
         }
@@ -287,12 +288,12 @@ pub fn bake_tile(
         if !(0.5..=2.).contains(&ratio) {
             let n = corners
                 .iter()
-                .map(|t| normal(t.map(|c| c.position)))
+                .map(|t| face_normal(t.map(|c| c.position)))
                 .fold([0.; 3], |s, n| [0, 1, 2].map(|k| s[k] + n[k]));
-            let n = n.map(|x| x / norm(n).max(1e-12));
+            let n = n.map(|x| x / length(n).max(1e-12));
             // Any unit vector in the plane, then the one across it.
             let x = if n[1].abs() < 0.9 { cross(n, [0., 1., 0.]) } else { cross(n, [1., 0., 0.]) };
-            let x = x.map(|v| v / norm(x).max(1e-12));
+            let x = x.map(|v| v / length(x).max(1e-12));
             let y = cross(n, x);
             place(&|c| [dot(c.position, x), dot(c.position, y)], &mut metres);
         }
@@ -350,23 +351,6 @@ pub fn bake_tile(
     out.image = raster(layers, &corners, &out.triangles, &texels, texel, width, height);
     out.uvs = texels.iter().map(|t| [(t[0] / width as f64) as f32, (t[1] / height as f64) as f32]).collect();
     Some(out)
-}
-
-fn dot(p: [f64; 3], q: [f64; 3]) -> f64 {
-    p[0] * q[0] + p[1] * q[1] + p[2] * q[2]
-}
-
-fn cross(p: [f64; 3], q: [f64; 3]) -> [f64; 3] {
-    [p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]]
-}
-
-fn norm(p: [f64; 3]) -> f64 {
-    dot(p, p).sqrt()
-}
-
-/// A face's normal, as long as twice its area.
-fn normal(p: [[f64; 3]; 3]) -> [f64; 3] {
-    cross([0, 1, 2].map(|k| p[1][k] - p[0][k]), [0, 1, 2].map(|k| p[2][k] - p[0][k]))
 }
 
 fn flat_area(p: [[f64; 2]; 3]) -> f64 {
@@ -463,7 +447,7 @@ fn square(triangles: &[[Corner; 3]]) -> Option<[f64; 3]> {
             (det.abs() > 1e-12).then_some((du, dv, det.abs()))
         })
         .collect();
-    let scale = |(du, dv, _): &([f64; 3], [f64; 3], f64)| norm(cross(*du, *dv));
+    let scale = |(du, dv, _): &([f64; 3], [f64; 3], f64)| length(cross(*du, *dv));
     let mut scales: Vec<f64> = faces.iter().map(scale).collect();
     scales.sort_by(f64::total_cmp);
     let median = *scales.get(scales.len() / 2)?;

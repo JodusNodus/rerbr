@@ -249,19 +249,9 @@ pub fn lesson_times(data: &Data, lesson: Lesson) -> Option<(f32, f32)> {
     let path = data.resolve(&format!("Maps/track-{}_M.dls", lesson.map()))?;
     let bytes = std::fs::read(&path).ok()?;
     let file = rbr_formats::dls::parse(&bytes).ok()?;
-    let header = driveline_replay(&file)?;
+    let header = rbr_formats::markers::driveline_entry(&file).ok()?.replay.header;
     let (perfect, pass) = (f32::from_bits(header[4]), f32::from_bits(header[5]));
     (perfect != 0.0 || pass != 0.0).then_some((perfect, pass))
-}
-
-/// The `Driveline` animation set's replay-stream header. Like `rbr_formats::markers`' entry lookup: `fields[0]` is
-/// the set name's offset into the string table, compared case-insensitively, the first match taken.
-fn driveline_replay(file: &rbr_formats::dls::DlsFile<'_>) -> Option<[u32; 7]> {
-    file.animation_entries.iter().find_map(|entry| {
-        let name = file.string_bytes.get(entry.fields[0] as usize..)?;
-        let end = name.iter().position(|&c| c == 0).unwrap_or(name.len());
-        name[..end].eq_ignore_ascii_case(b"Driveline").then_some(entry.replay.header)
-    })
 }
 
 /// The profile's school grades (`Profile::school`, index = lesson), all 0 without a profile.

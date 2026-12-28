@@ -239,9 +239,8 @@ pub fn list(cars: &Path) -> Vec<StoredCar> {
 fn read_ini(cars_dir: &Path) -> Vec<StoredCar> {
     let path = cars_dir.join("cars.ini");
     let Ok(text) = fs::read_to_string(&path) else { return Vec::new() };
-    let Ok(sections) = rbr_formats::ini::parse(&text) else { return Vec::new() };
     let mut cars = Vec::new();
-    for section in sections {
+    for section in rbr_formats::ini::sections(&text) {
         match stored_car(&section) {
             Ok(car) => cars.push(car),
             Err(e) => eprintln!("launcher: {} [{}]: {e}", path.display(), section.name),

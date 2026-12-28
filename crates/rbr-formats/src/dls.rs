@@ -209,10 +209,6 @@ impl From<Truncated> for Error {
 
 type Cursor<'a> = Reader<'a, Error>;
 
-fn checked_product(count: usize, stride: usize, offset: usize, len: usize) -> Result<usize, Error> {
-    count.checked_mul(stride).ok_or(Error::Truncated { offset, needed: usize::MAX, len })
-}
-
 fn table_offset(offsets: &[u32; 10], index: usize, bytes: &[u8]) -> Result<usize, Error> {
     let value = offsets[index];
     if value == u32::MAX || value as usize >= bytes.len() {
@@ -221,45 +217,31 @@ fn table_offset(offsets: &[u32; 10], index: usize, bytes: &[u8]) -> Result<usize
     Ok(value as usize)
 }
 
-fn parse_rows<const N: usize>(bytes: &[u8], offset: usize, count: usize) -> Result<Vec<[u32; N]>, Error> {
-    let stride = N.checked_mul(4).ok_or(Error::Truncated { offset, needed: usize::MAX, len: bytes.len() })?;
-    let total = checked_product(count, stride, offset, bytes.len())?;
-    le::need(bytes, offset, total)?;
-    let mut cursor = Cursor::at(bytes, offset)?;
+/// `count` records of `N` words at the cursor, checked against the bytes left before anything is allocated.
+fn rows<const N: usize>(cursor: &mut Cursor<'_>, count: usize) -> Result<Vec<[u32; N]>, Error> {
+    cursor.require(count, 4 * N)?;
     let mut rows = Vec::new();
-    rows.try_reserve_exact(count).map_err(|_| Error::Allocation { offset, count })?;
+    rows.try_reserve_exact(count).map_err(|_| Error::Allocation { offset: cursor.pos(), count })?;
     for _ in 0..count {
-        rows.push(cursor.words::<N>()?);
+        rows.push(cursor.words()?);
     }
     Ok(rows)
 }
 
+/// A table: its count word and that many records.
 fn parse_table<const N: usize>(bytes: &[u8], offset: usize) -> Result<Vec<[u32; N]>, Error> {
     let mut cursor = Cursor::at(bytes, offset)?;
     let count = cursor.u32()? as usize;
-    parse_rows(bytes, cursor.pos(), count)
+    rows(&mut cursor, count)
 }
 
 fn parse_raw_array(bytes: &[u8], count: u32, offset: u32, record_words: u8) -> Result<DlsRawArray, Error> {
     if count == 0 {
         return Ok(DlsRawArray { count, offset, record_words, words: Vec::new() });
     }
-    let count_usize = count as usize;
-    let stride = record_words as usize * 4;
-    let offset_usize = offset as usize;
-    let total = checked_product(count_usize, stride, offset_usize, bytes.len())?;
-    le::need(bytes, offset_usize, total)?;
-    let word_count = count_usize.checked_mul(record_words as usize).ok_or(Error::Truncated {
-        offset: offset_usize,
-        needed: usize::MAX,
-        len: bytes.len(),
-    })?;
-    let mut cursor = Cursor::at(bytes, offset_usize)?;
-    let mut words = Vec::new();
-    words.try_reserve_exact(word_count).map_err(|_| Error::Allocation { offset: offset_usize, count: word_count })?;
-    for _ in 0..word_count {
-        words.push(cursor.u32()?);
-    }
+    let mut cursor = Cursor::at(bytes, offset as usize)?;
+    cursor.require(count as usize, 4 * record_words as usize)?;
+    let words = cursor.u32s(count as usize * record_words as usize)?;
     Ok(DlsRawArray { count, offset, record_words, words })
 }
 
@@ -267,26 +249,12 @@ fn parse_nested_groups(bytes: &[u8], count: u32, offset: u32) -> Result<Vec<DlsN
     if count == 0 {
         return Ok(Vec::new());
     }
-    let minimum_bytes = checked_product(count as usize, 12, offset as usize, bytes.len())?;
-    le::need(bytes, offset as usize, minimum_bytes)?;
     let mut cursor = Cursor::at(bytes, offset as usize)?;
+    cursor.require(count as usize, 12)?;
     let mut groups = Vec::new();
-    groups
-        .try_reserve_exact(count as usize)
-        .map_err(|_| Error::Allocation { offset: offset as usize, count: count as usize })?;
     for _ in 0..count {
         let header = cursor.words::<3>()?;
-        let pair_count = header[2] as usize;
-        let bytes_needed = checked_product(pair_count, 8, cursor.pos(), bytes.len())?;
-        le::need(bytes, cursor.pos(), bytes_needed)?;
-        let mut pairs = Vec::new();
-        pairs
-            .try_reserve_exact(pair_count)
-            .map_err(|_| Error::Allocation { offset: cursor.pos(), count: pair_count })?;
-        for _ in 0..pair_count {
-            pairs.push(cursor.words::<2>()?);
-        }
-        groups.push(DlsNestedGroup { header, pairs });
+        groups.push(DlsNestedGroup { header, pairs: rows(&mut cursor, header[2] as usize)? });
     }
     Ok(groups)
 }
@@ -294,28 +262,14 @@ fn parse_nested_groups(bytes: &[u8], count: u32, offset: u32) -> Result<Vec<DlsN
 fn parse_replay_stream(bytes: &[u8], offset: u32) -> Result<DlsReplayStream, Error> {
     let mut cursor = Cursor::at(bytes, offset as usize)?;
     let header = cursor.words::<7>()?;
-    let mut ten_word_records = Vec::new();
-    let mut six_word_records = Vec::new();
-    let mut pairs = Vec::new();
-    if header[0] == 6 {
-        let n10 = header[1] as usize;
-        let n6 = header[2] as usize;
-        let n2 = header[3] as usize;
-        let bytes10 = checked_product(n10, 40, cursor.pos(), bytes.len())?;
-        le::need(bytes, cursor.pos(), bytes10)?;
-        ten_word_records = parse_rows::<10>(bytes, cursor.pos(), n10)?;
-        cursor.take(bytes10)?;
-
-        let bytes6 = checked_product(n6, 24, cursor.pos(), bytes.len())?;
-        le::need(bytes, cursor.pos(), bytes6)?;
-        six_word_records = parse_rows::<6>(bytes, cursor.pos(), n6)?;
-        cursor.take(bytes6)?;
-
-        let bytes2 = checked_product(n2, 8, cursor.pos(), bytes.len())?;
-        le::need(bytes, cursor.pos(), bytes2)?;
-        pairs = parse_rows::<2>(bytes, cursor.pos(), n2)?;
-    }
-    Ok(DlsReplayStream { offset, header, ten_word_records, six_word_records, pairs })
+    let [ten, six, two] = if header[0] == 6 { [header[1], header[2], header[3]] } else { [0; 3] };
+    Ok(DlsReplayStream {
+        offset,
+        header,
+        ten_word_records: rows(&mut cursor, ten as usize)?,
+        six_word_records: rows(&mut cursor, six as usize)?,
+        pairs: rows(&mut cursor, two as usize)?,
+    })
 }
 
 /// One animation record decoded: its field words and everything they reference.
@@ -346,15 +300,7 @@ fn parse_animation_entries(bytes: &[u8], offset: usize) -> Result<Vec<DlsAnimati
 }
 
 fn entries_within(bytes: &[u8], offset: usize, mut budget: usize) -> Result<Vec<DlsAnimationEntry>, Error> {
-    let mut cursor = Cursor::at(bytes, offset)?;
-    let count = cursor.u32()? as usize;
-    let pair_bytes = checked_product(count, 8, cursor.pos(), bytes.len())?;
-    le::need(bytes, cursor.pos(), pair_bytes)?;
-    let mut pairs = Vec::new();
-    pairs.try_reserve_exact(count).map_err(|_| Error::Allocation { offset: cursor.pos(), count })?;
-    for _ in 0..count {
-        pairs.push(cursor.words::<2>()?);
-    }
+    let pairs = parse_table::<2>(bytes, offset)?;
 
     // Many pairs can point at one record whose arrays span the file, so copying per entry is unbounded: each
     // distinct record is decoded once and reused, and the words kept across all entries are capped by `budget`.
@@ -364,7 +310,7 @@ fn entries_within(bytes: &[u8], offset: usize, mut budget: usize) -> Result<Vec<
     };
     let mut decoded: HashMap<u32, DecodedRecord> = HashMap::new();
     let mut entries = Vec::new();
-    entries.try_reserve_exact(count).map_err(|_| Error::Allocation { offset, count })?;
+    entries.try_reserve_exact(pairs.len()).map_err(|_| Error::Allocation { offset, count: pairs.len() })?;
     for pair in pairs {
         let record_offset = pair[0];
         let record = match decoded.entry(record_offset) {
@@ -419,25 +365,11 @@ pub fn parse(bytes: &[u8]) -> Result<DlsFile<'_>, Error> {
 
     let mut track_cursor = Cursor::at(bytes, table_offset(&table_offsets, 1, bytes)?)?;
     let track_count = track_cursor.u32()? as usize;
-    let minimum_track_bytes = checked_product(track_count, 12, track_cursor.pos(), bytes.len())?;
-    le::need(bytes, track_cursor.pos(), minimum_track_bytes)?;
+    track_cursor.require(track_count, 12)?;
     let mut track_groups = Vec::new();
-    track_groups
-        .try_reserve_exact(track_count)
-        .map_err(|_| Error::Allocation { offset: track_cursor.pos(), count: track_count })?;
     for _ in 0..track_count {
-        let group_header = track_cursor.words::<3>()?;
-        let child_count = group_header[2] as usize;
-        let needed = checked_product(child_count, 44, track_cursor.pos(), bytes.len())?;
-        le::need(bytes, track_cursor.pos(), needed)?;
-        let mut children = Vec::new();
-        children
-            .try_reserve_exact(child_count)
-            .map_err(|_| Error::Allocation { offset: track_cursor.pos(), count: child_count })?;
-        for _ in 0..child_count {
-            children.push(track_cursor.words::<11>()?);
-        }
-        track_groups.push(DlsTrackGroup { header: group_header, children });
+        let header = track_cursor.words::<3>()?;
+        track_groups.push(DlsTrackGroup { header, children: rows(&mut track_cursor, header[2] as usize)? });
     }
 
     let table_2 = parse_table::<14>(bytes, table_offset(&table_offsets, 2, bytes)?)?
@@ -468,21 +400,10 @@ pub fn parse(bytes: &[u8]) -> Result<DlsFile<'_>, Error> {
         })
         .collect();
 
-    let mut sphere_cursor = Cursor::at(bytes, table_offset(&table_offsets, 6, bytes)?)?;
-    let sphere_count = sphere_cursor.u32()? as usize;
-    let sphere_bytes = checked_product(sphere_count, 16, sphere_cursor.pos(), bytes.len())?;
-    le::need(bytes, sphere_cursor.pos(), sphere_bytes)?;
-    let mut spheres = Vec::new();
-    spheres
-        .try_reserve_exact(sphere_count)
-        .map_err(|_| Error::Allocation { offset: sphere_cursor.pos(), count: sphere_count })?;
-    for _ in 0..sphere_count {
-        let words = sphere_cursor.words::<4>()?;
-        spheres.push(DlsSphere {
-            center: [f32::from_bits(words[0]), f32::from_bits(words[1]), f32::from_bits(words[2])],
-            radius: f32::from_bits(words[3]),
-        });
-    }
+    let spheres = parse_table::<4>(bytes, table_offset(&table_offsets, 6, bytes)?)?
+        .into_iter()
+        .map(|w| DlsSphere { center: [w[0], w[1], w[2]].map(f32::from_bits), radius: f32::from_bits(w[3]) })
+        .collect();
 
     let mut string_cursor = Cursor::at(bytes, table_offset(&table_offsets, 7, bytes)?)?;
     let string_len = string_cursor.u32()? as usize;

@@ -37,7 +37,7 @@
 //! All reads are bounds-checked against the record body, and [`parse`]
 //! requires every body to be consumed exactly.
 
-use crate::sg_framing;
+use crate::sg_framing::{self, Reader};
 
 pub use crate::sg_framing::FileKind;
 pub use crate::sg_framing::BANNER;
@@ -190,7 +190,7 @@ pub fn parse(bytes: &[u8]) -> Result<Vec<Element>, Error> {
 }
 
 fn element(rec: &Record<'_>) -> Result<Element, Error> {
-    let mut r = Reader::new(rec.body, rec.offset);
+    let mut r = Reader::new(rec);
     let out = match (rec.kind, rec.subtype) {
         (KIND_ANIMATION, SUBTYPE_ANIMATION) => Element::Animation(animation(&mut r)?),
         (KIND_RANGE, 0) => Element::Range(NamedRange { start: r.f32()?, end: r.f32()? }),
@@ -205,31 +205,25 @@ fn element(rec: &Record<'_>) -> Result<Element, Error> {
 /// it after the call.
 fn animation(r: &mut Reader<'_>) -> Result<Animation, Error> {
     let name = r.cstr()?;
-    let header_len = r.u32()?;
-    if header_len != 12 {
-        return Err(Error::BadBody { offset: r.offset, what: "animation inner header is not 12 bytes" });
-    }
-    let (controller, subtype) = (r.u32()?, r.u32()?);
-    let _third = r.u32()?;
-    let controller_len = r.u32()? as usize;
+    let (kind, subtype, controller_len) = r.header()?;
     if controller_len != r.remaining() {
-        return Err(Error::BadBody { offset: r.offset, what: "animation controller length mismatch" });
+        return Err(r.bad("animation controller length mismatch"));
     }
-    let decoded = match (controller, subtype) {
+    let decoded = match (kind, subtype) {
         (INNER_SAMPLED_PRS, SUBTYPE_SAMPLED) => sampled_prs(r)?,
-        (INNER_POSITION_XYZ, SUBTYPE_POSITION_XYZ) => Controller::PositionXyz(position_xyz(r, &name)?),
-        (INNER_SCALE, _) => Controller::Scale(scale_controller(r)?),
-        (INNER_FLOAT, _) => Controller::Float(float_controller(r)?),
+        (INNER_POSITION_XYZ, SUBTYPE_POSITION_XYZ) => Controller::PositionXyz(position_xyz(r)?),
+        (INNER_SCALE, _) => Controller::Scale(controller(r, scale_track)?),
+        (INNER_FLOAT, _) => Controller::Float(controller(r, float_track)?),
         // IK chain: the loader has no switch case for inner type 22, so it
         // skips these by the length word. Retail payloads are always empty
         // (`controller_len` 0); anything else is not this shape.
         (22, 0) => {
             if controller_len != 0 {
-                return Err(Error::BadBody { offset: r.offset, what: "IK binding carries payload" });
+                return Err(r.bad("IK binding carries payload"));
             }
             Controller::SkippedIk
         }
-        _ => return Err(Error::UnknownBinding { offset: r.offset, controller, subtype }),
+        _ => return Err(r.unknown_binding(kind, subtype)),
     };
     Ok(Animation { name, controller: decoded })
 }
@@ -244,7 +238,7 @@ fn sampled_prs(r: &mut Reader<'_>) -> Result<Controller, Error> {
     let count = r.u32()?;
     let count_usize = count as usize;
     if count_usize > (1 << 20) {
-        return Err(Error::BadBody { offset: r.offset, what: "sample count overflows" });
+        return Err(r.bad("sample count overflows"));
     }
     let rest = r.remaining();
     if rest == count_usize * 52 {
@@ -254,7 +248,7 @@ fn sampled_prs(r: &mut Reader<'_>) -> Result<Controller, Error> {
         }
         let mut samples = Vec::with_capacity(count_usize.min(1 << 16));
         for _ in 0..count_usize {
-            samples.push([r.vec4()?, r.vec4()?, r.vec4()?]);
+            samples.push(r.matrix()?);
         }
         return Ok(Controller::SampledPrs(SampledPrs { times, samples }));
     }
@@ -263,167 +257,95 @@ fn sampled_prs(r: &mut Reader<'_>) -> Result<Controller, Error> {
         let mut samples = Vec::with_capacity(count_usize + 1);
         for _ in 0..count_usize + 1 {
             times.push(r.f32()?);
-            samples.push([r.vec4()?, r.vec4()?, r.vec4()?]);
+            samples.push(r.matrix()?);
         }
         return Ok(Controller::InterleavedPrs(SampledPrs { times, samples }));
     }
     if rest == 52 {
-        return Ok(Controller::SingleMatrix { count, head: r.u32()?, matrix: [r.vec4()?, r.vec4()?, r.vec4()?] });
+        return Ok(Controller::SingleMatrix { count, head: r.u32()?, matrix: r.matrix()? });
     }
-    Err(Error::BadBody { offset: r.offset, what: "sampled PRS length matches no sample order" })
+    Err(r.bad("sampled PRS length matches no sample order"))
 }
 
 /// Inner (8, 31): three nested float controllers. The loader names them
 /// `<name>::x|y|z` and does not check the wrapper chunk, so neither do we.
-fn position_xyz(r: &mut Reader<'_>, _name: &str) -> Result<PositionXyz, Error> {
-    Ok(PositionXyz { x: nested_float(r)?, y: nested_float(r)?, z: nested_float(r)? })
+fn position_xyz(r: &mut Reader<'_>) -> Result<PositionXyz, Error> {
+    let mut axis = || framed(r, |r, _, _| controller(r, float_track));
+    Ok(PositionXyz { x: axis()?, y: axis()?, z: axis()? })
 }
 
-/// One nested controller: `[len][3 dwords][skip][payload]`. The loader skips
-/// by `skip` after the call; the skip must land exactly at the next nested
-/// controller (or the body end), which [`Reader::finish`] enforces per body
-/// and the length check below enforces per controller.
-fn nested_float(r: &mut Reader<'_>) -> Result<Track<FloatKey>, Error> {
-    let header_len = r.u32()?;
-    if header_len != 12 {
-        return Err(Error::BadBody { offset: r.offset, what: "nested controller header is not 12 bytes" });
+/// A part framed as the records are: `f` reads its body, given the header's
+/// type and subtype. The loader skips by the length after the call, so the
+/// read must land exactly at its end.
+fn framed<T>(r: &mut Reader<'_>, f: impl FnOnce(&mut Reader<'_>, u32, u32) -> Result<T, Error>) -> Result<T, Error> {
+    let (kind, subtype, length) = r.header()?;
+    let after = r.remaining().checked_sub(length).ok_or_else(|| r.bad("controller runs past the body"))?;
+    let part = f(r, kind, subtype)?;
+    if r.remaining() != after {
+        return Err(r.bad("controller length mismatch"));
     }
-    let _chunk = [r.u32()?, r.u32()?, r.u32()?];
-    let skip = r.u32()? as usize;
-    let end = r.pos + skip;
-    if end > r.body.len() {
-        return Err(Error::BadBody { offset: r.offset, what: "nested controller runs past the body" });
-    }
-    let track = float_controller(r)?;
-    if r.pos != end {
-        return Err(Error::BadBody { offset: r.offset, what: "nested controller length mismatch" });
-    }
-    Ok(track)
+    Ok(part)
 }
 
-/// A float controller: `[len][type, track_type, 1][skip]` and, when the type
-/// word is [`TRACK`], a float track of `track_type`.
-fn float_controller(r: &mut Reader<'_>) -> Result<Track<FloatKey>, Error> {
-    let header_len = r.u32()?;
-    if header_len != 12 {
-        return Err(Error::BadBody { offset: r.offset, what: "float controller header is not 12 bytes" });
-    }
-    let (track_flag, track_type) = (r.u32()?, r.u32()?);
-    let _third = r.u32()?;
-    let skip = r.u32()? as usize;
-    let end = r.pos + skip;
-    if end > r.body.len() {
-        return Err(Error::BadBody { offset: r.offset, what: "float controller runs past the body" });
-    }
-    let track =
-        if track_flag == TRACK { float_track(r, track_type)? } else { Track { before: 0, after: 0, keys: Vec::new() } };
-    if r.pos != end {
-        return Err(Error::BadBody { offset: r.offset, what: "float controller length mismatch" });
-    }
-    Ok(track)
+/// A float or scale controller: when its type word is [`TRACK`], the track
+/// `keys` reads for its track type.
+fn controller<K>(
+    r: &mut Reader<'_>,
+    keys: impl FnOnce(&mut Reader<'_>, u32) -> Result<Track<K>, Error>,
+) -> Result<Track<K>, Error> {
+    framed(r, |r, kind, track_type| match kind {
+        TRACK => keys(r, track_type),
+        _ => Ok(Track { before: 0, after: 0, keys: Vec::new() }),
+    })
 }
 
-/// A scale controller: same framing as a float controller with a scale track.
-fn scale_controller(r: &mut Reader<'_>) -> Result<Track<ScaleKey>, Error> {
-    let header_len = r.u32()?;
-    if header_len != 12 {
-        return Err(Error::BadBody { offset: r.offset, what: "scale controller header is not 12 bytes" });
-    }
-    let (track_flag, track_type) = (r.u32()?, r.u32()?);
-    let _third = r.u32()?;
-    let skip = r.u32()? as usize;
-    let end = r.pos + skip;
-    if end > r.body.len() {
-        return Err(Error::BadBody { offset: r.offset, what: "scale controller runs past the body" });
-    }
-    let track =
-        if track_flag == TRACK { scale_track(r, track_type)? } else { Track { before: 0, after: 0, keys: Vec::new() } };
-    if r.pos != end {
-        return Err(Error::BadBody { offset: r.offset, what: "scale controller length mismatch" });
-    }
-    Ok(track)
-}
-
-/// A float track: two out-of-range words, a key count, then linear
-/// (`time, value`) or Bezier (`time, value, in-tangent, out-tangent`) keys.
-fn float_track(r: &mut Reader<'_>, track_type: u32) -> Result<Track<FloatKey>, Error> {
+/// A track: two out-of-range words, a key count and the keys `key` reads.
+fn track<K>(r: &mut Reader<'_>, key: impl Fn(&mut Reader<'_>) -> Result<K, Error>) -> Result<Track<K>, Error> {
     let (before, after) = (r.i32()?, r.i32()?);
-    let key_count = r.count()?;
-    let mut keys = Vec::with_capacity(key_count.min(1 << 20));
-    for _ in 0..key_count {
+    let count = r.count()?;
+    let mut keys = Vec::with_capacity(count.min(1 << 20));
+    for _ in 0..count {
+        keys.push(key(r)?);
+    }
+    Ok(Track { before, after, keys })
+}
+
+/// Linear (`time, value`) or Bezier (`time, value, in-tangent, out-tangent`)
+/// float keys.
+fn float_track(r: &mut Reader<'_>, track_type: u32) -> Result<Track<FloatKey>, Error> {
+    track(r, |r| {
         let (time, value) = (r.f32()?, r.f32()?);
         let tangents = match track_type {
             FLOAT_LINEAR => None,
             FLOAT_BEZIER => Some((r.vec2()?, r.vec2()?)),
-            _ => return Err(Error::UnknownBinding { offset: r.offset, controller: INNER_FLOAT, subtype: track_type }),
+            _ => return Err(r.unknown_binding(INNER_FLOAT, track_type)),
         };
-        keys.push(FloatKey { time, value, tangents });
-    }
-    Ok(Track { before, after, keys })
+        Ok(FloatKey { time, value, tangents })
+    })
 }
 
-/// A scale track: two out-of-range words, a key count, then linear
-/// (`time, scale, angle, axis`) or Bezier (plus four extra vectors, in the
-/// loader's slot order 13, 7, 16, 10) keys.
+/// Linear (`time, scale, angle, axis`) or Bezier (plus four extra vectors, in
+/// the loader's slot order 13, 7, 16, 10) scale keys.
 fn scale_track(r: &mut Reader<'_>, track_type: u32) -> Result<Track<ScaleKey>, Error> {
-    let (before, after) = (r.i32()?, r.i32()?);
-    let key_count = r.count()?;
-    let mut keys = Vec::with_capacity(key_count.min(1 << 20));
-    for _ in 0..key_count {
-        let time = r.f32()?;
-        let scale = r.vec3()?;
-        let angle = r.f32()?;
-        let axis = r.vec3()?;
+    track(r, |r| {
+        let (time, scale, angle, axis) = (r.f32()?, r.vec3()?, r.f32()?, r.vec3()?);
         let extras = match track_type {
             SCALE_LINEAR => None,
-            SCALE_BEZIER => {
-                let (a, b, c, d) = (r.vec3()?, r.vec3()?, r.vec3()?, r.vec3()?);
-                // File order is slots 13, 7, 16, 10; the loader stores them
-                // in that order, so the vector keeps file order.
-                Some([a, b, c, d])
-            }
-            _ => return Err(Error::UnknownBinding { offset: r.offset, controller: INNER_SCALE, subtype: track_type }),
+            SCALE_BEZIER => Some([r.vec3()?, r.vec3()?, r.vec3()?, r.vec3()?]),
+            _ => return Err(r.unknown_binding(INNER_SCALE, track_type)),
         };
-        keys.push(ScaleKey { time, scale, angle, axis, extras });
-    }
-    Ok(Track { before, after, keys })
+        Ok(ScaleKey { time, scale, angle, axis, extras })
+    })
 }
-
-type Reader<'a> = sg_framing::Reader<'a>;
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sg_framing::RECORD_HEADER_LEN;
+    use crate::sg_framing::fixture::{f32s, file, framed};
 
-    /// A file from `(kind, subtype, body)` records.
-    fn file(records: &[(u32, u32, Vec<u8>)]) -> Vec<u8> {
-        let mut out = BANNER.to_vec();
-        for (kind, subtype, body) in records {
-            for word in [RECORD_HEADER_LEN, *kind, *subtype, 1, body.len() as u32] {
-                out.extend_from_slice(&word.to_le_bytes());
-            }
-            out.extend_from_slice(body);
-        }
-        out
-    }
-
-    fn f32s(values: &[f32]) -> Vec<u8> {
-        values.iter().flat_map(|v| v.to_le_bytes()).collect()
-    }
-
-    /// A 6/21 body head: name, `[12][type, subtype, 1]` and the controller
-    /// bytes (the length word is filled in by `animation`'s caller here).
+    /// A 6/21 body: the name and the framed controller.
     fn binding(name: &str, controller: u32, subtype: u32, payload: &[u8]) -> Vec<u8> {
-        let mut b = name.as_bytes().to_vec();
-        b.push(0);
-        b.extend_from_slice(&12u32.to_le_bytes());
-        b.extend_from_slice(&controller.to_le_bytes());
-        b.extend_from_slice(&subtype.to_le_bytes());
-        b.extend_from_slice(&1u32.to_le_bytes());
-        b.extend_from_slice(&(payload.len() as u32).to_le_bytes());
-        b.extend_from_slice(payload);
-        b
+        [name.as_bytes(), &[0], &framed(controller, subtype, payload)].concat()
     }
 
     fn float_controller_bytes(track_type: u32, keys: &[f32]) -> Vec<u8> {
@@ -437,13 +359,7 @@ mod tests {
                 track.extend(f32s(&[0.0, 0.0, 0.0, 0.0]));
             }
         }
-        let mut b = 12u32.to_le_bytes().to_vec();
-        b.extend_from_slice(&TRACK.to_le_bytes());
-        b.extend_from_slice(&track_type.to_le_bytes());
-        b.extend_from_slice(&1u32.to_le_bytes());
-        b.extend_from_slice(&(track.len() as u32).to_le_bytes());
-        b.extend_from_slice(&track);
-        b
+        framed(TRACK, track_type, &track)
     }
 
     #[test]
@@ -469,15 +385,7 @@ mod tests {
     #[test]
     fn position_scale_and_float_bindings() {
         let axis = float_controller_bytes(FLOAT_LINEAR, &[0.0, 22.5]);
-        let mut position = Vec::new();
-        for _ in 0..3 {
-            position.extend_from_slice(&12u32.to_le_bytes());
-            position.extend_from_slice(&11u32.to_le_bytes());
-            position.extend_from_slice(&24u32.to_le_bytes());
-            position.extend_from_slice(&1u32.to_le_bytes());
-            position.extend_from_slice(&(axis.len() as u32).to_le_bytes());
-            position.extend_from_slice(&axis);
-        }
+        let position = framed(11, 24, &axis).repeat(3);
         let scale_track = {
             let mut t = 0i32.to_le_bytes().to_vec();
             t.extend_from_slice(&0i32.to_le_bytes());
@@ -485,12 +393,7 @@ mod tests {
             t.extend(f32s(&[0.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 1.0]));
             t
         };
-        let mut scale = 12u32.to_le_bytes().to_vec();
-        scale.extend_from_slice(&TRACK.to_le_bytes());
-        scale.extend_from_slice(&SCALE_LINEAR.to_le_bytes());
-        scale.extend_from_slice(&1u32.to_le_bytes());
-        scale.extend_from_slice(&(scale_track.len() as u32).to_le_bytes());
-        scale.extend_from_slice(&scale_track);
+        let scale = framed(TRACK, SCALE_LINEAR, &scale_track);
         let bytes = file(&[
             (
                 KIND_ANIMATION,

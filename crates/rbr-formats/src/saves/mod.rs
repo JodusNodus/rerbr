@@ -278,8 +278,8 @@ impl From<Truncated> for Error {
 /// A cursor over the game's stream of words.
 pub(crate) type Reader<'a> = le::Reader<'a, Error>;
 
-/// The save tags and the unread tail, on top of the shared little-endian cursor.
-impl<'a> Reader<'a> {
+/// The save tags, on top of the shared little-endian cursor.
+impl Reader<'_> {
     /// The next four bytes, checked against the game's tag word.
     pub(crate) fn tag(&mut self, want: [u8; 4]) -> Result<(), Error> {
         let at = self.pos();
@@ -288,16 +288,6 @@ impl<'a> Reader<'a> {
             return Err(Error::Tag { at, found, want });
         }
         Ok(())
-    }
-
-    /// The next `N` bytes.
-    pub(crate) fn array<const N: usize>(&mut self) -> Result<[u8; N], Error> {
-        Ok(self.take(N)?.try_into().unwrap())
-    }
-
-    /// The bytes the cursor has not read yet.
-    pub(crate) fn rest(&mut self) -> &'a [u8] {
-        self.take(self.remaining()).expect("what remains in scope is there")
     }
 }
 
@@ -383,7 +373,7 @@ mod tests {
         r.tag(*b"TESQ").unwrap();
         assert_eq!(r.tag(*b"ITPO"), Err(Error::Tag { at: 4, found: *b"extr", want: *b"ITPO" }));
         assert_eq!(r.pos(), 8);
-        assert_eq!(r.rest(), b"a");
+        assert_eq!(r.rest().unwrap(), b"a");
         assert_eq!(r.pos(), 9);
     }
 

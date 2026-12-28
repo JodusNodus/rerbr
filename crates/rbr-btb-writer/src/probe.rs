@@ -6,6 +6,7 @@
 //! apart at the crossing. Stacked: another surface 0.5 to 50 mm under the top. Also the driveline's turns over 37°
 //! between points (a line doubling back) and the fullest collision cell (over 65536 corners its 16-bit index wraps).
 
+use crate::geometry::{face_normal, length};
 use rbr_formats::{col, trk};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -106,9 +107,8 @@ pub fn run(dir: &Path) -> Result<(), String> {
     for cell in &col.cells {
         for t in &cell.tree.triangles {
             let p = t.vertices.map(|i| cell.vertices[i as usize].map(f64::from));
-            let (u, v) = ([0, 1, 2].map(|k| p[1][k] - p[0][k]), [0, 1, 2].map(|k| p[2][k] - p[0][k]));
-            let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
-            let l = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+            let n = face_normal(p);
+            let l = length(n);
             if l > 1e-12 && (n[2] / l).abs() >= 0.5 {
                 faces.push(Face { p, n: n.map(|x| x / l * n[2].signum()) });
             }

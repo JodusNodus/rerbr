@@ -2,7 +2,7 @@
 //! Settings page's download and `rerbr --download-ngp`, which change no game folder.
 
 use std::fs;
-use std::io::{Cursor, Read};
+use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
@@ -137,9 +137,7 @@ pub(crate) fn is_ngp_archive(bytes: &[u8]) -> bool {
     let Ok(mut zip) = rbz::ZipArchive::new(Cursor::new(bytes)) else {
         return false;
     };
-    let mut text = Vec::new();
-    rbz::by_name(&mut zip, "Physics/physics.lsp").is_ok_and(|mut f| f.read_to_end(&mut text).is_ok())
-        && has_ngp_revision(&text)
+    rbz::read(&mut zip, "Physics/physics.lsp").is_ok_and(|lsp| has_ngp_revision(&lsp))
 }
 
 #[cfg(test)]
