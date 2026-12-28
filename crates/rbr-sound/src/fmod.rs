@@ -622,6 +622,7 @@ impl FmodCar {
     /// Clears the car's own engine loops of the noise they were recorded under, in the car (`crate::cabin`). A bank's
     /// recordings stay as they are.
     pub fn clear_engine(&mut self) {
+        use crate::cabin::engine;
         let mut jobs = Vec::new();
         for (l, slot) in self.loop_waves().iter().zip(&self.slots) {
             if let (Some(cycles), Role::Engine(false)) = (l.cycles, slot.role) {
@@ -631,8 +632,9 @@ impl FmodCar {
                 jobs.push((l.list[0].clone(), cycles as usize, on));
             }
         }
+        let fires = engine::fires(jobs.iter().map(|(wave, cycles, _)| (&**wave, *cycles)));
         let cleared: Vec<_> = std::thread::scope(|s| {
-            let clear = |(wave, cycles, on): &(Arc<Wave>, usize, bool)| crate::cabin::engine::clear(wave, *cycles, *on);
+            let clear = |(wave, cycles, on): &(Arc<Wave>, usize, bool)| engine::clear(wave, *cycles, fires, *on);
             let threads: Vec<_> = jobs
                 .chunks(jobs.len().div_ceil(4).max(1))
                 .map(|part| s.spawn(move || part.iter().map(clear).collect::<Vec<_>>()))

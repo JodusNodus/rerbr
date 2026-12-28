@@ -41,60 +41,96 @@ const TONE_RANGE: [f32; 2] = [0.6, 2.8];
 /// How sharp [`pulses`] are, how much each firing's differ, and the most firings a cycle has.
 const SHARP: f32 = 4.0;
 const UNEVEN: f32 = 0.15;
+/// From 354 Hz up, how strong what differs from cylinder to cylinder is against what they share, as a gain: in 30 cabins
+/// the half orders stand 6 dB under the firing's multiples; our loops had none. Set 2 dB higher, as two loops that cross
+/// over differ each in its own way.
+const CYLINDERS: f32 = 0.6;
+/// How early or late a cylinder's pulse can come, in firings, as its pipe is shorter or longer: cylinders that differ in
+/// strength alone make the whole engine throb.
+const EARLY: f32 = 0.6;
 const MOST_FIRES: usize = 12;
 
-/// `wave`, a loop of `cycles` whole engine cycles at a throttle `on` or off, as the cabin has it, [`super::RAISED`] over its own level.
-pub(crate) fn clear(wave: &Wave, cycles: usize, on: bool) -> Arc<Wave> {
-    let x = &wave.samples;
+/// What the `cycles` engine cycles of the loop `x` have in common.
+fn cycle(x: &[f32], cycles: usize) -> Vec<f32> {
     let period = x.len() as f64 / cycles as f64;
     let points = period.ceil() as usize;
     let mean = |p: usize| {
         let at = |c: usize| interpolate(x, true, (c as f64 + p as f64 / points as f64) * period, 1.0);
         (0..cycles).map(at).sum::<f32>() / cycles as f32
     };
-    let cycle: Vec<f32> = (0..points).map(mean).collect();
+    (0..points).map(mean).collect()
+}
+
+/// How often the engine whose `loops` (with their cycles) these are fires in a cycle: what most of them say, as an idle's
+/// second harmonic can be the stronger.
+pub(crate) fn fires<'a>(loops: impl Iterator<Item = (&'a Wave, usize)>) -> usize {
+    let mut votes = [0; MOST_FIRES + 1];
+    loops.for_each(|(wave, cycles)| votes[firing(&cycle(&wave.samples, cycles))] += 1);
+    (1..=MOST_FIRES).max_by_key(|k| votes[*k]).unwrap_or(1)
+}
+
+/// `wave`, a loop of `cycles` whole engine cycles with `fires` firings each, at a throttle `on` or off, as the cabin has
+/// it, [`super::RAISED`] over its own level.
+pub(crate) fn clear(wave: &Wave, cycles: usize, fires: usize, on: bool) -> Arc<Wave> {
+    let x = &wave.samples;
+    let period = x.len() as f64 / cycles as f64;
+    let cycle = cycle(x, cycles);
+    let points = cycle.len();
     let turn = |i: usize| (i as f64 / period).fract() * points as f64;
-    let tone: Vec<f32> = (0..x.len()).map(|i| interpolate(&cycle, true, turn(i), 1.0)).collect();
+    let spread = |cycle: &[f32]| -> Vec<f32> { (0..x.len()).map(|i| interpolate(cycle, true, turn(i), 1.0)).collect() };
+    let shared = shared(&cycle, fires);
+    let (tone, shared_tone) = (spread(&cycle), spread(&shared));
+    let differs: Vec<f32> = tone.iter().zip(&shared_tone).map(|(t, s)| t - s).collect();
     let noise: Vec<f32> = x.iter().zip(&tone).map(|(x, t)| x - t).collect();
-    let pulses = pulses(&cycle, cycles, x.len());
+    let sharp = sharp(&shared);
+    let (pulses, uneven) = (pulses(&sharp, fires, cycles, x.len()), spread(&uneven(&sharp, fires)));
 
     let whole = rms(x);
     let levels = if on { ON } else { OFF };
     let target = |db: f32| whole * 10f32.powf(db / 20.0);
     let mut out = vec![0.0; x.len()];
     let mut add = |band: &[f32], gain: f32| out.iter_mut().zip(band).for_each(|(o, s)| *o += s * gain);
-    let split = |x: &[f32]| bands(x, wave.rate);
-    for (band, (tone, (pulses, noise))) in
-        split(&tone).iter().zip(split(&pulses).iter().zip(&split(&noise))).enumerate()
-    {
-        let quiet = |level: f32| level.max(1e-3);
-        add(noise, (target(levels.noise[band]) / quiet(rms(noise))).min(1.0));
+    let quiet = |level: f32| level.max(1e-3);
+    let [tone, shared, differs, pulses, uneven, noise] =
+        [&tone, &shared_tone, &differs, &pulses, &uneven, &noise].map(|x| bands(x, wave.rate));
+    for band in 0..BANDS {
+        add(&noise[band], (target(levels.noise[band]) / quiet(rms(&noise[band]))).min(1.0));
         if levels.tone[band].is_nan() {
-            add(tone, 1.0);
+            add(&tone[band], 1.0);
             continue;
         }
-        let (want, has) = (target(levels.tone[band]), rms(tone));
-        let gain = (want / quiet(has)).clamp(TONE_RANGE[0], TONE_RANGE[1]);
-        add(tone, gain);
-        let missing = (want.powi(2) - (has * gain).powi(2)).max(0.0).sqrt();
-        add(pulses, missing / quiet(rms(pulses)));
+        // What the loop has of each part, as far as it goes, and the rest from the pulses.
+        let all = target(levels.tone[band]) / (1.0 + CYLINDERS * CYLINDERS).sqrt();
+        for (want, has, more) in [(all, &shared, &pulses), (all * CYLINDERS, &differs, &uneven)] {
+            let gain = (want / quiet(rms(&has[band]))).clamp(TONE_RANGE[0], TONE_RANGE[1]);
+            add(&has[band], gain);
+            let missing = (want.powi(2) - (rms(&has[band]) * gain).powi(2)).max(0.0).sqrt();
+            add(&more[band], missing / quiet(rms(&more[band])));
+        }
     }
     let raised = super::RAISED + if on { 0.0 } else { overrun(period, wave.rate) };
     let level = whole / rms(&out).max(1e-3) * 10f32.powf(raised / 20.0);
     Arc::new(Wave { rate: wave.rate, samples: out.iter().map(|s| s * level).collect() })
 }
 
-/// The tone's firing sharpened to pulses, which have harmonics as high as the band goes: every firing the same but for a
-/// little ([`UNEVEN`]), so they stand on the firing's multiples as a real engine's do, and not on every half order.
-fn pulses(cycle: &[f32], cycles: usize, len: usize) -> Vec<f32> {
-    let fires = firing(cycle);
+/// What every firing of a `cycle` with `fires` of them has in common.
+fn shared(cycle: &[f32], fires: usize) -> Vec<f32> {
     let step = cycle.len() as f64 / fires as f64;
     let mean = |p: usize| {
         (0..fires).map(|k| interpolate(cycle, true, p as f64 + k as f64 * step, 1.0)).sum::<f32>() / fires as f32
     };
-    let even: Vec<f32> = (0..cycle.len()).map(mean).collect();
-    let peak = even.iter().fold(1e-3f32, |m, s| m.max(s.abs()));
-    let sharp: Vec<f32> = even.iter().map(|s| (SHARP * s / peak).exp()).collect();
+    (0..cycle.len()).map(mean).collect()
+}
+
+/// The firing `shared` by the cylinders sharpened to a pulse, which has harmonics as high as the band goes.
+fn sharp(shared: &[f32]) -> Vec<f32> {
+    let peak = shared.iter().fold(1e-3f32, |m, s| m.max(s.abs()));
+    shared.iter().map(|s| (SHARP * s / peak).exp()).collect()
+}
+
+/// `cycles` of the pulses `sharp`, `len` samples long, every firing the same but for a little ([`UNEVEN`]), so they stand
+/// on the firing's multiples as a real engine's do.
+fn pulses(sharp: &[f32], fires: usize, cycles: usize, len: usize) -> Vec<f32> {
     let mut rng = Rng::new(0x2f1b);
     let all = cycles * fires;
     let strength: Vec<f32> = (0..all).map(|_| 1.0 + UNEVEN * (rng.rand() as f32 / 16384.0 - 1.0)).collect();
@@ -103,9 +139,29 @@ fn pulses(cycle: &[f32], cycles: usize, len: usize) -> Vec<f32> {
         let fire = turn * fires as f64;
         let (k, t) = (fire as usize, fire.fract() as f32);
         let strength = strength[k % all] * (1.0 - t) + strength[(k + 1) % all] * t;
-        interpolate(&sharp, true, turn.fract() * cycle.len() as f64, 1.0) * strength
+        interpolate(sharp, true, turn.fract() * sharp.len() as f64, 1.0) * strength
     };
     (0..len).map(at).collect()
+}
+
+/// A cycle of what the cylinders do not share, made of the pulses `sharp`: each its own strength and its own delay, up to
+/// [`EARLY`]. The half orders alone.
+fn uneven(sharp: &[f32], fires: usize) -> Vec<f32> {
+    let mut rng = Rng::new(0x2f1b);
+    let mut any = || rng.rand() as f32 / 16384.0 - 1.0;
+    let cylinders: Vec<(f32, f32)> = (0..fires).map(|_| (any(), EARLY * any())).collect();
+    let step = sharp.len() as f32 / fires as f32;
+    let at = |i: usize| {
+        let (k, t) = ((i as f32 / step) as usize, (i as f32 / step).fract());
+        let of = |k: usize| {
+            let (strength, early) = cylinders[k % fires];
+            let at = (i as f32 + early * step).rem_euclid(sharp.len() as f32);
+            strength * interpolate(sharp, true, f64::from(at), 1.0)
+        };
+        of(k) * (1.0 - t) + of(k + 1) * t
+    };
+    let cycle: Vec<f32> = (0..sharp.len()).map(at).collect();
+    cycle.iter().zip(shared(&cycle, fires)).map(|(c, s)| c - s).collect()
 }
 
 /// How often the engine fires in a cycle: the strongest of the cycle's first [`MOST_FIRES`] harmonics.
@@ -197,7 +253,7 @@ mod tests {
         }
     }
 
-    /// The added harmonics stand on the firing's multiples: four a cycle here.
+    /// The added harmonics stand on the firing's multiples, four a cycle here, and what differs by cylinder on the others.
     #[test]
     fn pulses_stand_on_the_firing() {
         let cycle: Vec<f32> = (0..2205)
@@ -207,13 +263,16 @@ mod tests {
             })
             .collect();
         assert_eq!(firing(&cycle), 4);
-        let made = pulses(&cycle, 20, 44_100);
-        let line = |order: usize| {
+        let sharp = sharp(&shared(&cycle, 4));
+        let line = |made: &[f32], order: usize| {
             let turn = |i: usize| (order * i) as f32 / 2205.0 * std::f32::consts::TAU;
             let sums = [f32::cos, f32::sin].map(|f| made.iter().enumerate().map(|(i, s)| s * f(turn(i))).sum::<f32>());
             sums[0].hypot(sums[1])
         };
-        assert!(line(16) > 10.0 * line(15) && line(16) > 10.0 * line(14));
+        let of = |made: Vec<f32>| [14, 15, 16].map(|order| line(&made, order));
+        let (even, uneven) = (of(pulses(&sharp, 4, 20, 44_100)), of(uneven(&sharp, 4)));
+        assert!(even[2] > 10.0 * even[1] && even[2] > 10.0 * even[0], "{even:?}");
+        assert!(uneven[1].min(uneven[0]) > 10.0 * uneven[2], "{uneven:?}");
     }
 
     /// Off the throttle the loops are louder than they were, but not at idle.
@@ -223,14 +282,14 @@ mod tests {
         assert_eq!([900.0, 1900.0, 3600.0, 8000.0].map(turning), [0.0, 0.0, OVERRUN, OVERRUN]);
         // 20 cycles a second are 2400 rpm.
         let wave = loop_of(1.0);
-        let [on, off] = [true, false].map(|on| rms(&clear(&wave, 20, on).samples));
+        let [on, off] = [true, false].map(|on| rms(&clear(&wave, 20, 4, on).samples));
         assert!((20.0 * (off / on).log10() - turning(2400.0)).abs() < 0.01);
     }
 
     #[test]
     fn the_noise_goes_down_and_the_harmonics_come_up() {
         let wave = loop_of(1.0);
-        let out = clear(&wave, 20, true);
+        let out = clear(&wave, 20, 4, true);
         assert_eq!(out.samples.len(), wave.samples.len());
         assert!((20.0 * (rms(&out.samples) / rms(&wave.samples)).log10() - super::super::RAISED).abs() < 0.01);
         // What repeats from cycle to cycle and what does not, from 1.4 to 2.8 kHz.

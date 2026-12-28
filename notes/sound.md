@@ -89,6 +89,13 @@ cars' road and wind too; the tyre loops added it again, as loud as the engine fr
   0.6 on gravel, 50 cabins 0.2 to 0.3; now 0.43 to 0.57, the 205's rest is its anti-lag; `beats.py`). Body: a strut's jolts on five modes from 41 to 176 Hz, and a big one also knocks
   from 400 to 800 Hz: 17 gravel cabins have 1 to 3.7 knocks a second, the biggest loudest at 500 Hz to 1 kHz (their cameras lose what
   is under 120 Hz, so the low modes are not measured). Our struts jump by 0.5 m/s in 20 ms 1.3 to 2.4 times a second on gravel.
+- No two cylinders alike (`CYLINDERS`, `EARLY`): the loop's tone is split into what every firing shares and what differs by cylinder, and from 354 Hz
+  up the second is brought to 6 dB under the first, from the loop as far as it goes, then from pulses of each cylinder's own strength and delay.
+  In 28 cabins without a voice the half orders hold -6.1 and -5.5 dB of the octaves at 500 Hz and 1 kHz, ours held -8.3 and -6.7 (nearly all of it
+  noise), now -6.4 and -5.3 (`parts.py`). By strength alone the engine throbbed at 30 to 100 Hz more than any recording. How many firings a cycle has is what
+  most of a car's loops say: at idle the second harmonic is the stronger.
+- Measuring: `measure.track` from 2500 rpm locks to half an engine's speed more often than not (our renders' logs show it); `rpm.py` is right 93 to 98 %
+  of the time. Noise between the lines and levels do not depend on it, shares by order do.
 - `cabin/idle.rs`: an idling engine hunts by 1 % (standard deviation) at about 0.5 Hz, only in what our loops play. Seven real waits: 0.8 to
   1.1 % in the Golf, M3 and 208, 2.6 to 3.5 % in four others (`hunt.py`); our engine model idles to the digit. A start's level under the drive was
   right already (205 22 dB; real ones 15 to 23, `starts.py`).
