@@ -753,8 +753,8 @@ Progress, timing and the race flow come from the 1.02 loop as for NGP (`CarState
   parked NGP car reports, as for NGP), a change from the pause menu, the racing gate and the pause. On this car the
   wheel's force is always the line (linearity 100) whatever the "From the tyres" switch says, without the road texture
   (its bumps are in the tyres' loads): the viewer reads `--physics physical` from the live command
-  (`Options::physical`, `Model::linearity`), the launcher's per-car advice and the pause page do too (no "NGP 7"
-  choice there), and NGP's curve stays only the encoding between the step and the wheel thread. The menu's FORCE
+  (`Options::physical`, `Model::linearity`), the launcher's per-car advice and the pause page do too (no force
+  choice shown there), and NGP's curve stays only the encoding between the step and the wheel thread. The menu's FORCE
   reaches `Live::set_ffb_model`, which switches this car's parts on trial (below) and nothing else. Test: `live::tests::the_physical_car_s_force_takes_the_wheel_settings`
   (RSF 101); the sensitivity and linearity are `rbr_input::ffb`'s own tests (the curve is NGP's).
   Gaps left: the steering-load histogram (`[ffb_load]`, the controls page's "maxed out" help) is keyed by car, not

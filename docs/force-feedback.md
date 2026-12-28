@@ -5,8 +5,10 @@ steering rack, smooths it, and puts it through a curve that flattens it towards 
 Experimental "Force feedback: From the tyres" switch builds the force the way Assetto Corsa EVO does. It changes only
 what the wheel feels. The car drives the same, and records, ghosts and championship results are kept.
 
-You can also switch while driving: the pause menu's Force feedback page has Force (NGP 7 or From the tyres) and, with
-From the tyres on an NGP car, Road texture. The change starts when you resume, so you can compare them on the
+ReRBR's own physical car always takes its force from the tyres, so these switches show only with NGP 7 as the car model.
+
+You can also switch while driving: on an NGP car the pause menu's Force feedback page has Force (NGP 7 or From the tyres)
+and, with From the tyres, Road texture. The change starts when you resume, so you can compare them on the
 same corner, and it is kept for the next drive.
 
 ## What it does
@@ -60,9 +62,10 @@ tyres" is on. If the wheel's smoothing setting is high, it smooths the texture a
 
 ## Trials on the physical car
 
-Three switches add something the physical car's force leaves out. They are off by default, each works on its own, and they
-do nothing on an NGP car. Find them in the launcher under Settings, Experimental force feedback, and in the pause menu's Force feedback
-page, so you can stop at a corner, switch one and drive on. The car drives the same with any of them, and records are kept.
+Three switches add something the physical car's force leaves out. They are off by default and each works on its own. With
+Experimental (Physical) as the car model, find them in the launcher under Settings, Experimental force feedback, and in
+the pause menu's Force feedback page, so you can stop at a corner, switch one and drive on. The car drives the same with
+any of them, and records are kept.
 
 - **Drive shafts.** The normal force treats a front wheel as if it were bolted to its hub. In a front- or four-wheel-drive
   car the drive shaft and the brake each hold it differently, which changes how hard the throttle tugs at the steering.

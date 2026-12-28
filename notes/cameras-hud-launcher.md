@@ -625,9 +625,10 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   car's percentage), "Use suggested (X %)" (sets Sensitivity on the player's select; shown with 20 s of load and a
   suggestion other than the sensitivity; "the most" at 500 %), Strength (every car, 0-100 % by 5, live through
   `Wheel::set_strength`, `[ffb] strength`), Smoothing (every car, off to 10 ms by 2, live through
-  `Wheel::set_smoothing`, `[ffb] smoothing`), the force model (2026-11-23, `ffb::Model`: Force "NGP 7" / "From the
-  tyres" (each car's own levers), and with the tyres' on NGP's car Road texture off / on;
-  Left/Right switch; `[ffb] tyres`, `surface`, the launcher's Experimental switches, re-read after the
+  `Wheel::set_smoothing`, `[ffb] smoothing`), the force model (2026-11-23, `ffb::Model`: on NGP's car Force "NGP 7" /
+  "From the tyres" (each car's own levers), and with the tyres' Road texture off / on; on the physical car, whose force
+  is no choice and so not shown (user, 2026-12-28), its parts on trial off / on; the launcher shows the same by the
+  chosen car model; Left/Right switch; `[ffb] tyres`, `surface`, `shafts`, `spin`, `column`, the launcher's Experimental switches, re-read after the
   drive with the strength and smoothing; the viewer sends realtime FORCE with the bits, the standalone takes it in
   the clock or replay loop before the next frame, `Live::set_ffb_model`, with the command's texture weight or 1, and logs it; the wheel's linearity follows, `Wheel::set_linearity`), "Use the global sensitivity"
   (the car's own dropped)
