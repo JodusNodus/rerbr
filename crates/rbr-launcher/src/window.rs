@@ -37,7 +37,7 @@ impl Form {
             .map(|m| (m.size().width, m.size().height))
             .chain([(full.width, full.height)])
             .chain(COMMON_SIZES.into_iter().filter(|&(w, h)| w <= full.width && h <= full.height))
-            .chain([self.size])
+            .chain([self.display.size])
             .collect();
         sizes.sort_by_key(|&(w, h)| std::cmp::Reverse((w * h, w)));
         sizes.dedup();

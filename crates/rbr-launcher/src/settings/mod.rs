@@ -6,25 +6,17 @@ use rbr_input::bindings::Bindings;
 use rbr_input::ffb;
 use rbr_input::shifter::{CarBox, Engagement};
 use rbr_render::camera_prefs::CameraPrefs;
-use rbr_render::coords;
 use rbr_render::glass::model::Switch;
 use rbr_render::hud;
-use rbr_render::mirrors::Rate;
-use rbr_render::options::named;
-use rbr_render::present::Present;
-use rbr_render::renderer::{AntiAliasing, CockpitLighting, Detail, ReflectionScale};
 
 use crate::catalog::{Car, TyreChoice, WEARS};
 use crate::codriver_page::Codriver;
-use crate::display_page::{FRAME_CAPS, HDR_PAPER_WHITES, HDR_PEAKS};
+use crate::display_page::Display;
 use crate::ghosts::GhostChoice;
-use crate::graphics_page::{Grass, WetRoads, RENDER_SCALES};
+use crate::graphics_page::{Graphics, Quality};
 use crate::hud_page;
 use crate::physics::PhysicsProfile;
-use crate::screen_page::{
-    parse_aspect, ScreenUnits, SCREEN_DIAGONAL_RANGE, SCREEN_DISTANCE_RANGE, SCREEN_RADIUS_RANGE, TRIPLE_ANGLE_RANGE,
-    TRIPLE_BEZEL_RANGE, TRIPLE_DIAGONAL_RANGE, TRIPLE_DISTANCE_RANGE,
-};
+use crate::screen_page::Screen;
 use crate::sound_page::Sound;
 use crate::time_of_day::StartTime;
 #[cfg(test)]
@@ -44,24 +36,9 @@ pub use weather::{parse_wetness, wetness_name, WeatherChoice, CLOUDS, FOGS, RAIN
 
 use keys::{choice, joined_ids, joined_names, on_off, text, Keys};
 
-const DEFAULT_SIZE: (u32, u32) = (1280, 720);
-
 /// `minutes` past midnight as `HH:MM`.
 pub fn clock_text(minutes: u32) -> String {
     format!("{:02}:{:02}", minutes / 60, minutes % 60)
-}
-
-/// Parses `triple_monitors`' `LEFT,CENTRE,RIGHT` names; empty or unset is the one wide display.
-fn parse_monitors(text: &str) -> Option<[String; 3]> {
-    let mut parts = text.split(',').map(|part| part.trim().to_owned());
-    let monitors = [parts.next()?, parts.next()?, parts.next()?];
-    (parts.next().is_none() && monitors.iter().all(|name| !name.is_empty())).then_some(monitors)
-}
-
-/// Parses `WxH`.
-fn parse_size(text: &str) -> Option<(u32, u32)> {
-    let (w, h) = text.split_once('x')?;
-    Some((w.parse().ok()?, h.parse().ok()?))
 }
 
 /// The launcher's last selection, the viewer's bindings and its force feedback (the `[ffb]` section).
@@ -109,82 +86,16 @@ pub struct Settings {
     pub tyre_start: Option<TyreStart>,
     /// The physical car's air temperature, °C (`rbr-standalone --air-temp`); none takes the stage's.
     pub air: Option<i32>,
-    pub size: Option<(u32, u32)>,
-    /// Every view's horizontal field of view, degrees (`viewer --fov`).
-    pub fov: Option<f32>,
-    /// The chase view's field of view, degrees (`viewer --chase-fov`).
-    pub chase_fov: Option<f32>,
+    pub display: Display,
     pub sound: Sound,
     pub codriver: Codriver,
     pub hud: hud::options::Options,
     /// The wiper switch at the start (`viewer --wipers`).
     pub wipers: Option<Switch>,
-    /// The Quality section's switches ([`Graphics`]), each kept under its name.
-    pub grass: Option<Grass>,
-    pub windscreen: Option<bool>,
-    pub motion_blur: Option<bool>,
-    /// Kept as `road_relief`.
-    pub relief: Option<bool>,
-    /// One of [`RENDER_SCALES`].
-    pub render_scale: Option<u32>,
-    /// The frame's anti-aliasing (`viewer --anti-aliasing`): `taa` or `off`, the latter only with a 100% render
-    /// scale ([`graphics_page::RENDER_CHOICES`]). None reads as TAA.
-    pub anti_aliasing: Option<AntiAliasing>,
-    /// The wet roads (`viewer --enhance wet`, `--reflections`).
-    pub wet_roads: Option<WetRoads>,
-    /// The additions' detail (`viewer --detail`).
-    pub detail: Option<Detail>,
-    /// The cockpit interior's light (`viewer --cockpit-lighting`).
-    pub cockpit_lighting: Option<CockpitLighting>,
-    /// The car's and the stage's textures upscaled (`viewer --upscale-textures`).
-    pub upscale_textures: Option<bool>,
-    /// The driving window's frame presentation (`viewer --present`).
-    pub present: Option<Present>,
-    /// The driving window's frame cap (`viewer --max-fps`; 0: none), one of [`FRAME_CAPS`].
-    pub max_fps: Option<u32>,
-    /// The cockpit's mirrors drawn (`viewer --mirrors`). Files from before the reflection keys hold `1`, `2` or `3`
-    /// (on, at that rate: [`Settings::reflection_rate`]) or `off`.
-    pub mirrors: Option<bool>,
-    /// How often the dynamic reflections update (`viewer --reflection-rate`; key `reflection_updates`).
-    pub reflection_rate: Option<Rate>,
-    /// Their resolution (`viewer --reflection-res`; key `reflection_resolution`).
-    pub reflection_scale: Option<ReflectionScale>,
-    /// The driving window fills the monitor (`viewer --fullscreen`).
-    pub fullscreen: Option<bool>,
-    /// Fullscreen's resolution (`viewer --resolution`; key `fullscreen_size`, `WxH` or `native`): `Some(None)` native.
-    pub fullscreen_size: Option<Option<(u32, u32)>>,
-    /// Triple screens (`viewer --triple`); off by default, the field of view is the centre screen's.
-    pub triple: Option<bool>,
-    /// Each screen's diagonal, inches (27 by default, 10 to 65).
-    pub triple_diagonal: Option<f32>,
-    /// The frame around each screen's image, millimetres (10 by default, 0 to 60).
-    pub triple_bezel: Option<f32>,
-    /// From the eye to the centre screen, centimetres (70 by default, 30 to 200).
-    pub triple_distance: Option<f32>,
-    /// The side screens' turn, degrees; `None` faces them at the eye (`auto`, the default; 0 to 90).
-    pub triple_angle: Option<Option<f32>>,
-    /// The three monitors' names (left, centre, right); none: one wide display.
-    pub triple_monitors: Option<[String; 3]>,
-    /// One curved panel (`viewer --curved`); off by default, triple wins when both are on.
-    pub curved: Option<bool>,
-    /// The curved or single screen's diagonal, inches (34 by default, 24 to 65).
-    pub screen_diagonal: Option<f32>,
-    /// The curved panel's radius, millimetres (1800 by default, 800 to 4000).
-    pub screen_radius: Option<f32>,
-    /// From the eye to the panel's middle, centimetres (70 by default, 30 to 200).
-    pub screen_distance: Option<f32>,
-    /// The aspect ratio the field-of-view math uses (`screen_page`): Auto, or `W:H`.
-    pub screen_aspect: Option<(u32, u32)>,
-    /// The distance sliders' units (`screen_page`); cm unless `in`.
-    pub screen_units: Option<ScreenUnits>,
-    /// The in-car views' field of view follows the screen's size and distance (`screen_page`); off by default.
-    pub fov_from_screen: Option<bool>,
-    /// The driving window shows the highlights past an HDR display's SDR white (`viewer --hdr`).
-    pub hdr: Option<bool>,
-    /// HDR10's and scRGB's paper white and peak, cd/m2 (`viewer --hdr-paper-white`, `--hdr-peak`; 0: the display's),
-    /// one of [`HDR_PAPER_WHITES`] and [`HDR_PEAKS`].
-    pub hdr_paper_white: Option<u32>,
-    pub hdr_peak: Option<u32>,
+    pub graphics: Graphics,
+    /// Whether the file has any of a Quality preset's choices: without, the first adapter seen gives the preset.
+    pub quality_saved: bool,
+    pub screen: Screen,
     /// The viewer writes a performance log (`viewer --perf-log`, in the player's `logs` folder).
     pub perf_log: Option<bool>,
     /// The Custom weather's start time (`viewer --clock`).
@@ -415,66 +326,14 @@ impl Settings {
             }),
             tyre_start: keys.choice("tyre_start"),
             air: keys.parsed("air_temp", |v| v.parse().ok().filter(|t| crate::drive_page::AIRS.contains(&Some(*t)))),
-            size: keys.parsed("size", parse_size),
-            fov: keys.ranged("fov", coords::FOV_RANGE_DEGREES),
-            chase_fov: keys.ranged("chase_fov", coords::FOV_RANGE_DEGREES),
+            display: self.display.read(&keys),
             sound: self.sound.read(&keys),
             codriver: self.codriver.read(&keys),
             hud: hud_page::read(&self.hud, &keys),
             wipers: keys.parsed("wipers", Switch::parse),
-            grass: keys.choice("grass"),
-            windscreen: keys.on_off("windscreen"),
-            motion_blur: keys.on_off("motion_blur"),
-            relief: keys.on_off("road_relief"),
-            render_scale: keys.offered("render_scale", &RENDER_SCALES),
-            anti_aliasing: keys.one_of("anti_aliasing", &AntiAliasing::ALL, AntiAliasing::name),
-            wet_roads: keys.choice("wet_roads"),
-            detail: keys.choice("detail"),
-            cockpit_lighting: keys.choice("cockpit_lighting"),
-            upscale_textures: keys.on_off("upscale_textures"),
-            present: keys.parsed("present", Present::parse),
-            max_fps: keys.offered("max_fps", &FRAME_CAPS),
-            mirrors: keys.parsed("mirrors", |word| match word {
-                "off" => Some(false),
-                "on" => Some(true),
-                _ => named(&Rate::ALL, Rate::name, word).map(|_| true),
-            }),
-            reflection_rate: keys
-                .one_of("reflection_updates", &Rate::ALL, Rate::name)
-                // The old `mirrors` word's rate; its `off` is the mirrors', not the reflections'.
-                .or_else(|| keys.one_of("mirrors", &Rate::ALL, Rate::name).filter(|rate| !rate.off())),
-            reflection_scale: keys.one_of("reflection_resolution", &ReflectionScale::ALL, ReflectionScale::name),
-            fullscreen: keys.on_off("fullscreen"),
-            fullscreen_size: keys.parsed("fullscreen_size", |text| {
-                if text == "native" {
-                    Some(None)
-                } else {
-                    parse_size(text).map(Some)
-                }
-            }),
-            triple: keys.on_off("triple"),
-            triple_diagonal: keys.ranged("triple_diagonal", TRIPLE_DIAGONAL_RANGE),
-            triple_bezel: keys.ranged("triple_bezel", TRIPLE_BEZEL_RANGE),
-            triple_distance: keys.ranged("triple_distance", TRIPLE_DISTANCE_RANGE),
-            triple_angle: match keys.get("triple_angle").as_deref() {
-                None => None,
-                Some("auto") => Some(None),
-                Some(degrees) => degrees.parse::<f32>().ok().filter(|a| TRIPLE_ANGLE_RANGE.contains(a)).map(Some),
-            },
-            triple_monitors: keys.parsed("triple_monitors", parse_monitors),
-            curved: keys.on_off("curved"),
-            screen_diagonal: keys.ranged("screen_diagonal", SCREEN_DIAGONAL_RANGE),
-            screen_radius: keys.ranged("screen_radius", SCREEN_RADIUS_RANGE),
-            screen_distance: keys.ranged("screen_distance", SCREEN_DISTANCE_RANGE),
-            screen_aspect: match keys.get("screen_aspect").as_deref() {
-                None | Some("auto") => None,
-                Some(text) => parse_aspect(text),
-            },
-            screen_units: keys.parsed("screen_units", ScreenUnits::parse),
-            fov_from_screen: keys.on_off("fov_from_screen"),
-            hdr: keys.on_off("hdr"),
-            hdr_paper_white: keys.offered("hdr_paper_white", &HDR_PAPER_WHITES),
-            hdr_peak: keys.offered("hdr_peak", &HDR_PEAKS),
+            graphics: self.graphics.read(&keys),
+            quality_saved: Quality::saved(&keys),
+            screen: self.screen.read(&keys),
             perf_log: keys.on_off("perf_log"),
             start_time: keys.parsed("start_time", StartTime::parse),
             callout_distance: keys.number("callout_distance"),
@@ -510,6 +369,8 @@ impl Settings {
     pub fn to_text(&self) -> String {
         let mut out = String::from("[launcher]\n");
         let [units, shown] = hud_page::lines(&self.hud);
+        let [view, frames, window, hdr] = self.display.lines();
+        let [frame, reflections, additions] = self.graphics.lines();
         let lines = [
             vec![
                 ("car", self.car.clone()),
@@ -541,10 +402,8 @@ impl Settings {
                 ),
                 ("tyre_start", self.tyre_start.and_then(choice)),
                 ("air_temp", self.air.and_then(text)),
-                ("size", self.size.map(|(w, h)| format!("{w}x{h}"))),
-                ("fov", self.fov.and_then(text)),
-                ("chase_fov", self.chase_fov.and_then(text)),
             ],
+            view,
             self.sound.lines(),
             self.codriver.lines(),
             units,
@@ -562,48 +421,15 @@ impl Settings {
                 ("ngp_dll", self.ngp_dll.clone()),
                 ("head_gasket", self.head_gasket.and_then(text)),
                 ("physics", self.physics.and_then(choice)),
-                ("render_scale", self.render_scale.and_then(text)),
-                ("anti_aliasing", self.anti_aliasing.map(|v| v.name().to_owned())),
-                ("wet_roads", self.wet_roads.and_then(choice)),
-                ("detail", self.detail.and_then(choice)),
-                ("cockpit_lighting", self.cockpit_lighting.and_then(choice)),
-                ("upscale_textures", self.upscale_textures.and_then(on_off)),
-                ("present", self.present.map(|v| v.name().to_owned())),
-                ("max_fps", self.max_fps.and_then(text)),
-                ("mirrors", self.mirrors.and_then(on_off)),
-                ("reflection_updates", self.reflection_rate.map(Rate::name)),
-                ("reflection_resolution", self.reflection_scale.map(|s| s.name().to_owned())),
-                ("fullscreen", self.fullscreen.and_then(on_off)),
-                (
-                    "fullscreen_size",
-                    self.fullscreen_size.map(|size| size.map_or("native".to_owned(), |(w, h)| format!("{w}x{h}"))),
-                ),
-                ("triple", self.triple.and_then(on_off)),
-                ("triple_diagonal", self.triple_diagonal.and_then(text)),
-                ("triple_bezel", self.triple_bezel.and_then(text)),
-                ("triple_distance", self.triple_distance.and_then(text)),
-                (
-                    "triple_angle",
-                    self.triple_angle.map(|angle| angle.map_or_else(|| "auto".to_owned(), |a| a.to_string())),
-                ),
-                ("triple_monitors", self.triple_monitors.clone().map(|monitors| monitors.join(","))),
-                ("curved", self.curved.and_then(on_off)),
-                ("screen_diagonal", self.screen_diagonal.and_then(text)),
-                ("screen_radius", self.screen_radius.and_then(text)),
-                ("screen_distance", self.screen_distance.and_then(text)),
-                ("screen_aspect", self.screen_aspect.map(|(w, h)| format!("{w}:{h}"))),
-                ("screen_units", self.screen_units.map(|units| units.name().to_owned())),
-                ("fov_from_screen", self.fov_from_screen.and_then(on_off)),
-                ("hdr", self.hdr.and_then(on_off)),
-                ("hdr_paper_white", self.hdr_paper_white.and_then(text)),
-                ("hdr_peak", self.hdr_peak.and_then(text)),
-                ("start_time", self.start_time.map(StartTime::to_text)),
-                ("perf_log", self.perf_log.and_then(on_off)),
-                ("grass", self.grass.and_then(choice)),
-                ("windscreen", self.windscreen.and_then(on_off)),
-                ("motion_blur", self.motion_blur.and_then(on_off)),
-                ("road_relief", self.relief.and_then(on_off)),
             ],
+            frame,
+            frames,
+            reflections,
+            window,
+            self.screen.lines(),
+            hdr,
+            vec![("start_time", self.start_time.map(StartTime::to_text)), ("perf_log", self.perf_log.and_then(on_off))],
+            additions,
         ];
         for (key, value) in lines.into_iter().flatten() {
             if let Some(v) = value {
@@ -639,9 +465,15 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::graphics_page::{Grass, WetRoads};
+    use crate::screen_page::ScreenUnits;
     use rbr_render::hud::layout::Layout;
     use rbr_render::hud::pace::{CardMode, PaceCard};
     use rbr_render::hud::Parts;
+    use rbr_render::mirrors::Rate;
+    use rbr_render::present::Present;
+    use rbr_render::renderer::{AntiAliasing, CockpitLighting, Detail, ReflectionScale};
+    use rbr_render::triple::{Curved, Rig};
     use rbr_sound::mixer::Listening;
     use rbr_sound::Volumes;
 
@@ -697,9 +529,18 @@ mod tests {
             tyre: Some(TyreChoice::Fixed(5)),
             tyre_start: Some(TyreStart::Preheated),
             air: Some(-5),
-            size: Some((1920, 1080)),
-            fov: Some(72.5),
-            chase_fov: Some(80.0),
+            display: Display {
+                size: (1920, 1080),
+                fov: 72.5,
+                chase_fov: 80.0,
+                present: Present::Immediate,
+                max_fps: 120,
+                fullscreen: false,
+                fullscreen_size: Some((2560, 1440)),
+                hdr: true,
+                hdr_paper_white: 240,
+                hdr_peak: 0,
+            },
             sound: Sound {
                 volumes: Volumes::parse("0.75,1.5,0.5,1,2,0,1").unwrap(),
                 spatial: Listening::Headphones,
@@ -722,39 +563,32 @@ mod tests {
                 layout: Layout { scale: 125, ..Layout::parse("dash:-40,0").unwrap() },
             },
             wipers: Some(Switch::Intermittent),
-            grass: Some(Grass::Dense),
-            windscreen: Some(false),
-            motion_blur: Some(true),
-            relief: Some(false),
-            render_scale: Some(75),
-            anti_aliasing: Some(AntiAliasing::Off),
-            wet_roads: Some(WetRoads::Low),
-            detail: Some(Detail::Ultra),
-            cockpit_lighting: Some(CockpitLighting::Low),
-            upscale_textures: Some(true),
-            present: Some(Present::Immediate),
-            max_fps: Some(120),
-            mirrors: Some(true),
-            reflection_rate: Some(Rate::ALL[1]),
-            reflection_scale: Some(ReflectionScale::ThreeQuarters),
-            fullscreen: Some(false),
-            fullscreen_size: Some(Some((2560, 1440))),
-            triple: Some(true),
-            triple_diagonal: Some(32.0),
-            triple_bezel: Some(8.0),
-            triple_distance: Some(65.0),
-            triple_angle: Some(Some(45.0)),
-            triple_monitors: Some(["HDMI-1".into(), "DP-1".into(), "HDMI-2".into()]),
-            curved: Some(true),
-            screen_diagonal: Some(38.0),
-            screen_radius: Some(2300.0),
-            screen_distance: Some(80.0),
-            screen_aspect: Some((32, 9)),
-            screen_units: Some(ScreenUnits::In),
-            fov_from_screen: Some(true),
-            hdr: Some(true),
-            hdr_paper_white: Some(240),
-            hdr_peak: Some(0),
+            graphics: Graphics {
+                grass: Grass::Dense,
+                windscreen: false,
+                relief: false,
+                wet_roads: WetRoads::Low,
+                detail: Detail::Ultra,
+                cockpit_lighting: CockpitLighting::Low,
+                mirrors: true,
+                reflection_rate: Rate::ALL[1],
+                reflection_scale: ReflectionScale::ThreeQuarters,
+                motion_blur: true,
+                render_scale: 75,
+                anti_aliasing: AntiAliasing::Off,
+                upscale_textures: true,
+            },
+            quality_saved: true,
+            screen: Screen {
+                triple: true,
+                rig: Rig { diagonal: 32.0, bezel: 8.0, distance: 65.0, angle: Some(45.0) },
+                monitors: Some(["HDMI-1".into(), "DP-1".into(), "HDMI-2".into()]),
+                curved: true,
+                panel: Curved { diagonal: 38.0, radius: 2300.0, distance: 80.0 },
+                aspect: Some((32, 9)),
+                units: ScreenUnits::In,
+                matched: true,
+            },
             perf_log: Some(true),
             start_time: Some(StartTime::Baked),
             callout_distance: Some(0.5),
@@ -854,6 +688,19 @@ mod tests {
         let settings = full_settings();
         assert_eq!(Settings::parse(&settings.to_text()), settings);
         assert_eq!([Settings::parse(""), read("")], [Settings::default(), Settings::default()]);
+    }
+
+    /// Any of a preset's own choices, as good as any other: the adapter's preset is for a file without one.
+    #[test]
+    fn a_saved_quality_choice_is_known() {
+        for key in ["grass = dense", "grass = off", "windscreen = on", "road_relief = off", "wet_roads = high"]
+            .into_iter()
+            .chain(["detail = ultra", "cockpit_lighting = high", "mirrors = on", "mirrors = off", "mirrors = 1"])
+            .chain(["reflection_updates = 1", "reflection_resolution = 100"])
+        {
+            assert!(read(key).quality_saved, "{key}");
+        }
+        assert!(!read("motion_blur = on\nrender_scale = 75\nanti_aliasing = off\ngrass = tall").quality_saved);
     }
 
     /// Nor is it written back.
@@ -1220,51 +1067,46 @@ mod tests {
     #[test]
     fn settings_parse_edges() {
         // The ends of the ranges.
-        assert_eq!(["30", "120"].map(|v| read(&format!("fov = {v}")).fov), [Some(30.0), Some(120.0)]);
-        assert_eq!(read("chase_fov = 100").chase_fov, Some(100.0));
+        assert_eq!(["30", "120"].map(|v| read(&format!("fov = {v}")).display.fov), [30.0, 120.0]);
+        assert_eq!(read("chase_fov = 100").display.chase_fov, 100.0);
         assert_eq!(["4", "8"].map(|v| read(&format!("pace_stack = {v}")).hud.stack), [4, 8]);
-        assert_eq!(["50", "87"].map(|v| read(&format!("render_scale = {v}")).render_scale), [Some(50), Some(87)]);
+        assert_eq!(["50", "87"].map(|v| read(&format!("render_scale = {v}")).graphics.render_scale), [50, 87]);
         assert_eq!(read("head_gasket = 1").head_gasket, Some(1));
         assert_eq!(read("tyre = 6").tyre, Some(TyreChoice::Fixed(6)));
         assert_eq!(
             ["-1.5", "15"].map(|v| read(&format!("callout_distance = {v}")).callout_distance),
             [Some(-1.5), Some(15.0)]
         );
+        assert_eq!(["10", "65"].map(|v| read(&format!("triple_diagonal = {v}")).screen.rig.diagonal), [10.0, 65.0]);
+        assert_eq!(read("triple_bezel = 60").screen.rig.bezel, 60.0);
+        assert_eq!(read("triple_distance = 200").screen.rig.distance, 200.0);
         assert_eq!(
-            ["10", "65"].map(|v| read(&format!("triple_diagonal = {v}")).triple_diagonal),
-            [Some(10.0), Some(65.0)]
+            ["0", "45", "90", "auto"].map(|v| read(&format!("triple_angle = {v}")).screen.rig.angle),
+            [Some(0.0), Some(45.0), Some(90.0), None]
         );
-        assert_eq!(read("triple_bezel = 60").triple_bezel, Some(60.0));
-        assert_eq!(read("triple_distance = 200").triple_distance, Some(200.0));
-        assert_eq!(
-            ["0", "45", "90", "auto"].map(|v| read(&format!("triple_angle = {v}")).triple_angle),
-            [Some(Some(0.0)), Some(Some(45.0)), Some(Some(90.0)), Some(None)]
-        );
-        assert_eq!(
-            ["24", "65"].map(|v| read(&format!("screen_diagonal = {v}")).screen_diagonal),
-            [Some(24.0), Some(65.0)]
-        );
-        assert_eq!(
-            ["800", "4000"].map(|v| read(&format!("screen_radius = {v}")).screen_radius),
-            [Some(800.0), Some(4000.0)]
-        );
-        assert_eq!(read("screen_distance = 200").screen_distance, Some(200.0));
+        assert_eq!(["24", "65"].map(|v| read(&format!("screen_diagonal = {v}")).screen.panel.diagonal), [24.0, 65.0]);
+        assert_eq!(["800", "4000"].map(|v| read(&format!("screen_radius = {v}")).screen.panel.radius), [800.0, 4000.0]);
+        assert_eq!(read("screen_distance = 200").screen.panel.distance, 200.0);
         // The words.
         assert_eq!(read("wetness = damp").wetness, Some(1));
         assert_eq!(read("fog = light").fog, Some(Fog::Light));
         assert_eq!(read("clouds = dimpled").clouds, Some(Clouds::Dimpled));
         assert_eq!(read("precipitation = none").precipitation, Some(Rain::None));
-        assert_eq!(read("detail = high").detail, Some(Detail::High));
-        assert_eq!(read("cockpit_lighting = low").cockpit_lighting, Some(CockpitLighting::Low));
-        assert_eq!(read("wet_roads = medium").wet_roads, Some(WetRoads::Medium));
-        assert_eq!(read("anti_aliasing = off").anti_aliasing, Some(AntiAliasing::Off));
-        assert_eq!(read("anti_aliasing = taa").anti_aliasing, Some(AntiAliasing::Taa));
-        assert_eq!(read("mirrors = off").mirrors, Some(false));
-        assert_eq!(read("curved = on").curved, Some(true));
-        assert_eq!(read("fov_from_screen = on").fov_from_screen, Some(true));
-        assert_eq!(read("screen_aspect = 32:9").screen_aspect, Some((32, 9)));
-        assert_eq!(read("screen_units = in").screen_units, Some(ScreenUnits::In));
-        assert_eq!(read("screen_units = cm").screen_units, Some(ScreenUnits::Cm));
+        assert_eq!(read("detail = high").graphics.detail, Detail::High);
+        assert_eq!(read("cockpit_lighting = low").graphics.cockpit_lighting, CockpitLighting::Low);
+        assert_eq!(read("wet_roads = medium").graphics.wet_roads, WetRoads::Medium);
+        assert_eq!(
+            ["off", "taa"].map(|v| read(&format!("anti_aliasing = {v}")).graphics.anti_aliasing),
+            [AntiAliasing::Off, AntiAliasing::Taa]
+        );
+        assert!(!read("mirrors = off").graphics.mirrors);
+        assert!(read("curved = on").screen.curved);
+        assert!(read("fov_from_screen = on").screen.matched);
+        assert_eq!(read("screen_aspect = 32:9").screen.aspect, Some((32, 9)));
+        assert_eq!(
+            ["in", "cm"].map(|v| read(&format!("screen_units = {v}")).screen.units),
+            [ScreenUnits::In, ScreenUnits::Cm]
+        );
         assert_eq!(read("physics = ngp").physics, Some(PhysicsProfile::Ngp));
         assert_eq!(read("start_time = best").start_time, Some(StartTime::Moment(crate::time_of_day::Moment::Best)));
         assert_eq!(read("start_time = baked").start_time, Some(StartTime::Baked));
@@ -1272,7 +1114,7 @@ mod tests {
         assert_eq!(read("car = ").car, Some(String::new()));
         // The wipers and the presentation in any case.
         assert_eq!(read("wipers = INTERMITTENT").wipers, Some(Switch::Intermittent));
-        assert_eq!(read("present = FIFO").present, Some(Present::Fifo));
+        assert_eq!(read("present = FIFO").display.present, Present::Fifo);
         // Any ghost word parses: empty and `off` are none, anything else a file.
         assert_eq!(["", "off"].map(|v| read(&format!("ghost = {v}")).ghost), [const { Some(GhostChoice::Off) }; 2]);
         assert_eq!(read("ghost = best").ghost, Some(GhostChoice::Best));
@@ -1288,12 +1130,11 @@ mod tests {
         // The writer clamps the wear.
         assert_eq!(read("road_wear = worn").wear, Some(2));
         assert!(Settings { wear: Some(9), ..Default::default() }.to_text().contains("road_wear = worn\n"));
-        assert_eq!(read("size = 1920x1080").size, Some((1920, 1080)));
+        assert_eq!(read("size = 1920x1080").display.size, (1920, 1080));
         // Fullscreen's resolution: native or a size.
-        for size in [None, Some((2560, 1440))] {
-            let text = Settings { fullscreen_size: Some(size), ..Default::default() }.to_text();
-            assert_eq!(Settings::parse(&text).fullscreen_size, Some(size), "{text}");
-        }
+        let sized = read("fullscreen_size = 2560x1440");
+        assert_eq!(sized.display.fullscreen_size, Some((2560, 1440)));
+        assert_eq!(sized.read("[launcher]\nfullscreen_size = native\n").display.fullscreen_size, None);
     }
 
     #[test]
@@ -1341,15 +1182,14 @@ mod tests {
         // The mirrors' rate word is on at that rate, unless the rate has its own key; `off` is the mirrors' alone.
         let mirrors = |lines| {
             let settings = read(lines);
-            (settings.mirrors, settings.reflection_rate, settings.reflection_scale)
+            (settings.graphics.mirrors, settings.graphics.reflection_rate)
         };
-        assert_eq!(mirrors("mirrors = 2"), (Some(true), Some(Rate::ALL[1]), None));
-        assert_eq!(mirrors("mirrors = off"), (Some(false), None, None));
-        assert_eq!(mirrors("mirrors = 1\nreflection_updates = 3"), (Some(true), Some(Rate::ALL[2]), None));
-        assert_eq!(
-            mirrors("mirrors = on\nreflection_updates = 3\nreflection_resolution = 50"),
-            (Some(true), Some(Rate::ALL[2]), Some(ReflectionScale::Half))
-        );
+        let rates = Rate::ALL;
+        assert_eq!(mirrors("mirrors = 2"), (true, rates[1]));
+        assert_eq!(mirrors("mirrors = off"), (false, Graphics::default().reflection_rate));
+        assert_eq!(mirrors("mirrors = 1\nreflection_updates = 3"), (true, rates[2]));
+        assert_eq!(mirrors("mirrors = on\nreflection_updates = 3"), (true, rates[2]));
+        assert_eq!(read("reflection_resolution = 50").graphics.reflection_scale, ReflectionScale::Half);
         // 1.02's co-driver is gone: who chose it gets the built-in pack, whose record was a switch.
         let retail = read("codriver_voice = 1.02\ncodriver_pack = luppis");
         assert_eq!(retail.codriver.voice, None);

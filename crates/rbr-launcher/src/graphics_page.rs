@@ -2,15 +2,17 @@
 
 use egui::ComboBox;
 use rbr_render::mirrors::Rate;
+use rbr_render::options::named;
 use rbr_render::renderer::{AntiAliasing, CockpitLighting, Detail, ReflectionScale, Reflections};
 
 use crate::kit;
 use crate::pages::{combo, Choice};
 use crate::responsive;
+use crate::settings::keys::{choice, on_off, text, Keys, Line};
 use crate::settings_page::label_cell;
 use crate::Form;
 
-/// The Quality section's choices: the renderer's additions (`viewer --enhance`), the wet roads (`--enhance wet` and
+/// The page's choices: the presets' ([`Quality`]), then what those leave alone. The renderer's additions (`viewer --enhance`), the wet roads (`--enhance wet` and
 /// `--reflections`), the detail (`--detail`), the cockpit's light (`--cockpit-lighting`), the mirrors (`--mirrors`) and how often and how sharp the reflections
 /// update (`--reflection-rate`, `--reflection-res`). Each is kept under its own key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -20,8 +22,6 @@ pub struct Graphics {
     pub windscreen: bool,
     /// The near roads' relief (`relief`).
     pub relief: bool,
-    /// The motion blur (`blur`), which no preset changes: a taste, off unless asked for.
-    pub motion_blur: bool,
     pub wet_roads: WetRoads,
     pub detail: Detail,
     pub cockpit_lighting: CockpitLighting,
@@ -30,6 +30,72 @@ pub struct Graphics {
     pub reflection_rate: Rate,
     /// Their resolution (`--reflection-res`).
     pub reflection_scale: ReflectionScale,
+    /// The motion blur (`blur`): a taste, off unless asked for.
+    pub motion_blur: bool,
+    /// The render scale, percent, one of [`RENDER_SCALES`].
+    pub render_scale: u32,
+    /// The frame's anti-aliasing (`--anti-aliasing`), off only at a full render scale ([`RENDER_CHOICES`]).
+    pub anti_aliasing: AntiAliasing,
+    /// The car's and the stage's textures upscaled (`--upscale-textures`), where the upscaler is installed.
+    pub upscale_textures: bool,
+}
+
+impl Graphics {
+    pub fn read(&self, keys: &Keys) -> Self {
+        // `mirrors` was a rate too, before the reflections had their own keys: on, at that one. Its `off` is the
+        // mirrors', not the reflections'.
+        let mirrors = |word: &str| match word {
+            "off" => Some(false),
+            "on" => Some(true),
+            _ => named(&Rate::ALL, Rate::name, word).map(|_| true),
+        };
+        let rate = |key| keys.one_of(key, &Rate::ALL, Rate::name);
+        let mirrors_rate = || rate("mirrors").filter(|rate| !rate.off());
+        Graphics {
+            grass: keys.choice("grass").unwrap_or(self.grass),
+            windscreen: keys.on_off("windscreen").unwrap_or(self.windscreen),
+            relief: keys.on_off("road_relief").unwrap_or(self.relief),
+            wet_roads: keys.choice("wet_roads").unwrap_or(self.wet_roads),
+            detail: keys.choice("detail").unwrap_or(self.detail),
+            cockpit_lighting: keys.choice("cockpit_lighting").unwrap_or(self.cockpit_lighting),
+            mirrors: keys.parsed("mirrors", mirrors).unwrap_or(self.mirrors),
+            reflection_rate: rate("reflection_updates").or_else(mirrors_rate).unwrap_or(self.reflection_rate),
+            reflection_scale: keys
+                .one_of("reflection_resolution", &ReflectionScale::ALL, ReflectionScale::name)
+                .unwrap_or(self.reflection_scale),
+            motion_blur: keys.on_off("motion_blur").unwrap_or(self.motion_blur),
+            render_scale: keys.offered("render_scale", &RENDER_SCALES).unwrap_or(self.render_scale),
+            anti_aliasing: keys
+                .one_of("anti_aliasing", &AntiAliasing::ALL, AntiAliasing::name)
+                .unwrap_or(self.anti_aliasing),
+            upscale_textures: keys.on_off("upscale_textures").unwrap_or(self.upscale_textures),
+        }
+    }
+
+    /// The frame's, the reflections' and the additions'.
+    pub fn lines(&self) -> [Vec<Line>; 3] {
+        [
+            vec![
+                ("render_scale", text(self.render_scale)),
+                ("anti_aliasing", text(self.anti_aliasing.name())),
+                ("wet_roads", choice(self.wet_roads)),
+                ("detail", choice(self.detail)),
+                ("cockpit_lighting", choice(self.cockpit_lighting)),
+                ("upscale_textures", on_off(self.upscale_textures)),
+            ],
+            vec![
+                ("mirrors", on_off(self.mirrors)),
+                ("reflection_updates", text(self.reflection_rate.name())),
+                ("reflection_resolution", text(self.reflection_scale.name())),
+            ],
+            vec![
+                ("grass", choice(self.grass)),
+                ("windscreen", on_off(self.windscreen)),
+                ("motion_blur", on_off(self.motion_blur)),
+                ("road_relief", on_off(self.relief)),
+            ],
+        ]
+    }
 }
 
 /// A new install's choices: the Ultra preset.
@@ -174,13 +240,16 @@ impl Quality {
             grass: Grass::Light,
             windscreen: true,
             relief: true,
-            motion_blur: false,
             wet_roads: WetRoads::High,
             detail: Detail::High,
             cockpit_lighting: CockpitLighting::High,
             mirrors: true,
             reflection_rate: Rate::ALL[1],
             reflection_scale: ReflectionScale::ThreeQuarters,
+            motion_blur: false,
+            render_scale: 100,
+            anti_aliasing: AntiAliasing::Taa,
+            upscale_textures: false,
         };
         match self {
             Quality::Low => Graphics {
@@ -214,9 +283,15 @@ impl Quality {
         }
     }
 
-    /// Its choices over `kept`, whose motion blur stays.
+    /// Its choices over `kept`, whose own stay where no preset has one.
     pub const fn over(self, kept: Graphics) -> Graphics {
-        Graphics { motion_blur: kept.motion_blur, ..self.graphics() }
+        let Graphics { motion_blur, render_scale, anti_aliasing, upscale_textures, .. } = kept;
+        Graphics { motion_blur, render_scale, anti_aliasing, upscale_textures, ..self.graphics() }
+    }
+
+    /// Whether `keys` set any of a preset's choices: Low and Ultra share none, so one that is set changes either.
+    pub fn saved(keys: &Keys) -> bool {
+        [Quality::Low, Quality::Ultra].iter().any(|q| Quality::of(q.graphics().read(keys)) != Some(*q))
     }
 
     /// The preset `graphics` are, if any.
@@ -301,16 +376,16 @@ impl Form {
                        upscales to it over the frames: faster, for high refresh rates at 1440p and above; the lower, \
                        the softer, and fast-moving edges grow rougher. 100% (no TAA) draws each pixel as it is: the \
                        sharpest stills and cheapest frames, but jagged edges, shimmering cut-outs and no motion blur";
-            let mut choice = (self.render_scale, self.anti_aliasing);
+            let mut choice = (self.graphics.render_scale, self.graphics.anti_aliasing);
             rows.row("Render scale", |ui| {
                 combo(ui, "render scale", None, &mut choice, &RENDER_CHOICES, scale_label).on_hover_text(tip);
             });
-            (self.render_scale, self.anti_aliasing) = choice;
+            (self.graphics.render_scale, self.graphics.anti_aliasing) = choice;
 
             let tip = "Blurs what moves across the screen over a 1/120 s shutter: the road and the verges at speed, \
                        the scenery in a fast turn of the view. The car and the cockpit stay sharp. About 0.1 ms a \
                        frame at 1080p, 0.4 ms at 4K. The presets leave it as it is";
-            let taa = self.anti_aliasing == AntiAliasing::Taa;
+            let taa = self.graphics.anti_aliasing == AntiAliasing::Taa;
             rows.disabled_if(!taa, |rows| {
                 rows.switch_row("Motion blur at speed", None, &mut self.graphics.motion_blur).on_hover_text(tip)
             })
@@ -329,7 +404,7 @@ impl Form {
                 "Needs the upscaler, which Real-ESRGAN does not build for this platform"
             };
             if self.upscaler {
-                rows.switch_row("Upscaled textures", None, &mut self.upscale_textures).on_hover_text(tip);
+                rows.switch_row("Upscaled textures", None, &mut self.graphics.upscale_textures).on_hover_text(tip);
                 if self.upscaler_cache_shown() {
                     rows.full(|ui| ui.horizontal_wrapped(|ui| self.upscaler_cache_ui(ui)).inner);
                 }
@@ -343,7 +418,7 @@ impl Form {
                     rows.switch_row(
                         "Upscaled textures",
                         Some("Not available on this platform"),
-                        &mut self.upscale_textures,
+                        &mut self.graphics.upscale_textures,
                     )
                     .on_disabled_hover_text(tip)
                 });

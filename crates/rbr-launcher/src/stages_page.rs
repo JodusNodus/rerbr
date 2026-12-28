@@ -110,7 +110,7 @@ impl Form {
         let physics_saves = self.physics_saves();
         let profile = self.championship.profile.clone();
         let (catalog, season) = (&self.catalog, &self.season);
-        let upscaling = self.upscale_textures && self.upscaler;
+        let upscaling = self.graphics.upscale_textures && self.upscaler;
         let (sizes, ctx) = (&self.stages_page.sizes, ui.ctx().clone());
         let facts = |row: &StageRow| {
             let weather = |preset| {

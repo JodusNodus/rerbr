@@ -877,9 +877,9 @@ impl Form {
             options,
             weather,
             tyre: tyre.unwrap_or(0),
-            size: self.size,
+            size: self.display.size,
             fov: self.drive_fov(),
-            chase_fov: self.chase_fov,
+            chase_fov: self.display.chase_fov,
             volumes: self.sound.volumes,
             spatial: self.sound.spatial,
             intercom: self.sound.intercom,
@@ -950,8 +950,8 @@ impl Form {
 
     /// Display settings belong to the viewer, before the live command.
     fn append_display_args(&self, args: &mut Vec<String>) {
-        args.extend(render_scale_args(self.render_scale));
-        args.extend(anti_aliasing_args(self.render_scale, self.anti_aliasing));
+        args.extend(render_scale_args(self.graphics.render_scale));
+        args.extend(anti_aliasing_args(self.graphics.render_scale, self.graphics.anti_aliasing));
         let reflections = self.graphics.wet_roads.reflections();
         if reflections != Reflections::default() {
             args.extend(["--reflections".into(), reflections.name().to_owned()]);
@@ -967,9 +967,9 @@ impl Form {
         if pod != LightPod::default() {
             args.extend(["--light-pod".into(), pod.name().to_owned()]);
         }
-        args.extend(["--present".into(), self.present.name().to_owned()]);
-        if self.max_fps > 0 {
-            args.extend(["--max-fps".into(), self.max_fps.to_string()]);
+        args.extend(["--present".into(), self.display.present.name().to_owned()]);
+        if self.display.max_fps > 0 {
+            args.extend(["--max-fps".into(), self.display.max_fps.to_string()]);
         }
         args.extend([
             "--mirrors".into(),
@@ -979,18 +979,18 @@ impl Form {
             "--reflection-res".into(),
             self.graphics.reflection_scale.name().to_owned(),
         ]);
-        if self.fullscreen {
+        if self.display.fullscreen {
             args.push("--fullscreen".into());
-            if let Some((w, h)) = self.fullscreen_size.filter(|_| self.screens() == Screens::Single) {
+            if let Some((w, h)) = self.display.fullscreen_size.filter(|_| self.screen.screens() == Screens::Single) {
                 args.extend(["--resolution".into(), format!("{w}x{h}")]);
             }
         }
-        args.extend(triple_args(self.triple_rig(), self.triple_monitors(), self.fullscreen));
-        args.extend(curved_args(self.curved_panel()));
-        args.extend(screen_aspect_args(self.screen_aspect, self.screens() != Screens::Single));
-        args.extend(hdr_args(self.hdr, self.hdr_paper_white, self.hdr_peak));
+        args.extend(triple_args(self.screen.triple_rig(), self.screen.picked_monitors(), self.display.fullscreen));
+        args.extend(curved_args(self.screen.curved_panel()));
+        args.extend(screen_aspect_args(self.screen.aspect, self.screen.screens() != Screens::Single));
+        args.extend(hdr_args(self.display.hdr, self.display.hdr_paper_white, self.display.hdr_peak));
         args.extend(perf_log_args(self.perf_log, &self.logs_dir()));
-        if self.upscale_textures && self.upscaler {
+        if self.graphics.upscale_textures && self.upscaler {
             args.extend(["--upscale-textures".into(), self.upscaler_dir().display().to_string()]);
         }
         args.extend(["--cache".into(), self.here().join(crate::home::CACHE).display().to_string()]);
@@ -1100,10 +1100,8 @@ impl Form {
                 let saved = self.settings().read_file(&self.paths.settings);
                 self.cockpit = saved.camera.cockpit;
                 // Changed on the Camera page while it followed the screen: set by hand from now on.
-                let fov = saved.fov.unwrap_or(self.fov);
-                self.fov_from_screen &= fov == self.fov;
-                self.fov = fov;
-                self.chase_fov = saved.chase_fov.unwrap_or(self.chase_fov);
+                self.screen.matched &= saved.display.fov == self.display.fov;
+                (self.display.fov, self.display.chase_fov) = (saved.display.fov, saved.display.chase_fov);
                 (self.hud.parts, self.hud.layout) = (saved.hud.parts, saved.hud.layout);
                 (self.sound.volumes, self.sound.spatial) = (saved.sound.volumes, saved.sound.spatial);
                 self.ffb_cars = saved.ffb_cars;

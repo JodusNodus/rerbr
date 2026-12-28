@@ -210,7 +210,6 @@ use rbr_gameplay::race_options::RaceOptions;
 use rbr_gameplay::weather::Season;
 use rbr_input::bindings::Bindings;
 use rbr_render::glass::model::Switch;
-use rbr_render::renderer::AntiAliasing;
 use rbr_sound::menu::MenuPlayer;
 use school_page::SchoolPage;
 use settings::{load, or_folder, read_settings, Gearboxes};
@@ -609,12 +608,8 @@ struct Form {
     /// ([`Form::air_temp`]).
     air: Option<i32>,
     gravel_setup_maps: Vec<u32>,
-    size: (u32, u32),
+    display: display_page::Display,
     sizes: Vec<(u32, u32)>,
-    /// Every view's horizontal field of view, degrees.
-    fov: f32,
-    /// The chase view's horizontal field of view, degrees.
-    chase_fov: f32,
     /// The cockpit view's choices (`[camera]`: the head, the driver's arms, the co-driver and the car's wheel,
     /// `rbr_render::camera_prefs::Cockpit`), written when changed: the viewer owns the section.
     cockpit: rbr_render::camera_prefs::Cockpit,
@@ -657,18 +652,10 @@ struct Form {
     /// The menus' sound, once something has played (`None` without an audio device).
     menu_sound: Option<Option<MenuPlayer>>,
     hud: rbr_render::hud::options::Options,
-    /// The Quality section's choices.
     graphics: graphics_page::Graphics,
     /// True when none of the Quality keys were set in `launcher-settings.ini`, so the first adapter seen
     /// (`Gfx::new`) can pick an adapter-appropriate starting preset ([`graphics_page::Quality::for_device`]).
     graphics_defaulted: bool,
-    /// The render scale, percent ([`graphics_page::RENDER_SCALES`]).
-    render_scale: u32,
-    /// The frame's anti-aliasing (`viewer --anti-aliasing`): the temporal anti-aliasing, or one sample a pixel at
-    /// 100% (`graphics_page::RENDER_CHOICES`). Below 100% always the former; the Quality presets leave it as it is.
-    anti_aliasing: AntiAliasing,
-    /// The car's and the stage's textures upscaled (`viewer --upscale-textures`), when [`Form::upscaler`].
-    upscale_textures: bool,
     /// Whether the upscaler is installed ([`rbr_render::upscale::Upscaler::find`]), looked for at the start and after
     /// its download.
     upscaler: bool,
@@ -676,47 +663,11 @@ struct Form {
     upscaler_download: upscaler::Download,
     /// The upscaled textures' folder: its packing, its size and "Clear…" ([`upscaler`]).
     upscaler_cache: upscaler::Cache,
-    /// How the driving window presents its frames (`viewer --present`).
-    present: rbr_render::present::Present,
-    /// The driving window's frames a second at most (`viewer --max-fps`; 0: none), one of
-    /// [`display_page::FRAME_CAPS`].
-    max_fps: u32,
-    /// The driving window fills the monitor (`viewer --fullscreen`); `size` applies when off.
-    fullscreen: bool,
-    /// Fullscreen's resolution (`viewer --resolution`), one of [`display_page::fullscreen_sizes`]; none: native.
-    fullscreen_size: Option<(u32, u32)>,
-    /// Triple screens (`viewer --triple`); the field of view is the centre screen's.
-    triple: bool,
-    /// Each screen's diagonal (inches), frame (millimetres) and eye distance (centimetres).
-    triple_diagonal: f32,
-    triple_bezel: f32,
-    triple_distance: f32,
-    /// The side screens' turn, degrees; none faces them at the eye (`viewer --triple`'s `auto`).
-    triple_angle: Option<f32>,
-    /// The three monitors' names (left, centre, right, `viewer --triple-monitors`); none: one wide display.
-    triple_monitors: Option<[String; 3]>,
-    /// One curved panel (`viewer --curved`); off for a flat screen. Triple wins when both are on.
-    curved: bool,
-    /// The panel's diagonal (inches), curve radius (mm) and distance (cm): the flat screen shares the two it has.
-    screen_diagonal: f32,
-    screen_radius: f32,
-    screen_distance: f32,
-    /// The aspect ratio the field-of-view math uses instead of the pixels' (`screen_page`); none: Auto.
-    screen_aspect: Option<(u32, u32)>,
-    /// The distance sliders' units (`screen_page`); stored centimetres either way.
-    screen_units: screen_page::ScreenUnits,
-    /// The in-car views' field of view follows the screen (`screen_page`, `fov_from_screen`); else `fov`.
-    fov_from_screen: bool,
+    screen: screen_page::Screen,
     /// The monitor names winit sees now, for the Displays dropdowns (never saved).
     monitors: Vec<String>,
     /// The current monitor's size, for the true field of view (never saved).
     monitor: Option<(u32, u32)>,
-    /// The driving window shows the highlights past an HDR display's SDR white (`viewer --hdr`).
-    hdr: bool,
-    /// HDR10's and scRGB's paper white and peak, cd/m2 (`viewer --hdr-paper-white`, `--hdr-peak`; 0: the display's,
-    /// else HDR10's reference), one of [`display_page::HDR_PAPER_WHITES`] and [`display_page::HDR_PEAKS`].
-    hdr_paper_white: u32,
-    hdr_peak: u32,
     /// The viewer writes a performance log to the player's `logs` folder (`viewer --perf-log`).
     perf_log: bool,
     /// The installed ReRBR packs, as of the load or the last car removed.

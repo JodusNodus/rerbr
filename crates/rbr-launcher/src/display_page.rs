@@ -5,10 +5,12 @@ use egui::ComboBox;
 use rbr_render::camera_prefs;
 use rbr_render::coords;
 use rbr_render::hud::camera_page::percent;
+use rbr_render::playback::CHASE_FOV_DEGREES;
 use rbr_render::present::Present;
 
 use crate::pages::combo;
 use crate::screen_page::Screens;
+use crate::settings::keys::{on_off, text, Keys, Line};
 use crate::settings_page::{label_cell, row_tip};
 use crate::{kit, responsive, Form};
 
@@ -50,6 +52,91 @@ pub const FRAME_CAPS: [u32; 7] = [0, 30, 60, 90, 120, 144, 240];
 pub const HDR_PAPER_WHITES: [u32; 10] = [0, 80, 100, 120, 160, 203, 240, 280, 320, 400];
 /// The HDR peaks offered, cd/m2 (`viewer --hdr-peak`); 0, the first, is the display's.
 pub const HDR_PEAKS: [u32; 8] = [0, 400, 600, 800, 1000, 1400, 2000, 4000];
+
+/// The driving window, its frames and HDR, and the camera's field of view.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Display {
+    /// The window's size when it does not fill the monitor (`viewer --size`).
+    pub size: (u32, u32),
+    /// Every view's horizontal field of view, degrees (`viewer --fov`).
+    pub fov: f32,
+    /// The chase view's (`viewer --chase-fov`).
+    pub chase_fov: f32,
+    pub present: Present,
+    /// One of [`FRAME_CAPS`].
+    pub max_fps: u32,
+    /// The window fills the monitor (`viewer --fullscreen`).
+    pub fullscreen: bool,
+    /// Fullscreen's resolution (`viewer --resolution`), one of [`fullscreen_sizes`]; none: native.
+    pub fullscreen_size: Option<(u32, u32)>,
+    /// The window shows the highlights past an HDR display's SDR white (`viewer --hdr`).
+    pub hdr: bool,
+    /// HDR10's and scRGB's paper white, one of [`HDR_PAPER_WHITES`], and peak, one of [`HDR_PEAKS`].
+    pub hdr_paper_white: u32,
+    pub hdr_peak: u32,
+}
+
+impl Default for Display {
+    fn default() -> Self {
+        Display {
+            size: (1280, 720),
+            fov: coords::FOV_DEGREES,
+            chase_fov: CHASE_FOV_DEGREES,
+            present: Present::default(),
+            max_fps: 0,
+            fullscreen: true,
+            fullscreen_size: None,
+            hdr: false,
+            hdr_paper_white: 0,
+            hdr_peak: 0,
+        }
+    }
+}
+
+impl Display {
+    pub fn read(&self, keys: &Keys) -> Self {
+        let resolution = |text: &str| match text {
+            "native" => Some(None),
+            size => parse_size(size).map(Some),
+        };
+        Display {
+            size: keys.parsed("size", parse_size).unwrap_or(self.size),
+            fov: keys.ranged("fov", coords::FOV_RANGE_DEGREES).unwrap_or(self.fov),
+            chase_fov: keys.ranged("chase_fov", coords::FOV_RANGE_DEGREES).unwrap_or(self.chase_fov),
+            present: keys.parsed("present", Present::parse).map_or(self.present, Present::offered),
+            max_fps: keys.offered("max_fps", &FRAME_CAPS).unwrap_or(self.max_fps),
+            fullscreen: keys.on_off("fullscreen").unwrap_or(self.fullscreen),
+            fullscreen_size: keys.parsed("fullscreen_size", resolution).unwrap_or(self.fullscreen_size),
+            hdr: keys.on_off("hdr").unwrap_or(self.hdr),
+            hdr_paper_white: keys.offered("hdr_paper_white", &HDR_PAPER_WHITES).unwrap_or(self.hdr_paper_white),
+            hdr_peak: keys.offered("hdr_peak", &HDR_PEAKS).unwrap_or(self.hdr_peak),
+        }
+    }
+
+    /// The view's, the frames', the window's and HDR's.
+    pub fn lines(&self) -> [Vec<Line>; 4] {
+        let size = |(w, h): (u32, u32)| format!("{w}x{h}");
+        [
+            vec![("size", text(size(self.size))), ("fov", text(self.fov)), ("chase_fov", text(self.chase_fov))],
+            vec![("present", text(self.present.name())), ("max_fps", text(self.max_fps))],
+            vec![
+                ("fullscreen", on_off(self.fullscreen)),
+                ("fullscreen_size", text(self.fullscreen_size.map_or_else(|| "native".to_owned(), size))),
+            ],
+            vec![
+                ("hdr", on_off(self.hdr)),
+                ("hdr_paper_white", text(self.hdr_paper_white)),
+                ("hdr_peak", text(self.hdr_peak)),
+            ],
+        ]
+    }
+}
+
+/// Parses `WxH`.
+fn parse_size(text: &str) -> Option<(u32, u32)> {
+    let (w, h) = text.split_once('x')?;
+    Some((w.parse().ok()?, h.parse().ok()?))
+}
 
 /// The HDR switch's hint and hover text on this platform: what it needs to show.
 fn hdr_text() -> (&'static str, &'static str) {
@@ -145,23 +232,23 @@ impl Form {
         kit::group_label(ui, "Display", None);
         kit::panel(ui, |rows| {
             let tip = "Fills the monitor, borderless: the compositor can show the frames directly";
-            rows.switch_row("Fullscreen", None, &mut self.fullscreen).on_hover_text(tip);
+            rows.switch_row("Fullscreen", None, &mut self.display.fullscreen).on_hover_text(tip);
 
-            let fullscreen = self.fullscreen;
+            let fullscreen = self.display.fullscreen;
             let tip = if fullscreen {
                 "The frame's size, stretched to fill the monitor: below Native the frames are cheaper and softer, the \
                  HUD stays sharp. One screen's only"
             } else {
                 "The driving window's size"
             };
-            let single = self.screens() == Screens::Single;
+            let single = self.screen.screens() == Screens::Single;
             row_tip(rows, "Resolution", tip, |ui| {
                 if !fullscreen {
-                    ComboBox::from_id_salt("size").height(320.0).selected_text(size_label(self.size)).show_ui(
+                    ComboBox::from_id_salt("size").height(320.0).selected_text(size_label(self.display.size)).show_ui(
                         ui,
                         |ui| {
                             for &size in &self.sizes {
-                                ui.selectable_value(&mut self.size, size, size_label(size));
+                                ui.selectable_value(&mut self.display.size, size, size_label(size));
                             }
                         },
                     );
@@ -173,22 +260,22 @@ impl Form {
                         (None, Some(monitor)) => format!("Native ({})", size_label(monitor)),
                         (None, None) => "Native".to_owned(),
                     };
-                    let selected = label(self.fullscreen_size);
-                    let mut chosen = self.fullscreen_size;
+                    let selected = label(self.display.fullscreen_size);
+                    let mut chosen = self.display.fullscreen_size;
                     ComboBox::from_id_salt("fullscreen size").height(320.0).selected_text(selected).show_ui(ui, |ui| {
                         for size in std::iter::once(None).chain(fullscreen_sizes(self.monitor).into_iter().map(Some)) {
                             ui.selectable_value(&mut chosen, size, label(size));
                         }
                     });
-                    self.fullscreen_size = chosen;
+                    self.display.fullscreen_size = chosen;
                 });
             });
 
-            let (label, tip) = present_label(self.present);
+            let (label, tip) = present_label(self.display.present);
             row_tip(rows, "Frame rate", "How frames reach the display, and the most frames a second drawn", |ui| {
                 let tip_cap = "The most frames a second the driving window draws. Uncapped with the display's refresh \
                                rate here keeps the lowest lag without the GPU drawing frames the display never shows";
-                combo(ui, "frame cap", None, &mut self.max_fps, &FRAME_CAPS, |fps| match fps {
+                combo(ui, "frame cap", None, &mut self.display.max_fps, &FRAME_CAPS, |fps| match fps {
                     0 => "No cap".into(),
                     fps => cap_label(fps),
                 })
@@ -198,7 +285,7 @@ impl Form {
                     .show_ui(ui, |ui| {
                         for &present in Present::OFFERED {
                             let (label, tip) = present_label(present);
-                            ui.selectable_value(&mut self.present, present, label).on_hover_text(tip);
+                            ui.selectable_value(&mut self.display.present, present, label).on_hover_text(tip);
                         }
                     })
                     .response
@@ -227,12 +314,15 @@ impl Form {
                         ui.add_enabled_ui(false, |ui| slider(ui, &mut shown, coords::FOV_RANGE_DEGREES, "°", tip));
                     });
                 }
-                None => rows.row("Field of view", |ui| slider(ui, &mut self.fov, coords::FOV_RANGE_DEGREES, "°", tip)),
+                None => rows
+                    .row("Field of view", |ui| slider(ui, &mut self.display.fov, coords::FOV_RANGE_DEGREES, "°", tip)),
             }
 
             let tip = "The horizontal field of view of the chase view (65 by default). The pause menu's Camera page \
                        sets it too";
-            rows.row("Chase field of view", |ui| slider(ui, &mut self.chase_fov, coords::FOV_RANGE_DEGREES, "°", tip));
+            rows.row("Chase field of view", |ui| {
+                slider(ui, &mut self.display.chase_fov, coords::FOV_RANGE_DEGREES, "°", tip)
+            });
 
             let mut cockpit = self.cockpit;
             let lock =
@@ -288,8 +378,8 @@ impl Form {
     /// range follows the display's brightness by itself).
     fn hdr_rows(&mut self, rows: &mut kit::Rows) {
         let (hint, tip) = hdr_text();
-        rows.switch_row("HDR", Some(hint), &mut self.hdr).on_hover_text(tip);
-        if !self.hdr || cfg!(target_os = "macos") {
+        rows.switch_row("HDR", Some(hint), &mut self.display.hdr).on_hover_text(tip);
+        if !self.display.hdr || cfg!(target_os = "macos") {
             return;
         }
         let windows = cfg!(target_os = "windows");
@@ -308,8 +398,10 @@ impl Form {
             )
         };
         row_tip(rows, "HDR paper white", tip, |ui| {
-            combo(ui, "hdr paper white", None, &mut self.hdr_paper_white, &HDR_PAPER_WHITES, |n| nits_label(n, &auto))
-                .on_hover_text(tip);
+            combo(ui, "hdr paper white", None, &mut self.display.hdr_paper_white, &HDR_PAPER_WHITES, |n| {
+                nits_label(n, &auto)
+            })
+            .on_hover_text(tip);
         });
         let peak = rbr_render::hdr_output::PEAK;
         let (auto, tip) = if windows {
@@ -329,7 +421,8 @@ impl Form {
             )
         };
         row_tip(rows, "HDR peak brightness", tip, |ui| {
-            combo(ui, "hdr peak", None, &mut self.hdr_peak, &HDR_PEAKS, |n| nits_label(n, &auto)).on_hover_text(tip);
+            combo(ui, "hdr peak", None, &mut self.display.hdr_peak, &HDR_PEAKS, |n| nits_label(n, &auto))
+                .on_hover_text(tip);
         });
     }
 

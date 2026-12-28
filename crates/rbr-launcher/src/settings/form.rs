@@ -6,9 +6,6 @@ use rbr_gameplay::crt::CrtRand;
 use rbr_gameplay::markers::MarkerSettings;
 use rbr_gameplay::race_options::{DriverAids, RaceOptions};
 use rbr_gameplay::weather::{Preset, Season};
-use rbr_render::coords;
-use rbr_render::playback::CHASE_FOV_DEGREES;
-use rbr_render::present::Present;
 use rbr_render::renderer::AntiAliasing;
 use rbr_sound::custom_codriver::DEFAULT_STYLE;
 
@@ -17,18 +14,13 @@ use crate::codriver_packs::builtin::{self, VOICE};
 use crate::codriver_packs::BUILTIN_PACK;
 use crate::codriver_page::Codriver;
 use crate::controls_page::ControlsPage;
-use crate::graphics_page::{Graphics, DEFAULT_GRAPHICS};
 use crate::pages::Page;
 use crate::school_page::SchoolPage;
-use crate::screen_page::{
-    SCREEN_DIAGONAL_DEFAULT, SCREEN_DISTANCE_DEFAULT, SCREEN_RADIUS_DEFAULT, TRIPLE_BEZEL_DEFAULT,
-    TRIPLE_DIAGONAL_DEFAULT, TRIPLE_DISTANCE_DEFAULT,
-};
 use crate::setup_page::SetupPage;
 use crate::{install, official, preview, Form, Paths, Start};
 
 use super::weather::WeatherChoice;
-use super::{pick_car, Settings, DEFAULT_SIZE};
+use super::{pick_car, Settings};
 #[cfg(test)]
 use crate::catalog::Car;
 
@@ -261,13 +253,11 @@ impl Form {
             aids: DriverAids { auto_gears: settings.auto_gears.unwrap_or(aids.auto_gears), ..aids },
         };
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
-        let size = settings.size.unwrap_or(DEFAULT_SIZE);
         // Below 100% the temporal anti-aliasing must stay on to upscale: a hand-edited `off` reads as TAA.
-        let render_scale = settings.render_scale.unwrap_or(100);
-        let anti_aliasing = match settings.anti_aliasing.unwrap_or(AntiAliasing::Taa) {
-            AntiAliasing::Off if render_scale == 100 => AntiAliasing::Off,
-            _ => AntiAliasing::Taa,
-        };
+        let mut graphics = settings.graphics;
+        if graphics.render_scale != 100 {
+            graphics.anti_aliasing = AntiAliasing::Taa;
+        }
         let defaults = MarkerSettings::default();
         let marker = MarkerSettings {
             callout_distance: settings.callout_distance.unwrap_or(defaults.callout_distance),
@@ -328,10 +318,8 @@ impl Form {
             tyre: settings.tyre.unwrap_or(TyreChoice::Auto),
             tyre_start: settings.tyre_start.unwrap_or_default(),
             air: settings.air,
-            size,
-            sizes: vec![size],
-            fov: settings.fov.unwrap_or(coords::FOV_DEGREES),
-            chase_fov: settings.chase_fov.unwrap_or(CHASE_FOV_DEGREES),
+            display: settings.display,
+            sizes: vec![settings.display.size],
             cockpit: settings.camera.cockpit,
             sound: settings.sound,
             codriver,
@@ -352,55 +340,14 @@ impl Form {
             ghost: settings.ghost.clone().unwrap_or_default(),
             menu_sound: None,
             hud: settings.hud,
-            graphics_defaulted: settings.grass.is_none()
-                && settings.windscreen.is_none()
-                && settings.relief.is_none()
-                && settings.wet_roads.is_none()
-                && settings.detail.is_none()
-                && settings.cockpit_lighting.is_none()
-                && settings.mirrors.is_none()
-                && settings.reflection_rate.is_none()
-                && settings.reflection_scale.is_none(),
-            graphics: Graphics {
-                grass: settings.grass.unwrap_or(DEFAULT_GRAPHICS.grass),
-                windscreen: settings.windscreen.unwrap_or(DEFAULT_GRAPHICS.windscreen),
-                relief: settings.relief.unwrap_or(DEFAULT_GRAPHICS.relief),
-                motion_blur: settings.motion_blur.unwrap_or(DEFAULT_GRAPHICS.motion_blur),
-                wet_roads: settings.wet_roads.unwrap_or(DEFAULT_GRAPHICS.wet_roads),
-                detail: settings.detail.unwrap_or(DEFAULT_GRAPHICS.detail),
-                cockpit_lighting: settings.cockpit_lighting.unwrap_or(DEFAULT_GRAPHICS.cockpit_lighting),
-                mirrors: settings.mirrors.unwrap_or(DEFAULT_GRAPHICS.mirrors),
-                reflection_rate: settings.reflection_rate.unwrap_or(DEFAULT_GRAPHICS.reflection_rate),
-                reflection_scale: settings.reflection_scale.unwrap_or(DEFAULT_GRAPHICS.reflection_scale),
-            },
-            render_scale,
-            anti_aliasing,
-            upscale_textures: settings.upscale_textures.unwrap_or(false),
+            graphics_defaulted: !settings.quality_saved,
+            graphics,
             upscaler: rbr_render::upscale::Upscaler::find(&home.join(rbr_render::upscale::DIR)).is_some(),
             upscaler_download: Default::default(),
             upscaler_cache: Default::default(),
-            present: settings.present.map_or_else(Present::default, Present::offered),
-            max_fps: settings.max_fps.unwrap_or(0),
-            fullscreen: settings.fullscreen.unwrap_or(true),
-            fullscreen_size: settings.fullscreen_size.flatten(),
-            triple: settings.triple.unwrap_or(false),
-            triple_diagonal: settings.triple_diagonal.unwrap_or(TRIPLE_DIAGONAL_DEFAULT),
-            triple_bezel: settings.triple_bezel.unwrap_or(TRIPLE_BEZEL_DEFAULT),
-            triple_distance: settings.triple_distance.unwrap_or(TRIPLE_DISTANCE_DEFAULT),
-            triple_angle: settings.triple_angle.unwrap_or(None),
-            triple_monitors: settings.triple_monitors.clone(),
-            curved: settings.curved.unwrap_or(false),
-            screen_diagonal: settings.screen_diagonal.unwrap_or(SCREEN_DIAGONAL_DEFAULT),
-            screen_radius: settings.screen_radius.unwrap_or(SCREEN_RADIUS_DEFAULT),
-            screen_distance: settings.screen_distance.unwrap_or(SCREEN_DISTANCE_DEFAULT),
-            screen_aspect: settings.screen_aspect,
-            screen_units: settings.screen_units.unwrap_or_default(),
-            fov_from_screen: settings.fov_from_screen.unwrap_or(false),
+            screen: settings.screen.clone(),
             monitors: Vec::new(),
             monitor: None,
-            hdr: settings.hdr.unwrap_or(false),
-            hdr_paper_white: settings.hdr_paper_white.unwrap_or(0),
-            hdr_peak: settings.hdr_peak.unwrap_or(0),
             perf_log: settings.perf_log.unwrap_or(false),
             packs: Vec::new(),
             start_time: settings.start_time.unwrap_or_default(),
@@ -492,45 +439,13 @@ impl Form {
             tyre: Some(self.tyre),
             tyre_start: Some(self.tyre_start),
             air: self.air,
-            size: Some(self.size),
-            fov: Some(self.fov),
-            chase_fov: Some(self.chase_fov),
+            display: self.display,
             sound: self.sound,
             codriver: self.codriver.clone(),
             hud: self.hud,
-            grass: Some(self.graphics.grass),
-            windscreen: Some(self.graphics.windscreen),
-            relief: Some(self.graphics.relief),
-            motion_blur: Some(self.graphics.motion_blur),
-            wet_roads: Some(self.graphics.wet_roads),
-            detail: Some(self.graphics.detail),
-            cockpit_lighting: Some(self.graphics.cockpit_lighting),
-            mirrors: Some(self.graphics.mirrors),
-            reflection_rate: Some(self.graphics.reflection_rate),
-            reflection_scale: Some(self.graphics.reflection_scale),
-            render_scale: Some(self.render_scale),
-            anti_aliasing: Some(self.anti_aliasing),
-            upscale_textures: Some(self.upscale_textures),
-            present: Some(self.present),
-            max_fps: Some(self.max_fps),
-            fullscreen: Some(self.fullscreen),
-            fullscreen_size: Some(self.fullscreen_size),
-            triple: Some(self.triple),
-            triple_diagonal: Some(self.triple_diagonal),
-            triple_bezel: Some(self.triple_bezel),
-            triple_distance: Some(self.triple_distance),
-            triple_angle: Some(self.triple_angle),
-            triple_monitors: self.triple_monitors().cloned(),
-            curved: Some(self.curved),
-            screen_diagonal: Some(self.screen_diagonal),
-            screen_radius: Some(self.screen_radius),
-            screen_distance: Some(self.screen_distance),
-            screen_aspect: self.screen_aspect,
-            screen_units: Some(self.screen_units),
-            fov_from_screen: Some(self.fov_from_screen),
-            hdr: Some(self.hdr),
-            hdr_paper_white: Some(self.hdr_paper_white),
-            hdr_peak: Some(self.hdr_peak),
+            graphics: self.graphics,
+            quality_saved: true,
+            screen: self.screen.clone(),
             perf_log: Some(self.perf_log),
             start_time: Some(self.start_time),
             wipers: Some(self.wipers),
