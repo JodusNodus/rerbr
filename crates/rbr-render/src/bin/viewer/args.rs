@@ -6,7 +6,6 @@ use rbr_input::bindings::Bindings;
 use rbr_input::ffb;
 use rbr_input::nav::Nav;
 use rbr_input::shifter::CarBox;
-use rbr_recording::realtime::{force_parts, FORCE_PARTS};
 use rbr_render::atmosphere::{Clouds, Fog, Rain};
 use rbr_render::camera::FreeFly;
 use rbr_render::coords;
@@ -1027,8 +1026,7 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
     let live = a.live.as_deref().unwrap_or_default();
     let given = |flag: &str| live.iter().any(|a| a == flag);
     (a.ffb.tyres, a.ffb.surface) = (given("--ffb-tyres"), given("--ffb-surface"));
-    let parts = live.windows(2).find(|w| w[0] == "--ffb-parts").and_then(|w| force_parts(&w[1])).unwrap_or(0);
-    a.ffb.parts = FORCE_PARTS.map(|(_, bit)| parts & bit != 0);
+    a.ffb.shafts = live.windows(2).any(|w| w[0] == "--ffb-parts" && w[1].split(',').any(|part| part == "shafts"));
     a.ffb.physical = live.windows(2).any(|w| w[0] == "--physics" && rbr_recording::physics::is_physical(&w[1]));
     // Without the flags the reflections update and draw as the detail does.
     let (rate, scale) = match detail {
@@ -1089,7 +1087,7 @@ mod tests {
             let o = ffb(live);
             assert_eq!((o.linearity(), o.physical), (linearity, physical), "{live}");
         }
-        assert_eq!(ffb("--physics physical --ffb-parts spin").parts, [false, true]);
+        assert!(ffb("--physics physical --ffb-parts shafts").shafts && !ffb("--physics physical").shafts);
     }
 
     /// Every viewer command in the launcher's golden (`rbr-launcher/src/testdata/commands.txt`, what `rerbr

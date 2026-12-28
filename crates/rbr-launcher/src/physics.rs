@@ -3,6 +3,7 @@
 //! and `rerbr --physics NAME` refuses it. Recordings keep their original profile.
 
 use egui::Ui;
+use rbr_render::hud::ffb_page::SHAFTS_HELP;
 
 use crate::catalog::Car;
 use crate::kit;
@@ -30,7 +31,7 @@ pub enum PhysicsProfile {
 const DOCS: &str = "https://github.com/JodusNodus/rerbr/blob/main/";
 const PHYSICS_PAGE: &str = "docs/experimental-physics.md";
 const FFB_PAGE: &str = "docs/force-feedback.md";
-const PARTS_PAGE: &str = "docs/force-feedback.md#trials-on-the-physical-car";
+const SHAFTS_PAGE: &str = "docs/force-feedback.md#drive-shafts-a-trial-on-the-physical-car";
 
 const PHYSICAL_HELP: &str = "ReRBR simulates the tyres, suspension, drivetrain and damage of every car. \
                              Times, ghosts, replays and championships are kept separately from NGP.";
@@ -245,9 +246,7 @@ pub fn ffb_section(ui: &mut Ui, ffb: &mut rbr_input::ffb::Options, physical: boo
     kit::group_label(ui, "Experimental force feedback", None);
     kit::panel(ui, |rows| {
         if physical {
-            for ((name, help), on) in rbr_render::hud::ffb_page::PARTS.iter().zip(&mut ffb.parts) {
-                experiment(rows, "Force feedback", name, on, help, PARTS_PAGE);
-            }
+            experiment(rows, "Force feedback", "Drive shafts", &mut ffb.shafts, SHAFTS_HELP, SHAFTS_PAGE);
             return;
         }
         experiment(rows, "Force feedback", "From the tyres", &mut ffb.tyres, FFB_HELP, FFB_PAGE);

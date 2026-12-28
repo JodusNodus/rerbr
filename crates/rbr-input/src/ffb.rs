@@ -24,7 +24,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use rbr_gameplay::ffb::{self, Settings, MAX_MAGNITUDE};
-use rbr_recording::realtime::{FORCE_PARTS, FORCE_SURFACE, FORCE_TYRES};
+use rbr_recording::realtime::{FORCE_SHAFTS, FORCE_SURFACE, FORCE_TYRES};
 use sdl3_sys::error::SDL_GetError;
 use sdl3_sys::haptic::*;
 use sdl3_sys::init::{SDL_InitSubSystem, SDL_QuitSubSystem, SDL_INIT_HAPTIC, SDL_INIT_JOYSTICK};
@@ -76,9 +76,9 @@ pub struct Options {
     /// Experimental; `rbr-standalone --ffb-surface`, a trial); nothing without [`Options::tyres`], and nothing on
     /// the physical car.
     pub surface: bool,
-    /// The parts on trial in the physical car's force (Settings > Experimental; `rbr-standalone --ffb-parts`), as
-    /// `FORCE_PARTS` has them, whose names are their keys; nothing on NGP's car.
-    pub parts: [bool; 2],
+    /// What the drive shafts do to the steering, in the physical car's force (the launcher's Settings > Experimental;
+    /// `rbr-standalone --ffb-parts shafts`, a trial); nothing on NGP's car.
+    pub shafts: bool,
     /// This drive is the physical car's (`--physics physical`; the viewer reads it from the live command, never the
     /// settings file): its force is always the tyres', a straight line ([`Model::linearity`]), and
     /// [`Options::tyres`] makes no difference.
@@ -100,7 +100,7 @@ impl Default for Options {
             smoothing: 0,
             tyres: false,
             surface: false,
-            parts: [false; 2],
+            shafts: false,
             physical: false,
             rev_lights: true,
         }
@@ -141,14 +141,14 @@ impl Options {
             .map_or(0, |v: i32| v.clamp(*SMOOTHING_RANGE.start(), *SMOOTHING_RANGE.end()));
         out.tyres = flag("tyres", false);
         out.surface = flag("surface", false);
-        out.parts = FORCE_PARTS.map(|(name, _)| flag(name, false));
+        out.shafts = flag("shafts", false);
         out.rev_lights = flag("rev_lights", true);
         out
     }
 
     /// The force model the switches choose, and the drive's physics.
     pub fn model(&self) -> Model {
-        Model { tyres: self.tyres, surface: self.surface, parts: self.parts, physical: self.physical }
+        Model { tyres: self.tyres, surface: self.surface, shafts: self.shafts, physical: self.physical }
     }
 
     /// How linear the force is in the steering torque, percent ([`shape`]): [`Model::linearity`].
@@ -169,7 +169,7 @@ impl Options {
             "[ffb]\nenabled = {}\nstrength = {}\ninverse = {}\ndead_zone = {}\n\
              dead_zone_threshold = {}\nrate = {}\ndevice = {}\nsensitivity_gravel = {}\nsensitivity_tarmac = {}\n\
              sensitivity_snow = {}\nrotation = {}\nrotation_per_car = {}\nwheel_rotation = {}\nsmoothing = {}\n\
-             tyres = {}\nsurface = {}\nshafts = {}\nspin = {}\nrev_lights = {}\n",
+             tyres = {}\nsurface = {}\nshafts = {}\nrev_lights = {}\n",
             u8::from(s.enabled),
             s.strength,
             u8::from(s.inverse),
@@ -186,8 +186,7 @@ impl Options {
             self.smoothing,
             u8::from(self.tyres),
             u8::from(self.surface),
-            u8::from(self.parts[0]),
-            u8::from(self.parts[1]),
+            u8::from(self.shafts),
             u8::from(self.rev_lights),
         )
     }
@@ -200,8 +199,8 @@ impl Options {
 pub struct Model {
     pub tyres: bool,
     pub surface: bool,
-    /// The physical car's parts on trial ([`Options::parts`]).
-    pub parts: [bool; 2],
+    /// The physical car's drive shafts ([`Options::shafts`]).
+    pub shafts: bool,
     /// The drive is the physical car's: its force is the tyres' whatever [`Model::tyres`] says. Not a choice (the
     /// pause menu's page cannot change it) and not stored in the settings file.
     pub physical: bool,
@@ -210,9 +209,8 @@ pub struct Model {
 impl Model {
     /// The live process's FORCE bits (`rbr_recording::realtime::FORCE`).
     pub fn bits(self) -> u32 {
-        [(self.tyres, FORCE_TYRES), (self.surface, FORCE_SURFACE)]
+        [(self.tyres, FORCE_TYRES), (self.surface, FORCE_SURFACE), (self.shafts, FORCE_SHAFTS)]
             .into_iter()
-            .chain(self.parts.into_iter().zip(FORCE_PARTS.map(|(_, bit)| bit)))
             .filter(|(on, _)| *on)
             .fold(0, |bits, (_, bit)| bits | bit)
     }
@@ -701,15 +699,14 @@ impl Session {
     }
 
     /// Sets the force model and writes its switches to the file's `[ffb]`, those the drive's car has: a physical
-    /// drive's page changes its parts alone, NGP's the others.
+    /// drive's page changes its drive shafts alone, NGP's the others.
     pub fn set_model(&mut self, model: Model) {
         (self.model, self.linearity) = (model, model.linearity());
-        let ngp = [("tyres", model.tyres, false), ("surface", model.surface, false)];
-        let parts = FORCE_PARTS.iter().zip(model.parts).map(|((name, _), on)| (*name, on, true));
-        let switches: Vec<_> = ngp.into_iter().chain(parts).filter(|(.., of)| *of == model.physical).collect();
+        let switches =
+            [("tyres", model.tyres, false), ("surface", model.surface, false), ("shafts", model.shafts, true)];
         self.write(|file| {
-            switches.iter().fold(file.to_owned(), |file, (key, on, _)| {
-                rbr_formats::ini::set_value(&file, "ffb", key, &u8::from(*on).to_string())
+            switches.into_iter().filter(|(.., of)| *of == model.physical).fold(file.to_owned(), |file, (key, on, _)| {
+                rbr_formats::ini::set_value(&file, "ffb", key, &u8::from(on).to_string())
             })
         });
     }
@@ -1723,20 +1720,19 @@ mod tests {
         session.set_model(model);
         let options = Options::parse(&std::fs::read_to_string(&path).unwrap());
         assert_eq!((options.model(), options.smoothing, session.linearity), (model, 8, 100));
-        // A physical drive's force is the line with the switch off too, and its page writes its parts alone.
-        let physical = super::Model { parts: [false, true], physical: true, ..Default::default() };
-        assert_eq!(physical.bits(), 16);
+        // A physical drive's force is the line with the switch off too, and its page writes its own switch alone.
+        let physical = super::Model { shafts: true, physical: true, ..Default::default() };
+        assert_eq!(physical.bits(), 8);
         assert_eq!((super::Model { physical: true, ..Default::default() }).linearity(), 100);
         assert_eq!(super::Model::default().linearity(), 0);
         session.set_model(physical);
         let options = Options::parse(&std::fs::read_to_string(&path).unwrap());
         assert_eq!((session.linearity, options.tyres, options.surface), (100, true, true));
-        assert_eq!(options.parts, physical.parts);
-        assert_eq!(Options::parse(&options.to_text()).parts, physical.parts);
-        // NGP's page leaves them.
+        assert!(options.shafts && Options::parse(&options.to_text()).shafts);
+        // NGP's page leaves it.
         session.set_model(super::Model::default());
         let options = Options::parse(&std::fs::read_to_string(&path).unwrap());
-        assert_eq!((options.tyres, options.parts), (false, physical.parts));
+        assert_eq!((options.tyres, options.shafts), (false, true));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

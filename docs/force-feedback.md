@@ -60,20 +60,17 @@ its steering force, so it has no such switch.
 NGP's gravel is two to five times as rough as its tarmac, so the two feel apart. The switch does nothing unless "From the
 tyres" is on. If the wheel's smoothing setting is high, it smooths the texture away too.
 
-## Trials on the physical car
+## Drive shafts, a trial on the physical car
 
-Two switches add something the physical car's force leaves out. They are off by default and each works on its own. With
-Experimental (Physical) as the car model, find them in the launcher under Settings, Experimental force feedback, and in
-the pause menu's Force feedback page, so you can stop at a corner, switch one and drive on. The car drives the same with
-either, and records are kept.
+The normal force treats a front wheel as if it were bolted to its hub. In a front- or four-wheel-drive car the drive
+shaft and the brake each hold it differently, which changes how hard the throttle tugs at the steering. The Drive shafts
+switch adds that. A rear-wheel-drive car barely changes.
 
-- **Drive shafts.** The normal force treats a front wheel as if it were bolted to its hub. In a front- or four-wheel-drive
-  car the drive shaft and the brake each hold it differently, which changes how hard the throttle tugs at the steering.
-  A rear-wheel-drive car barely changes.
-- **Wheel spin.** The front wheels are gyroscopes. When the car leans, turns or rides over a bump on one side, they push
-  on the steering. You feel it at speed.
+It is off by default. With Experimental (Physical) as the car model, find it in the launcher under Settings, Experimental
+force feedback, and in the pause menu's Force feedback page, so you can stop at a corner, switch it and drive on. The car
+drives the same either way, and records are kept.
 
-In a real car the steering's own friction and give take the edge off both. If they feel too sharp, raise Smoothing.
+In a real car the steering's own friction and give take the edge off it. If it feels too sharp, raise Smoothing.
 
 ## Why AC EVO's shape fits
 
