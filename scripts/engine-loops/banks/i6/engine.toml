@@ -48,6 +48,5 @@ hiss = 0.5
 valves_open = [-32, 252]
 
 [cabin]
-boom_hz = 120
-ext = 0.4
 wander = 0.0035
+wander_hz = 3

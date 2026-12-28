@@ -1,0 +1,55 @@
+# The 1.6 direct-injection turbo four of World Rally Cars from 2011, R5 and Rally2: a short stroke, 12.5 to 1, a tubular manifold,
+# 2.5 bar of absolute boost. All guessed, as typical of its kind.
+name = "modern turbo four"
+
+[loops]
+seconds = 1.92
+rpms = [1000, 1500, 2000, 2500, 3000, 3500, 4000, 5000, 6000, 7000, 8000]
+
+[engine]
+bore = 83
+stroke = 73.8
+rod = 139
+ratio = 12.0
+valves = 2
+inlet = 32.5
+exhaust = 27.5
+lift_in = 11
+lift_ex = 10.5
+dur_in = 246
+dur_ex = 242
+centre_in = 110
+centre_ex = 110
+crank = 11
+flywheel = 3.5
+plenum = 2.4
+carb = 520
+shared = true
+runner = 10
+order = [1, 3, 4, 2]
+primary = [352, 340, 336, 356]
+level = [1.0, 0.975, 0.985, 1.02]
+collector = 7
+redline = 9500
+location = "front"
+spread = 0.5
+turbo = [0.26, 150]
+
+[exhaust]
+line = [
+    [0.6, 0.07, 560, 0],
+    [1.9, 0.07, 510, 0],
+    [0.4, 0.074, 480, 12],
+    [0.35, 0.07, 470, 0],
+]
+
+[intake]
+runner = 0.38
+q = 4
+hiss = 0.35
+box = 600
+valves_open = [-16, 230]
+
+[cabin]
+wander = 0.0035
+wander_hz = 3

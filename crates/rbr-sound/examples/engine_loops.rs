@@ -1,8 +1,8 @@
 //! Renders engine sounds over one drive through the game's mixer, level-matched, to choose between them by ear:
 //! `engine_loops OUT_DIR TRACE.csv NAME=SOURCE...`, writing `OUT_DIR/NAME-{inside,outside}.wav`.
 //!
-//! `TRACE.csv` has `t,rpm,throttle` rows (`scripts/engine-loops/trace.py`). A SOURCE is a default bank's kind (`I3`,
-//! `I4`, `I4Turbo`, `Boxer4`, `I5`, `I6`, `V8`), an FMOD `.bank`, or a folder of loops (`rbr_sound::loop_bank`).
+//! `TRACE.csv` has `t,rpm,throttle` rows (`scripts/engine-loops/trace.py`). A SOURCE is a default bank's kind
+//! (`I4Turbo`, [`EngineType`]), an FMOD `.bank`, or a folder of loops (`rbr_sound::loop_bank`).
 
 use std::path::Path;
 

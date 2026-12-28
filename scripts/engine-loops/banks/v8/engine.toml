@@ -50,6 +50,5 @@ box = 1200
 valves_open = [-28, 246]
 
 [cabin]
-boom_hz = 100
-ext = 0.25
 wander = 0.0045
+wander_hz = 3

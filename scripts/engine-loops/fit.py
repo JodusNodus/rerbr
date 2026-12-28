@@ -14,6 +14,7 @@ import engines, voice
 from build import raw_loop
 from measure import OCTAVES, ORDERS, ZONES
 
+HARMONICS = 8  # of the firing, that a pulse's shape is given at
 STEEPS = np.geomspace(0.03, 1.6, 16)  # ms a crest gains, the ones the loops are taken apart at
 LINES = np.arange(0.5, 40.01, 0.5)
 VIEWS = ("outside", "inside")
@@ -63,6 +64,7 @@ def among(lines):
 
 class Fit:
     def __init__(self, car, raw, clips, jobs):
+        self.fires = engines.count(car) / 2
         self.rpms = [r for r in car["loops"]["rpms"] if r % 1000 == 0 and r >= 3000]
         self.states = [(on, r) for on in (True, False) for r in self.rpms]
         with ProcessPoolExecutor(jobs) as pool:
@@ -94,9 +96,10 @@ class Fit:
             at = np.interp(np.log(steep), np.log(STEEPS), np.arange(len(STEEPS)))
             k = min(int(at), len(STEEPS) - 2)
             grams = self.grams[i, k, view] * (1 - at + k) + self.grams[i, k + 1, view] * (at - k)
-            gains = np.array([1, *w["uneven"], *(10 ** (w[s][load] / 20) for s in SOURCES)])
             f = np.concatenate([LINES * rpm / 60, voice.THIRDS])
-            power = gains @ grams @ gains * voice.coloured(f, w["colour"]) ** 2 * played(f) + 1e-12
+            gains = np.tile([1, *w["uneven"], *(10 ** (w[s][load] / 20) for s in SOURCES)], (len(f), 1))
+            gains[:, : voice.PULSED] *= voice.shaped(f / rpm * 60 / self.fires, v["pulse"][load])[:, None]
+            power = np.einsum("ki,kij,kj->k", gains, grams, gains) * voice.coloured(f, w["colour"]) ** 2 * played(f) + 1e-12
             lines, noise = power[: len(LINES)], power[len(LINES) :]
             db = lambda p: 10 * np.log10(p / power[(f > 45) & (f < 9000)].sum() + 1e-9)
             octaves = [noise[(voice.THIRDS > c / 1.42) & (voice.THIRDS < c * 1.41)].sum() for c in OCTAVES]
@@ -105,7 +108,7 @@ class Fit:
         return np.array(out)
 
     def values(self, x):
-        v, at = {"steep": x[0], "lift": x[1]}, 2
+        v, at = {"steep": x[0], "lift": x[1], "pulse": [x[2 : 2 + HARMONICS], x[2 + HARMONICS : 2 + 2 * HARMONICS]]}, 2 + 2 * HARMONICS
         for view in VIEWS:
             load = lambda i: [x[at + 4 + 2 * i], x[at + 5 + 2 * i]]
             v[view] = {"uneven": x[at : at + 4], **{s: load(i) for i, s in enumerate(SOURCES)}, "colour": x[at + 10 : at + 10 + len(voice.THIRDS)]}
@@ -113,7 +116,7 @@ class Fit:
         return v
 
     def gaps(self, x):
-        v, out = self.values(x), []
+        v, out = self.values(x), [np.concatenate(self.values(x)["pulse"]) * 0.05]
         for i, view in enumerate(VIEWS):
             ours = self.look(i, v)
             for real, weight in self.real[view]:
@@ -132,10 +135,11 @@ class Fit:
     def run(self, start):
         n = len(voice.THIRDS)
         of = lambda i: [RANGE[s][i] for s in SOURCES for _ in range(2)]
-        low = [0.15, 0.12] + ([-0.6] * 4 + of(0) + [-40] * n) * 2
-        high = [1.3, 1.0] + ([0.6] * 4 + of(1) + [22] * n) * 2
-        first = [*start] + ([0] * 4 + of(2) + [0] * n) * 2
-        scale = [0.2, 0.2] + ([0.2] * 4 + [3] * (6 + n)) * 2
+        shape = 2 * HARMONICS
+        low = [0.15, 0.12] + [-12] * shape + ([-0.6] * 4 + of(0) + [-40] * n) * 2
+        high = [1.3, 1.0] + [15] * shape + ([0.6] * 4 + of(1) + [22] * n) * 2
+        first = [*start] + [0] * shape + ([0] * 4 + of(2) + [0] * n) * 2
+        scale = [0.2, 0.2] + [3] * shape + ([0.2] * 4 + [3] * (6 + n)) * 2
         best = least_squares(self.gaps, first, bounds=(low, high), x_scale=scale, max_nfev=60)
         return best.cost, best.x
 

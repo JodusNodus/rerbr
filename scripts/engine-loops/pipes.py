@@ -15,9 +15,9 @@ def duct(f, length, d, c, absorb=0.0):
     return np.array([[np.cos(k * length), 1j * z * np.sin(k * length)], [1j / z * np.sin(k * length), np.cos(k * length)]]), z
 
 
-def line(f, parts, bright=900, ground=0.5, height=0.3, away=2.5):
+def line(f, parts, ground=0.5, height=0.3, away=2.5):
     """`parts`: (length, bore, c, absorb) from the collector to the tail: the pressure `away` metres behind over the
-    collector's, at the frequencies `f`. `bright`, Hz: how far up the outlet favours the higher tones."""
+    collector's, at the frequencies `f`."""
     f = np.maximum(f, 1.0)
     total, first, last = None, None, None
     for length, d, c, absorb in parts:
@@ -32,7 +32,7 @@ def line(f, parts, bright=900, ground=0.5, height=0.3, away=2.5):
     # The valves and the primaries take back most of what returns.
     flow = 2 * first / (first + into) / (cc * tail + dd)
     # A small source radiates its flow's change; past ka 1 the pipe beams away from the listener.
-    p = 1j * f / bright * flow / np.sqrt(1 + (f / bright) ** 2) / np.sqrt(1 + (f / 4500) ** 4)
+    p = 1j * f / 900 * flow / np.sqrt(1 + (f / 900) ** 2) / np.sqrt(1 + (f / 4500) ** 4)
     late = (np.hypot(away, 2 * height) - away) / 343
     return p * (1 + ground * np.exp(-2j * np.pi * f * late))
 

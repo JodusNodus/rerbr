@@ -134,6 +134,7 @@ pub(crate) fn mute(command: &mut Command) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::default_bank::EngineType;
 
     #[test]
     fn the_gears_mesh_by_their_teeth_and_load() {
@@ -155,7 +156,8 @@ mod tests {
 
     #[test]
     fn a_limiter_drops_firings_over_its_last_200_rpm() {
-        let engine = EngineParams { cylinders: 4, boxer: false, idle_rpm: 1000.0, max_rpm: 7600.0, turbo: true };
+        let engine =
+            EngineParams { cylinders: 4, idle_rpm: 1000.0, max_rpm: 7600.0, turbo: true, kind: EngineType::I4Turbo };
         let cut = |rpm: f32, throttle: f32, speed: f32| {
             let mut sound = Sound { speed, ..Sound::default() };
             sound.engine[0] = (rpm * std::f32::consts::TAU / 60.0).to_bits();

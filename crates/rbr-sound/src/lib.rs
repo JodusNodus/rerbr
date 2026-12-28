@@ -551,10 +551,10 @@ mod tests {
         let bank = CarBank::load(&data, 0).unwrap();
         let params = crate::default_bank::EngineParams {
             cylinders: 4,
-            boxer: false,
             idle_rpm: 1000.0,
             max_rpm: 7500.0,
             turbo: true,
+            kind: crate::default_bank::EngineType::I4Turbo,
         };
         let mut inputs = Inputs::default();
         inputs.sound.engine[0] = (3000.0f32 / 9.549_296).to_bits();
