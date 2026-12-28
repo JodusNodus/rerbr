@@ -2549,7 +2549,6 @@ dependencies = [
 name = "rbr-physics"
 version = "0.1.0"
 dependencies = [
- "memmap2",
  "rbr-formats",
  "rbr-gameplay",
  "rbr-math",
@@ -2557,7 +2556,6 @@ dependencies = [
  "rbr-world",
  "rerbr-car-contract",
  "rerbr-water",
- "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2707,7 +2705,6 @@ dependencies = [
  "memmap2",
  "rbr-formats",
  "rbr-math",
- "rbr-recording",
  "rerbr-car-contract",
  "rerbr-water",
  "windows-sys 0.61.2",
