@@ -2303,8 +2303,8 @@ RWD, C2 FWD, Audi quattro A2 AWD, VW Golf). Both cars lock all four wheels withi
 | Aero, rolling, engine (clutch open) | not a term of the gap | | declutched at 1.0 pedal on both |
 
 - Cause 1 (fixed): the car handed the brush the world's kinetic friction (pad tag 37: 1.04) next to the static one (1.30).
-  The brush's sliding μ_C is already fitted to published locked-wheel data (the pack compounds calibrate at a unit surface,
-  `surf_s_cal = surf_k_cal = 1`) and NGP's hook feeds the static grip to both (`notes/tyre-evidence.md` "Grip"). So the
+  The brush's sliding μ_C is already fitted to published locked-wheel data (the pack compounds calibrate at a unit
+  surface) and NGP's hook feeds the static grip to both (`notes/tyre-evidence.md` "Grip"). So the
   material's kinetic over static (0.8) was counted twice: locked μ 0.74 against 0.95, and the same fall past the peak in
   every sliding wheel. The car now passes the static level as the one grip (`car.rs`, test
   `the_tyres_get_the_surface_s_static_friction_as_their_grip`).
