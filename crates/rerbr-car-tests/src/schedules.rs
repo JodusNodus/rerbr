@@ -146,9 +146,8 @@ pub struct Straight {
     launch_pedal: f32,
     launch_done: bool,
     launch_elapsed: f64,
-    /// Braking/coast: latched once the target speed is reached; rest time under 0.05 m/s.
+    /// Braking/coast: latched once the target speed is reached.
     latched: bool,
-    rest_for: f64,
 }
 
 /// What a straight run does after the launch.
@@ -241,7 +240,6 @@ impl Straight {
             launch_done: false,
             launch_elapsed: 0.0,
             latched: false,
-            rest_for: 0.0,
         }
     }
 
@@ -275,14 +273,7 @@ impl Straight {
                     || from_start.sqrt() > f64::from(EDGE)
                     || t > 240.0
             }
-            StraightMode::Brake { .. } => {
-                if self.latched && speed < 0.05 {
-                    self.rest_for += 0.0; // counted in control by dt; see below
-                    true
-                } else {
-                    false
-                }
-            }
+            StraightMode::Brake { .. } => self.latched && speed < 0.05,
             StraightMode::Coast { .. } => {
                 (self.latched && speed <= 2.78) || from_start.sqrt() > f64::from(EDGE) || t > 400.0
             }
@@ -425,7 +416,6 @@ impl Straight {
                 }
             }
         }
-        let _ = self.rest_for;
         CarControl {
             throttle: pedal(throttle),
             brake: pedal(brake),

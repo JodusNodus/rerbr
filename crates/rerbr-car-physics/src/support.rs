@@ -213,8 +213,8 @@ pub fn accelerate(car: &mut Car, world: &mut FlatPlane, max_seconds: f32) -> Acc
     }
 }
 
-/// [`accelerate`]'s run up to `until_kmh`: the car's speed each [`STEP`] from the launch, m/s.
-pub fn standing_start(car: &mut Car, world: &mut FlatPlane, max_seconds: f32, until_kmh: f32) -> Vec<f32> {
+/// Settle 1 s, then launch and drive flat out until `until_kmh` or for `max_seconds`: the car's speed each [`STEP`], m/s.
+fn launch_to(car: &mut Car, world: &mut FlatPlane, max_seconds: f32, until_kmh: f32) -> Vec<f32> {
     settle(car, world, 1.0);
     let top_gear = car.top_gear();
     let mut speeds = Vec::new();
@@ -230,11 +230,18 @@ pub fn standing_start(car: &mut Car, world: &mut FlatPlane, max_seconds: f32, un
         let flags = launch_shift_flags(car, &drive, first, launch.done, top_gear);
         let control = CarControl { steering: hold_straight(car), throttle, clutch, flags, ..Default::default() };
         car.step(STEP, &control, world);
-        speeds.push(car.pose().speed());
-        if speeds.last().copied().unwrap_or(0.0) * 3.6 >= until_kmh {
+        let speed = car.pose().speed();
+        speeds.push(speed);
+        if speed * 3.6 >= until_kmh {
             break;
         }
     }
+    speeds
+}
+
+/// [`accelerate`]'s run up to `until_kmh`: the car's speed each [`STEP`] from the launch, m/s.
+pub fn standing_start(car: &mut Car, world: &mut FlatPlane, max_seconds: f32, until_kmh: f32) -> Vec<f32> {
+    let mut speeds = launch_to(car, world, max_seconds, until_kmh);
     // Times run from the launch (first sustained motion), as `harness/car_pace.py` measures NGP's: a
     // standing start's rev-building bog is not part of the 0-60/0-100 being compared.
     let window = (1.0 / STEP) as usize;
@@ -255,23 +262,7 @@ pub struct BrakeReport {
 
 /// Accelerate to 100 km/h, then brake at full pedal declutched to a stop.
 pub fn brake_from_100(car: &mut Car, world: &mut FlatPlane) -> BrakeReport {
-    settle(car, world, 1.0);
-    let top_gear = car.top_gear();
-    let mut first = false;
-    let mut launch = Launch::new();
-    for _ in 0..(30.0 / STEP) as usize {
-        let drive = car.drive();
-        if drive.gear >= 1 {
-            first = true;
-        }
-        let (throttle, clutch) = launch.control(drive.engine_speed, drive.rev_limit, launch_slip(car), STEP);
-        let flags = launch_shift_flags(car, &drive, first, launch.done, top_gear);
-        let control = CarControl { steering: hold_straight(car), throttle, clutch, flags, ..Default::default() };
-        car.step(STEP, &control, world);
-        if car.pose().speed() * 3.6 >= 100.0 {
-            break;
-        }
-    }
+    launch_to(car, world, 30.0, 100.0);
     let start = car.pose().position;
     let mut speeds = Vec::new();
     for _ in 0..(25.0 / STEP) as usize {
@@ -294,19 +285,4 @@ pub fn brake_from_100(car: &mut Car, world: &mut FlatPlane) -> BrakeReport {
 pub fn time_to(speeds: &[f32], kmh: f32) -> Option<f32> {
     let want = kmh / 3.6;
     speeds.iter().position(|v| *v >= want).map(|i| i as f32 * STEP)
-}
-
-/// The distance travelled while a trace falls from `from_kmh` to rest (speeds m/s at [`STEP`], the trace
-/// starting at or above `from_kmh`).
-pub fn braking_distance(speeds: &[f32], from_kmh: f32) -> Option<f32> {
-    let want = from_kmh / 3.6;
-    let start = speeds.iter().position(|v| *v <= want)?;
-    let mut dist = 0.0f32;
-    for pair in speeds[start..].windows(2) {
-        dist += 0.5 * (pair[0] + pair[1]) * STEP;
-        if pair[1] <= 0.01 {
-            break;
-        }
-    }
-    Some(dist)
 }
