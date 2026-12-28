@@ -101,10 +101,6 @@ pub fn load_peers(dirs: &[PathBuf]) -> (Vec<Peer>, Vec<String>) {
     (peers, skipped)
 }
 
-pub fn drive_matches(a: Drive, b: Drive) -> bool {
-    a == b
-}
-
 pub fn default_dirs(rsf: Option<&Path>) -> Vec<PathBuf> {
     rsf.map(|r| vec![r.join("rsfdata/cars")]).unwrap_or_default()
 }
@@ -161,12 +157,19 @@ pub(crate) const WHEELS: [(&str, &str, &str, bool); 4] = [
 const KNOTS: usize = 16;
 /// NGP's reference speed for the downforce keys: 150 km/h, m/s.
 const NGP_DOWNFORCE_SPEED: f64 = 41.666668;
+/// Engine mass per litre of displacement, kg/L: a complete engine (block, head, internals, ancillaries, no fluids) is
+/// about 70 kg per litre across 1.0 to 3.0 L passenger-car engines (a 1.0 L three-cylinder about 95 kg, a 2.0 L four
+/// about 140, a 3.0 L six about 190, from memory of published engine weights, not checked here).
+const ENGINE_KG_PER_LITRE: f64 = 70.0;
 /// NGP's `EngineMass_NGP` is the engine's thermal mass: 20.0 kg per litre of displacement in all 42 installed packs
-/// (19.5 to 20.5), against the physical engine mass (`derive::ENGINE_KG_PER_LITRE` per litre).
-const ENGINE_THERMAL_SHARE: f64 = 20.0 / rbr_car_spec::derive::ENGINE_KG_PER_LITRE;
+/// (19.5 to 20.5), against the physical engine mass ([`ENGINE_KG_PER_LITRE`]).
+const ENGINE_THERMAL_SHARE: f64 = 20.0 / ENGINE_KG_PER_LITRE;
+/// Inner radius of a disc's friction ring over the outer radius (the disc's hat takes the rest): typical vented discs have
+/// a 0.58 to 0.65 ring ratio (recalled, not checked against a source here).
+const DISC_RING: f64 = 0.62;
 /// NGP's `BrakeRadiusEff` is where the pad's force acts: the middle of the friction ring, `(1 + ring) / 2` of the outer
 /// radius (the installed packs' median is 0.63 of the rim's radius; 0.81 of a disc at 0.75 of the rim gives 0.61).
-const EFFECTIVE_RADIUS: f64 = (1.0 + rbr_car_spec::derive::DISC_RING) / 2.0;
+const EFFECTIVE_RADIUS: f64 = (1.0 + DISC_RING) / 2.0;
 /// `BrakePlateArea_NGP` over the area of the friction ring's two faces: 0.857 median over the 84 front and rear discs of the
 /// installed packs (0.66 to 1.13).
 const PLATE_FILL: f64 = 0.857;
@@ -175,10 +178,9 @@ const VENT_TO_PLATE: f64 = 1.05;
 
 /// A disc's `(BrakeRadiusEff, BrakePlateArea)` for its outer radius.
 fn brake_disc_keys(outer_radius: f64) -> (f64, f64) {
-    let ring = rbr_car_spec::derive::DISC_RING;
     (
         EFFECTIVE_RADIUS * outer_radius,
-        PLATE_FILL * 2.0 * std::f64::consts::PI * outer_radius.powi(2) * (1.0 - ring * ring),
+        PLATE_FILL * 2.0 * std::f64::consts::PI * outer_radius.powi(2) * (1.0 - DISC_RING * DISC_RING),
     )
 }
 

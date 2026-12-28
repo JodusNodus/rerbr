@@ -202,12 +202,6 @@ pub(crate) fn shift_wrap(pixels: &[u8], width: usize, height: usize, shift: [f32
     out
 }
 
-/// The slices of the texture array `name` of the file (DiRT Rally 2.0's `terrain_array.fx` ground), each as a texture.
-pub fn read_array(pssg: &Pssg, name: &str) -> Vec<Texture> {
-    let Some(node) = pssg.find("TEXTURE").find(|n| n.id() == Some(name)) else { return Vec::new() };
-    (0..node.u32("arraySize").unwrap_or(1) as usize).map_while(|k| Texture::from_slice(node, k)).collect()
-}
-
 /// Every texture of the file (copies its data; a [`Library`] decodes one at a time).
 pub fn read(pssg: &Pssg) -> Vec<Texture> {
     pssg.find("TEXTURE").filter_map(Texture::from_node).collect()

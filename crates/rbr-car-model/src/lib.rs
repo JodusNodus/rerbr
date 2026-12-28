@@ -136,11 +136,6 @@ pub enum Source {
 }
 
 impl Source {
-    /// Whether a livery's file holds it (a skin's texture).
-    pub fn of_livery(&self) -> bool {
-        matches!(self, Source::Livery(_) | Source::LiveryClass(..))
-    }
-
     /// The file a map is written as, once whatever reads it: `dr_<name>.dds`, with the file's class where the name is a
     /// class file's (`dr_cme_wheel_nm_tm.dds`, `dr_tread_nm_gr.dds`).
     pub fn file(&self) -> String {

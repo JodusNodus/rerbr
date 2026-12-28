@@ -93,8 +93,6 @@ pub const BODY_QUANTUM: f32 = 0.08;
 pub const QUARTER_QUANTUM: f32 = 0.04;
 /// Steer (`C`) query and duration quantum (`Vf18`, `E88Car::Duration`).
 pub const STEER_QUANTUM: f32 = 0.32;
-/// Extra/tyre query quantum (`Vf18`).
-pub const EXTRA_QUANTUM: f32 = 0.16;
 /// Quaternion dequantise scale (`E88_Dequantize` 0x5f8d90).
 pub const QUAT_SCALE: f32 = 3.0518509447574615e-05;
 /// Steer byte scale (`E88_Quant1` 0x5f9b00 encodes, `Vf18` multiplies by this).
