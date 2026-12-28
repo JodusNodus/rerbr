@@ -459,7 +459,7 @@ impl Launcher<'_> {
         self.number(key).filter(|v| range.contains(v))
     }
 
-    /// The volumes. A file of before the levers has four besides the overall one, the co-driver's without the trim his
+    /// The volumes. A file of before the levers has four besides the overall one, the co-driver's without the trim that
     /// voice has now, the effects' for what is the knocks and the surroundings, the tyres' for the road.
     fn volumes(&self) -> Option<Volumes> {
         let gain = |key: &str| {
@@ -476,13 +476,12 @@ impl Launcher<'_> {
                 Lever::Knocks | Lever::Surroundings if old => "effects_volume",
                 _ => lever.key(),
             };
-            if let Some(gain) = gain(key) {
-                let gain = if old && lever == Lever::CoDriver { gain / CODRIVER } else { gain };
-                volumes[lever] = gain;
-                any = true;
-            }
+            let Some(gain) = gain(key) else { continue };
+            any = true;
+            volumes[lever] = gain;
             if old {
-                volumes.set_percent(lever, (volumes.percent(lever) + STEP / 2) / STEP * STEP);
+                let own = if lever == Lever::CoDriver { gain / CODRIVER } else { gain };
+                volumes.set_percent(lever, (own * 100.0 / STEP as f32).round() as i32 * STEP);
             }
         }
         any.then_some(volumes)
