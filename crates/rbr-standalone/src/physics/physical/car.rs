@@ -1,7 +1,6 @@
 //! [`Physical`]: our car with what the game reads of it beside the contract: its step against the world and its
 //! contacts, the brake walls, the outside assistance and the placement, the progress on the drive line.
 
-use rbr_ffb::column::Column;
 use rbr_gameplay::control::CarControl;
 use rbr_recording::particles::CarDamage;
 use rbr_world::line_search::{hermite_point_f32, tangent_lerp_f32};
@@ -47,9 +46,8 @@ pub struct Physical {
     start_hint: f32,
     pub gearing: Gearing,
     pub(super) ffb_sensitivity: Option<f32>,
-    /// The force feedback's parts on trial ([`Physical::set_ffb_parts`]) and the steering column they can go through.
+    /// The force feedback's parts on trial ([`Physical::set_ffb_parts`]).
     pub(super) ffb_parts: u32,
-    pub(super) column: Column,
     /// The frame words the race and the car fix ([`Rest`]).
     pub(super) rest: Rest,
     /// The control the last step took (the brake lamps, the FMOD block's brake).
@@ -102,7 +100,6 @@ impl Physical {
             gearing: Gearing::of(spec, radii),
             ffb_sensitivity: None,
             ffb_parts: 0,
-            column: Column::default(),
             rest: Rest::default(),
             control: CarControl::default(),
             contacts: None,
@@ -275,7 +272,6 @@ impl Physical {
     /// `settle`'s world at its step as at the start; the props stay where they are (an outside assistance).
     pub fn place_at(&mut self, pose: CarPose, hint: f32, settle: Option<(&mut dyn WorldQuery, f32)>) {
         self.car.place(pose);
-        self.column = Column::default();
         self.doors = Doors::default();
         if let Some(contacts) = self.contacts.as_mut() {
             contacts.car_placed();
@@ -329,7 +325,6 @@ impl Physical {
         }
         let (control, gear) = (self.control, self.car.drive().gear);
         self.step_car(dt, &control, world);
-        self.step_column(dt);
         if self.car.engine_heat().failure().is_some() {
             if let Some(damage) = self.damage.as_mut() {
                 damage.kill_engine();

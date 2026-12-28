@@ -760,20 +760,19 @@ Progress, timing and the race flow come from the 1.02 loop as for NGP (`CarState
   Gaps left: the steering-load histogram (`[ffb_load]`, the controls page's "maxed out" help) is keyed by car, not
   by physics, so a car's physical drives add to its NGP ones; with the scale below they are alike, and the help
   reads about right. `muted` and the override timer are NGP's car's, not read.
-- Trials, off by default (user, 2026-12-28), `--ffb-parts shafts,spin,column`, a switch each in the launcher and the pause
+- Trials, off by default (user, 2026-12-28), `--ffb-parts shafts,spin`, a switch each in the launcher and the pause
   page (`realtime::FORCE_PARTS`; `Physical::set_ffb_parts`). They change the force only.
   `shafts` and `spin` are `Car::steer_bearing`: what the brake does not hold of the road's torque about the axle, and
   the spin's momentum as the axle tilts and turns; both are the jointed car's to 0.12 of up to 19 units
   (`validation_multibody.rs`). Not in: the couple a shaft's bent joints give.
-  `column` is `rbr_ffb::column`: torsion bar 2.5 N m/deg, 0.01 kg m² at the rim, friction 0.7 N m over 3 degrees of
-  rim, drag 0.5 N m s/rad. A rack's real 1.5 N m over 0.5 degrees buzzes at 7-10 Hz on a simulated wheel base with a
-  light hand on it, the force being some 10 ms late; these settle, hands off too where the force alone keeps swinging.
   Measured (2026-12-28): the motion is bit-identical with each. On the player's own steering (six replays of older
   physics rerun, 61 s at speed before they left the road; `--replay-trace`'s `torque`), at the rim: `shafts` adds 0-34 %
   to the force's rms and 1-113 % at 10-30 Hz, the most on the Sierra 4x4 and least on the 037; `spin` adds 3-29 %,
-  mostly under 10 Hz; `column` leaves 10-30 Hz as it is, takes a third to two thirds off what is over 30 Hz and
-  leaves 0.17-0.45 of the largest jolts, except on the one smooth drive, which had none. Golf, autopilot: `shafts` 10-30 Hz 0.41 to 0.78 N m on RSF 504, 0.39 to
-  0.68 on 345. The autopilot turns the rim faster than a hand can, so `column` is not to be judged on it.
+  mostly under 10 Hz. Golf, autopilot: `shafts` 10-30 Hz 0.41 to 0.78 N m on RSF 504, 0.39 to 0.68 on 345.
+- No steering friction or column give in the force (user, 2026-12-28): a third trial, a torsion bar with friction and
+  drag, was removed the day it landed. It tells the driver nothing, hides small detail, and a wheel base has friction of
+  its own. A rack's real friction, 1.5 N m over 0.5 degrees of rim, buzzed at 7-10 Hz on a simulated wheel base, whose
+  force comes some 10 ms late.
 - No road texture on this car (user, 2026-12-27): the synthetic profile `--ffb-surface` added here is gone, since the
   wheels ride the ground's bumps and the steering read carries them unfiltered.
 - `FFB_SCALE` 1.0, re-checked 2026-12-16 with the steering-line torque (headless autopilot, Fiesta Rally2 S 105, `--trace-speed`

@@ -1,8 +1,6 @@
 //! The physical car's force feedback: the wheel's torque from the front tyres about their steering axes, in NGP's units.
 
-use std::f32::consts::TAU;
-
-use rbr_recording::realtime::{FORCE_COLUMN, FORCE_SHAFTS, FORCE_SPIN};
+use rbr_recording::realtime::{FORCE_SHAFTS, FORCE_SPIN};
 use rerbr_car_contract::CarPhysics;
 
 use super::car::Physical;
@@ -36,24 +34,7 @@ impl Physical {
     /// The parts on trial in the force from here on, `rbr_recording::realtime::FORCE_PARTS`' bits; none by default. The
     /// car drives the same with any of them.
     pub fn set_ffb_parts(&mut self, bits: u32) {
-        if (bits ^ self.ffb_parts) & FORCE_COLUMN != 0 {
-            self.column = Default::default();
-        }
         self.ffb_parts = bits;
-    }
-
-    /// The car's column torque with the parts chosen, before the steering column's give, in its units.
-    fn road_torque(&self) -> f32 {
-        let on = |bit: u32, part: f32| if self.ffb_parts & bit != 0 { part } else { 0.0 };
-        let [shafts, spin] = self.car.steer_bearing();
-        self.car.steering().steering_torque + on(FORCE_SHAFTS, shafts) + on(FORCE_SPIN, spin)
-    }
-
-    /// Steps the steering column's friction and give, when chosen, after the car's step of `dt`.
-    pub(super) fn step_column(&mut self, dt: f32) {
-        if self.ffb_parts & FORCE_COLUMN != 0 {
-            self.column.step(self.road_torque() / TAU, self.car.rim_angle(), dt);
-        }
     }
 
     /// The force the wheel gets, in [-1, 1] before the player's settings: the front tyres' torque
@@ -68,9 +49,10 @@ impl Physical {
     /// The front tyres' torque before the curve, in its units, with the parts on trial that are on (0 without
     /// [`Physical::set_ffb`]).
     pub fn wheel_torque(&self) -> f32 {
-        let column = self.ffb_parts & FORCE_COLUMN != 0;
-        let torque = || if column { self.column.torque() * TAU } else { self.road_torque() };
-        self.ffb_sensitivity.map_or(0.0, |_| column_torque(torque()))
+        let on = |bit: u32, part: f32| if self.ffb_parts & bit != 0 { part } else { 0.0 };
+        let [shafts, spin] = self.car.steer_bearing();
+        let torque = self.car.steering().steering_torque + on(FORCE_SHAFTS, shafts) + on(FORCE_SPIN, spin);
+        self.ffb_sensitivity.map_or(0.0, |_| column_torque(torque))
     }
 }
 

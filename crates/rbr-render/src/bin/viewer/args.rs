@@ -1108,7 +1108,7 @@ mod tests {
             let o = ffb(live);
             assert_eq!((o.linearity(), o.physical), (linearity, physical), "{live}");
         }
-        assert_eq!(ffb("--physics physical --ffb-parts shafts,column").parts, [true, false, true]);
+        assert_eq!(ffb("--physics physical --ffb-parts spin").parts, [false, true]);
     }
 
     /// Every viewer command in the launcher's golden (`rbr-launcher/src/testdata/commands.txt`, what `rerbr

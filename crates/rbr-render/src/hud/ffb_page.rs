@@ -226,7 +226,7 @@ fn on_off(on: bool) -> String {
 
 /// The parts on trial in the physical car's force (`rbr_recording::realtime::FORCE_PARTS`, in its order), here and in
 /// the launcher's Settings > Experimental: what each is called and does.
-pub const PARTS: [(&str, &str); 3] = [
+pub const PARTS: [(&str, &str); 2] = [
     (
         "Drive shafts",
         "A trial: counts how the drive shafts and brakes hold the front wheels, which changes how hard the throttle \
@@ -236,11 +236,6 @@ pub const PARTS: [(&str, &str); 3] = [
         "Wheel spin",
         "A trial: the front wheels are gyroscopes. At speed they push on the steering as the car leans, turns or rides \
          over a bump on one side.",
-    ),
-    (
-        "Steering friction and give",
-        "A trial: the steering rack's friction and the column's twist. Sharp kicks come softer, and the wheel takes a \
-         little effort to turn.",
     ),
 ];
 

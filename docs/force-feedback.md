@@ -62,19 +62,18 @@ tyres" is on. If the wheel's smoothing setting is high, it smooths the texture a
 
 ## Trials on the physical car
 
-Three switches add something the physical car's force leaves out. They are off by default and each works on its own. With
+Two switches add something the physical car's force leaves out. They are off by default and each works on its own. With
 Experimental (Physical) as the car model, find them in the launcher under Settings, Experimental force feedback, and in
 the pause menu's Force feedback page, so you can stop at a corner, switch one and drive on. The car drives the same with
-any of them, and records are kept.
+either, and records are kept.
 
 - **Drive shafts.** The normal force treats a front wheel as if it were bolted to its hub. In a front- or four-wheel-drive
   car the drive shaft and the brake each hold it differently, which changes how hard the throttle tugs at the steering.
   A rear-wheel-drive car barely changes.
 - **Wheel spin.** The front wheels are gyroscopes. When the car leans, turns or rides over a bump on one side, they push
   on the steering. You feel it at speed.
-- **Steering friction and give.** The rack's friction and the twist of the steering column. Sharp kicks come softer, and
-  the wheel takes a little effort to turn. Without it the other two are sharper than in a real car, so try them together
-  with it.
+
+In a real car the steering's own friction and give take the edge off both. If they feel too sharp, raise Smoothing.
 
 ## Why AC EVO's shape fits
 
