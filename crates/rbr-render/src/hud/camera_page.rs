@@ -1,12 +1,12 @@
 //! The pause menu's Camera page, ours (`crate::hud::pause`), beside the paused view, which sets the view and this car's
 //! nudges of it ([`crate::camera_prefs`]). Its rows: the view, its field of view ([`Fov`]: the chase's, or the one of
-//! the cockpit, bonnet and bumper), then sideways, height, forward and tilt for the cockpit, bonnet and bumper, or
-//! height and distance for the chase, for the cockpit its head ([`crate::head`]), the driver's arms, the co-driver and
-//! the car's steering wheel each on or off ([`Cockpit`]), then the reset (the view back to the car's own place; the
-//! field of view and the cockpit's choices stay).
+//! the cockpit, bonnet and bumper), their lock to the horizon ([`crate::head`]) and the cockpit's shake, then this car's
+//! own: sideways, height, forward and tilt for the cockpit, bonnet and bumper, or height and distance for the chase; for
+//! the cockpit the driver's arms, the co-driver and the car's steering wheel each on or off ([`Cockpit`]), then the reset
+//! (the view back to the car's own place; the rows every car shares stay).
 
 use super::menu::{Control, Page, Row as Line, Sheet, Slider};
-use crate::camera_prefs::{Cockpit, Nudges, CHASE_STEP, FOV_STEP, REACH, STEP, TILT_REACH, TILT_STEP};
+use crate::camera_prefs::{Cockpit, Nudges, CHASE_STEP, FOV_STEP, PERCENT_STEP, REACH, STEP, TILT_REACH, TILT_STEP};
 use crate::coords::FOV_RANGE_DEGREES;
 use crate::game_camera::Settings;
 use crate::views::{CarView, Nudge};
@@ -17,6 +17,10 @@ pub enum Row {
     View,
     /// The view's field of view.
     Fov,
+    /// The lock to the horizon, of the views fixed to the car.
+    Lock,
+    /// The cockpit's.
+    Shake,
     Sideways,
     Height,
     Forward,
@@ -24,7 +28,6 @@ pub enum Row {
     /// The chase's.
     Distance,
     /// The cockpit's.
-    Head,
     Driver,
     CoDriver,
     Wheel,
@@ -37,12 +40,13 @@ impl Row {
         match self {
             Row::View => "View",
             Row::Fov => "Field of view",
+            Row::Lock => "Lock to horizon",
+            Row::Shake => "Camera shake",
             Row::Sideways => "Sideways",
             Row::Height => "Height",
             Row::Forward => "Forward",
             Row::Tilt => "Tilt",
             Row::Distance => "Distance",
-            Row::Head => "Head motion",
             Row::Driver => "Driver's arms",
             Row::CoDriver => "Co-driver",
             Row::Wheel => "Steering wheel",
@@ -63,12 +67,16 @@ impl Row {
                 "How much you see at once. Wider feels faster; narrower shows more ahead. The cockpit, bonnet and \
                  bumper share it."
             }
+            Row::Lock => {
+                "Keeps the view level when the car leans and bounces. Turn it up if you get motion sick. The cockpit, \
+                 bonnet and bumper share it."
+            }
+            Row::Shake => "How much bumps and braking throw your head around. Turn it down if you get motion sick.",
             Row::Sideways => "Moves your eyes to the left or the right.",
             Row::Height => "Moves your eyes down or up.",
             Row::Forward => "Moves your eyes back or forward.",
             Row::Tilt => "Looks down or up.",
             Row::Distance => "How far behind the car you are.",
-            Row::Head => "Your head moves with the car's bumps and turns.",
             Row::Driver => "Shows the driver's arms on the wheel.",
             Row::CoDriver => "Shows the co-driver.",
             Row::Wheel => "Shows the car's own steering wheel. Turn it off if yours stands in front of the screen.",
@@ -85,18 +93,29 @@ pub fn rows(view: CarView) -> &'static [Row] {
         CarView::Cockpit => &[
             Row::View,
             Row::Fov,
+            Row::Lock,
+            Row::Shake,
             Row::Sideways,
             Row::Height,
             Row::Forward,
             Row::Tilt,
-            Row::Head,
             Row::Driver,
             Row::CoDriver,
             Row::Wheel,
             Row::Reset,
             Row::Back,
         ],
-        _ => &[Row::View, Row::Fov, Row::Sideways, Row::Height, Row::Forward, Row::Tilt, Row::Reset, Row::Back],
+        _ => &[
+            Row::View,
+            Row::Fov,
+            Row::Lock,
+            Row::Sideways,
+            Row::Height,
+            Row::Forward,
+            Row::Tilt,
+            Row::Reset,
+            Row::Back,
+        ],
     }
 }
 
@@ -138,7 +157,7 @@ fn stepped(fov: f32, sign: f32) -> f32 {
     (fov.to_degrees() + sign * FOV_STEP).round().clamp(lo, hi).to_radians()
 }
 
-/// The page: the view shown, the car's nudges, the cockpit's choices, the fields of view and the selected row.
+/// The page: the view shown, the car's nudges, the in-car views' choices, the fields of view and the selected row.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CameraPage {
     pub view: CarView,
@@ -153,10 +172,18 @@ impl CameraPage {
         CameraPage { view, nudges, cockpit, fov, row: 0 }
     }
 
-    /// The cockpit's choice `row` sets.
+    /// The percentage `row` sets.
+    fn percent(&mut self, row: Row) -> Option<&mut u8> {
+        match row {
+            Row::Lock => Some(&mut self.cockpit.lock),
+            Row::Shake => Some(&mut self.cockpit.shake),
+            _ => None,
+        }
+    }
+
+    /// The switch `row` sets.
     fn choice(&mut self, row: Row) -> Option<&mut bool> {
         match row {
-            Row::Head => Some(&mut self.cockpit.head),
             Row::Driver => Some(&mut self.cockpit.driver),
             Row::CoDriver => Some(&mut self.cockpit.codriver),
             Row::Wheel => Some(&mut self.cockpit.wheel),
@@ -174,7 +201,7 @@ impl CameraPage {
         std::mem::replace(&mut self.nudges[self.view.index()], nudge) != nudge
     }
 
-    /// The slider of `row`: the field of view's over its range, a nudge's from the car's own place to either side.
+    /// The slider of `row`: the field of view's and a percentage's over their range, a nudge's from the car's own place to either side.
     fn slider(&self, row: Row) -> Slider {
         let share = |x: f32, lo: f32, hi: f32| if hi > lo { (x - lo) / (hi - lo) } else { 0.5 };
         let value = value(self, row);
@@ -182,6 +209,10 @@ impl CameraPage {
             let (lo, hi) = FOV_RANGE_DEGREES.into_inner();
             let of = |fov: Fov| share(fov.of(self.view).to_degrees(), lo, hi);
             return Slider { share: of(self.fov), value, mark: Some(of(Fov::default())), centred: false };
+        }
+        if let Row::Lock | Row::Shake = row {
+            let of = |c: Cockpit| f32::from(if row == Row::Lock { c.lock } else { c.shake }) / 100.0;
+            return Slider { share: of(self.cockpit), value, mark: Some(of(Cockpit::default())), centred: false };
         }
         let nudge = self.nudges[self.view.index()];
         let number = |n: Nudge| match (self.view, row) {
@@ -209,10 +240,11 @@ impl CameraPage {
 
 impl Page for CameraPage {
     fn sheet(&self) -> Sheet {
+        // This car's own rows stand apart from those every car shares.
+        let first_own = if self.view == CarView::Chase { Row::Height } else { Row::Sideways };
         let line = |&row: &Row| {
             let control = match row {
                 Row::View => Control::Choice(value(self, row)),
-                Row::Head => Control::Switch(self.cockpit.head),
                 Row::Driver => Control::Switch(self.cockpit.driver),
                 Row::CoDriver => Control::Switch(self.cockpit.codriver),
                 Row::Wheel => Control::Switch(self.cockpit.wheel),
@@ -220,7 +252,7 @@ impl Page for CameraPage {
                 Row::Back => Control::Back,
                 _ => Control::Slider(self.slider(row)),
             };
-            Line::new(row.label(), control).apart(matches!(row, Row::Head | Row::Reset))
+            Line::new(row.label(), control).apart(matches!(row, Row::Driver | Row::Reset) || row == first_own)
         };
         Sheet {
             title: "Camera".into(),
@@ -240,6 +272,14 @@ impl Page for CameraPage {
         if let Some(on) = self.choice(row) {
             *on = !*on;
             return true;
+        }
+        if let Some(percent) = self.percent(row) {
+            let steps = match by > 0 {
+                true => *percent / PERCENT_STEP + 1,
+                false => percent.div_ceil(PERCENT_STEP).saturating_sub(1),
+            };
+            let next = (steps * PERCENT_STEP).min(100);
+            return std::mem::replace(percent, next) != next;
         }
         match row {
             Row::View => {
@@ -299,6 +339,14 @@ fn signed(value: f32, decimals: usize, unit: &str) -> String {
     }
 }
 
+/// A percentage as the page and the launcher show it: off without any.
+pub fn percent(value: u8) -> String {
+    match value {
+        0 => "Off".into(),
+        _ => format!("{value}%"),
+    }
+}
+
 /// The text of `row`'s value, a nudge's relative to the car's own place; none for a switch or a button.
 fn value(page: &CameraPage, row: Row) -> String {
     let Nudge { shift, tilt } = page.nudges[page.view.index()];
@@ -315,6 +363,8 @@ fn value(page: &CameraPage, row: Row) -> String {
         Row::Forward => signed(shift.z * 100.0, 0, " cm"),
         Row::Tilt => signed(tilt, 1, "\u{b0}"),
         Row::Fov => format!("{:.0}\u{b0}", page.fov.of(page.view).to_degrees()),
+        Row::Lock => percent(page.cockpit.lock),
+        Row::Shake => percent(page.cockpit.shake),
         _ => String::new(),
     }
 }
@@ -341,16 +391,15 @@ mod tests {
     fn each_view_has_its_rows_and_the_view_row_cycles() {
         let mut p = page(CarView::Cockpit);
         let names = |p: &CameraPage| rows(p.view).iter().map(|&r| value(p, r)).collect::<Vec<_>>();
-        assert_eq!(names(&p)[..6], ["Cockpit", "50\u{b0}", "0 cm", "0 cm", "0 cm", "0\u{b0}"]);
-        to(&mut p, Row::Head);
+        assert_eq!(names(&p)[..8], ["Cockpit", "50\u{b0}", "15%", "100%", "0 cm", "0 cm", "0 cm", "0\u{b0}"]);
+        to(&mut p, Row::Driver);
         assert_eq!(p.nav(Nav::Left), Some(Moved::Changed));
-        assert_eq!(p.sheet().rows[p.row].control, Control::Switch(false));
-        to(&mut p, Row::Reset);
+        assert_eq!(p.sheet().rows[p.row].control, Control::Switch(true));
         to(&mut p, Row::Wheel);
         assert_eq!(p.nav(Nav::Right), Some(Moved::Changed));
         to(&mut p, Row::Reset);
         assert_eq!(p.nav(Nav::Select), None, "Reset leaves the cockpit's choices");
-        assert_eq!(p.cockpit, Cockpit { head: false, wheel: false, ..Cockpit::default() });
+        assert_eq!(p.cockpit, Cockpit { driver: true, wheel: false, ..Cockpit::default() });
         to(&mut p, Row::View);
         assert_eq!(p.nav(Nav::Left), Some(Moved::Changed));
         assert_eq!(p.view, CarView::Chase);
@@ -363,6 +412,37 @@ mod tests {
         assert_eq!(p.row(), Row::Back);
         assert_eq!(p.nav(Nav::Select), Some(Moved::Left));
         assert_eq!(page(CarView::Bumper).nav(Nav::Back), Some(Moved::Left));
+    }
+
+    #[test]
+    fn the_lock_and_the_shake_step_in_percent_and_stay_on_a_reset() {
+        let mut p = page(CarView::Cockpit);
+        to(&mut p, Row::Lock);
+        assert_eq!(p.slider(Row::Lock).mark, Some(0.15));
+        assert_eq!(p.nav(Nav::Right), Some(Moved::Changed));
+        assert_eq!((p.cockpit.lock, value(&p, Row::Lock)), (20, "20%".into()));
+        assert!(p.slide(1.0) && p.nav(Nav::Right).is_none());
+        assert_eq!(value(&p, Row::Lock), "100%");
+        assert!(p.slide(0.0) && p.nav(Nav::Left).is_none());
+        assert_eq!(value(&p, Row::Lock), "Off");
+        // A value off the grid (the file's 72) goes onto it with the first step.
+        p.cockpit.lock = 72;
+        p.nav(Nav::Left);
+        assert_eq!(p.cockpit.lock, 70);
+        p.cockpit.lock = 72;
+        p.nav(Nav::Right);
+        assert_eq!(p.cockpit.lock, 75);
+        to(&mut p, Row::Shake);
+        assert!(p.nav(Nav::Right).is_none() && p.slide(0.4));
+        assert_eq!(value(&p, Row::Shake), "40%");
+        to(&mut p, Row::Reset);
+        assert_eq!(p.nav(Nav::Select), None);
+        assert_eq!(p.cockpit, Cockpit { lock: 75, shake: 40, ..Cockpit::default() });
+        // The bonnet and bumper share the lock and take no shake; the chase has neither.
+        for view in [CarView::Bonnet, CarView::Bumper] {
+            assert!(rows(view).contains(&Row::Lock) && !rows(view).contains(&Row::Shake));
+        }
+        assert!(!rows(CarView::Chase).contains(&Row::Lock));
     }
 
     #[test]
