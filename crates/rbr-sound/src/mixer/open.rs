@@ -4,7 +4,7 @@
 //! (`notes/sound.md` "Rally cabin").
 
 use super::cabin::{size, thrown};
-use super::struck::{level, Metal, Noise, Struck};
+use super::struck::{level, Metal, Noise, Struck, VARIED};
 use crate::cabin::Step;
 
 /// The car is as loud as before this near, m (the chase camera's distance); past it its level falls by [`FALL`] of the
@@ -34,6 +34,7 @@ const GROUND: Metal = Metal {
     q: 1.0,
     click: (4500.0, 0.8),
     top: 12_000.0,
+    varied: VARIED,
 };
 /// The peak of the smallest stone's landing [`NEAR`] the camera, dB, and the seconds they fly.
 const LANDS: f32 = -31.5;

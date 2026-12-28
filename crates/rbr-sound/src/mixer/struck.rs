@@ -95,6 +95,9 @@ pub(super) struct Metal {
     pub click: (f32, f32),
     /// Where the top falls off on the way in, Hz.
     pub top: f32,
+    /// How much a band differs from hit to hit: its level, as an exponent (0.5 is 4 dB, the standard deviation, 1 is 7),
+    /// and its place, octaves either way.
+    pub varied: (f32, f32),
 }
 
 /// A [`Metal`] and what still rings in it.
@@ -102,6 +105,7 @@ pub(super) struct Metal {
 pub(super) struct Struck {
     metal: &'static Metal,
     pub noise: Noise,
+    place: Noise,
     bands: [Biquad; 5],
     /// How loud each band rings now, and what is left of it a sample later.
     ringing: [f32; 5],
@@ -114,6 +118,11 @@ pub(super) struct Struck {
     dt: f32,
 }
 
+/// How much one stone differs from the next ([`Metal::varied`]): in 13 gravel cabins neighbouring octaves step by 5 to 8 dB
+/// more or less from one hit to another.
+pub(super) const VARIED: (f32, f32) = (1.5, 0.75);
+/// One part of the car, hit where it always is.
+pub(super) const STEADY: (f32, f32) = (0.5, 0.0);
 /// A hit's peak that cannot be heard, dB, and the seconds in which any has rung out.
 const SILENT: f32 = -65.0;
 const RINGS: f32 = 0.25;
@@ -123,6 +132,7 @@ impl Struck {
         Struck {
             metal,
             noise: Noise(seed),
+            place: Noise(!seed),
             bands: metal.rings.map(|(hz, ..)| Biquad::noise_band(rate, hz, metal.q)),
             ringing: [0.0; 5],
             // A tenth of the power is a time constant of ln(10) / 2.
@@ -143,12 +153,19 @@ impl Struck {
         self.left = RINGS;
         // The spectrum of a push this long.
         let push = |hz: f32| 1.0 / (1.0 + (2.5 * hz * touch).powi(2));
-        for (ringing, (hz, _, share)) in self.ringing.iter_mut().zip(self.metal.rings) {
-            let spot = 0.6 + 0.4 * self.noise.next();
+        let ((varied, shift), noise, place) = (self.metal.varied, &mut self.noise, &mut self.place);
+        // Whatever the spread, the mean power over the hits is the same.
+        let mean = 0.64 * 2.0 * varied / (2.0 * varied).sinh();
+        let mut spot = || mean * (varied * (noise.next() + noise.next())).exp();
+        for ((ringing, band), (hz, _, share)) in self.ringing.iter_mut().zip(&mut self.bands).zip(self.metal.rings) {
+            let spot = spot();
+            let there = Biquad::noise_band(1.0 / self.dt, hz * (shift * place.next()).exp2(), self.metal.q);
+            *band = Biquad { z: band.z, ..there };
             *ringing = (*ringing * *ringing + (peak * push(hz) * share * spot).powi(2)).sqrt();
         }
         let (hz, share) = self.metal.click;
-        self.push += peak * push(hz) * share * self.noise.next().signum();
+        let click = spot() / 0.64;
+        self.push += peak * push(hz) * share * click * self.noise.next().signum();
     }
 
     pub(super) fn next(&mut self) -> f32 {
@@ -163,5 +180,28 @@ impl Struck {
             *ringing = *ringing * fade + ALIVE;
         }
         self.top.run(sum)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// However much its bands differ from hit to hit, a metal is as loud over many of them.
+    #[test]
+    fn variety_is_not_loudness() {
+        const RINGS: [(f32, f32, f32); 5] =
+            [(300.0, 0.02, 0.4), (600.0, 0.02, 1.0), (1200.0, 0.01, 1.0), (2400.0, 0.01, 0.9), (4800.0, 0.01, 0.4)];
+        static SAME: Metal = Metal { rings: RINGS, q: 2.5, click: (2300.0, 1.6), top: 4200.0, varied: (0.1, 0.0) };
+        static VARIES: Metal = Metal { rings: RINGS, q: 2.5, click: (2300.0, 1.6), top: 4200.0, varied: VARIED };
+        let power = |metal| {
+            let mut struck = Struck::new(44100.0, metal, 7);
+            let hit = |_| {
+                struck.hit(level(-10.0), 0.0001);
+                (0..4410).map(|_| struck.next().powi(2)).sum::<f32>()
+            };
+            10.0 * (0..600).map(hit).sum::<f32>().log10()
+        };
+        assert!((power(&SAME) - power(&VARIES)).abs() < 1.5, "{} {}", power(&SAME), power(&VARIES));
     }
 }

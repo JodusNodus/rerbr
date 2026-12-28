@@ -4,7 +4,7 @@
 
 use std::f32::consts::TAU;
 
-use super::struck::{level, Biquad, Metal, Noise, Struck, ALIVE};
+use super::struck::{level, Biquad, Metal, Noise, Struck, ALIVE, STEADY, VARIED};
 use super::voices::Gain;
 use crate::cabin::{Mesh, Step, Wheel};
 use crate::places::Source;
@@ -25,7 +25,8 @@ const ROAD_SPEED: f32 = 28.0;
 const ROAD_POWER: [f32; 4] = [1.0, 1.3, 1.5, 1.8];
 /// A slide adds this much of a rolling road's level for each m/s, on tarmac and on loose ground.
 const SCRUB: [f32; 2] = [0.05, 0.12];
-/// The road's patches: how fast its level wanders, Hz, and how far (as an exponent).
+/// The road's patches: how fast each band's level wanders, Hz, and how far (as an exponent). Each on its own, as in the
+/// recordings: one wander for all of them pumps.
 const PATCH_HZ: f32 = 9.0;
 const PATCH: f32 = 0.45;
 /// The air round the car at [`AIR_SPEED`], as [`TARMAC`].
@@ -40,8 +41,8 @@ struct Hiss {
     bands: [Biquad; 4],
     top: Biquad,
     gains: [Gain; 4],
-    /// The level's own wander.
-    patch: f32,
+    /// Each band's own wander.
+    patches: [f32; 4],
 }
 
 impl Hiss {
@@ -51,16 +52,20 @@ impl Hiss {
             bands: BANDS.map(|(hz, q)| Biquad::noise_band(rate, hz, q)),
             top: Biquad::low_pass(rate, TOP, 0.7),
             gains: Default::default(),
-            patch: 0.0,
+            patches: [0.0; 4],
         }
     }
 
     fn next(&mut self, k: f32, patch_k: f32) -> f32 {
         let x = self.noise.next();
-        let sum: f32 = self.bands.iter_mut().zip(&mut self.gains).map(|(b, g)| b.run(x) * g.next(k)).sum();
         // A one-pole low-pass leaves noise at sqrt(k / 2) of its level.
-        self.patch += (self.noise.next() * (6.0 / patch_k).sqrt() - self.patch) * patch_k;
-        self.top.run(sum) * (PATCH * self.patch).exp()
+        let wander = (6.0 / patch_k).sqrt();
+        let mut sum = 0.0;
+        for ((band, gain), patch) in self.bands.iter_mut().zip(&mut self.gains).zip(&mut self.patches) {
+            *patch += (self.noise.next() * wander - *patch) * patch_k;
+            sum += band.run(x) * gain.next(k) * (PATCH * *patch).exp();
+        }
+        self.top.run(sum)
     }
 }
 
@@ -73,9 +78,10 @@ const PLATE: Metal = Metal {
         (2500.0, 0.008, 0.9),
         (4800.0, 0.005, 0.35),
     ],
-    q: 1.1,
+    q: 2.5,
     click: (2300.0, 1.6),
     top: TOP,
+    varied: VARIED,
 };
 /// The exhaust with a bang in it, through the floor: in the recorded cabins loudest at 500 Hz, little under 200 Hz, and
 /// gone in 30 to 40 ms.
@@ -90,6 +96,7 @@ const EXHAUST: Metal = Metal {
     q: 2.5,
     click: (400.0, 0.3),
     top: 1900.0,
+    varied: STEADY,
 };
 /// The gearbox as the dogs meet: a dull knock beside the driver.
 const CASING: Metal = Metal {
@@ -97,6 +104,7 @@ const CASING: Metal = Metal {
     q: 1.5,
     click: (1200.0, 1.0),
     top: TOP,
+    varied: STEADY,
 };
 /// The suspension and the floor as a wheel is thrown up: in the recorded cabins a big knock is loudest from 500 Hz to
 /// 1 kHz (what their microphones lose under 120 Hz, [`BODY`] adds).
@@ -105,6 +113,7 @@ const UNDERBODY: Metal = Metal {
     q: 1.1,
     click: (900.0, 0.5),
     top: TOP,
+    varied: STEADY,
 };
 /// Its peak, dB, at a strut's change of [`JOLT`] m/s in a step; smaller ones fall off by [`JOLTS`] and are soon silent,
 /// bigger ones grow to [`JOLT_MOST`] times it.
