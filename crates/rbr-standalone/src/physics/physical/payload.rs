@@ -253,6 +253,7 @@ impl Physical {
             driveline,
             wheels,
             brake: self.control.brake,
+            handbrake: self.control.handbrake,
             battery: self.volts(),
             water: self.water(),
             ..Sound::default()

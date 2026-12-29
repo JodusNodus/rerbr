@@ -4,7 +4,7 @@
 //!   or the rear window ([`Extra::GlassHit`]), louder with the force over [`GLASS_FORCE`], at most one every
 //!   [`GLASS_GAP`] s (a scrape emits nearly every step).
 //! - The bodywork ([`PANELS`]): a loose panel knocks as a wheel jolts the car ([`JOLT`]) and may bounce once more, and the
-//!   air shakes it at speed ([`FLUTTER`]). By the HUD's bodywork status (`Context::body`) over [`BODY_LEVEL`], silent
+//!   air shakes it at speed ([`FLUTTER`]). By the bodywork's damage (`Sound::bodywork`) over [`BODY_LEVEL`], silent
 //!   at "light", which the first touch of a bank gives (user, 2026-12-07).
 //! - A tyre bursts as it is cut ([`Extra::Puncture`]); one that was low as the stage began does not again. On tarmac its
 //!   rim grinds by the load on it and the wheel's speed over [`RIM_SPEED`] m/s ([`Extra::RimTarmac`]; on loose ground
@@ -23,7 +23,7 @@ use super::{follow, play, ramp, Step};
 const GLASS_FORCE: [f32; 2] = [500.0, 5000.0];
 const GLASS_GAP: f32 = 0.4;
 const GLASS_GAIN: f32 = 1.0;
-/// The bodywork status from which the body rattles (light, 0.25) to the loudest (lost).
+/// The bodywork's damage from which the body rattles (light, 0.25) to the loudest (lost).
 const BODY_LEVEL: [f32; 2] = [0.25, 1.0];
 const PANELS: [Extra; 6] = [
     Extra::LoosePanel1,
@@ -121,7 +121,7 @@ impl Damage {
             self.glass = Some(0.0);
         }
 
-        let body = ramp(BODY_LEVEL, at.context.body);
+        let body = ramp(BODY_LEVEL, at.sound.bodywork);
         let knock = self.panel.step(at.sound.wheels.map(|wheel| wheel.strut_velocity), at.sound.speed.abs(), at.dt);
         if let Some(size) = knock.filter(|_| body > 0.0) {
             let [which, pitch] = [(); 2].map(|()| self.panel.rng.rand());
@@ -180,12 +180,11 @@ mod tests {
 
     /// The knocks of a loose panel over `seconds` at `speed`, the struts jolted by `jolt` m/s twice a second.
     fn knocks(level: f32, speed: f32, jolt: f32, seconds: usize) -> Vec<f32> {
-        let (mut damage, scene, context) =
-            (Damage::default(), Scene::default(), Context { body: level, ..Context::default() });
+        let (mut damage, scene, context) = (Damage::default(), Scene::default(), Context::default());
         let mut out = Vec::new();
         for k in 0..seconds * 100 {
             let strut = if k % 50 < 4 { jolt } else { 0.0 };
-            let mut sound = sound(speed, false);
+            let mut sound = Sound { bodywork: level, ..sound(speed, false) };
             sound.wheels.iter_mut().for_each(|w| w.strut_velocity = 0.0);
             sound.wheels[0].strut_velocity = strut;
             damage.step(&Step { dt: 0.01, ..step(&sound, &scene, &context) }, &mut out);

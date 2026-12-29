@@ -26,8 +26,11 @@ pub struct Sound {
     pub driveline: Driveline,
     /// Front left, front right, rear left, rear right.
     pub wheels: [Wheel; WHEELS],
-    /// How far the driver brakes, 0 to 1.
+    /// How far the driver brakes and pulls the handbrake, 0 to 1.
     pub brake: f32,
+    pub handbrake: f32,
+    /// How far its bodywork's worst part is gone, 0 whole to 1 lost.
+    pub bodywork: f32,
     /// The electrical system's voltage, V.
     pub battery: f32,
     /// No brake works any more.
@@ -48,6 +51,8 @@ impl Default for Sound {
             driveline: Driveline::default(),
             wheels: Default::default(),
             brake: 0.0,
+            handbrake: 0.0,
+            bodywork: 0.0,
             battery: 12.0,
             brakes_gone: false,
             water: 0.0,
@@ -302,7 +307,7 @@ impl Record for Sound {
     const TAG: [u8; 4] = *b"SND1";
 
     fn write(&self, out: &mut Vec<u8>) {
-        put_floats(out, [self.speed, self.brake, self.battery, self.water]);
+        put_floats(out, [self.speed, self.brake, self.handbrake, self.bodywork, self.battery, self.water]);
         put(out, [u32::from(self.brakes_gone), self.fires, self.speech]);
         self.engine.write(out);
         self.driveline.write(out);
@@ -310,7 +315,7 @@ impl Record for Sound {
     }
 
     fn read(payload: &mut Fields) -> Option<Self> {
-        let [speed, brake, battery, water] = payload.f32s()?;
+        let [speed, brake, handbrake, bodywork, battery, water] = payload.f32s()?;
         let [brakes_gone, fires, speech] = payload.u32s()?;
         let (engine, driveline) = (Engine::read(payload)?, Driveline::read(payload)?);
         let mut wheels = [Wheel::default(); WHEELS];
@@ -318,7 +323,20 @@ impl Record for Sound {
             *wheel = Wheel::read(payload)?;
         }
         let brakes_gone = brakes_gone != 0;
-        Some(Sound { speed, engine, driveline, wheels, brake, battery, brakes_gone, water, fires, speech })
+        Some(Sound {
+            speed,
+            engine,
+            driveline,
+            wheels,
+            brake,
+            handbrake,
+            bodywork,
+            battery,
+            brakes_gone,
+            water,
+            fires,
+            speech,
+        })
     }
 }
 
@@ -473,13 +491,15 @@ mod tests {
             air_lost: n(),
             rim_load: n(),
         });
-        let (speed, brake, battery, water) = (n(), n(), n(), n());
+        let [speed, brake, handbrake, bodywork, battery, water] = std::array::from_fn(|_| n());
         round_trip(&Sound {
             speed,
             engine,
             driveline,
             wheels,
             brake,
+            handbrake,
+            bodywork,
             battery,
             brakes_gone: true,
             water,

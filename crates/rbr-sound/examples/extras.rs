@@ -17,7 +17,7 @@ use std::path::Path;
 use rbr_formats::data::Data;
 use rbr_recording::particles::CarDamage;
 use rbr_recording::sound::{Contact, Sound, Wheel};
-use rbr_sound::context::{Context, Controls, Group, Role};
+use rbr_sound::context::{Context, Group, Role};
 use rbr_sound::cues::{Cues, Step};
 use rbr_sound::data::CarBank;
 use rbr_sound::mixer::Mixer;
@@ -33,6 +33,9 @@ const DT: f32 = 0.01;
 struct Moment {
     speed: f32,
     x: f32,
+    brake: f32,
+    handbrake: f32,
+    bodywork: f32,
     context: Context,
     sky: Sky,
     rough: f32,
@@ -59,7 +62,8 @@ fn render(bank: &CarBank, out: &Path, seconds: f32, inside: bool, scene: impl Fn
         let contact = Some(Contact { surfaces: [surface(m.tarmac), 0], speed: m.speed, ..Contact::default() });
         let mut wheels = [Wheel { contact, strut_velocity: m.rough, ..Wheel::default() }; 4];
         [wheels[1].air_lost, wheels[1].rim_load] = m.flat;
-        let sound = Sound { speed: m.speed, wheels, ..Sound::default() };
+        let Moment { speed, brake, handbrake, bodywork, .. } = m;
+        let sound = Sound { speed, wheels, brake, handbrake, bodywork, ..Sound::default() };
         let car = [m.x, 0.0, 0.0];
         let listener = if inside { [m.x, 0.0, 1.0] } else { [m.x - 6.0, 0.0, 2.0] };
         let view = Scene { listener, car, inside, velocity: [m.speed, 0.0, 0.0], ..Scene::default() };
@@ -100,11 +104,7 @@ fn car(t: f32) -> Moment {
     };
     let handbrake = if (1.0..1.6).contains(&t) || (3.0..3.6).contains(&t) { 1.0 } else { 0.0 };
     let brake = if (6.0..11.5).contains(&t) { 0.35 } else { 0.0 };
-    Moment {
-        speed,
-        context: Context { controls: Controls { brake, handbrake }, ..Context::default() },
-        ..Moment::default()
-    }
+    Moment { speed, brake, handbrake, ..Moment::default() }
 }
 
 fn damage(t: f32) -> Moment {
@@ -117,11 +117,10 @@ fn damage(t: f32) -> Moment {
     } else {
         Vec::new()
     };
-    let body = if (4.0..9.0).contains(&t) { 0.75 } else { 0.0 };
+    let bodywork = if (4.0..9.0).contains(&t) { 0.75 } else { 0.0 };
     let flat = if t >= 10.0 { [1.0, 2000.0] } else { [0.0; 2] };
     let speed = if t < 15.0 { 25.0 } else { (25.0 - (t - 15.0) * 6.0).max(0.0) };
-    let context = Context { body, ..Context::default() };
-    Moment { speed, context, rough: 0.2, tarmac: true, impacts, flat, ..Moment::default() }
+    Moment { speed, bodywork, rough: 0.2, tarmac: true, impacts, flat, ..Moment::default() }
 }
 
 fn weather(t: f32) -> Moment {

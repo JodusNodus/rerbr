@@ -821,6 +821,7 @@ impl<'a> Live<'a> {
             pending.tyre_max.apply(&mut self.last.sound);
             self.last.events = Events(rbr_physics::step::read::particle_state(runner));
         }
+        self.last.sound.bodywork = rbr_gameplay::car_damage::bodywork(&self.last.carried);
         self.last.pace = callouts(&pending.marker_events, self.game.markers());
         let signals = match self.physical.as_mut() {
             Some(car) => car.take_hud_signals(),

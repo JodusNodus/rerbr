@@ -142,7 +142,8 @@ pub(crate) mod tests {
     fn gains_stay_bounded() {
         let contact = Some(Contact { speed: 90.0, spin_slip: 5.0, ..Contact::default() });
         let wheel = Wheel { contact, strut_velocity: 5.0, rim_load: 1e5, ..Wheel::default() };
-        let sound = Sound { speed: 90.0, wheels: [wheel; 4], ..Sound::default() };
+        let wheels = [wheel; 4];
+        let sound = Sound { speed: 90.0, wheels, brake: 1.0, handbrake: 1.0, bodywork: 1.0, ..Sound::default() };
         let people: Vec<_> = (0..40)
             .map(|k| crate::context::Group {
                 role: crate::context::Role::Spectator,
@@ -150,13 +151,7 @@ pub(crate) mod tests {
                 count: 400,
             })
             .collect();
-        let context = Context {
-            controls: crate::context::Controls { brake: 1.0, handbrake: 1.0 },
-            body: 1.0,
-            woods: 1.0,
-            people: people.into(),
-            ..Context::default()
-        };
+        let context = Context { woods: 1.0, people: people.into(), ..Context::default() };
         let scene = Scene { inside: false, ..Scene::default() };
         let mut cues = Cues::default();
         for k in 0..2000 {

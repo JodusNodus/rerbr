@@ -798,18 +798,12 @@ mod tests {
             (0..2000)
                 .flat_map(|step| {
                     inputs.sound.speed = (step as f32 * 0.02).min(30.0);
+                    inputs.sound.handbrake = f32::from(u8::from(step % 800 > 400));
+                    inputs.sound.bodywork = 0.75;
                     inputs.sound.wheels = on_gravel(inputs.sound.speed);
                     inputs.sound.wheels[2].air_lost = if step > 1000 { 1.0 } else { 0.0 };
                     if step % 4 == 0 {
-                        models.set_context(Context {
-                            controls: context::Controls {
-                                brake: 0.0,
-                                handbrake: f32::from(u8::from(step % 800 > 400)),
-                            },
-                            body: 0.75,
-                            people: people.as_slice().into(),
-                            ..Context::default()
-                        });
+                        models.set_context(Context { people: people.as_slice().into(), ..Context::default() });
                     }
                     let x = step as f32 * 0.03;
                     let scene = Scene {

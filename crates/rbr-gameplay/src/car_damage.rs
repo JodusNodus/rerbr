@@ -400,6 +400,19 @@ const GEARBOX_FACTOR_AT: u32 = 0x3AA0;
 const NGP_TYRE_AT: u32 = 0x3D04;
 const NGP_WHEEL_AT: u32 = 0x3C18;
 
+/// The bodywork's repair parts (`repair.ini`'s physics ids): the windscreen, bodywork, doors and their locks, bonnet and
+/// its lock, exhaust and its mount, bumpers and wing.
+pub const BODYWORK: [u32; 13] = [28, 29, 40, 41, 42, 43, 44, 45, 46, 47, 50, 51, 52];
+
+/// How far the worst part of the bodywork is gone, 0 whole to 1 lost.
+pub fn bodywork(d: &CarriedDamage) -> f32 {
+    let worst = BODYWORK.into_iter().map(|id| severity(d, id)).max().unwrap_or(0);
+    f32::from(worst.min(LOST)) / f32::from(LOST)
+}
+
+/// The level at which a part is lost (`D_LOST`).
+const LOST: u8 = 4;
+
 /// `GetDamage(id)` under `rules`, without its side effect: [`severity`], or NGP's own wheels and tyres.
 pub fn level(d: &CarriedDamage, id: u32, rules: Rules) -> u8 {
     match (rules.is_ngp(), wheel_part(id)) {

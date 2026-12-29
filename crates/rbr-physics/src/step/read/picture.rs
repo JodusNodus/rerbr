@@ -325,9 +325,12 @@ pub fn sound_record(runner: &Runner, dampers: [(f32, DamperSignal); 4]) -> Sound
             }
         });
         let scratch = scratch_at(s.car);
-        let brake = match s.held.filter(|t| t.car.vcu.is(scratch)) {
-            Some(t) => t.car.vcu.unit.get().scratch.pedals.brake,
-            None => ScratchObj::brake.load(&s.consts, scratch),
+        let [brake, handbrake] = match s.held.filter(|t| t.car.vcu.is(scratch)) {
+            Some(t) => {
+                let pedals = &t.car.vcu.unit.get().scratch.pedals;
+                [pedals.brake, pedals.handbrake]
+            }
+            None => [ScratchObj::brake, ScratchObj::handbrake].map(|word| word.load(&s.consts, scratch)),
         };
         Sound {
             speed,
@@ -335,11 +338,11 @@ pub fn sound_record(runner: &Runner, dampers: [(f32, DamperSignal); 4]) -> Sound
             driveline,
             wheels,
             brake,
+            handbrake,
             battery: battery_scale * BATTERY_SCALE,
             brakes_gone: brakes == 0,
             water,
-            fires: 0,
-            speech: 0,
+            ..Sound::default()
         }
     })
 }

@@ -13,7 +13,7 @@ modelled only for cars that have one (`fmod`). The pipeline never writes physics
 
 **One record of the car, whatever drives it** (2026-12-29): SND1 (`rbr_recording::sound::Sound`) carries named values in real units: the
 engine, the driveline (each pair of gears its speed, teeth and load, 1 the loudest it whines), each wheel (its place, its contact with
-the ground, strut, broken parts, lost air, rim load), brake, voltage, coolant. The physical car fills it from its own state
+the ground, strut, broken parts, lost air, rim load), brakes, bodywork's damage, voltage, coolant. The physical car fills it from its own state
 (`physical/payload.rs` `sound`), NGP's words become it in one place (`rbr_physics::step::read::sound_record`), and `rbr-sound` cannot
 tell which it was. A new thing to hear of the car is a field there and a line in each writer, not a word borrowed from 1.02's payloads
 and not a record of its own (NSD1 and FMB1 were folded in). `Contact::slide` is 0 rolling, 1 at the peak of the grip, 2 sliding: 1.02's
@@ -844,11 +844,10 @@ impreza03 chase, 60 s each); now the install's bank has them all ("Ours for ever
   state. The ones that pick have their own seeded numbers, so the shared `rng` and every retail command stay as they
   were (test `the_cues_add_the_extras_and_change_nothing_else`). A loop is sent when it changes; `restart` clears the
   passes, timers and damage seen.
-- `context.rs`: `Context`, everything the sound hears besides the step records, built once a frame by
-  `rbr_render::sound::context` and handed to `Player::set_context` (replaces `set_water`, `set_glass`,
-  `set_verge`): water, glass, verge, the brake and handbrake controls (`Sample::control[1]`, `[2]`), the damage
-  (the HUD's `CarStatus`: bodywork level / 4, each wheel's worst of wheel and tyre), the woods (`Roadside::woods`: scenery 4 m tall or more within 30 m, 10 of
-  them full) and the people. The default plays as 1.02.
+- `context.rs`: `Context`, what the sound hears of the stage about the car, built once a frame by
+  `rbr_render::sound::context` and handed to `Player::set_context`: water, glass, verge, the woods (`Roadside::woods`: scenery 4 m tall
+  or more within 30 m, 10 of them full) and the people. The default plays as 1.02. The car's own state is in its record ("Architecture"),
+  so a drive rendered offline (`rbr-sound`) has the handbrake, the brakes' squeal and the loose panels too, but nothing of the stage.
 - People (`rbr_render::people`, read at the stage's load): our figures on a 1.02 stage (`Characters::crowd`,
   marshals and photographers; track 54: 14 people in 8 groups) and a BTB stage's scenery people
   (`rbr_btb::people::groups`: placements whose material names people, a figure 1 head, a panel its width / 0.6 m, at
