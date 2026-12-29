@@ -78,6 +78,11 @@ impl Hiss {
         let mut out = [0.0; 5];
         let bands = self.bands.iter_mut().zip(&mut self.gains).zip(&mut self.patches);
         for (out, ((band, gain), patch)) in out.iter_mut().zip(bands) {
+            // Most grounds leave a band silent.
+            if gain.target == 0.0 && gain.now < 1e-5 {
+                gain.now = 0.0;
+                continue;
+            }
             *patch += (self.noise.next() * wander - *patch) * patch_k;
             *out = band.run(x) * gain.next(k) * (PATCH * *patch).exp();
         }
