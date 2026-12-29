@@ -1,4 +1,7 @@
-# Physical car (ours, design; agreed with the user 2026-12-10; slices 0-1 built)
+# Physical car design and implementation history
+
+For the current implementation start with the [engineering reference](../docs/physical-reference.md)
+and [physics decisions](physics-decisions.md). The milestones below include earlier designs.
 
 Our own car physics, built from the car spec's physical core alone ([car-model.md](car-model.md), "Modules": "our
 physics, the core only, never reads a namespace"). NGP's faithful car (the port) stays as the reference.

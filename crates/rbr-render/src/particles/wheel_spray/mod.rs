@@ -22,19 +22,50 @@ pub(crate) mod clumps;
 pub mod dust;
 pub mod front;
 pub mod ground;
+pub(crate) mod rivers;
+pub(crate) mod sheets;
 pub mod sprites;
 
 use crate::volumetrics::dust::{DustBirth, BIRTH_SHARE};
+use bytemuck::{Pod, Zeroable};
 use glam::Vec3;
 use rbr_math::math::smoothstep;
 use rbr_recording::particles::TyreParticles;
 
 use super::car::Pose;
-use super::sim::{EmitterDef, Look, Rng, Simulation};
+use super::sim::{to_stage, EmitterDef, Look, Rng, Simulation};
 use crate::particles::sim::Shape;
 use ground::{Kind, Material};
 use rerbr_water::Field;
 use std::sync::Arc;
+
+/// The four last components hold age, radius or splash strength, phase and lifetime.
+#[derive(Debug, Clone, Copy, Pod, Zeroable)]
+#[repr(C)]
+pub(crate) struct Launch {
+    origin: [f32; 4],
+    velocity: [f32; 4],
+    side: [f32; 4],
+    up: [f32; 4],
+}
+
+impl Launch {
+    fn advance(live: &mut Vec<Self>, dt: f32) {
+        live.retain_mut(|hit| {
+            hit.origin[3] += dt;
+            hit.origin[3] < hit.up[3]
+        });
+    }
+
+    fn new(w: &Throw, at: Vec3, velocity: Vec3, size: f32, phase: f32, life: f32) -> Self {
+        Self {
+            origin: to_stage(at).extend(0.0).to_array(),
+            velocity: to_stage(velocity).extend(size).to_array(),
+            side: to_stage(w.out).extend(phase).to_array(),
+            up: to_stage(w.up).extend(life).to_array(),
+        }
+    }
+}
 
 /// The spray's pools.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -187,6 +218,8 @@ pub const NEUTRAL_DUST: [f32; 3] = [0.7, 0.66, 0.6];
 #[derive(Debug, Clone)]
 pub struct WheelSpray {
     pub(crate) clumps: clumps::Clumps,
+    pub(crate) sheets: sheets::Sheets,
+    pub(crate) rivers: rivers::Rivers,
     pools: [usize; POOLS.len()],
     carry: [[f32; POOLS.len()]; 4],
     /// The dry-dust emission since the last drain ([`WheelSpray::take_births`]), for the volumetric fog's dust
@@ -224,7 +257,7 @@ pub struct Water {
 pub fn water(payloads: &[TyreParticles], map: Option<&Field>, film: bool) -> [Water; 4] {
     let mut out = [Water::default(); 4];
     for p in payloads {
-        if let Some(w) = wheel_water(p, map, film) {
+        if let Some((w, _)) = wheel_water(p, map, film, None) {
             out[p.wheel as usize] = w;
         }
     }
@@ -234,8 +267,8 @@ pub fn water(payloads: &[TyreParticles], map: Option<&Field>, film: bool) -> [Wa
 /// The water under the wheel of payload `p` on `map` ([`water`]); `None` off the ground or on ground that throws
 /// nothing. The map's depth at the patch's centre makes the puddles (on any road, damp too) and the tarmac film's
 /// splash.
-fn wheel_water(p: &TyreParticles, map: Option<&Field>, film: bool) -> Option<Water> {
-    let m = ground::material(p.surface());
+fn wheel_water(p: &TyreParticles, map: Option<&Field>, film: bool, river: Option<f32>) -> Option<(Water, f32)> {
+    let m = if river.is_some() { ground::by_name("Water_Surface") } else { ground::material(p.surface()) };
     if !p.contact || p.wheel >= 4 || m.kind == Kind::None {
         return None;
     }
@@ -250,9 +283,15 @@ fn wheel_water(p: &TyreParticles, map: Option<&Field>, film: bool) -> Option<Wat
     };
     let puddle = depth.map_or(0.0, |d| smoothstep(PUDDLE_DEPTH, d));
     let splash = p.splash / FULL_WATER;
-    let standing = if m.kind == Kind::Water { 1.0 } else { sheet.max(puddle).max(splash).min(1.0) };
+    let standing = if m.kind == Kind::Water {
+        river.map_or(1.0, |depth| smoothstep(PUDDLE_DEPTH, depth))
+    } else {
+        sheet.max(puddle).max(splash).min(1.0)
+    };
     let film = filmed && splash.max(puddle) < sheet;
-    Some(Water { standing, ground: m, film })
+    // The drawn river gives a height over its bed. A water material without a mesh gives only the splash.
+    let depth = river.or(depth).unwrap_or(0.0);
+    Some((Water { standing, ground: m, film }, depth))
 }
 
 /// One wheel's values for a frame.
@@ -278,6 +317,8 @@ impl WheelSpray {
         let pools = POOLS.map(|pool| sim.put_pool(def(pool, dust)));
         WheelSpray {
             clumps: clumps::Clumps::default(),
+            sheets: Default::default(),
+            rivers: Default::default(),
             pools,
             carry: [[0.0; POOLS.len()]; 4],
             births: Vec::new(),
@@ -297,6 +338,7 @@ impl WheelSpray {
     /// Back to nothing carried and dry wheels.
     pub fn clear(&mut self) {
         self.clumps = clumps::Clumps::default();
+        self.sheets = Default::default();
         self.carry = [[0.0; POOLS.len()]; 4];
         self.births.clear();
         self.air = None;
@@ -320,6 +362,7 @@ impl WheelSpray {
     /// Gives the splats of standing water the front tyres threw over the bonnet ([`BOW_SPLATS`]).
     pub fn feed(&mut self, sim: &mut Simulation, payloads: &[TyreParticles], pose: &Pose, dt: f32, game: bool) -> f32 {
         self.clumps.advance(dt);
+        Launch::advance(&mut self.sheets.live, dt);
         let speed = pose.velocity.length();
         let forward = pose.velocity.try_normalize().unwrap_or(pose.side.cross(pose.up));
         let air = front::wake(self.air, pose.velocity, dt);
@@ -329,10 +372,11 @@ impl WheelSpray {
         let mut water = [Water::default(); 4];
         let mut splats = 0.0;
         for p in payloads {
-            let Some(here) = wheel_water(p, self.map.as_deref(), self.film) else { continue };
+            let river = self.rivers.depth(p.centre());
+            let Some((here, depth)) = wheel_water(p, self.map.as_deref(), self.film, river) else { continue };
             let m = here.ground;
             let out = if p.wheel % 2 == 0 { pose.side } else { -pose.side };
-            let edges = p.edges.map(Vec3::from);
+            let edges = p.edges.map(|edge| Vec3::from(edge) + Vec3::Z * river.unwrap_or(0.0));
             let w = Throw {
                 edges,
                 velocity: pose.velocity,
@@ -350,9 +394,19 @@ impl WheelSpray {
             self.clumps.contact(wheel, &w, here.ground, dt);
             let splashing = if here.film { here.standing * FILM_SPLASH } else { here.standing };
             (standing[wheel], water[wheel]) = (splashing, here);
+            let sheet = self.sheets.contact(wheel, &w, depth, splashing, here.film, dt);
+            // A deep sheet carries the bulk of the water. Keep the plume visible from the seat on shallow
+            // crossings and when only a splash payload gives the water. The shares and crossover are guesses.
+            let spray = if sheet {
+                1.0 - 0.83 * smoothstep([0.0, 0.025], depth)
+            } else if river.is_some() {
+                0.20
+            } else {
+                1.0
+            };
             if standing[wheel] - self.standing[wheel] >= BURST_RISE {
                 let k = POOLS.iter().position(|&p| p == Pool::Splash).unwrap();
-                self.burst(sim, k, BURST * standing[wheel] * smoothstep(SPLASH_SPEED, speed), &w);
+                self.burst(sim, k, BURST * spray * standing[wheel] * smoothstep(SPLASH_SPEED, speed), &w);
             }
             // A front tyre running into a puddle: the plume and its splats at once, by how much deeper it got.
             if w.front.is_some() {
@@ -360,7 +414,7 @@ impl WheelSpray {
                 let hit = deeper.max(0.0) * smoothstep(SPLASH_SPEED, speed);
                 for (pool, share) in [(Pool::Bow, 1.0), (Pool::BowMist, 0.35)] {
                     let k = POOLS.iter().position(|&p| p == pool).unwrap();
-                    self.throw(sim, wheel, k, BOW_BURST * share * hit, &w);
+                    self.throw(sim, wheel, k, BOW_BURST * spray * share * hit, &w);
                 }
                 splats += BOW_BURST_SPLATS * hit;
             }
@@ -368,7 +422,12 @@ impl WheelSpray {
             let bow = POOLS.iter().position(|&p| p == Pool::Bow).unwrap();
             splats += rates[bow] / BOW_RATE * BOW_SPLATS * dt;
             for (k, rate) in rates.into_iter().enumerate() {
-                self.throw(sim, wheel, k, rate * dt, &w);
+                let scale = match POOLS[k] {
+                    Pool::WetMist | Pool::Drops if river.is_some() => 0.35,
+                    Pool::Splash | Pool::SplashMist | Pool::Bow | Pool::BowMist => spray,
+                    _ => 1.0,
+                };
+                self.throw(sim, wheel, k, rate * scale * dt, &w);
             }
         }
         self.standing = standing;
@@ -962,6 +1021,58 @@ mod tests {
         let (Some(wide), Some(ahead)) = (seen(0.5, 1.5), seen(0.5, 0.77)) else { return };
         assert!(wide > 5 && ahead < wide, "{wide} {ahead}");
         assert_eq!(seen(0.0, 1.5), Some(0), "no standing water");
+    }
+
+    #[test]
+    fn a_ford_splashes_at_the_visible_surface_even_over_a_dry_bed_but_not_on_the_bridge() {
+        use crate::stage::{testing, DrawState, TextureRef, TextureSet, Vertex};
+
+        let surface = TextureRef { set: TextureSet::WaterStandIn, index: 0 };
+        let mesh = testing::quad(
+            [[-2.0, 0.1, -3.0], [2.0, 0.3, -3.0], [2.0, 0.3, 3.0], [-2.0, 0.1, 3.0]].map(|position| Vertex {
+                position,
+                color: [128; 4],
+                ..Default::default()
+            }),
+            DrawState { textures: [Some(surface), None], ..Default::default() },
+        );
+        let mut sim = Simulation::empty(1);
+        let mut spray = WheelSpray::new(&mut sim, NEUTRAL_DUST, None, false);
+        spray.rivers = rivers::surface(&[mesh]);
+        let dry = (0..256).find(|&id| ground::material(id) == ground::by_name("Tarmac_Fine_Clean_Dry")).unwrap();
+        let pose = Pose { velocity: -Vec3::Y * 18.0, up: Vec3::Z, side: Vec3::X, engine: None, exhaust: None };
+        let at = |z| TyreParticles {
+            edges: [[1.0, 0.0, z]; 2],
+            surfaces: [dry; 2],
+            contact: true,
+            ..TyreParticles::default()
+        };
+        for z in [2.0, -4.0] {
+            assert_eq!(spray.feed(&mut sim, &[at(z)], &pose, 0.01, false), 0.0);
+            assert!(spray.sheets.live.is_empty());
+        }
+        assert!(spray.feed(&mut sim, &[at(0.0)], &pose, 0.01, false) > 0.0);
+        let section = spray.sheets.live.first().unwrap();
+        assert!((section.origin[1] - 0.25).abs() < 1e-5, "launch from the sloping water surface");
+        spray.clear();
+        assert!(spray.sheets.live.is_empty());
+        spray.feed(&mut sim, &[at(0.0)], &pose, 0.01, false);
+        assert!(!spray.sheets.live.is_empty(), "a seek keeps the river");
+    }
+
+    #[test]
+    fn the_leading_tyre_throws_a_higher_sheet_in_a_ford_than_in_a_puddle_and_none_on_film() {
+        let mut sheets = sheets::Sheets::default();
+        let fast = throw(18.0, 0.0);
+        assert!(!sheets.contact(0, &fast, 0.001, 0.5, true, 0.01));
+        assert!(!sheets.contact(0, &throw(0.0, 0.0), 0.2, 1.0, false, 0.01));
+        assert!(!sheets.contact(2, &fast, 0.2, 1.0, false, 0.01));
+        assert!(sheets.live.is_empty());
+        assert!(sheets.contact(0, &fast, 0.009, 1.0, false, 0.01));
+        assert!(sheets.contact(1, &fast, 0.2, 1.0, false, 0.01));
+        assert!(sheets.live[1].velocity[3] > sheets.live[0].velocity[3]);
+        Launch::advance(&mut sheets.live, 1.0);
+        assert!(sheets.live.is_empty());
     }
 
     #[test]

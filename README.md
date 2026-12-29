@@ -9,7 +9,8 @@ Reimplementation of Richard Burns Rally 1.02 with NGP 7 physics. Not a mod, not 
 - **Native on Linux, macOS and Windows.** No Wine, no Proton.
 - **NGP 7 physics.** NGP 7.4.778 from your install, or downloaded by the launcher when you have none.
 - **Experimental physics that go beyond NGP.** ReRBR's own suspension, drivetrain, tyres and damage. You choose them in
-  Settings > General > Physics ([how they compare](docs/experimental-physics.md)).
+  Settings > General > Physics. [Compare the models](docs/experimental-physics.md),
+  [choose tyres](docs/tyre-model.md) or [adjust a setup](docs/experimental-physics.md#setting-up-a-car).
 - **Our own cars.** An Alpine A110 1600S, Lancia Rally 037, Peugeot 205 Turbo 16, Ford Sierra RS Cosworth 4x4, VW
   Golf II GTI 16V and Citroën Saxo Super 1600, modelled from scratch. The launcher downloads them, and they drive on
   the experimental physics.
@@ -144,7 +145,8 @@ Found a bug? [Open an issue](https://github.com/JodusNodus/rerbr/issues/new?temp
 stops with an error, the launcher offers to open one filled in with the end of its log (in `logs/`).
 
 Start with [docs/development.md](docs/development.md): set up, running it, the code map, the rules and the checks.
-The open work is in [notes/status.md](notes/status.md).
+For physics, see the [engineering reference](docs/physical-reference.md) and
+[decisions and evidence](notes/physics-decisions.md). Open work is in [notes/status.md](notes/status.md).
 
 ## Credits
 

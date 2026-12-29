@@ -1,20 +1,4 @@
 // Snow clumps thrown from the contact. Size, spin, shape and reflectance are guesses.
-struct Hit {
-    @location(0) origin: vec4<f32>,
-    @location(1) velocity: vec4<f32>,
-    @location(2) side: vec4<f32>,
-    @location(3) up: vec4<f32>,
-}
-
-fn snow_light(world: vec3<f32>, sun: f32, sky: f32) -> vec3<f32> {
-    let lamps = lamp_glow(lamps_at(world));
-    let direct = sun * sun_reach(world);
-    if (effects.day_sky.w > 0.0) {
-        return particle_daylight(sky, direct, lamps);
-    }
-    return to_linear(effects.ambient.rgb * sky + effects.sun_colour.rgb * direct + lamps);
-}
-
 struct Chunk {
     @builtin(position) clip: vec4<f32>,
     @location(0) light: vec4<f32>,
@@ -57,7 +41,7 @@ fn vs_chunk(hit: Hit, @builtin(vertex_index) index: u32) -> Chunk {
     let show = (1.0 - smoothstep(0.72, 1.0, life)) * cabin_shown(p);
     var v: Chunk;
     v.clip = effects.view_projection * vec4f(p + turn * vertex * hit.velocity.w, 1.0);
-    v.light = vec4f(snow_light(p, sun, sky) * vec3f(0.91, 0.94, 1.0), show);
+    v.light = vec4f(spray_light(p, sun, sky) * vec3f(0.91, 0.94, 1.0), show);
     return v;
 }
 

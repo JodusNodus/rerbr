@@ -17,10 +17,11 @@ ours. See the [Rust plan](../notes/rust-plan.md) for scope and milestones.
 ## Set up
 
 You need Rust through rustup (`rust-toolchain.toml` pins the version CI uses), SDL3 and `pkg-config`, plus the ALSA
-and udev development packages on Linux ([README](../README.md#build-from-source) names them). On Windows 10 or 11
+and udev development packages on Linux. On Windows 10 or 11
 (x86_64), use rustup's MSVC toolchain with the Visual Studio Build Tools ("Desktop development with C++") and cmake
 in place of SDL3 and `pkg-config`, and add `--features rbr-input/sdl-static` to every cargo build, test and clippy.
-That builds SDL3 from source, as CI does.
+That builds SDL3 from source, as CI does. The repository checks use Python 3 for the physics guides.
+No third-party packages are needed for that check.
 
 ```sh
 git clone https://github.com/JodusNodus/rerbr.git && cd rerbr
@@ -115,10 +116,10 @@ On Windows the launcher and the viewer open no console window. Started from Expl
 
 ## Code map
 
-One Cargo workspace, each crate in `crates/<name>/`. What every crate, folder and script is for, and the note of each area:
-[AGENTS.md](../AGENTS.md), "Important paths" and "Notes". What one physics step does and where each part of the car's
-physics lives: [physics-map.md](physics-map.md). `build/`, `target/` and `dist/` (caches, the build, the packages) are local
-and gitignored.
+Each crate in the Cargo workspace lives in `crates/<name>/`. [AGENTS.md](../AGENTS.md) indexes the
+crates, scripts and notes. Follow one physics step in [NGP](physics-map.md) or
+[Physical](physical-reference.md). The local caches, builds and packages in `build/`, `target/`
+and `dist/` stay out of git.
 
 ## Rules
 
@@ -195,6 +196,28 @@ Some changes need more:
 | NGP port, its world or its step | `./dev ngp-gate [PACK]` replays the fixed Golf controls and compares the state with the Playground baseline. |
 
 ## Physics changes
+
+**Every physics change requires a documentation review**, including changes to parameters, defaults,
+imported values, surface data and the shared world. Check the following before committing.
+
+1. Follow the change through the [player guide](experimental-physics.md), [tyre guide](tyre-model.md)
+   and [force feedback](force-feedback.md). Check setup advice, choices, limitations and records.
+   When `PHYSICAL_VERSION` changes, make the first entry under [Recent changes](experimental-physics.md#recent-changes)
+   a `### Physical X.Y.Z` heading and explain the effect. Keep previous versions as history.
+2. Compare the [Physical reference](physical-reference.md) or [NGP map](physics-map.md), the affected
+   subsystem notes and [decisions](../notes/physics-decisions.md) with the code and tests. Record the
+   evidence, uncertainty, rejected alternative and what would justify a different decision. Separate a
+   pending proposal from the model in this checkout. Preserve the version on historical experiments.
+3. Follow the [outcome rules](../notes/verification.md#locked-outcomes) for intentional changes.
+   Run `python3 scripts/physics-docs.py --write` to refresh the grip chart and the register's numerical
+   table from the checked-in data. Inspect the diff. This command never accepts new physics results.
+4. Run `scripts/guide-check.sh`. It checks the guide version, generated figures and local references.
+   It cannot judge whether an explanation still holds. In the handoff, name the pages reviewed and what
+   changed, or explain why no edits were needed.
+
+When editing the documentation check itself, run `python3 -B scripts/test_physics_docs.py`.
+
+### NGP recording comparisons
 
 The original game is the oracle, frozen at tag `ngp-frozen`: the recording tooling (the harness plugin and its
 scripts) lives on that tag, and main reads the published recordings (`scripts/fetch-test-data.sh`).
@@ -321,4 +344,4 @@ list of your own: `[{"tag_name": "v…", "body": "…", "assets": [{"name": "…
 draft's zip and its `update.txt` as assets.
 
 The icons are in `scripts/packaging/`. The player's files go to the platform's data folder
-(`crates/rbr-launcher/src/home.rs`, [README](../README.md#your-files)), since an app bundle is read-only.
+([home.rs](../crates/rbr-launcher/src/home.rs)), since an app bundle is read-only.

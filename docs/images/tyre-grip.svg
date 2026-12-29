@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 542" role="img" aria-labelledby="title desc">
+<title id="title">Peak cornering grip of Pro tyres</title>
+<desc id="desc">Side force divided by vertical load. A dot shows the rig result and a bar shows the plausible interval inferred from other tests.</desc>
+<rect width="960" height="542" rx="14" fill="#f5f8fa"/>
+<g font-family="DejaVu Sans, sans-serif" fill="#152e3b" font-size="17">
+<text x="30" y="41" font-weight="bold" font-size="25">Peak cornering grip</text>
+<text x="30" y="71">Pro tyres  /  new and warm  /  4 kN  /  60 km/h</text>
+<path d="M564 63h48" stroke="#92bfcb" stroke-width="10" stroke-linecap="round"/>
+<text x="626" y="69">Plausible range</text>
+<circle cx="794" cy="63" r="8" fill="#b5401f"/><text x="812" y="69">Rig result</text>
+<g fill="#415f6c" font-size="15" font-weight="bold">
+<text x="30" y="119">SURFACE</text><text x="178" y="119">TYRE</text>
+<text x="928" y="119" text-anchor="end">PEAK</text>
+<path d="M367.0 132V493" stroke="#cddce2"/>
+<text x="367.0" y="119" text-anchor="middle">0.0</text>
+<path d="M485.0 132V493" stroke="#cddce2"/>
+<text x="485.0" y="119" text-anchor="middle">0.4</text>
+<path d="M603.0 132V493" stroke="#cddce2"/>
+<text x="603.0" y="119" text-anchor="middle">0.8</text>
+<path d="M721.0 132V493" stroke="#cddce2"/>
+<text x="721.0" y="119" text-anchor="middle">1.2</text>
+<path d="M839.0 132V493" stroke="#cddce2"/>
+<text x="839.0" y="119" text-anchor="middle">1.6</text>
+</g>
+<path d="M30 132H930" stroke="#bccfd7"/>
+<text x="30" y="165" font-weight="bold">Dry tarmac</text>
+<g><title>Dry tarmac, Tarmac medium — 1.3593, 1.15–1.55 (proxy)</title>
+<text x="178" y="165">Tarmac medium</text>
+<path d="M706.2 159H824.2" stroke="#92bfcb" stroke-width="10" stroke-linecap="round"/>
+<circle cx="768.0" cy="159" r="8" fill="#b5401f" stroke="#fff" stroke-width="2"/>
+<text x="928" y="165" text-anchor="end" font-weight="bold">1.36</text></g>
+<g><title>Dry tarmac, Tarmac wet — 1.2070, 1.0–1.35 (proxy)</title>
+<text x="178" y="207">Tarmac wet</text>
+<path d="M662.0 201H765.2" stroke="#92bfcb" stroke-width="10" stroke-linecap="round"/>
+<circle cx="723.1" cy="201" r="8" fill="#b5401f" stroke="#fff" stroke-width="2"/>
+<text x="928" y="207" text-anchor="end" font-weight="bold">1.21</text></g>
+<g><title>Dry tarmac, Gravel hard — 1.0820, 0.9–1.25 (inferred)</title>
+<text x="178" y="249">Gravel hard</text>
+<path d="M632.5 243H735.8" stroke="#92bfcb" stroke-width="10" stroke-linecap="round"/>
+<circle cx="686.2" cy="243" r="8" fill="#b5401f" stroke="#fff" stroke-width="2"/>
+<text x="928" y="249" text-anchor="end" font-weight="bold">1.08</text></g>
+<path d="M30 266H930" stroke="#bccfd7"/>
+<text x="30" y="299" font-weight="bold">Wet tarmac</text>
+<g><title>Wet tarmac, Tarmac medium — 1.0223, 0.7–1.15 (proxy)</title>
+<text x="178" y="299">Tarmac medium</text>
+<path d="M573.5 293H706.2" stroke="#92bfcb" stroke-width="10" stroke-linecap="round"/>
+<circle cx="668.6" cy="293" r="8" fill="#b5401f" stroke="#fff" stroke-width="2"/>
+<text x="928" y="299" text-anchor="end" font-weight="bold">1.02</text></g>
+<g><title>Wet tarmac, Tarmac wet — 1.0915, 0.85–1.2 (proxy)</title>
+<text x="178" y="341">Tarmac wet</text>
+<path d="M617.8 335H721.0" stroke="#92bfcb" stroke-width="10" stroke-linecap="round"/>
+<circle cx="689.0" cy="335" r="8" fill="#b5401f" stroke="#fff" stroke-width="2"/>
+<text x="928" y="341" text-anchor="end" font-weight="bold">1.09</text></g>
+<path d="M30 358H930" stroke="#bccfd7"/>
+<text x="30" y="391" font-weight="bold">Dry gravel</text>
+<g><title>Dry gravel, Gravel hard — 1.0073, 0.85–1.1 (inferred)</title>
+<text x="178" y="391">Gravel hard</text>
+<path d="M617.8 385H691.5" stroke="#92bfcb" stroke-width="10" stroke-linecap="round"/>
+<circle cx="664.2" cy="385" r="8" fill="#b5401f" stroke="#fff" stroke-width="2"/>
+<text x="928" y="391" text-anchor="end" font-weight="bold">1.01</text></g>
+<g><title>Dry gravel, Tarmac medium — 0.8573, 0.65–0.92 (inferred)</title>
+<text x="178" y="433">Tarmac medium</text>
+<path d="M558.8 427H638.4" stroke="#92bfcb" stroke-width="10" stroke-linecap="round"/>
+<circle cx="619.9" cy="427" r="8" fill="#b5401f" stroke="#fff" stroke-width="2"/>
+<text x="928" y="433" text-anchor="end" font-weight="bold">0.86</text></g>
+<path d="M30 450H930" stroke="#bccfd7"/>
+<text x="30" y="483" font-weight="bold">Packed snow</text>
+<g><title>Packed snow, Snow — 0.8834, 0.69–0.98 (inferred)</title>
+<text x="178" y="483">Snow</text>
+<path d="M570.5 477H656.1" stroke="#92bfcb" stroke-width="10" stroke-linecap="round"/>
+<circle cx="627.6" cy="477" r="8" fill="#b5401f" stroke="#fff" stroke-width="2"/>
+<text x="928" y="483" text-anchor="end" font-weight="bold">0.88</text></g>
+<text x="30" y="523" font-size="16" fill="#415f6c">Sideways force divided by vertical load</text>
+</g></svg>

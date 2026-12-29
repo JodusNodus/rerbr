@@ -614,6 +614,7 @@ impl Drawn {
         });
         let map = stage.water.clone().filter(|_| puddles);
         particles.use_wheel_spray(map, puddles && matches!(stage.selection.weather, crate::stage::Weather::Wet));
+        particles.wheel_spray.rivers = wheel_spray::rivers::surface(&stage.meshes);
         let mut sprites = gpu::Sprites::default();
         for (id, rgba) in wheel_spray::sprites::all() {
             sprites.insert(id, rgba);
@@ -636,7 +637,7 @@ impl Drawn {
         let started = std::time::Instant::now();
         let from = self.particles.last.map_or(0, |(last, _)| last);
         self.particles.follow(playback, crate::camera::eye(view_projection));
-        renderer.set_clumps(&self.particles.wheel_spray.clumps);
+        renderer.set_throws(&self.particles.wheel_spray);
         renderer.set_tyre_marks(&self.particles.tyre_marks.quads());
         let followed = started.elapsed();
         let work = self.particles.sim.take(|id| self.sprites.layer(id));

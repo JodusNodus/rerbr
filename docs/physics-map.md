@@ -1,5 +1,8 @@
 # Physics map
 
+This map follows **NGP 7**. For **Experimental (Physical)** see its
+[step, equations and checks](physical-reference.md) and [decision register](../notes/physics-decisions.md).
+
 What happens in one physics step, and where the code for each part of the car lives, in physics terms. The porting
 side (layouts, bindings, float rules, the store seam) is in [notes/physics.md](../notes/physics.md) and the
 [rbr-physics README](../crates/rbr-physics/README.md). Paths without a crate name are in `rbr_physics`

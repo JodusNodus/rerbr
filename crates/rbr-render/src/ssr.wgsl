@@ -158,7 +158,7 @@ fn cone_of(kind: f32) -> vec3<f32> {
     return select(wet, PAINT_CONE, kind == KIND_PAINT);
 }
 
-// The reflection at `r` and its weight, the mean of `SSR_RAYS` rays (the paint's one), `pixel` the traced target's
+// The reflection at `r` and its weight, the mean of up to `SSR_RAYS` rays, `pixel` the traced target's
 // pixel (its noise). Each is a sample of the GGX lobe of `alpha` (`SSR_ALPHA` of the surface's cone, `GLOSS`,
 // `ROUGHNESS` and `STRETCH`, or a puddle's or tarmac film's): at a grazing view the lobe stretches toward the eye by
 // itself.
@@ -193,8 +193,11 @@ fn reflect_ray(r: Reflector, pixel: vec2<f32>) -> vec4<f32> {
     // The paint's lobe is a few tenths of a degree (`PAINT_CONE`): one ray, the next of the sequence each frame under
     // the temporal anti-aliasing (`frame.enhance.w`, the dither's phase), which gathers them (bonnet at 3440x1440 4.3
     // to 1.6 ms; a still sample left a stipple, the mirrored ray alone a sharper, blotchy image).
-    let rays = select(SSR_RAYS, 1, paint);
-    let first = select(0.0, frame.enhance.w, paint);
+    // The ripple map already spreads the river's rays. Under TAA alternate the high preset's four
+    // samples in pairs so even a river filling the view needs only two marches per pixel.
+    let pairs = water && SSR_RAYS == 4 && frame.enhance.w > 0.0;
+    let rays = select(select(SSR_RAYS, 2, pairs), 1, paint);
+    let first = select(select(0.0, 2.0 * (frame.enhance.w % 2.0), pairs), frame.enhance.w, paint);
     var sum = vec4<f32>(0.0);
     var reached = vec2<f32>(0.0);
     for (var k = 0; k < rays; k++) {

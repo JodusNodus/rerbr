@@ -32,6 +32,10 @@ What the user has asked for again and again. Where no other rule decides, these 
   opt-out lists, no numbers for one stage in the code.
 - **Real, or called a guess.** Physical's numbers, the looks and the sounds follow data. Where there is none, say it is a
   guess in the code and in the note.
+- **Review the docs on every physics change.** Every agent changing physics must check the player guides, engineering
+  reference, decision register and affected area notes against the change, including changes to data and defaults.
+  Update affected pages in the same batch. Report what you checked and changed, or why the docs still hold.
+  See [Physics changes](docs/development.md#physics-changes) for the checks.
 - **A test names the fault it catches.** Write one for behaviour that can break unseen. None that repeats a constant,
   a default or the code's own formula.
 - **Ready to try.** For anything seen, heard or driven, end with what to start and where to look.
@@ -61,6 +65,7 @@ rerbr-tracks → `publish.py` in rerbr-content → published. Publishing is alwa
 | Scope, "done means", milestones | `notes/rust-plan.md` |
 | Current state, each system's state, open items, decisions | `notes/status.md`; replaced decisions: `notes/decisions-archive.md` |
 | Physics: step, x87 and float rules, store seam, subsystems | `notes/physics.md` |
+| Physics for players, Physical engineering reference, decisions and limits | `docs/experimental-physics.md`, `docs/tyre-model.md`, `docs/physical-reference.md`, `notes/physics-decisions.md` |
 | NGP 7.4.778, force feedback, H-shifter | `notes/ngp.md` |
 | File formats | `notes/formats.md`; key tables `data/physics-lsp-fields.md`, `data/ngp-lsp-keys.md` |
 | BTB stages (experimental) | `notes/btb.md` |

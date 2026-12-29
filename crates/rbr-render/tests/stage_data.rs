@@ -290,11 +290,15 @@ fn every_stage_accounts_for_water_and_reflection_items() {
         let water_draws: Vec<_> = stage
             .meshes
             .iter()
-            .flat_map(|mesh| &mesh.draws)
-            .filter(|draw| draw.state.textures[0] == Some(stand_in))
+            .flat_map(|mesh| mesh.draws.iter().map(move |draw| (mesh, draw)))
+            .filter(|(_, draw)| draw.state.textures[0] == Some(stand_in))
             .collect();
         assert_eq!(water_draws.len(), water, "{name}: water stand-in draws");
-        for draw in water_draws {
+        for (mesh, draw) in water_draws {
+            for &i in &mesh.indices[draw.indices.clone()] {
+                let v = &mesh.vertices[i as usize];
+                assert!(v.uv2.iter().chain(&v.specular).all(|x| x.is_finite()), "{name}: non-finite current");
+            }
             assert_eq!(draw.state.alpha_ref, Some(0), "{name}: water alpha test");
             assert!(draw.state.cull_back, "{name}: water back-face culling");
             assert!(draw.state.blend, "{name}: water alpha blending");
