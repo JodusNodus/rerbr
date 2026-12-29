@@ -2,6 +2,7 @@
 # Drive the checks' car, the published Golf (scripts/checks-car.sh), over Playground using only repository data.
 # --regression drives every course side by side and checks the traces against data/playground-gate.csv;
 # --rebaseline does the same and, when every metric is within its limits, writes the measured values as the baseline.
+# Every run is on gravel tyres but `tarmac`, the mixed loop again on dry tarmac tyres.
 set -euo pipefail
 [ -n "${RBR_HEAVY:-}" ] || exec "$(dirname "$0")/heavy.sh" "$0" "$@"
 cd "$(dirname "$0")/.."
@@ -34,9 +35,9 @@ await() {
     return $status
 }
 
-# drive COURSE SPEED LABEL: one autopilot run, its output in LABEL.log and LABEL.trace.
+# drive COURSE SPEED LABEL TYRES: one autopilot run, its output in LABEL.log and LABEL.trace.
 drive() {
-    RBR_DATA="$out/empty" target/release/rbr-standalone --boot --btb 41 --surface gravel --stage "$(<"$out/$1.stage")" \
+    RBR_DATA="$out/empty" target/release/rbr-standalone --boot --btb 41 --surface "$4" --stage "$(<"$out/$1.stage")" \
         --data "$out/empty" --physics physical --car-spec "$car/car.json" --car-model "${model[0]}" \
         --steps 50000 --top-speed "$2" --autopilot "$out/$3.trace" > "$out/$3.log" 2>&1
 }
@@ -55,11 +56,11 @@ report() {
 if [[ -n ${1:-} ]]; then
     export RERBR_TRACE_WHEELS=1
     courses=(verification smooth washboard jumps)
-    runs=("verification 20 mixed" "verification 20 mixed-repeat" "smooth 20 smooth" "washboard 20 washboard"
-        "jumps 30 jumps")
+    runs=("verification 20 mixed gravel" "verification 20 mixed-repeat gravel" "verification 20 tarmac tarmac"
+        "smooth 20 smooth gravel" "washboard 20 washboard gravel" "jumps 30 jumps gravel")
 else
     courses=(verification)
-    runs=("verification 20 mixed")
+    runs=("verification 20 mixed gravel")
 fi
 # The stages unpack once (the first takes the lock), then the drives side by side.
 pids=()
@@ -76,7 +77,7 @@ done
 await "${pids[@]}" || true # report says which
 status=0
 for run in "${runs[@]}"; do
-    read -r _ _ label <<<"$run"
+    read -r _ _ label _ <<<"$run"
     report "$label" || status=1
 done
 ((status == 0))

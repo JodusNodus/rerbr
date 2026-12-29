@@ -5,7 +5,7 @@
 use crate::Car;
 use glam::Vec3;
 pub use rerbr_car_contract::worlds::FlatPlane;
-use rerbr_car_contract::{CarControl, CarPhysics, CarPose};
+use rerbr_car_contract::{CarControl, CarPhysics, CarPose, WorldQuery};
 
 /// The ISO-to-contract-body component map (the contract's body frame: x left, y back, z up; the spec's ISO
 /// frame: x forward, y left, z up).
@@ -153,7 +153,7 @@ pub struct RestReport {
 }
 
 /// Place the car and step it at rest for `seconds`.
-pub fn settle(car: &mut Car, world: &mut FlatPlane, seconds: f32) -> RestReport {
+pub fn settle(car: &mut Car, world: &mut dyn WorldQuery, seconds: f32) -> RestReport {
     car.place(placed_pose(car));
     let steps = (seconds / STEP).round() as usize;
     for _ in 0..steps {
@@ -164,7 +164,7 @@ pub fn settle(car: &mut Car, world: &mut FlatPlane, seconds: f32) -> RestReport 
 
 /// [`settle`] in `releases` parts, the tyres let go between them ([`Car::relax_tyres`]): each lowers the car by what the
 /// scrub of the last held up, so it comes to rest on its springs alone, as a car rolled to the spot does.
-pub fn settle_rolled(car: &mut Car, world: &mut FlatPlane, seconds: f32, releases: usize) -> RestReport {
+pub fn settle_rolled(car: &mut Car, world: &mut dyn WorldQuery, seconds: f32, releases: usize) -> RestReport {
     let part = seconds / releases as f32;
     settle(car, world, part);
     for _ in 1..releases {
@@ -203,7 +203,7 @@ pub struct AccelReport {
 }
 
 /// Settle 1 s, then full throttle with the test automatic shift, up to `max_seconds` or just past 100 km/h.
-pub fn accelerate(car: &mut Car, world: &mut FlatPlane, max_seconds: f32) -> AccelReport {
+pub fn accelerate(car: &mut Car, world: &mut dyn WorldQuery, max_seconds: f32) -> AccelReport {
     let speeds = standing_start(car, world, max_seconds, 105.0);
     AccelReport {
         t60: time_to(&speeds, 60.0),
@@ -214,7 +214,7 @@ pub fn accelerate(car: &mut Car, world: &mut FlatPlane, max_seconds: f32) -> Acc
 }
 
 /// Settle 1 s, then launch and drive flat out until `until_kmh` or for `max_seconds`: the car's speed each [`STEP`], m/s.
-fn launch_to(car: &mut Car, world: &mut FlatPlane, max_seconds: f32, until_kmh: f32) -> Vec<f32> {
+fn launch_to(car: &mut Car, world: &mut dyn WorldQuery, max_seconds: f32, until_kmh: f32) -> Vec<f32> {
     settle(car, world, 1.0);
     let top_gear = car.top_gear();
     let mut speeds = Vec::new();
@@ -240,7 +240,7 @@ fn launch_to(car: &mut Car, world: &mut FlatPlane, max_seconds: f32, until_kmh: 
 }
 
 /// [`accelerate`]'s run up to `until_kmh`: the car's speed each [`STEP`] from the launch, m/s.
-pub fn standing_start(car: &mut Car, world: &mut FlatPlane, max_seconds: f32, until_kmh: f32) -> Vec<f32> {
+pub fn standing_start(car: &mut Car, world: &mut dyn WorldQuery, max_seconds: f32, until_kmh: f32) -> Vec<f32> {
     let mut speeds = launch_to(car, world, max_seconds, until_kmh);
     // Times run from the launch (first sustained motion), as `harness/car_pace.py` measures NGP's: a
     // standing start's rev-building bog is not part of the 0-60/0-100 being compared.
@@ -261,7 +261,7 @@ pub struct BrakeReport {
 }
 
 /// Accelerate to 100 km/h, then brake at full pedal declutched to a stop.
-pub fn brake_from_100(car: &mut Car, world: &mut FlatPlane) -> BrakeReport {
+pub fn brake_from_100(car: &mut Car, world: &mut dyn WorldQuery) -> BrakeReport {
     launch_to(car, world, 30.0, 100.0);
     let start = car.pose().position;
     let mut speeds = Vec::new();

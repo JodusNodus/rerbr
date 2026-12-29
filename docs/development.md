@@ -160,7 +160,8 @@ scripts/daily-check.sh   # once a day on main, and on a release's commit
 ```
 
 `rust-check.sh` runs the guide's rules over the added lines (`scripts/guide-check.sh`), `cargo fmt --check`, clippy with
-`-D warnings` for the crates the change touches and the crates that depend on them, and the touched crates' tests, then
+`-D warnings` for the crates the change touches and the crates that depend on them, the touched crates' tests, and
+Physical's [locked outcomes](../notes/verification.md#locked-outcomes), then
 prints PASS or FAIL and how main did in its last daily check. `--direct` leaves the dependents out of clippy too.
 `daily-check.sh` runs every crate's clippy and tests, the NGP gate and the driving gate, keeps the result for every
 worktree and, on a failure, lists the merges since the last pass. `rust-check.sh` uses three quarters of the CPUs (`RUST_CHECK_JOBS` sets the
@@ -192,7 +193,7 @@ Some changes need more:
 | renderer, HUD, cameras, launcher | before and after captures (`viewer --screenshot`, `rerbr --screenshot DIR`); for the renderer the [reference shots](#reference-shots) |
 | sound | a short audio render |
 | a file format | a test that parses every retail file it covers |
-| A change meant to alter how the car drives, or the gate | `scripts/gate.sh` checks the checks' car, a Golf, on Playground with the limits in `data/playground-gate.csv` and checks two mixed-loop traces for equality. It prints each metric that moved from its baseline in the same file; `--rebaseline` writes the measured values there after a deliberate change. |
+| A change meant to alter how the car drives, or the gate | `scripts/gate.sh` checks the checks' car, a Golf, on Playground with the limits in `data/playground-gate.csv` and checks two mixed-loop traces for equality. A metric that moved from its baseline in the same file fails it; `--rebaseline` writes the measured values there after a deliberate change. |
 | NGP port, its world or its step | `./dev ngp-gate [PACK]` replays the fixed Golf controls and compares the state with the Playground baseline. |
 
 ## Physics changes

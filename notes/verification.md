@@ -84,12 +84,29 @@ Polling: the exe feeds the car from NGP's input thread (about 1000 Hz); the car 
 
 A stage load opens the car pack's three `setups/d_*.lsp`, RSF scans every `rsfdata/Physics/*/setups/`, and its choice is a saved setup opened from `SavedGames/<pack>/` seconds before the first step. Check: struts' effective damping in the first frame (`wheel+0x670` `CSpringDamper::CState` +0xc bump, +0x10 rebound, the setup's values with no fade) matches the picked file in all six drive2 attempts (four saved setups, two defaults).
 
+## Locked outcomes
+
+`data/physics-outcomes.csv` holds what Physical gives: every catalogue tyre's side, braking, driving and locked grip on
+every ground, how five tyres' force builds with slip, load, speed, lean, pressure, heat and wear, and what the checks'
+car (on tarmac, gravel and snow) and a made four-wheel-drive car do at their limits. The physics gives the same bits on
+every system, so `crates/rerbr-car-physics/tests/outcomes.rs` (1 s) fails on any difference and lists each outcome's old
+and new value. `rust-check.sh` runs it at every merge, whatever changed. For a change that is meant:
+
+1. Raise `PHYSICAL_VERSION` (`crates/rbr-recording/src/physics.rs`): `rust-check.sh` fails when an outcome differs from
+   main's under main's version, also when two branches took the same number.
+2. `RERBR_OUTCOMES_BLESS=1 cargo test -p rerbr-car-physics --test outcomes`, and commit the file: its diff is the list
+   of what the change did.
+
+A row with `low`, `high` and `decided` is a decision, the owner's or the evidence's, with its date and reason
+([physical-realism.md](physical-realism.md#deliberate-choices)). Outside those bounds nothing is written: ask who decided it
+before changing them. A new decision that a number can state gets a row in `decisions()` there.
+
 ## Driving gates
 
 `scripts/gate.sh` drives the checks' car, a Golf (`docs/cars.md`), on Playground without installed data. Two mixed-loop traces must
-match byte for byte. The mixed, smooth, washboard and jump courses each require a finish and satisfy the
+match byte for byte. The mixed loop, the same on dry tarmac tyres, and the smooth, washboard and jump courses each require a finish and satisfy the
 measured limits in `data/playground-gate.csv`; the courses build and drive side by side. Each metric that moved
-from its baseline (the file's last column) prints with the change; `scripts/gate.sh --rebaseline` writes the measured
+from its baseline (the file's last column) prints with the change and fails the gate; `scripts/gate.sh --rebaseline` writes the measured
 values as the baseline when all are within their limits. Update the limits when an intentional change moves a metric
 outside its range. Failed runs keep their traces and console logs under `target/playground-tests/`.
 

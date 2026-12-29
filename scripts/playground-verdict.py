@@ -46,12 +46,12 @@ def front_unloaded_seconds(columns):
 
 def verdict(directory, rebaseline=False):
     measured = {}
-    for course in ("mixed", "smooth", "washboard", "jumps"):
+    for course in ("mixed", "tarmac", "smooth", "washboard", "jumps"):
         columns = trace(directory / f"{course}.trace")
         measured[course, "finish_s"] = columns["time"][-1]
         measured[course, "max_off_line_m"] = max(columns["off"])
         measured[course, "max_speed_mps"] = max(columns["speed"])
-        if course == "mixed":
+        if course in ("mixed", "tarmac"):
             measured[course, "braking_g"] = max(
                 -g for g, brake in zip(columns["glong"], columns["brk"]) if brake > 0.1
             )
@@ -81,13 +81,15 @@ def verdict(directory, rebaseline=False):
     if measured:
         raise ValueError(f"missing tolerances for {', '.join('/'.join(key) for key in measured)}")
     print(f"{moved} of {len(rows)} metrics moved from the baseline" if moved else "every metric at its baseline")
+    if moved and passed and not rebaseline:
+        print("FAIL: what drives now is not what drove; if that is meant, write it with scripts/gate.sh --rebaseline")
     if rebaseline and moved and passed:
         with limits.open("w", newline="") as stream:
             writer = csv.DictWriter(stream, fieldnames=rows[0].keys(), lineterminator="\n")
             writer.writeheader()
             writer.writerows(rows)
         print(f"baseline written to {limits.name}")
-    return passed
+    return passed and (rebaseline or not moved)
 
 
 if __name__ == "__main__":

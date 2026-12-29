@@ -413,6 +413,7 @@ change with yaw.
 ## Deliberate choices
 
 Places where the model departs from a source or from NGP on purpose. Each should be revisited only with new evidence.
+Those a number can state are held by a test ([verification.md](verification.md#locked-outcomes)).
 
 | Choice | Reason | Decided |
 | --- | --- | --- |
