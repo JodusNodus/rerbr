@@ -3,6 +3,11 @@
 
 use rbr_formats::dds;
 use rbr_formats::le::{u16_at, u32_at};
+use rbr_formats::rbz::DEFLATE_MOST;
+
+#[cfg(test)]
+#[global_allocator]
+static ALLOCATOR: rbr_formats::damage::Capped = rbr_formats::damage::Capped;
 
 /// An image as RGBA8 texels.
 pub type Image = (u32, u32, Vec<u8>);
@@ -27,6 +32,9 @@ pub fn decode(bytes: &[u8]) -> Option<Image> {
         _ => None,
     };
     if let Some(format) = block {
+        if ![width, height].iter().all(|side| (1..=dds::MAX_DIMENSION).contains(side)) {
+            return None;
+        }
         let start = HEADER + if dxgi.is_some() { 20 } else { 0 };
         let size = format.compressed_size(width as usize, height as usize);
         let data = bytes.get(start..start + size)?;
@@ -437,6 +445,11 @@ pub fn decode_png(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), Box<dyn std::erro
     let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
     decoder.set_transformations(png::Transformations::normalize_to_color8());
     let mut reader = decoder.read_info()?;
+    // The header's size is not to be trusted with an allocation: the file has to hold its rows deflated.
+    let rows = reader.info().raw_row_length().saturating_mul(reader.info().height as usize);
+    if rows / DEFLATE_MOST > bytes.len() {
+        return Err("image larger than its file can hold".into());
+    }
     let mut buffer = vec![0; reader.output_buffer_size().ok_or("image too large")?];
     let info = reader.next_frame(&mut buffer)?;
     let pixels: Vec<u8> = match info.color_type {
@@ -465,7 +478,8 @@ fn bmp(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
     let (width, rows) = (width as usize, height.unsigned_abs() as usize);
     let texel = usize::from(bits / 8);
     let stride = (width * texel).div_ceil(4) * 4;
-    let mut pixels = Vec::with_capacity(width * rows * 4);
+    // Room for the texels the file can hold, not for the size its header states.
+    let mut pixels = Vec::with_capacity(bytes.len() / texel * 4);
     for y in 0..rows {
         // Bottom-up unless the height is negative.
         let row = if height > 0 { rows - 1 - y } else { y };
@@ -491,6 +505,98 @@ mod tests {
         assert_eq!(legacy_dds(&data).unwrap().2, [10, 20, 30, 255, 40, 50, 60, 255]);
         assert!(legacy_dds(&data[..135]).is_none());
         assert_eq!(decode(&data).unwrap().2, [10, 20, 30, 255, 40, 50, 60, 255], "decode reads it too");
+    }
+
+    /// An uncompressed bottom-up bitmap of `width` by `height` texels: its header, then `data`.
+    fn bmp_file(width: i32, height: i32, bits: u16, data: &[u8]) -> Vec<u8> {
+        let mut file = b"BM".to_vec();
+        for word in [54 + data.len() as u32, 0, 54, 40, width as u32, height as u32, 1 | u32::from(bits) << 16] {
+            file.extend(word.to_le_bytes());
+        }
+        file.extend([0; 24]);
+        file.extend(data);
+        file
+    }
+
+    /// An 8-bit PNG whose header states `width` by `height` texels over the packed rows `data`.
+    fn png_file(width: u32, height: u32, colour: png::ColorType, data: &[u8]) -> Vec<u8> {
+        let mut file = Vec::new();
+        let mut encoder = png::Encoder::new(&mut file, width, height);
+        encoder.set_color(colour);
+        let mut writer = encoder.write_header().unwrap();
+        writer.write_chunk(png::chunk::IDAT, data).unwrap();
+        drop(writer);
+        file
+    }
+
+    /// A baseline grey JPEG of 8 by 8 texels: one block, all its coefficients 0 (one-code Huffman tables).
+    fn jpeg_file() -> Vec<u8> {
+        let mut file = vec![0xff, 0xd8, 0xff, 0xdb, 0, 67, 0];
+        file.extend([1; 64]);
+        file.extend([0xff, 0xc0, 0, 11, 8, 0, 8, 0, 8, 1, 1, 0x11, 0]);
+        for table in [0x00, 0x10] {
+            file.extend([0xff, 0xc4, 0, 20, table, 1]);
+            file.extend([0; 16]);
+        }
+        file.extend([0xff, 0xda, 0, 8, 1, 1, 0, 0, 63, 0, 0x3f, 0xff, 0xd9]);
+        file
+    }
+
+    #[test]
+    fn damaged_files_never_panic() {
+        let rgba: Vec<u8> = (0..5 * 6 * 4).map(|i| i as u8 * 2).collect();
+        let blocks = |fourcc: [u8; 4], len: usize| {
+            let mut file = dds_header(fourcc, 5, 6, len, 1, false);
+            file.extend((0..len).map(|i| i as u8));
+            file
+        };
+        let mut plain = dds_header([0; 4], 2, 1, 8, 1, false);
+        for (at, value) in [(80, 0x40u32), (88, 32), (92, 0xff0000), (96, 0xff00), (100, 0xff)] {
+            plain[at..at + 4].copy_from_slice(&value.to_le_bytes());
+        }
+        plain.extend([30, 20, 10, 0, 60, 50, 40, 0]);
+        // Two rows of an RGB texel, each after its filter byte, in one stored deflate block.
+        let rows = [0x78, 0x01, 1, 8, 0, 0xf7, 0xff, 0, 1, 2, 3, 0, 4, 5, 6, 0, 0x4c, 0, 0x16];
+        let files = [
+            ("dxt1", encode(false, 5, 6, rgba.clone())),
+            ("dxt5", encode(true, 5, 6, rgba.clone())),
+            ("bc7", encode_bc7(true, 5, 6, rgba)),
+            ("bc4", blocks(*b"BC4U", 32)),
+            ("bc5", blocks(*b"BC5U", 64)),
+            ("plain dds", plain),
+            ("bmp 24", bmp_file(1, 2, 24, &[1, 2, 3, 0, 4, 5, 6, 0])),
+            ("bmp 32", bmp_file(1, -2, 32, &[1, 2, 3, 0, 4, 5, 6, 0])),
+            ("png", png_file(1, 2, png::ColorType::Rgb, &rows)),
+            ("jpeg", jpeg_file()),
+        ];
+        for (name, file) in files {
+            assert!(decode(&file).is_some(), "{name} decodes");
+            rbr_formats::damage::never_panics(&file, &[0, 0x7f, 0xff], |b| {
+                if let Some((width, height, rgba)) = decode(b) {
+                    assert_eq!(rgba.len(), width as usize * height as usize * 4, "{name}");
+                }
+            });
+        }
+    }
+
+    #[test]
+    fn a_size_the_file_cannot_hold_is_refused_before_its_texels_are_allocated() {
+        assert!(decode(&bmp_file(200_000, 200_000, 24, &[])).is_none());
+        assert!(decode(&bmp_file(i32::MAX, i32::MIN, 32, &[0; 64])).is_none());
+        for colour in [png::ColorType::Rgba, png::ColorType::Grayscale] {
+            assert!(decode(&png_file(200_000, 200_000, colour, &[])).is_none());
+        }
+        for fourcc in [*b"BC4U", *b"BC5U", *b"DXT1", *b"DX10"] {
+            assert!(decode(&dds_header(fourcc, u32::MAX, u32::MAX, 0, 1, false)).is_none());
+        }
+        // Texels of one colour, packed as tightly as deflate can, still decode.
+        let mut file = Vec::new();
+        let mut encoder = png::Encoder::new(&mut file, 4096, 4096);
+        encoder.set_color(png::ColorType::Grayscale);
+        encoder.set_depth(png::BitDepth::One);
+        encoder.set_compression(png::Compression::High);
+        encoder.write_header().unwrap().write_image_data(&vec![0; 4096 / 8 * 4096]).unwrap();
+        assert_eq!(decode(&file).map(|(w, h, _)| (w, h)), Some((4096, 4096)));
     }
 
     #[test]
