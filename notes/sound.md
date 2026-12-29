@@ -63,6 +63,7 @@ listener's choice, not the drive's. Not judged by ear.
 - Cost: the mixer from 32-33 to 55-56 ms a second of audio for headphones (2 % of a core), 1-2 ms for speakers.
 - Height needs treble, over about 4 kHz. Stones and body hits have it (a roof hit comes out 9 dB brighter than a floor hit); the gravel
   roll has next to none (4-12 kHz 50 dB under 0.3-2 kHz, still 38 dB without the cabin filter), so it is heard left or right, not below.
+- A pause fades out and back in over 30 ms in the device's callback (`device::Door`); the stream stays open. Stopped dead it clicked.
 - Changed on the pause menu's Sound page it goes silent for 0.07 s first (`Audition::turn`): changed at once, the two mixes
   do not meet and it clicks (a step of 0.59 of full scale; 0.02 now, as without a change).
 - To hear it: `rbr-sound --camera driver --spatial headphones`, and the example `places` (each place in turn, all three mixes).

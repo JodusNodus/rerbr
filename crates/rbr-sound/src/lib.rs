@@ -594,7 +594,7 @@ impl Player {
         self.post(&[Command::Loop { voice: voice::Loop::Grind, gain, pitch }]);
     }
 
-    /// Pauses or resumes the sound (the viewer's pause menu): the device stops asking the mixer, so every voice and
+    /// Pauses or resumes the sound (the viewer's pause menu): the device fades out and stops asking the mixer, so every voice and
     /// the co-driver go on from where they stopped.
     pub fn set_paused(&mut self, paused: bool) {
         self.paused = paused;

@@ -2,6 +2,7 @@
 //! menus' `MenuMixer`) at the device's rate. The stereo
 //! mix goes to the first two channels and their average to any others; a mono device takes the average.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
@@ -22,8 +23,41 @@ impl Render for Mixer {
 /// A playing output stream, held by its own thread: a cpal stream stays on the thread that made it, and the output can
 /// then be made on one thread (the viewer's loading) and played from another. Dropping it stops the sound.
 pub struct Output {
-    /// Pauses (`true`) or restarts the stream; dropped, the thread drops the stream.
-    paused: mpsc::Sender<bool>,
+    paused: Arc<AtomicBool>,
+    /// Dropped, the thread drops the stream.
+    _playing: mpsc::Sender<()>,
+}
+
+/// A pause's fade out and in, seconds: a stream stopped dead clicks.
+const FADE: f32 = 0.03;
+
+/// The way out of the renderer: open, shut by a pause, or fading between the two.
+struct Door {
+    paused: Arc<AtomicBool>,
+    gain: f32,
+    step: f32,
+}
+
+impl Door {
+    fn new(paused: Arc<AtomicBool>, rate: u32) -> Door {
+        Door { paused, gain: 1.0, step: 1.0 / (FADE * rate as f32) }
+    }
+
+    /// The next frames of `render`, or silence once shut: the renderer is not asked then, so it goes on where it stopped.
+    fn pass(&mut self, out: &mut [[f32; 2]], render: impl FnOnce(&mut [[f32; 2]])) {
+        let to = if self.paused.load(Ordering::Relaxed) { 0.0 } else { 1.0 };
+        if self.gain == 0.0 && to == 0.0 {
+            return out.fill([0.0; 2]);
+        }
+        render(out);
+        if self.gain == to {
+            return;
+        }
+        for frame in out {
+            self.gain += (to - self.gain).clamp(-self.step, self.step);
+            *frame = frame.map(|x| x * self.gain);
+        }
+    }
 }
 
 impl Output {
@@ -33,20 +67,14 @@ impl Output {
         let supported = device.default_output_config().map_err(|e| e.to_string())?;
         let mixer = Arc::new(Mutex::new(make(supported.sample_rate())));
         let shared = mixer.clone();
-        let (paused, pauses) = mpsc::channel();
+        let (playing, played) = mpsc::channel::<()>();
+        let paused = Arc::new(AtomicBool::new(false));
+        let shut = paused.clone();
         let (started, start) = mpsc::channel();
-        let play = move || match open(&device, supported, &shared) {
-            Ok(stream) => {
+        let play = move || match open(&device, supported, &shared, &shut) {
+            Ok(_stream) => {
                 let _ = started.send(Ok(()));
-                for paused in pauses {
-                    let result = match paused {
-                        true => stream.pause(),
-                        false => stream.play(),
-                    };
-                    if let Err(e) = result {
-                        eprintln!("audio: {e}");
-                    }
-                }
+                let _ = played.recv();
             }
             Err(e) => {
                 let _ = started.send(Err(e.to_string()));
@@ -54,12 +82,12 @@ impl Output {
         };
         std::thread::Builder::new().name("audio".into()).spawn(play).map_err(|e| e.to_string())?;
         start.recv().map_err(|_| "the audio thread stopped".to_owned())??;
-        Ok((Output { paused }, mixer))
+        Ok((Output { paused, _playing: playing }, mixer))
     }
 
-    /// Stops or restarts the stream: the renderer is not called while paused, so it goes on where it stopped.
+    /// Fades out and stays silent, or goes on where it stopped.
     pub fn set_paused(&self, paused: bool) {
-        let _ = self.paused.send(paused);
+        self.paused.store(paused, Ordering::Relaxed);
     }
 }
 
@@ -68,6 +96,7 @@ fn open<M: Render>(
     device: &cpal::Device,
     supported: cpal::SupportedStreamConfig,
     mixer: &Arc<Mutex<M>>,
+    paused: &Arc<AtomicBool>,
 ) -> Result<cpal::Stream, cpal::Error> {
     let build = match supported.sample_format() {
         cpal::SampleFormat::F32 => stream::<f32, M>,
@@ -79,7 +108,7 @@ fn open<M: Render>(
             return Err(cpal::Error::with_message(cpal::ErrorKind::UnsupportedConfig, message));
         }
     };
-    let with = |buffer_size| build(device, cpal::StreamConfig { buffer_size, ..supported.into() }, mixer);
+    let with = |buffer_size| build(device, cpal::StreamConfig { buffer_size, ..supported.into() }, mixer, paused);
     let short = block().and_then(|frames| with(cpal::BufferSize::Fixed(frames)).ok());
     let stream = short.map_or_else(|| with(cpal::BufferSize::Default), Ok)?;
     stream.play()?;
@@ -91,8 +120,10 @@ fn stream<S: cpal::SizedSample + cpal::FromSample<f32>, M: Render>(
     device: &cpal::Device,
     config: cpal::StreamConfig,
     mixer: &Arc<Mutex<M>>,
+    paused: &Arc<AtomicBool>,
 ) -> Result<cpal::Stream, cpal::Error> {
     let (channels, mixer) = (usize::from(config.channels.max(1)), mixer.clone());
+    let mut door = Door::new(paused.clone(), config.sample_rate);
     let mut first = true;
     // The stereo mix, its buffer kept from block to block.
     let mut stereo = Vec::new();
@@ -101,10 +132,10 @@ fn stream<S: cpal::SizedSample + cpal::FromSample<f32>, M: Render>(
             realtime();
         }
         stereo.resize(data.len() / channels, [0.0; 2]);
-        match mixer.lock() {
-            Ok(mut mixer) => mixer.render(&mut stereo),
-            Err(_) => stereo.fill([0.0; 2]),
-        }
+        door.pass(&mut stereo, |out| match mixer.lock() {
+            Ok(mut mixer) => mixer.render(out),
+            Err(_) => out.fill([0.0; 2]),
+        });
         for (frame, &[l, r]) in data.chunks_mut(channels).zip(&stereo) {
             let both = S::from_sample((l + r) * 0.5);
             match frame {
@@ -159,4 +190,34 @@ fn realtime() {
     unsafe {
         libc::sched_setscheduler(0, libc::SCHED_RR, &libc::sched_param { sched_priority: PRIORITY })
     };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A pause and the way back out of it: no step a listener hears as a click, silence between, and the renderer not
+    /// asked while it lasts.
+    #[test]
+    fn a_pause_fades_out_and_in_and_holds_the_renderer() {
+        let paused = Arc::new(AtomicBool::new(false));
+        let (mut door, mut asked) = (Door::new(paused.clone(), 48000), 0);
+        let mut played = Vec::new();
+        for block in 0..30 {
+            paused.store((10..20).contains(&block), Ordering::Relaxed);
+            let mut out = [[0.0; 2]; 512];
+            door.pass(&mut out, |out| {
+                asked += 1;
+                out.fill([1.0; 2]);
+            });
+            played.extend(out);
+        }
+        let steps = played.windows(2).map(|w| (w[1][0] - w[0][0]).abs());
+        assert!(steps.fold(0.0, f32::max) < 0.001);
+        assert!(
+            played[13 * 512..20 * 512].iter().all(|f| f == &[0.0; 2])
+                && played[23 * 512..].iter().all(|f| f == &[1.0; 2])
+        );
+        assert_eq!(asked, 23);
+    }
 }
