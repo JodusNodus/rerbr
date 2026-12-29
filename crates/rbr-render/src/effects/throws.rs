@@ -1,7 +1,7 @@
-//! One instance per clump. The shader generates the faces from the vertex index.
+//! One instance per snow clump or section of a water sheet. The shader generates the faces from the vertex index.
 
 use crate::gpu_util;
-use crate::particles::wheel_spray::clumps::{Clumps, Launch, MAX_CHUNKS};
+use crate::particles::wheel_spray::Launch;
 
 pub(super) const LAYOUT: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout {
     array_stride: size_of::<Launch>() as u64,
@@ -13,26 +13,28 @@ pub(crate) struct Pass {
     buffer: wgpu::Buffer,
     pipeline: wgpu::RenderPipeline,
     count: u32,
+    vertices: u32,
 }
 
 impl Pass {
-    pub(super) fn new(device: &wgpu::Device, pipeline: wgpu::RenderPipeline) -> Self {
+    pub(super) fn new(device: &wgpu::Device, pipeline: wgpu::RenderPipeline, capacity: usize, vertices: u32) -> Self {
         Self {
             buffer: gpu_util::buffer(
                 device,
-                "snow clumps",
-                (MAX_CHUNKS * size_of::<Launch>()) as u64,
+                "tyre throws",
+                (capacity * size_of::<Launch>()) as u64,
                 wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             ),
             pipeline,
             count: 0,
+            vertices,
         }
     }
 
-    pub(crate) fn update(&mut self, queue: &wgpu::Queue, clumps: &Clumps) {
-        self.count = clumps.live.len() as u32;
+    pub(crate) fn update(&mut self, queue: &wgpu::Queue, live: &[Launch]) {
+        self.count = live.len() as u32;
         if !self.is_empty() {
-            queue.write_buffer(&self.buffer, 0, bytemuck::cast_slice(&clumps.live));
+            queue.write_buffer(&self.buffer, 0, bytemuck::cast_slice(live));
         }
     }
 
@@ -46,6 +48,6 @@ impl Pass {
         }
         pass.set_pipeline(&self.pipeline);
         pass.set_vertex_buffer(0, self.buffer.slice(..));
-        pass.draw(0..16 * 3, 0..self.count);
+        pass.draw(0..self.vertices, 0..self.count);
     }
 }

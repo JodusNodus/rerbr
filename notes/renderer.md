@@ -1460,7 +1460,23 @@ swaps the `Predicate = on/off` parts and restarts the flare fade.
 - Wheel and mud flap spatter (ours, `dirt::spatter`): parts named `e_wheel*` and `e_mudflap*` take the dirt colour as
   a film plus spots by the level. No brake dust: the rim is in the wheel's mesh.
 
+## Flowing water
+
+The river and pool (`stage::water`, `water.wgsl`) use a generated slope map at three scales. Averaging the
+stage's scroll in metres per second across coincident vertices and limiting drift between blends removes the
+triangle seams visible in the Playground ford. Wave spectrum, speed cap, drift, shelter and colours are guesses.
+High reflections with TAA alternate pairs of water rays (`ssr.wgsl`). Playground Golf chase in the ford,
+RX 9060 XT, 1080p Ultra, 45-frame GPU medians with entry spray in both views, blended draws 0.21 to 0.19 ms,
+high screen reflections 1.88 to 1.28 ms with TAA and 1.89 to 2.12 ms without it.
+
 ## Particles
+
+Water entry (ours, `wheel_spray/rivers`, `wheel_spray/sheets`, `effects/sheets.wgsl`). The front tyres throw
+curling sections and drops by speed and depth. The depth comes from the puddle map or the flowing water mesh
+above the contact. Playground 0.50's ford gives dry tarmac (37) at the bed despite the source's water (157).
+The renderer reads the drawn surface even in dry weather and leaves the physics alone. Lift, breakup, spray share
+and maximum wading depth are guesses. Playground Golf chase in the ford, RX 9060 XT, 1080p Ultra TAA, high
+reflections, 45-frame GPU median for particles and rain 0.02 to 0.49 ms.
 
 Snow clumps (ours, `wheel_spray/clumps`, `effects/clumps`). On loose snow the tyres throw up to 192 tumbling
 clumps among the existing powder. Their speed follows the car and wheelspin, with gravity after launch. Rates,
@@ -1478,7 +1494,7 @@ both views. Komarov Snow Golf bonnet 0.01 to 0.17 ms, chase 0.29 to 0.41 ms, Pek
 The payload and cadence follow 1.02 (`particles/*.rs` cite it; `E82F_BlkD0::Emit` 0x5ddba0 emits `rate * frame
 dt` a payload, we use 1/60 s). The payload layout is in `rbr_recording::particles` (wheel, edges, velocity, rubber,
 smoke, mass, depth, dirt, splash, surfaces, blend, contact). Ours: the step, sparks (1.02 throws none), no 3D
-stones, no waves.
+stones. The water entry sheets above follow the front tyres.
 - The emitter's "camera speed modulation factor" (+0x180) scales the car's horizontal velocity, not the camera's:
   `CamHandler` 0x5d8600 on `CSigCarGeneralState` stores k (vx, vy, 0), `GenVel` 0x5d91fb adds it to each new particle.
   Only the weather's one-particle file emitters set it (-0.6, `g_rain*`, `g_snow2/3`); we don't run them, so nothing

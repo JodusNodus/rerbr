@@ -1,18 +1,82 @@
-# ReRBR's tyre model
+# Choosing tyres in Physical
 
-Choose **Settings > General > Physics > Experimental (Physical)** to drive ReRBR's car with its own tyre model
-(the physical car's tyres; NGP 7's model runs with NGP 7 selected).
+[Back to the physics guide](experimental-physics.md) · [Measured grip](#how-much-grip) ·
+[How the tyre works](#what-the-tyre-is-doing)
 
-It is a brush model, the textbook physical tyre (Pacejka, *Tyre and Vehicle Dynamics*): the tread is a row of bristles
-that stick to the road at the front of the contact patch and slide at the rear. On hard surfaces it takes the place of
-NGP's sliding model, fitted at load to give NGP's peak forces and a cornering stiffness 1.3 times NGP's, with grip
-that falls as the tyre slides faster and one friction limit shared by braking and cornering. On gravel and snow the
-same tyre keeps its grip as it slides, and a locked wheel builds a berm of loose material ahead of it that brakes it
-harder than rolling, as measured on gravel. On snow the peak grip is NGP's. On gravel it is 1.06 of NGP's sideways
-and 0.9 of it along the wheel, both lower on deep loose gravel, set on the 2017-21 World Rally Cars' telemetry and
-on test drives.
+On **Rally**, check **Tyre set** first, then **Tyres**. **Auto** shows its pick before the start.
+If you're learning a stage, make one run on Auto and one on a different compound with the same
+weather and starting temperature. Try a short braking zone, a long bend and a bumpy exit.
 
-The catalogue gives each car the tyre type for its surface and size on the road (see
-[notes/tyre-catalogue.md](../notes/tyre-catalogue.md)); the evidence behind the numbers is in
-[notes/tyre-evidence.md](../notes/tyre-evidence.md), the results in
-[notes/physical-realism.md](../notes/physical-realism.md). The code is in `crates/rerbr-tyre-model`.
+## Picking a compound
+
+| Pro tyre | When to try it | What to watch |
+| --- | --- | --- |
+| Tarmac soft | A cool road or a cold start | The tread works best at 20–60 °C. Long slides can take it over the window. |
+| Tarmac medium | A hot road, preheated start or long dry loop | It likes 50–90 °C. Allow for less grip in the opening bends if it starts cold. |
+| Tarmac wet | Sustained rain on asphalt | The 20–60 °C window helps in the cold. Dry stretches cost grip and wear. |
+| Gravel soft | Wet gravel or a short mixed stage | It has an advantage on wet gravel and wears faster. |
+| Gravel hard | A long loop on dry stones | On dry gravel the two fresh compounds start with the same grip. Saving tread pays off over distance. |
+| Snow | Packed snow and ice | Studs help on ice. Fresh powder and slush have no separate tyre calibration. |
+
+**Classic** gives you Tarmac, Tarmac wet, Gravel and Snow. There is one dry tarmac compound
+and one gravel compound. The [estimated period grip](experimental-physics.md#pro-and-classic-tyres)
+and gentler breakaway apply even if you fit them to a modern car.
+
+Use **Tyre warmers** to set the starting temperature where available. Cold starts at air temperature. The 35 °C
+and 60 °C choices start at least that warm. On dry roads with temperature data, Pro Auto chooses
+soft when the start and road temperatures add up to less than 90 °C. For example, a 33 °C road
+favours soft from a 35 °C start and medium from a 60 °C start on tarmac. Auto doesn't know how
+hard you'll drive or how far you need the tyres to last until service.
+
+On loose gravel, soil shear sets the force. Warming the tread alone gives no bonus there.
+Wear still matters, and the same tyre can meet hard ground on a mixed stage. Snow tyres have
+no simulated tread heat or wear. In a championship, check wear between stages before choosing
+what to replace at service.
+
+## How much grip?
+
+![Peak cornering grip for eight tyre and surface pairs. The medium leads on dry asphalt, the full wet on saturated asphalt, the gravel hard on dry gravel and the studded tyre on packed snow. The bands show how uncertain the estimates are.](images/tyre-grip.svg)
+
+Each dot is the highest sideways force one tyre produced, divided by its vertical load.
+A reading of 1.0 at 4 kN means 4 kN sideways. A tyre on this rig can reach its best angle
+independently. A car has four different loads, and steering, differential action, braking and
+the driver's line all affect how much of that grip it can use.
+
+The bars show the [plausible ranges](../data/tyre-ranges.csv) we use to check the model.
+They come from other tyres or are inferred from whole cars. We used some of the same evidence
+to choose the levels. Staying in a band tells us the result is plausible. It cannot prove the
+tyre is accurate. [How we chose the ranges](../notes/tyre-realism.md#strongest-evidence)
+
+### What if I leave tarmac tyres on for a gravel section?
+
+On our dry reference gravel the medium gives about 85% of the gravel hard's peak cornering
+force. On dry tarmac the gravel hard gives about 80% of the medium's. These are warm tyres
+at one speed. A short patch of the wrong surface needn't decide the tyre for the whole stage.
+Look at where you brake, turn and put the power down.
+
+### When do wets become faster?
+
+The wet tyre has less cornering grip on dry asphalt and more on saturated asphalt than the
+medium. Between those two, tread temperature, speed and standing water matter. On the current
+reference rig a full wet can even have **less** cornering grip on damp tarmac than on saturated
+tarmac. We lack a controlled rally tyre test for that transition. The chart doesn't predict the
+crossover on a particular bend.
+
+## What the tyre is doing
+
+**On hard ground** the brush model treats the tread as many flexible bristles. They enter
+the contact patch, bend while sticking and slide when they run out of grip. As more of the
+patch slides, the steering can lighten before cornering force has fallen much. A spinning
+or heavily braked tyre has less grip left for turning.
+
+**On loose ground** the tyre moves the material underneath it. A deeper layer needs more
+slip to build force. A locked tyre can push up a ridge of gravel and brake harder while
+losing most of its ability to steer. Packed snow has no such braking bonus.
+
+**In rain** the road can be wet without water standing above its texture. A tyre hitting
+a puddle at speed has to displace that extra water. A following wheel can meet less of it
+when it runs in the leading wheel's track. The stage doesn't gradually dry as you drive.
+
+For the numbers, see the [tyre catalogue and sources](../data/tyres/SOURCES.md),
+[rig and vehicle tests](physical-reference.md#reproducing-a-result) and
+[tyre decisions](../notes/physics-decisions.md#tarmac).

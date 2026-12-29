@@ -98,7 +98,7 @@ and new value. `rust-check.sh` runs it at every merge, whatever changed. For a c
    of what the change did.
 
 A row with `low`, `high` and `decided` is a decision, the owner's or the evidence's, with its date and reason
-([physical-realism.md](physical-realism.md#deliberate-choices)). Outside those bounds nothing is written: ask who decided it
+([decision register](physics-decisions.md#protected-outcomes)). Outside those bounds nothing is written: ask who decided it
 before changing them. A new decision that a number can state gets a row in `decisions()` there.
 
 ## Driving gates

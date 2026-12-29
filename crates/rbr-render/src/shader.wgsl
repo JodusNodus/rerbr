@@ -2722,7 +2722,6 @@ fn road_shine(v: VertexOut) -> vec3<f32> {
     return 4.0 * clamp(map * s * v.specular.z, vec3<f32>(0.0), vec3<f32>(1.0));
 }
 
-const WATER_BODY: vec3<f32> = vec3<f32>(0.08, 0.10, 0.09);
 const BANKS: f32 = 0.7;
 const BANK: vec3<f32> = vec3<f32>(0.22, 0.22, 0.17);
 
