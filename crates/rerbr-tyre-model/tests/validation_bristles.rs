@@ -78,7 +78,7 @@ impl Wheel {
             brush::longitudinal_static_share(speed),
             brush::lateral_static_share(sliding, s.ahead.hypot(s.left), 0.0, cal),
         ];
-        let loaded = |n: f64| (self.load / cal.fz0).powf(n - 1.0);
+        let loaded = |n: f64| brush::load_factor(self.load / cal.fz0, n);
         [
             brush::friction_at(grip.brake, slid, shares[0], speed) * loaded(brush::N_MU_X),
             brush::friction_at(grip.side, slid, shares[1], speed) * loaded(brush::N_MU_Y),
