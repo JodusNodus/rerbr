@@ -894,6 +894,8 @@ impreza03 chase, 60 s each); now the install's bank has them all ("Ours for ever
 Mechanics in `fmod.rs` (block, parameters, pauses, bank levels, `LOUDNESS`), `mixer/fmod_mix.rs`, `mixer/dsp.rs`; bank
 layout in `rbr_formats::fmod`. Cars without a bank use slot 5's retail sound (Impreza 2003); the rest of the sounds
 come from the retail `audio.dat` (`audio.dat.disabled` in RSF installs).
+A bus with nothing in it takes its level at once (`Tree::set_gain`): sliding there from full, a drive with the Fiesta Rally2's bank began with a
+thump 11 dB over its idle, and a gear change or backfire after a silence began at an old level.
 
 - NGP's FMOD output sits 6.8 dB (car) and 8.8 dB (outside) above ours (not in code).
 - One loudness for every bank (2026-12-26; user: the Alpine sounded much quieter than the rest, all cars should be in one range). The trims
