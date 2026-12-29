@@ -6,6 +6,16 @@ import unittest
 cal = runpy.run_path(str(Path(__file__).with_name("tyre-calibrate.py")))
 
 
+class Rain(unittest.TestCase):
+    def test_short_puddle_does_not_count_as_much_as_the_rest_of_the_road(self):
+        rain = runpy.run_path(str(Path(__file__).with_name("tyre-rain.py")))
+        bins = [(1, 0, 90), (1, 4, 10)]
+        rig = {("wet", 98, 4000, 1, 0, "current"): (1.0,),
+               ("wet", 98, 4000, 1, 4, "current"): (.5,)}
+        self.assertAlmostEqual(rain["level"](rig, bins, 98, "wet", "current", True), .95)
+        self.assertEqual(rain["level"](rig, bins, 98, "wet", "current", False), 1)
+
+
 class Calibration(unittest.TestCase):
     def test_unused_grip_is_not_evidence_for_a_cut(self):
         targets = dict(cal["evidence"]())
