@@ -39,6 +39,7 @@ Ice: studs 0.77 static (inferred 0.45-0.95, likely 0.65); unstudded tyres near 0
 | --- | --- | --- |
 | Dry tarmac | Semi-slick stops, mean 1.27-1.37 g (Auto Bild 2026); WRC apex g p90 1.49 España, 1.40 Corsica, 1.17 Ypres, downforce included | proxy; measured on cars |
 | Gravel tyre on dry tarmac | 0.79-0.82 of tarmac tyres (España 2018-19 telemetry) | inferred |
+| Tarmac tyre on unpaved ground | Monza 2021 SS15/16, 11 passes at [Rondò della Stella](#tarmac-tyres-at-monza), 0.57–0.74 g | GPS, whole cars |
 | Wet tarmac | WRC full wets 0.87-0.92 of the dry passes (España 2018); semi-slicks 0.54-0.66 of their own dry stops; sport road tyres cornering 0.77 falling to 0.73 with speed (GT86 logs) | measured on cars; proxy |
 | Gravel | WRC Finland 2021; level unchanged | inferred |
 | Snow, studded | WRC Arctic 2021 and Sweden 2017-23, below. In the upper half since 0.1.49 (user): 1.2 on the studded types, deep snow 0.79 (0.40-0.86) | inferred |
@@ -47,6 +48,22 @@ Ice: studs 0.77 static (inferred 0.45-0.95, likely 0.65); unstudded tyres near 0
 | Studs on ice | 90-100 N a road stud (VTI 966) × 20-25 studs; one car's laps 33.1 s on 7 mm studs, 51.0 s on road studs | inferred |
 | Grass | NHTSA SAE 1999-01-1287, very wet: ABS 0.27, locked 0.19; Cenek 2005; DeLeys 1986 | proxy |
 | Wet clay | Smooth over treaded tyre 0.20-0.25 (WES 3-703) | proxy |
+
+## Tarmac tyres at Monza
+
+- WRC GPS (Monza 2021 SS15/16 via [rally_wot.py](../harness/rally_wot.py)), excluding
+  [Rovanperä on snow tyres](https://www.rallylink.it/cms20/index.php/monza-2021). The southern arc of
+  [Rondò della Stella](https://www.openstreetmap.org/way/43560381) (200–340° anticlockwise from east around
+  45.62425 N, 9.28623 E) gave 0.57–0.74 g across 11 passes, median 0.63 g at about 48 km/h. For each pass,
+  v²/(R g) uses GPS path length over elapsed time for v and a circle fit for R. The map says `ground`.
+  The material, depth and how close the drivers were to the limit are unknown.
+- Physical 0.1.59, 2021 i20 Coupe WRC, tarmac setup with two dry and two soft tyres on flat dry 15 mm gravel
+  (material 49, assumed). All four steering controller settings held all 11 mean speeds and fitted radii for 140°
+  within 0.8 km/h and 0.7 m. At 28 m the highest speeds held in 0.5 km/h steps were 52.5–53 km/h, or 51–51.5 with
+  the tyre's lateral peak lowered from 0.857 to 0.800 (dry gravel `side` × 0.92958). Both held Sordo's 0.70 and 0.63 g.
+- Katsuta's 51.1 km/h at 27.6 m (0.74 g) on the 2018 Yaris WRC as a proxy for 2021, soft tarmac tyres. At 0.857
+  all four settings held it with about 6° of body sideslip, at 0.800 three did with about 10°. The speed and line
+  alone cannot establish the peak of one tyre.
 
 ## Studded tyres on snow
 
