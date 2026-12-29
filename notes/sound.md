@@ -703,7 +703,7 @@ pops (`/tmp/discless-world/`). Loops wrap at 0.00xRMS (baked crossfades); render
 ## Disc-less ElevenLabs set (ours, 2026-12-07, branch `sound/elevenlabs-set`)
 
 The user's ElevenLabs takes (64 in two batches, 48 kHz stereo, `~/Projects/rerbr-sound-sources/elevenlabs/`, outside
-the repo; licence pending, `sounds/CREDITS.md`) replace the rejected disc-less fill. `scripts/make-elevenlabs-set.py`
+the repo; made on a paid plan, `sounds/CREDITS.md`) replace the rejected disc-less fill. `scripts/make-elevenlabs-set.py`
 builds `sounds/elevenlabs/` (165 mono 16-bit 44.1 kHz WAVs, 7.0 MB) from `scripts/elevenlabs-set.tsv`, one row per
 file: cut, high/low-pass, shelf, playback rate, fades, loop end searched within 40 ms for the best match and
 crossfaded, level. Deterministic (rebuilt twice, same bytes). `scripts/elevenlabs-candidates.tsv` builds the

@@ -29,8 +29,8 @@ synthesised (seeded NumPy, no source recording) or cut from the ElevenLabs takes
 ## ElevenLabs set (`sounds/elevenlabs/`)
 
 ElevenLabs Sound Effects, generated 2026-12-07 by the user from the prompts below (`PROMPTS.md` of the source folder,
-kept outside the repo). Licence: **pending**, the user has not confirmed whether a paid plan was used (paid plans
-include commercial rights; free-plan takes must be regenerated before shipping). Built by
+kept outside the repo). Licence: ElevenLabs' paid plans, commercial use included (all takes were made on one, the user
+confirmed on 2026-12-28; a free plan's could not ship). Built by
 `scripts/make-elevenlabs-set.py` from the 48 kHz stereo takes, mixed to mono, one row per file in
 `scripts/elevenlabs-set.tsv` (cut, filters, playback rate, fades, loop crossfade, level, and the tone balance and
 decay of the 1.02 voice it stands in for, as measured band shares and times); `notes/sound.md` "Disc-less ElevenLabs
@@ -78,7 +78,7 @@ tarmac squeal, the splashes, the scrape, the knocks, the in-car rain and the wip
 ## Extras (`sounds/extras/`)
 
 The sounds 1.02 has no voice for (`extras.rs`, played by the cues, `cues/`), in our set only. ElevenLabs Sound Effects
-takes as the set above (same date, same pending licence), built by `scripts/make-elevenlabs-set.py` from
+takes as the set above (same date, same licence), built by `scripts/make-elevenlabs-set.py` from
 `scripts/elevenlabs-extras.tsv` (cut, high-pass, fades, loop crossfade, level) into mono 16-bit 44.1 kHz.
 
 | File | Take (cut) | Prompt |
