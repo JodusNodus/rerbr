@@ -145,7 +145,7 @@ pub fn shot(shot: Shot) -> Lever {
 pub fn named_loop(voice: Loop) -> Lever {
     match voice {
         Loop::Engine | Loop::Turbo | Loop::Cooler => Lever::Engine,
-        Loop::Gearbox | Loop::Diff | Loop::Grind => Lever::Gears,
+        Loop::Gearbox | Loop::Diff => Lever::Gears,
         Loop::Grass | Loop::Brush => Lever::Road,
         Loop::Slide => Lever::Knocks,
         Loop::Wind | Loop::Siren | Loop::Helicopter | Loop::WiperMotor => Lever::Surroundings,
