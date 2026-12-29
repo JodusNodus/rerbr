@@ -1,6 +1,7 @@
 //! What the integration tests share: a synthetic car, a plain AWD rally car in the core, built by hand, and a tyre rig.
 #![allow(dead_code)] // each test file uses part of it
 
+pub mod pad;
 pub mod rig;
 
 use rbr_car_spec::car::{Aero, Axis, BrakeWheel, Brakes, Car as SpecCar, Corner, Curve, Driveline, Engine, Steering};

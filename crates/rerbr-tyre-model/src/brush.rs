@@ -451,10 +451,8 @@ pub const DAMP_W: f64 = 0.25;
 /// Klempau 2004).
 pub const DAMP_LOSS: f64 = 0.098;
 
-/// The damp level, the factor on friction at the wetness `w`: 1 - [`DAMP_LOSS`] at [`DAMP_W`], 1 dry and wet, linear
-/// in W between (a tent). A wheel over two materials gets the blend of their W and NGP blends their friction the same
-/// way, so between dry and damp the level goes from dry's to damp's, between damp and wet from 0.82 to 0.79 of dry
-/// with no dip; W 0.21 (map 85's damp tarmac blended with a dry patch) keeps 0.83 of the loss. Hard surfaces only.
+/// Shared hard-surface loss at the contact's blended wetness. The catalogue
+/// interpolates each tyre's grip separately, so a peak need not follow this tent.
 pub fn damp_level(w: f64) -> f64 {
     1.0 - DAMP_LOSS * damp_weight(w)
 }

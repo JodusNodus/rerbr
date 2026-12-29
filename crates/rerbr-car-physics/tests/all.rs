@@ -17,6 +17,7 @@ mod slice1;
 mod stall;
 mod translation;
 mod tyre_ranges;
+mod tyre_use;
 mod validation_brakes;
 mod validation_conservation;
 mod validation_driveline;

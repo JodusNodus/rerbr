@@ -13,6 +13,7 @@
  "pressure_kpa": 200,
  "rolling_over_free": 0.979,
  "grip": {
+  "tarmac_damp_adhesion_gain": 0.075,
   "tarmac": {
    "dry": {"side": 1.3217, "brake": 1.2548, "locked": 1.0666},
    "wet": {"side": 1.2145, "brake": 1.153, "locked": 0.9801}

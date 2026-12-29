@@ -1,5 +1,8 @@
 //! A tyre held at one input, as on a test rig: what the tests measure a tyre with.
 
+mod capacity;
+pub use capacity::capacity;
+
 use crate::wheel::{Force, Input, Surface, Tyre};
 
 impl Surface {
