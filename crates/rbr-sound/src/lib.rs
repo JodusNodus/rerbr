@@ -799,7 +799,7 @@ mod tests {
             with.iter().any(|c| matches!(c, Command::Extra { extra, gain, .. } if *extra == e && *gain > 0.0))
         };
         use extras::Extra::*;
-        for e in [Handbrake, LooseBodywork, Puncture, Spectators, OutsideRain] {
+        for e in [Handbrake, Puncture, Spectators, OutsideRain] {
             assert!(played(e), "{e:?}");
         }
         if data.audio_dat().is_some() {

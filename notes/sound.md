@@ -844,7 +844,7 @@ impreza03 chase, 60 s each); now the install's bank has them all ("Ours for ever
 | `BrakeSqueal` | `cues::car` | brake pedal 0.05-0.4, rising 0.3-1.5 m/s, gone by 5-10 m/s, 0.15 s follow |
 | `CoolingFan` | `cues::car` | after 15 m/s was passed: on 3 s into a standstill, off above 8 m/s |
 | `GlassCrack`, `GlassHit` | `cues::damage` | `CSigCarDamage` code 3 (windscreen), 4 (side or rear window); one per 0.4 s |
-| `LooseBodywork` | `cues::damage` | bodywork level over "light" (medium a third, lost full) x speed 3-25 m/s x road roughness (struts, as the rattle) |
+| `LoosePanel1`-`6` | `cues::damage` | bodywork level over "light" (medium a third, lost full): a knock as a strut's jolt over 0.25 m/s stops growing, once more by the bounce, and at speed by the air (15-40 m/s, up to 1.2 a second) |
 | `Puncture`, `RimTarmac` | `cues::damage` | a wheel reaching status 4 (lost) bursts once; lost and on tarmac, the rim by wheel speed 1-20 m/s |
 | `CabinWind` (cabin) | `cues::weather` | 30-160 km/h, over 1.02's wind voice |
 | `OutsideRain` | `cues::weather` | with rain, by the square root of its amount; silent in the car |
@@ -860,6 +860,9 @@ impreza03 chase, 60 s each); now the install's bank has them all ("Ours for ever
   rain outside 14 to 25 dB under a chase mix. `rbr-sound` runs the cues with the default context (the cabin's air,
   the windows, the rain, thunder, the fan); the rest needs the viewer's frame. `--log` lists the extras' commands
   with the one-shots.
+- The loose panels are the user's perfect take, cut into six of its knocks (2026-12-29): as a loop it beat the same 17 knocks every 5 s
+  whatever the road did. At 0.75 damage in the car, `rbr-sound --damage 0.75,0,0,0,0`: 1.5 to 4 knocks a second with their bounces, the loudest hundredth of
+  25 ms windows 6 to 15 dB under the drive. A rim on tarmac (`--damage 0,0,4,0,0`) is 13 to 16 dB under it. No recording of either was found.
 - Unknown: whether NGP's wheel or tyre status 4 is a flat tyre in the physics (the HUD shows "Lost"; the burst and
   the rim follow the HUD). No recording reaches it.
 - A 1.02 stage's `.lbs` has no spectator item, so its crowd cues are whistles and shutters only.

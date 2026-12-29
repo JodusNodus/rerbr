@@ -86,7 +86,7 @@ takes as the set above (same date, same licence), built by `scripts/make-elevenl
 | `extras/forest.wav` | `forest_ambience_01.wav` (0.4-14.4 s, loop) | 27: A calm pine forest in the morning: soft distant birdsong, gentle breeze, even level. |
 | `extras/spectators.wav` | `spectators_01.wav` (0.4-7.4 s, loop) | 11: A small group of spectators in a forest by a road, cheering, whooping and clapping. No car, no engine. |
 | `extras/rim_tarmac.wav` | `rim_tarmac_01.wav` (1.0-6.0 s, loop) | 55: A bare metal wheel rim grinding along asphalt at steady speed: a constant harsh metallic grinding. |
-| `extras/loose_bodywork.wav` | `loose_bodywork_01.wav` (1.6-6.6 s, loop) | 56: A loose car bumper and panels rattling and buzzing steadily while driving on a rough road. |
+| `extras/loose_panel1.wav`, `extras/loose_panel2.wav`, `extras/loose_panel3.wav`, `extras/loose_panel4.wav`, `extras/loose_panel5.wav`, `extras/loose_panel6.wav` | `loose_bodywork_01.wav` (six knocks of 0.18-0.31 s, from 0.28, 1.73, 3.33, 4.18, 5.50 and 7.69 s) | 56: A loose car bumper and panels rattling and buzzing steadily while driving on a rough road. |
 | `extras/cooling_fan.wav` | `cooling_fan_01.wav` (5.2-11.2 s, loop) | 26: A car's electric radiator fan running steadily after the engine stops: an even airy whir. |
 | `extras/brake_squeal.wav` | `brake_squeal_01.wav` (5.5-8.5 s, loop) | 18: A car's disc brake squealing as it slows to a stop: a single high squeal that holds briefly and fades. |
 | `extras/handbrake.wav` | `handbrake_01.wav` (0.22-0.8 s, one-shot) | 5: A hydraulic rally handbrake lever pulled hard and let go inside a car: a firm mechanical clack and a short ratchet click. |
