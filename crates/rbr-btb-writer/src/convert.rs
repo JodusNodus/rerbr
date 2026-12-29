@@ -10,7 +10,7 @@ use crate::materials::{self, Extras};
 use crate::objects::Objects;
 use crate::pacenotes::{self, Note};
 use crate::road::Line;
-use crate::stage::{publish, Destination};
+use crate::stage::{publish, Destination, Error};
 use crate::{ini, surfaces, textures};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -82,20 +82,20 @@ pub struct Layers {
 #[derive(Default)]
 pub struct Material {
     pub name: String,
-    /// The diffuse texture as a DDS file; `None` draws a flat grey.
-    pub dds: Option<Vec<u8>>,
+    /// The diffuse texture as a DDS file, shared by the materials that differ in their range; `None` draws a flat grey.
+    pub dds: Option<Arc<Vec<u8>>>,
     /// Drawn with alpha (foliage, decals).
     pub transparent: bool,
     /// How far it is drawn, metres; `None` for the stage's default (`lod` for alpha, ReRBR's far plane otherwise).
     /// Props are small: they are drawn as far as their size holds.
     pub range: Option<f64>,
-    /// From how far it is drawn, metres (the far ground, `LOW`); props take theirs from [`Instanced::lod_in`].
+    /// From how far it is drawn, metres: the far ground, a prop's coarser level.
     pub lod_in: f64,
     /// The ground the renderer sums per pixel (`ReRbrLayer*`): `dds` stays the fallback of a reader without them.
     pub layers: Option<Layers>,
     /// The normal map (`TNormalMap`) and the specular map (`TSpecularMap`) of a prop, as DDS files.
-    pub normal: Option<Vec<u8>>,
-    pub specular: Option<Vec<u8>>,
+    pub normal: Option<Arc<Vec<u8>>>,
+    pub specular: Option<Arc<Vec<u8>>>,
     /// Ground the grass grows on (`ReRbrGrass=1`), for a stage whose [`Game::settings`] have a cover map to say where.
     pub grows: bool,
     /// The side of the tile this material's baked triangles are written in, metres (a wide ground tile is one
@@ -108,7 +108,7 @@ pub struct Material {
 impl Material {
     /// The section's bump and highlight: the maps go into the bank, the highlight is ReRBR's own constant.
     fn extras(&self, bank: &mut TextureZip) -> Result<Extras, String> {
-        let mut put = |dds: &Option<Vec<u8>>| dds.as_ref().map(|d| bank.put(d.clone(), "dds")).transpose();
+        let mut put = |dds: &Option<Arc<Vec<u8>>>| dds.as_ref().map(|d| bank.put(d.to_vec(), "dds")).transpose();
         let (normal, specular) = (put(&self.normal)?, put(&self.specular)?);
         let highlight = specular.is_some().then_some(HIGHLIGHT);
         Ok(Extras { normal, specular, highlight, light: self.light, ..Extras::default() })
@@ -139,8 +139,16 @@ pub struct Placed {
 pub struct Instanced {
     pub models: Vec<Model>,
     pub placed: Vec<Placed>,
-    /// Materials drawn only from this far, metres (a far level over the model's range); the others from 0.
-    pub lod_in: BTreeMap<u32, f64>,
+}
+
+/// A prop is drawn as far as this many times its size: a metre-wide rock to 100 m, a tree of ten metres to a kilometre.
+pub const PROP_REACH: f64 = 100.;
+/// The draw ranges a prop takes, metres; materials are split by them.
+pub const PROP_RANGES: [f64; 8] = [100., 150., 225., 340., 500., 750., 1000., 3000.];
+
+/// The least of [`PROP_RANGES`] that holds `reach`, the farthest past them.
+pub fn prop_range(reach: f64) -> f64 {
+    PROP_RANGES.into_iter().find(|&r| r >= reach).unwrap_or(PROP_RANGES[PROP_RANGES.len() - 1])
 }
 
 /// A course ready to write, in the stage's world.
@@ -212,7 +220,16 @@ pub fn convert(input: &Input, game: &dyn Game, options: &Options) -> Result<Repo
         prefix: game.prefix(),
         replaces: "this converter made",
     };
-    let (report, folder) = publish(&to, |staging| build(input, game, options, staging))?;
+    let write = |corridor: f64| publish(&to, |staging| build(input, game, options, corridor, staging));
+    let (report, folder) = match write(options.collision_corridor) {
+        // Dense collision (kerbs and walls) can pass a cell's vertex limit: once more, narrower.
+        Err(e @ Error::CellLimit(_)) => {
+            let narrow = options.collision_corridor * 0.5;
+            options.control.say(&format!("{}; collision narrowed to {narrow:.0} m", String::from(e)));
+            write(narrow)
+        }
+        done => done,
+    }?;
     Ok(Report { folder, ..report })
 }
 
@@ -222,12 +239,12 @@ pub const GRID_BEHIND: f64 = 3.7;
 /// come out just behind it, and the next step would count a lap.
 pub const SEAM_BEHIND: f64 = 1.;
 
-fn build(input: &Input, game: &dyn Game, options: &Options, folder: &Path) -> Result<Report, String> {
+fn build(input: &Input, game: &dyn Game, options: &Options, corridor: f64, folder: &Path) -> Result<Report, Error> {
     let control = &options.control;
     let Course { mut line, start, finish, from, origin } =
         Course::new(&input.line, input.start, input.finish, input.circuit);
     let draw = Corridor::new(&line, options.draw_corridor, 100.);
-    let collide = Corridor::new(&line, options.collision_corridor, 25.);
+    let collide = Corridor::new(&line, corridor, 25.);
 
     // Collision first: the driveline's heights, the stage's physics and the spawn come from it.
     let collision: Vec<&Triangle> = input.collision.iter().filter(|t| collide.contains(&t.pos)).collect();
@@ -237,7 +254,7 @@ fn build(input: &Input, game: &dyn Game, options: &Options, folder: &Path) -> Re
     let ground = Grid::new(collision.clone(), 4.);
     let (missing, along) = snap_to_ground(&mut line, &ground);
     if missing > line.points.len() / 100 {
-        return Err(format!("{missing}/{} driveline points have no collision within 3 m", line.points.len()));
+        return Err(format!("{missing}/{} driveline points have no collision within 3 m", line.points.len()).into());
     }
     let physics = game.physics(along);
     control.say(&format!("physics={physics}; {missing}/{} driveline points without ground", line.points.len()));
@@ -306,7 +323,7 @@ fn build(input: &Input, game: &dyn Game, options: &Options, folder: &Path) -> Re
                 Some(section) => String::clone(section),
                 None => {
                     let texture = match &m.dds {
-                        Some(dds) => bank.put(dds.clone(), "dds")?,
+                        Some(dds) => bank.put(dds.to_vec(), "dds")?,
                         None => bank.put(textures::flat([0.5, 0.5, 0.5, 1.]), "dds")?,
                     };
                     let name = format!("{}\\{}", game.prefix(), model.material);
@@ -321,8 +338,10 @@ fn build(input: &Input, game: &dyn Game, options: &Options, folder: &Path) -> Re
                 builder.add(t, None, [0., 0.], true);
             }
             let lod = m.range.unwrap_or(options.lod);
-            let entries =
-                format!("LODIn=0\nLODOut={lod}\nVisible=1\nShadowCaster=1\nCollisionModel=-1\nReRbrInstanced=1\n");
+            let entries = format!(
+                "LODIn={}\nLODOut={lod}\nVisible=1\nShadowCaster=1\nCollisionModel=-1\nReRbrInstanced=1\n",
+                m.lod_in
+            );
             mesh(&mut objects, &builder, &section, &xform, &entries)?;
             model_triangles += builder.triangles.len();
             instanced_triangles += builder.triangles.len() * placed.matrices.len();
@@ -336,7 +355,7 @@ fn build(input: &Input, game: &dyn Game, options: &Options, folder: &Path) -> Re
             None => {
                 let m = &input.materials[*material];
                 let texture = match (&m.dds, &m.layers) {
-                    (Some(dds), _) => bank.put(dds.clone(), "dds")?,
+                    (Some(dds), _) => bank.put(dds.to_vec(), "dds")?,
                     (None, Some(l)) => bank.put(l.details[0].to_vec(), "dds")?,
                     (None, None) => bank.put(textures::flat([0.5, 0.5, 0.5, 1.]), "dds")?,
                 };
@@ -390,8 +409,7 @@ fn build(input: &Input, game: &dyn Game, options: &Options, folder: &Path) -> Re
         // Opaque ground is drawn as far as ReRBR sees, so the valley below and the mountains around stay in view.
         let m = &input.materials[*material];
         let lod = m.range.unwrap_or(if m.transparent { options.lod } else { FAR_REACH });
-        let lod_in = input.instanced.lod_in.get(&(*material as u32)).copied().unwrap_or(m.lod_in);
-        let entries = format!("LODIn={lod_in}\nLODOut={lod}\nVisible=1\nShadowCaster=1\nCollisionModel=-1\n");
+        let entries = format!("LODIn={}\nLODOut={lod}\nVisible=1\nShadowCaster=1\nCollisionModel=-1\n", m.lod_in);
         mesh(&mut objects, builder, &section, "identity", &entries)?;
         drawn_triangles += builder.triangles.len();
     }
@@ -466,7 +484,7 @@ mod tests {
     fn a_prop_with_maps_is_a_bump_and_highlight_section() {
         let out = std::env::temp_dir().join(format!("rbr-btb-writer-maps-{}.zip", std::process::id()));
         let mut bank = TextureZip::new(&out).unwrap();
-        let flat = || Some(textures::flat([0.5; 4]));
+        let flat = || Some(Arc::new(textures::flat([0.5; 4])));
         let m = Material { normal: flat(), specular: flat(), ..Material::default() };
         let mut ini = String::new();
         materials::section_with(&mut ini, "p", "d.dds", false, &m.extras(&mut bank).unwrap());

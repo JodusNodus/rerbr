@@ -4,7 +4,7 @@
 //! choosing the options a person would otherwise pick after a failure, and reports through a `Control`.
 //! Nothing here prints, reads the environment or exits the process.
 use crate::assetto::stage::{self, source_path, Input, Options, Report};
-use rbr_btb_writer::{control::Control, control::CANCELLED, stage::CELL_LIMIT};
+use rbr_btb_writer::{control::Control, control::CANCELLED, stage::Error as Unwritten};
 use std::fmt;
 use std::path::{Path, PathBuf};
 
@@ -181,10 +181,10 @@ pub fn import(request: &Request, control: &Control) -> Result<Imported, Error> {
         })
     };
     match attempt(false) {
-        Err(e) if e.starts_with(CELL_LIMIT) => {
+        Err(Unwritten::CellLimit(_)) => {
             control.say("a collision cell is over the limit; smoothing the road and narrowing collision");
-            Ok(attempt(true)?)
+            Ok(attempt(true).map_err(String::from)?)
         }
-        done => Ok(done?),
+        done => Ok(done.map_err(String::from)?),
     }
 }
