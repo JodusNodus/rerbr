@@ -406,6 +406,45 @@ mod tests {
         data.extend(IDENTITY.iter().flat_map(|v| v.to_le_bytes()));
         let model = parse(&data, true, true, &IDENTITY).unwrap();
         assert!(model.meshes.is_empty() && model.markers.contains_key("AC_AB_START"));
+        rbr_formats::damage::never_panics(&data, &[0, 0x7f, 0xff], |b| drop(parse(b, true, true, &IDENTITY)));
+    }
+    #[test]
+    fn damaged_files_never_panic() {
+        use crate::fixture::{floats, node, string, word};
+        let mut data = b"sc6969".to_vec();
+        word(&mut data, 5);
+        word(&mut data, 1); // one texture of three bytes
+        word(&mut data, 1);
+        string(&mut data, "a.dds");
+        string(&mut data, "abc");
+        word(&mut data, 1); // one material with one property and one texture slot
+        string(&mut data, "road");
+        string(&mut data, "ksPerPixel");
+        data.extend([0; 6]);
+        word(&mut data, 1);
+        string(&mut data, "ksDiffuse");
+        data.extend([0; 40]);
+        word(&mut data, 1);
+        string(&mut data, "txDiffuse");
+        word(&mut data, 0);
+        string(&mut data, "a.dds");
+        node(&mut data, 2, "road", 0);
+        data.extend([0, 1, 0]);
+        word(&mut data, 3);
+        for (x, z) in [(0., 0.), (1., 0.), (0., 1.)] {
+            floats(&mut data, &[x, 0., z, 0., 0., 0., 0., 0., 1., 0., 0.]);
+        }
+        word(&mut data, 3);
+        data.extend([0, 0, 2, 0, 1, 0]);
+        data.extend([0; 32]); // material, layer, level of detail and bounds
+        data.push(1);
+        let model = parse(&data, true, true, &IDENTITY).unwrap();
+        assert_eq!((model.meshes[0].triangles.len(), model.repaired_normals), (1, 3));
+        for geometry in [true, false] {
+            rbr_formats::damage::never_panics(&data, &[0, 0x7f, 0xff], |b| {
+                drop(parse(b, geometry, true, &IDENTITY));
+            });
+        }
     }
     #[test]
     fn truncated_and_protected_files_return_errors() {

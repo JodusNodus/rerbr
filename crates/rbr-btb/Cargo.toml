@@ -13,3 +13,6 @@ path = "src/lib.rs"
 rbr-formats = { path = "../rbr-formats" }
 rbr-image = { path = "../rbr-image" }
 zip = { version = "9.0.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
+[dev-dependencies]
+rbr-formats = { path = "../rbr-formats", features = ["fixture"] }

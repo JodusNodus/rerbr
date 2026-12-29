@@ -177,6 +177,7 @@ mod tests {
         assert_eq!(line.points[0], [1., -3., 2.]);
         assert_eq!(line.length(), 5.);
         assert!(parse(&b[..b.len() - 1]).is_err());
+        rbr_formats::damage::never_panics(&b, &[0, 0x7f, 0xff], |b| drop(parse(b)));
         assert_eq!(project(&line, [1., -3., -100.]), (0., 0.));
     }
     #[test]
