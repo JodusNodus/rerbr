@@ -2,8 +2,6 @@
 //! give the physical car's pictures (the wheel force's surface index and sensitivity, the sound's tooth counts and
 //! caps, the sensors' healthy values). Nothing here reads NGP's image.
 
-/// The brake count a healthy car reports, which the dash's brake lamp reads (`Sample9800`): ours has no brake to fail.
-pub(super) const SENSOR_BRAKES: u32 = 1;
 /// The electrical system's voltage while the engine charges it, with the engine stopped and while the starter turns it
 /// (ours: a healthy 12 V system's usual values). Ours has no battery that drains, so none of them reaches the battery
 /// lamp's 10 V (`rbr_render::hud::model::LAMPS`) or the co-driver's call at 6 V.
@@ -57,6 +55,8 @@ pub struct Rest {
     pub whine: [f32; 2],
     /// The final drive's crown wheel's teeth, from its ratio.
     pub diff_teeth: u32,
+    /// How high the model's origin is over the car's ([`crate::boot::Race::model_origin`]), m.
+    pub model_origin: f32,
 }
 
 impl Rest {
@@ -84,6 +84,7 @@ impl Rest {
             min_rpm: misfire / RPM,
             whine: [cap, cap * 10.0],
             diff_teeth: spec.driveline.final_drive.map_or(0, crown_teeth),
+            model_origin: 0.0,
         }
     }
 }
@@ -98,6 +99,7 @@ impl Default for Rest {
             min_rpm: 500.0,
             whine: [600.0, 6000.0],
             diff_teeth: 0,
+            model_origin: 0.0,
         }
     }
 }

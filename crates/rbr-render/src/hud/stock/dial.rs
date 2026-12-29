@@ -10,10 +10,10 @@ use super::{figure, ACCENT, DIM, EMPTY, LAMP_ON, MARGIN, PANEL, TEXT};
 use crate::fonts::{medium, regular};
 use crate::hud::{Part, Readout};
 
-/// The rev limit the dial takes without the car's (SHF1). Ours.
+/// The rev limit the dial takes without the car's. Ours.
 const REV_LIMIT: f32 = 8500.0;
 /// The digidash's shift light comes on at this engine speed (`E57DashData::UpdateFull`, 5500 rpm for every car); the
-/// dial's takes the car's upshift point for the gear when SHF1 has one.
+/// dial's takes the car's upshift point for the gear when it has one.
 const SHIFT_RPM: f32 = 5500.0;
 /// The flashes a second at the upshift point. Ours.
 const FLASH_HZ: f64 = 6.0;
@@ -108,7 +108,7 @@ fn controls(painter: &Painter, centre: Pos2, r: &Readout) {
     painter.line_segment([Pos2::new(x, bar.min.y - 3.0), Pos2::new(x, bar.max.y + 3.0)], (1.5, DIM));
 }
 
-/// The top engine speed and where its red starts, of it: the car's rev limit (SHF1, else [`REV_LIMIT`]) is the red's
+/// The top engine speed and where its red starts, of it: the car's rev limit (else [`REV_LIMIT`]) is the red's
 /// start, the top a tenth over it, to the next 1000 rpm.
 fn rev_scale(limit: Option<f32>) -> (f32, f32) {
     let limit = limit.unwrap_or(REV_LIMIT);

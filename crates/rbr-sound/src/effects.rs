@@ -27,7 +27,7 @@
 //! a stroke at each stroke the glass begins (its `stroke_count`), as recorded on wet glass by the water under the
 //! blades and on dry glass for the rest ([`stroke_gains`]). The recordings are embedded (`data::GlassBank`).
 
-use rbr_recording::sound::Sound;
+use rbr_recording::car::CarState;
 
 use crate::voice::{Command, Loop, Repeat, Shot};
 
@@ -119,7 +119,7 @@ impl Effects {
     /// `precipitation` (`M9b80`, rain or snow).
     pub fn step(
         &mut self,
-        sound: &Sound,
+        car: &CarState,
         stopped: bool,
         inside: bool,
         precipitation: f32,
@@ -128,7 +128,7 @@ impl Effects {
     ) -> Vec<Command> {
         let mut out = Vec::new();
         if stopped {
-            let starter = sound.engine.starter;
+            let starter = car.engine.starter;
             let rose = self.starter == 0.0 && starter != 0.0;
             self.starter = starter;
             if rose {
@@ -141,7 +141,7 @@ impl Effects {
             }
         }
 
-        let f = sound.driveline.grind_speed * INV_TAU * DOG_RATE;
+        let f = car.driveline.grind_speed * INV_TAU * DOG_RATE;
         if f > 0.0 {
             self.dog_clock += dt;
             if self.dog_clock >= f * INV_TAU {
@@ -150,13 +150,13 @@ impl Effects {
                 if inside && self.dog_rings > 0 {
                     out.push(Command::Shot {
                         shot: Shot::DogRing(pick % self.dog_rings),
-                        gain: sound.driveline.grind * DOG_GAIN,
+                        gain: car.driveline.grind * DOG_GAIN,
                     });
                 }
             }
         }
 
-        let cooler = sound.engine.steam.min(1.0) * COOLER_SCALE;
+        let cooler = car.engine.steam.min(1.0) * COOLER_SCALE;
         let cooler = if cooler >= COOLER_QUIET { cooler * self.gains.cooler } else { 0.0 };
         out.push(Command::Loop { voice: Loop::Cooler, gain: cooler, pitch: 1.0 });
 
@@ -204,10 +204,10 @@ impl Effects {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rbr_recording::sound::{Driveline, Engine};
+    use rbr_recording::car::{Driveline, Engine};
 
-    fn steaming(steam: f32) -> Sound {
-        Sound { engine: Engine { steam, ..Engine::default() }, ..Sound::default() }
+    fn steaming(steam: f32) -> CarState {
+        CarState { engine: Engine { steam, ..Engine::default() }, ..CarState::default() }
     }
 
     fn shots(commands: &[Command]) -> Vec<Shot> {
@@ -223,10 +223,10 @@ mod tests {
     #[test]
     fn the_starter_cranks_the_ignition_once_while_stopped() {
         let mut fx = Effects::new(EffectGains::default(), 8);
-        let crank = Sound { engine: Engine { starter: 0.5, ..Engine::default() }, ..Sound::default() };
+        let crank = CarState { engine: Engine { starter: 0.5, ..Engine::default() }, ..CarState::default() };
         assert!(shots(&fx.step(&crank, false, true, 0.0, 0.01, || 0)).is_empty(), "running");
         let mut fx = Effects::new(EffectGains::default(), 8);
-        assert_eq!(shots(&fx.step(&Sound::default(), true, true, 0.0, 0.01, || 0)), []);
+        assert_eq!(shots(&fx.step(&CarState::default(), true, true, 0.0, 0.01, || 0)), []);
         assert_eq!(shots(&fx.step(&crank, true, true, 0.0, 0.01, || 0)), [Shot::Ignition]);
         assert_eq!(shots(&fx.step(&crank, true, true, 0.0, 0.01, || 0)), []);
     }
@@ -235,7 +235,7 @@ mod tests {
     fn the_dog_rings_rattle_at_the_engagement_rate_in_the_car() {
         // A grind speed of 4 pi * 10: f = 10, the first after 10 / 2 pi s, then every 0.1 s.
         let driveline = Driveline { grind_speed: 40.0 * std::f32::consts::PI, grind: 0.5, ..Driveline::default() };
-        let engaging = Sound { driveline, ..Sound::default() };
+        let engaging = CarState { driveline, ..CarState::default() };
         let mut fx = Effects::new(EffectGains::default(), 8);
         let steps: Vec<usize> =
             (0..200).filter(|_| !shots(&fx.step(&engaging, false, true, 0.0, 0.01, || 3)).is_empty()).collect();
@@ -261,7 +261,7 @@ mod tests {
     #[test]
     fn the_wipers_sound_at_each_turn_in_the_car_in_the_wet() {
         let mut fx = Effects::new(EffectGains::default(), 8);
-        let dry = Sound::default();
+        let dry = CarState::default();
         let all: Vec<(usize, Vec<Shot>)> = (0..100)
             .map(|k| (k, shots(&fx.step(&dry, false, true, 50.0, 0.01, || 0))))
             .filter(|(_, s)| !s.is_empty())
@@ -290,7 +290,7 @@ mod tests {
 
     #[test]
     fn the_wipers_follow_the_glass_blades() {
-        let dry = Sound::default();
+        let dry = CarState::default();
         let mut fx = Effects::new(EffectGains::default(), 8);
         // Parked: nothing, rain or not.
         fx.set_glass(Some(Glass::default()));
@@ -327,7 +327,7 @@ mod tests {
 
     #[test]
     fn dry_glass_squeaks_and_the_wipers_stay_quiet_outside() {
-        let dry = Sound::default();
+        let dry = CarState::default();
         let strokes = |wet: f32, inside: bool| {
             let mut fx = Effects::new(EffectGains::default(), 8);
             (0..100)

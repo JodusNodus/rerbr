@@ -8,6 +8,7 @@
 //! motion probe's speed), not fitted.
 
 use rbr_gameplay::control::CarControl;
+use rbr_recording::car::Assist;
 
 /// The call for help's flag in the control payload (`CarControl.flags`, NGP's `FLAG_CALL_FOR_HELP`).
 pub const FLAG_CALL_FOR_HELP: u32 = 0x10;
@@ -95,11 +96,9 @@ impl Rescue {
         }
     }
 
-    /// The car words NGP's `Assist8DF0` writes, which the viewer's flip spectators read from the frame's car block to
-    /// see an assistance (`rbr_render::characters::scripted::Assist`): the seconds to the placement (+0x15e4), the
-    /// partial-contact flag (+0x9f0) and the held control's seconds left (+0x1670).
-    pub fn car_words(&self) -> (f32, bool, f32) {
-        (self.countdown.unwrap_or(0.0).max(0.0), self.flipped, self.hold)
+    /// Where the assistance stands, as NGP's `Assist8DF0` counts it on its car.
+    pub fn assistance(&self) -> Assist {
+        Assist { countdown: self.countdown.unwrap_or(0.0).max(0.0), flipped: self.flipped, held: self.hold }
     }
 
     /// The outside assistance's code since the last call (the step's sample).
@@ -152,24 +151,24 @@ mod tests {
     }
 
     #[test]
-    fn the_car_words_follow_the_assistance_as_ngp_s_car_block_does() {
+    fn the_assistance_counts_down_as_ngp_s_car_does() {
         let mut r = Rescue::default();
-        assert_eq!(r.car_words(), (0.0, false, 0.0));
+        assert_eq!(r.assistance(), Assist::default());
         r.control(HELP, 0.0, || 0);
-        assert_eq!(r.car_words(), (COUNTDOWN_SECONDS, false, HOLD_SECONDS));
+        assert_eq!(r.assistance(), Assist { countdown: COUNTDOWN_SECONDS, flipped: false, held: HOLD_SECONDS });
         r.after_step(DT, 4);
-        let (countdown, _, hold) = r.car_words();
-        assert!(countdown < COUNTDOWN_SECONDS && hold < HOLD_SECONDS);
+        let Assist { countdown, held, .. } = r.assistance();
+        assert!(countdown < COUNTDOWN_SECONDS && held < HOLD_SECONDS);
         while !r.after_step(DT, 4) {}
-        assert_eq!(r.car_words().0, 0.0, "placed");
+        assert_eq!(r.assistance().countdown, 0.0, "placed");
         let mut r = Rescue::default();
         for _ in 0..800 {
             r.after_step(DT, 1);
         }
         r.control(HELP, 0.0, || 0);
-        assert!(r.car_words().1, "code 1 sets the flag");
+        assert!(r.assistance().flipped, "code 1 sets the flag");
         while !r.after_step(DT, 1) {}
-        assert!(!r.car_words().1, "the placement clears it");
+        assert!(!r.assistance().flipped, "the placement clears it");
     }
 
     #[test]

@@ -204,13 +204,14 @@ impl App {
                 let polled = polled.map_or(self.controls, |(_, c)| c);
                 let held = |a: Action| held[a as usize] || self.pads[a as usize] > bindings::PRESS;
                 let action = |word| Action::ALL.into_iter().find(|a| a.gear() == Some(word)).is_some_and(held);
+                let car = &process.hud.car;
                 let inputs = shifter::Inputs {
                     lever: if held(Action::Neutral) { Some(shifter::NEUTRAL) } else { shifter::lever(action) },
-                    engaged: u8::try_from(process.hud.gear).unwrap_or(shifter::NEUTRAL),
+                    engaged: u8::try_from(car.driveline.gear).unwrap_or(shifter::NEUTRAL),
                     clutch: polled.clutch,
                     throttle: polled.throttle,
-                    engine_speed: process.hud.engine_speed,
-                    gearbox: process.hud.gearbox,
+                    engine_speed: car.engine.speed,
+                    ratios: Some(car.driveline.ratios),
                 };
                 if let Some(gear) = shifter.update((now - self.started).as_secs_f32(), inputs) {
                     select_gear(&mut self.controls, gear);
@@ -228,14 +229,7 @@ impl App {
                 latency.input(feed.take_sends(), process.take_steps(), process.newest_step());
             }
             match pumped {
-                Ok(frames) => {
-                    for frame in frames {
-                        match process.parse(&frame) {
-                            Ok(drive) => playback.push(drive),
-                            Err(e) => eprintln!("viewer: live frame: {e}"),
-                        }
-                    }
-                }
+                Ok(frames) => frames.into_iter().for_each(|frame| playback.push(frame)),
                 Err(e) => {
                     eprintln!("viewer: {e}");
                     // Nothing goes on without the live process: the exit's error is what the launcher shows.
@@ -374,7 +368,10 @@ impl App {
         running.renderer.set_start_lamps(live.and_then(|l| l.hud.race.as_ref()));
         update_dials(&mut self.scene, &mut running.renderer, Some(dt));
         if let Some(lights) = &self.lights {
-            lights.show(self.scene.live.as_ref().and_then(|l| Some((l.hud.rpm(), l.hud.gear, l.hud.shift?))));
+            lights.show(self.scene.live.as_ref().map(|l| {
+                let drive = l.hud.car.driveline;
+                (l.hud.rpm(), drive.gear, drive.shift_points)
+            }));
         }
         span.next("render");
         // A curved panel draws one flat view covering it, then warps it onto the panel; anything else draws each

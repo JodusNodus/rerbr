@@ -2,18 +2,19 @@
 //! 127.0.0.1:6776), so SimHub, motion rigs, dashboards and bass shakers read ReRBR as they read NGP. The packet is
 //! NGP's 664-byte packed little-endian record (its SDK's `TelemetryData`), written field by field here.
 //!
-//! Each field's source is the memory NGP reads (`FUN_100cce60` in NGP.dll 7.4.778, traced in Ghidra; `notes/ngp.md`,
-//! "UDP telemetry"); every one is exe memory the step, the input filter or the HUD keeps, none is NGP's own. Ours:
-//! one packet per live frame after its last step (NGP sends one per driving substep, before its step), and none while
+//! The packet is of the car record ([`CarState`]), whichever car drives. NGP's car's fields come from the memory NGP
+//! reads (`FUN_100cce60` in NGP.dll 7.4.778, traced in Ghidra; `notes/ngp.md`, "UDP telemetry"); every one is exe memory
+//! the step, the input filter or the HUD keeps, none is NGP's own. Ours: one packet per live frame after its last step (NGP sends one per driving substep, before its step), and none while
 //! a replay plays, in the countdown, the pause or past the race's end, as NGP. The step count is ours (driving steps
 //! since the stage's start), and the controls are the car control the frame's last step took, which is the filter's
-//! output NGP reads unless a recorded payload drives. Reads the physics memory and the game; writes neither.
+//! output NGP reads unless a recorded payload drives.
 
 use std::net::{SocketAddr, UdpSocket};
 
 use rbr_gameplay::driveline;
 use rbr_gameplay::game::Game;
-use rbr_physics::step::read::TelemetryState;
+use rbr_recording::car::{CarState, Wheel};
+use rbr_recording::pose::{to_car, to_world};
 use rbr_recording::CONTROL_BYTES;
 
 /// The packet's length, bytes.
@@ -24,13 +25,10 @@ const DEGREES: f64 = 57.29577791868205;
 /// The HUD's engine speed to rpm (`0x573ced`).
 pub(super) const RPM: f32 = 9.549_296;
 /// The HUD's m/s to km/h (`0x573cc0`; the game's unit option gives mph, 2.2369363, which ReRBR does not have).
-pub(super) const KMH: f32 = 3.6;
+const KMH: f32 = 3.6;
 /// The g NGP divides the linear accelerations by.
 pub(super) const G: f32 = 9.81;
-/// NGP scales the pad's wear counter by `0x338f2a63`.
-const BRAKE_WEAR_SCALE: f32 = 6.666_666_5e-8;
-/// The drive state's gear in use is -1 for a word NGP's HUD copy shows as 7 (`0x573cfd`).
-const GEAR_UNSET: u32 = u32::MAX;
+/// A gear below reverse, NGP's drive's -1 for none, which its HUD copy shows as 7 (`0x573cfd`).
 const GEAR_UNSET_SHOWN: i32 = 7;
 
 /// NGP's telemetry packet, in its fields' order.
@@ -192,59 +190,50 @@ pub struct Frame<'a> {
     pub control: &'a [u8; CONTROL_BYTES],
 }
 
-/// The packet after a frame's step, the `total_steps`th driving step: `state` is
-/// [`rbr_physics::step::read::telemetry_state`] for the frame, filled in one call.
-pub fn packet(state: &TelemetryState, game: &Game, frame: &Frame, total_steps: u32) -> Packet {
-    let word = |k| control_word(frame, k);
-    let gear = match state.gear {
-        GEAR_UNSET => GEAR_UNSET_SHOWN,
-        gear => gear as i32,
-    };
-    let q = state.motion.orientation;
-    let to_car = |v: [f32; 3]| to_car(q, v);
-    let (roll, pitch, yaw) = angles(q);
-    let (v, w) = (to_car(state.motion.linear_velocity), to_car(state.motion.angular_velocity));
-    let (a, b) = (to_car(state.motion.linear_acceleration), to_car(state.motion.angular_acceleration));
+/// The packet after a frame's step, the `total_steps`th driving step.
+pub fn packet(car: &CarState, game: &Game, frame: &Frame, total_steps: u32) -> Packet {
+    let [throttle, brake, handbrake, clutch, steering] =
+        std::array::from_fn(|k| f32::from_le_bytes(frame.control[4 * k..4 * k + 4].try_into().unwrap()));
+    let (pose, engine) = (&car.body.pose, &car.engine);
+    let (roll, pitch, yaw) = angles(pose.orientation);
+    let velocity = to_car(pose.orientation, pose.velocity);
+    let turning = car.motion.angular_velocity.map(degrees);
+    let angular_acceleration = car.motion.angular_acceleration.map(degrees);
     Packet {
         total_steps,
-        stage: stage(state.parameter, game, frame),
+        stage: stage(car.body.track, game, frame),
         control: Control {
-            throttle: word(0),
-            brake: word(1),
-            handbrake: word(2),
-            clutch: word(3),
-            steering: word(4),
-            gear,
-            footbrake_pressure: state.pressures.foot,
-            handbrake_pressure: state.pressures.hand,
+            throttle,
+            brake,
+            handbrake,
+            clutch,
+            steering,
+            gear: if car.driveline.gear < 0 { GEAR_UNSET_SHOWN } else { car.driveline.gear },
+            footbrake_pressure: car.brakes.foot,
+            handbrake_pressure: car.brakes.hand,
         },
         car: Car {
             index: frame.car as i32,
-            speed: state.drive_speed_key * state.eff_wheel_radius * KMH,
-            position: state.motion.position,
+            speed: car.driveline.road_speed * KMH,
+            position: pose.position,
             roll: degrees(roll),
             pitch: degrees(pitch),
             yaw: degrees(yaw),
-            velocities: motion(v, w.map(degrees), 1.0),
-            accelerations: motion(a, b.map(degrees), G),
+            velocities: motion(velocity, turning, 1.0),
+            accelerations: motion(car.motion.acceleration, angular_acceleration, G),
             engine: Engine {
-                rpm: state.engine.speed * RPM,
-                radiator_coolant_temperature: state.engine.radiator_coolant,
-                engine_coolant_temperature: state.engine.engine_coolant,
-                engine_temperature: state.engine.engine_temperature,
+                rpm: engine.speed * RPM,
+                radiator_coolant_temperature: engine.radiator,
+                engine_coolant_temperature: engine.coolant,
+                engine_temperature: engine.temperature,
             },
-            suspension: std::array::from_fn(|i| suspension(&state.wheels[i])),
+            suspension: car.wheels.map(suspension),
         },
     }
 }
 
-/// Word `k` of the frame's CTL1 car control: throttle, brake, handbrake, clutch, steering.
-pub(super) fn control_word(frame: &Frame, k: usize) -> f32 {
-    f32::from_le_bytes(frame.control[4 * k..4 * k + 4].try_into().unwrap())
-}
-
 /// The stage block at the car's driveline parameter `parameter`.
-pub(super) fn stage(parameter: f32, game: &Game, frame: &Frame) -> Stage {
+fn stage(parameter: f32, game: &Game, frame: &Frame) -> Stage {
     let distance = driveline::sample_x(frame.track, parameter);
     let keys = game.markers().keys();
     let key = |tag| keys.iter().find(|k| k.tag == tag).map(|k| k.distance);
@@ -258,46 +247,35 @@ pub(super) fn stage(parameter: f32, game: &Game, frame: &Frame) -> Stage {
     }
 }
 
-/// Wheel `i`'s block from its [`TelemetryState`] inputs: the strut, the brake
-/// disc words and the tyre.
-fn suspension(wheel: &rbr_physics::step::read::TelemetryWheel) -> Suspension {
-    let mut out = Suspension {
-        brake_layer_temperature: wheel.brake.layer as f64 as f32 / 1.0e6,
-        brake_temperature: wheel.brake.temperature as f64 as f32 / 1.0e6,
-        brake_wear: wheel.brake.wear as f64 as f32 * BRAKE_WEAR_SCALE,
-        ..Suspension::default()
-    };
-    let Some(strut) = wheel.strut.as_ref() else {
-        return out;
-    };
-    out = Suspension {
-        spring_deflection: strut.deflection,
+/// A wheel's block.
+fn suspension(wheel: Wheel) -> Suspension {
+    let (strut, brake, tyre) = (wheel.strut, wheel.brake, wheel.tyre);
+    Suspension {
+        spring_deflection: strut.travel,
         rollbar_force: strut.rollbar,
         spring_force: strut.spring,
         damper_force: strut.damper,
-        strut_force: strut.strut,
-        helper_spring_active: wheel.helper_spring_active,
-        damper_damage: wheel.damper_damage,
+        strut_force: strut.total,
+        helper_spring_active: strut.helper,
+        damper_damage: strut.faded,
         piston_velocity: strut.piston_velocity,
-        ..out
-    };
-    if let Some(tyre) = wheel.tyre.as_ref() {
-        let state = &tyre.frame.state;
-        out.tyre = Tyre {
-            pressure: state.air_pressure,
-            temperature: tyre.inner_air_temperature,
-            carcass_temperature: state.carcass_temperature,
-            tread_temperature: state.tread_temperature,
-            current_segment: state.sector,
-            segments: std::array::from_fn(|k| (state.surface_temperature[k], tyre.frame.scratch.wear[k])),
-        };
+        brake_layer_temperature: brake.layer,
+        brake_temperature: brake.disc,
+        brake_wear: brake.wear,
+        tyre: Tyre {
+            pressure: tyre.pressure,
+            temperature: tyre.air,
+            carcass_temperature: tyre.carcass,
+            tread_temperature: tyre.tread,
+            current_segment: tyre.sector,
+            segments: tyre.sectors.map(|sector| (sector.temperature, sector.wear)),
+        },
     }
-    out
 }
 
 /// NGP's motion block from car-axis vectors (`x` left, `y` back, `z` up): forward, right and up, the linear ones
 /// over `scale`.
-pub(super) fn motion(linear: [f32; 3], angular: [f32; 3], scale: f32) -> Motion {
+fn motion(linear: [f32; 3], angular: [f32; 3], scale: f32) -> Motion {
     Motion {
         surge: -linear[1] / scale,
         sway: -linear[0] / scale,
@@ -312,26 +290,6 @@ pub(super) fn degrees(radians: f32) -> f32 {
     (f64::from(radians) * DEGREES) as f32
 }
 
-/// The rotation matrix of the quaternion `[x, y, z, w]` (`rbr_recording::pose::CarPose::rotate`'s): car to world.
-fn matrix([x, y, z, w]: [f32; 4]) -> [[f32; 3]; 3] {
-    [
-        [1.0 - 2.0 * (y * y + z * z), 2.0 * (x * y - z * w), 2.0 * (x * z + y * w)],
-        [2.0 * (x * y + z * w), 1.0 - 2.0 * (x * x + z * z), 2.0 * (y * z - x * w)],
-        [2.0 * (x * z - y * w), 2.0 * (y * z + x * w), 1.0 - 2.0 * (x * x + y * y)],
-    ]
-}
-
-/// A world vector in the car's axes.
-pub(super) fn to_car(q: [f32; 4], v: [f32; 3]) -> [f32; 3] {
-    let m = matrix(q);
-    std::array::from_fn(|j| m[0][j] * v[0] + m[1][j] * v[1] + m[2][j] * v[2])
-}
-
-/// A car-axis vector in the world's.
-pub(super) fn to_world(q: [f32; 4], v: [f32; 3]) -> [f32; 3] {
-    matrix(q).map(|row| row[0] * v[0] + row[1] * v[1] + row[2] * v[2])
-}
-
 /// The angle from `u` to `a`, signed by the side of `n` their cross product is on (NGP's `FUN_1002e4e0`, x87).
 fn signed_angle(u: [f32; 3], a: [f32; 3], n: [f32; 3]) -> f32 {
     let (u, a, n) = (u.map(f64::from), a.map(f64::from), n.map(f64::from));
@@ -343,7 +301,7 @@ fn signed_angle(u: [f32; 3], a: [f32; 3], n: [f32; 3]) -> f32 {
 
 /// Roll, pitch and yaw, rad (NGP's `FUN_100b6b30`): roll and pitch from the world's down and up in the car's axes,
 /// yaw from the car's `+y` (its back) in the world's.
-pub(super) fn angles(q: [f32; 4]) -> (f32, f32, f32) {
+fn angles(q: [f32; 4]) -> (f32, f32, f32) {
     const QUARTER: f32 = std::f32::consts::FRAC_PI_2;
     let roll = signed_angle([1.0, 0.0, 0.0], to_car(q, [0.0, 0.0, -1.0]), [0.0, 1.0, 0.0]) - QUARTER;
     let pitch = signed_angle([0.0, 1.0, 0.0], to_car(q, [0.0, 0.0, 1.0]), [1.0, 0.0, 0.0]) - QUARTER;
@@ -397,7 +355,7 @@ impl Telemetry {
     }
 
     /// After a frame of `driving` driving steps: its packet, which `packet` makes of the driving steps since the
-    /// stage's start (NGP's: [`packet`] on [`rbr_physics::step::read::telemetry_state`]; ours: `physical_packet`).
+    /// stage's start.
     pub fn send(&mut self, driving: u32, packet: impl FnOnce(u32) -> Packet) {
         self.steps += driving;
         self.udp.send(&packet(self.steps).to_bytes());
@@ -421,17 +379,11 @@ impl Capture {
     }
 
     /// The packet after a driving step, stamped with the driving time in place of an arrival's.
-    pub fn write(
-        &mut self,
-        runner: &rbr_physics::step::runner::Runner,
-        game: &Game,
-        frame: &Frame,
-    ) -> Result<(), String> {
+    pub fn write(&mut self, car: &CarState, game: &Game, frame: &Frame) -> Result<(), String> {
         use std::io::Write;
         self.steps += 1;
         let at = f64::from(self.steps) * f64::from(rbr_recording::STEP_SECONDS);
-        let state = rbr_physics::step::read::telemetry_state(runner);
-        let bytes = packet(&state, game, frame, self.steps).to_bytes();
+        let bytes = packet(car, game, frame, self.steps).to_bytes();
         self.file.write_all(&at.to_le_bytes()).and_then(|()| self.file.write_all(&bytes)).map_err(|e| e.to_string())
     }
 

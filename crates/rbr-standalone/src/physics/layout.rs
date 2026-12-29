@@ -4,7 +4,7 @@ use rbr_gameplay::control::CarControl;
 use rbr_gameplay::stage::State;
 use rbr_physics::step::read;
 use rbr_physics::step::runner::Playback;
-use rbr_recording::sound::TyreMax;
+use rbr_recording::car::TyreMax;
 use rbr_recording::{read_f32, CONTROL_BYTES};
 
 use super::CarState;

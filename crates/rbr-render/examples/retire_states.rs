@@ -21,7 +21,6 @@ use rbr_input::controls::{Controls, ACCEPT_MESSAGE, CALL_FOR_HELP, SELECT_GEAR};
 use rbr_recording::camera::MODE_START_ORBIT;
 use rbr_recording::flow::MessageBox;
 use rbr_recording::splits::Splits;
-use rbr_recording::{pose, Frames};
 use rbr_render::camera::FreeFly;
 use rbr_render::coords::FOV_DEGREES;
 use rbr_render::hud::model::HudView;
@@ -63,7 +62,6 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     let mut live = spawn(&["--championship", "champion", "--rally-next", "service"])?;
     let gear = Controls { flags: SELECT_GEAR, gear: 2, ..Controls::default() };
-    let mut last = Vec::new();
     let mut controls = gear;
     let (mut tinted, mut boxed) = (false, false);
     for k in 0..payloads {
@@ -71,38 +69,35 @@ fn main() -> Result<(), Box<dyn Error>> {
         controls = Controls { throttle: 0.8, steering: if k < 700 { 0.0 } else { 0.7 }, ..gear };
         let view = live.hud_model.view();
         // Stuck: the call for help, which at the champion level is not helped and retires the car (code 4).
-        if k >= 3000 && k % 500 == 0 && live.hud.speed < 0.5 {
+        if k >= 3000 && k % 500 == 0 && live.hud.car.speed < 0.5 {
             eprintln!("payload {k}: the call for help");
             controls = Controls { flags: CALL_FOR_HELP, ..Controls::default() };
         }
         if boxed {
             controls = Controls { flags: ACCEPT_MESSAGE, ..Controls::default() };
         }
-        let frame = live.step_payload(&controls.payload())?;
-        if Frames::new(&frame).next().is_some_and(|f| f.is_ok()) {
-            last = frame.clone();
-        }
+        live.step_payload(&controls.payload())?;
         let view_after = live.hud_model.view();
         if !tinted && (view_after.black.is_some_and(|a| a >= 0.5) || view_after.red.is_some_and(|a| a >= 0.5)) {
             let name = if view_after.black.is_some() { "fade.png" } else { "incident.png" };
             eprintln!("payload {k}: {name}, red {:?}, black {:?}", view_after.red, view_after.black);
-            shoot(&readout(&live, &controls), chase(&last), &out.join(name))?;
+            shoot(&readout(&live, &controls), chase(&live), &out.join(name))?;
             tinted = true;
         }
         if !boxed && view_after.message_box.is_some() {
             eprintln!("payload {k}: the message box {:?} is up", view_after.message_box);
-            shoot(&readout(&live, &controls), chase(&last), &out.join("message-box.png"))?;
+            shoot(&readout(&live, &controls), chase(&live), &out.join("message-box.png"))?;
             boxed = true;
         }
         if view_after.end_page.is_some() {
             eprintln!("payload {k}: the race ended, page {:#x?}", view_after.end_page);
-            shoot(&readout(&live, &controls), chase(&last), &out.join("retired-page.png"))?;
+            shoot(&readout(&live, &controls), chase(&live), &out.join("retired-page.png"))?;
             break;
         }
         if k % 2000 == 0 {
             eprintln!(
                 "payload {k}: {:.1} m/s, helicopter {}, box {:?}",
-                live.hud.speed, view.helicopter, view.message_box
+                live.hud.car.speed, view.helicopter, view.message_box
             );
         }
     }
@@ -129,7 +124,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     for (name, state, splits) in shots {
         let path = out.join(name);
         if !path.exists() {
-            shoot(&typed(state, splits), chase(&last), &path)?;
+            shoot(&typed(state, splits), chase(&live), &path)?;
         }
     }
     Ok(())
@@ -157,7 +152,7 @@ fn readout(live: &Live, controls: &Controls) -> Readout {
     let hud = live.hud;
     Readout {
         time: 0.0,
-        speed: hud.speed,
+        speed: hud.car.speed,
         mph: false,
         fps: None,
         gear: Some(hud.gear_label()),
@@ -174,10 +169,9 @@ fn readout(live: &Live, controls: &Controls) -> Readout {
     }
 }
 
-/// A chase camera behind the answer's car.
-fn chase(frame: &[u8]) -> Option<FreeFly> {
-    let frame = Frames::new(frame).next()?.ok()?;
-    let car = pose::car_pose(frame.car)?;
+/// A chase camera behind the car.
+fn chase(live: &Live) -> Option<FreeFly> {
+    let car = live.hud.car.body.pose;
     let position = Vec3::new(car.position[0], car.position[2], car.position[1]);
     let forward = car.rotate([0.0, -1.0, 0.0]);
     let forward = Vec3::new(forward[0], forward[2], forward[1]).normalize();

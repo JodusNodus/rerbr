@@ -19,7 +19,7 @@
 //! A call the voice has no take for is skipped (logged once at load), never filled from another voice.
 //!
 //! Ours: a call says all its modifiers, the plugin the first only (`Note::modifiers`: "narrows, don't cut" lost its
-//! second half); the speed is the car's (`Sound::speed`), not the driveline's dot product (`E12_Sampler::Dot150`); a jump back
+//! second half); the speed is the car's (`CarState::speed`), not the driveline's dot product (`E12_Sampler::Dot150`); a jump back
 //! of more than 5 m (a reset) calls the notes ahead again; the player's style and range set win over the ones the notes
 //! spell (`PACENOTES_FILE`, `RANGES_FILE`): every style defines the same ids.
 

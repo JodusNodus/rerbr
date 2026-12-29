@@ -166,7 +166,7 @@ fn render_engine(
     for k in 0..(f64::from(seconds) / step) as usize {
         let (rpm, throttle) = run(k as f32 * step as f32);
         let mut inputs = Inputs::default();
-        (inputs.sound.engine.speed, inputs.sound.engine.throttle) = (rpm / 9.549_296, throttle);
+        (inputs.car.engine.speed, inputs.car.engine.throttle) = (rpm / 9.549_296, throttle);
         mixer.apply(&models.step(&inputs, &scene));
         block.resize(at(k + 1) - at(k), [0.0f32; 2]);
         mixer.render(&mut block);

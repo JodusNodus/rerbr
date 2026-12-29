@@ -210,7 +210,7 @@ pub struct Readout {
     pub handbrake: f32,
     pub clutch: f32,
     pub steering: f32,
-    /// The live process's race clock (HUD2 records only).
+    /// The live process's race clock (RAC1).
     pub race: Option<RaceHud>,
     /// The live process's split record, when it sends one (`splits`).
     pub splits: Option<Splits>,

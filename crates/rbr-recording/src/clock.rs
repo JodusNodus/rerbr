@@ -1,4 +1,4 @@
-//! The step clock record `rbr-standalone --live` writes after each frame's DMG1 record (a tagged record: tag, u32
+//! The step clock record `rbr-standalone --live` writes after each frame (a tagged record: tag, u32
 //! length, body): what one physics step of the frame header's counters is in game time, and how many steps the load's
 //! settle spent before the race (state 1). 1.02 steps 7 ms ([`crate::STEP_SECONDS`]) and settles 160 steps; NGP
 //! 7.4.778 steps 1/720 s and settles 1520 (`notes/ngp.md`, "Stepping"). A reader without the record (a

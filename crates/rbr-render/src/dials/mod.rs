@@ -25,8 +25,7 @@ use crate::start_board::Rgba;
 use glam::Vec2;
 use rbr_formats::dds;
 use rbr_formats::rbrhud::{self, Atlas, Config, Element, Font, Kind};
-use rbr_recording::dash::Oil;
-use rbr_recording::shift::ShiftPoints;
+use rbr_recording::car::{celsius, Oil, ShiftPoints};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -79,8 +78,7 @@ pub struct Values {
     pub engine: bool,
     pub battery: bool,
     pub stalled: bool,
-    /// The car's shift points and rev limit (the live drive's SHF1), the battery's voltage and the oil (DSH1) and the
-    /// HUD's body damage, 0 to 1.
+    /// The car's shift points and rev limit, the battery's voltage, the oil and the HUD's body damage, 0 to 1.
     pub shift: Option<ShiftPoints>,
     pub volts: Option<f32>,
     pub oil: Option<Oil>,
@@ -96,7 +94,7 @@ impl Values {
 
     /// Degrees C.
     pub fn oil_temperature(&self) -> f32 {
-        self.oil.map_or(OIL_C, |oil| oil.temperature)
+        self.oil.map_or(OIL_C, |oil| celsius(oil.temperature))
     }
 
     /// Bar over the air.
@@ -701,6 +699,7 @@ fn read_image(bytes: &[u8], name: &str) -> Option<Rgba> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rbr_recording::car::KELVIN;
 
     #[test]
     fn values_map_through_the_pairs() {
@@ -789,7 +788,7 @@ mod tests {
     fn the_engine_s_values_are_live_where_the_car_reports_them() {
         let names = ["CoolantTemperatureC", "OilTemperatureC", "OilPressureBar", "OilPressurePsi", "BatteryVoltage"];
         let read = |values: Values| names.map(|n| telemetry(n, &values, 0.0));
-        let oil = Some(Oil { temperature: 104.0, pressure: 2.0 });
+        let oil = Some(Oil { temperature: KELVIN + 104.0, pressure: 2.0 });
         let live = Values { water: Some(91.0), oil, volts: Some(12.4), ..Values::default() };
         assert_eq!(read(live), [91.0, 104.0, 2.0, 2.0 * PSI_PER_BAR, 12.4]);
         assert_eq!(read(Values::default()), [COOLANT_C, OIL_C, OIL_BAR, OIL_BAR * PSI_PER_BAR, BATTERY_V]);

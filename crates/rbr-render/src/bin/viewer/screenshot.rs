@@ -150,7 +150,7 @@ pub fn screenshot(scene: &mut Scene, args: &Args, path: &Path) -> Result<(), Box
         let (view_projection, sky_view_projection) = views[centre];
         // The live drive's lamps on the car; the school demo draws the player's car at the replay's pose instead.
         if let (Some(playback), None) = (&mut scene.playback, &demo) {
-            playback.reverse = scene.live.as_ref().is_some_and(|live| live.hud.gear == 0);
+            playback.reverse = scene.live.as_ref().is_some_and(|live| live.hud.car.driveline.gear == 0);
             if let Some(lamps) = scene.live.as_ref().and_then(|live| live.lamps) {
                 playback.set_lamps(lamps);
             }

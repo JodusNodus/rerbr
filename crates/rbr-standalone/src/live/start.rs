@@ -1,7 +1,7 @@
 //! Starting a live run: the boot ([`Live::boot`], [`Live::boot_physical`]), the load settle, and restarting it; and what
 //! follows a championship stage ([`RallyNext`]).
 
-use super::picture::{dash, race_hud, split_record, Picture};
+use super::picture::{course, race_hud, split_record, Picture};
 use super::{Live, Pending};
 use crate::boot;
 use crate::physics::physical::Standing;
@@ -16,8 +16,8 @@ use rbr_gameplay::markers::MarkerSettings;
 use rbr_gameplay::stage::{Stage, State};
 use rbr_gameplay::tick::SETTLE_SUBSTEPS;
 use rbr_physics::step::runner::Playback;
+use rbr_recording::car::TyreMax;
 use rbr_recording::clock::StepClock;
-use rbr_recording::sound::TyreMax;
 use rbr_recording::CONTROL_BYTES;
 use std::panic::{self, AssertUnwindSafe};
 
@@ -136,16 +136,8 @@ impl<'a> Live<'a> {
             };
             settle(&mut physics, &mut game, rules, go, now)?
         };
-        let mut live = Self::with(
-            playback,
-            game,
-            race.model_origin(),
-            stage,
-            StepClock { step: dt, settle: settled },
-            settled,
-            image.detach,
-            handle,
-        );
+        let mut live =
+            Self::with(playback, game, stage, StepClock { step: dt, settle: settled }, settled, image.detach, handle);
         live.wetness = race.weather.wetness;
         live.characters = crate::colliders::colliders(data, name, race.map, crate::colliders::SEED);
         live.now = now;
@@ -177,18 +169,8 @@ impl<'a> Live<'a> {
             dampers,
         );
         let track = stage.track_values.clone();
-        // The countdown's frames repeat this one: its dash is the car's as it stands (not an empty record, whose
-        // zero battery and engine would light the warnings).
-        last.dash = dash(
-            &rbr_physics::step::read::dash_state(&playback.runner),
-            &stage.track,
-            &track,
-            game.markers().keys(),
-            (None, None),
-            &[],
-            0,
-            None,
-        );
+        // The countdown's frames repeat this one.
+        last.course = course(&last.car.body, &stage.track, &track, game.markers().keys(), &[], 0, None);
         last
     }
 
@@ -196,7 +178,6 @@ impl<'a> Live<'a> {
     fn with(
         playback: Playback,
         game: Game,
-        model_origin: f32,
         stage: &'a StageData,
         clock: StepClock,
         start: u32,
@@ -237,7 +218,6 @@ impl<'a> Live<'a> {
             stopped: false,
             detach,
             track,
-            model_origin,
             characters: Vec::new(),
             time_of_day: None,
             initial_time_of_day: None,

@@ -56,7 +56,7 @@ impl Weather {
     }
 
     pub fn step(&mut self, at: &Step, out: &mut Vec<Command>) {
-        let wind = ramp(WIND_KMH, at.sound.speed.abs() * 3.6);
+        let wind = ramp(WIND_KMH, at.car.speed.abs() * 3.6);
         let pitch = WIND_PITCH[0] + (WIND_PITCH[1] - WIND_PITCH[0]) * wind;
         out.push(play(Extra::CabinWind, WIND_GAIN * wind, pitch));
 
@@ -78,7 +78,7 @@ impl Weather {
         }
 
         let near = 1.0 - ramp(HUSH_NEAR, distance(at.scene.listener, at.scene.car));
-        let hush = 1.0 - (1.0 - HUSHED) * near * ramp(HUSH_SPEED, at.sound.speed.abs());
+        let hush = 1.0 - (1.0 - HUSHED) * near * ramp(HUSH_SPEED, at.car.speed.abs());
         let silent = at.context.birdless || at.sky.precipitation > 0.0;
         let woods = if silent { 0.0 } else { at.context.woods.clamp(0.0, 1.0) * hush };
         self.woods = follow(self.woods, woods, at.dt, WOODS_TIME);
@@ -89,7 +89,7 @@ impl Weather {
 
 #[cfg(test)]
 mod tests {
-    use rbr_recording::sound::Sound;
+    use rbr_recording::car::CarState;
 
     use super::super::tests::{gain, step};
     use super::*;
@@ -97,10 +97,10 @@ mod tests {
     use crate::world::{Scene, Sky};
 
     fn run(weather: &mut Weather, speed: f32, sky: Sky, woods: f32, dt: f32) -> Vec<Command> {
-        let (sound, scene) = (Sound { speed, ..Sound::default() }, Scene::default());
+        let (state, scene) = (CarState { speed, ..CarState::default() }, Scene::default());
         let context = Context { woods, ..Context::default() };
         let mut out = Vec::new();
-        weather.step(&Step { sky, dt, ..step(&sound, &scene, &context) }, &mut out);
+        weather.step(&Step { sky, dt, ..step(&state, &scene, &context) }, &mut out);
         out
     }
 
@@ -138,8 +138,8 @@ mod tests {
         assert!(woods(Sky::default()) > 0.99 * WOODS_GAIN);
         assert_eq!(woods(Sky { cloud: 2, rain: 0.0, precipitation: 50.0 }), 0.0, "snow");
         let night = Context { woods: 1.0, birdless: true, ..Context::default() };
-        let (sound, scene, mut out) = (Sound::default(), Scene::default(), Vec::new());
-        Weather::default().step(&Step { dt: 10.0, ..step(&sound, &scene, &night) }, &mut out);
+        let (state, scene, mut out) = (CarState::default(), Scene::default(), Vec::new());
+        Weather::default().step(&Step { dt: 10.0, ..step(&state, &scene, &night) }, &mut out);
         assert_eq!(gain(&out, Extra::Forest), Some(0.0), "night");
     }
 
@@ -147,10 +147,11 @@ mod tests {
     fn a_car_at_speed_hushes_the_woods_about_it() {
         let woods = |speed, away| {
             let scene = Scene { car: [away, 0.0, 0.0], ..Scene::default() };
-            let (sound, context) = (Sound { speed, ..Sound::default() }, Context { woods: 1.0, ..Context::default() });
+            let (state, context) =
+                (CarState { speed, ..CarState::default() }, Context { woods: 1.0, ..Context::default() });
             let mut weather = Weather::default();
             let mut out = Vec::new();
-            (0..2000).for_each(|_| weather.step(&Step { dt: 0.01, ..step(&sound, &scene, &context) }, &mut out));
+            (0..2000).for_each(|_| weather.step(&Step { dt: 0.01, ..step(&state, &scene, &context) }, &mut out));
             gain(&out[out.len() - 3..], Extra::Forest).unwrap()
         };
         assert!(woods(0.0, 6.0) > 0.99 * WOODS_GAIN && woods(30.0, 100.0) > 0.99 * WOODS_GAIN);

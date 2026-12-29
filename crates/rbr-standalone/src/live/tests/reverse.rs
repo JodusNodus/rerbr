@@ -1,22 +1,22 @@
 //! Reverse from a standstill in live play, through the viewer's input payload: the clutch in, the gear word 0
-//! selected, the clutch out with throttle. The car must back up (against where first gear takes it), and the gearbox
-//! record the realistic H-shifter reads (GBX1) must offer reverse at rest. And how long that shifter's shifts take.
+//! selected, the clutch out with throttle. The car must back up (against where first gear takes it), and the ratios
+//! the realistic H-shifter reads must offer reverse at rest. And how long that shifter's shifts take.
 
 use super::*;
 use rbr_input::shifter::{CarBox, Engagement, Inputs, Shifter, NEUTRAL};
-use rbr_recording::gearbox::Gearbox;
+use rbr_recording::car::Driveline;
 use rbr_recording::input::Input;
 
-/// One step's HUD, its gearbox record and the car's position.
+/// One step's engine speed, its driveline and the car's position.
 struct Seen {
-    hud: Hud,
-    gearbox: Gearbox,
+    engine_speed: f32,
+    driveline: Driveline,
     position: [f32; 3],
 }
 
 fn step(live: &mut Live, input: Input) -> Seen {
-    let answer = live.answer(&input.to_bytes()).unwrap();
-    Seen { hud: read(&answer).hud, gearbox: record(&answer), position: car_pose(&answer).position }
+    let car = car(&live.answer(&input.to_bytes()).unwrap());
+    Seen { engine_speed: car.engine.speed, driveline: car.driveline, position: car.body.pose.position }
 }
 
 /// The car at rest (the countdown's idle), its last step.
@@ -25,13 +25,13 @@ fn at_rest(live: &mut Live) -> Seen {
 }
 
 /// From a standstill: the clutch in, gear word `gear` selected, full throttle (on half of it the Golf stalls), then the
-/// clutch out over 2 s. How far the car went and which way (its displacement), the HUD gear it held and the GBX1 reverse
-/// speed at rest. GBX1's drive speed must carry the direction (the realistic H-shifter lets reverse in while the car rolls
+/// clutch out over 2 s. How far the car went and which way (its displacement), the gear it held and reverse's engine
+/// speed at rest. The ratios' drive speed must carry the direction (the realistic H-shifter lets reverse in while the car rolls
 /// backwards).
-fn launch(live: &mut Live, gear: u8) -> ([f32; 3], u32, Option<f32>) {
+fn launch(live: &mut Live, gear: u8) -> ([f32; 3], i32, Option<f32>) {
     let idle = Input::default();
     let rest = at_rest(live);
-    let (start, reverse_speed) = (rest.position, rest.gearbox.engine_speed(0));
+    let (start, reverse_speed) = (rest.position, rest.driveline.ratios.engine_speed(0));
     let clutch = Input { clutch: 1.0, ..idle };
     step(live, Input { flags: 0x04, gear, ..clutch });
     let mut seen = step(live, clutch);
@@ -40,22 +40,22 @@ fn launch(live: &mut Live, gear: u8) -> ([f32; 3], u32, Option<f32>) {
         let clutch = if k < 150 { 1.0 } else { (1.0 - (k - 150) as f32 / 300.0).max(0.0) };
         seen = step(live, Input { clutch, throttle: 1.0, ..idle });
         if k == 100 {
-            engaged = seen.hud.gear;
+            engaged = seen.driveline.gear;
         }
     }
-    let speed = seen.gearbox.drive_speed;
+    let speed = seen.driveline.ratios.drive_speed;
     assert!(if gear == 0 { speed < -0.5 } else { speed > 0.5 }, "gear word {gear}: drive speed {speed}");
     (std::array::from_fn(|i| seen.position[i] - start[i]), engaged, reverse_speed)
 }
 
-/// Reverse goes in, GBX1 offers it, and the car backs up: against first gear's direction, about as far.
+/// Reverse goes in, the ratios offer it, and the car backs up: against first gear's direction, about as far.
 fn reverse_backs_up(fiesta: Fiesta) {
     with_fiesta_lives(fiesta, 2, None, None, |mut lives| {
         let (forward, engaged, _) = launch(&mut lives[1], 2);
         assert_eq!(engaged, 2, "first did not go in");
         let (back, engaged, rest) = launch(&mut lives[0], 0);
         assert_eq!(engaged, 0, "reverse did not go in");
-        assert!(rest.is_some_and(|speed| speed < 1.0), "GBX1's reverse speed at rest: {rest:?}");
+        assert!(rest.is_some_and(|speed| speed < 1.0), "reverse's speed at rest: {rest:?}");
         let along: f32 = (0..3).map(|i| back[i] * forward[i]).sum();
         let (f, b) =
             (forward.map(|v| v * v).iter().sum::<f32>().sqrt(), back.map(|v| v * v).iter().sum::<f32>().sqrt());
@@ -66,8 +66,8 @@ fn reverse_backs_up(fiesta: Fiesta) {
 }
 
 /// The realistic H-shifter (`shifting = realistic`, neutral unbound) takes the car from gear word `from`
-/// to `to` at a standstill with the clutch in, as the viewer's frame runs it over the live answer's HUD and GBX1
-/// records. The seconds it took.
+/// to `to` at a standstill with the clutch in, as the viewer's frame runs it over the live answer's
+/// driveline. The seconds it took.
 fn advanced(live: &mut Live, engagement: Engagement, from: u8, to: u8) -> Option<f32> {
     let idle = Input::default();
     let mut seen = at_rest(live);
@@ -76,16 +76,16 @@ fn advanced(live: &mut Live, engagement: Engagement, from: u8, to: u8) -> Option
         for _ in 0..100 {
             seen = step(live, Input { clutch: 1.0, ..idle });
         }
-        assert_eq!(seen.hud.gear, u32::from(from));
+        assert_eq!(seen.driveline.gear, i32::from(from));
     }
     let mut shifter = Shifter::new(CarBox { engagement, sequential: false }, true);
     let inputs = |seen: &Seen, lever, clutch| Inputs {
         lever,
-        engaged: seen.hud.gear as u8,
+        engaged: seen.driveline.gear as u8,
         clutch,
         throttle: 0.0,
-        engine_speed: seen.hud.engine_speed,
-        gearbox: Some(seen.gearbox),
+        engine_speed: seen.engine_speed,
+        ratios: Some(seen.driveline.ratios),
     };
     // The clutch out and the lever out of gear for a moment: the shaft turns at the engine's speed.
     for k in 0..50 {
@@ -98,7 +98,7 @@ fn advanced(live: &mut Live, engagement: Engagement, from: u8, to: u8) -> Option
         let select = shifter.update(now, inputs(&seen, Some(to), 1.0));
         let control = Input { clutch: 1.0, ..idle };
         seen = step(live, select.map_or(control, |gear| Input { flags: 0x04, gear, ..control }));
-        if seen.hud.gear == u32::from(to) {
+        if seen.driveline.gear == i32::from(to) {
             return Some(now);
         }
     }

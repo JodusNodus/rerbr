@@ -1,7 +1,7 @@
 //! An idling engine hunts (`super`): seven real ones wander by 0.8 to 3.5 % (the standard deviation) over a second or two,
 //! where our engine model idles to the digit. What is heard only; the needle and the physics keep their speed.
 
-use rbr_recording::sound::Sound;
+use rbr_recording::car::CarState;
 use std::f32::consts::TAU;
 
 /// How far it wanders: each of [`RATES`]' three waves, for 1 % of the engine's speed in all.
@@ -22,14 +22,14 @@ const EASE: f32 = 0.3;
 
 impl Idle {
     /// `sound`, a step of `dt` seconds on, with the engine as it is heard; it idles at `idle_rpm`.
-    pub(crate) fn step(&mut self, sound: &Sound, idle_rpm: f32, dt: f32) -> Sound {
-        let speed = sound.engine.speed;
+    pub(crate) fn step(&mut self, car: &CarState, idle_rpm: f32, dt: f32) -> CarState {
+        let speed = car.engine.speed;
         let over = speed * 60.0 / TAU / idle_rpm;
-        let idles = if sound.engine.throttle < CLOSED { (IDLES[1] - over) / (IDLES[1] - IDLES[0]) } else { 0.0 };
+        let idles = if car.engine.throttle < CLOSED { (IDLES[1] - over) / (IDLES[1] - IDLES[0]) } else { 0.0 };
         self.share += (idles.clamp(0.0, 1.0) - self.share) * (dt / EASE).min(1.0);
         self.time += dt;
         let wander: f32 = RATES.iter().map(|hz| (TAU * hz * self.time).sin()).sum();
-        let mut heard = *sound;
+        let mut heard = *car;
         heard.engine.speed = speed * (1.0 + HUNT * self.share * wander);
         heard
     }
@@ -40,10 +40,10 @@ mod tests {
     use super::*;
 
     fn wander(rpm: f32, throttle: f32) -> f32 {
-        let (mut idle, mut sound) = (Idle::default(), Sound::default());
-        (sound.engine.speed, sound.engine.throttle) = (rpm * TAU / 60.0, throttle);
+        let (mut idle, mut car) = (Idle::default(), CarState::default());
+        (car.engine.speed, car.engine.throttle) = (rpm * TAU / 60.0, throttle);
         let heard: Vec<f32> =
-            (0..6000).map(|_| idle.step(&sound, 1000.0, 0.007).engine.speed * 60.0 / TAU / rpm - 1.0).collect();
+            (0..6000).map(|_| idle.step(&car, 1000.0, 0.007).engine.speed * 60.0 / TAU / rpm - 1.0).collect();
         (heard.iter().map(|h| h * h).sum::<f32>() / heard.len() as f32).sqrt()
     }
 
@@ -55,6 +55,6 @@ mod tests {
 
     #[test]
     fn a_stopped_engine_stays_stopped() {
-        assert_eq!(Idle::default().step(&Sound::default(), 1000.0, 0.007).engine.speed, 0.0);
+        assert_eq!(Idle::default().step(&CarState::default(), 1000.0, 0.007).engine.speed, 0.0);
     }
 }

@@ -1,5 +1,5 @@
 //! The steering wheel's rev lights (ours; `[ffb] rev_lights`): the wheel's LEDs fill over the last
-//! [`SPAN`] rpm before the car's upshift point for the gear (SHF1, as the working dials' shift lights; the rev limit in
+//! [`SPAN`] rpm before the car's upshift point for the gear (as the working dials' shift lights; the rev limit in
 //! a gear without one) and flash from it on. Presentation only: read from the frame's HUD state, never written back.
 //!
 //! - Linux: the LED class the wheel drivers give the wheel's HID device (`leds/<device>::RPM1` to `RPM5`: hid-lg4ff,
@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use rbr_recording::shift::ShiftPoints;
+use rbr_recording::car::ShiftPoints;
 
 /// The LEDs a wheel has.
 pub const LEDS: u32 = 5;
@@ -25,7 +25,7 @@ const FLASH_HZ: f32 = 4.0;
 /// The thread's period: each write is a USB report.
 const PERIOD: Duration = Duration::from_millis(30);
 
-/// The LEDs lit (bit 0 the first) at `rpm` in `gear` (0 reverse, 1 neutral, 2 first gear, as SHF1), `time` s on a
+/// The LEDs lit (bit 0 the first) at `rpm` in `gear` (0 reverse, 1 neutral, 2 first gear), `time` s on a
 /// running clock for the flash; dark without a shift point or rev limit.
 pub fn mask(rpm: f32, gear: i32, shift: &ShiftPoints, time: f32) -> u8 {
     let up = usize::try_from(gear).ok().and_then(|g| shift.up.get(g)).copied().filter(|u| *u > 0.0);

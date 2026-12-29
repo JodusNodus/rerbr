@@ -7,7 +7,7 @@ pub(crate) mod engine;
 pub(crate) mod idle;
 
 use rbr_engine::ecu;
-use rbr_recording::sound::{Gears, Sound};
+use rbr_recording::car::{CarState, Gears};
 
 use crate::default_bank::EngineParams;
 use crate::extras::Extra;
@@ -59,13 +59,13 @@ const FIRES: f32 = 0.05;
 impl Firing {
     /// The `sound`'s engine by its control unit's rule (`rbr_engine::ecu`): from none to all of the firings over the last
     /// [`ecu::LIMITER_RANGE`] rpm under the limit.
-    fn new(sound: &Sound, engine: &EngineParams) -> Firing {
-        let rpm = sound.engine.speed * 60.0 / std::f32::consts::TAU;
+    fn new(car: &CarState, engine: &EngineParams) -> Firing {
+        let rpm = car.engine.speed * 60.0 / std::f32::consts::TAU;
         let cut = |limit: f32| ((rpm - limit) / ecu::LIMITER_RANGE as f32 + 1.0).clamp(0.0, 1.0);
         let start = engine.max_rpm * ecu::START_RPM as f32;
-        let standing = engine.turbo && sound.speed.abs() < LAUNCH_SPEED && rpm < start + ecu::LIMITER_FUEL as f32;
+        let standing = engine.turbo && car.speed.abs() < LAUNCH_SPEED && rpm < start + ecu::LIMITER_FUEL as f32;
         let cut = if standing { cut(start) } else { cut(engine.max_rpm) };
-        let fires = sound.engine.throttle > FIRES;
+        let fires = car.engine.throttle > FIRES;
         Firing { hz: rpm / 120.0 * engine.cylinders as f32, cut: if fires { cut } else { 0.0 } }
     }
 }
@@ -90,19 +90,19 @@ const REVERSE: f32 = -1.0;
 
 impl Step {
     /// From a car with synchromesh or without, whose `engine` plays our loops (`None`: another's sound).
-    pub fn new(sound: &Sound, synchro: bool, engine: Option<&EngineParams>) -> Step {
-        let driveline = &sound.driveline;
+    pub fn new(car: &CarState, synchro: bool, engine: Option<&EngineParams>) -> Step {
+        let driveline = &car.driveline;
         let quieter = if synchro && driveline.final_drive.speed > REVERSE { SYNCHRO } else { 1.0 };
-        let coast = COAST * (1.0 - sound.engine.throttle.clamp(0.0, 1.0));
+        let coast = COAST * (1.0 - car.engine.throttle.clamp(0.0, 1.0));
         let mesh = |gears: &Gears| {
             let shaft_hz = gears.speed.abs() / std::f32::consts::TAU;
             Mesh { teeth_hz: shaft_hz * gears.teeth as f32, shaft_hz, load: gears.load.clamp(coast, 1.0) * quieter }
         };
         Step {
-            firing: engine.map(|e| Firing::new(sound, e)).unwrap_or_default(),
-            speed: sound.speed.abs(),
+            firing: engine.map(|e| Firing::new(car, e)).unwrap_or_default(),
+            speed: car.speed.abs(),
             meshes: [mesh(&driveline.gearbox), mesh(&driveline.final_drive)],
-            wheels: sound.wheels.map(|wheel| Wheel {
+            wheels: car.wheels.map(|wheel| Wheel {
                 strut: wheel.strut_velocity,
                 ..wheel.contact.map(|contact| tyre::ground(&contact)).unwrap_or_default()
             }),
@@ -136,23 +136,23 @@ pub(crate) fn mute(command: &mut Command) {
 mod tests {
     use super::*;
     use crate::default_bank::EngineType;
-    use rbr_recording::sound::Engine;
+    use rbr_recording::car::Engine;
 
     #[test]
     fn the_gears_mesh_by_their_teeth_and_load() {
-        let mut sound = Sound::default();
-        sound.engine.throttle = 1.0;
-        sound.driveline.gearbox = Gears::new(std::f32::consts::TAU * 100.0, 20, 300.0, 600.0);
-        let [gears, diff] = Step::new(&sound, false, None).meshes;
+        let mut car = CarState::default();
+        car.engine.throttle = 1.0;
+        car.driveline.gearbox = Gears::new(std::f32::consts::TAU * 100.0, 20, 300.0, 600.0);
+        let [gears, diff] = Step::new(&car, false, None).meshes;
         assert!((gears.teeth_hz - 2000.0).abs() < 0.1 && (gears.shaft_hz - 100.0).abs() < 0.01);
         assert_eq!((gears.load, diff.load), (0.5, 0.0));
-        assert_eq!(Step::new(&sound, true, None).meshes[0].load, 0.5 * SYNCHRO);
-        let mut backwards = sound;
+        assert_eq!(Step::new(&car, true, None).meshes[0].load, 0.5 * SYNCHRO);
+        let mut backwards = car;
         backwards.driveline.final_drive.speed = -20.0;
         assert_eq!(Step::new(&backwards, true, None).meshes[0].load, 0.5);
         // Off the throttle the teeth's other side.
-        (sound.engine.throttle, sound.driveline.gearbox.load) = (0.0, 0.0);
-        assert_eq!(Step::new(&sound, false, None).meshes[0].load, COAST);
+        (car.engine.throttle, car.driveline.gearbox.load) = (0.0, 0.0);
+        assert_eq!(Step::new(&car, false, None).meshes[0].load, COAST);
     }
 
     #[test]
@@ -161,8 +161,8 @@ mod tests {
             EngineParams { cylinders: 4, idle_rpm: 1000.0, max_rpm: 7600.0, turbo: true, kind: EngineType::I4Turbo };
         let cut = |rpm: f32, throttle: f32, speed: f32| {
             let turning = Engine { speed: rpm * std::f32::consts::TAU / 60.0, throttle, ..Engine::default() };
-            let sound = Sound { speed, engine: turning, ..Sound::default() };
-            Firing::new(&sound, &engine)
+            let car = CarState { speed, engine: turning, ..CarState::default() };
+            Firing::new(&car, &engine)
         };
         assert!((cut(7500.0, 1.0, 30.0).cut - 0.5).abs() < 1e-3);
         assert_eq!((cut(7300.0, 1.0, 30.0).cut, cut(7600.0, 0.0, 30.0).cut), (0.0, 0.0));

@@ -12,10 +12,11 @@ use rerbr_car_physics::aids::{Aids, Settings};
 
 use super::damage::Damage;
 use super::doors::Doors;
-use super::payload::{car_damage, Gearing};
+use super::payload::car_damage;
 use super::place::{drive_line, lane_test, on_ground, start_pose};
 use super::rest::Rest;
 use super::seat::Seat;
+use super::state::Gearing;
 use crate::physics::contacts::{Contacts, StageObjects, StepContacts};
 use crate::physics::rescue::Rescue;
 use crate::physics::walls::Walls;
@@ -420,7 +421,7 @@ impl Physical {
         }
     }
 
-    /// The engine fires and damage speech codes the impacts raised since the last picture (SND1's events).
+    /// The engine fires and damage speech codes the impacts raised since the last picture (SIG1).
     pub fn take_damage_emits(&mut self) -> (u32, u32) {
         self.damage.as_mut().map_or((0, 0), Damage::take_emits)
     }
@@ -518,6 +519,7 @@ mod tests {
     use super::*;
     use rbr_car_spec::car::Car as SpecCar;
     use rbr_car_spec::fixture::checks_spec;
+    use rbr_recording::car::celsius;
     use rbr_world::drive_line::DriveLinePoint;
     use rbr_world::stage::typed::LineEntry;
     use rerbr_car_contract::{BrakeWallHit, CarPhysics, GroundHit, SurfaceRead, WorldQuery};
@@ -594,7 +596,8 @@ mod tests {
         for _ in 0..1440 {
             car.step(STEP, CarControl { brake: 1.0, ..CarControl::default() }, &mut world);
         }
-        assert!(car.tyres().iter().all(|t| t.wear > 0.0), "{:?}", car.tyres());
+        let wear = car.state().wheels.map(|wheel| wheel.tyre.wear());
+        assert!(wear.iter().all(|&wear| wear > 0.0), "{wear:?}");
         car.place(Some((&mut world, STEP)));
         assert_eq!(car.digest(), first);
     }
@@ -607,8 +610,8 @@ mod tests {
         let start = CarPose { position: [30.0, 40.0, height], orientation: [0.0, 0.0, 0.0, 1.0], velocity: [0.0; 3] };
         let mut car = physical(&spec, start);
         car.place(Some((&mut WallPlane::new(None), STEP)));
-        let (sound, at) = (car.sound(), car.pose().position);
-        for (k, wheel) in sound.wheels.iter().enumerate() {
+        let (heard, at) = (car.state(), car.pose().position);
+        for (k, wheel) in heard.wheels.iter().enumerate() {
             let [x, y, z] = wheel.at;
             // Forward is -y, left +x.
             let (left, ahead) = (x - at[0], at[1] - y);
@@ -628,10 +631,8 @@ mod tests {
         let mut car = physical(&spec, start);
         let mut world = WallPlane::new(None);
         let dt = 1.0 / 720.0;
-        let click = |car: &Physical| car.sound().driveline.shift;
-        let head = |car: &Physical| {
-            rbr_recording::read_f32(&car.frame_bytes(), super::super::payload::CAR_SEAT_HEAD + 4).unwrap()
-        };
+        let click = |car: &Physical| car.state().driveline.shift;
+        let head = |car: &Physical| car.body().shake[2][1];
         let mut rises = 0;
         for k in 0..720 {
             let was = click(&car);
@@ -649,9 +650,9 @@ mod tests {
         assert!((-0.05..-0.002).contains(&head(&car)), "{}", head(&car));
     }
 
-    /// The dash's oil and voltage are the car's own, the sound's voltage the same one.
+    /// The oil and the voltage are the car's own.
     #[test]
-    fn the_dash_reads_the_oil_and_the_voltage() {
+    fn the_gauges_read_the_oil_and_the_voltage() {
         let Some(spec) = checks_spec() else { return };
         let height = rerbr_car_physics::build(&spec).expect("the Golf builds").origin_height_at_init();
         let start = CarPose { position: [0.0, 0.0, height], orientation: [0.0, 0.0, 0.0, 1.0], velocity: [0.0; 3] };
@@ -659,14 +660,13 @@ mod tests {
         for _ in 0..200 {
             car.step(STEP, CarControl::default(), &mut WallPlane::new(None));
         }
-        let dash = car.dash_state();
-        let oil = dash.oil.expect("our car has oil");
-        assert!(dash.engine_runs && (80.0..100.0).contains(&oil.temperature), "{oil:?}");
+        let state = car.state();
+        let oil = state.engine.oil.expect("our car has oil");
+        assert!(state.engine.runs && (80.0..100.0).contains(&celsius(oil.temperature)), "{oil:?}");
         assert!((1.0..4.7).contains(&oil.pressure), "an idling engine's: {oil:?}");
-        let volts = dash.battery * rbr_recording::sound::BATTERY_SCALE;
-        assert!((volts - 13.8).abs() < 1e-4 && (car.sound().battery - volts).abs() < 1e-4, "{volts}");
+        assert_eq!(state.battery, 13.8);
         car.starter = STARTER_HOLD;
-        assert!((car.volts() - 10.5).abs() < 1e-4, "the starter pulls it down");
+        assert_eq!(car.state().battery, 10.5, "the starter pulls it down");
     }
 
     /// A low rock in the left front's way at 60 km/h: it stands against the wheel (the body passes over it), and the arm it

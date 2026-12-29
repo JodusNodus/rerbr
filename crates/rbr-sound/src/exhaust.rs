@@ -12,7 +12,7 @@
 //! the record says while the model's anti-lag runs (`Engine::anti_lag`); from its first run on, the burst
 //! plays each time that starts, and only then, so a car has one source of pops.
 
-use rbr_recording::sound::Sound;
+use rbr_recording::car::CarState;
 
 use crate::engine::Rng;
 use crate::voice::{Command, Repeat, Shot};
@@ -230,7 +230,7 @@ pub struct Exhaust {
     /// The last engine speed target, rpm (`+0x41750`, an int).
     rpm: i32,
     anti_lag: AntiLag,
-    /// An engine model's anti-lag has run ([`Engine::anti_lag`](rbr_recording::sound::Engine::anti_lag)).
+    /// An engine model's anti-lag has run ([`Engine::anti_lag`](rbr_recording::car::Engine::anti_lag)).
     model: bool,
     /// The last step played an anti-lag pop of the model's: an FMOD bank's backfire plays it ([`crate::fmod`]).
     pub model_pop: bool,
@@ -243,10 +243,16 @@ impl Exhaust {
     }
 
     /// The commands and damage-call codes of one step of `dt` seconds; `rand` stands for the original's `rand()`.
-    pub fn step(&mut self, sound: &Sound, dt: f32, mut rand: impl FnMut() -> u32) -> (Vec<Command>, Vec<u32>) {
+    pub fn step(
+        &mut self,
+        car: &CarState,
+        fires: u32,
+        dt: f32,
+        mut rand: impl FnMut() -> u32,
+    ) -> (Vec<Command>, Vec<u32>) {
         let mut out = Vec::new();
         let [exhaust, new, bangs] = self.counts;
-        let engine = &sound.engine;
+        let engine = &car.engine;
         if engine.anti_lag {
             // Its pops alone play while it runs, so a misfire's pop run ends.
             (self.model, self.run) = (true, None);
@@ -300,7 +306,7 @@ impl Exhaust {
             }
         }
         let mut calls = Vec::new();
-        if sound.fires > 0 {
+        if fires > 0 {
             calls.push(FIRE_CALL);
             out.push(Command::Effect { shot: Shot::Fire, gain: self.fire_gain, pitch: 1.0, repeat: Repeat::IfIdle });
         }
@@ -311,10 +317,10 @@ impl Exhaust {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rbr_recording::sound::Engine;
+    use rbr_recording::car::Engine;
 
-    fn sound(speed: f32, misfire: f32) -> Sound {
-        Sound { engine: Engine { speed, misfire, ..Engine::default() }, ..Sound::default() }
+    fn car(speed: f32, misfire: f32) -> CarState {
+        CarState { engine: Engine { speed, misfire, ..Engine::default() }, ..CarState::default() }
     }
 
     fn shots(out: &[Command]) -> Vec<(Shot, f32)> {
@@ -330,29 +336,29 @@ mod tests {
     fn the_misfire_pops_bangs_and_starts_a_run_that_plays_on_a_falling_engine() {
         let mut e = Exhaust::new([1.0; 4], [11, 11, 6]);
         // A run started while the engine speeds up ends at once.
-        assert_eq!(shots(&e.step(&sound(500.0, 0.8), 0.01, || 1).0).len(), 1);
+        assert_eq!(shots(&e.step(&car(500.0, 0.8), 0, 0.01, || 1).0).len(), 1);
         // 0.95 with the engine slowing: a pop from the fifth sample up at pitch 1.225, a bang, and run 1 (rand & 3),
         // whose first pop plays at once.
-        let (out, _) = e.step(&sound(490.0, 0.95), 0.01, || 1);
+        let (out, _) = e.step(&car(490.0, 0.95), 0, 0.01, || 1);
         assert_eq!(shots(&out), [(Shot::ExhaustPop(5), 1.225), (Shot::Bang(1), 1.0), (Shot::Pop(10), 1.0)]);
         // The engine slows on: the run goes on, its next pop 904 samples (2.05 steps) later.
-        let pops: Vec<_> = (0..4).map(|k| shots(&e.step(&sound(480.0 - k as f32, 0.0), 0.01, || 1).0)).collect();
+        let pops: Vec<_> = (0..4).map(|k| shots(&e.step(&car(480.0 - k as f32, 0.0), 0, 0.01, || 1).0)).collect();
         assert_eq!(pops.iter().map(Vec::len).collect::<Vec<_>>(), [0, 0, 1, 0]);
         assert_eq!(pops[2][0].0, Shot::Pop(9));
         // A steady engine ends it: the target with its fraction is above the last target, kept as an int.
-        assert!((0..100).all(|_| shots(&e.step(&sound(450.0, 0.0), 0.01, || 1).0).is_empty()));
+        assert!((0..100).all(|_| shots(&e.step(&car(450.0, 0.0), 0, 0.01, || 1).0).is_empty()));
     }
 
     #[test]
     fn a_lift_at_speed_crackles_until_the_throttle_comes_back() {
         let mut e = Exhaust::new([1.0; 4], [11, 11, 6]);
         let at = |throttle: f32, rpm: f32| {
-            let mut s = sound(rpm / RPM_PER_RAD, 0.0);
+            let mut s = car(rpm / RPM_PER_RAD, 0.0);
             (s.engine.throttle, s.engine.turbo_speed) = (throttle, 1.0);
             s
         };
-        let pops = |e: &mut Exhaust, s: &Sound, steps: usize| {
-            (0..steps).map(|_| shots(&e.step(s, 0.007, || 0).0).len()).sum::<usize>()
+        let pops = |e: &mut Exhaust, s: &CarState, steps: usize| {
+            (0..steps).map(|_| shots(&e.step(s, 0, 0.007, || 0).0).len()).sum::<usize>()
         };
         // Not armed yet: a closed throttle at speed is quiet.
         assert_eq!(pops(&mut e, &at(0.0, 6000.0), 50), 0);
@@ -378,12 +384,12 @@ mod tests {
     fn an_engine_model_s_anti_lag_alone_pops_once_it_has_run() {
         let mut e = Exhaust::new([1.0; 4], [11, 11, 6]);
         let at = |throttle: f32, anti_lag: bool| {
-            let mut s = sound(6000.0 / RPM_PER_RAD, 0.0);
+            let mut s = car(6000.0 / RPM_PER_RAD, 0.0);
             (s.engine.throttle, s.engine.anti_lag) = (throttle, anti_lag);
             s
         };
-        let run = |e: &mut Exhaust, s: &Sound, steps: usize| {
-            let out: Vec<_> = (0..steps).map(|_| (shots(&e.step(s, 0.007, || 0).0), e.model_pop)).collect();
+        let run = |e: &mut Exhaust, s: &CarState, steps: usize| {
+            let out: Vec<_> = (0..steps).map(|_| (shots(&e.step(s, 0, 0.007, || 0).0), e.model_pop)).collect();
             (out.iter().map(|(o, _)| o.len()).sum::<usize>(), out.iter().filter(|(_, p)| *p).count())
         };
         // One burst, popping at once, then [`GAP`] apart within [`BURST`] (1 to 8 pops
@@ -400,13 +406,13 @@ mod tests {
         run(&mut e, &at(1.0, false), 10);
         assert_eq!(run(&mut e, &at(0.0, false), 200), (0, 0));
         // A misfire still pops as before.
-        assert_eq!(run(&mut e, &sound(6000.0 / RPM_PER_RAD, 0.5), 1), (1, 0));
+        assert_eq!(run(&mut e, &car(6000.0 / RPM_PER_RAD, 0.5), 1), (1, 0));
     }
 
     #[test]
     fn a_fire_calls_6_and_burns() {
         let mut e = Exhaust::new([1.0; 4], [11, 11, 6]);
-        let (out, calls) = e.step(&Sound { fires: 1, ..Sound::default() }, 0.01, || 0);
+        let (out, calls) = e.step(&CarState::default(), 1, 0.01, || 0);
         assert_eq!(calls, [FIRE_CALL]);
         assert_eq!(shots(&out), [(Shot::Fire, 1.0)]);
     }

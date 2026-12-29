@@ -9,7 +9,7 @@ use rbr_formats::eng;
 /// rad/s to rpm (0x7319a4).
 const RPM_PER_RAD_S: f32 = 9.549_296;
 /// The rpm the slew target is clamped to (0x731cd4, 0x731cd8); below the low one the engine voice stops. The low one is
-/// the car's (`rbr_recording::sound::Engine::min_rpm`; the exe's is 500).
+/// the car's (`rbr_recording::car::Engine::min_rpm`; the exe's is 500).
 pub const MAX_RPM: f32 = 9000.0;
 /// The rpm the engine voice follows. Ours: the original clamps at [`MAX_RPM`] (0x731cd4), so a car revving past it
 /// stops rising in pitch. Above the highest bank the voice plays that bank alone ([`crossfade`]) and only the firing
@@ -47,7 +47,7 @@ pub struct EngineNoise {
 }
 
 impl EngineNoise {
-    pub fn of(engine: &rbr_recording::sound::Engine) -> EngineNoise {
+    pub fn of(engine: &rbr_recording::car::Engine) -> EngineNoise {
         let rpm = engine.speed * RPM_PER_RAD_S;
         let clamped = rpm.clamp(engine.min_rpm, RPM_CEILING);
         EngineNoise {
@@ -337,7 +337,7 @@ impl Engine {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rbr_recording::sound;
+    use rbr_recording::car;
 
     #[test]
     fn slew_moves_at_most_500_and_steps_over_the_table() {
@@ -355,15 +355,15 @@ mod tests {
     #[test]
     fn noise_clamps_and_truncates() {
         let cylinders = [true, false, false, false];
-        let engine = sound::Engine { speed: 200.0, throttle: 0.555, cylinders, ..sound::Engine::default() };
+        let engine = car::Engine { speed: 200.0, throttle: 0.555, cylinders, ..car::Engine::default() };
         let noise = EngineNoise::of(&engine);
         assert_eq!(noise.target_rpm, 1909);
         assert_eq!(noise.load, 55);
         assert_eq!(noise.cylinders, cylinders);
         assert!(!noise.stopped);
-        let idle = EngineNoise::of(&sound::Engine { speed: 10.0, ..engine });
+        let idle = EngineNoise::of(&car::Engine { speed: 10.0, ..engine });
         assert_eq!((idle.target_rpm, idle.stopped), (500, true));
-        assert_eq!(EngineNoise::of(&sound::Engine { speed: 3000.0, ..engine }).target_rpm, 20_000);
+        assert_eq!(EngineNoise::of(&car::Engine { speed: 3000.0, ..engine }).target_rpm, 20_000);
     }
 
     #[test]
@@ -385,7 +385,7 @@ mod tests {
     #[test]
     fn the_engine_keeps_rising_past_the_original_clamp() {
         let at = |rpm: f32| {
-            EngineNoise::of(&sound::Engine { speed: rpm / RPM_PER_RAD_S, ..sound::Engine::default() }).target_rpm
+            EngineNoise::of(&car::Engine { speed: rpm / RPM_PER_RAD_S, ..car::Engine::default() }).target_rpm
         };
         assert_eq!((at(11_000.0), at(40_000.0)), (11_000, RPM_CEILING as u32));
         // Above the top bank only the firing period shortens.

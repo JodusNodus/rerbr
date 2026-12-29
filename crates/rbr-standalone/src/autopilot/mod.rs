@@ -43,9 +43,8 @@
 
 use rbr_formats::trk::{DriveLineRecord, Vec3};
 use rbr_gameplay::control::QuantizedControl;
-use rbr_physics::step::runner;
 use rbr_recording::pose::CarPose;
-use rbr_recording::{CONTROL_BYTES, HEADER_BYTES, STEP_SECONDS, WHEELS, WHEEL_BYTES};
+use rbr_recording::STEP_SECONDS;
 
 mod drive;
 mod hairpin;
@@ -139,7 +138,7 @@ const FIRST: u32 = 2;
 /// The top gear the driver shifts to in a car with fewer: sixth ([`Driver::top_gear`]).
 const TOP_GEAR: u32 = 7;
 /// The gear words of a car with seven gears.
-const GEAR_WORDS: usize = rbr_recording::gearbox::GEARS;
+const GEAR_WORDS: usize = rbr_recording::car::GEARS;
 /// Steps driven on (braking) after the finish.
 const AFTER_FINISH: u32 = 300;
 /// The car counts as stuck, once it has moved faster than `MOVING` (m/s), while under `STUCK_SPEED` before the finish
@@ -200,8 +199,6 @@ const CIRCLE_RAMP: f32 = 0.5;
 /// The drive's gearbox gives the engine speed of the drive's speed in gear
 /// ([`rbr_physics::step::read::gearbox`]); the drive state's engine speed is what the
 /// VCU reads ([`rbr_physics::step::read::drive_engine_speed`]).
-/// An answer's frame (`live/`); the HUD2 record follows it, with the gear as its word 1.
-const FRAME_BYTES: usize = HEADER_BYTES + CONTROL_BYTES + runner::CAR_BYTES + WHEELS * WHEEL_BYTES;
 /// `--aim`: the controller steers at the point instead of the driveline while it is closer than `AIM_RANGE` metres and
 /// ahead; the drive ends `AIM_AFTER` steps after the car first comes within `AIM_HIT` metres of it.
 const AIM_RANGE: f32 = 60.0;
@@ -1312,7 +1309,7 @@ impl<'a> Driver<'a> {
         if knots.len() < 2 {
             return None;
         }
-        let ratios = rbr_physics::step::read::gearbox(live.runner()).ratios.to_vec();
+        let ratios = rbr_physics::step::read::gearbox(live.runner()).gears.to_vec();
         let torque_peak = start::torque_peak(&knots);
         Some(start::Curve { knots, ratios, torque_peak })
     }

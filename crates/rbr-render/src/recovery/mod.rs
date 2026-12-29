@@ -57,7 +57,7 @@ pub const REACH: f32 = 13.0;
 pub struct Call {
     /// The drive's time then, seconds.
     pub at: f64,
-    /// It did not stand on its wheels ([`crate::characters::scripted::Assist::emitted`]'s code 1).
+    /// It did not stand on its wheels ([`crate::characters::scripted::emitted`]'s code 1).
     pub over: bool,
     /// The side it lay on (1 left, -1 right), when on one.
     pub side: Option<f32>,

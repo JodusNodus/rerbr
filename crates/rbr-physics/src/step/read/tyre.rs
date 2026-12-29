@@ -17,30 +17,6 @@ pub fn tyre_terms(runner: &Runner) -> Vec<(usize, Option<f32>)> {
         .collect()
 }
 
-/// Each wheel's tyre temperatures and wear for the HUD (TYR1), from the tyre after the step; zeros for a wheel not
-/// built.
-pub fn tyre_temperatures(runner: &Runner) -> [rbr_recording::tyre::Tyre; 4] {
-    state(runner, |s| {
-        s.wheels().map(|wheel| {
-            if wheel == 0 || !s.tyre_built(wheel) {
-                return rbr_recording::tyre::Tyre::default();
-            }
-            let tyre = s.tyre(wheel);
-            let (axis, friction) = (&tyre.setup.temperature_axis, &tyre.setup.rubber_friction_by_temperature);
-            let best = (0..friction.count() as i32)
-                .max_by(|a, b| friction.at(*a).unwrap_or(0.0).total_cmp(&friction.at(*b).unwrap_or(0.0)));
-            let mean = |values: &[f32]| values.iter().sum::<f32>() / values.len() as f32;
-            rbr_recording::tyre::Tyre {
-                surface: mean(&tyre.state.surface_temperature),
-                tread: tyre.state.tread_temperature,
-                grip: tyre.scratch.temperature_grip,
-                optimum: best.and_then(|i| axis.at(i)).unwrap_or(0.0),
-                wear: mean(&tyre.scratch.wear),
-            }
-        })
-    })
-}
-
 /// Each wheel's first material tag as the last probe blend left it (`CWheel::Unk9900`'s stored first tag);
 /// `None` for a wheel not built.
 pub fn wheel_surface_tags(runner: &Runner) -> [Option<u32>; 4] {
