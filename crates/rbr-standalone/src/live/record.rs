@@ -1,13 +1,14 @@
 //! An answer's records beside the car's picture: the race's end and its page, the pause menu, the school, the laps, the
-//! flow and the dash.
+//! flow and the course.
 
-use super::picture::dash;
+use super::picture::course;
 use super::{Live, RallyNext};
 use crate::physics::{chain, why};
 use rbr_gameplay::flow::{EndPage, FlowEvents, Message, StageEnd};
 use rbr_gameplay::markers::PaceCallout;
 use rbr_gameplay::stage::State;
-use rbr_recording::dash::Dash;
+use rbr_recording::car::Body;
+use rbr_recording::course::Course;
 use rbr_recording::flow::{Flow, MessageBox};
 use rbr_recording::laps::Laps;
 use rbr_recording::menu::Menu;
@@ -187,23 +188,22 @@ impl<'a> Live<'a> {
         }
     }
 
-    /// The dash record now (`dash`), with the step's signals and callouts.
-    pub(super) fn dash(&self, signals: (Option<[u32; 2]>, Option<u32>), pace: &[&PaceCallout]) -> Dash {
+    /// The course for a car at `body` ([`course`]), with the step's callouts.
+    pub(super) fn course(&self, body: &Body, pace: &[&PaceCallout]) -> Course {
         let jumped = self.game.race_clock().jumped;
-        let mut dash = dash(
-            &self.car_data().dash,
+        let mut course = course(
+            body,
             &self.stage.track,
             &self.track,
             self.game.markers().keys(),
-            signals,
             pace,
             self.game.assist_settings().false_start_warning(jumped),
             self.time_of_day.map(|t| t as f32),
         );
         if self.game.free_roam() {
-            dash.wrong_way = false;
+            course.wrong_way = false;
         }
-        dash
+        course
     }
 
     /// Where a step's panic stopped the run: the step, the reason, the call chain and the bindings run in the step.

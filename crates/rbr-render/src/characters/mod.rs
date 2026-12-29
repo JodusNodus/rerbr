@@ -48,8 +48,9 @@ use load::{Loaded, Report};
 use rbr_formats::data::Data;
 use rbr_formats::markers::{AnimationTrigger, NamedTrigger, PlainTrigger};
 use rbr_formats::trk::DriveLineRecord;
+use rbr_recording::car::Assist;
 use script::{Host, Lua, Value};
-use scripted::{Assist, Event, HostCall};
+use scripted::{Event, HostCall};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -86,7 +87,7 @@ struct Actor {
 
 /// The car on the driveline for one frame: its driveline distance `x` and its speed along the driveline `v`, and for
 /// the scripted events its position on the driveline (`CCar+0x17c`), its stage position, the driveline's direction
-/// there (stage axes) and the outside assistance's car words.
+/// there (stage axes) and the outside assistance.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct OnLine {
     pub distance: f32,
@@ -94,7 +95,7 @@ pub struct OnLine {
     pub track: f32,
     pub position: Vec3,
     pub direction: Vec3,
-    pub assist: Option<Assist>,
+    pub assist: Assist,
     /// The physics body's frame to stage space.
     pub body: Mat4,
 }

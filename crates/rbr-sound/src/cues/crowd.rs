@@ -89,7 +89,7 @@ impl Crowd {
 
         self.fans += at.dt;
         self.near.resize(people.len(), false);
-        let fast = at.sound.speed.abs() > PASS_SPEED;
+        let fast = at.car.speed.abs() > PASS_SPEED;
         for (k, group) in people.iter().enumerate() {
             let d = distance(scene.car, group.at);
             let near = d < PASS[usize::from(self.near[k])];
@@ -132,7 +132,7 @@ impl Crowd {
 
 #[cfg(test)]
 mod tests {
-    use rbr_recording::sound::Sound;
+    use rbr_recording::car::CarState;
 
     use super::super::tests::{gain, step};
     use super::*;
@@ -146,14 +146,14 @@ mod tests {
     /// The car (and the camera in it) driving along x at 20 m/s from `from` for `steps` steps of 0.05 s: every
     /// command, with its step.
     fn drive(crowd: &mut Crowd, people: &[Group], from: f32, steps: usize) -> Vec<(usize, Command)> {
-        let sound = Sound { speed: 20.0, ..Sound::default() };
+        let state = CarState { speed: 20.0, ..CarState::default() };
         let context = Context { people: people.into(), ..Context::default() };
         (0..steps)
             .flat_map(|k| {
                 let x = from + k as f32;
                 let scene = Scene { listener: [x, 0.0, 1.0], car: [x, 0.0, 0.0], ..Scene::default() };
                 let mut out = Vec::new();
-                crowd.step(&Step { dt: 0.05, ..step(&sound, &scene, &context) }, &mut out);
+                crowd.step(&Step { dt: 0.05, ..step(&state, &scene, &context) }, &mut out);
                 out.into_iter().map(move |c| (k, c))
             })
             .collect()
@@ -186,10 +186,10 @@ mod tests {
 
     #[test]
     fn the_people_at_a_righted_car_cheer() {
-        let sound = Sound::default();
+        let state = CarState::default();
         let cheering = Some(group(Role::Spectator, 0.0, 5));
         let mut out = Vec::new();
-        Crowd::default().step(&step(&sound, &Scene::default(), &Context { cheering, ..Context::default() }), &mut out);
+        Crowd::default().step(&step(&state, &Scene::default(), &Context { cheering, ..Context::default() }), &mut out);
         let bed = out.iter().find_map(|c| gain(&[*c], Extra::Spectators)).unwrap();
         assert!(bed > 0.4, "{bed}");
         assert_eq!(count(&out.into_iter().map(|c| (0, c)).collect::<Vec<_>>(), Extra::AirHorn), 0);
@@ -217,11 +217,11 @@ mod tests {
 
     #[test]
     fn a_car_standing_by_a_group_is_no_pass() {
-        let sound = Sound::default();
+        let state = CarState::default();
         let context = Context { people: [group(Role::Photographer, 0.0, 1)].into(), ..Context::default() };
         let mut crowd = Crowd::default();
         let mut out = Vec::new();
-        (0..100).for_each(|_| crowd.step(&step(&sound, &Scene::default(), &context), &mut out));
+        (0..100).for_each(|_| crowd.step(&step(&state, &Scene::default(), &context), &mut out));
         assert_eq!(out.iter().filter(|c| gain(&[**c], Extra::Shutter).is_some()).count(), 0);
     }
 }

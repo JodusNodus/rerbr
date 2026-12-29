@@ -19,7 +19,6 @@ use rbr_formats::data::Data;
 use rbr_input::controls::{Controls, SELECT_GEAR};
 use rbr_recording::camera::MODE_START_ORBIT;
 use rbr_recording::splits::{Mark, Split, Splits, Standing, Verdict};
-use rbr_recording::{pose, Frames};
 use rbr_render::camera::FreeFly;
 use rbr_render::coords::FOV_DEGREES;
 use rbr_render::hud::model::{CarStatus, HudView, Lamp};
@@ -79,16 +78,16 @@ fn main() -> Result<(), Box<dyn Error>> {
         } else if k < CUTS {
             Controls { brake: 1.0, ..forward }
         } else if turned {
-            Controls { throttle: if live.hud.speed < 3.4 { 0.45 } else { 0.0 }, ..forward }
+            Controls { throttle: if live.hud.car.speed < 3.4 { 0.45 } else { 0.0 }, ..forward }
         } else if cut.is_multiple_of(2) {
             Controls { throttle: 0.35, steering: 1.0, ..forward }
         } else {
             Controls { throttle: 0.35, steering: -1.0, ..back }
         };
-        let frame = drive(&mut live, &controls)?;
+        drive(&mut live, &controls)?;
         if live.hud_model.view().wrong_way.is_some_and(|a| a >= 0.95) {
-            eprintln!("payload {k}: wrong way, speed {:.1} m/s", live.hud.speed);
-            shoot(&readout(&live, &controls), chase(&frame), &out.join("wrong-way.png"))?;
+            eprintln!("payload {k}: wrong way, speed {:.1} m/s", live.hud.car.speed);
+            shoot(&readout(&live, &controls), chase(&live), &out.join("wrong-way.png"))?;
             shot = true;
             break;
         }
@@ -102,10 +101,10 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut live = spawn(&["--championship", "rookie"])?;
     for k in 0..400 {
         let controls = Controls { throttle: 0.3, flags: SELECT_GEAR, gear: 2, ..Controls::default() };
-        let frame = drive(&mut live, &controls)?;
+        drive(&mut live, &controls)?;
         if live.hud_model.view().warning.is_some_and(|(_, a)| a >= 0.5) {
             eprintln!("payload {k}: false-start warning {:?}", live.hud_model.view().warning);
-            shoot(&readout(&live, &controls), chase(&frame), &out.join("false-start-warning.png"))?;
+            shoot(&readout(&live, &controls), chase(&live), &out.join("false-start-warning.png"))?;
             break;
         }
     }
@@ -184,8 +183,9 @@ fn spawn(extra: &[&str]) -> Result<Live, Box<dyn Error>> {
 }
 
 /// One payload of `controls`; the answer's frame.
-fn drive(live: &mut Live, controls: &Controls) -> Result<Vec<u8>, Box<dyn Error>> {
-    Ok(live.step_payload(&controls.payload())?)
+fn drive(live: &mut Live, controls: &Controls) -> Result<(), Box<dyn Error>> {
+    live.step_payload(&controls.payload())?;
+    Ok(())
 }
 
 /// The viewer's readout for a live frame (`viewer/draw.rs`'s `readout`).
@@ -193,7 +193,7 @@ fn readout(live: &Live, controls: &Controls) -> Readout {
     let hud = live.hud;
     Readout {
         time: 0.0,
-        speed: hud.speed,
+        speed: hud.car.speed,
         mph: false,
         fps: None,
         gear: Some(hud.gear_label()),
@@ -210,10 +210,9 @@ fn readout(live: &Live, controls: &Controls) -> Readout {
     }
 }
 
-/// A chase camera behind the answer's car.
-fn chase(frame: &[u8]) -> Option<FreeFly> {
-    let frame = Frames::new(frame).next()?.ok()?;
-    let car = pose::car_pose(frame.car)?;
+/// A chase camera behind the car.
+fn chase(live: &Live) -> Option<FreeFly> {
+    let car = live.hud.car.body.pose;
     let position = Vec3::new(car.position[0], car.position[2], car.position[1]);
     let forward = car.rotate([0.0, -1.0, 0.0]);
     let forward = Vec3::new(forward[0], forward[2], forward[1]).normalize();

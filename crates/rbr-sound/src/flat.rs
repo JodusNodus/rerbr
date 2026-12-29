@@ -2,7 +2,7 @@
 //! as a whole one while the tyre holds together. Once it has come apart, its rags beat the road with every turn of the
 //! wheel, and on loose ground the bare rim ploughs. Pure.
 
-use rbr_recording::sound::Flat;
+use rbr_recording::car;
 use rbr_recording::WHEELS;
 
 use crate::cabin::Wheel;
@@ -19,12 +19,12 @@ pub(crate) const FULL_LOAD: f32 = 2000.0;
 pub(crate) struct Flats([f32; WHEELS]);
 
 impl Flats {
-    /// Gives the `wheels` of a step of `dt` seconds what is left of their tyres.
-    pub(crate) fn step(&mut self, flat: &[Flat; WHEELS], wheels: &mut [Wheel; WHEELS], dt: f32) {
-        for ((run, flat), wheel) in self.0.iter_mut().zip(flat).zip(wheels) {
-            *run = if flat.lost > LIMP { *run + wheel.speed * dt } else { 0.0 };
+    /// Gives the cabin's `wheels` of a step of `dt` seconds what is left of the `car`'s tyres.
+    pub(crate) fn step(&mut self, car: &[car::Wheel; WHEELS], wheels: &mut [Wheel; WHEELS], dt: f32) {
+        for ((run, flat), wheel) in self.0.iter_mut().zip(car).zip(wheels) {
+            *run = if flat.air_lost > LIMP { *run + wheel.speed * dt } else { 0.0 };
             wheel.torn = ramp(APART, *run);
-            wheel.rim = wheel.torn * ramp([0.0, FULL_LOAD], flat.rim);
+            wheel.rim = wheel.torn * ramp([0.0, FULL_LOAD], flat.rim_load);
         }
     }
 }
@@ -38,8 +38,9 @@ mod tests {
         let mut flats = Flats::default();
         let mut run = |lost, seconds| {
             let mut wheels = [Wheel { speed: 20.0, ..Wheel::default() }; WHEELS];
-            let flat = [Flat::default(), Flat { lost, rim: FULL_LOAD / 2.0 }, Flat::default(), Flat::default()];
-            flats.step(&flat, &mut wheels, seconds);
+            let mut car = [car::Wheel::default(); WHEELS];
+            (car[1].air_lost, car[1].rim_load) = (lost, FULL_LOAD / 2.0);
+            flats.step(&car, &mut wheels, seconds);
             assert_eq!((wheels[0].torn, wheels[0].rim), (0.0, 0.0), "a whole tyre");
             (wheels[1].torn, wheels[1].rim)
         };

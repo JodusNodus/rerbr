@@ -182,7 +182,7 @@ fn a_hard_landing_cuts_a_tyre_a_kerb_does_not_and_the_carried_puncture_starts_th
         // A restart gives the stage's start back: its own state, the carried puncture and not the drive's.
         p.place(None);
         assert!(p.car.tyre_deflation().iter().zip(&repeat).all(|(a, b)| (a - b).abs() < 0.02));
-        assert_eq!(p.tyres().map(|tyre| tyre.lost), p.car.tyre_deflation(), "what the sound reads");
+        assert_eq!(p.state().wheels.map(|wheel| wheel.air_lost), p.car.tyre_deflation(), "what the sound reads");
     });
 }
 

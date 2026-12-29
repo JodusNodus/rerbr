@@ -1,10 +1,8 @@
-use crate::car_body::layout::wheel_list_at;
 use crate::spring_damper::DamperSignal;
-use crate::wheel::layout::{slot as wheel_slot, WheelStore, DAMPER_SIGNAL, STRUT, STRUT_VEL, TYRE_SCRATCH};
-use rbr_recording::sound::DAMPER_WORDS;
+use crate::wheel::layout::{slot as wheel_slot, WheelStore, STRUT, TYRE_SCRATCH};
 
 use super::state;
-use crate::step::runner::{Runner, CAR_PTR};
+use crate::step::runner::Runner;
 
 /// The tyre terms of the last step by wheel index: each kept term with the wheel whose scratch it ran on.
 pub fn tyre_terms(runner: &Runner) -> Vec<(usize, Option<f32>)> {
@@ -17,31 +15,6 @@ pub fn tyre_terms(runner: &Runner) -> Vec<(usize, Option<f32>)> {
             Some((k, term))
         })
         .collect()
-}
-
-/// Each wheel's tyre temperatures and wear for the HUD (TYR1), from the tyre after the step; zeros for a wheel not
-/// built.
-pub fn tyre_temperatures(runner: &Runner) -> [rbr_recording::tyre::Tyre; 4] {
-    state(runner, |s| {
-        s.wheels().map(|wheel| {
-            if wheel == 0 || !s.tyre_built(wheel) {
-                return rbr_recording::tyre::Tyre::default();
-            }
-            let tyre = s.tyre(wheel);
-            let (axis, friction) = (&tyre.setup.temperature_axis, &tyre.setup.rubber_friction_by_temperature);
-            let best = (0..friction.count() as i32)
-                .max_by(|a, b| friction.at(*a).unwrap_or(0.0).total_cmp(&friction.at(*b).unwrap_or(0.0)));
-            let mean = |values: &[f32]| values.iter().sum::<f32>() / values.len() as f32;
-            rbr_recording::tyre::Tyre {
-                surface: mean(&tyre.state.surface_temperature),
-                tread: tyre.state.tread_temperature,
-                grip: tyre.scratch.temperature_grip,
-                optimum: best.and_then(|i| axis.at(i)).unwrap_or(0.0),
-                wear: mean(&tyre.scratch.wear),
-                lost: 0.0,
-            }
-        })
-    })
 }
 
 /// Each wheel's first material tag as the last probe blend left it (`CWheel::Unk9900`'s stored first tag);
@@ -86,59 +59,33 @@ pub fn hub_offsets(runner: &Runner) -> [f32; 4] {
     })
 }
 
-/// A damper signal as SND1's five words.
-fn signal_words(signal: DamperSignal) -> [u32; DAMPER_WORDS] {
-    [
-        signal.owner_id,
-        signal.peak_velocity.to_bits(),
-        signal.bump_velocity.to_bits(),
-        signal.droop_velocity.to_bits(),
-        signal.valid as u32,
-    ]
-}
-
-/// SND1's damper words and strut velocities of `wheels` for a frame: each wheel's emitted damper payload in
-/// `events` (by strut), else what `rest` gives for the wheel (its signal words and strut velocity as they stand).
+/// Each of `wheels`' strut velocity and damper signal for a frame: the payload its strut emitted (`events`, by strut),
+/// whose peak is the frame's velocity, else what `rest` reads of the wheel as it stands.
 fn damper_frame_of(
     wheels: [u32; 4],
     events: &[(u32, DamperSignal)],
-    mut rest: impl FnMut(u32) -> ([u32; DAMPER_WORDS], f32),
-) -> ([[u32; DAMPER_WORDS]; 4], [f32; 4]) {
-    let frames = wheels.map(|wheel| match events.iter().find(|&&(strut, _)| strut == wheel + STRUT) {
-        Some(&(_, signal)) => (signal_words(signal), signal.peak_velocity),
+    mut rest: impl FnMut(u32) -> (f32, DamperSignal),
+) -> [(f32, DamperSignal); 4] {
+    wheels.map(|wheel| match events.iter().find(|&&(strut, _)| strut == wheel + STRUT) {
+        Some(&(_, signal)) => (signal.peak_velocity, signal),
         None => rest(wheel),
-    });
-    (frames.map(|(words, _)| words), frames.map(|(_, velocity)| velocity))
+    })
 }
 
-/// SND1's damper words and strut velocities for a frame: each wheel's emitted damper payload, falling back to its
-/// strut's signal and its strut velocity for a strut with no event.
-pub fn damper_frame(runner: &Runner, events: &[(u32, DamperSignal)]) -> ([[u32; DAMPER_WORDS]; 4], [f32; 4]) {
+/// Each wheel's strut velocity and damper signal for a frame of the sound: the damper payload its strut emitted
+/// (`events`), falling back to the strut's velocity and signal for one with no event.
+pub fn damper_frame(runner: &Runner, events: &[(u32, DamperSignal)]) -> [(f32, DamperSignal); 4] {
     state(runner, |s| {
         damper_frame_of(s.wheels(), events, |wheel| {
-            let words = if wheel == 0 { [0; DAMPER_WORDS] } else { signal_words(s.strut(wheel).controller.signal) };
-            (words, s.wheel_view().get(wheel, wheel_slot::strut_velocity))
+            let signal = if wheel == 0 { DamperSignal::default() } else { s.strut(wheel).controller.signal };
+            (s.wheel_view().get(wheel, wheel_slot::strut_velocity), signal)
         })
     })
 }
 
-/// [`damper_frame`] on an image alone, for the standalone's tests (which build a `Mem` directly).
-pub fn damper_frame_mem(mem: &crate::mem::Mem, events: &[(u32, DamperSignal)]) -> ([[u32; DAMPER_WORDS]; 4], [f32; 4]) {
-    let car = mem.u32(CAR_PTR);
-    let wheels = std::array::from_fn(|k| mem.u32(wheel_list_at(car, k as u32)));
-    damper_frame_of(wheels, events, |wheel| {
-        let words = if wheel == 0 {
-            [0; DAMPER_WORDS]
-        } else {
-            std::array::from_fn(|i| mem.u32(wheel + DAMPER_SIGNAL + 4 * i as u32))
-        };
-        (words, mem.f32(wheel + STRUT_VEL))
-    })
-}
-
-/// SND1's damper payloads for a frame, with the wheel frame finish's damper reset the physics step does not run:
-/// the reset, then the emitted signals' frame.
-pub fn damper_payloads(runner: &Runner) -> ([[u32; DAMPER_WORDS]; 4], [f32; 4]) {
+/// [`damper_frame`] with the wheel frame finish's damper reset, which the physics step does not run: the reset, then
+/// the emitted signals' frame.
+pub fn damper_payloads(runner: &Runner) -> [(f32, DamperSignal); 4] {
     let struts = state(runner, |s| s.wheels()).map(|wheel| wheel + STRUT);
     runner.reset_strut_dampers(struts);
     damper_frame(runner, &runner.take_damper_signals())
@@ -154,4 +101,18 @@ pub fn damper_peaks(runner: &Runner) -> [f32; 4] {
 /// Each wheel's tyre scratch, for the replay trace's wheel columns.
 pub fn replay_scratches(runner: &Runner) -> [crate::tyre::layout::Scratch; 4] {
     state(runner, |s| s.wheels().map(|wheel| s.tyre(wheel).scratch))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_strut_s_emitted_payload_stands_for_what_its_wheel_reads() {
+        let stands = (2.5, DamperSignal { bump_velocity: 1.0, valid: 1, ..DamperSignal::default() });
+        let sent = DamperSignal { peak_velocity: 3.5, bump_velocity: 0.5, valid: 1, ..DamperSignal::default() };
+        let wheels = [0x20000, 0x21000, 0x22000, 0x23000];
+        let frame = damper_frame_of(wheels, &[(wheels[1] + STRUT, sent)], |_| stands);
+        assert_eq!(frame, [stands, (3.5, sent), stands, stands]);
+    }
 }

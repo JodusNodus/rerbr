@@ -105,7 +105,27 @@ pub fn put_wheel_pose(wheel: &mut [u8], pose: &WheelPose) {
     put(wheel, WHEEL_STRUT_TRAVEL, [pose.strut_travel]);
 }
 
-/// The car's solid motion in the image's units: the pose and velocities the dash and telemetry read after a step.
+/// The rotation matrix of the quaternion `[x, y, z, w]` ([`CarPose::rotate`]'s): car to world.
+fn matrix([x, y, z, w]: [f32; 4]) -> [[f32; 3]; 3] {
+    [
+        [1.0 - 2.0 * (y * y + z * z), 2.0 * (x * y - z * w), 2.0 * (x * z + y * w)],
+        [2.0 * (x * y + z * w), 1.0 - 2.0 * (x * x + z * z), 2.0 * (y * z - x * w)],
+        [2.0 * (x * z - y * w), 2.0 * (y * z + x * w), 1.0 - 2.0 * (x * x + y * y)],
+    ]
+}
+
+/// A world vector in the axes of a car turned by `orientation`.
+pub fn to_car(orientation: [f32; 4], v: [f32; 3]) -> [f32; 3] {
+    let m = matrix(orientation);
+    std::array::from_fn(|j| m[0][j] * v[0] + m[1][j] * v[1] + m[2][j] * v[2])
+}
+
+/// A vector in that car's axes in the world's.
+pub fn to_world(orientation: [f32; 4], v: [f32; 3]) -> [f32; 3] {
+    matrix(orientation).map(|row| row[0] * v[0] + row[1] * v[1] + row[2] * v[2])
+}
+
+/// The car's solid motion in the image's units, in the world: its pose, velocities and accelerations after a step.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CarMotion {
     pub position: [f32; 3],

@@ -108,7 +108,7 @@ pub struct Drove {
 }
 
 /// `--aim`'s coast: `steps` frames after `step` (the one the step stopped at), each `frame` (the last good step's,
-/// without its HUD record) with its steps and the control `q` without gear pulses. Returns the frames written.
+/// with its steps and the control `q` without gear pulses. Returns the frames written.
 fn coast(
     file: &mut impl Write,
     frame: &[u8],
@@ -327,7 +327,8 @@ pub fn drive(
     let mut off_road = 0;
     for k in 0..steps {
         let step = start + k;
-        let answer = live.answer(&control)?;
+        let pre = live.next_step();
+        live.answer(&control)?;
         if live.stopped() {
             drove.end = format!("the step stopped at step {step} (stderr)");
             if let (Some(aim), Some((frame, q))) = (aim, &last) {
@@ -336,7 +337,8 @@ pub fn drive(
             }
             break;
         }
-        file.write_all(&answer[..FRAME_BYTES]).map_err(failed)?;
+        let frame = live.recording_frame(pre, &control);
+        file.write_all(&frame).map_err(failed)?;
         drove.steps += 1;
         if let Some(log) = &mut steer_log {
             log.frame(live.runner(), step, &live.take_steer_torques(), &[])?;
@@ -486,7 +488,7 @@ pub fn drive(
             driver.control(step + 1, &sense, finished)
         };
         rbr_physics::engine_driveline::layout::car::set_brake_scale(driver.brake_scale());
-        last = Some((answer[..FRAME_BYTES].to_vec(), q));
+        last = Some((frame, q));
         if k % 500 == 0 {
             eprintln!(
                 "autopilot: step {step}: at {:.1} of {:.1} m, {off:.1} m off the driveline, {speed:.1} m/s (target {:.1}), gear {}, engine {:.0} rad/s, steering {}, {height:.1} m above the driveline, at {:.0},{:.0},{:.1}",
@@ -518,19 +520,18 @@ pub fn drive(
             eprintln!("autopilot: step {step}: tyre image written to {}", path.display());
         }
     }
-    // NGP's tyres at the end of the run (the HUD's record: the skin's mean and the tread's temperature, the mean wear):
-    // a cross-check for the physical car's, never a source.
-    for (name, t) in ["front left", "front right", "rear left", "rear right"]
-        .iter()
-        .zip(rbr_physics::step::read::tyre_temperatures(live.runner()))
-    {
+    // NGP's tyres at the end of the run (the skin's mean and the tread's temperature, the mean wear): a cross-check for the
+    // physical car's, never a source.
+    for (name, wheel) in ["front left", "front right", "rear left", "rear right"].iter().zip(live.car().wheels) {
+        let t = wheel.tyre;
         if t.tread > 0.0 {
+            let skin = t.sectors.iter().map(|sector| sector.temperature).sum::<f32>() / t.sectors.len() as f32;
             eprintln!(
                 "autopilot: NGP's {name} tyre: tread {:.1} C, skin {:.1} C, grip {:.3}, worn {:.2} % of the tread",
                 t.tread - 273.15,
-                t.surface - 273.15,
+                skin - 273.15,
                 t.grip,
-                100.0 * t.wear
+                100.0 * t.wear()
             );
         }
     }

@@ -12,13 +12,12 @@
 //!
 //! Simplified is NGP's: the direct gear actions select their gear at once (`bindings`).
 //!
-//! The gear speeds come from the live process's gearbox record (`rbr_recording::gearbox`), the engaged gear from its
-//! HUD record. The lever's gear is the first direct gear action held, as the player bound them. With the lever out of
+//! The gear speeds and the engaged gear come from the live process's car ([`rbr_recording::car::Driveline`]). The lever's gear is the first direct gear action held, as the player bound them. With the lever out of
 //! gear and neutral not bound, the gear comes out when it can (`Bindings::neutral_on_release`).
 
 use crate::bindings::Action;
 use crate::controls::{Controls, GEAR_DOWN, GEAR_UP};
-use rbr_recording::gearbox::Gearbox;
+use rbr_recording::car::Ratios;
 use std::f32::consts::TAU;
 
 /// The gear words (`Controls::gear`): 0 reverse, 1 neutral, 2 first.
@@ -178,7 +177,7 @@ pub struct Inputs {
     /// rad/s.
     pub engine_speed: f32,
     /// `None` before the live process's first frame.
-    pub gearbox: Option<Gearbox>,
+    pub ratios: Option<Ratios>,
 }
 
 /// The shifter's state between frames.
@@ -212,7 +211,7 @@ impl Shifter {
         let dt = self.last.map_or(0.0, |last| (now - last).clamp(0.0, MAX_FRAME));
         self.last = Some(now);
         self.grind = None;
-        let gearbox = inputs.gearbox?;
+        let ratios = inputs.ratios?;
         let engaged = match self.selected {
             Some((gear, at)) if gear != inputs.engaged && now - at < SELECT_WAIT => gear,
             _ => {
@@ -223,11 +222,11 @@ impl Shifter {
         let clutch = inputs.clutch > CLUTCH_IN;
         let lever = inputs.lever.or(self.auto_neutral.then_some(NEUTRAL));
         let synchronising = lever.filter(|&g| g > NEUTRAL && self.gearbox.engagement == Engagement::Synchro);
-        self.shaft = match (clutch, engaged, synchronising.and_then(|g| gearbox.engine_speed(g))) {
+        self.shaft = match (clutch, engaged, synchronising.and_then(|g| ratios.engine_speed(g))) {
             (false, _, _) => inputs.engine_speed,
             (true, NEUTRAL, Some(target)) => approach(self.shaft, target, SYNCHRO_RATE * dt),
             (true, NEUTRAL, None) => self.shaft * (-dt / SPIN_DOWN).exp(),
-            (true, gear, _) => gearbox.engine_speed(gear).unwrap_or(0.0),
+            (true, gear, _) => ratios.engine_speed(gear).unwrap_or(0.0),
         };
         // Out of gear with neutral bound, the gear stays in.
         let lever = lever?;
@@ -238,10 +237,10 @@ impl Shifter {
             return (clutch || inputs.throttle <= LIFT_THROTTLE).then(|| self.select(NEUTRAL, now));
         }
         // A gear the car does not have stays out, as `CDrive::M6840` would turn it into neutral.
-        let target = gearbox.engine_speed(lever)?;
+        let target = ratios.engine_speed(lever)?;
         let (error, matched, grinds) = if lever == REVERSE {
             // Reverse turns the shaft backwards while the car rolls forward, and the engine's way while it rolls back.
-            let over = self.shaft + target.copysign(gearbox.drive_speed);
+            let over = self.shaft + target.copysign(ratios.drive_speed);
             let matched = match (clutch, self.gearbox.engagement) {
                 (false, _) => over.abs() <= REVERSE_MATCH,
                 // The gears pick up a free shaft slower than them.
@@ -292,12 +291,12 @@ mod tests {
     use super::*;
 
     /// A five-speed: reverse, neutral, first to fifth, at a drive speed of 100 (first gear 300 rad/s).
-    fn gearbox() -> Gearbox {
-        Gearbox { drive_speed: 100.0, count: 7, ratios: [-3.0, 0.0, 3.0, 2.0, 1.5, 1.2, 1.0, 0.0, 0.0] }
+    fn ratios() -> Ratios {
+        Ratios { drive_speed: 100.0, count: 7, gears: [-3.0, 0.0, 3.0, 2.0, 1.5, 1.2, 1.0, 0.0, 0.0] }
     }
 
     fn inputs(lever: Option<u8>, engaged: u8, engine_speed: f32) -> Inputs {
-        Inputs { lever, engaged, clutch: 0.0, throttle: 0.0, engine_speed, gearbox: Some(gearbox()) }
+        Inputs { lever, engaged, clutch: 0.0, throttle: 0.0, engine_speed, ratios: Some(ratios()) }
     }
 
     fn shifter(engagement: Engagement) -> Shifter {
@@ -361,8 +360,8 @@ mod tests {
     /// The lever in reverse, out of gear, the engine at 1100 rpm and the car rolling at `drive_speed` (reverse turns
     /// the shaft at three times it).
     fn reverse(clutch: f32, drive_speed: f32) -> Inputs {
-        let gearbox = Some(Gearbox { drive_speed, ..gearbox() });
-        Inputs { clutch, gearbox, ..inputs(Some(REVERSE), NEUTRAL, rpm(1100.0)) }
+        let ratios = Some(Ratios { drive_speed, ..ratios() });
+        Inputs { clutch, ratios, ..inputs(Some(REVERSE), NEUTRAL, rpm(1100.0)) }
     }
 
     /// How long the clutch is in until reverse goes in, the shaft at `shaft` rpm to start with; `None` after 10 s.
@@ -424,7 +423,7 @@ mod tests {
         assert_eq!(s.update(0.0, inputs(None, 3, 200.0)), None);
         // Before the first frame nothing happens; a gear the car does not have stays out.
         let mut s = shifter(Engagement::Synchro);
-        assert_eq!(s.update(0.0, Inputs { gearbox: None, ..inputs(None, 3, 200.0) }), None);
+        assert_eq!(s.update(0.0, Inputs { ratios: None, ..inputs(None, 3, 200.0) }), None);
         assert_eq!(s.update(0.1, Inputs { clutch: 1.0, ..inputs(Some(7), NEUTRAL, 100.0) }), None);
         assert_eq!(s.grind(), None);
     }

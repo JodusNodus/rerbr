@@ -421,6 +421,6 @@ No sound bank: a spec car without one plays the default bank of its core's engin
   nothing is drawn coming off).
 
 The physical car needs no namespace: the Physical setup page's ranges are the spec's own (`sources.md` "Setup ranges", grade S); the physical car reads the namespace for
-two frame words only (the force feedback's sensitivity, NSD1's torque caps; `notes/physical-car.md` "Setup ranges of a car with no NGP data"). The
+two frame words only (the force feedback's sensitivity, the whine's torques; `notes/physical-car.md` "Setup ranges of a car with no NGP data"). The
 launcher lists the car, and NGP refuses it with a plain reason; so a player with no NGP packs has it.
 

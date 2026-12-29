@@ -12,7 +12,7 @@ use rbr_gameplay::game::{PhysicsStep, StepSample};
 use rbr_gameplay::markers::TickInput;
 use rbr_gameplay::stage::{Stage, State};
 use rbr_physics::step::runner::{self, Playback};
-use rbr_recording::sound::TyreMax;
+use rbr_recording::car::TyreMax;
 
 use crate::boot;
 use crate::stage::StageData;
@@ -79,7 +79,7 @@ pub struct Runner<'a> {
     /// `StepForward(40)`; the image's own call). Each later driving substep is one `StepForward(1)`, as
     /// `TicPhysicsRecording` runs them; the load's later substeps are inside the first call.
     pub substeps: u32,
-    /// The frame's tyre block word 1 (`rbr_recording::sound::TyreMax`), for the live sound record (the terms are kept
+    /// How fast the ground pressed each tyre in over the frame (`rbr_recording::car::TyreMax`), for the live car record (the terms are kept
     /// with the tyre particles).
     pub tyre_max: TyreMax,
 }

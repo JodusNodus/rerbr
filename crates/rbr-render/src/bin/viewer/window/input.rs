@@ -13,8 +13,7 @@ use rbr_render::hud::hud_page::HudPage;
 use rbr_render::hud::menu::Device;
 use rbr_render::hud::pause::{Outcome, PauseMenu};
 use rbr_render::hud::sound_page::SoundPage;
-use rbr_render::live::Live;
-use rbr_render::playback::{ChaseLook, Drive};
+use rbr_render::playback::ChaseLook;
 use rbr_sound::Lever;
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -167,7 +166,8 @@ impl App {
         let (Some(process), Some(playback)) = (&mut self.scene.live, &mut self.scene.playback) else {
             return;
         };
-        match restart(process, next.as_ref().map_or(0, |&(start, _)| start)) {
+        // A replay's restart serves its first frame again too.
+        match process.restart(next.as_ref().map_or(0, |&(start, _)| start)) {
             Ok(drive) => {
                 if let Some((_, replay)) = next {
                     self.save_replay = Some(replay);
@@ -404,7 +404,7 @@ impl App {
         let Some(surface) = process.hud.ffb_surface.map(|s| s.min(2) as usize) else { return };
         let paused = self.menu.is_some() || self.results.is_some();
         let racing = process.hud.race.is_some_and(|race| race.running);
-        let kept = !self.replay && !paused && racing && process.hud.speed > rbr_input::ffb::load::MIN_SPEED;
+        let kept = !self.replay && !paused && racing && process.hud.car.speed > rbr_input::ffb::load::MIN_SPEED;
         let session = &mut self.scene.ffb;
         if let Some(force) = process.hud.force.filter(|_| kept) {
             session.frame(surface, force, dt, true);
@@ -552,11 +552,4 @@ pub fn movement(held: &HashSet<KeyCode>) -> rbr_render::camera::Movement {
         right: axis(KeyCode::KeyD, KeyCode::KeyA),
         up: axis(KeyCode::Space, KeyCode::KeyC),
     }
-}
-
-/// The live process started over, with its first frame (a replay's too: `Live::restart` serves its first frame
-/// again).
-fn restart(process: &mut Live, next: u32) -> Result<Drive, String> {
-    let first = process.restart(next)?;
-    Drive::parse_with(&first, process.clock)
 }

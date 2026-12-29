@@ -1,9 +1,9 @@
-//! The tyre sounds from each wheel's `CSigTyreNoise` block (`rbr_recording::sound`, `tyres`): the surface loops of
+//! The tyre sounds from each wheel on the ground (`rbr_recording::sound::Contact`): the surface loops of
 //! `CTireSnd::M5fd0` (0x4d5fd0, read in the disassembly) and the off-road rattles of `CCarSound::Mce10` (0x4ace10).
 //! Pure: gains, pitches and the samples to play per step. rbr-recomp `notes/sound.md` section 6.
 //!
 //! Each wheel has two surface voices playing the `TIRE::SURFACES` loops of the surface's two materials (gravel,
-//! tarmac or snow; the skid loop of each above a grip maximum of 1.25), at one pitch from the surface table. A level
+//! tarmac or snow; the skid loop of each as the tyre slides), at one pitch from the surface table. A level
 //! from the slip, the tyre factor and the speed sets their volume, split between the two by the table's share. Ours:
 //! the skid loops fade in instead ([`SKID_FADE`]), the tarmac one (the squeal) over the rolling loop by the sliding
 //! power ([`SQUEAL_POWER`]), the loose ones in place of theirs at 1.02's level.
@@ -20,6 +20,7 @@
 use rbr_formats::exe_data;
 use rbr_formats::world_tables::ROAD_SURFACES;
 use rbr_math::math::smoothstep;
+use rbr_recording::car::{Contact, Wheel};
 
 use crate::voice::{Command, Material, Shot, WheelLoop};
 
@@ -33,36 +34,22 @@ fn surface_row(id: u32) -> [u32; 6] {
     std::array::from_fn(|k| exe_data::u32(SURFACE_TABLE + 0x18 * (id & 0xff) + 4 * k as u32).unwrap_or_default())
 }
 
-/// The words of the block the handler reads (word 0, the wheel, is the slot the block comes in).
-const MAX: usize = 1;
-const GRIP_MAX: usize = 4;
-const FACTOR: usize = 5;
-const FORCE_SUM: usize = 2;
-const SLIP_RATIO: usize = 8;
-const SPEED: usize = 9;
-const SURFACE: usize = 0x14;
-/// The second surface of the contact's material pair and its share (the `pair` dwords' second and third).
-const SECOND_SURFACE: usize = 0x15;
-const SECOND_SHARE: usize = 0x16;
-const CONTACT: usize = 0x17;
-
-/// A grip maximum above this plays the skid loops in 1.02 (ours: [`SKID_FADE`]); at 2 (0x72ad94) its share of the
-/// level is full, and from here it rises by 4/3 (0x737488) per unit. Below it the share is 0.5 on a surface whose first material is tarmac (0x795e18)
-/// and 0 on the others. NGP's patch of `M5fd0` (0x4d6197, 0x4d62a2) reads the threshold from NGP.dll (`10173478` on a
-/// tarmac-first surface, `1017347c` on the others) instead of the exe's 1.25 (0x7344d8): NGP's settings
-/// `tarmacSkidSoundThreshold` and `skidSoundThreshold` in percent (10 to 200), whose default 100 is 1 (both 1 in every
-/// NGP snapshot).
-const SKID: f32 = 1.0;
+/// The slide ([`Contact::slide`]) above which the skid loops play under NGP (ours: [`SKID_FADE`]) and their share of
+/// the level grows with it, and the one at which that is full; below it the share is 0.5 on a surface whose first
+/// material is tarmac (0x795e18) and 0 on the others. The exe measures the slide by a grip word, `0.75 * slide + 0.5`:
+/// full at 2 (0x72ad94), rising by 4/3 (0x737488) per unit from its threshold of 1.25 (0x7344d8), in place of which
+/// NGP's patch of `M5fd0` (0x4d6197, 0x4d62a2) reads one from NGP.dll (`10173478` on a tarmac-first surface,
+/// `1017347c` on the others): NGP's settings `tarmacSkidSoundThreshold` and `skidSoundThreshold` in percent (10 to
+/// 200), whose default 100 is 1 (both 1 in every NGP snapshot).
+const SKID: f32 = 2.0 / 3.0;
 const SKID_FULL: f32 = 2.0;
-const SKID_RISE: f32 = 1.333_333_4;
 const TARMAC_REST: f32 = 0.5;
-/// Ours (`notes/sound.md` "Tyres and surfaces"): the skid loops fade in with the grip word, `0.75 * phase + 0.5`
-/// (`rbr_physics::tyre::noise_signal`; NGP's slip phase, 1 at the friction peak, 2 sliding), from half way to the
-/// peak to the peak, instead of 1.02's switch at [`SKID`] (two thirds of the way), as more of the contact patch slides.
-const SKID_FADE: [f32; 2] = [0.875, 1.25];
-/// Ours: the squeal's volume is the power the sliding rubber dissipates, the normal force (word 5, N) times a slide
-/// speed: the contact's speed (word 9; near the peak the lateral slide is a share of it, folded in here) plus the spin
-/// slip (word 8, rad/s) times a nominal radius. Full at [`SQUEAL_POWER`] W, the 90th percentile while squealing on an
+/// Ours (`notes/sound.md` "Tyres and surfaces"): the skid loops fade in from half way to the peak of the grip to the
+/// peak, as more of the contact patch slides, instead of 1.02's switch at [`SKID`].
+const SKID_FADE: [f32; 2] = [0.5, 1.0];
+/// Ours: the squeal's volume is the power the sliding rubber dissipates, the normal force times a slide
+/// speed: the contact's speed (near the peak the lateral slide is a share of it, folded in here) plus the spin
+/// slip times a nominal radius. Full at [`SQUEAL_POWER`] W, the 90th percentile while squealing on an
 /// NGP tarmac drive (RSF 1654149, median a third of it). The mixer takes the square root, so the squeal's level in dB
 /// follows the power's. The rolling loop plays on under it.
 const SQUEAL_POWER: f32 = 150_000.0;
@@ -86,7 +73,7 @@ const LEVEL_TO_VOLUME: f32 = 0.000_25;
 /// 16.16 to a float (0x7319f4).
 const FIXED: f32 = 1.0 / 65536.0;
 
-/// The rumble: `x = min(speed * 0.1 (0x72b068), 1)`, the level `min((word 1 + 1 + factor * 1.5625e-5 (0x737490))
+/// The rumble: `x = min(speed * 0.1 (0x72b068), 1)`, the level `min((press + 1 + load * 1.5625e-5 (0x737490))
 /// * x, 1)`, the voice's volume moving a quarter (0x730888) of the way there each frame and set at half (0x795e18) of
 /// it times the tyre volume; pitch `x * 0.4 + 0.8` (0x72f664, 0x72f610).
 const RUMBLE_SPEED: f32 = 0.1;
@@ -141,7 +128,7 @@ fn water_pitch(water: &Water, speed: f32) -> f32 {
     base * pace * (1.0 - (1.0 - DEEP_PITCH) * water.puddle)
 }
 
-/// The gravel hits: off a tarmac-first surface a hit is due every `trunc(50 / (force sum + 0.01))` frames (0x7304a0,
+/// The gravel hits: off a tarmac-first surface a hit is due every `trunc(50 / (soil + 0.01))` frames (0x7304a0,
 /// 0x72f440), from 1 to 999, while the wheel touches the ground and the car is within 20 m (0x72f614) of the
 /// listener. The pitch is the surface table's word 0 plus `(rand() % 10) * 0.02 - 0.1` (0x72fcb4, 0x72b068).
 const GRUS_RATE: f32 = 50.0;
@@ -167,49 +154,32 @@ const OFFROAD_PERIOD: f32 = 10.0;
 /// The off-road samples (`CAR::OTHER Offroad1-7`).
 pub const OFFROAD_SAMPLES: usize = 7;
 
-/// The grip words over which a wheel goes from rolling to sliding, and the share of its speed it slides at then
+/// The slides over which a wheel goes from rolling to sliding, and the share of its speed it slides at then
 /// ([`ground`]).
-const CABIN_SLIDE: [f32; 2] = [1.0, 2.0];
+const CABIN_SLIDE: [f32; 2] = [SKID, SKID_FULL];
 const CABIN_SLIDE_SHARE: f32 = 0.3;
 const FEW_STONES: f32 = 0.35;
 
 /// The surface [`wheel`] takes of the contact's two.
-fn surface(sig: &[u32; 24]) -> u32 {
-    sig[if f32::from_bits(sig[SECOND_SHARE]) > 0.5 { SECOND_SURFACE } else { SURFACE }]
+fn surface(on: &Contact) -> u32 {
+    on.surfaces[usize::from(on.share > 0.5)]
 }
 
-/// The second material's share of the ground under a wheel.
-fn row_share(sig: &[u32; 24]) -> f32 {
-    surface_row(surface(sig))[4] as f32 * FIXED
+/// Whether the ground's first material is tarmac, for the cues (`crate::cues`).
+pub(crate) fn on_tarmac(on: &Contact) -> bool {
+    material(surface_row(on.surfaces[0])[1]) == Material::Tarmac
 }
 
-/// A tyre-noise block's words of the wheel's position (the slot's `+0x7c`).
-pub(crate) const PLACE: usize = 0xc;
-
-/// How far the wheel of tyre-noise block `sig` is from `at`.
-pub(crate) fn distance(sig: &[u32; 24], at: [f32; 3]) -> f32 {
-    (0..3).map(|i| (f32::from_bits(sig[PLACE + i]) - at[i]).powi(2)).sum::<f32>().sqrt()
-}
-
-/// A wheel on the ground for the cues (`crate::cues`): its speed over it, m/s, and whether its surface's first
-/// material is tarmac; `None` in the air.
-pub(crate) fn contact(sig: &[u32; 24]) -> Option<(f32, bool)> {
-    (sig[CONTACT] != 0)
-        .then(|| (f32::from_bits(sig[SPEED]), material(surface_row(sig[SURFACE])[1]) == Material::Tarmac))
-}
-
-/// A wheel on the ground for the cabin's own sound (`crate::cabin`, but for its strut and what a flat tyre left of it); `None`
-/// in the air.
-pub(crate) fn ground(sig: &[u32; 24]) -> Option<crate::cabin::Wheel> {
-    let sound = wheel(sig)?;
-    let f = |i: usize| f32::from_bits(sig[i]);
-    let share = row_share(sig);
+/// A wheel on the ground for the cabin's own sound (`crate::cabin`, but for its strut and what a flat tyre left of it).
+pub(crate) fn ground(on: &Contact) -> crate::cabin::Wheel {
+    let sound = wheel(on);
+    let share = surface_row(surface(on))[4] as f32 * FIXED;
     let of = |m: Material| {
         [1.0 - share, share].iter().zip(sound.materials).filter(|(_, (is, _))| *is == m).map(|(s, _)| s).sum::<f32>()
     };
     // Past the friction peak the tread slides over the ground by a share of its speed.
-    let past = smoothstep(CABIN_SLIDE, f(GRIP_MAX)) * CABIN_SLIDE_SHARE;
-    let slide = SQUEAL_RADIUS * f(SLIP_RATIO) + f(SPEED).abs() * past;
+    let past = smoothstep(CABIN_SLIDE, on.slide) * CABIN_SLIDE_SHARE;
+    let slide = SQUEAL_RADIUS * on.spin_slip + on.speed.abs() * past;
     // Tarmac is tarmac: 1.02's table mixes its gravel loop into all but the finest and cleanest for a coarser roll, and
     // stages lay `Medium_Clean`, `Fine_Covered` and the like over whole clean roads for their grip. The soft ground
     // beside the road throws far fewer stones than a gravel road.
@@ -222,20 +192,20 @@ pub(crate) fn ground(sig: &[u32; 24]) -> Option<crate::cabin::Wheel> {
     };
     // 1.02 plays its snow roads as an eighth of snow and the rest gravel; this sound has a snow of its own.
     let snowy = sound.materials[0].0 == Material::Snow;
-    Some(crate::cabin::Wheel {
-        speed: f(SPEED).abs(),
+    crate::cabin::Wheel {
+        speed: on.speed.abs(),
         slide,
         loose: if snowy { 0.0 } else { of(Material::Gravel) * few },
         snow: if snowy { 1.0 } else { of(Material::Snow) },
         ..crate::cabin::Wheel::default()
-    })
+    }
 }
 
 /// One wheel's surface voices for a step.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct WheelSound {
     /// The two materials and their rolling loops' volumes (before the tyre gain): 1.02's level below the skid
-    /// threshold, whatever the grip word, split by the table's share.
+    /// threshold, however far it slides, split by the table's share.
     pub materials: [(Material, f32); 2],
     /// The skid loops' share, 0 to 1 ([`SKID_FADE`]; 1.02 switches to them above [`SKID`]).
     pub skid: f32,
@@ -265,53 +235,44 @@ fn material(word: u32) -> Material {
     }
 }
 
-/// `M5fd0` on one block: `None` when the wheel has no contact (its voices go silent). NGP's patch
+/// `M5fd0` on one wheel's contact. NGP's patch
 /// (0x4d60ab) takes the pair's second surface when its share is above 0.5 (0x795e18), its own road list
-/// (`10171280`, called at 0x4d60df) and its skid threshold ([`NGP_SKID`]).
-pub fn wheel(sig: &[u32; 24]) -> Option<WheelSound> {
-    if sig[CONTACT] == 0 {
-        return None;
-    }
-    let f = |i: usize| f32::from_bits(sig[i]);
-    let surface = surface(sig);
+/// (`10171280`, called at 0x4d60df) and its skid threshold ([`SKID`]).
+pub fn wheel(on: &Contact) -> WheelSound {
+    let surface = surface(on);
     let row = surface_row(surface);
     let first = material(row[1]);
-    let grip = f(GRIP_MAX);
-    let factor = if f(FACTOR) > FACTOR_FULL { 1.0 } else { f(FACTOR) * FACTOR_SCALE };
+    let factor = if on.load > FACTOR_FULL { 1.0 } else { on.load * FACTOR_SCALE };
     let rest = if first == Material::Tarmac { TARMAC_REST } else { 0.0 };
-    let skid_share = if grip >= SKID_FULL {
+    let skid_share = if on.slide >= SKID_FULL {
         1.0
-    } else if grip >= SKID {
-        (grip - SKID) * SKID_RISE
+    } else if on.slide >= SKID {
+        on.slide - SKID
     } else {
         rest
     };
-    let slip = f(SLIP_RATIO);
+    let slip = on.spin_slip;
     let slip_share = if slip > SLIP_FULL { 1.0 } else { slip * SLIP_SCALE };
-    let speed = (f(SPEED) * SPEED_SCALE + slip * SLIP_SPEED_SCALE).min(1.0);
+    let speed = (on.speed * SPEED_SCALE + slip * SLIP_SPEED_SCALE).min(1.0);
     let volume = |skid_share: f32| {
         let level = ((slip_share + skid_share + factor) * LEVEL_SCALE * speed) as i32 as u32;
         level.min(LEVEL_CAP) as f32 * LEVEL_TO_VOLUME
     };
     let x = volume(rest);
     let share = row[4] as f32 * FIXED;
-    let power = f(FACTOR) * (f(SPEED) + SQUEAL_RADIUS * slip);
-    Some(WheelSound {
+    let power = on.load * (on.speed + SQUEAL_RADIUS * slip);
+    WheelSound {
         materials: [(first, (1.0 - share) * x), (material(row[2]), share * x)],
-        skid: if grip.is_nan() { 0.0 } else { smoothstep(SKID_FADE, grip) },
+        skid: if on.slide.is_nan() { 0.0 } else { smoothstep(SKID_FADE, on.slide) },
         skid_level: [1.0 - share, share].map(|k| k * volume(skid_share)),
         squeal: [1.0 - share, share].map(|k| k * (power / SQUEAL_POWER).clamp(0.0, 1.0)),
         pitch: row[3] as f32 * FIXED,
-        squeal_pitch: 1.0 - (1.0 - SQUEAL_SLIDE_PITCH) * smoothstep([SKID_FADE[1], SKID_FULL], grip),
+        squeal_pitch: 1.0 - (1.0 - SQUEAL_SLIDE_PITCH) * smoothstep([SKID_FADE[1], SKID_FULL], on.slide),
         off_road: !ROAD_SURFACES.contains(&surface),
         tarmac: first == Material::Tarmac,
-        grus_frames: if first == Material::Tarmac {
-            0
-        } else {
-            (GRUS_RATE / (f(FORCE_SUM) + GRUS_FORCE)) as i32 as u32
-        },
+        grus_frames: if first == Material::Tarmac { 0 } else { (GRUS_RATE / (on.soil + GRUS_FORCE)) as i32 as u32 },
         grus_pitch: f32::from_bits(row[0]),
-    })
+    }
 }
 
 /// The tyres' state between steps.
@@ -323,8 +284,8 @@ pub struct Tyres {
     pub offroad_gain: f32,
     /// The off-road timer (`+0x41944`).
     timer: f32,
-    /// Per wheel: the contact flag, the tarmac flag and the hit period as the last block left them (`+0x40`,
-    /// `+0x278`, `+0x280`; a block without contact leaves the last two), the hits' base pitch, the frame counter
+    /// Per wheel: the contact flag, the tarmac flag and the hit period as the last contact left them (`+0x40`,
+    /// `+0x278`, `+0x280`; a wheel in the air keeps the last two), the hits' base pitch, the frame counter
     /// (`+0xb74`), the rumble voice's volume and the wetness level.
     contact: [bool; 4],
     tarmac: [bool; 4],
@@ -363,12 +324,12 @@ impl Tyres {
     /// The commands for one step of `dt` seconds: the eight surface voices, the rumble and wetness loops, the gravel
     /// hits, and an off-road rattle when it is due. `splash` is each wheel's `CSigTireParticles` splash of the step,
     /// `inside` the in-car camera, `car_distance` the car's distance from the listener and `listener` where it is (a
-    /// gravel hit plays at its wheel, the block's `+0xc`). `pick` gives the random
+    /// gravel hit plays at its wheel). `pick` gives the random
     /// numbers (the original's `rand()`).
     #[allow(clippy::too_many_arguments)]
     pub fn step(
         &mut self,
-        blocks: &[[u32; 24]; 4],
+        wheels: &[Wheel; 4],
         splash: &[Option<f32>; 4],
         speed: f32,
         dt: f32,
@@ -384,15 +345,16 @@ impl Tyres {
         let frames = self.frames.floor();
         self.frames -= frames;
         let frames = frames as u32;
-        for (k, sig) in blocks.iter().enumerate() {
+        for (k, Wheel { contact, .. }) in wheels.iter().enumerate() {
             if let Some(s) = splash[k] {
                 self.splash[k] = s;
             }
-            // The frames' decay of the wetness voice (`M7ba0`/`M7ea0`), before the block sets it again.
+            // The frames' decay of the wetness voice (`M7ba0`/`M7ea0`), before the splash sets it again.
             for _ in 0..frames {
                 self.wet[k] = if self.wet[k] * WET_DECAY < QUIET { 0.0 } else { self.wet[k] * WET_DECAY };
             }
-            let sound = wheel(sig);
+            let contact = contact.as_ref();
+            let sound = contact.map(wheel);
             all_off &= sound.is_some_and(|s| s.off_road);
             self.contact[k] = sound.is_some();
             if let Some(s) = sound {
@@ -408,7 +370,7 @@ impl Tyres {
             // Ours: each voice at its own share (the mixer's `TYRE_TRIM` keeps a one-material surface's level), its
             // rolling loop and, sharing it out, its skid loop (slots 2 and 3, only while they sound).
             let wheel = k as u8;
-            match sound {
+            match contact.zip(sound) {
                 None => out.extend((0..2).map(|slot| Command::Tyre {
                     wheel,
                     slot,
@@ -417,8 +379,8 @@ impl Tyres {
                     gain: 0.0,
                     pitch: 1.0,
                 })),
-                Some(s) => {
-                    let rolling = if inside { roll_pitch(f32::from_bits(sig[SPEED])) } else { 1.0 };
+                Some((on, s)) => {
+                    let rolling = if inside { roll_pitch(on.speed) } else { 1.0 };
                     // Ours: the squeal dies on a wet road, as water stops the rubber's stick-slip.
                     let dry = self.water.map_or(1.0, |w| (1.0 - w[k].wet.clamp(0.0, 1.0)).powi(2));
                     for (slot, (material, volume)) in s.materials.into_iter().enumerate() {
@@ -436,15 +398,15 @@ impl Tyres {
                     }
                 }
             }
-            let (gain, pitch) = self.water(k, sig, sound.is_some());
+            let (gain, pitch) = self.water(k, contact);
             out.push(Command::WheelLoop { wheel: k as u8, voice: WheelLoop::Wetness, gain, pitch });
-            out.push(self.rumble(k, sig, inside, frames));
+            out.push(self.rumble(k, contact, inside, frames));
         }
         for _ in 0..frames {
             if car_distance > GRUS_NEAR {
                 break;
             }
-            for (k, block) in blocks.iter().enumerate() {
+            for (k, wheel) in wheels.iter().enumerate() {
                 let n = self.grus_frames[k];
                 if !(1..GRUS_FRAMES).contains(&n) || !self.contact[k] {
                     continue;
@@ -455,7 +417,7 @@ impl Tyres {
                     let pitch = self.grus_pitch[k] + (pick() % 10) as f32 * GRUS_PITCH_STEP - GRUS_PITCH_OFFSET;
                     self.grus_count[k] = 0;
                     let shot = Shot::Grus(pick() as usize % self.grus_count_samples);
-                    let distance = distance(block, listener);
+                    let distance = crate::cues::distance(wheel.at, listener);
                     let gain = self.gain * (n.min(GRUS_DENSE) as f32 / GRUS_DENSE as f32).sqrt();
                     out.push(Command::Hit { shot, gain, pitch, distance, wheel: k as u8 });
                 }
@@ -478,13 +440,13 @@ impl Tyres {
         out
     }
 
-    /// The wetness voice's gain and pitch for wheel `k` of block `sig` (touching the ground or not) over the step:
+    /// The wetness voice's gain and pitch for wheel `k`, `on` the ground or in the air, over the step:
     /// 1.02's splash level, or with the renderer's water the louder of it and a puddle's swish ([`Water`]).
-    fn water(&self, k: usize, sig: &[u32; 24], contact: bool) -> (f32, f32) {
+    fn water(&self, k: usize, on: Option<&Contact>) -> (f32, f32) {
         let splash = (self.wet[k], 1.0);
         let Some(waters) = self.water else { return splash };
-        let water = if contact { waters[k] } else { Water::default() };
-        let speed = if contact { f32::from_bits(sig[SPEED]).abs() } else { 0.0 };
+        let Some(on) = on else { return splash };
+        let (water, speed) = (waters[k], on.speed.abs());
         let swish = water.puddle * smoothstep(PUDDLE_SPEED, speed);
         if swish <= 0.0 {
             return splash;
@@ -493,16 +455,14 @@ impl Tyres {
     }
 
     /// `M6750` for wheel `k`: the rumble plays in the car on a wheel touching a surface whose first material is not
-    /// tarmac, and stops otherwise (its volume kept). Word 1 of the block is the frame's largest `FillOutputs` term,
-    /// which the wheel's frame finish clears (`rbr_recording::sound::TyreMax`; the standalone writer folds it).
+    /// tarmac, and stops otherwise (its volume kept).
     /// The voice's volume moves once per game frame, `frames` of them in this step.
-    fn rumble(&mut self, k: usize, sig: &[u32; 24], inside: bool, frames: u32) -> Command {
-        if !self.contact[k] || self.tarmac[k] || !inside {
+    fn rumble(&mut self, k: usize, on: Option<&Contact>, inside: bool, frames: u32) -> Command {
+        let Some(on) = on.filter(|_| !self.tarmac[k] && inside) else {
             return Command::WheelLoop { wheel: k as u8, voice: WheelLoop::Rumble, gain: 0.0, pitch: 1.0 };
-        }
-        let f = |i: usize| f32::from_bits(sig[i]);
-        let x = (f(SPEED) * RUMBLE_SPEED).min(1.0);
-        let level = ((f(MAX) + 1.0 + f(FACTOR) * RUMBLE_FACTOR) * x).min(1.0);
+        };
+        let x = (on.speed * RUMBLE_SPEED).min(1.0);
+        let level = ((on.press + 1.0 + on.load * RUMBLE_FACTOR) * x).min(1.0);
         for _ in 0..frames {
             self.rumble[k] = ((level - self.rumble[k]) * RUMBLE_SMOOTH + self.rumble[k]) * RUMBLE_GAIN;
         }
@@ -519,38 +479,35 @@ mod tests {
     /// slides.
     #[test]
     fn a_wheel_s_ground_for_the_cabin() {
-        let on = |surface, grip| ground(&block(surface, grip, 3000.0, 0.0, 30.0));
-        let [gravel, verge] = [17, 113].map(|s| on(s, 0.6).unwrap());
+        let on = |surface, slide| ground(&contact(surface, slide, 3000.0, 0.0, 30.0));
+        let [gravel, verge] = [17, 113].map(|s| on(s, 0.1));
         assert_eq!((gravel.loose, gravel.snow, gravel.speed, gravel.slide), (1.0, 0.0, 30.0, 0.0));
         // Every tarmac, fine to coarse and clean to covered in 1.02's names.
         for surface in [37, 45, 53, 65, 69, 73, 77, 81, 85] {
-            let tarmac = on(surface, 0.6).unwrap();
+            let tarmac = on(surface, 0.1);
             assert_eq!((tarmac.loose, tarmac.snow), (0.0, 0.0), "{surface}");
         }
         assert_eq!(verge.loose, FEW_STONES);
-        assert!((on(37, 2.0).unwrap().slide - 30.0 * CABIN_SLIDE_SHARE).abs() < 1e-4);
-        assert_eq!(ground(&[0; 24]), None);
+        assert!((on(37, 2.0).slide - 30.0 * CABIN_SLIDE_SHARE).abs() < 1e-4);
         // 1.02's Arctic road, seven eighths gravel to its own sound.
-        let snow = on(101, 0.5).unwrap();
+        let snow = on(101, 0.0);
         assert_eq!((snow.snow, snow.loose), (1.0, 0.0));
     }
 
-    fn block(surface: u32, grip: f32, factor: f32, slip: f32, speed: f32) -> [u32; 24] {
-        let mut sig = [0; 24];
-        sig[GRIP_MAX] = grip.to_bits();
-        sig[FACTOR] = factor.to_bits();
-        sig[SLIP_RATIO] = slip.to_bits();
-        sig[SPEED] = speed.to_bits();
-        sig[SURFACE] = surface;
-        sig[CONTACT] = 1;
-        sig
+    fn contact(surface: u32, slide: f32, load: f32, spin_slip: f32, speed: f32) -> Contact {
+        Contact { surfaces: [surface, 0], speed, slide, spin_slip, load, ..Contact::default() }
+    }
+
+    /// Four wheels on `contact`.
+    fn wheels(contact: Contact) -> [Wheel; 4] {
+        [Wheel { contact: Some(contact), ..Wheel::default() }; 4]
     }
 
     #[test]
     fn rolling_on_gravel_is_the_level_from_slip_factor_and_speed() {
         // Surface 1: gravel, pitch 73728 / 65536, a road surface.
-        let s = wheel(&block(1, 0.8, 2500.0, 4.0, 30.0)).unwrap();
-        // slip 4 * 0.025 = 0.1, skid 0, factor 0.5; speed term min(1.5 + 0.4, 1) = 1; level 1200 -> 0.3.
+        let s = wheel(&contact(1, 0.4, 2500.0, 4.0, 30.0));
+        // slip 4 * 0.025 = 0.1, skid 0, load 0.5; speed term min(1.5 + 0.4, 1) = 1; level 1200 -> 0.3.
         assert_eq!(s.materials[0].0, Material::Gravel);
         assert!((s.materials[0].1 - 0.3).abs() < 1e-6);
         assert_eq!(s.materials[1].1, 0.0);
@@ -561,17 +518,17 @@ mod tests {
 
     #[test]
     fn the_skid_loops_fade_in_up_to_the_peak_at_a_capped_level() {
-        let s = wheel(&block(1, 3.0, 9000.0, 80.0, 50.0)).unwrap();
+        let s = wheel(&contact(1, 3.0, 9000.0, 80.0, 50.0));
         assert_eq!(s.skid, 1.0);
         // (1 + 1 + 1) * 2000 = 6000, capped at 4000; the rolling level without the skid share (1 + 0 + 1) * 2000.
         assert_eq!((s.skid_level[0], s.materials[0].1), (1.0, 1.0));
-        // Between 1 and 2 the skid share rises by 4/3 per unit.
-        let s = wheel(&block(1, 1.375, 0.0, 0.0, 20.0)).unwrap();
+        // Half a unit past the threshold, half the share.
+        let s = wheel(&contact(1, 7.0 / 6.0, 0.0, 0.0, 20.0));
         assert!((s.skid_level[0] - 0.5 * 2000.0 * 1.0 / 4000.0).abs() < 1e-3);
         assert_eq!(s.materials[0].1, 0.0);
-        // From half way to the peak (grip word 0.875) to the peak (1.25), smoothly; a NaN does not skid.
-        let fade = |grip: f32| wheel(&block(1, grip, 0.0, 0.0, 20.0)).unwrap().skid;
-        assert_eq!([0.5, 0.875, 1.0625, 1.25, 2.0, f32::NAN].map(fade), [0.0, 0.0, 0.5, 1.0, 1.0, 0.0]);
+        // From half way to the peak of the grip to the peak, smoothly; a NaN does not skid.
+        let fade = |slide: f32| wheel(&contact(1, slide, 0.0, 0.0, 20.0)).skid;
+        assert_eq!([0.0, 0.5, 0.75, 1.0, 2.0, f32::NAN].map(fade), [0.0, 0.0, 0.5, 1.0, 1.0, 0.0]);
     }
 
     /// The first tarmac surface of one material.
@@ -595,19 +552,19 @@ mod tests {
     fn the_squeal_follows_the_sliding_power_over_the_rolling_loop_and_dies_on_a_wet_road() {
         let pitch = surface_row(tarmac())[3] as f32 * FIXED;
         // 2500 N at 30 m/s and 0.315 m times 20 rad/s of spin slip: 91 kW of 150.
-        let s = wheel(&block(tarmac(), 2.0, 2500.0, 20.0, 30.0)).unwrap();
+        let s = wheel(&contact(tarmac(), 2.0, 2500.0, 20.0, 30.0));
         assert!((s.squeal[0] - 2500.0 * (30.0 + 0.315 * 20.0) / 150_000.0).abs() < 1e-6);
         assert!((s.squeal_pitch - 0.9).abs() < 1e-6);
         // Full at 150 kW; at the peak the pitch is the table's.
-        let s = wheel(&block(tarmac(), 1.25, 6000.0, 0.0, 30.0)).unwrap();
+        let s = wheel(&contact(tarmac(), 1.0, 6000.0, 0.0, 30.0));
         assert_eq!((s.skid, s.squeal, s.squeal_pitch), (1.0, [1.0, 0.0], 1.0));
         // The tarmac rolling loops play on at their level below the threshold.
-        assert_eq!(s.materials, wheel(&block(tarmac(), 0.8, 6000.0, 0.0, 30.0)).unwrap().materials);
+        assert_eq!(s.materials, wheel(&contact(tarmac(), 0.4, 6000.0, 0.0, 30.0)).materials);
         let step = |water: Option<f32>| {
             let mut tyres = Tyres::new(1.0, 1.0, 0);
             tyres.set_water(water.map(|wet| [Water { wet, ..Water::default() }; 4]));
             wheel_tyres(&tyres.step(
-                &[block(tarmac(), 1.25, 6000.0, 0.0, 30.0); 4],
+                &wheels(contact(tarmac(), 1.0, 6000.0, 0.0, 30.0)),
                 &[None; 4],
                 30.0,
                 0.01,
@@ -626,10 +583,17 @@ mod tests {
 
     #[test]
     fn loose_rolling_loops_give_way_to_the_skid_loops() {
-        let s = wheel(&block(1, 1.0625, 2500.0, 4.0, 30.0)).unwrap();
+        let s = wheel(&contact(1, 0.75, 2500.0, 4.0, 30.0));
         let mut tyres = Tyres::new(1.0, 1.0, 0);
-        let out =
-            tyres.step(&[block(1, 1.0625, 2500.0, 4.0, 30.0); 4], &[None; 4], 30.0, 0.01, false, (0.0, [0.0; 3]), || 0);
+        let out = tyres.step(
+            &wheels(contact(1, 0.75, 2500.0, 4.0, 30.0)),
+            &[None; 4],
+            30.0,
+            0.01,
+            false,
+            (0.0, [0.0; 3]),
+            || 0,
+        );
         let (g, half) = (Material::Gravel, |x: f32| 0.5 * x);
         assert_eq!(
             wheel_tyres(&out),
@@ -652,10 +616,10 @@ mod tests {
     #[test]
     fn a_mixed_surface_splits_the_level_and_tarmac_rests_at_half() {
         // Surface 101: tarmac first, gravel second, share 57344 / 65536.
-        let s = wheel(&block(101, 1.0, 0.0, 0.0, 20.0)).unwrap();
+        let s = wheel(&contact(101, 0.0, 0.0, 0.0, 20.0));
         assert_eq!((s.materials[0].0, s.materials[1].0), (Material::Snow, Material::Gravel));
         let tarmac = (0..256).find(|&id| surface_row(id)[1] == 1 && surface_row(id)[4] == 0).unwrap();
-        let t = wheel(&block(tarmac, 0.8, 0.0, 0.0, 20.0)).unwrap();
+        let t = wheel(&contact(tarmac, 0.4, 0.0, 0.0, 20.0));
         assert_eq!(t.materials[0].0, Material::Tarmac);
         // skid share 0.5 at rest on tarmac: 0.5 * 2000 * 1 / 4000.
         assert!((t.materials[0].1 + t.materials[1].1 - 0.25).abs() < 1e-6);
@@ -666,10 +630,10 @@ mod tests {
         assert_eq!([0.0, 10.0, 20.0].map(roll_pitch), [1.0; 3]);
         assert!((roll_pitch(35.0) - 1.1).abs() < 1e-6);
         assert_eq!([50.0, 80.0].map(roll_pitch), [1.2; 2]);
-        let tyre = |speed: f32, grip: f32, inside: bool, slot: u8| {
+        let tyre = |speed: f32, slide: f32, inside: bool, slot: u8| {
             let mut tyres = Tyres::new(1.0, 1.0, 0);
             let out = tyres.step(
-                &[block(1, grip, 2500.0, 4.0, speed); 4],
+                &wheels(contact(1, slide, 2500.0, 4.0, speed)),
                 &[None; 4],
                 speed,
                 0.01,
@@ -684,22 +648,22 @@ mod tests {
                 })
                 .unwrap()
         };
-        let (slow, fast) = (tyre(20.0, 0.8, true, 0), tyre(50.0, 0.8, true, 0));
+        let (slow, fast) = (tyre(20.0, 0.4, true, 0), tyre(50.0, 0.4, true, 0));
         assert_eq!((slow.0, slow.1), (fast.0, 1.125));
         assert!((fast.1 - 1.125 * 1.2).abs() < 1e-6);
         // Outside the car and on the skid loops: the table's pitch; the rolling loops rise while skidding.
-        assert_eq!(tyre(50.0, 0.8, false, 0).1, 1.125);
+        assert_eq!(tyre(50.0, 0.4, false, 0).1, 1.125);
         assert_eq!(tyre(50.0, 3.0, true, 2).1, 1.125);
-        assert!((tyre(50.0, 1.0, true, 0).1 - 1.125 * 1.2).abs() < 1e-6);
+        assert!((tyre(50.0, 0.6, true, 0).1 - 1.125 * 1.2).abs() < 1e-6);
     }
 
     #[test]
     fn each_surface_voice_plays_at_its_own_share() {
         let mut tyres = Tyres::new(1.0, 1.0, 0);
-        let sig = block(101, 0.8, 2500.0, 0.0, 20.0);
-        let [(_, first), (_, second)] = wheel(&sig).unwrap().materials;
+        let on = contact(101, 0.4, 2500.0, 0.0, 20.0);
+        let [(_, first), (_, second)] = wheel(&on).materials;
         assert!(first > 0.0 && (second / (first + second) - surface_row(101)[4] as f32 * FIXED).abs() < 1e-6);
-        let out = tyres.step(&[sig; 4], &[None; 4], 20.0, 1.0 / 60.0, false, (0.0, [0.0; 3]), || 0);
+        let out = tyres.step(&wheels(on), &[None; 4], 20.0, 1.0 / 60.0, false, (0.0, [0.0; 3]), || 0);
         let gains: Vec<(u8, Material, f32)> = out
             .iter()
             .filter_map(|c| match *c {
@@ -713,42 +677,51 @@ mod tests {
     #[test]
     fn the_pairs_second_surface_its_road_list_and_skid_threshold() {
         // Surface 1 (gravel) with 101 (snow first) at a share of 0.6 plays 101.
-        let mut sig = block(1, 1.1, 0.0, 0.0, 20.0);
-        (sig[SECOND_SURFACE], sig[SECOND_SHARE]) = (101, 0.6f32.to_bits());
-        let s = wheel(&sig).unwrap();
+        let mut on = contact(1, 0.8, 0.0, 0.0, 20.0);
+        (on.surfaces[1], on.share) = (101, 0.6);
+        let s = wheel(&on);
         assert_eq!(s.materials[0].0, Material::Snow);
-        // A grip maximum of 1.1 is past the fade's start.
+        // A slide of 0.8 is past the fade's start.
         assert!(s.skid > 0.0);
-        sig[SECOND_SHARE] = 0.5f32.to_bits();
-        assert_eq!(wheel(&sig).unwrap().materials[0].0, Material::Gravel);
+        on.share = 0.5;
+        assert_eq!(wheel(&on).materials[0].0, Material::Gravel);
         // Surface 33 is a road surface, 72 is not.
-        assert!(!wheel(&block(33, 1.0, 0.0, 0.0, 20.0)).unwrap().off_road);
-        assert!(wheel(&block(72, 1.0, 0.0, 0.0, 20.0)).unwrap().off_road);
+        assert!(!wheel(&contact(33, 0.0, 0.0, 0.0, 20.0)).off_road);
+        assert!(wheel(&contact(72, 0.0, 0.0, 0.0, 20.0)).off_road);
     }
 
     #[test]
-    fn no_contact_is_silent() {
-        let mut sig = block(1, 3.0, 9000.0, 80.0, 50.0);
-        sig[CONTACT] = 0;
-        assert_eq!(wheel(&sig), None);
+    fn a_wheel_that_leaves_the_ground_falls_silent() {
+        let mut tyres = Tyres::new(1.0, 1.0, 21);
+        let mut on = contact(1, 3.0, 9000.0, 80.0, 50.0);
+        on.soil = 49.99;
+        let mut step = |wheels| tyres.step(&wheels, &[None; 4], 50.0, 0.05, true, (0.0, [0.0; 3]), || 0);
+        let gain = |c: &Command| match *c {
+            Command::Tyre { gain, .. } | Command::WheelLoop { gain, .. } | Command::Hit { gain, .. } => gain,
+            _ => 0.0,
+        };
+        assert!(step(wheels(on)).iter().any(|c| gain(c) > 0.0));
+        assert!(step([Wheel::default(); 4]).iter().all(|c| gain(c) == 0.0));
     }
 
     #[test]
     fn gravel_hits_come_at_the_force_rate_off_tarmac() {
         let mut tyres = Tyres::new(1.0, 1.0, 21);
-        // Surface 1 is gravel first: a force sum of 4.99 gives a hit every trunc(50 / 5) = 10 frames.
-        let mut sig = block(1, 1.0, 0.0, 0.0, 10.0);
-        sig[FORCE_SUM] = 4.99f32.to_bits();
+        // Surface 1 is gravel first: 4.99 litres of soil a second give a hit every trunc(50 / 5) = 10 frames.
+        let mut on = contact(1, 0.0, 0.0, 0.0, 10.0);
+        on.soil = 4.99;
         let hits = |c: &[Command]| c.iter().filter(|c| matches!(c, Command::Hit { shot: Shot::Grus(_), .. })).count();
-        let count: usize =
-            (0..100).map(|_| hits(&tyres.step(&[sig; 4], &[None; 4], 10.0, 0.01, false, (5.0, [0.0; 3]), || 4))).sum();
+        let count: usize = (0..100)
+            .map(|_| hits(&tyres.step(&wheels(on), &[None; 4], 10.0, 0.01, false, (5.0, [0.0; 3]), || 4)))
+            .sum();
         assert_eq!(count, 20); // frames 10 to 50 of the first 59
                                // Beyond 20 m from the listener there are none.
-        let far: usize =
-            (0..100).map(|_| hits(&tyres.step(&[sig; 4], &[None; 4], 10.0, 0.01, false, (30.0, [0.0; 3]), || 4))).sum();
+        let far: usize = (0..100)
+            .map(|_| hits(&tyres.step(&wheels(on), &[None; 4], 10.0, 0.01, false, (30.0, [0.0; 3]), || 4)))
+            .sum();
         assert_eq!(far, 0);
         let pitch = (0..20)
-            .flat_map(|_| tyres.step(&[sig; 4], &[None; 4], 10.0, 0.01, false, (5.0, [0.0; 3]), || 4))
+            .flat_map(|_| tyres.step(&wheels(on), &[None; 4], 10.0, 0.01, false, (5.0, [0.0; 3]), || 4))
             .find_map(|c| match c {
                 Command::Hit { pitch, .. } => Some(pitch),
                 _ => None,
@@ -760,11 +733,11 @@ mod tests {
     #[test]
     fn dense_gravel_hits_are_capped_and_quieter() {
         let mut tyres = Tyres::new(1.0, 1.0, 21);
-        // A force sum of 49.99 is due every frame: one every 3 frames instead, at sqrt(3 / 6).
-        let mut sig = block(1, 1.0, 0.0, 0.0, 10.0);
-        sig[FORCE_SUM] = 49.99f32.to_bits();
+        // 49.99 litres a second are due every frame: one every 3 frames instead, at sqrt(3 / 6).
+        let mut on = contact(1, 0.0, 0.0, 0.0, 10.0);
+        on.soil = 49.99;
         let gains: Vec<f32> = (0..100)
-            .flat_map(|_| tyres.step(&[sig; 4], &[None; 4], 10.0, 0.01, false, (5.0, [0.0; 3]), || 4))
+            .flat_map(|_| tyres.step(&wheels(on), &[None; 4], 10.0, 0.01, false, (5.0, [0.0; 3]), || 4))
             .filter_map(|c| match c {
                 Command::Hit { shot: Shot::Grus(_), gain, .. } => Some(gain),
                 _ => None,
@@ -777,7 +750,7 @@ mod tests {
     #[test]
     fn the_rumble_plays_in_the_car_off_tarmac_and_the_wetness_follows_the_splash() {
         let mut tyres = Tyres::new(1.0, 1.0, 0);
-        let sig = block(1, 1.0, 0.0, 0.0, 20.0);
+        let on = contact(1, 0.0, 0.0, 0.0, 20.0);
         let loops = |c: &[Command], want: WheelLoop| -> Vec<(f32, f32)> {
             c.iter()
                 .filter_map(|c| match *c {
@@ -786,27 +759,27 @@ mod tests {
                 })
                 .collect()
         };
-        let out = tyres.step(&[sig; 4], &[Some(0.4); 4], 20.0, 1.0 / 60.0, true, (0.0, [0.0; 3]), || 0);
+        let out = tyres.step(&wheels(on), &[Some(0.4); 4], 20.0, 1.0 / 60.0, true, (0.0, [0.0; 3]), || 0);
         // One game frame a step. Level 1 at full speed: the volume moves a quarter there and is set at half: 0.125;
         // pitch 1.2.
         assert_eq!(loops(&out, WheelLoop::Rumble)[0], (0.125, 1.2));
         assert_eq!(loops(&out, WheelLoop::Wetness)[0].0, 0.4);
         // Settles at a fifth of the level (the set volume is the next frame's start).
         for _ in 0..100 {
-            tyres.step(&[sig; 4], &[None; 4], 20.0, 1.0 / 60.0, true, (0.0, [0.0; 3]), || 0);
+            tyres.step(&wheels(on), &[None; 4], 20.0, 1.0 / 60.0, true, (0.0, [0.0; 3]), || 0);
         }
-        let out = tyres.step(&[sig; 4], &[None; 4], 20.0, 1.0 / 60.0, false, (0.0, [0.0; 3]), || 0);
+        let out = tyres.step(&wheels(on), &[None; 4], 20.0, 1.0 / 60.0, false, (0.0, [0.0; 3]), || 0);
         assert!((tyres.rumble[0] - 0.2).abs() < 1e-4);
         assert_eq!(loops(&out, WheelLoop::Rumble)[0].0, 0.0);
     }
 
     #[test]
-    fn word_1_raises_the_rumble_below_full_speed() {
-        let rumble = |max: f32| {
+    fn a_wheel_pressed_in_raises_the_rumble_below_full_speed() {
+        let rumble = |press: f32| {
             let mut tyres = Tyres::new(1.0, 1.0, 0);
-            let mut sig = block(1, 1.0, 0.0, 0.0, 2.0);
-            sig[MAX] = max.to_bits();
-            let out = tyres.step(&[sig; 4], &[None; 4], 2.0, 1.0 / 60.0, true, (0.0, [0.0; 3]), || 0);
+            let mut on = contact(1, 0.0, 0.0, 0.0, 2.0);
+            on.press = press;
+            let out = tyres.step(&wheels(on), &[None; 4], 2.0, 1.0 / 60.0, true, (0.0, [0.0; 3]), || 0);
             out.iter()
                 .find_map(|c| match *c {
                     Command::WheelLoop { voice: WheelLoop::Rumble, gain, .. } => Some(gain),
@@ -814,7 +787,7 @@ mod tests {
                 })
                 .unwrap()
         };
-        // x = 0.2: level (1 + word 1) * 0.2, a quarter of it set at half.
+        // x = 0.2: level (1 + press) * 0.2, a quarter of it set at half.
         assert!((rumble(0.0) - 0.025).abs() < 1e-6);
         assert!((rumble(1.5) - 0.0625).abs() < 1e-6);
     }
@@ -822,7 +795,7 @@ mod tests {
     #[test]
     fn off_road_rattles_follow_the_speed() {
         let mut tyres = Tyres::new(1.0, 1.0, 0);
-        let grass = [block(0, 1.0, 0.0, 0.0, 10.0); 4];
+        let grass = wheels(contact(0, 0.0, 0.0, 0.0, 10.0));
         let shots = |c: &[Command]| c.iter().filter(|c| matches!(c, Command::Shot { .. })).count();
         // 36 km/h: one rattle at once, then one each 10 / 36 s.
         let mut count = 0;
@@ -830,7 +803,7 @@ mod tests {
             count += shots(&tyres.step(&grass, &[None; 4], 10.0, 0.01, false, (5.0, [0.0; 3]), || 3));
         }
         assert_eq!(count, 4);
-        let road = [block(1, 1.0, 0.0, 0.0, 10.0); 4];
+        let road = wheels(contact(1, 0.0, 0.0, 0.0, 10.0));
         assert_eq!(shots(&tyres.step(&road, &[None; 4], 10.0, 0.01, false, (5.0, [0.0; 3]), || 3)), 0);
         assert_eq!(shots(&tyres.step(&grass, &[None; 4], 1.0, 0.01, false, (5.0, [0.0; 3]), || 3)), 0);
     }
@@ -839,8 +812,8 @@ mod tests {
     /// swish), its gain and pitch.
     fn wet_step(tyres: &mut Tyres, water: Water, speed: f32) -> (f32, f32) {
         tyres.set_water(Some([water; 4]));
-        let block = [block(1, 1.0, 0.0, 0.0, speed); 4];
-        let out = tyres.step(&block, &[None; 4], speed, 1.0 / 60.0, false, (0.0, [0.0; 3]), || 0);
+        let on = wheels(contact(1, 0.0, 0.0, 0.0, speed));
+        let out = tyres.step(&on, &[None; 4], speed, 1.0 / 60.0, false, (0.0, [0.0; 3]), || 0);
         out.iter()
             .find_map(|c| match *c {
                 Command::WheelLoop { wheel: 0, voice: WheelLoop::Wetness, gain, pitch } => Some((gain, pitch)),
@@ -870,7 +843,7 @@ mod tests {
             let mut tyres = wet_tyres();
             tyres.set_water(water);
             tyres.step(
-                &[block(1, 1.0, 0.0, 0.0, 20.0); 4],
+                &wheels(contact(1, 0.0, 0.0, 0.0, 20.0)),
                 &[Some(0.3); 4],
                 20.0,
                 1.0 / 60.0,

@@ -2,7 +2,7 @@
 //! the damaged parts do to its physics ([`Damage::effects`]). Each step's crush of the body ([`crate::physics::contacts::Contacts::crushes`]) goes to
 //! the zone and functor table of the body point it is at ([`Zones`]) and through the rules at the race's damage level
 //! ([`rerbr_car_damage::crush`]) on the state the HUD (CDM1),
-//! the dents (DMG1), the sounds, the end page, the service park and `--damage-out` read.
+//! the dents, the sounds, the end page, the service park and `--damage-out` read.
 
 use rbr_gameplay::car_damage::CarriedDamage;
 use rerbr_car_contract::CarPose;
@@ -297,7 +297,7 @@ impl Damage {
         (std::mem::take(&mut self.fires), std::mem::take(&mut self.speech))
     }
 
-    /// The dents: the 64 zones' floats, as DMG1 carries them.
+    /// The dents: the 64 zones' floats, as the car's state carries them.
     pub fn dents(&self) -> [f32; rbr_recording::damage::ZONES] {
         std::array::from_fn(|z| self.state.dent(z))
     }

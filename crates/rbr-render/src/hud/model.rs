@@ -27,12 +27,15 @@
 //! `rbr_render::live`). Ours: the fade of the messages.
 
 use rbr_formats::strings::Strings;
-use rbr_gameplay::car_damage::{level, CarriedDamage, Rules};
-use rbr_recording::dash::{Dash, StackKey};
+use rbr_gameplay::car_damage::{self, level, CarriedDamage, Rules};
+use rbr_recording::car::{CarState, Tyre};
+use rbr_recording::course::{Course, StackKey};
 use rbr_recording::flow::{Flow, MessageBox};
 use rbr_recording::laps::Laps;
 use rbr_recording::pacenote::Callout;
 use rbr_recording::school::School as SchoolRecord;
+use rbr_recording::signals::Signals;
+use rbr_recording::WHEELS;
 
 use super::pace::{self, Symbol};
 use super::school;
@@ -175,8 +178,9 @@ pub fn lamp(spec: LampSpec, value: f32) -> Lamp {
 }
 
 /// The lamps' values in [`LAMPS`] order.
-pub fn lamp_values(dash: &Dash) -> [f32; 5] {
-    [dash.water, dash.brakes, dash.engine, dash.battery, if dash.engine_runs { 1.0 } else { 0.0 }]
+pub fn lamp_values(car: &CarState) -> [f32; 5] {
+    let engine = &car.engine;
+    [engine.water(), car.brakes.working as f32, engine.health, car.battery, f32::from(u8::from(engine.runs))]
 }
 
 /// The body damage of the 64 zone values: the mean of the five worst of zones 1 to 31 but 19, the ones that dent a
@@ -328,11 +332,11 @@ pub struct HudView {
     pub laps: Option<Laps>,
     /// The car's damage by group (CDM1), for the car status.
     pub car: Option<CarStatus>,
-    /// The car's rev limit and its upshift point in the gear, rpm (SHF1), for the dial.
+    /// The car's rev limit and its upshift point in the gear, rpm, for the dial.
     pub rev_limit: Option<f32>,
     pub upshift: Option<f32>,
-    /// The tyres' temperatures (TYR1), wheels 0 to 3: front left, front right, rear left, rear right.
-    pub tyres: Option<[rbr_recording::tyre::Tyre; 4]>,
+    /// Front left, front right, rear left, rear right.
+    pub tyres: Option<[Tyre; WHEELS]>,
 }
 
 /// A note of the pace stack.
@@ -346,7 +350,7 @@ pub struct StackNote {
     pub fraction: f32,
 }
 
-/// `HUD::Update`'s pace stack over `keys` (DSH1's: the symbol key behind the car, when there is one, then the next
+/// `HUD::Update`'s pace stack over `keys` (CRS1's: the symbol key behind the car, when there is one, then the next
 /// ones) at the car's distance `car`: the passed one while the car is in the first half of the way to the next (alpha
 /// 0.5 less the fraction covered), then the next `count` (ours: the original's loop stops one short of `PN_STACK`, so
 /// its setting 4 shows 3), the first at 0.3 + 0.2 of the fraction, the last of them at 0.3 times the fraction, the rest
@@ -359,7 +363,7 @@ pub fn pace_stack(keys: &[StackKey], car: f32, count: u8) -> Vec<StackNote> {
     custom_stack(&keys, car, count)
 }
 
-/// [`pace_stack`] over symbol keys (sorted by distance): the custom co-driver's visible notes, or DSH1's keys.
+/// [`pace_stack`] over symbol keys (sorted by distance): the custom co-driver's visible notes, or CRS1's keys.
 pub fn custom_stack(keys: &[CustomKey], car: f32, count: u8) -> Vec<StackNote> {
     let split = keys.iter().position(|k| k.distance >= car).unwrap_or(keys.len());
     let passed = split.checked_sub(1).map(|i| &keys[i]);
@@ -391,11 +395,23 @@ pub fn custom_stack(keys: &[CustomKey], car: f32, count: u8) -> Vec<StackNote> {
 }
 
 /// The odometer and the distance to go (0x5715b0): the driveline distance, and the finish key's distance less it and
-/// the start key's (0 without a start key). Without a finish key the game takes the driveline's length; DSH1 has none,
+/// the start key's (0 without a start key). Without a finish key the game takes the driveline's length; CRS1 has none,
 /// so there is no distance to go then.
-pub fn odometer(dash: &Dash) -> Option<(f32, Option<f32>)> {
-    let distance = dash.distance?;
-    Some((distance, dash.finish.map(|f| f - distance - dash.start.unwrap_or(0.0))))
+pub fn odometer(course: &Course) -> Option<(f32, Option<f32>)> {
+    let distance = course.distance?;
+    Some((distance, course.finish.map(|f| f - distance - course.start.unwrap_or(0.0))))
+}
+
+/// What one live answer tells the HUD.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct News<'a> {
+    pub car: Option<&'a CarState>,
+    pub course: Option<&'a Course>,
+    pub callouts: &'a [Callout],
+    pub signals: Signals,
+    /// The jump start was taken.
+    pub jumped: bool,
+    pub flow: Option<&'a Flow>,
 }
 
 /// The HUD's state.
@@ -410,8 +426,8 @@ pub struct HudModel {
     false_start: f32,
     jumped: bool,
     blink: f32,
-    dash: Option<Dash>,
-    body: Option<f32>,
+    car: Option<CarState>,
+    course: Option<Course>,
     /// The wrong-way wait (+0x164) and fade (+0x154 start, +0x158 rate, +0x15c time, +0x160 length).
     wrong_way_held: f32,
     wrong_way: Fade,
@@ -432,7 +448,7 @@ pub struct HudModel {
     /// The circuit session's laps (LAP1).
     laps: Option<Laps>,
     /// The custom co-driver's visible notes (`CustomKey`, sorted by distance): the pace stack follows these instead
-    /// of DSH1's keys while set.
+    /// of CRS1's keys while set.
     custom: Option<Vec<CustomKey>>,
     /// The pace card's clock, set by each call.
     card: Option<CardClock>,
@@ -464,31 +480,10 @@ impl HudModel {
         self.school_strings = Some(strings);
     }
 
-    /// Takes one answer's records: its callouts (PCN1), its dash record (DSH1), the damage zones (DMG1), whether
-    /// the jump start was taken (HUD2) and the race flow's events (FLW1), then runs [`STEP_SECONDS`] of the HUD's clock.
-    pub fn answer(
-        &mut self,
-        callouts: &[Callout],
-        dash: Option<&Dash>,
-        zones: Option<&[f32]>,
-        jumped: bool,
-        flow: Option<&Flow>,
-    ) {
-        self.answer_over(STEP_SECONDS, callouts, dash, zones, jumped, flow);
-    }
-
-    /// [`HudModel::answer`] for a frame of `seconds` (several payload periods: one tick of their time, as the game's
-    /// frame ticks the HUD once).
-    pub fn answer_over(
-        &mut self,
-        seconds: f32,
-        callouts: &[Callout],
-        dash: Option<&Dash>,
-        zones: Option<&[f32]>,
-        jumped: bool,
-        flow: Option<&Flow>,
-    ) {
-        if let Some(flow) = flow {
+    /// Takes one answer's `news`, then runs its `seconds` of the HUD's clock (several payload periods are one tick of
+    /// their time, as the game's frame ticks the HUD once).
+    pub fn answer(&mut self, seconds: f32, news: News) {
+        if let Some(flow) = news.flow {
             // A frame the game does not run (after the end) says nothing of the helicopter, which the end page hides.
             self.helicopter = flow.helicopter_active || flow.helicopter_called;
             self.message_box = flow.message;
@@ -498,32 +493,31 @@ impl HudModel {
                 self.service_next = flow.service_next;
             }
         }
-        self.body = zones.map(body_damage);
-        for (k, callout) in callouts.iter().enumerate() {
+        for (k, callout) in news.callouts.iter().enumerate() {
             let Some(symbol) = pace::symbol(callout.tag).map(|s| s.with_flags(callout.word1)) else { continue };
-            let at = dash.and_then(|d| d.callouts.get(k).copied());
+            let at = news.course.and_then(|c| c.callouts.get(k).copied());
             self.callout(Note { symbol, flags: callout.word1, called: callout.seek_d, at, linked: false });
         }
-        if let Some(dash) = dash {
-            for change in
-                [dash.still.map(|[c, k]| stand_still(c, k)), dash.problem.map(car_problem)].into_iter().flatten()
-            {
-                match change {
-                    Change::Show(m) => self.message = Some((m, MESSAGE_SECONDS)),
-                    Change::Clear => self.message = None,
-                    Change::Keep => {}
-                }
+        let Signals { still, problem, .. } = news.signals;
+        for change in [still.map(|[c, k]| stand_still(c, k)), problem.map(car_problem)].into_iter().flatten() {
+            match change {
+                Change::Show(m) => self.message = Some((m, MESSAGE_SECONDS)),
+                Change::Clear => self.message = None,
+                Change::Keep => {}
             }
-            self.dash = Some(dash.clone());
         }
-        if jumped && !self.jumped {
+        self.car = news.car.copied().or(self.car);
+        if let Some(course) = news.course {
+            self.course = Some(course.clone());
+        }
+        if news.jumped && !self.jumped {
             self.false_start = FALSE_START_SECONDS;
-            if let Some(count) = dash.map(|d| d.false_starts).filter(|&n| n > 0) {
+            if let Some(count) = news.course.map(|c| c.false_starts).filter(|&n| n > 0) {
                 self.warning = (count, WARNING_SECONDS);
             }
         }
-        self.wrong_way(dash.is_some_and(|d| d.wrong_way), seconds);
-        self.jumped = jumped;
+        self.wrong_way(news.course.is_some_and(|c| c.wrong_way), seconds);
+        self.jumped = news.jumped;
         self.update();
         self.tick(seconds);
     }
@@ -549,7 +543,7 @@ impl HudModel {
             self.queue_timer = NOTE_SECONDS;
         }
         if self.shown == 0 {
-            let car = self.dash.as_ref().and_then(|d| d.distance);
+            let car = self.course.as_ref().and_then(|c| c.distance);
             if let (Some(Note { at: Some(at), .. }), Some(car)) = (self.queue[0], car) {
                 if at - car <= NOTE_PASSED {
                     self.fade = self.fade.toward(0.0);
@@ -586,7 +580,7 @@ impl HudModel {
         if self.fade.alpha() < NOTE_GONE {
             self.queue[0] = None;
         }
-        let car = self.dash.as_ref().and_then(|d| d.distance);
+        let car = self.course.as_ref().and_then(|c| c.distance);
         self.card = self.card.and_then(|mut c| {
             c.age += dt;
             // The fade out runs from the car passing the note; a note without a distance holds [`CARD_HOLD`].
@@ -610,41 +604,41 @@ impl HudModel {
 
     pub fn view(&self) -> HudView {
         let note = self.queue[self.shown].map(|n| (n, self.fade.alpha().clamp(0.0, 1.0)));
-        let dash = self.dash.as_ref();
-        let car = dash.and_then(|d| d.distance);
-        let progress = dash.and_then(|d| {
+        let (state, course) = (self.car.as_ref(), self.course.as_ref());
+        let car = course.and_then(|c| c.distance);
+        let progress = course.and_then(|c| {
             // A stage whose notes hold no start: from the driveline's own, as the odometer.
-            let (start, finish, car) = (d.start.unwrap_or(0.0), d.finish?, car?);
+            let (start, finish, car) = (c.start.unwrap_or(0.0), c.finish?, car?);
             let length = finish - start;
             (length > 0.0).then(|| {
                 let at = |x: f32| ((x - start) / length).clamp(0.0, 1.0);
-                (at(car), d.splits.iter().map(|&s| at(s)).collect())
+                (at(car), c.splits.iter().map(|&s| at(s)).collect())
             })
         });
         HudView {
             note,
             card: self.card.map(|c| self.card_view(&c, car)),
             note_distance: note.and_then(|(n, _)| Some(n.at? - car?)),
-            lamps: dash.map(|d| {
-                let values = lamp_values(d);
+            lamps: state.map(|car| {
+                let values = lamp_values(car);
                 std::array::from_fn(|i| lamp(LAMPS[i], values[i]))
             }),
             flash_on: self.blink >= 0.5,
             message: self.message.map(|(m, t)| (m, t.min(1.0))),
             false_start: (self.false_start > 0.0).then(|| (self.false_start * 0.5).min(1.0)),
             progress,
-            boost: dash.map(|d| d.boost),
-            water: dash.map(|d| d.water),
-            body: self.body,
+            boost: state.map(|car| car.engine.boost_pressure),
+            water: state.map(|car| car.engine.water()),
+            body: state.map(|car| body_damage(&car.dents)),
             wrong_way: Some(self.wrong_way.alpha()).filter(|a| *a != 0.0).map(|a| a.min(1.0)),
             warning: (self.warning.0 > 0)
                 .then(|| (self.warning.0, (self.warning.1 / WARNING_FADE).min(1.0) * STACK_PASSED)),
-            odometer: dash.and_then(odometer),
-            start_clock: dash.and_then(|d| d.clock),
-            stack: match (dash, car) {
-                (Some(d), Some(car)) => match &self.custom {
+            odometer: course.and_then(odometer),
+            start_clock: course.and_then(|c| c.clock),
+            stack: match (course, car) {
+                (Some(course), Some(car)) => match &self.custom {
                     Some(keys) => custom_stack(keys, car, self.stack),
-                    None => pace_stack(&d.stack, car, self.stack),
+                    None => pace_stack(&course.stack, car, self.stack),
                 },
                 _ => Vec::new(),
             },
@@ -670,10 +664,10 @@ impl HudModel {
             let gap = distance - at?;
             (gap > 1.0 && (gap <= THEN_METRES || linked)).then_some((symbol, gap))
         };
-        let then = match (&self.custom, &self.dash) {
+        let then = match (&self.custom, &self.course) {
             (Some(keys), _) => keys.iter().find_map(|k| follows(k.distance, k.symbol)),
-            (None, Some(dash)) => {
-                dash.stack.iter().find_map(|k| follows(k.distance, pace::symbol(k.tag)?.with_flags(k.word1)))
+            (None, Some(course)) => {
+                course.stack.iter().find_map(|k| follows(k.distance, pace::symbol(k.tag)?.with_flags(k.word1)))
             }
             _ => None,
         };
@@ -714,15 +708,14 @@ impl HudModel {
 /// The car's systems as the service park has them, each with its repair parts' physics ids (`repair.ini`): the radiator,
 /// water and oil pumps, oil cooler and head gasket; the turbo, its hosing and the intercooler; the gearbox, its
 /// actuator, the clutch and the three differentials; the starter, battery and electrics; the hydraulics, brake circuit
-/// and the four calipers; the windscreen, bodywork, doors and their locks, bonnet and its lock, exhaust and its mount,
-/// bumpers and wing.
+/// and the four calipers; the bodywork.
 pub const SYSTEMS: [(&str, &[u32]); 6] = [
     ("Engine", &[10, 11, 12, 13, 23]),
     ("Turbo", &[20, 21, 22]),
     ("Gearbox", &[30, 31, 32, 90, 91, 92]),
     ("Electrics", &[33, 34, 36]),
     ("Brakes", &[35, 37, 108, 128, 148, 168]),
-    ("Bodywork", &[28, 29, 40, 41, 42, 43, 44, 45, 46, 47, 50, 51, 52]),
+    ("Bodywork", &car_damage::BODYWORK),
 ];
 /// [`SYSTEMS`]' bodywork.
 pub const BODYWORK: usize = 5;
@@ -786,8 +779,13 @@ mod tests {
         (seconds / STEP_SECONDS).ceil() as usize
     }
 
-    fn dash(distance: f32, callouts: Vec<f32>) -> Dash {
-        Dash { distance: Some(distance), callouts, engine_runs: true, ..Dash::default() }
+    fn course(distance: f32, callouts: Vec<f32>) -> Course {
+        Course { distance: Some(distance), callouts, ..Course::default() }
+    }
+
+    /// One frame of one step on `course` with `callouts`.
+    fn step(hud: &mut HudModel, callouts: &[Callout], course: &Course) {
+        hud.answer(STEP_SECONDS, News { course: Some(course), callouts, ..News::default() });
     }
 
     #[test]
@@ -811,11 +809,11 @@ mod tests {
         assert_eq!(car_problem(4), Change::Show(Message::StopFirst));
         assert_eq!(car_problem(0), Change::Clear);
         let mut hud = HudModel::default();
-        let still = Dash { still: Some([7, 2]), ..dash(0.0, vec![]) };
-        hud.answer(&[], Some(&still), None, false, None);
+        let signals = Signals { still: Some([7, 2]), ..Signals::default() };
+        hud.answer(STEP_SECONDS, News { signals, ..News::default() });
         assert_eq!(hud.view().message.map(|m| m.0), Some(Message::Wrecked));
         for _ in 0..answers(4.0) {
-            hud.answer(&[], Some(&dash(0.0, vec![])), None, false, None);
+            step(&mut hud, &[], &course(0.0, vec![]));
         }
         assert_eq!(hud.view().message, None, "gone after 4 s");
     }
@@ -823,17 +821,17 @@ mod tests {
     #[test]
     fn a_note_fades_in_and_out_near_its_key() {
         let mut hud = HudModel::default();
-        hud.answer(&[callout(3)], Some(&dash(100.0, vec![200.0])), None, false, None);
+        step(&mut hud, &[callout(3)], &course(100.0, vec![200.0]));
         let (note, alpha) = hud.view().note.expect("shown");
         assert_eq!(note.symbol, pace::symbol(3).unwrap());
         assert!(alpha > 0.0 && alpha < 0.1);
         for _ in 0..answers(0.6) {
-            hud.answer(&[], Some(&dash(100.0, vec![])), None, false, None);
+            step(&mut hud, &[], &course(100.0, vec![]));
         }
         assert_eq!(hud.view().note.unwrap().1, 1.0);
         assert_eq!(hud.view().note_distance, Some(100.0));
         for _ in 0..answers(3.0) {
-            hud.answer(&[], Some(&dash(185.0, vec![])), None, false, None);
+            step(&mut hud, &[], &course(185.0, vec![]));
         }
         assert_eq!(hud.view().note, None, "faded and dropped within 20 m");
     }
@@ -841,11 +839,11 @@ mod tests {
     #[test]
     fn queued_notes_show_for_one_and_a_half_seconds_each() {
         let mut hud = HudModel::default();
-        hud.answer(&[callout(3)], Some(&dash(0.0, vec![500.0])), None, false, None);
-        hud.answer(&[callout(8)], Some(&dash(0.0, vec![600.0])), None, false, None);
+        step(&mut hud, &[callout(3)], &course(0.0, vec![500.0]));
+        step(&mut hud, &[callout(8)], &course(0.0, vec![600.0]));
         assert_eq!(hud.view().note.unwrap().0.symbol, pace::symbol(3).unwrap());
         for _ in 0..answers(1.6) {
-            hud.answer(&[], Some(&dash(0.0, vec![])), None, false, None);
+            step(&mut hud, &[], &course(0.0, vec![]));
         }
         assert_eq!(hud.view().note.unwrap().0.symbol, pace::symbol(8).unwrap());
     }
@@ -853,17 +851,17 @@ mod tests {
     #[test]
     fn notes_without_a_symbol_are_not_shown() {
         let mut hud = HudModel::default();
-        hud.answer(&[callout(0x0d), callout(0x16)], None, None, false, None);
+        hud.answer(STEP_SECONDS, News { callouts: &[callout(0x0d), callout(0x16)], ..News::default() });
         assert_eq!(hud.view().note, None);
     }
 
     #[test]
     fn a_jump_start_shows_false_start_for_three_seconds() {
         let mut hud = HudModel::default();
-        hud.answer(&[], None, None, true, None);
+        hud.answer(STEP_SECONDS, News { jumped: true, ..News::default() });
         assert!(hud.view().false_start.is_some());
         for _ in 0..answers(3.0) {
-            hud.answer(&[], None, None, true, None);
+            hud.answer(STEP_SECONDS, News { jumped: true, ..News::default() });
         }
         assert_eq!(hud.view().false_start, None);
     }
@@ -887,7 +885,7 @@ mod tests {
         hud.set_custom(vec![custom_key(100.0, 3), custom_key(108.0, 8)]);
         let symbol = pace::symbol(3).unwrap();
         hud.callout(Note { symbol, flags: 0, called: 0.0, at: Some(100.0), linked: false });
-        hud.answer(&[], Some(&dash(20.0, vec![])), None, false, None);
+        step(&mut hud, &[], &course(20.0, vec![]));
         let (note, _) = hud.view().note.expect("the fired corner shows");
         assert_eq!((note.symbol, note.at), (pace::symbol(3).unwrap(), Some(100.0)));
         assert_eq!(hud.view().note_distance, Some(80.0));
@@ -921,33 +919,33 @@ mod tests {
     fn the_card_comes_with_the_call_counts_down_and_goes_after_the_note() {
         let key = |distance| StackKey { tag: 4, word1: 0, distance, position: None };
         let mut hud = HudModel::with_stack(0);
-        let with = |car, keys: Vec<StackKey>| Dash { stack: keys, ..dash(car, vec![300.0]) };
-        hud.answer(&[], Some(&with(100.0, vec![key(300.0)])), None, false, None);
+        let with = |car, keys: Vec<StackKey>| Course { stack: keys, ..course(car, vec![300.0]) };
+        step(&mut hud, &[], &with(100.0, vec![key(300.0)]));
         assert_eq!(hud.view().card, None, "nothing between calls");
         let keys = vec![key(300.0), key(380.0), key(500.0)];
-        hud.answer(&[callout(4)], Some(&with(100.0, keys.clone())), None, false, None);
+        step(&mut hud, &[callout(4)], &with(100.0, keys.clone()));
         for _ in 0..answers(0.3) {
-            hud.answer(&[], Some(&with(100.0, keys.clone())), None, false, None);
+            step(&mut hud, &[], &with(100.0, keys.clone()));
         }
         let card = hud.view().card.unwrap();
         assert_eq!((card.alpha, card.distance), (1.0, Some(200.0)));
         assert_eq!(card.then.map(|(_, gap)| gap), Some(80.0), "the note 80 m after it, not the one 200 m after");
-        hud.answer(&[], Some(&with(250.0, keys.clone())), None, false, None);
+        step(&mut hud, &[], &with(250.0, keys.clone()));
         let card = hud.view().card.unwrap();
         assert_eq!(card.distance, Some(50.0));
         // Past the note it fades over half a second and is gone.
         for _ in 0..answers(0.3) {
-            hud.answer(&[], Some(&with(310.0, keys.clone())), None, false, None);
+            step(&mut hud, &[], &with(310.0, keys.clone()));
         }
         let card = hud.view().card.unwrap();
         assert!(card.alpha > 0.0 && card.alpha < 0.6 && card.distance == Some(0.0), "{card:?}");
         for _ in 0..answers(0.3) {
-            hud.answer(&[], Some(&with(310.0, keys.clone())), None, false, None);
+            step(&mut hud, &[], &with(310.0, keys.clone()));
         }
         assert_eq!(hud.view().card, None);
         // A next note far behind it makes no chip.
-        hud.answer(&[callout(4)], Some(&with(310.0, vec![key(300.0), key(700.0)])), None, false, None);
-        hud.answer(&[], Some(&with(100.0, vec![key(300.0), key(700.0)])), None, false, None);
+        step(&mut hud, &[callout(4)], &with(310.0, vec![key(300.0), key(700.0)]));
+        step(&mut hud, &[], &with(100.0, vec![key(300.0), key(700.0)]));
         assert_eq!(hud.view().card.unwrap().then, None);
     }
 
@@ -958,7 +956,7 @@ mod tests {
         let note = |linked| Note { symbol: pace::symbol(3).unwrap(), flags: 0, called: 0.0, at: Some(300.0), linked };
         let after = |hud: &mut HudModel, linked| {
             hud.callout(note(linked));
-            hud.answer(&[], Some(&dash(100.0, vec![])), None, false, None);
+            step(hud, &[], &course(100.0, vec![]));
             hud.view().card.unwrap()
         };
         assert_eq!(after(&mut hud, false).then, None, "200 m is too far");
@@ -970,27 +968,27 @@ mod tests {
     #[test]
     fn the_progress_needs_no_start_key() {
         let progress = |start| {
-            let dash = Dash { start, finish: Some(1100.0), splits: vec![600.0], ..dash(350.0, vec![]) };
-            HudModel { dash: Some(dash), ..HudModel::default() }.view().progress
+            let course = Course { start, finish: Some(1100.0), splits: vec![600.0], ..course(350.0, vec![]) };
+            HudModel { course: Some(course), ..HudModel::default() }.view().progress
         };
         assert_eq!(progress(Some(100.0)), Some((0.25, vec![0.5])));
         assert_eq!(progress(None), Some((350.0 / 1100.0, vec![600.0 / 1100.0])));
     }
 
     #[test]
-    fn a_custom_stack_replaces_the_dash_one() {
+    fn a_custom_stack_replaces_the_stage_s() {
         let mut hud = HudModel::with_stack(2);
         let key = StackKey { tag: 4, word1: 0, distance: 500.0, position: None };
-        let dash = Dash { stack: vec![key], ..dash(490.0, vec![]) };
-        hud.answer(&[], Some(&dash), None, false, None);
-        assert_eq!(hud.view().stack.len(), 1, "the dash key shows");
+        let course = Course { stack: vec![key], ..course(490.0, vec![]) };
+        step(&mut hud, &[], &course);
+        assert_eq!(hud.view().stack.len(), 1, "the stage's key shows");
         hud.set_custom(vec![custom_key(600.0, 3)]);
-        hud.answer(&[], Some(&dash), None, false, None);
+        step(&mut hud, &[], &course);
         let stack = hud.view().stack;
         assert_eq!(stack.len(), 1);
         assert_eq!(stack[0].symbol, pace::symbol(3).unwrap(), "the custom note shows");
         let mut fresh = hud.fresh();
-        fresh.answer(&[], Some(&dash), None, false, None);
+        step(&mut fresh, &[], &course);
         assert_eq!(fresh.view().stack, stack, "a restart keeps the custom notes");
     }
 

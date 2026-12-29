@@ -1,14 +1,13 @@
 //! The cues (ours): the rules that play the extras (`crate::extras`), one module per part of the drive. A cue is
-//! pure: it reads a step ([`Step`]: the SND1 record, the step's impacts and flat tyres, the camera's scene, the frame's
+//! pure: it reads a step ([`Step`]: the car, the step's impacts, the camera's scene, the frame's
 //! [`Context`] and the weather) and gives commands, keeping only its own state between steps. None of them takes a
 //! number from the models' shared random numbers (the ones that pick have their own, seeded), so the retail voices'
 //! picks and timing stay as they were with the cues running.
 //!
 //! [`Cues`] runs them all, and sends a loop's command only when it changes.
 
+use rbr_recording::car::CarState;
 use rbr_recording::particles::CarDamage;
-use rbr_recording::sound::{Flat, Sound};
-use rbr_recording::WHEELS;
 
 use crate::context::Context;
 use crate::extras::Extra;
@@ -24,9 +23,8 @@ pub mod weather;
 /// What the cues read at a step of `dt` seconds.
 #[derive(Debug, Clone, Copy)]
 pub struct Step<'a> {
-    pub sound: &'a Sound,
+    pub car: &'a CarState,
     pub impacts: &'a [CarDamage],
-    pub flat: &'a [Flat; WHEELS],
     pub scene: &'a Scene,
     pub context: &'a Context,
     pub sky: Sky,
@@ -53,8 +51,8 @@ pub(crate) fn follow(level: f32, target: f32, dt: f32, time: f32) -> f32 {
 }
 
 /// How rough the road is: the four struts' mean speed, m/s.
-pub(crate) fn struts(sound: &Sound) -> f32 {
-    let mean = sound.strut_velocity.iter().map(|v| v.abs()).sum::<f32>() / 4.0;
+pub(crate) fn struts(car: &CarState) -> f32 {
+    let mean = car.wheels.iter().map(|wheel| wheel.strut_velocity.abs()).sum::<f32>() / 4.0;
     if mean.is_nan() {
         0.0
     } else {
@@ -108,6 +106,7 @@ impl Cues {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use rbr_recording::car::{Contact, Wheel};
 
     /// The gain of `extra`'s command in `out`.
     pub(crate) fn gain(out: &[Command], extra: Extra) -> Option<f32> {
@@ -117,42 +116,34 @@ pub(crate) mod tests {
         })
     }
 
-    pub(crate) fn step<'a>(sound: &'a Sound, scene: &'a Scene, context: &'a Context) -> Step<'a> {
-        Step {
-            sound,
-            impacts: &[],
-            flat: &[Flat { lost: 0.0, rim: 0.0 }; WHEELS],
-            scene,
-            context,
-            sky: Sky::default(),
-            dt: 0.01,
-        }
+    pub(crate) fn step<'a>(car: &'a CarState, scene: &'a Scene, context: &'a Context) -> Step<'a> {
+        Step { car, impacts: &[], scene, context, sky: Sky::default(), dt: 0.01 }
     }
 
     /// At rest with nothing around, no extra sounds; a loop is commanded when it changes and not again.
     #[test]
     fn nothing_plays_at_rest_and_loops_are_sent_on_change() {
-        let (sound, scene, context) = (Sound::default(), Scene::default(), Context::default());
+        let (car, scene, context) = (CarState::default(), Scene::default(), Context::default());
         let mut cues = Cues::default();
-        assert_eq!(cues.step(&step(&sound, &scene, &context)), []);
-        let fast = Sound { speed: 50.0, ..Sound::default() };
+        assert_eq!(cues.step(&step(&car, &scene, &context)), []);
+        let fast = CarState { speed: 50.0, ..CarState::default() };
         let first = cues.step(&step(&fast, &scene, &context));
         assert!(gain(&first, Extra::CabinWind).is_some_and(|g| g > 0.0), "{first:?}");
         assert_eq!(cues.step(&step(&fast, &scene, &context)), []);
-        let stopped = cues.step(&step(&sound, &scene, &context));
+        let stopped = cues.step(&step(&car, &scene, &context));
         assert_eq!(gain(&stopped, Extra::CabinWind), Some(0.0));
         // Silent, its pitch moving with the speed: nothing to send.
-        let slow = Sound { speed: 1.0, ..Sound::default() };
+        let slow = CarState { speed: 1.0, ..CarState::default() };
         assert_eq!(cues.step(&step(&slow, &scene, &context)), []);
     }
 
     /// No cue asks for more than twice a recording's level, whatever the step.
     #[test]
     fn gains_stay_bounded() {
-        let mut sound = Sound { speed: 90.0, strut_velocity: [5.0; 4], ..Sound::default() };
-        for block in &mut sound.tyres {
-            (block[0x17], block[9], block[8]) = (1, 90f32.to_bits(), 5f32.to_bits());
-        }
+        let contact = Some(Contact { speed: 90.0, spin_slip: 5.0, ..Contact::default() });
+        let wheel = Wheel { contact, strut_velocity: 5.0, rim_load: 1e5, ..Wheel::default() };
+        let wheels = [wheel; 4];
+        let car = CarState { speed: 90.0, wheels, brake: 1.0, handbrake: 1.0, bodywork: 1.0, ..CarState::default() };
         let people: Vec<_> = (0..40)
             .map(|k| crate::context::Group {
                 role: crate::context::Role::Spectator,
@@ -160,18 +151,11 @@ pub(crate) mod tests {
                 count: 400,
             })
             .collect();
-        let context = Context {
-            controls: crate::context::Controls { brake: 1.0, handbrake: 1.0 },
-            body: 1.0,
-            woods: 1.0,
-            people: people.into(),
-            ..Context::default()
-        };
+        let context = Context { woods: 1.0, people: people.into(), ..Context::default() };
         let scene = Scene { inside: false, ..Scene::default() };
         let mut cues = Cues::default();
         for k in 0..2000 {
-            let at =
-                Step { sky: Sky { cloud: 3, rain: 100.0, precipitation: 100.0 }, ..step(&sound, &scene, &context) };
+            let at = Step { sky: Sky { cloud: 3, rain: 100.0, precipitation: 100.0 }, ..step(&car, &scene, &context) };
             for command in cues.step(&at) {
                 let Command::Extra { extra, gain, pitch, pan } = command else { panic!("{command:?}") };
                 assert!((0.0..=2.0).contains(&gain), "step {k}: {extra:?} at {gain}");

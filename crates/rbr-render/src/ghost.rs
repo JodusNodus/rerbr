@@ -328,7 +328,7 @@ impl Session {
         self.gap
     }
 
-    /// Takes the live split record and the race clock's outside-assistance `penalties` so far (HUD2) of the frame whose
+    /// Takes the live split record and the race clock's outside-assistance `penalties` so far (RAC1) of the frame whose
     /// step is `step`: the step the finish line is passed on, and each penalty's step. A restart (the record not
     /// finished again, the penalties back to 0) forgets them.
     pub fn observe(&mut self, splits: Option<&Splits>, penalties: f32, step: u32) {

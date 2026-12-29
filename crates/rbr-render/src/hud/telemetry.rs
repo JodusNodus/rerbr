@@ -1,8 +1,8 @@
-//! The HUD's telemetry parts, each off unless asked for (`viewer --hud-show`): the tyres' temperatures and wear (the
-//! live process's TYR1) and the trace of the controls over the last [`TRACE_SECONDS`], from the drive's frames, so a
+//! The HUD's telemetry parts, each off unless asked for (`viewer --hud-show`): the tyres' temperatures and wear
+//! and the trace of the controls over the last [`TRACE_SECONDS`], from the drive's frames, so a
 //! recorded drive and a replay have it too. Ours; pure.
 
-use rbr_recording::tyre::Tyre;
+use rbr_recording::car::{celsius, Tyre};
 
 use crate::playback::Sample;
 
@@ -42,8 +42,7 @@ pub fn trace<'a>(frames: impl Iterator<Item = (f64, &'a Sample)>) -> Vec<TracePo
 /// A tyre as the HUD shows it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TyreView {
-    /// The temperature its grip follows, degrees C: 0.6 of the surface's and 0.4 of the tread's, the tyre step's
-    /// weights.
+    /// The temperature its grip follows, degrees C.
     pub celsius: f32,
     /// How far its temperature costs grip: -1 cold to 0 at its best to 1 hot.
     pub heat: f32,
@@ -56,25 +55,26 @@ pub fn tyre_view(tyre: &Tyre) -> Option<TyreView> {
     if tyre.tread <= 0.0 {
         return None;
     }
-    let kelvin = 0.6 * tyre.surface + 0.4 * tyre.tread;
     let loss = if tyre.grip > 0.0 { ((1.0 - tyre.grip) / GRIP_LOSS).clamp(0.0, 1.0) } else { 0.0 };
-    let heat = if kelvin < tyre.optimum { -loss } else { loss };
-    Some(TyreView { celsius: kelvin - 273.15, heat, worn: tyre.wear * 100.0 })
+    let heat = if tyre.grip_temperature < tyre.optimum { -loss } else { loss };
+    Some(TyreView { celsius: celsius(tyre.grip_temperature), heat, worn: tyre.wear() * 100.0 })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rbr_recording::car::{Sector, SECTORS};
 
     #[test]
     fn a_tyre_reads_cold_below_its_best_temperature_and_hot_above() {
+        let sectors = [Sector { temperature: 0.0, wear: 0.02 }; SECTORS];
         let tyre = |kelvin: f32, grip: f32| Tyre {
-            surface: kelvin,
             tread: kelvin,
+            grip_temperature: kelvin,
             grip,
             optimum: 348.15,
-            wear: 0.02,
-            lost: 0.0,
+            sectors,
+            ..Tyre::default()
         };
         assert_eq!(tyre_view(&Tyre::default()), None);
         let cold = tyre_view(&tyre(293.15, 0.85)).unwrap();

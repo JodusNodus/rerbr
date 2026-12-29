@@ -18,7 +18,7 @@ use rbr_render::hud::menu::Device;
 use rbr_render::hud::results::{self, ResultsMenu};
 use rbr_render::hud::stock::Stock;
 use rbr_render::hud::{self as hud_overlay, Overlay};
-use rbr_render::playback::ChaseLook;
+use rbr_render::playback::{ChaseLook, Drive};
 use rbr_render::renderer::{self, Renderer};
 use rbr_render::sound::Player;
 use rbr_render::views::Shown;
@@ -154,7 +154,6 @@ pub fn render(
                     scene.glass.as_ref(),
                     scene.roadside.as_ref(),
                     scene.playback.as_ref().map(|p| p.sample()),
-                    scene.live.as_ref().and_then(|live| live.hud.car),
                     (&scene.people, scene.actors.cheering()),
                 ));
                 audio.step(audio_scene(scene, args, shown), pending, &scene.actors.sound(&events));
@@ -212,11 +211,10 @@ pub fn render(
 
 /// What one live answer does, as the window's live branch does per pump: the drive grows, the car dents and loses
 /// parts, the ghost watches, and the answer's sound records wait for the output frame's scene (`None`: dropped).
-fn take_answer(scene: &mut Scene, pending: Option<&mut Vec<rbr_sound::Inputs>>, frame: Vec<u8>) -> Result<(), String> {
+fn take_answer(scene: &mut Scene, pending: Option<&mut Vec<rbr_sound::Inputs>>, frame: Drive) -> Result<(), String> {
     let live = scene.live.as_mut().ok_or("the live process ended")?;
-    let drive = live.parse(&frame)?;
     let playback = scene.playback.as_mut().ok_or("the live process ended")?;
-    playback.push(drive);
+    playback.push(frame);
     let sounds = live.take_sounds();
     take_live(scene, true);
     if let Some(pending) = pending {

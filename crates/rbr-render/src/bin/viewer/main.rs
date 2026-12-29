@@ -97,7 +97,7 @@
 //! With `--screenshot`, the first frame (the image's step) is drawn, or with `--at N` the frame N payloads later (no keys
 //! pressed). From the stage start (`rbr-standalone --live --boot`), the game's start orbit replaces the view until the
 //! go (`rbr_render::views::start_orbit`). The live drive plays the car's sound
-//! (`rbr_sound`, from the live process's SND1 records; `rbr-standalone` writes them) on the default audio output, with
+//! (`rbr_sound`, from the live process's answers) on the default audio output, with
 //! the in-car sound in the bonnet and cockpit views and the car's voices placed from the camera; `--no-sound` turns
 //! it off, `--no-roadside` keeps the engine's reflections at 1.02's fixed delays instead of the roadside's
 //! (`rbr_render::roadside`), `--volumes O,C,E,G,R,K,S` (default 1 each) sets the player's volumes: overall, the co-driver, the engine,
