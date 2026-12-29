@@ -151,6 +151,9 @@ axle force, at the real state, with nothing building up. 271 min of cornering, 4
   - Scorecard 77 → 78 rows in band: `tarmac-peak-fx-load-exponent` 0.933 → 0.943 (band from 0.94), the side's 0.850 → 0.868.
   - Eight cars: cornering peak 0 to -1.3 %, stop from 100 km/h 0.13-0.33 m longer, 0-100 the same, speed gained out of tight
     1 g corners 0 to -1.2 %, the Peugeot 205 T16 E2 -2.4 % (sixteen radii). The grip level was not raised to make up for it.
+  - Nothing was retuned after it: the grip rows are stated at 4 kN, where the factor is 1, and wet, locked and sliding shares are ratios at
+    one load. The eight cars' tarmac setups (`./car drive`) behave as before on their own tyres, 22 clean runs of 32 for 23. Their grips
+    on NGP rank the same before and after on the four cars tried both ways.
 - The rest of the rear's 0.14 is not explained: a more even transfer (0.55) helps the rear by 0.04 and spoils the front by 0.07. The
   rear suspension is guessed, so it says nothing sure of the tyre.
 - **Drive and braking in a turn: no fault found.** The real tyres lose up to 0.05 more side force than ours on moderate brakes or
