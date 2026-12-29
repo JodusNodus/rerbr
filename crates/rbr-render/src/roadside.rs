@@ -4,9 +4,10 @@
 //!
 //! Two sources, each cheap:
 //! - the scenery's collision meshes (the `.trk`'s kind `0x16`: trees, rocks, trunks, posts, signs, vehicles), each
-//!   placement taken as an upright cylinder about its box. Every one within [`RANGE`] in a lobe about the side's axis
-//!   ([`LOBE_COS`]) adds its echo: its cross-section at ear height times its hardness ([`hardness`], by the mesh's
-//!   surface id; bushes, bendable trees and spectators are left out), the lobe's weight, and `1 / distance`;
+//!   placement taken as its box's footprint ([`Post::along`]). Every one within [`RANGE`] in a lobe about the side's
+//!   axis ([`LOBE_COS`]) adds its echo from its nearest point: its cross-section at ear height as the car sees it times
+//!   its hardness ([`hardness`], by the mesh's surface id; bushes, bendable trees and spectators are left out), the
+//!   lobe's weight, and `1 / distance`;
 //! - the stage's collision mesh (`.col`, [`StageProbe`]: banks, rock faces, walls, bridges) along [`RAYS`] rays a
 //!   side, level and a little up, ahead and behind, from [`RAY_HEIGHT`] above the car. A hit adds its echo by how
 //!   squarely its face looks back along the ray (the square of the cosine, so the road and gentle slopes count for
@@ -25,6 +26,7 @@ use rbr_formats::trk::{self, ChunkPayload, CollisionMesh};
 use rbr_sound::reflections::{Roadside as Heard, Side, NEAR};
 
 use crate::atmosphere::Atmosphere;
+use crate::glass::closest;
 use crate::relight::NIGHT;
 use crate::skylight::snowy;
 use crate::stage_probe::StageProbe;
@@ -55,21 +57,28 @@ const TREE_HEIGHT: f32 = 4.0;
 const WOODS_REACH: f32 = 30.0;
 const WOODS_FULL: f32 = 10.0;
 
-/// A scenery placement as the probe takes it: an upright cylinder. Vegetation the sound lets through (`growth`) is
+/// A scenery placement as the probe takes it: an upright footprint. Vegetation the sound lets through (`growth`) is
 /// kept for the body's contacts with it (`crate::verge`) and left out of the echoes.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Post {
     pub at: Vec2,
-    /// The cylinder round all of it.
+    /// The cylinder round all of it, for what only keeps clear of it.
     pub radius: f32,
-    /// Its footprint for the body's contacts: the line from `at - along` to `at + along`, `thick` m to each side. A
-    /// hedge's cylinder would reach over the road beside it.
+    /// Its footprint: the line from `at - along` to `at + along`, `thick` m to each side. A hedge's or a wall's
+    /// cylinder would reach over the road beside it.
     pub along: Vec2,
     pub thick: f32,
     pub bottom: f32,
     pub top: f32,
     pub hardness: f32,
     pub growth: Option<Growth>,
+}
+
+impl Post {
+    /// The point of its footprint's line nearest `p`.
+    pub fn nearest(&self, p: Vec2) -> Vec2 {
+        closest(p, self.at - self.along, self.at + self.along)
+    }
 }
 
 /// Vegetation the car drives into: a bush of a density (0 to 1) or a bendable tree's branches.
@@ -287,33 +296,27 @@ impl Roadside {
 
     fn scenery(&self, position: Vec3, right: Vec2, sums: &mut [Sum; 2]) {
         let p = position.truncate();
-        let reach = RANGE + self.widest;
-        let (lo, hi) = (key(p - Vec2::splat(reach)), key(p + Vec2::splat(reach)));
         let band = [position.z + EAR[0], position.z + EAR[1]];
-        for x in lo.0..=hi.0 {
-            for y in lo.1..=hi.1 {
-                for &i in self.cells.get(&(x, y)).into_iter().flatten() {
-                    let post = &self.posts[i as usize];
-                    if post.growth.is_some() {
-                        continue;
-                    }
-                    let to = post.at - p;
-                    let centre = to.length();
-                    let distance = centre - post.radius;
-                    let height = post.top.min(band[1]) - post.bottom.max(band[0]);
-                    if distance <= 0.0 || distance > RANGE || height <= 0.0 {
-                        continue;
-                    }
-                    let across = to.dot(right) / centre;
-                    let lobe = ((across.abs() - LOBE_COS) / (1.0 - LOBE_COS)).max(0.0);
-                    if lobe == 0.0 {
-                        continue;
-                    }
-                    let size = (2.0 * post.radius * height / FULL_AREA).min(1.0);
-                    let weight = size * post.hardness * lobe * lobe / distance.max(NEAR);
-                    sums[usize::from(across > 0.0)].add(weight, distance, post.hardness);
-                }
+        for (_, post) in self.near(p, RANGE) {
+            if post.growth.is_some() {
+                continue;
             }
+            let to = post.nearest(p) - p;
+            let centre = to.length();
+            let distance = centre - post.thick;
+            let height = post.top.min(band[1]) - post.bottom.max(band[0]);
+            if distance <= 0.0 || distance > RANGE || height <= 0.0 {
+                continue;
+            }
+            let across = to.dot(right) / centre;
+            let lobe = ((across.abs() - LOBE_COS) / (1.0 - LOBE_COS)).max(0.0);
+            if lobe == 0.0 {
+                continue;
+            }
+            let half = post.thick + post.along.perp_dot(to).abs() / centre;
+            let size = (2.0 * half * height / FULL_AREA).min(1.0);
+            let weight = size * post.hardness * lobe * lobe / distance.max(NEAR);
+            sums[usize::from(across > 0.0)].add(weight, distance, post.hardness);
         }
     }
 }
@@ -421,6 +424,7 @@ mod tests {
         let tree = |x: f32, y: f32| Post {
             at: Vec2::new(x, y),
             radius: 0.3,
+            thick: 0.3,
             bottom: -1.0,
             top: 10.0,
             hardness: 0.5,
@@ -438,6 +442,23 @@ mod tests {
         let bush = Post { growth: Some(Growth::Bush(1.0)), hardness: 0.0, ..tree(-5.3, 0.0) };
         let branches = Post { growth: Some(Growth::Branches), hardness: 0.0, ..tree(5.3, 0.0) };
         assert_eq!(Roadside::new(vec![bush, branches], None).probe(Vec3::ZERO, Vec3::Y), Heard::default());
+    }
+
+    #[test]
+    fn a_long_wall_placed_beside_the_road_echoes_from_its_own_distance() {
+        // 40 m of wall 0.4 m thick and 3 m tall, its middle at `at`: the cylinder round it holds the car.
+        let wall = |at: Vec2, along: Vec2| {
+            let post =
+                Post { at, radius: 20.0, along, thick: 0.2, bottom: -1.0, top: 2.0, hardness: 0.9, growth: None };
+            Roadside::new(vec![post], None).probe(Vec3::ZERO, Vec3::Y).sides
+        };
+        let [left, right] = wall(Vec2::new(4.2, 15.0), Vec2::new(0.0, 19.8));
+        assert!((right.distance - 4.0).abs() < 1e-4 && right.size > 0.9 && right.hardness == 0.9, "{right:?}");
+        assert_eq!(left, Side::default());
+        // End on to the car it shows its thickness alone; across the road ahead it is on neither side.
+        let [_, end] = wall(Vec2::new(24.0, 0.0), Vec2::new(19.8, 0.0));
+        assert!((end.distance - 4.0).abs() < 1e-4 && end.size > 0.0 && end.size < 0.6, "{end:?}");
+        assert_eq!(wall(Vec2::new(0.0, 8.0), Vec2::new(19.8, 0.0)), [Side::default(); 2]);
     }
 
     #[test]
