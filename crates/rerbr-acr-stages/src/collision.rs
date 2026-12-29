@@ -80,6 +80,12 @@ fn on(p: &Props, map: &str, layers: &[Arc<str>], count: usize) -> Vec<usize> {
     out
 }
 
+/// The ends of a capsule's axis, which is its own y: a standing trunk is turned up by a roll of a quarter.
+fn ends(centre: [f64; 3], rotation: [f64; 3], length: f64) -> [[f64; 3]; 2] {
+    let at = transform(centre, rotation, [1.; 3]);
+    [-0.5, 0.5].map(|share| frame::world(frame::point(&at, [0., share * length, 0.])))
+}
+
 /// The baked collision of the loaded levels.
 pub fn read(content: &Content, levels: &Levels) -> Result<Baked, String> {
     let path = package_of(content, levels).ok_or("the stage has no baked collision")?;
@@ -103,10 +109,8 @@ pub fn read(content: &Content, levels: &Levels) -> Result<Baked, String> {
     for at in on(&p, "DataLayerToSimpleCollisionDataIndices", &levels.layers, simple.len()) {
         let Some(s) = simple[at].structure() else { continue };
         for c in s.items("Capsules").iter().filter_map(Value::structure) {
-            let at = transform(c.vector("Center", [0.; 3]), c.vector("Rotation", [0.; 3]), [1.; 3]);
-            let half = c.number("Length", 0.) / 2.;
             out.capsules.push(Capsule {
-                ends: [-half, half].map(|z| frame::world(frame::point(&at, [0., 0., z]))),
+                ends: ends(c.vector("Center", [0.; 3]), c.vector("Rotation", [0.; 3]), c.number("Length", 0.)),
                 radius: c.number("Radius", 0.) / 100.,
                 surface: surface(s),
             });
@@ -129,4 +133,20 @@ pub fn read(content: &Content, levels: &Levels) -> Result<Baked, String> {
         }
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_trunk_stands_and_a_log_lies() {
+        // A cypress and a log of the bakes: laid along another axis, trunks lie across the road.
+        let rise = |rotation, length| {
+            let [a, b] = ends([0.; 3], rotation, length);
+            (a[2] - b[2]).abs()
+        };
+        assert!(rise([0.85, -148.01, 90.54], 376.) > 3.7);
+        assert!(rise([-16.72, 164.47, -2.64], 355.) < 0.3);
+    }
 }

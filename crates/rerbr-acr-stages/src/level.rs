@@ -323,6 +323,11 @@ fn component(
     if !props.bool("bVisible", true) || props.bool("bHiddenInGame", false) || !props.bool("bRenderInMainPass", true) {
         return Ok(Some(Err("hidden components")));
     }
+    // `ERuntimeVirtualTextureMainPassType::Never`: a second copy of the ground, in the materials roads and props take
+    // its colour from.
+    if !props.items("RuntimeVirtualTextures").is_empty() && props.number("VirtualTextureRenderPassType", 1.) == 0. {
+        return Ok(Some(Err("components for a virtual texture only")));
+    }
     let placed = then(&chain.world(at, &props, 0)?, world);
     let materials: Vec<Option<Object>> = props.items("OverrideMaterials").iter().map(|m| m.object().cloned()).collect();
     if is_a(class, "ProceduralMeshComponent") {
