@@ -202,6 +202,7 @@ mod tests {
         assert_eq!((trees.types[0].name.as_str(), trees.types[0].count), ("gre_tree", 2));
         assert_eq!(trees.items[1].matrix, [[2., 0., 0., 0.], [0., 1., 0., 0.], [0., 0., 1., 0.], [10., 20., 30., 1.]]);
         assert!(parse(&b[..100], "").is_err());
+        rbr_formats::damage::never_panics(&b, &[0, 0x7f, 0xff], |b| drop(parse(b, "")));
     }
 
     #[test]
@@ -234,6 +235,7 @@ mod tests {
         assert_eq!(trees.items[1].matrix[3], [6., 20., 30., 1.]);
         assert!(trees.types.iter().all(|t| t.count == 1));
         assert!(parse(&b, "").is_err());
+        rbr_formats::damage::never_panics(&b, &[0, 0x7f, 0xff], |b| drop(parse(b, xml)));
     }
 
     /// The heights of the collision surfaces under `(x, z)` (a road's banks overlap), by a plan lookup in cells of 8 m.

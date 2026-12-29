@@ -158,6 +158,7 @@ Look here before writing one; extend it when it nearly fits.
 | --- | --- |
 | Reading little-endian bytes and NUL-ended strings | `rbr_formats::le`: `Reader`, `u32_at`, `f32_at`, `c_str` |
 | INI text, a file in an `.rbz`, a DDS header | `rbr_formats::ini::{sections, read, section}`, `rbr_formats::rbz::{read, read_from}`, `rbr_image::dds_header` |
+| A reader's test against damaged files | `rbr_formats::damage`: `never_panics`, and `Capped` as the test binary's allocator (feature `fixture`) |
 | Vectors and triangles of a converter | `rbr_btb_writer::geometry` |
 | `smooth`, `smoothstep` | `rbr_math::math` |
 | wgpu buffers, layouts, samplers, reading back | `rbr-render/src/gpu_util.rs`; in shaders `colour.wgsl`, `froxels.wgsl`, `vertex_words.wgsl` |

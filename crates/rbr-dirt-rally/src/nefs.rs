@@ -70,6 +70,16 @@ fn u32_at(b: &[u8], at: usize) -> Result<u32, String> {
     Ok(le::u32_at(b, at).ok_or("truncated header")?)
 }
 
+/// The next `len` bytes of `file`; a length past its size is an error before it is allocated.
+fn read_len(file: &mut std::fs::File, len: usize) -> std::io::Result<Vec<u8>> {
+    if len as u64 > file.metadata()?.len() {
+        return Err(std::io::ErrorKind::UnexpectedEof.into());
+    }
+    let mut out = vec![0; len];
+    file.read_exact(&mut out)?;
+    Ok(out)
+}
+
 /// AES-256-ECB decrypt of `data`, zero-padded to a whole number of blocks first (a stored block whose plain or
 /// deflated length is no multiple of 16 was padded with zeros when encrypted; the padding is removed by the
 /// caller's truncation to the plain size, or left past the deflate stream's end).
@@ -251,8 +261,7 @@ impl Nefs {
             return Err(format!("{}: header size {toc_size}", path.display()));
         }
         let key = parse_key(&intro)?;
-        let mut rest = vec![0u8; toc_size - 128];
-        file.read_exact(&mut rest).map_err(|e| format!("{}: {e}", path.display()))?;
+        let mut rest = read_len(&mut file, toc_size - 128).map_err(|e| format!("{}: {e}", path.display()))?;
         if !plain {
             rest = aes_ecb_decrypt(&key, &rest);
             rest.truncate(toc_size - 128);
@@ -312,10 +321,9 @@ impl Nefs {
             let name = le::cstr_at(names, offset).ok_or_else(|| format!("name at {offset} is not NUL terminated"))?;
             Ok(String::from_utf8_lossy(name).into_owned())
         };
-        let blocks: Vec<u32> = (0..(volume_at - block_at) / 4)
-            .map(|i| u32_at(h, block_at + 4 * i))
-            .collect::<Result<_, _>>()
-            .map_err(bad)?;
+        let block_bytes = volume_at.checked_sub(block_at).ok_or_else(|| bad("table offsets disagree".to_string()))?;
+        let blocks: Vec<u32> =
+            (0..block_bytes / 4).map(|i| u32_at(h, block_at + 4 * i)).collect::<Result<_, _>>().map_err(bad)?;
         let mut entries = Vec::with_capacity(entries_raw.len());
         let mut by_path = HashMap::new();
         for (i, e) in entries_raw.iter().enumerate() {
@@ -395,11 +403,9 @@ impl Nefs {
         let mut file = self.file.lock().map_err(|_| "the archive file lock is poisoned".to_string())?;
         file.seek(SeekFrom::Start(entry.start)).map_err(|e| format!("{}: {e}", entry.path))?;
         if entry.first_block == NO_BLOCKS {
-            let mut out = vec![0u8; size];
-            file.read_exact(&mut out).map_err(|e| format!("{}: {e}", entry.path))?;
-            return Ok(out);
+            return read_len(&mut file, size).map_err(|e| format!("{}: {e}", entry.path));
         }
-        let mut out: Vec<u8> = Vec::with_capacity(size);
+        let mut out: Vec<u8> = Vec::with_capacity(size.min(self.blocks.len() * BLOCK_SIZE as usize));
         let nblocks = size.div_ceil(BLOCK_SIZE as usize);
         let mut prev = 0u32;
         for b in entry.first_block as usize..entry.first_block as usize + nblocks {
@@ -410,8 +416,7 @@ impl Nefs {
                 .ok_or_else(|| format!("{}: block {b} ends before the one before it", entry.path))?
                 as usize;
             prev = end;
-            let mut raw = vec![0u8; stored_len];
-            file.read_exact(&mut raw).map_err(|e| format!("{}: {e}", entry.path))?;
+            let mut raw = read_len(&mut file, stored_len).map_err(|e| format!("{}: {e}", entry.path))?;
             let want = BLOCK_SIZE.min((size - out.len()) as u64) as usize;
             if entry.flags & FLAG_AES != 0 {
                 raw = aes_ecb_decrypt(&self.key, &raw);
@@ -420,7 +425,9 @@ impl Nefs {
                 match inflate(&raw, want) {
                     Some(block) => out.extend(block),
                     // Stored raw although flagged: its size is (after AES padding) the plain size rounded up.
-                    None => out.extend_from_slice(&raw[..want]),
+                    None => out.extend_from_slice(
+                        raw.get(..want).ok_or_else(|| format!("{}: block {b} does not inflate", entry.path))?,
+                    ),
                 }
             } else {
                 out.extend_from_slice(&raw[..want.min(raw.len())]);
@@ -438,7 +445,8 @@ fn parse_key(intro: &[u8]) -> Result<[u8; 32], String> {
     let hex = std::str::from_utf8(hex).map_err(|_| "the AES key is not hex text")?;
     let mut key = [0u8; 32];
     for (i, byte) in key.iter_mut().enumerate() {
-        *byte = u8::from_str_radix(&hex[i * 2..i * 2 + 2], 16).map_err(|_| "the AES key is not hex text")?;
+        let digits = hex.get(i * 2..i * 2 + 2).ok_or("the AES key is not hex text")?;
+        *byte = u8::from_str_radix(digits, 16).map_err(|_| "the AES key is not hex text")?;
     }
     Ok(key)
 }
@@ -583,6 +591,20 @@ mod tests {
         let bytes = synthetic(FLAG_AES, &plain, [3u8; 32]);
         let (path, nefs) = open_bytes(&bytes);
         assert_eq!(nefs.read("dir/file.bin").unwrap(), plain);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn damaged_archives_never_panic() {
+        let path = std::env::temp_dir().join(format!("rbr-dirt-rally-nefs-damaged-{}.nefs", std::process::id()));
+        for flags in [0, FLAG_DEFLATE, FLAG_DEFLATE | FLAG_AES] {
+            let bytes = synthetic(flags, &[5; 120], [7; 32]);
+            rbr_formats::damage::never_panics(&bytes, &[0, 0x7f, 0xff], |b| {
+                std::fs::write(&path, b).unwrap();
+                let Ok(nefs) = Nefs::open(&path) else { return };
+                nefs.entries().iter().for_each(|e| drop(nefs.read_entry(e)));
+            });
+        }
         let _ = std::fs::remove_file(&path);
     }
 
