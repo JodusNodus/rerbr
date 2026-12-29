@@ -194,6 +194,7 @@ impl Models {
         self.tyres.set_water(context.water);
         self.effects.set_glass(context.glass.take());
         self.verges.set(context.verge);
+        self.world.birdless = context.birdless;
         self.context = context;
     }
 

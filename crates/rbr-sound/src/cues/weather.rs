@@ -7,8 +7,9 @@
 //! - Thunder ([`Extra::Thunder`]): in heavy rain only ([`THUNDER_RAIN`]), the first after [`THUNDER_FIRST`] s and
 //!   then every [`THUNDER_EVERY`] s, each at its own level and side, from the cue's own seeded numbers.
 //! - The woods ([`Extra::Forest`]): the bed of birds and air where the roadside is wooded (`Context::woods`),
-//!   followed over [`WOODS_TIME`] s; silent in rain or snow. Birds do not sing on beside a rally car at speed: with it
-//!   within [`HUSH_NEAR`] of the camera and over [`HUSH_SPEED`] the bed falls to [`HUSHED`].
+//!   followed over [`WOODS_TIME`] s; silent in rain or snow, by night and in winter (`Context::birdless`). Birds do
+//!   not sing on beside a rally car at speed: with it within [`HUSH_NEAR`] of the camera and over [`HUSH_SPEED`] the
+//!   bed falls to [`HUSHED`].
 
 use crate::engine::Rng;
 use crate::extras::Extra;
@@ -78,7 +79,8 @@ impl Weather {
 
         let near = 1.0 - ramp(HUSH_NEAR, distance(at.scene.listener, at.scene.car));
         let hush = 1.0 - (1.0 - HUSHED) * near * ramp(HUSH_SPEED, at.sound.speed.abs());
-        let woods = if at.sky.precipitation > 0.0 { 0.0 } else { at.context.woods.clamp(0.0, 1.0) * hush };
+        let silent = at.context.birdless || at.sky.precipitation > 0.0;
+        let woods = if silent { 0.0 } else { at.context.woods.clamp(0.0, 1.0) * hush };
         self.woods = follow(self.woods, woods, at.dt, WOODS_TIME);
         let woods = if self.woods < 1e-3 { 0.0 } else { self.woods };
         out.push(play(Extra::Forest, WOODS_GAIN * woods, 1.0));
@@ -135,6 +137,10 @@ mod tests {
         };
         assert!(woods(Sky::default()) > 0.99 * WOODS_GAIN);
         assert_eq!(woods(Sky { cloud: 2, rain: 0.0, precipitation: 50.0 }), 0.0, "snow");
+        let night = Context { woods: 1.0, birdless: true, ..Context::default() };
+        let (sound, scene, mut out) = (Sound::default(), Scene::default(), Vec::new());
+        Weather::default().step(&Step { dt: 10.0, ..step(&sound, &scene, &night) }, &mut out);
+        assert_eq!(gain(&out, Extra::Forest), Some(0.0), "night");
     }
 
     #[test]

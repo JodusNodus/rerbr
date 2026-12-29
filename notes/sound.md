@@ -864,7 +864,7 @@ impreza03 chase, 60 s each); now the install's bank has them all ("Ours for ever
 | `CabinWind` (cabin) | `cues::weather` | 30-160 km/h, over 1.02's wind voice |
 | `OutsideRain` | `cues::weather` | with rain, by the square root of its amount; silent in the car |
 | `Thunder` | `cues::weather` | heavy rain only: first after 15-45 s, then every 30-90 s, seeded |
-| `Forest` | `cues::weather` | the woods measure, 2 s follow; silent in rain or snow; 12 dB down with the car within 15 m of the camera (none from 80 m) at 20 m/s (none under 3) |
+| `Forest` | `cues::weather` | the woods measure, 2 s follow; silent in rain or snow, with the sun more than 7 degrees down and over snow (`Roadside::under`; the single birds too); 12 dB down with the car within 15 m of the camera (none from 80 m) at 20 m/s (none under 3) |
 | `Spectators` | `cues::crowd` | each spectator group by size (12 full), camera distance (10-120 m) and the car's (15-70 m) |
 | `AirHorn`, `Cowbells` | `cues::crowd` | a pass (car within 45 m above 8 m/s) of 3 or more spectators: a quarter of the passes each, 2.5 s apart |
 | `Whistle`, `Shutter` | `cues::crowd` | a pass of a marshal: 3 in 8; of a photographer: 3 to 5 frames 0.16 s apart |
