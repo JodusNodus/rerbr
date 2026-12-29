@@ -226,15 +226,20 @@ fn the_physics_gives_what_it_gave() {
             let was = was.map_or("new".to_owned(), |w| print(&w.1.iter().map(|v| *v as f32).collect::<Vec<_>>()));
             moved.push(format!("{name}: {was} -> {}", print(values)));
         }
-        let bounds: Vec<&str> = held.splitn(3, ',').collect();
-        if let (Ok(low), Ok(high)) = (bounds[0].parse::<f32>(), bounds[1].parse::<f32>()) {
+        if held != ",," {
+            let bounds: Vec<&str> = held.splitn(3, ',').collect();
+            let [low, high] = [0, 1].map(|i| bounds[i].parse::<f32>().expect(held));
             if !(low..=high).contains(&values[0]) {
                 broken.push(format!("{name}: {:.4}, held to {low}-{high}: {}", values[0], bounds[2]));
             }
         }
     }
-    let gone = locked.iter().filter(|(n, ..)| !measured.iter().any(|(m, _)| m == n));
-    moved.extend(gone.map(|(n, ..)| format!("{n}: gone")));
+    for (name, _, held) in locked.iter().filter(|(n, ..)| !measured.iter().any(|(m, _)| m == n)) {
+        moved.push(format!("{name}: gone"));
+        if *held != ",," {
+            broken.push(format!("{name}: no longer measured, held to {held}"));
+        }
+    }
     assert!(
         broken.is_empty(),
         "DECIDED, and no longer so. Ask who decided it; only then change its bounds in data/physics-outcomes.csv:\n{}",
