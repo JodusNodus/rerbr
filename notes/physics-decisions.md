@@ -2,7 +2,7 @@
 
 [Player guide and current version](../docs/experimental-physics.md#recent-changes) ·
 [Engineering reference](../docs/physical-reference.md) · [Protected outcomes](#protected-outcomes) ·
-[Pending work](#pending-work)
+[Full wets](#full-wets-on-damp-tarmac)
 
 This register explains why the active model behaves as it does. Dates and versions identify the
 decision or its last review. The [evidence notebook](physical-realism.md#evidence-kinds) distinguishes
@@ -41,7 +41,7 @@ The [change checklist](../docs/development.md#physics-changes) applies when revi
 | Limit the gain as a wheel unloads. 0.1.59 | The old power law extrapolated too far below its fit. [Four road sets](gt86-replay.md#held-on-the-real-motion) support a linear continuation at low load. Keeping the high-load power law preserves the heavy-wheel sweep. The rear of the GT86 still has residual error. | Low-load measurements on rally tyres or independent axle force estimates |
 
 [Inspect the load calculation and separate tyre from chassis](../docs/physical-reference.md#tyre-and-road).
-The unresolved damp transition is recorded [below](#pending-work).
+The damp transition is recorded [below](#full-wets-on-damp-tarmac).
 
 ## Gravel, snow and ice
 
@@ -115,17 +115,30 @@ The [source rows](../data/physics-outcomes.csv) retain the original reasons and 
 | the share of an NGP file's downforce | 0.5000 | 0.5 | 2026-11-11 |
 <!-- outcomes:end -->
 
-## Pending work
+## Full wets on damp tarmac
 
-**Full wets on damp tarmac.** The experiment on `physics/tyre-damp` at `a2921eca4` used the
-provisional version 0.1.60. It proposes a 7.5% increase in lateral adhesion at wetness 0.25, fading
+Physical 0.1.60 adds 7.5% to full-wet lateral adhesion at wetness 0.25, fading
 to zero at both endpoints. That magnitude is a guess. At 50 km/h and 4 kN the Pro wet's damp
 side peak rose from 0.962 to 1.015 of its saturated peak. A global increase would also change
-the saturated calibration. The trial retained straight braking and moved combined forces.
+the saturated calibration. The lateral correction alone retained straight braking and moved combined forces.
+
+Physical 0.1.61 uses that same factor for braking and drive. Full wets previously lost 7% of
+their saturated braking peak on damp tarmac at 50 km/h. The shared correction puts them within
+1% of parity there, close to new road treads. A separate longitudinal setting would need better
+evidence. The sliding coefficient stays fixed because the measurements concern peak braking.
+The wet tyre now keeps about 91% of its dry braking peak on damp tarmac, above the generic
+road-tyre range. Its existing saturated peak already exceeds that range relative to dry.
 
 The four simulated wet maps moved from 1.029 to 1.042 for the median wet-tyre advantage ratio
 at 69 km/h, outside Spain's 0.99–1.03 comparison. Some crews' tyres and the actual water depth
-are unknown. Damp braking still falls below saturated braking. A constant-temperature comparison
-of both forces on the same tyre at several water depths would help decide the issue.
-For the trial inputs and outputs, inspect `notes/tyre-realism.md`, `data/tyre-damp.csv` and
-`data/tyre-rain.csv` at that commit. Reclassify this entry when the experiment is adopted or retired.
+are unknown. Widening the speed-loss difference improves the fast comparisons on those maps
+but increases the 69 km/h miss. Keep the existing speed losses. Revisit with a constant-temperature
+comparison of both forces on the same rally tyre at several water depths.
+See the [method](tyre-realism.md#speed-wetness-and-standing-water), [rig results](../data/tyre-damp.csv)
+and [map comparisons](../data/tyre-rain.csv).
+
+Keep the dry-pattern tarmac and gravel tables at 0.1.61. In [matched WRC runs](tyre-realism.md#checking-the-road-assumption)
+the 4% dry-pattern trial removed one of eleven damp cornering discrepancies and widened the
+braking discrepancy. Two crews repeatedly exceeded the wet-gravel estimate on the same bend.
+The result depends on the assumed ground. Establish the surface, banking and line there before
+changing the catalogue, since even a small gravel side adjustment moves straight-line force.

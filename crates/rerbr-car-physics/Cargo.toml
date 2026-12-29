@@ -15,6 +15,7 @@ rbr-engine = { path = "../rbr-engine" }
 glam = "0.33"
 
 [dev-dependencies]
+rerbr-water = { path = "../rerbr-water" }
 rbr-car-spec = { path = "../rbr-car-spec", features = ["fixture"] }
 # Tests import the RSF packs' specs through the NGP module and read its strut; the physics itself never depends on it.
 rbr-ngp-car = { path = "../rbr-ngp-car" }

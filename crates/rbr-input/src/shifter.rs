@@ -30,9 +30,9 @@ const LIFT_THROTTLE: f32 = 0.2;
 /// A synchro gear goes in within this of its speed; a clutchless shift further off than `SYNCHRO_GRIND` grinds.
 const SYNCHRO_MATCH: f32 = rpm(300.0);
 const SYNCHRO_GRIND: f32 = rpm(1000.0);
-/// How fast a synchro brings the free shaft to speed, rad/s²: 1000 rpm in 0.15 s.
+/// Estimated cone acceleration alone, rad/s² (1000 rpm in 0.15 s). Oil drag adds to it or opposes it.
 const SYNCHRO_RATE: f32 = rpm(1000.0 / 0.15);
-/// The time constant of the free shaft spinning down in neutral, s: the oil's drag grows with its speed, so reverse
+/// Estimated time constant of the free shaft spinning down in neutral, s: the oil's drag grows with its speed, so reverse
 /// waits 1.5 s from an 1100 rpm idle and 3 s from 3000 rpm.
 const SPIN_DOWN: f32 = 1.5;
 /// A dog gear goes in without the clutch within this of its speed.
@@ -186,7 +186,7 @@ pub struct Shifter {
     pub gearbox: CarBox,
     pub auto_neutral: bool,
     /// The gearbox input shaft's speed, rad/s: the engine's with the clutch out, the engaged gear's with it in, else
-    /// spinning down or brought to speed by a synchro.
+    /// slowed by oil drag and pulled towards the requested gear's speed by its synchro.
     shaft: f32,
     /// The last frame's time.
     last: Option<f32>,
@@ -224,8 +224,7 @@ impl Shifter {
         let synchronising = lever.filter(|&g| g > NEUTRAL && self.gearbox.engagement == Engagement::Synchro);
         self.shaft = match (clutch, engaged, synchronising.and_then(|g| ratios.engine_speed(g))) {
             (false, _, _) => inputs.engine_speed,
-            (true, NEUTRAL, Some(target)) => approach(self.shaft, target, SYNCHRO_RATE * dt),
-            (true, NEUTRAL, None) => self.shaft * (-dt / SPIN_DOWN).exp(),
+            (true, NEUTRAL, target) => free_shaft(self.shaft, target, dt),
             (true, gear, _) => ratios.engine_speed(gear).unwrap_or(0.0),
         };
         // Out of gear with neutral bound, the gear stays in.
@@ -270,9 +269,14 @@ impl Shifter {
     }
 }
 
-/// `from` moved toward `to` by at most `step`.
-fn approach(from: f32, to: f32, step: f32) -> f32 {
-    from + (to - from).clamp(-step, step)
+/// Oil drag acts even while the synchro is working. Integrate the shaft's linear drag and the cone's constant
+/// acceleration together over the frame, stopping at the gear speed if the cone can reach it.
+fn free_shaft(speed: f32, target: Option<f32>, dt: f32) -> f32 {
+    let decay = (-dt / SPIN_DOWN).exp();
+    let coast = speed * decay;
+    let Some(target) = target else { return coast };
+    let pull = SYNCHRO_RATE * SPIN_DOWN * (1.0 - decay);
+    coast + (target - coast).clamp(-pull, pull)
 }
 
 /// The grind's pitch for a shaft speed `error` rpm off the gear's: 0.65 up to 200 rpm, rising to 1.85 far off.
@@ -337,12 +341,47 @@ mod tests {
     #[test]
     fn a_synchro_brings_the_shaft_to_speed_with_the_clutch_in() {
         let mut s = shifter(Engagement::Synchro);
-        // The shaft at 400 rad/s as the clutch goes in; 1st wants 300, a 955 rpm gap: about 0.14 s.
+        // The shaft at 400 rad/s as the clutch goes in; 1st wants 300, a 955 rpm gap.
         assert_eq!(s.update(0.0, inputs(None, NEUTRAL, 400.0)), None);
         let clutch = |t, s: &mut Shifter| s.update(t, Inputs { clutch: 1.0, ..inputs(Some(2), NEUTRAL, 80.0) });
         assert_eq!(clutch(0.05, &mut s), None);
         assert_eq!(s.grind(), None);
         assert_eq!(clutch(0.1, &mut s), Some(2));
+    }
+
+    #[test]
+    fn third_goes_in_on_the_first_clutch_stroke_when_wheelspin_stops() {
+        for hz in [30, 60, 144, 240] {
+            let mut s = shifter(Engagement::Synchro);
+            // Lift out of second at 8000 rpm. The rear wheels slow to 4000 rpm in third as the lever crosses neutral.
+            let mut frame = inputs(None, 3, rpm(8000.0));
+            assert_eq!(s.update(0.0, frame), Some(NEUTRAL));
+            frame.engaged = NEUTRAL;
+            frame.clutch = 1.0;
+            frame.ratios = Some(Ratios { drive_speed: rpm(4000.0) / 1.5, ..ratios() });
+            let selected = (1..=hz / 2).find_map(|i| {
+                let t = i as f32 / hz as f32;
+                frame.lever = (t >= 0.1).then_some(4);
+                s.update(t, frame).map(|gear| (t, gear))
+            });
+            let (time, gear) = selected.expect("third before releasing the clutch");
+            assert_eq!(gear, 4);
+            assert!(time > 0.3);
+        }
+    }
+
+    #[test]
+    fn oil_drag_resists_spinning_the_shaft_up_for_a_downshift() {
+        let mut s = shifter(Engagement::Synchro);
+        s.update(0.0, inputs(None, NEUTRAL, rpm(4000.0)));
+        let second = Inputs {
+            clutch: 1.0,
+            ratios: Some(Ratios { drive_speed: rpm(2500.0), ..ratios() }),
+            ..inputs(Some(3), NEUTRAL, rpm(4000.0))
+        };
+        assert_eq!(s.update(0.1, second), None);
+        assert_eq!(s.update(0.15, second), None);
+        assert_eq!(s.update(0.25, second), Some(3));
     }
 
     #[test]

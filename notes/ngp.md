@@ -598,6 +598,15 @@ wait in a synchro box (1.5 s from idle) sits in the 1 to 3 s that makers ask for
 reverse (GM bulletin PI0735A: 1 to 2 s; Mitsubishi's and Ford's manuals: 3 s, seen second-hand); no source was found for
 the 400 rpm it goes in within, nor for a dog box's reverse. A car whose spec states its gearbox (`driveline.gearbox_kind`, for an H-pattern
 box with `gear_engagement`) always has that one, over a saved pick (user, 2026-12-23).
+
+With the clutch in, the free shaft still loses speed to oil drag while the synchro works. Drag helps the cone
+slow the shaft and resists speeding it up ([Walker et al., manual gearbox discussion after eq. 23](https://opus.lib.uts.edu.au/bitstream/10453/18339/1/2011000990%20%20fv.pdf#page=19)).
+The linear drag and constant cone acceleration are estimates. Together they limit spin-up from below to 10,000 rpm.
+On two Hokkara 2→3 shifts with wheelspin, feeding the recorded pedals and speeds to the shifter at 120 Hz
+with third held from 100 ms into neutral gave selection at 0.43 and 0.36 s, within the first clutch stroke.
+Without drag during synchronisation it missed both strokes. The lever timing is assumed because replays store
+only the resulting commands.
+
 NGP and the game's binding slots stop at sixth. A seventh gear is ours (`Action::Gear7`, gear word 8, for the Sierra's box): read beside
 the poll, held and bound in bits 25 and 26 of the live input record's sixth word, and taken by our car's direct gears only. No RBRControls `CarInfo.ini` lookup (user decision): gvrc's car list
 and packs carry no gearbox type.
