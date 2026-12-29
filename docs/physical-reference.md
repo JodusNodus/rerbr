@@ -80,7 +80,8 @@ factor. The brush still blends in a little adhesion at full slip.
 
 In [the rig example](../crates/rerbr-car-physics/examples/tyre_rain.rs) `uncorrected` removes
 the tyre-specific adjustment, `lateral` keeps the 0.1.60 side correction alone and the `x`
-trials vary longitudinal adhesion while retaining that same side curve.
+trials vary longitudinal adhesion while retaining that same side curve. The `both` trials
+apply the indicated percentage to both axes on a copy of the dry-pattern tyre.
 
 Start with the same tyre size, load, camber, pressure, tread state, speed and road. Sweep steering
 slip and braking slip separately, then together. Compare initial slope, peak, 15° and 30° falloff,
@@ -91,6 +92,8 @@ For a flat-road reference, sum independent wheel peaks at the chosen Fz values a
 vehicle weight. State whether the loads include aero. This is a reference for those loads and
 conditions. A stage can have different normal loads, camber, slope, banking, surface and line.
 An apparent excess in GPS acceleration warrants checking those inputs before changing grip.
+The [WRC comparisons](../notes/tyre-realism.md#checking-the-road-assumption) vary the road
+with the same tyres, then look for excess on two passes of the same bend with two GPS methods.
 An apparent shortfall in a steering ramp may come from the front axle saturating first. Compare
 front and rear use, steering, speed, slip and wheel loads before changing the tyre.
 

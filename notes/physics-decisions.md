@@ -136,3 +136,9 @@ but increases the 69 km/h miss. Keep the existing speed losses. Revisit with a c
 comparison of both forces on the same rally tyre at several water depths.
 See the [method](tyre-realism.md#speed-wetness-and-standing-water), [rig results](../data/tyre-damp.csv)
 and [map comparisons](../data/tyre-rain.csv).
+
+Keep the dry-pattern tarmac and gravel tables at 0.1.61. In [matched WRC runs](tyre-realism.md#checking-the-road-assumption)
+the 4% dry-pattern trial removed one of eleven damp cornering discrepancies and widened the
+braking discrepancy. Two crews repeatedly exceeded the wet-gravel estimate on the same bend.
+The result depends on the assumed ground. Establish the surface, banking and line there before
+changing the catalogue, since even a small gravel side adjustment moves straight-line force.

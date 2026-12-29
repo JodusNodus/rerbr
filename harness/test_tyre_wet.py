@@ -3,10 +3,31 @@ import unittest
 
 import numpy as np
 
+from tyre_conditions import above_both, margin, matrix, peaks
 from tyre_wet import matched, motion, summary
 
 
 class WetApex(unittest.TestCase):
+    def test_a_short_spike_or_a_circle_fit_alone_cannot_mark_a_repeatable_excess(self):
+        # Heading g, speed, circle g, scatter at the two window lengths.
+        fast = [1.1, 60., 1.15, .1]
+        runs = np.array([[fast, fast], [fast, fast], [[.9, 60., 1.2, .1], fast]])
+        limits = np.array([[1., 1.], [1., 1.2], [1., 1.]])
+        self.assertEqual(list(above_both(runs, limits)), [True, False, False])
+        # A different car can be strongest in the second window.
+        other = np.array([[.9, 1.15], [.9, .9], [1., 1.]])
+        np.testing.assert_allclose(margin(runs, [limits, other]), [-.05, -.1, -.1])
+
+    def test_interpolate_each_car_before_taking_the_median(self):
+        case = "rally-tarmac-wet:39"
+        tables = [{case: np.array([[40., a], [60., b]])} for a, b in ((1., 1.2), (1.2, 1.), (1., 1.))]
+        row = dict(model_tyre="rally-tarmac-wet", material="39", arc_deg="90", scenario="base",
+                   event="wet", stages="1", bends="3", median_target_kmh="50", median_heading_g="1",
+                   median_circle_g="1.2")
+        self.assertAlmostEqual(next(matrix([row], tables))["ideal_g"], 1.1)
+        with self.assertRaises(ValueError):
+            peaks(tables, case, np.array([[50., 61.]]))
+
     def test_constant_speed_circle_recovers_the_same_g_in_either_direction(self):
         for sign in (-1, 1):
             t = np.arange(-3, 3.01, .1)

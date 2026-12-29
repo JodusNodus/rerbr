@@ -11,7 +11,7 @@ Japan 2022,18-19,"Evans and Rovanpera in rain, dry family only",base,rally-tarma
 Spain 2018 and 2019,2018 SS4/7 and 2019 SS3/6,"La Fatarella unpaved, map inference, compound assumed",base,rally-gravel-hard,49,Gravel_Coarse_Shallow_Dry,140,1,2,1,23.574,47.116,0.73,0.641,0.778,5.06,1,1
 Sardinia 2023,13-15 19,"Soft gravel, rain and mud",base,rally-gravel-soft,51,Gravel_Coarse_Shallow_Wet,140,4,5,1,21.664,47.093,0.858,0.764,0.627,5.56,1,2
 Spain 2018 and 2019,2018 SS4/7 and 2019 SS3/6,"La Fatarella paved, map inference, compound assumed",base,rally-gravel-hard,37,Tarmac_Fine_Clean_Dry,140,7,13,3,23.664,58.43,1.201,1.014,0.912,11.03,0,0
-Spain 2018,9-10,"Ogier in rain, tyre choice uncertain",base,rally-tarmac-soft,39,Tarmac_Fine_Clean_Wet,140,3,6,3,26.572,63.031,1.327,1.25,1.103,6.57,0,0
+Spain 2018,9-10,"Ogier in rain, tyre choice uncertain, SS9 and SS10 files overlap on Querol so repeat counts are invalid",base,rally-tarmac-soft,39,Tarmac_Fine_Clean_Wet,140,3,6,3,26.572,63.031,1.327,1.25,1.103,6.57,0,0
 Sweden 2022 and 2023,available,"Studs, mixed winter surfaces",base,rally-snow,101,SnowOnGravel_Shallow,140,2,2,0,34.859,62.132,0.874,0.801,0.678,9.52,1,1
 Monte Carlo 2023,15-18,"Soft preferred, Sunday",base,rally-tarmac-soft,37,Tarmac_Fine_Clean_Dry,140,11,17,4,22.016,56.376,1.324,1.157,1.036,6.22,3,7
 New Zealand 2022,8-13,"Soft gravel, Saturday rain",base,rally-gravel-soft,51,Gravel_Coarse_Shallow_Wet,140,2,3,1,22.866,57.57,1.142,1.016,0.71,5.46,0,0
@@ -22,7 +22,7 @@ Sardinia 2022,14-17,"Hard gravel, Evans excluded, depth assumed",alternative,ral
 Japan 2022,18-19,"Evans and Rovanpera in rain, dry family only",alternative,rally-tarmac-dry,38,Tarmac_Fine_Clean_Damp,140,4,4,0,18.98,42.862,0.788,0.717,0.727,5.03,4,4
 Sardinia 2023,13-15 19,"Soft gravel, rain and mud",alternative,rally-gravel-soft,135,Dirt_Hard_Wet,140,4,5,1,21.664,47.093,0.858,0.764,0.627,5.56,0,0
 Sardinia 2023,13-15 19,"Soft gravel, rain and mud",alternative,rally-gravel-soft,49,Gravel_Coarse_Shallow_Dry,140,4,5,1,21.664,47.093,0.858,0.764,0.627,5.56,3,4
-Spain 2018,9-10,"Ogier in rain, tyre choice uncertain",alternative,rally-tarmac-soft,38,Tarmac_Fine_Clean_Damp,140,3,6,3,26.572,63.031,1.327,1.25,1.103,6.57,0,0
+Spain 2018,9-10,"Ogier in rain, tyre choice uncertain, SS9 and SS10 files overlap on Querol so repeat counts are invalid",alternative,rally-tarmac-soft,38,Tarmac_Fine_Clean_Damp,140,3,6,3,26.572,63.031,1.327,1.25,1.103,6.57,0,0
 Sweden 2022 and 2023,available,"Studs, mixed winter surfaces",alternative,rally-snow,117,SnowOnIce_Shallow,140,2,2,0,34.859,62.132,0.874,0.801,0.678,9.52,1,1
 New Zealand 2022,8-13,"Soft gravel, Saturday rain",alternative,rally-gravel-soft,135,Dirt_Hard_Wet,140,2,3,1,22.866,57.57,1.142,1.016,0.71,5.46,0,0
 New Zealand 2022,8-13,"Soft gravel, Saturday rain",alternative,rally-gravel-soft,49,Gravel_Coarse_Shallow_Dry,140,2,3,1,22.866,57.57,1.142,1.016,0.71,5.46,0,0
@@ -42,7 +42,7 @@ Spain 2018 and 2019,2018 SS4/7 and 2019 SS3/6,"La Fatarella unpaved, map inferen
 Estonia 2022,10-11 14-15,"Soft gravel, intermittent rain",base,rally-gravel-soft,50,Gravel_Coarse_Shallow_Damp,90,13,27,9,27.044,55.3,0.887,0.783,0.658,7.5,9,12
 Sardinia 2023,13-15 19,"Soft gravel, rain and mud",base,rally-gravel-soft,51,Gravel_Coarse_Shallow_Wet,90,47,77,21,23.08,49.735,0.849,0.758,0.616,6.55,17,32
 Spain 2018 and 2019,2018 SS4/7 and 2019 SS3/6,"La Fatarella paved, map inference, compound assumed",base,rally-gravel-hard,37,Tarmac_Fine_Clean_Dry,90,55,247,47,23.876,59.303,1.165,1.031,0.899,6.08,2,8
-Spain 2018,9-10,"Ogier in rain, tyre choice uncertain",base,rally-tarmac-soft,39,Tarmac_Fine_Clean_Wet,90,13,25,12,26.107,61.3,1.189,1.075,0.952,4.51,0,0
+Spain 2018,9-10,"Ogier in rain, tyre choice uncertain, SS9 and SS10 files overlap on Querol so repeat counts are invalid",base,rally-tarmac-soft,39,Tarmac_Fine_Clean_Wet,90,13,25,12,26.107,61.3,1.189,1.075,0.952,4.51,0,0
 Sweden 2022 and 2023,available,"Studs, mixed winter surfaces",base,rally-snow,101,SnowOnGravel_Shallow,90,52,118,29,22.118,48.066,0.828,0.703,0.626,5.31,10,44
 Monte Carlo 2023,15-18,"Soft preferred, Sunday",base,rally-tarmac-soft,37,Tarmac_Fine_Clean_Dry,90,64,168,46,23.418,63.002,1.302,1.164,1.127,6.12,14,42
 New Zealand 2022,8-13,"Soft gravel, Saturday rain",base,rally-gravel-soft,51,Gravel_Coarse_Shallow_Wet,90,43,105,25,21.255,53.238,1.008,0.877,0.687,5.31,2,6
@@ -55,7 +55,7 @@ Japan 2022,18-19,"Evans and Rovanpera in rain, dry family only",alternative,rall
 Estonia 2022,10-11 14-15,"Soft gravel, intermittent rain",alternative,rally-gravel-soft,51,Gravel_Coarse_Shallow_Wet,90,13,27,9,27.044,55.3,0.887,0.783,0.658,7.5,3,8
 Sardinia 2023,13-15 19,"Soft gravel, rain and mud",alternative,rally-gravel-soft,135,Dirt_Hard_Wet,90,47,77,21,23.08,49.735,0.849,0.758,0.616,6.55,2,9
 Sardinia 2023,13-15 19,"Soft gravel, rain and mud",alternative,rally-gravel-soft,49,Gravel_Coarse_Shallow_Dry,90,47,77,21,23.08,49.735,0.849,0.758,0.616,6.55,31,44
-Spain 2018,9-10,"Ogier in rain, tyre choice uncertain",alternative,rally-tarmac-soft,38,Tarmac_Fine_Clean_Damp,90,13,25,12,26.107,61.3,1.189,1.075,0.952,4.51,0,3
+Spain 2018,9-10,"Ogier in rain, tyre choice uncertain, SS9 and SS10 files overlap on Querol so repeat counts are invalid",alternative,rally-tarmac-soft,38,Tarmac_Fine_Clean_Damp,90,13,25,12,26.107,61.3,1.189,1.075,0.952,4.51,0,3
 Sweden 2022 and 2023,available,"Studs, mixed winter surfaces",alternative,rally-snow,117,SnowOnIce_Shallow,90,52,118,29,22.118,48.066,0.828,0.703,0.626,5.31,23,47
 New Zealand 2022,8-13,"Soft gravel, Saturday rain",alternative,rally-gravel-soft,135,Dirt_Hard_Wet,90,43,105,25,21.255,53.238,1.008,0.877,0.687,5.31,0,0
 New Zealand 2022,8-13,"Soft gravel, Saturday rain",alternative,rally-gravel-soft,49,Gravel_Coarse_Shallow_Dry,90,43,105,25,21.255,53.238,1.008,0.877,0.687,5.31,6,26

@@ -15,12 +15,16 @@ from rally_wot import load_telemetry
 
 
 def trajectory(root, year, ss, driver):
-    path = root / f"espana-{year}/df_telemetrymergeddata_SS{ss}_{driver}.csv"
+    return track(root / f"espana-{year}", ss, driver, (1.4, 41.4))
+
+
+def track(folder, ss, driver, origin):
+    path = folder / f"df_telemetrymergeddata_SS{ss}_{driver}.csv"
     a = np.array([(r["t"], *r["pos"]) for r in load_telemetry(path)])
     t, lon, lat = a[np.r_[True, np.diff(a[:, 0]) > .02]].T
     # Common local origin for all passes. Work at 10 Hz with half-second smoothing.
-    x = np.radians(lon - 1.4) * 6371000 * np.cos(np.radians(41.4))
-    y = np.radians(lat - 41.4) * 6371000
+    x = np.radians(lon - origin[0]) * 6371000 * np.cos(np.radians(origin[1]))
+    y = np.radians(lat - origin[1]) * 6371000
     grid = np.arange(0, t[-1] - t[0], .1)
     p = np.convolve(np.interp(grid, t - t[0], x + 1j * y), np.ones(5) / 5, "same")
     gap = np.diff(t)[np.clip(np.searchsorted(t - t[0], grid) - 1, 0, len(t) - 2)]
@@ -70,7 +74,7 @@ def matched(trace, point, sign, half):
 
 
 def capacity(table, tag, speed):
-    if not table[tag][0, 0] <= speed <= table[tag][-1, 0]:
+    if not (table[tag][0, 0] <= np.min(speed) and np.max(speed) <= table[tag][-1, 0]):
         raise ValueError(f"no ideal result for {speed} km/h")
     return np.interp(speed, table[tag][:, 0], table[tag][:, 1])
 

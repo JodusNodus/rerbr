@@ -294,6 +294,53 @@ on the unpacked 2018 Yaris, saving stdout to `ideal.csv`. Run
 `python3 harness/tyre_wet.py ~/rerbr-dev/wrc-telemetry ideal.csv --checks checks.csv` for the table and
 the cross-checks. The GPS logs stay local.
 
+### Checking the road assumption
+
+[Ideal peaks](../data/tyre-wrc-ideal.csv), Physical 0.1.61. Use the same three cars and load assumptions as
+the lateral search, interpolating each car's ideal at the group's median speed from a 1 km/h grid before
+taking the median across cars. Each case names a tyre and material. A third field replaces the tarmac
+wetness, a fourth sets a trial adhesion gain on both axes. Lateral g is positive in either turn direction.
+The 63 original groups include alternative surfaces and overlapping 90° and 140° samples. Eleven more
+rows change one assumption. They reuse observations.
+
+[Same-driver repeats](../data/tyre-wrc-repeats.csv) use the independent speed minima and 10 m match above.
+Require radial scatter ≤0.46 m for both passes and both windows. Each pass gets its own ideal at its own
+speed in each window. Ratios are medians of first over repeat. Counts require **both** heading and circle
+to exceed the ideal in **both** windows. Counts repeat across the two window rows. For the strongest
+discrepancy take the smallest excess over all three cars, both methods, windows and passes at each bend,
+then the largest of those minima. The sample index is on the reference pass at 10 Hz. The 0.05 g column
+shows sensitivity to a margin, with no claim about GPS accuracy.
+
+- **Spain, drying asphalt.** [Michelin](https://news.motorsport.michelin.com/en/articles/Loeb-Citroen-and-Michelin-return-to-their-winning-ways)
+  identifies Loeb's hard tyres and [Toyota](https://toyotagazooracing.com/wrc/report/2018/12/summary/)
+  describes the drying roads. Model the hard with our dry-pattern tyre. Across 37 bends his 1.202 / 1.380 g
+  by heading / circle compares with 1.165 on 38, 1.215 at wetness 0.20 and 1.417 on 37. The same-day repeat
+  assumes dry. On Sordo's 14 and 15 matched bends Loeb's median first / repeat speed squared was 0.995
+  and 1.001 over 1 s. The damp assumption gives 11 first-pass excesses, wetness 0.125 gives five, dry one.
+  No excess on the later passes against dry. Neither pass measures local wetness or the limit.
+- **Trial.** Adding 4% at damp gives 1.203 g for the 37 bends, just enough for the lower estimate, but
+  still leaves ten of those eleven excesses. The [rig](../data/tyre-damp.csv) at 50 km/h gives damp/wet
+  braking 1.142 instead of 1.100 against the road-tyre proxy 1.00–1.06. The 6% trial also takes damp/dry
+  to 0.854, past 0.85. Keep the existing transition.
+- **Spain, rain.** Ogier's SS9 and SS10 files share 3,976 of SS9's 3,982 valid timestamp and position
+  pairs on Querol. The historical table counts overlapping files as repeats. Its 13 bends provide no
+  independent repeat evidence. Use SS9 only against 2019 SS8. On 12 matches the 1 s medians are 1.049 /
+  1.100 g against 1.050 assuming a soft on saturated tarmac. Four exceed the estimate in both windows,
+  two at wetness 0.75. Ogier's exact compound and water depths are unknown. Our soft and medium differ
+  in temperature and wear, with identical reference grip.
+- **New Zealand, rain.** [Toyota](https://newsroom.toyota.eu/rally-new-zealand-day-3/) reports changing grip
+  in heavy rain and the [FIA](https://api.fia.com/news/wrc-repco-rally-new-zealand-fia-preview) describes
+  cambered corners. On Breen's selection of SS8/11 and SS9/12 bends, Rovanperä exceeded the soft tyre's
+  wet-gravel estimate on both passes at 9/17 bends. Eight exceeded all three cars, two by over 0.05 g.
+  Selecting bends on Solberg or Bertelli instead gives 9/21 and 3/10 above the median. These sets overlap.
+  On SS9/12, both Rovanperä and Neuville exceed every car by at least 0.12 g at Breen sample 5329, also
+  seen with Solberg sample 5566. At that bend the damp-gravel row 50 covers the smaller estimates.
+  The local banking, line and surface are unknown. Check these before attributing the gap to row 51.
+
+Run `python3 -B harness/tyre_conditions.py OUT ~/rerbr-dev/wrc-telemetry ~/rerbr-dev/references/datasets/wrc-2022-rally1-telemetry/Zealand I20_DIR YARIS_DIR FIESTA_DIR`.
+The harness queues the sweep, using the unpacked packs in the search order. The `both2`, `both4` and
+`both6` rows use the separate water-map command above.
+
 ## Studded tyres on snow
 
 Rally1 cars in Sweden 2022 and 2023 (`~/rerbr-dev/hunt-analysis/scripts/snow_places.py`), with the drivers' and the

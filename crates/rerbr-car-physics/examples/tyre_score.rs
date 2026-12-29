@@ -1,6 +1,8 @@
 //! Measurements for scripts/tyre-calibrate.py. Only cloned tables change. A nonzero
 //! trial reports just the cells it touches, plus the shared decision checks.
 //! `--speeds CAR` supplies the flat-road peaks for harness/tyre_wet.py.
+//! `--conditions CAR TYRE:TAG[:W[:GAIN]] ...` compares road assumptions
+//! for harness/tyre_conditions.py. W replaces the road with the tarmac blend.
 #[path = "common/probe.rs"]
 mod probe;
 #[allow(dead_code)]
@@ -71,8 +73,16 @@ fn ideal(spec: &Car, tyres: &[Built; 4], surface: Surface, kmh: f32) -> Result<f
     Ok(sum / weight)
 }
 
+fn family(ty: &Type) -> &'static str {
+    match ty.kinds[0] {
+        3..=5 => "gravel",
+        6 => "snow",
+        _ => "tarmac",
+    }
+}
+
 fn car(spec: &Car, ty: &Type, tag: u32, surface: Surface, emit: impl Fn(&str, f64)) -> Result<(), String> {
-    let family = if ty.name.starts_with("rally-gravel-") { "gravel" } else { "tarmac" };
+    let family = family(ty);
     let setup = spec.default_setup_for(family);
     let variant = spec.variant_for(family);
     let built = catalogue::sized_on(spec, ty, family, setup)?;
@@ -175,26 +185,52 @@ fn measure(ty: &Type, tag: u32, cars: &[Car]) -> Result<(), String> {
     Ok(())
 }
 
-fn speeds(car: &Car) -> Result<(), String> {
-    let setup = car.default_setup_for("tarmac");
-    let spec = car.resolve(car.variant_for("tarmac"), setup)?;
-    println!("tyre,material,kmh,ideal_g");
-    for (name, tag) in [("rally-tarmac-dry", 37), ("rally-tarmac-wet", 39)] {
-        let ty = rerbr_tyre_model::catalogue::by_name(name).unwrap();
-        let wheels = catalogue::sized_on(car, ty, "tarmac", setup)?;
-        let surface = rig::fitted(ty, tag, None, None).x.surface;
-        for kmh in 25..=200 {
-            let g = ideal(&spec, &wheels, surface, kmh as f32)?;
-            println!("{name},{tag},{kmh},{g}");
+fn speeds(car: &Car, case: &str, conditions: bool) -> Result<(), String> {
+    let mut fields = case.split(':');
+    let name = fields.next().unwrap();
+    let mut ty = rerbr_tyre_model::catalogue::by_name(name).ok_or_else(|| format!("unknown tyre {name}"))?.clone();
+    let tag = fields.next().and_then(|s| s.parse().ok()).ok_or("expected a material tag")?;
+    if tag != 0 && rbr_formats::world::material(tag) == rbr_formats::world::material(0) {
+        return Err(format!("invalid material {tag}"));
+    }
+    let family = family(&ty);
+    let setup = car.default_setup_for(family);
+    let spec = car.resolve(car.variant_for(family), setup)?;
+    let mut surface = rig::fitted(&ty, tag, None, None).x.surface;
+    if let Some(w) = fields.next() {
+        let w = w.parse().ok().filter(|w| (0.0..=1.0).contains(w)).ok_or("expected wetness from 0 to 1")?;
+        if !matches!(tag, 37..=39) {
+            return Err("only fine clean tarmac has a wetness override".into());
         }
+        surface = rig::tarmac(w, 0.0);
+        if let Some(gain) = fields.next() {
+            ty.grip.tarmac_damp_adhesion_gain =
+                gain.parse().ok().filter(|x| (0.0..=1.0).contains(x)).ok_or("invalid gain")?;
+        }
+    }
+    if fields.next().is_some() {
+        return Err(format!("extra fields in {case}"));
+    }
+    let wheels = catalogue::sized_on(car, &ty, family, setup)?;
+    let label = if conditions { case.to_owned() } else { format!("{name},{tag}") };
+    for kmh in 25..=200 {
+        let g = ideal(&spec, &wheels, surface, kmh as f32)?;
+        println!("{label},{kmh},{g}");
     }
     Ok(())
 }
 
 fn main() -> Result<(), String> {
     let mut args = std::env::args().skip(1).peekable();
-    if args.next_if(|s| s == "--speeds").is_some() {
-        return speeds(&probe::read(&args.next().ok_or("expected car spec or pack")?)?);
+    if let Some(mode) = args.next_if(|s| s == "--speeds" || s == "--conditions") {
+        let car = probe::read(&args.next().ok_or("expected car spec or pack")?)?;
+        if mode == "--conditions" {
+            println!("case,kmh,ideal_g");
+            return args.try_for_each(|case| speeds(&car, &case, true));
+        }
+        println!("tyre,material,kmh,ideal_g");
+        speeds(&car, "rally-tarmac-dry:37", false)?;
+        return speeds(&car, "rally-tarmac-wet:39", false);
     }
     let p: [f64; 4] =
         std::array::from_fn(|_| args.next().expect("four percentage changes").parse().expect("percentage"));

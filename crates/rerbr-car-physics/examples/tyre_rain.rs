@@ -22,6 +22,7 @@ enum Trial {
     Current,
     Uncorrected,
     Longitudinal(f64),
+    Adhesion(f64),
     Film(f64),
     Cancel(f64),
     Transition(f64),
@@ -51,6 +52,7 @@ fn road(name: &str, w: f32, mm: f32, trial: Trial) -> rig::Rig {
     let rows = &mut ty.grip.tarmac;
     match trial {
         Trial::Current | Trial::Uncorrected | Trial::Longitudinal(_) => {}
+        Trial::Adhesion(gain) => ty.grip.tarmac_damp_adhesion_gain = gain,
         Trial::Film(loss) => ty.brush.thin_film_loss = loss,
         Trial::RaiseWet => rows.wet.side *= 1.01,
         Trial::Cancel(share) => {
@@ -87,6 +89,9 @@ fn curves(name: &str, kmh: u32) {
                 ("x6", Longitudinal(0.06)),
                 ("x8", Longitudinal(0.08)),
                 ("x10", Longitudinal(0.10)),
+                ("both2", Adhesion(0.02)),
+                ("both4", Adhesion(0.04)),
+                ("both6", Adhesion(0.06)),
                 ("film", Film(if name == "rally-tarmac-wet" { 0.0007 } else { 0.006 })),
                 ("half", Cancel(0.5)),
                 ("off", Cancel(1.0)),
@@ -98,6 +103,9 @@ fn curves(name: &str, kmh: u32) {
                 ("q100", Transition(1.0)),
             ] {
                 if matches!(trial, RaiseWet) && name != "rally-tarmac-wet" {
+                    continue;
+                }
+                if matches!(trial, Adhesion(_)) && name != "rally-tarmac-dry" {
                     continue;
                 }
                 if matches!(trial, Film(_)) {
