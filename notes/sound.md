@@ -205,7 +205,8 @@ cars' road and wind too; the tyre loops added it again, as loud as the engine fr
   ones (`Medium_Clean` 37.5 %, `Fine_Covered` 50 %) for a coarser roll, and stages lay those over whole clean roads for their grip (Peyregrosse,
   Duesaigues, Mulholland 65; Mont Ventoux, Joux Verte 45; Cauterets, Erken 53; Bareyo 81): the cabin threw stones and a gravel road's
   noise there. The 037 on Peyregrosse now: -2.4 -5.2 -4.4 dB at 2, 4, 8 kHz, under 1.5 dB below. The tarmac levels stand, fitted on Luceram (all 37).
-- These stand for 1.02's whine, which `cabin::mute` turns off in the car, tyre loops, rumble, wheel stones and wind; the squeal stays at a tenth of its power,
+- These stand for 1.02's whine, which `cabin::mute` turns off in the car, tyre loops, rumble, wheel stones and wind; the sampled stones are not sent in the car (`cabin::replaces`): silent they still
+  took places under the sound limit (a squeak was refused for one); the squeal stays at a tenth of its power,
   the turbo's whistle and blow-off at a third (6 turbo cabins have a thin line over 4 kHz at most and no flutter on a lift, only
   bangs 60 to 130 ms apart). The blow-off and the dog rings come through a 900 Hz low-pass.
 - The exhaust's pops and bangs and the gear changes are hits of the same kind as a stone's (`mixer/cabin.rs` `EXHAUST`, `CASING`),
@@ -722,7 +723,7 @@ The `menu` example renders it without an install.
 
 The user's ElevenLabs takes (64 in two batches, 48 kHz stereo, `~/Projects/rerbr-sound-sources/elevenlabs/`, outside
 the repo; made on a paid plan, `sounds/CREDITS.md`). `scripts/make-elevenlabs-set.py`
-builds `sounds/elevenlabs/` (167 mono 16-bit 44.1 kHz WAVs, 7.0 MB) from `scripts/elevenlabs-set.tsv`, one row per
+builds `sounds/elevenlabs/` (139 mono 16-bit 44.1 kHz WAVs, 5.7 MB) from `scripts/elevenlabs-set.tsv`, one row per
 file: cut, high/low-pass, shelf, playback rate, fades, loop end searched within 40 ms for the best match and
 crossfaded, level. Deterministic (rebuilt twice, same bytes). `scripts/elevenlabs-candidates.tsv` builds the
 candidates the user has not chosen (not embedded).
@@ -741,9 +742,7 @@ candidates the user has not chosen (not embedded).
   `brush.wav` from the brush take, eight branch slaps (removed 2026-12-14) from the one branch take (two start points, the crack and the
   thud after it, rates 0.86-1.18, loudest 0.3 s at -17 to -21 dBFS; the hits take them in turn). Same levels as the
   files they replace (-16.5 dBFS RMS loops, loudest 0.3 s around -18).
-- Hooks of the second batch: in the car the
-  gravel hits play our `grus_inside01-20` (cut from the cabin-stones take at the retail `Grus` lengths and levels,
-  `mixer::bank_of`), still through the shell filter (`cabin_hit`); the cockpit rattle (`cues/cabin.rs`,
+- Hook of the second batch: the cockpit rattle (`cues/cabin.rs`,
   `Extra::CabinRattle`, an extra since 2026-12-07; the cabin-rattle take, 6 s loop at -20 dBFS, 150 Hz high-pass): in the car only, 0.35 times
   linear ramps of the speed (2-20 m/s) and of the four struts' mean speed (0.04-0.25 m/s, a smooth road at
   0.3 of the level; instant rise, 0.3 s fall), pitch 0.9-1.1 to 30 m/s. Strut speeds measured in the car at speed:
@@ -757,7 +756,7 @@ candidates the user has not chosen (not embedded).
 - Levels: loops and longer one-shots at retail's file RMS, our shared voices at the file they stand in for, all
   within 1 dB, through a look-ahead limiter (at most 8 dB by default). Retail's short effects are clipped dense
   bursts the takes cannot reach: pops, bangs, dog rings and driveshafts are matched by the loudest
-  10 ms (or the retail file's length) with up to 15 dB of limiting, and still land under: pops -1 to -5.5, bangs -4.5 to -6.5, transmission -3.5, light knocks 05 -0.7, cabin stones 13 and 16 -0.8 and -1.9
+  10 ms (or the retail file's length) with up to 15 dB of limiting, and still land under: pops -1 to -5.5, bangs -4.5 to -6.5, transmission -3.5, light knocks 05 -0.7
   (whole-file RMS lower again).
 - Loops: every seam's sample step is 0.1-2.5x the steps around it, its level step and spectral flux rank under the
   97th percentile of the loop's own (`--report`); doubled loops show no seam in a spectrogram.
@@ -793,15 +792,13 @@ install's voices, and per file:
 
 The user's new ElevenLabs takes (48 kHz stereo, `<voice>_02.wav` in `elevenlabs-set.tsv`; the source folder is the
 user's, outside the repo) in place of: the gravel skid loop, helicopter, engine fire (was the
-Freesound bonfire), blow-off, pops, bangs, squeaks, in-car stones (`grus_inside`), wiper motor and wet strokes (were
+Freesound bonfire), blow-off, pops, bangs, squeaks, wiper motor and wet strokes (were
 domenicodr's CC0; the dry scrape stays). Rows built alone (the 2026-12-07 takes are no longer on disk).
 - No `tone`: the takes keep their own balance (the user picked them by ear); levels at the old rows' targets.
 - Misfire take: one clean bang (0.41 s); the pops are 35-45 dB under it, so bangs 1-6 are the bang at the old
   pitches and the 22 pops its attack held to retail's decay (`shape`). Pops 1.5-2.6 dB under target on 8 of 22
   (the `shape` trims the loudest 10 ms).
 - Squeaks: the take's nine creaks at 0.92 and 1.08, stored at twice the rate (`squeak` plays at 0.5).
-- `grus_inside`: the take's seven clean hits at 1, 0.9 and 1.1, at most 0.2 s; 16 and 18 stay 2.4 and 3.7 dB under
-  (single hits against retail's multi-stone files).
 - Blow-off: 1.6 s of the hiss; replaced on 2026-12-29 ("Ours for everyone").
 - Not judged by ear.
 

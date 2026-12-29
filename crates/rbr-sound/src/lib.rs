@@ -261,6 +261,7 @@ impl Models {
         let mut step = cabin::Step::new(car, self.car.synchro, engine);
         self.flats.step(&car.wheels, &mut step.wheels, STEP);
         if inside {
+            out.retain(|c| !cabin::replaces(c));
             out.iter_mut().for_each(cabin::mute);
         }
         let mut cabin = Command::Cabin(step);
@@ -588,6 +589,24 @@ mod tests {
         Models::new(&CarBank::embedded().unwrap(), engine, sky, Vec::new())
     }
 
+    fn stones(commands: &[Command]) -> Vec<Command> {
+        commands.iter().filter(|c| matches!(c, Command::Hit { shot: voice::Shot::Grus(_), .. })).copied().collect()
+    }
+
+    /// The cabin makes the stones in the car: sampled ones, silent, crowded squeaks out of the mixer's sound limit.
+    #[test]
+    fn in_the_car_no_silent_stone_is_sent() {
+        let mut inputs = Inputs::default();
+        inputs.car.wheels = on_gravel(15.0);
+        let sent = |inside| {
+            let mut models = models(Sky::default());
+            let scene = Scene { inside, ..Scene::default() };
+            stones(&(0..600).flat_map(|_| models.step(&inputs, &scene)).collect::<Vec<_>>()).len()
+        };
+        assert!(sent(false) > 0);
+        assert_eq!(sent(true), 0);
+    }
+
     #[test]
     fn the_damper_and_fire_calls_are_swapped_only() {
         assert_eq!([7, 6, 8].map(ngp_call), [6, 7, 8]);
@@ -682,14 +701,11 @@ mod tests {
                         }
                         models.verges.set(Some(v));
                     }
-                    models.step(&inputs, &Scene::default())
+                    models.step(&inputs, &Scene { inside: false, ..Scene::default() })
                 })
                 .collect::<Vec<_>>()
         };
         let (without, with) = (run(false), run(true));
-        let stones = |c: &[Command]| -> Vec<Command> {
-            c.iter().filter(|c| matches!(c, Command::Hit { shot: voice::Shot::Grus(_), .. })).copied().collect()
-        };
         assert!(!stones(&without).is_empty());
         assert_eq!(stones(&without), stones(&with));
         let grass = |c: &Command| matches!(c, Command::Loop { voice: voice::Loop::Grass, gain, .. } if *gain > 0.0);

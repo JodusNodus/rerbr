@@ -114,11 +114,16 @@ impl Step {
 /// How much of the turbo's whistle and its blow-off comes into the car: in the recordings a thin line over 4 kHz at most.
 const TURBO: f32 = 0.35;
 
-/// Turns off `command` when the cabin's own sound stands for it.
+/// Whether the cabin makes the one-shot of `command` itself, so that in the car it is not sent: silent it would still take a
+/// place under the mixer's sound limit.
+pub(crate) fn replaces(command: &Command) -> bool {
+    matches!(command, Command::Hit { shot: Shot::Grus(_), .. })
+}
+
+/// Turns off the loop of `command` when the cabin's own sound stands for it.
 pub(crate) fn mute(command: &mut Command) {
     match command {
-        Command::Loop { voice: Loop::Gearbox | Loop::Diff, gain, .. }
-        | Command::Hit { shot: Shot::Grus(_), gain, .. } => *gain = 0.0,
+        Command::Loop { voice: Loop::Gearbox | Loop::Diff, gain, .. } => *gain = 0.0,
         Command::Loop { voice: Loop::Turbo, gain, .. } | Command::Effect { shot: Shot::BlowOff(_), gain, .. } => {
             *gain *= TURBO;
         }

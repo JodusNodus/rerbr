@@ -35,10 +35,8 @@ const SKID_GRAVEL: &[u8] = set!("skid_gravel");
 const WETNESS: &[u8] = set!("wetness");
 const OFFROAD: [&[u8]; 7] = set!("offroad"; 1 2 3 4 5 6 7);
 const GRUS: [&[u8]; 20] = set!("grus"; 01 02 03 04 05 06 07 08 09 10 11 12 13 14 15 16 17 18 19 20);
-/// The ElevenLabs set: the ranged crashes (`IMPACT::RANGED`, light knocks to heavy), and the
-/// gravel hits heard in the car (`cabin_stones`, the [`GRUS`] lengths and levels; [`CarBank::grus_inside`]).
+/// The ranged knocks (`IMPACT::RANGED`), light to heavy.
 const RANGED: [&[u8]; 20] = set!("ranged"; 01 02 03 04 05 06 07 08 09 10 11 12 13 14 15 16 17 18 19 20);
-const GRUS_INSIDE: [&[u8]; 20] = set!("grus_inside"; 01 02 03 04 05 06 07 08 09 10 11 12 13 14 15 16 17 18 19 20);
 /// The layers of a crash (`scripts/make-crash-set.py`, [`CarBank::crash`]).
 macro_rules! crash {
     ($kind:literal; $($k:literal)+) => { &[$(include_bytes!(concat!("../sounds/crash/", $kind, $k, ".wav"))),+] };
@@ -294,9 +292,8 @@ pub struct CarBank {
     /// The verge's loops (`crate::verge`).
     pub grass: Wave,
     pub brush: Wave,
-    /// The gravel hits, and those heard in the car (`crate::mixer`).
+    /// The gravel hits, heard outside the car (in it the cabin makes them, `crate::cabin`).
     pub grus: Vec<Wave>,
-    pub grus_inside: Vec<Wave>,
     pub squeaks: Vec<Wave>,
     /// The bump stops' knocks, soft to hard.
     pub bottomings: Vec<Wave>,
@@ -341,7 +338,6 @@ impl CarBank {
             grass: Wave::decode(GRASS)?,
             brush: Wave::decode(BRUSH)?,
             grus: waves(&GRUS)?,
-            grus_inside: waves(&GRUS_INSIDE)?,
             squeaks: waves(&SQUEAKS)?,
             bottomings: waves(&THUDS)?,
             drive_shafts: waves(&DRIVE_SHAFTS)?,

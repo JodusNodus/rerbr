@@ -68,19 +68,17 @@ pub(crate) const FULL_SCALE: f32 = 32768.0;
 /// The in-car low-pass of the squeaks, bottoming, driveshaft clunks and the water under the wheels (`E31Mgr::M4870`
 /// 0x4d4870: `SetRate(1000)` with the in-car flag set and the skid flag clear; 1.02 also sets it on the gravel hits).
 /// 1.02 sets it but runs it only on software-mixed voices, so on DirectSound nothing is filtered (`notes/sound.md`);
-/// ours runs it, so in the car they come through the floor; the stones take [`STONE_CUTOFF`] instead.
+/// ours runs it, so in the car they come through the floor.
 const CABIN_CUTOFF: f32 = 1000.0;
-/// In the car the stones (the gravel hits) ring the bare shell instead (ours): a [`STONE_CUTOFF`] low-pass that
-/// keeps their crack but takes off the hiss, at [`STONE_GAIN`] so the shower of them stays under the engine.
-const STONE_CUTOFF: f32 = 2500.0;
-const STONE_GAIN: f32 = 0.6;
+/// In the car the body's slide rings the bare shell instead (ours): a low-pass that keeps its scrape but takes off the
+/// hiss.
+const SLIDE_CUTOFF: f32 = 2500.0;
 /// In the rally cabin (`crate::cabin`) the blow-off and the dog rings come through the floor too: the samples are as heard
 /// beside the car. The exhaust's pops and the gear changes are the cabin's own hits ([`Mixer::knock`]).
 const THROUGH_FLOOR: f32 = 900.0;
-/// In the car the verge's loops (`crate::verge`) come through the shell duller than the stones, a [`VERGE_CUTOFF`]
-/// low-pass at [`VERGE_GAIN`] (ours): they are hiss (the patter has 78 % of its energy above 5 kHz), of which the
-/// stones' filter left 14 to 18 % above 5 kHz and this one 7 to 9 %; the cabin's 1 kHz filter without the gain left
-/// them 21 to 29 dB under the mix, not to be heard.
+/// In the car the verge's loops (`crate::verge`) come through the shell duller than the slide, a [`VERGE_CUTOFF`]
+/// low-pass at [`VERGE_GAIN`] (ours): they are hiss, of which [`SLIDE_CUTOFF`] leaves too much, and [`CABIN_CUTOFF`]
+/// without the gain leaves them too far under the mix to be heard.
 const VERGE_CUTOFF: f32 = 1200.0;
 const VERGE_GAIN: f32 = 3.5;
 /// Time constant of the gain moves, seconds (ours).
@@ -152,8 +150,6 @@ struct Banks {
     birds: Vec<Arc<Wave>>,
     bird_hit: Vec<Arc<Wave>>,
     grus: Vec<Arc<Wave>>,
-    /// Ours: the gravel hits heard in the car.
-    grus_inside: Vec<Arc<Wave>>,
     squeaks: Vec<Arc<Wave>>,
     bottomings: Vec<Arc<Wave>>,
     drive_shafts: Vec<Arc<Wave>>,
@@ -436,7 +432,6 @@ impl Mixer {
             birds: shared(&bank.birds),
             bird_hit: shared(std::slice::from_ref(&bank.bird_hit)),
             grus: shared(&bank.grus),
-            grus_inside: shared(&bank.grus_inside),
             squeaks: shared(&bank.squeaks),
             bottomings: shared(&bank.bottomings),
             drive_shafts: shared(&bank.drive_shafts),
@@ -555,15 +550,6 @@ impl Mixer {
             self.cabin.knock(knock, gain);
         }
         self.inside
-    }
-
-    /// The in-car filter and gain of a new hit `shot` ([`CABIN_CUTOFF`], [`STONE_CUTOFF`]); outside none.
-    fn cabin_hit(&self, shot: Shot) -> (Option<OnePole>, f32) {
-        match shot {
-            _ if !self.inside => (None, 1.0),
-            Shot::Grus(_) => (Some(OnePole::new(self.rate, STONE_CUTOFF)), STONE_GAIN),
-            _ => (self.cabin(), 1.0),
-        }
     }
 
     /// A car voice's gain at the car's distance from the camera.
@@ -850,8 +836,6 @@ impl Mixer {
     /// [`Mixer::shot`] plays).
     fn bank_of(&self, shot: Shot) -> Option<Bank<'_>> {
         Some(match shot {
-            // Ours: in the car the hits as heard there (still through the shell, `cabin_hit`).
-            Shot::Grus(i) if self.inside => (&self.banks.grus_inside, i, Place::Grus, None),
             Shot::Grus(i) => (&self.banks.grus, i, Place::Grus, None),
             Shot::Squeak(i) => (&self.banks.squeaks, i, Place::Default, None),
             Shot::Bottoming(i) => (&self.banks.bottomings, i, Place::Default, None),
@@ -897,8 +881,8 @@ impl Mixer {
         }
         let [vary_pitch, vary_gain] =
             if matches!(shot, Shot::Grus(_) | Shot::Squeak(_)) { self.vary() } else { [1.0; 2] };
-        let (low_pass, cabin) = if family.is_none() { self.cabin_hit(shot) } else { (self.through_floor(), 1.0) };
-        let gain = gain * vary_gain * cabin * self.placed(place) * self.volumes[volumes::shot(shot)];
+        let low_pass = if family.is_none() { self.cabin() } else { self.through_floor() };
+        let gain = gain * vary_gain * self.placed(place) * self.volumes[volumes::shot(shot)];
         let pitch = pitch * vary_pitch * self.doppler;
         let (pan, source) = (self.car_pan, source(shot));
         self.playing.push(Playing { pan, source, pitch, family, low_pass, ..Playing::new(wave, gain) });
@@ -984,8 +968,8 @@ impl Mixer {
         let wave = (!bank.is_empty()).then(|| bank[i % bank.len()].clone());
         if let Some(wave) = wave.filter(|_| self.make(shot)) {
             let [vary_pitch, vary_gain] = self.vary();
-            let (low_pass, cabin) = self.cabin_hit(shot);
-            let gain = gain * vary_gain * cabin * self.placed_at(place, distance) * self.volumes[volumes::shot(shot)];
+            let low_pass = self.cabin();
+            let gain = gain * vary_gain * self.placed_at(place, distance) * self.volumes[volumes::shot(shot)];
             let pitch = pitch * vary_pitch * self.doppler;
             let (pan, source) = (self.car_pan, Some(source));
             self.playing.push(Playing { pan, source, pitch, low_pass, ..Playing::new(wave, gain) });
@@ -1007,10 +991,10 @@ impl Mixer {
             Loop::Wind | Loop::Siren | Loop::Helicopter | Loop::WiperMotor => None,
         };
         let placed = place.map(|p| (self.placed(p), self.car_pan));
-        // Ours: the body sliding rings the shell as the stones do, the verge's loops duller ([`VERGE_CUTOFF`]).
+        // Ours: the body sliding rings the shell ([`SLIDE_CUTOFF`]), the verge's loops duller ([`VERGE_CUTOFF`]).
         let cutoff = match voice {
             Loop::Grass | Loop::Brush => Some(VERGE_CUTOFF),
-            Loop::Slide => Some(STONE_CUTOFF),
+            Loop::Slide => Some(SLIDE_CUTOFF),
             _ => None,
         };
         let cabin = cutoff.map(|c| self.inside.then(|| OnePole::new(self.rate, c)));
@@ -1290,22 +1274,5 @@ mod tests {
         // The right ear has the echoes the cabin makes of it.
         assert!((-13.0..-10.0).contains(&down) && right < 0.3 * left, "{down} {left} {right}");
         assert_eq!(heard(layer("reflections"), 0.0), [0.0; 2]);
-    }
-
-    /// The cabin and exterior have separate stone hits. The embedded set also has a cabin rattle.
-    #[test]
-    fn our_set_has_its_own_stones_in_the_car_and_the_rattle() {
-        let bank = CarBank::embedded().unwrap();
-        let mut mixer = Mixer::new(&bank, 44_100, Volumes::default());
-        assert!(mixer.extra_loops.contains_key(&Extra::CabinRattle));
-        let hit = Command::Hit { shot: Shot::Grus(3), gain: 1.0, pitch: 1.0, distance: 0.0, wheel: 0 };
-        let played = |mixer: &mut Mixer| {
-            mixer.playing.clear();
-            mixer.apply(&[hit]);
-            mixer.playing.last().map(|p| p.wave.clone()).unwrap()
-        };
-        assert!(Arc::ptr_eq(&played(&mut mixer), &mixer.banks.grus[3]));
-        mixer.apply(&[Command::Inside(true)]);
-        assert!(Arc::ptr_eq(&played(&mut mixer), &mixer.banks.grus_inside[3]));
     }
 }

@@ -45,9 +45,6 @@ fn the_discless_bank_plays_the_world_and_effects() {
     assert!(sounding(&bank.cooler));
     assert_eq!(bank.grus.len(), 20);
     assert!(bank.grus.iter().all(sounding));
-    // The stones as heard in the car.
-    assert_eq!(bank.grus_inside.len(), 20);
-    assert!(bank.grus_inside.iter().all(sounding));
     assert_eq!(bank.squeaks.len(), 18);
     assert!(bank.squeaks.iter().all(sounding));
     // The wiper without a rain-on-glass renderer reads the bank's array (the glass path has its own).
@@ -68,12 +65,11 @@ fn the_discless_bank_plays_the_world_and_effects() {
         .chain(&bank.bangs)
         .chain([&bank.fire, &bank.ignition, &bank.cooler])
         .chain(&bank.grus)
-        .chain(&bank.grus_inside)
         .chain(&bank.squeaks)
         .chain(&bank.ranged)
         .chain(&bank.wiper)
         .collect();
-    assert_eq!(filled.len(), 4 + 7 + 2 + 3 + 13 + 8 + 11 + 11 + 6 + 3 + 20 + 20 + 18 + 20 + 3);
+    assert_eq!(filled.len(), 4 + 7 + 2 + 3 + 13 + 8 + 11 + 11 + 6 + 3 + 20 + 18 + 20 + 3);
     for w in filled {
         let level = dbfs(w);
         assert!((-30.0..-3.0).contains(&level), "level {level:.1} dBFS");

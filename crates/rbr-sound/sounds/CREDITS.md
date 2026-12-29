@@ -57,7 +57,6 @@ tarmac squeal, the splashes, the scrape, the knocks, the in-car rain and the wip
 | `bang1.wav` to `bang6.wav` | `misfire_02.wav` | the same take, its bang. |
 | `squeak1.wav` to `squeak18.wav` | `suspension_02.wav` | the user's own prompt, text not recorded (2026-12-14 take, downloaded as `car suspension.wav`). |
 | `grus01.wav` to `grus20.wav` | `stone_spray_01.wav` | 2: Pouring a handful of gravel quickly onto a metal tray, a short rattling burst, close. |
-| `grus_inside01.wav` to `grus_inside20.wav` | `cabin_stones_02.wav` | the user's own prompt, text not recorded (2026-12-14 take, downloaded as `inside_the_car_Grave_#3-….wav`). |
 | `ranged01.wav` to `ranged04.wav`, `ranged06.wav`, `offroad2.wav`, `offroad4.wav` to `offroad6.wav` | `light_knock_01.wav` | 51: A light knock on a car's plastic bumper: one small hollow tap-thud. |
 | `ranged05.wav`, `ranged08.wav`, `ranged14.wav`, `offroad1.wav`, `offroad3.wav`, `offroad7.wav` | `underbody_hit_01.wav` | 4: A car's metal underbody sump guard hitting the ground after a jump: one heavy dull metallic thud. |
 | `ranged07.wav`, `ranged11.wav`, `ranged17.wav` | `barrier_hit_01.wav` | 48: A car body glancing off a steel guardrail: one loud hollow metallic bang with a rattling ring. No scrape. |
