@@ -18,6 +18,28 @@ facts and rules with their evidence in one line, no run logs or narratives. Path
 rbr-recomp, the frozen C++98 reconstruction of the 1.02 binaries, which keeps every note as of the split under the
 same paths.
 
+## How we build
+
+What the user has asked for again and again. Where no other rule decides, these do.
+
+- **The code is the memory.** The next change copies what it finds here, so leave one way to do a thing. Extend the
+  shared helper instead of writing a local copy, share a piece when its second copy appears, and delete what a change
+  replaces in that change.
+- **On for everyone.** A finished improvement replaces what was there. It gets a setting only when it costs frames a
+  slower machine needs, or when players' taste or hardware really differs. A switch made to try something is marked
+  experimental and goes once the user has judged it: into the default, or out.
+- **A better rule, not an exception.** Fix why it goes wrong everywhere, not the one stage, car or file it showed on: no
+  opt-out lists, no numbers for one stage in the code.
+- **Real, or called a guess.** Physical's numbers, the looks and the sounds follow data. Where there is none, say it is a
+  guess in the code and in the note.
+- **A test names the fault it catches.** Write one for behaviour that can break unseen. None that repeats a constant,
+  a default or the code's own formula.
+- **Ready to try.** For anything seen, heard or driven, end with what to start and where to look.
+- **Leave the user the machine.** One viewer at a time, closed when its picture is taken.
+
+When the user corrects the same thing a second time, propose what would have stopped it: a check first
+(`scripts/guide-check.sh`), a line here only where no script can tell.
+
 ## The repositories
 
 Each thing is changed in one place. The checkouts are side by side in `~/Projects`; each has its own `AGENTS.md`.
@@ -124,7 +146,7 @@ rerbr-tracks → `publish.py` in rerbr-content → published. Publishing is alwa
 | `docs/` | The development guide, the install guide, the physics map, packs, a car's folder, the reference shots |
 | `original/` | Original binaries and game data (gitignored, `SHA256SUMS` only) |
 | `data/` | Test data hashes and file lists, generator inputs |
-| `scripts/` | `rust-check.sh`, `gate.sh` (the checks' car on Playground), `checks-car.sh` (fetches that car), `same-drive.sh` (its drives recorded on one system and replayed on another), `ngp-playground-check.sh` (the NGP Golf on Playground), `compat-check.sh` (Rust tests with installed data), `test.sh` (a crate's tests, binaries side by side), `heavy.sh` (the machine-wide queue), `dev-env.sh` (the `dev.env` folders), `render-shots.py` (reference shots, `data/shots.json`), `weather-sheet.py` (local weather reference), `grade-chart.py` (the `viewer --chart` ColorChecker read against its own colours), `bench.py` (worst-case frame rate), `make-hrtf.py` (the headphone mode's filters), `sound-listen.sh` (1.02's sounds against ours on a local page), `school-sweep.sh` (every lesson headless), `stage-sweep.sh` (every RSF stage headless), generators of Rust tables, NGP tools |
+| `scripts/` | `rust-check.sh`, `guide-check.sh` (this guide's rules over the added lines), `gate.sh` (the checks' car on Playground), `checks-car.sh` (fetches that car), `same-drive.sh` (its drives recorded on one system and replayed on another), `ngp-playground-check.sh` (the NGP Golf on Playground), `compat-check.sh` (Rust tests with installed data), `test.sh` (a crate's tests, binaries side by side), `heavy.sh` (the machine-wide queue), `dev-env.sh` (the `dev.env` folders), `render-shots.py` (reference shots, `data/shots.json`), `weather-sheet.py` (local weather reference), `grade-chart.py` (the `viewer --chart` ColorChecker read against its own colours), `bench.py` (worst-case frame rate), `make-hrtf.py` (the headphone mode's filters), `sound-listen.sh` (1.02's sounds against ours on a local page), `school-sweep.sh` (every lesson headless), `stage-sweep.sh` (every RSF stage headless), generators of Rust tables, NGP tools |
 
 Treat `original/`, `build/` and the recordings as local data. Do not commit their contents.
 
@@ -156,8 +178,6 @@ Look here before writing one; extend it when it nearly fits.
 - One module or crate per system. Shared files (`renderer.rs`, `viewer.rs`, both `live.rs`, `lib.rs`, `Cargo.toml`,
   the README tables) get small hooks only. Data parsers go in `rbr-formats` (DiRT Rally's stay in `rbr-dirt-rally`), one module per format, with a test over
   every retail file it covers (`RBR_DATA`).
-- The next change copies what it finds here. Extend the shared helper instead of writing a local copy of it, and when the
-  second copy appears, make it shared in that change.
 - Never branch on an error's text: give the error a type.
 - A comment states the rule and why it holds. Dates, measurements and what was tried go in the area's note.
 - Physics ports are pure functions over typed values; memory access (`Mem`, raw offsets) only in the subsystem's
@@ -201,6 +221,7 @@ Look here before writing one; extend it when it nearly fits.
 Checks take minutes and queue machine-wide (`scripts/heavy.sh`). Run the cheapest check that answers the question.
 
 - While working: `cargo check -p <crate>` and the unit tests you touch (`cargo test -p <crate> <filter>`).
+- Before every commit: `scripts/guide-check.sh`, this guide's rules a script can read (under a second, no queue).
 - A worker branch, when its change is complete: `cargo fmt --all`, `cargo clippy -p <crate>` and
   `scripts/test.sh -p <crate>` (every test binary runs even after one fails) on the touched crates, once.
   Run `scripts/gate.sh` for changes to the car, world, driving loop or Playground verification, and

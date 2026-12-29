@@ -1,7 +1,8 @@
 #!/bin/bash
-# The Rust checks a report or merge needs, in one run: fmt --check, then clippy -D warnings and the tests for the
-# crates this change touches and the crates that depend on them. Niced, RUST_CHECK_JOBS cargo jobs (default three
-# quarters of the CPUs, at least 4; memory, not the CPUs, bounds it: the run's scope is capped, scripts/heavy.sh). The
+# The Rust checks a report or merge needs, in one run: the guide's rules (guide-check.sh), fmt --check, then clippy
+# -D warnings and the tests for the crates this change touches and the crates that depend on them. Niced,
+# RUST_CHECK_JOBS cargo jobs (default three quarters of the CPUs, at least 4; memory, not the CPUs, bounds it: the run's
+# scope is capped, scripts/heavy.sh). The
 # test step builds the test targets (--tests: the lib, bins and tests, no examples, which clippy --all-targets checks;
 # the workspace has no doc tests) and runs the binaries side by side (scripts/test.sh). Prints one line per
 # check and a final PASS/FAIL; the full output of a failing check is in /tmp/rust-check-<pid>-<name>.txt (per run, so
@@ -153,6 +154,7 @@ tested=(${crates[@]+"${crates[@]}"})
 [ "$batch" = 1 ] && tested=(${touched[@]+"${touched[@]}"})
 echo "scope: ${crates[*]:-no crates} against $(git rev-parse --short "$base")"
 [ "$batch" = 1 ] && echo "tests: ${tested[*]:-no crates}"
+check guide scripts/guide-check.sh "$base"
 check fmt cargo fmt --all --check
 if [ ${#crates[@]} -gt 0 ]; then
     check clippy cargo clippy -j "$jobs" "${crates[@]}" --all-targets -q -- -D warnings
