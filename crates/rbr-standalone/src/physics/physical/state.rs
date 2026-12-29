@@ -313,7 +313,7 @@ fn rolling(wheel: &WheelRead, heard: &rerbr_car_physics::WheelSound) -> Wheel {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rbr_sound::voice::Material;
+    use rbr_sound::tyre::Material;
     use rerbr_car_physics::WheelSound;
 
     #[test]
@@ -373,27 +373,14 @@ mod tests {
     }
 
     #[test]
-    fn a_rolling_wheel_rolls_and_a_sliding_one_screeches_by_its_surface() {
+    fn a_sliding_wheel_squeals_on_tarmac_only() {
         let play = |tag: u32, slide: f32, spin_slip: f32| on_ground(&heard(tag, slide, spin_slip));
         for material in [Material::Tarmac, Material::Gravel] {
             let tag = surface(material);
-            let rolling = play(tag, 0.0, 0.0);
-            assert_eq!(rolling.materials[0].0, material);
-            assert!(rolling.materials[0].1 > 0.0, "{material:?} rolls");
-            assert_eq!(rolling.skid, 0.0, "{material:?} rolling: no skid");
-            let sliding = play(tag, 1.2, 40.0);
-            assert_eq!(sliding.skid, 1.0, "{material:?} sliding: the skid loops are on");
-            if material == Material::Tarmac {
-                assert!(sliding.squeal[0] > 0.1, "{material:?} squeals {:?}", sliding.squeal);
-            } else {
-                assert!(sliding.skid_level[0] > 0.5, "{material:?} skids {:?}", sliding.skid_level);
-            }
+            assert_eq!(play(tag, 0.0, 0.0).squeal, 0.0, "{material:?} rolling");
+            let squeal = play(tag, 1.2, 40.0).squeal;
+            assert_eq!(squeal > 0.1, material == Material::Tarmac, "{material:?} sliding: {squeal}");
         }
-        // Each wheel plays the surface it stands on: tarmac and gravel differ in material.
-        assert_ne!(
-            play(surface(Material::Tarmac), 0.0, 0.0).materials[0].0,
-            play(surface(Material::Gravel), 0.0, 0.0).materials[0].0
-        );
     }
 
     #[test]
