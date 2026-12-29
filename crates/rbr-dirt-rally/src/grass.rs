@@ -354,6 +354,7 @@ mod tests {
         b.extend([0, 1, 2, 0xb7]);
         let g = Grass::parse(&b).unwrap();
         assert_eq!(g.triangles, vec![Triangle { p: [[10., 20.], [14., 20.], [10., 24.]], class: 3 }]);
+        rbr_formats::damage::never_panics(&b, &[0, 0x7f, 0xff], |b| drop(Grass::parse(b)));
         assert!(Grass::parse(&b[..b.len() - 2]).is_err());
     }
 
@@ -387,6 +388,7 @@ mod tests {
         b.extend([0, 1, 2, 0x34]);
         let g = Grass::parse(&b).unwrap();
         assert_eq!(g.triangles, vec![Triangle { p: [[10., 20.], [14., 20.], [10., 24.]], class: 3 }]);
+        rbr_formats::damage::never_panics(&b, &[0, 0x7f, 0xff], |b| drop(Grass::parse(b)));
         assert!(Grass::parse(&b[..b.len() - 2]).is_err());
         b[0] = 11;
         assert!(Grass::parse(&b).is_err());

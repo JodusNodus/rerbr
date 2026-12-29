@@ -28,3 +28,4 @@ zip = { version = "9.0.1", default-features = false, features = ["deflate-flate2
 
 [dev-dependencies]
 rbr-ac-tracks = { path = ".", features = ["fixture"] }
+rbr-formats = { path = "../rbr-formats", features = ["fixture"] }

@@ -177,6 +177,13 @@ mod tests {
         assert!(cell(&bad).is_err());
     }
 
+    #[test]
+    fn damaged_cells_never_panic() {
+        for file in [synthetic(), synthetic_2()] {
+            rbr_formats::damage::never_panics(&file, &[0, 0x7f, 0xff], |b| drop(cell(b)));
+        }
+    }
+
     /// Over the install (`RBR_DIRT_RALLY`, the game folder): every route's cells decode, and each gate centre of
     /// ghymno_rally_01 route_0 (710,212 triangles of the 815,180 stored) lies on a collision triangle within 0.5 m of
     /// its height, which faces up.

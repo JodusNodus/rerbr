@@ -66,7 +66,7 @@ impl Pssg {
     pub fn parse(bytes: Vec<u8>) -> Result<Pssg, String> {
         let data = if bytes.starts_with(&[0x1f, 0x8b]) {
             let hint = bytes.len().checked_sub(4).map_or(0, |at| be32(&bytes, at).map_or(0, u32::swap_bytes));
-            let mut out = Vec::with_capacity(hint as usize);
+            let mut out = Vec::with_capacity((hint as usize).min(bytes.len() * rbr_formats::rbz::DEFLATE_MOST));
             flate2::read::GzDecoder::new(&bytes[..]).read_to_end(&mut out).map_err(|e| format!("gzip: {e}"))?;
             out
         } else {
@@ -85,22 +85,27 @@ impl Pssg {
             *at += 8 + len;
             Ok(String::from_utf8_lossy(s).into_owned())
         };
+        // The names are a table up to the largest id: one past the file's size is damage, not a table to allocate.
+        let put = |names: &mut Vec<String>, id: usize, name: String| -> Result<(), String> {
+            if id >= data.len() {
+                return Err(format!("schema id {id} out of range"));
+            }
+            if names.len() <= id {
+                names.resize(id + 1, String::new());
+            }
+            names[id] = name;
+            Ok(())
+        };
         for _ in 0..node_count {
             let id = be32(&data, at)? as usize;
             let name = string(&mut at)?;
-            if node_names.len() <= id {
-                node_names.resize(id + 1, String::new());
-            }
-            node_names[id] = name;
+            put(&mut node_names, id, name)?;
             let count = be32(&data, at)?;
             at += 4;
             for _ in 0..count {
                 let id = be32(&data, at)? as usize;
                 let name = string(&mut at)?;
-                if attr_names.len() <= id {
-                    attr_names.resize(id + 1, String::new());
-                }
-                attr_names[id] = name;
+                put(&mut attr_names, id, name)?;
             }
         }
         let _ = attr_count;
@@ -130,7 +135,8 @@ impl Pssg {
                 return false;
             };
             let known = self.node_names.get(id as usize).is_some_and(|n| !n.is_empty());
-            if !known || attr_size > size || o + 8 + size as usize > end {
+            // The size counts the attribute size's own word.
+            if !known || size.checked_sub(4).is_none_or(|most| attr_size > most) || o + 8 + size as usize > end {
                 return false;
             }
             o += 8 + size as usize;
@@ -148,6 +154,9 @@ impl Pssg {
             let mut attrs = Vec::new();
             while at < attrs_end {
                 let (id, len) = (be32(&self.data, at)?, be32(&self.data, at + 4)? as usize);
+                if id as usize >= self.attr_names.len() {
+                    return Err(format!("attribute id {id} is not in the schema"));
+                }
                 attrs.push((id, at + 8..at + 8 + len));
                 at += 8 + len;
             }
@@ -370,9 +379,23 @@ pub(crate) mod tests {
         let raw = tiny();
         let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
         gz.write_all(&raw).unwrap();
-        assert!(Pssg::parse(gz.finish().unwrap()).unwrap().by_id("root").is_some());
+        let gz = gz.finish().unwrap();
+        assert!(Pssg::parse(gz.clone()).unwrap().by_id("root").is_some());
         assert!(Pssg::parse(raw[..raw.len() - 3].to_vec()).is_err());
         assert!(Pssg::parse(b"nope".to_vec()).is_err());
+        // The last node's attribute runs past it, its length and the node's attribute size agreeing: no node.
+        let mut long = raw.clone();
+        let at = raw.len() - 29;
+        long[at + 11] += 4;
+        long[at + 19] += 4;
+        assert!(Pssg::parse(long).unwrap().by_id("empty").is_none());
+        for file in [raw, gz] {
+            rbr_formats::damage::never_panics(&file, &[0, 0x7f, 0xff], |b| {
+                for node in Pssg::parse(b.to_vec()).iter().flat_map(Pssg::all) {
+                    std::hint::black_box((node.name(), node.id(), node.attrs().count(), node.transform()));
+                }
+            });
+        }
     }
 
     /// Real files: `RBR_DIRT_RALLY` is the game folder; tests skip when it is unset.

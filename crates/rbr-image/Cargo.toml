@@ -13,3 +13,6 @@ png = "0.18"
 texpresso = { version = "2.0.2", features = ["rayon"] }
 zune-core = "0.5"
 zune-jpeg = "0.5"
+
+[dev-dependencies]
+rbr-formats = { path = "../rbr-formats", features = ["fixture"] }

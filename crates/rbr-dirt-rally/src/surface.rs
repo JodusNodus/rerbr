@@ -275,6 +275,9 @@ mod tests {
             ("XX1+", "XXX_"),
         ]));
         assert_eq!(m.len(), 10);
+        rbr_formats::damage::never_panics(&bxml(&[("GLD+", "GLD_"), ("GD0+", "GLD+")]), &[0, 0x7f, 0xff], |b| {
+            drop(Materials::parse(b))
+        });
         assert_eq!(m.base("GD0+"), Some("GLD+"));
         let id = |c| rbr_with(c, Some(&m));
         // GD# inherits GLD (loose gravel), not the hard GHD.

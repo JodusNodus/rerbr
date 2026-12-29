@@ -211,5 +211,6 @@ pub(crate) mod tests {
         for cut in [20, 40, file.len() - 1] {
             assert!(parse(&file[..cut]).is_err(), "{cut}");
         }
+        rbr_formats::damage::never_panics(&file, &[0, 0x7f, 0xff], |b| drop(parse(b)));
     }
 }

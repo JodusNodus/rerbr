@@ -16,6 +16,10 @@ pub enum D3dx {
     Wine,
 }
 
+#[cfg(test)]
+#[global_allocator]
+static ALLOCATOR: rbr_formats::damage::Capped = rbr_formats::damage::Capped;
+
 pub mod circuit;
 pub mod classic;
 pub mod col;
