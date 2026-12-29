@@ -504,7 +504,7 @@ impl CarBank {
     }
 
     /// The bank of our embedded sounds (see [`load`]).
-    fn without_audio_dat() -> Result<CarBank, String> {
+    pub(crate) fn without_audio_dat() -> Result<CarBank, String> {
         let embedded = |bytes: &[u8]| Wave::decode(bytes);
         let all = |files: &[&[u8]]| files.iter().map(|b| Wave::decode(b)).collect::<Result<Vec<_>, _>>();
         // The 1.02 wiper timer path (`effects::Effects` without a glass model) reads the bank's wiper

@@ -129,6 +129,8 @@ cars' road and wind too; the tyre loops added it again, as loud as the engine fr
   most of a car's loops say: at idle the second harmonic is the stronger.
 - Measuring: `measure.track` from 2500 rpm locks to half an engine's speed more often than not (our renders' logs show it); `rpm.py` is right 93 to 98 %
   of the time. Noise between the lines and levels do not depend on it, shares by order do.
+- The engine idles while the camera goes round the car before the countdown (`Models::step` `sent`). NGP's sound program gets no data there and
+  stops every event after 0.2 s, so the car stood silent till the count; `--retail` still does. Idle against drive: 21 to 23 dB(A) under, real 10 to 26.
 - `cabin/idle.rs`: an idling engine hunts by 1 % (standard deviation) at about 0.5 Hz, only in what our loops play. Seven real waits: 0.8 to
   1.1 % in the Golf, M3 and 208, 2.6 to 3.5 % in four others (`hunt.py`); our engine model idles to the digit. A start's level under the drive was
   right already (205 22 dB; real ones 15 to 23, `starts.py`).

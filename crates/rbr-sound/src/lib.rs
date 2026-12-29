@@ -273,8 +273,8 @@ impl Models {
             out.push(Command::Gain { voice: voice::Loop::Engine, gain: 0.0 });
             out.push(Command::Reflections { gain: 0.0, doors_off: self.car.doors_off });
             // NGP sends the daemon its block in app states 1 and 8 only, not in the start orbit (app state 10), where the
-            // HUD's countdown has not started.
-            let sent = !inputs.countdown.is_some_and(|c| c >= rbr_gameplay::race_clock::COUNTDOWN);
+            // HUD's countdown has not started: its engine is silent there. A rally car idles (ours).
+            let sent = self.cabin || !inputs.countdown.is_some_and(|c| c >= rbr_gameplay::race_clock::COUNTDOWN);
             let idling = self.engine.as_ref().filter(|_| self.cabin && fmod.in_step);
             let heard = idling.map(|e| Inputs { sound: self.idle.step(sound, e.idle_rpm, STEP), ..inputs.clone() });
             out.extend(fmod.step(heard.as_ref().unwrap_or(inputs), scene, stopped, sent));
@@ -695,6 +695,28 @@ mod tests {
         assert!(out.iter().all(|s| s.iter().all(|s| s.is_finite())));
         let peak = out.iter().flatten().map(|s| s.abs()).fold(0.0f32, f32::max);
         assert!(peak > 0.01, "{peak}");
+    }
+
+    /// The engine idles while the camera goes round the car before the countdown, where NGP's falls silent after 0.2 s.
+    #[test]
+    fn a_rally_car_idles_before_its_countdown() {
+        let params = crate::default_bank::EngineParams {
+            cylinders: 4,
+            idle_rpm: 1000.0,
+            max_rpm: 7500.0,
+            turbo: false,
+            kind: crate::default_bank::EngineType::I4,
+        };
+        let mut inputs = Inputs { countdown: Some(rbr_gameplay::race_clock::COUNTDOWN), ..Inputs::default() };
+        inputs.sound.engine[0] = (1000.0f32 / 9.549_296).to_bits();
+        let bank = CarBank::without_audio_dat().unwrap();
+        let idles = |cabin: bool| {
+            let mut models = Models::new(&bank, Sky::default(), Vec::new());
+            (models.fmod, models.cabin) = (Some(crate::default_bank::car(&params).unwrap()), cabin);
+            let last = (0..100).map(|_| models.step(&inputs, &Scene::default())).last().unwrap();
+            last.iter().any(|c| matches!(c, Command::FmodLoop { gain, .. } if *gain > 0.0))
+        };
+        assert!(idles(true) && !idles(false));
     }
 
     /// The verge adds its own voices and leaves the stones' timing, samples, gains and pitches as they were: it takes
