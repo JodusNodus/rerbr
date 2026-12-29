@@ -505,6 +505,13 @@ the player's NGP.dll, a retail install without it had no sound and a disc-less o
   contacts 1.4 m to a side of the car: in the car the near channel as before and the far one 5 to 8 dB under it,
   from the chase camera 6 m behind 2 dB (the placement is 13 degrees off the camera's axis). `--verge`'s CSV and
   `verge_probe` carry `x,y,z`.
+- Verge, a placement's own footprint (ours, 2026-12-29, user: brushing where nothing is, Bois de Bié): the body meets a
+  line with a thickness (`Post::along`, `Post::thick`, from the mesh's box as it stands), no longer the cylinder round
+  it, and hears it at the line's nearest point. Modded stages mark long thin panels `Bendable_Tree`, 2 to
+  53 m (map 519: 0.2 m thick, cylinders to 21 m, over the road). Two of the user's drives on 519: 20.0 and 23.0 s in
+  contact before, 0.6 and 0 s now; against the distance to the meshes themselves within 0.03 m. Installed `.trk`s: 4068
+  vegetation placements over 1 m are more than twice as long as thick, 11 stages have them over 3 m. The echoes keep the
+  cylinder: a long wall whose cylinder holds the car gives no echo (99 stages have such placements over 3 m). Open.
 - What the stages give the verge (2026-11-12, `rbr-render` example `verge_survey`: the ground's surface every 5 m
   along the driveline at 4, 6 and 9 m to each side, and the `.trk`'s bush and bendable-tree placements within 8 m;
   one variant a map). 479 of the 501 installed classic maps read (19 `.col` encrypted): grass is 20 % or more of

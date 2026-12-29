@@ -19,7 +19,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use glam::{Quat, Vec2, Vec3};
+use glam::{Mat3, Quat, Vec2, Vec3};
 use rbr_formats::data::Data;
 use rbr_formats::trk::{self, ChunkPayload, CollisionMesh};
 use rbr_sound::reflections::{Roadside as Heard, Side, NEAR};
@@ -57,10 +57,15 @@ const WOODS_FULL: f32 = 10.0;
 
 /// A scenery placement as the probe takes it: an upright cylinder. Vegetation the sound lets through (`growth`) is
 /// kept for the body's contacts with it (`crate::verge`) and left out of the echoes.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Post {
     pub at: Vec2,
+    /// The cylinder round all of it.
     pub radius: f32,
+    /// Its footprint for the body's contacts: the line from `at - along` to `at + along`, `thick` m to each side. A
+    /// hedge's cylinder would reach over the road beside it.
+    pub along: Vec2,
+    pub thick: f32,
     pub bottom: f32,
     pub top: f32,
     pub hardness: f32,
@@ -164,9 +169,21 @@ fn posts_of(mesh: &CollisionMesh) -> impl Iterator<Item = Post> + '_ {
             let (a, b) = corners.fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |(a, b), c| (a.min(c), b.max(c)));
             let half = (b - a) * 0.5;
             let (at, radius) = (((a + b) * 0.5).truncate(), half.x.max(half.y));
-            Post { at, radius, bottom: a.z, top: b.z, hardness, growth }
+            let (along, thick) = footprint(Mat3::from_quat(rotation) * Mat3::from_diagonal((hi - lo) * 0.5 * scale));
+            Post { at, radius, along, thick, bottom: a.z, top: b.z, hardness, growth }
         })
     })
+}
+
+/// The footprint ([`Post::along`], [`Post::thick`]) of a box with the half axes `axes`: along the longest as seen from
+/// above, as thick as it is across.
+fn footprint(axes: Mat3) -> (Vec2, f32) {
+    let axes = [axes.x_axis, axes.y_axis, axes.z_axis].map(Vec3::truncate);
+    let longest = axes.into_iter().fold(Vec2::ZERO, |a, b| if b.length() > a.length() { b } else { a });
+    let ahead = longest.normalize_or_zero();
+    let reach = |d: Vec2| axes.iter().map(|a| a.dot(d).abs()).sum::<f32>();
+    let thick = reach(ahead.perp());
+    (ahead * (reach(ahead) - thick).max(0.0), thick)
 }
 
 fn key(p: Vec2) -> (i32, i32) {
@@ -359,6 +376,21 @@ mod tests {
     }
 
     #[test]
+    fn a_footprint_follows_a_long_box_turned_and_on_a_slope() {
+        // A panel 8 m long, 0.2 m thick and 1 m tall, turned 30 degrees and then tilted along its length.
+        let half = Mat3::from_diagonal(Vec3::new(4.0, 0.1, 0.5));
+        let turn = Mat3::from_rotation_z(30f32.to_radians());
+        let (along, thick) = footprint(turn * half);
+        assert!((along - Vec2::from_angle(30f32.to_radians()) * 3.9).length() < 1e-4, "{along}");
+        assert!((thick - 0.1).abs() < 1e-5, "{thick}");
+        let (along, thick) = footprint(turn * Mat3::from_rotation_y(0.2) * half);
+        assert!((thick - 0.1).abs() < 1e-5 && (along.to_angle() - 30f32.to_radians()).abs() < 1e-4, "{along} {thick}");
+        // A round trunk is a point as thick as it is.
+        let (along, thick) = footprint(Mat3::from_diagonal(Vec3::new(0.2, 0.2, 3.0)));
+        assert!(along.length() < 1e-5 && (thick - 0.2).abs() < 1e-5, "{along} {thick}");
+    }
+
+    #[test]
     fn a_wall_at_a_known_distance_gives_that_distance_on_its_side() {
         for d in [3.0, 12.0, 30.0] {
             let roadside = Roadside::new(Vec::new(), Some(Arc::new(wall(d))));
@@ -392,7 +424,7 @@ mod tests {
             bottom: -1.0,
             top: 10.0,
             hardness: 0.5,
-            growth: None,
+            ..Post::default()
         };
         let roadside = Roadside::new(vec![tree(-5.3, 0.0), tree(0.0, 8.0)], None);
         let [left, right] = roadside.probe(Vec3::ZERO, Vec3::Y).sides;
