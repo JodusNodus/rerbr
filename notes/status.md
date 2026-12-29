@@ -11,7 +11,9 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
   drives. `crates/rbr-physics/ports.csv` lists the ports. The port is frozen (2026-12-22 decision below).
 - **Physical car:** Settings > General > Physics offers NGP 7 by default and [Experimental (Physical)](physical-car.md),
   the only one without NGP (2026-12-24), for every car (retail slots from NGP's archive). The NGP-based experimental profiles were retired 2026-12-22
-  (the `ngp-frozen` build runs them); `--physics` takes `ngp` or `physical` only.
+  (the `ngp-frozen` build runs them). The launcher passes `physical-classic` for the Classic tyre set.
+  See the [player guide](../docs/experimental-physics.md), [engineering reference](../docs/physical-reference.md)
+  and [decisions](physics-decisions.md).
 - **Load path:** 1.02 data words are built in (`rbr_formats::exe_data`). NGP reads `physics.rbz` and tables from the
   verified NGP 7.4.778 DLL. `rbr-standalone --boot` requires `--ngp-physics` except with `--physics physical`.
 - **Gameplay loop:** done on the recorded drives (control payload, stage states, timing, time card), plus the
@@ -22,7 +24,7 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
 - **Driving checks:** the Physical and NGP gates run the Golf on Playground. The
   [archived original comparison](verification.md#original-recorded-drive) matched 84,084 frames of drive2 attempt 5.
   The 1.02 drives (4 hand-recorded, 35 playback-made) feed playback
-  ([verification.md](verification.md#drives-and-the-gate-matrix)).
+  ([verification.md](verification.md#original-recorded-drive)).
 - **NGP 7.4.778:** physics, load path, force feedback and the H-shifter in Rust ([ngp.md](ngp.md)).
 - **Sound** uses the [embedded set](sound.md#sound-sources-in-play-2026-12-29) for driving and service stops.
   Rally school speech stays on the player's `audio.dat` (user, 2026-12-29).
@@ -118,7 +120,7 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
 
 1. Runs of the original: damage levels 0 and 2, each driver aid, a changed setup, the go's timing, a season
    golden, a retire, a record-beating drive.
-2. Extend the NGP gate matrix ([verification.md](verification.md#drives-and-the-gate-matrix)) to whole stages for
+2. Extend the NGP gate matrix ([verification.md](verification.md#ngp-on-playground)) to whole stages for
    every car and surface class, with damage and collisions.
 3. Community stages and cars: the FMOD leftovers, encrypted stages.
 4. Presentation leftovers: door detach, windscreen cracks, game captures to compare.

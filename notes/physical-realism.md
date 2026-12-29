@@ -1,17 +1,18 @@
 # Physical car against reality
 
-What the Physical model (`crates/rerbr-car-physics`, `rerbr-tyre-model`, `rbr-engine`) does in each subsystem, the
-real-world data behind it, how it scores, the choices made on purpose and the gaps. State: Physical 0.1.21, scorecard
-revision `eb23292c1`. NGP values appear as the comparison only; Physical takes no NGP code, and the NGP-derived numbers
-it still carries are listed under "NGP-derived values still in the model".
+Use the [engineering reference](../docs/physical-reference.md) to trace the current code,
+the [decision register](physics-decisions.md) for choices and protected values, and the
+[player guide](../docs/experimental-physics.md#recent-changes) for changes by version.
 
-This note is the overview. Detail stays where it is kept current:
+This notebook collects the measurements and their limitations. The three-model scorecard
+was run on Physical 0.1.21 at `eb23292c1`. Later sections include individually dated updates.
+An old score describes that experiment. For the current outputs see [the regression data](../data/physics-outcomes.csv).
 
 | What | Where |
 | --- | --- |
-| Published bands, one row each with source, page or figure and precision | `data/tyre-targets.csv` (220 rows), `data/vehicle-targets.csv` (26), `data/engine-targets.csv` (103) |
-| Each tyre type's values with source and grade | `data/tyres/SOURCES.md` |
-| Each guessed chassis, driveline, brake and aero constant with its evidence | `notes/vehicle-dynamics-evidence.md` |
+| Published bands, source and precision | [Tyre](../data/tyre-targets.csv), [vehicle](../data/vehicle-targets.csv), [engine](../data/engine-targets.csv) |
+| Each tyre type's values with source and grade | [Catalogue sources](../data/tyres/SOURCES.md) |
+| Chassis, driveline, brake and aero assumptions | [Vehicle dynamics evidence](vehicle-dynamics-evidence.md) |
 | Each constant's reason, beside the constant | doc comments in `brush.rs`, `loose.rs`, `tread.rs`, `wheel.rs`, `defaults.rs` |
 | Experiments by version, with their numbers | `notes/physical-car-validation.md` |
 | Design and build history | `notes/physical-car.md`, `notes/tyre-catalogue.md`, `notes/physical-setup.md` |
@@ -29,7 +30,7 @@ Every data point below carries one of these. They are not interchangeable: only 
 | owner decision | The owner chose the value, with the date; the evidence beside it informed the choice |
 | guess | No source. Grade G in `data/tyres/SOURCES.md` |
 
-No published force curve of a rally tyre exists in the open on any surface. Every tyre-rig row is a road, track or
+We found no public rally-tyre force curve. Every tyre-rig row is a road, track or
 all-terrain tyre, so the rig rows test the model's shape and the rally telemetry sets its level.
 
 ## How it is tested
@@ -42,7 +43,7 @@ all-terrain tyre, so the rig rows test the model's shape and the rally telemetry
   to twelve pack cars. They measure distance from NGP, which is a reference and not the truth.
 - **Stage runs**: the autopilot on RSF 504 (tarmac), 345 (gravel) and 615 (snow) for duty, heat and wear.
 
-## Standing at 0.1.21
+## Evidence by subsystem
 
 | Subsystem | State | Main evidence | Largest open item |
 | --- | --- | --- | --- |
@@ -50,8 +51,8 @@ all-terrain tyre, so the rig rows test the model's shape and the rally telemetry
 | Tyre on tarmac, level | Threshold stop 29.4 m, inside semi-slicks' 28.8-31.0 m (0.1.44) | Auto Bild tyre tests; [tyre-realism.md](tyre-realism.md) | No rally tyre measured |
 | Tyre on gravel, shape | Load exponent and saturation in band; below the pea-stone curve by design | Coutermarsh & Shoop, Krueger, Croft-White | No rally-tyre gravel curve at stage speed |
 | Tyre on gravel, level | Car 0.89-0.91 g against 0.93-1.15 g inferred | WRC Finland telemetry, stage times | Level set on the Experimental chassis, not re-derived on Physical |
-| Snow | Level set 1-10 % over Arctic crews' braking | WRC Arctic 2021 telemetry | No Physical-specific check against the crews |
-| Ice | Bare-ice rows out of band (level 0.10 kept) | Road-tyre ice rigs | Studded level 0.77 is inferred ([tyre-realism.md](tyre-realism.md)) |
+| Snow | Three-car pad comparison after 0.1.49 | [Arctic and Sweden](tyre-realism.md#studded-tyres-on-snow) | Fresh and wet snow |
+| Ice | [Reference-wheel peaks](../data/physics-outcomes.csv) vary with type and studs | Road-tyre ice rigs | Studded level 0.77 is inferred ([tyre-realism.md](tyre-realism.md)) |
 | Tyre heat | Stage tread 62-75 °C in the maker's 50-90 °C window; a real GT86's warm-up on tarmac within 6 K ([gt86-replay.md](gt86-replay.md)) | Pirelli windows, West & Limebeer, Ejsmont; 25 logged drives | Heat split between rubber and gravel unmeasured; the skin 40 K too cold (nothing reads it) |
 | Rolling resistance | Coast 0.0094 tarmac, 0.0176 gravel, both in band | CRREL coast-down, Bosch, HDM-4 | No speed term on loose ground; snow value a guess |
 | Statics, ride, load transfer | Within 0.03-3.6 % of theory | Gillespie, Milliken | Tested on one car (the Golf) |
@@ -68,7 +69,7 @@ all-terrain tyre, so the rig rows test the model's shape and the rally telemetry
 - A steady brush with Pacejka's theoretical slips: an adhering part and a sliding part, force along the slip vector,
   a friction ellipse for combined slip.
 - Friction falls from its static to its sliding level, times Burckhardt's speed factor: braking by the sliding speed (a
-  Stribeck curve), sideways by the slip (the angle), so side grip does not change with speed. Both axes slide on one
+  Stribeck curve), sideways by the slip (the angle), with a separate speed loss for water on the road. Both axes slide on one
   friction. A rolling tyre above 16.7 m/s keeps its slip curve's shape; only the locked wheel keeps the full fall.
 - Stiffness and peak friction follow load by power laws. Camber adds thrust as an equivalent slip and costs peak
   friction by MF 6.1's term.
@@ -214,21 +215,22 @@ falling below friction 0.55. A studded tyre takes its own level on ice.
 | Level driving (`grip.snow`) | 0.85 of braking | Crews' starts over braking 0.83 (Arctic), 0.82 (Sweden 2018) | inferred |
 | Held part of the curve | 0.40 of level, 0.14 of stiffness | VTI BV12 Nordic tyre brush fit (Baliga & Hiregoudar, Chalmers MSc 2018) | measured (road winter tyre) |
 | No berm on snow | locked equals level | Trailer tests: locked 0.93-1.00 of peak (VTI; Hjort AVEC'24) | measured |
-| Bare ice | 0.10 | Road tyres without studs 0.09-0.12 at 0 °C | measured |
+| Bare ice without studs | 0.11–0.14 side peak across the catalogue at 4 kN and 60 km/h | [Summer tyres on smooth ice](../data/tyre-ranges.csv), 0.05–0.16 | proxy for rally tyres |
 | Studded tyre on ice | 0.77 (0.85 until 0.1.44) | Road studs of 1.1-1.8 mm measure 0.21-0.30; per stud and by lap time a rally tyre's 0.45-0.95 ([tyre-realism.md](tyre-realism.md)) | inferred |
 
-Score: 13 of 14 bounded snow rows in band (the braking peak slip reads 0.26 against 0.28-0.50). Bare-ice rows miss on
-level
-(0.094 against 0.15-0.17) and on post-peak fall for all three models; the level is the 0.10 kept above.
+In the 0.1.21 comparison, 13 of 14 bounded snow rows were in band. Braking peak slip was 0.26
+against 0.28–0.50. All three models missed the bare-ice level and post-peak fall checks.
+The old 0.10 level gave 0.094 against 0.15–0.17 in that experiment.
 
-Open: the snow levels were set on the Experimental chassis with NGP's soil force held; Physical has no such force
-and no check of its own against the crews. Fresh and wet snow are not modelled; the level is packed snow. The rolls
-on stage 615 were the autopilot's steering on a banked road, not the tyre (0.1.17).
+The [Sweden comparison](tyre-realism.md#studded-tyres-on-snow) informed the 0.1.49 increase.
+The snow calibration represents packed snow. Fresh and wet snow remain open. The rolls on
+stage 615 came from steering on a banked road in the 0.1.17 test.
 
 ## Tyre catalogue, temperature, wear, pressure
 
-**Catalogue** (`catalogue.rs`, `data/tyres/*.json`): six types (tarmac medium, soft and wet, gravel hard and soft, snow)
-that grip the same on every car, sized by the car's stated tyre. Load capacity follows annulus volume to the power
+**Catalogue.** [Six Pro types and four Classic types](../data/tyres) cover tarmac, gravel and snow.
+The [selection and sizing rules](../docs/physical-reference.md#from-file-to-wheel) apply each type
+across cars at the size the car specifies. Load capacity follows annulus volume to the power
 0.8 (ETRTO), vertical stiffness `4.3 × rated load / section height` (three MF sets: 4.2-4.5). Full table with grades
 in `data/tyres/SOURCES.md`.
 
@@ -412,27 +414,9 @@ change with yaw.
 
 ## Deliberate choices
 
-Places where the model departs from a source or from NGP on purpose. Each should be revisited only with new evidence.
-Those a number can state are held by a test ([verification.md](verification.md#locked-outcomes)).
-
-| Choice | Reason | Decided |
-| --- | --- | --- |
-| Gravel and snow levels follow WRC telemetry, not road-tyre rigs (0.54-0.67) | Rig tyres are road tyres; rally cars hold 0.97-1.01 g on gravel | Owner, 2026-11-08 to 11-13 |
-| Gravel force has no peak and no fall | The only stage-speed data (Croft-White) shows none to 32° | 2026-11-08 |
-| Shear displacement scales with load, missing the pea-stone curve | Measured load exponent 0.65; the curve is one load on a road tyre | 0.1.12, confirmed 0.1.21 |
-| A locked gravel wheel gives almost no turning force | Force lies along the slide; locked-to-free ratio in the measured band | 0.1.20, confirmed 0.1.21 |
-| No berm on snow | Trailers measure locked at or below peak | 2026-11-14 |
-| Tread temperature does not act on gravel or snow force | The shear plane is in the soil | 0.1.21 |
-| Soft gravel tyre loses on dry gravel by its wear, not by a fixed 2.4 % | Direction sourced, size not | Owner, 2026-12-24 |
-| Damp gravel grips as dry | Sprinkled gravel measures at or above dry | Owner, 2026-11-09 |
-| Side force on tarmac falls to 0.83 of the peak at 30° | Rolling tyres past the peak (`tyre-evidence.md` "The fall past the side peak"); it replaces the high hold of 2026-11-08 and 11-10 | Owner ("whatever is realistic"; the measured range's upper part), 2026-12-27; later on the way there, 2026-12-28 |
-| Dry and wet tarmac tyres have separate wet-speed losses; two dry ones, soft and medium, differ by working window and wear; no hard one | The WRC allows two dry compounds; the makers publish windows, no grip or wear | Owner, 2026-12-13, 12-23 |
-| Peak friction does not move with pressure | Three published sets disagree in sign | 2026-12-17 |
-| Wear costs grip, softs wear 1.5 times as fast and overheated ones faster still, sizes guessed | No measurement on a rally tyre; without them the harder compounds have no use | Owner, 2026-12-24 |
-| Tyres start at 35 °C, or preheated to 60 °C or at the air's | The WRC's limit is 35 °C | Owner, 2026-12-23 |
-| Half the files' downforce, more than twice their drag | WRC telemetry | Owner, 2026-11-11 |
-| Pack brake torques and bias kept | Group A hardware and bias practice match | 0.1.21 |
-| Tyre is not part of the car; one catalogue for all cars | Tyres grip the same whatever car they are on | Owner, 2026-12-10, 12-16 |
+The [physics decision register](physics-decisions.md) records the reasons, alternatives,
+evidence and conditions for revisiting them. Its [protected outcomes](physics-decisions.md#protected-outcomes)
+come from the same file the regression test reads.
 
 ## NGP-derived values still in the model
 
@@ -451,9 +435,10 @@ Physical runs no NGP code, but these numbers came from NGP and no published repl
 
 ## Known gaps, most consequential first
 
-1. No measured rally tyre on any surface. Level comes from telemetry of whole cars, shape from road and track tyres.
-2. Gravel and snow levels were set on the Experimental chassis and carried over. Physical's own cars read 2-3 %
-   under the inferred gravel band.
+1. No direct full rally-tyre force curve in our sources. Whole-car telemetry constrains the levels.
+   Road and track tyres inform the shapes.
+2. The historical gravel comparison ran 2–3% below the inferred band. Separating tyre grip from
+   how much each car uses remains important on both gravel and snow.
 3. Almost no measured rally car: no inertia or roll gradient, single readings of the centre of gravity, a damper curve, a
    camber curve and a wind tunnel sheet, each of a different car (`notes/data-hunt.md`).
 4. The heat split between rubber and gravel is from mechanism alone, and the rubber share follows the surface class,
