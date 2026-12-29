@@ -98,6 +98,8 @@ pub struct Material {
     /// The normal map (`TNormalMap`) and the specular map (`TSpecularMap`) of a prop, as DDS files.
     pub normal: Option<Arc<Vec<u8>>>,
     pub specular: Option<Arc<Vec<u8>>>,
+    /// Its faces are not seen from behind (`ReRbrOneSided=1`).
+    pub one_sided: bool,
     /// Ground the grass grows on (`ReRbrGrass=1`), for a stage whose [`Game::settings`] have a cover map to say where.
     pub grows: bool,
     /// The side of the tile this material's baked triangles are written in, metres (a wide ground tile is one
@@ -113,7 +115,7 @@ impl Material {
         let mut put = |dds: &Option<Arc<Vec<u8>>>| dds.as_ref().map(|d| bank.put(d.to_vec(), "dds")).transpose();
         let (normal, specular) = (put(&self.normal)?, put(&self.specular)?);
         let highlight = specular.is_some().then_some(HIGHLIGHT);
-        Ok(Extras { normal, specular, highlight, light: self.light, ..Extras::default() })
+        Ok(Extras { normal, specular, highlight, light: self.light, one_sided: self.one_sided, ..Extras::default() })
     }
 }
 
@@ -493,14 +495,15 @@ mod tests {
         let out = std::env::temp_dir().join(format!("rbr-btb-writer-maps-{}.zip", std::process::id()));
         let mut bank = TextureZip::new(&out).unwrap();
         let flat = || Some(Arc::new(textures::flat([0.5; 4])));
-        let m = Material { normal: flat(), specular: flat(), ..Material::default() };
+        let m = Material { normal: flat(), specular: flat(), one_sided: true, ..Material::default() };
         let mut ini = String::new();
         materials::section_with(&mut ini, "p", "d.dds", false, &m.extras(&mut bank).unwrap());
         assert!(ini.contains("ReRbrEffect=BTB_DiffuseBumpSpecular\n") && ini.contains("SpecularPower=40.0\n"), "{ini}");
         assert!(ini.contains("normalTexture=") && ini.contains("specularTexture=") && !ini.contains("ReRbrBumpScale"));
+        assert!(ini.contains("ReRbrOneSided=1\n"));
         ini.clear();
         materials::section_with(&mut ini, "q", "d.dds", false, &Material::default().extras(&mut bank).unwrap());
-        assert!(!ini.contains("ReRbrEffect") && !ini.contains("normalTexture"), "{ini}");
+        assert!(!["ReRbrEffect", "normalTexture", "ReRbrOneSided"].iter().any(|key| ini.contains(key)), "{ini}");
         let _ = std::fs::remove_file(&out);
     }
 }

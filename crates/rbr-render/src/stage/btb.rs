@@ -228,6 +228,7 @@ pub(super) fn load(maps: &Path, name: &str, selection: Selection) -> Result<Stag
                     scene::Grass::Grows(profile) => Some(profile),
                     _ => None,
                 },
+                cull_back: material.one_sided,
                 blend,
                 depth_write: !blend,
                 surface,

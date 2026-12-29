@@ -88,6 +88,7 @@ impl Palette {
             self.materials.push(Material {
                 name: format!("{look}@{from}-{to}"),
                 transparent: self.looks[look].transparent,
+                one_sided: self.looks[look].one_sided,
                 range: (to > 0.).then_some(to),
                 lod_in: from,
                 cell,

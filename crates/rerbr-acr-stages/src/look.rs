@@ -87,6 +87,8 @@ pub struct Look {
     /// The materials a terrain is laid out of, where it has more than its base.
     pub ground: Option<Ground>,
     pub transparent: bool,
+    /// Its faces are not seen from behind: a wall to be seen from both sides has them twice.
+    pub one_sided: bool,
     /// It needs its own shader to make sense: a card that shows the view of a tree its shader picks.
     pub hidden: bool,
     /// A figure of the game's crowd, whose pose its shader gives it.
@@ -222,6 +224,7 @@ impl Look {
             mapping,
             ground,
             transparent: m.blend != Blend::Opaque,
+            one_sided: !m.two_sided,
             hidden: m.root.ends_with("/M_Impostor"),
             person: m.root.ends_with("/M_MASTER_Character"),
             root: m.root.clone(),
