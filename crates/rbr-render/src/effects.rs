@@ -13,6 +13,7 @@ use crate::sun::Cascades;
 use bytemuck::{bytes_of, Pod, Zeroable};
 use glam::{Mat4, Vec2, Vec3};
 
+mod clumps;
 mod spindrift;
 
 /// The guessed horizontal wind direction shared by falling snow, rain and drifting powder, in stage x,z.
@@ -25,7 +26,8 @@ pub(crate) const HEADER: &str = concat!(
     include_str!("froxels.wgsl"),
     include_str!("colour.wgsl")
 );
-const RAIN: &str = concat!(include_str!("rain.wgsl"), include_str!("effects/spindrift.wgsl"));
+const RAIN: &str =
+    concat!(include_str!("rain.wgsl"), include_str!("effects/clumps.wgsl"), include_str!("effects/spindrift.wgsl"));
 
 /// The rain's shader.
 fn rain_source() -> String {
@@ -84,6 +86,7 @@ pub(crate) struct Effects {
     /// Group 0 of the rain pipeline, which binds nothing there.
     empty: wgpu::BindGroup,
     rain: wgpu::RenderPipeline,
+    pub(crate) clumps: clumps::Pass,
     drift: wgpu::RenderPipeline,
     snow: Option<spindrift::Field>,
     /// The rain's mist, a fullscreen draw over the frame's depth (`fs_mist`).
@@ -175,6 +178,10 @@ impl Effects {
         let over = wgpu::BlendComponent::OVER;
         let depth_test = wgpu::CompareFunction::GreaterEqual;
         let rain = pipeline("rain", ("vs_rain", "fs_rain"), over, depth_test, &[]);
+        let clumps = clumps::Pass::new(
+            device,
+            pipeline("snow clumps", ("vs_chunk", "fs_chunk"), over, depth_test, &[Some(clumps::LAYOUT)]),
+        );
         let drift = pipeline("spindrift", ("vs_drift", "fs_drift"), over, depth_test, &[Some(spindrift::LAYOUT)]);
         let mist_with =
             |alpha| pipeline("rain mist", ("vs_mist", "fs_mist"), alpha, wgpu::CompareFunction::Always, &[]);
@@ -197,6 +204,7 @@ impl Effects {
             group,
             empty,
             rain,
+            clumps,
             drift,
             snow: None,
             mist,
@@ -242,7 +250,9 @@ impl Effects {
 
     /// Powder can drift across the road even when nothing is falling.
     pub(crate) fn has_weather(&self) -> bool {
-        self.precipitation.is_some_and(|p| p.intensity > 0.0) || self.snow.as_ref().is_some_and(|s| !s.is_empty())
+        !self.clumps.is_empty()
+            || self.precipitation.is_some_and(|p| p.intensity > 0.0)
+            || self.snow.as_ref().is_some_and(|s| !s.is_empty())
     }
 
     /// How hard it rains (0 when it does not, or snows).
@@ -373,12 +383,12 @@ impl Effects {
         }
     }
 
-    /// The low drifting powder and the falling drops or flakes, all at full resolution.
+    /// Low drifting powder, snow clumps and falling drops or flakes, all at full resolution.
     pub(crate) fn draw_drops(&self, pass: &mut wgpu::RenderPass<'_>) {
         let snow = self.snow.as_ref().filter(|s| !s.is_empty());
         let count =
             self.precipitation.map_or(0, |p| ((NEAR_COUNT + FAR_COUNT) as f32 * p.shower().clamp(0.0, 1.0)) as u32);
-        if snow.is_none() && count == 0 {
+        if snow.is_none() && count == 0 && self.clumps.is_empty() {
             return;
         }
         pass.set_bind_group(0, &self.empty, &[]);
@@ -387,6 +397,7 @@ impl Effects {
             pass.set_pipeline(&self.drift);
             snow.draw(pass);
         }
+        self.clumps.draw(pass);
         if count > 0 {
             pass.set_pipeline(&self.rain);
             pass.draw(0..6, 0..count);
