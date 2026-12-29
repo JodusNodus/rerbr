@@ -11,7 +11,7 @@ Every type states its curves at its **reference size** and **reference load** (`
 | fz0(size) | `fz0_ref (V / V_ref)^0.8`, V = π W (R² − r_rim²) | N | ETRTO load formula, capacity ∝ volume^0.8 (`etrto-2015-malinverni-standardisation` §8); `notes/tyre-catalogue.md` (a) | D |
 | Cα at fz0 | `c_alpha · fz0`; Cα(Fz) = Cα(fz0)(Fz/fz0)^0.6 | N/rad | TMeasy states slip stiffness as multiples of P_N (`chrono-2023-tmeasy-guess-pars`); 0.6 is the brush's `M_CY` (Goodyear sets 0.47 / 0.69, open) | D form; level G (below); `M_CY` 0.6 G |
 | Cx0 | 1.4 × Cy0 (`catalogue::CX_OVER_CY` = `KX_OVER_KY`) | | mean of the MF and TMeasy sets' 1.62 and 1.15; Kx/Fz 32, inside the slick's measured 29-36 (`notes/tyre-evidence.md`); was the brush's NGP-fit 1.54 | D |
-| peak μ load sensitivity | `(Fz/fz0)^(n−1)`, n_y 0.87, n_x 0.93 (`N_MU_Y`, `N_MU_X`) | | brush constants, partly fitted to NGP's load tables (`notes/tyre-evidence.md` "Candidate") | G (NGP-fit) |
+| peak μ load sensitivity | `(Fz/fz0)^(n−1)`, n_y 0.87, n_x 0.93 (`N_MU_Y`, `N_MU_X`); below fz0 `1 + (1−n)(1 − Fz/fz0)` | | brush constants, partly fitted to NGP's load tables (`notes/tyre-evidence.md` "Candidate"); below fz0 four published road sets (`notes/gt86-replay.md`) | G (NGP-fit); D below fz0 |
 | vertical stiffness | `4.3 · 2 fz0 / h`, h = R − r_rim, a linear spring; the spec's `vertical_stiffness` replaces it | N/m | three MF sets: k_z h / L_max 4.3 / 4.2 / 4.5 (`notes/tyre-catalogue.md`); slick 221-251 N/mm (`hoosier-2023-formula-atlantic-tire-spring-rates`) | D |
 | rim radius, if the spec has none | R − (h/W)_ref · W | m | type's reference proportion | G |
 | tread width, if none | 0.85 W | m | type's `tread_ratio` (tread narrower than the section) | G |

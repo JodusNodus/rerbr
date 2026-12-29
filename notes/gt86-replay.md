@@ -142,10 +142,15 @@ axle force, at the real state, with nothing building up. 271 min of cornering, 4
   all days but 2025-10-04; the same in corners where the tail later steps out and where it does not, so not a matter of slippery
   moments. The real axles level off nearly alike, as four equal tyres should; ours part, because the rear carries less of the load transfer (the
   front 66 %, from the damper pots) and our tyre gains much grip as its load falls.
-- **A light wheel grips too well.** `N_MU_Y` 0.87 is fitted over 2-6 kN and runs on below: 1.20 of the 4 kN level at 1 kN, 1.31 at
-  0.5. Four published road sets, linear in load, give 1.06-1.14 and 1.06-1.17. A line of slope 0.14 keeps 2-6 kN (scorecard 0.843
-  for 0.850) and gives 1.11 at 1 kN. It puts the front on the real level, takes 0.02 off the rear's error and does not improve
-  the free drive. Not changed yet.
+- **A light wheel gripped too well; changed in 0.1.59.** `N_MU_Y` 0.87 is fitted over 2-6 kN and ran on below: 1.20 of the 4 kN level
+  at 1 kN, 1.31 at 0.5. Four published road sets, linear in load, give 1.06-1.14 and 1.06-1.17. Below the reference load the
+  friction now goes straight on (`brush::load_factor`): 1.10 and 1.11, braking 1.05 and 1.06. Above it the
+  power stays: the Goodyear sweep follows it to 10 kN (0.88), and a straight line would take 5 % from a wheel at 8 kN.
+  - Held, steady slip of 4-9°, real less ours: front coasting -0.019 → -0.005, rear -0.150 → -0.131, rear on the power -0.180 → -0.160. The
+    free drive is no better: all but slides 17.9 → 18.1 %, spins 4 → 6.
+  - Scorecard 77 → 78 rows in band: `tarmac-peak-fx-load-exponent` 0.933 → 0.943 (band from 0.94), the side's 0.850 → 0.868.
+  - Eight cars: cornering peak 0 to -1.3 %, stop from 100 km/h 0.13-0.33 m longer, 0-100 the same, speed gained out of tight
+    1 g corners 0 to -1.2 %, the Peugeot 205 T16 E2 -2.4 % (sixteen radii). The grip level was not raised to make up for it.
 - The rest of the rear's 0.14 is not explained: a more even transfer (0.55) helps the rear by 0.04 and spoils the front by 0.07. The
   rear suspension is guessed, so it says nothing sure of the tyre.
 - **Drive and braking in a turn: no fault found.** The real tyres lose up to 0.05 more side force than ours on moderate brakes or

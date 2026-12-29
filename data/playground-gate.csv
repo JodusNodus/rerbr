@@ -1,9 +1,9 @@
 course,metric,minimum,maximum,baseline
-mixed,finish_s,218,267,243.362
+mixed,finish_s,218,267,243.313
 mixed,max_off_line_m,0,3,1.560
-mixed,max_speed_mps,19,24,21.304
-mixed,braking_g,0.65,1.8,1.053
-mixed,cornering_g,0.60,1.4,0.913
+mixed,max_speed_mps,19,24,21.234
+mixed,braking_g,0.65,1.8,1.384
+mixed,cornering_g,0.60,1.4,0.897
 smooth,finish_s,18.5,23,20.916
 smooth,max_off_line_m,0,0.5,0.010
 smooth,max_speed_mps,18.5,22,20.145
