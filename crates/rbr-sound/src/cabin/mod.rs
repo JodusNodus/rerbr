@@ -125,21 +125,17 @@ pub(crate) fn mute(command: &mut Command) {
         | Command::WheelLoop { voice: WheelLoop::Rumble, gain, .. }
         | Command::Extra { extra: Extra::CabinWind, gain, .. }
         | Command::Hit { shot: Shot::Grus(_), gain, .. } => *gain = 0.0,
-        Command::Tyre { material: Material::Tarmac, skid: true, gain, .. } => *gain *= SQUEAL,
         Command::Loop { voice: Loop::Turbo, gain, .. } | Command::Effect { shot: Shot::BlowOff(_), gain, .. } => {
             *gain *= TURBO;
         }
-        Command::Tyre { gain, .. } => *gain = 0.0,
-        _ => {}
+        _ => mute_tyres(command),
     }
 }
 
-/// Turns off `command` when the open air's own sound of a wheel on snow stands for it.
-pub(crate) fn mute_outside(command: &mut Command, wheels: &[Wheel; 4]) {
-    if let Command::Tyre { wheel, material, gain, .. } = command {
-        if *material == Material::Snow || wheels[usize::from(*wheel) % 4].snow == 1.0 {
-            *gain = 0.0;
-        }
+/// Turns off the tyres' loop in `command`: from every camera a wheel's road is synthesised from the step.
+pub(crate) fn mute_tyres(command: &mut Command) {
+    if let Command::Tyre { material, skid, gain, .. } = command {
+        *gain *= if *material == Material::Tarmac && *skid { SQUEAL } else { 0.0 };
     }
 }
 
@@ -183,20 +179,22 @@ mod tests {
         assert_eq!((cut(4500.0, 1.0, 5.0).cut, cut(6000.0, 1.0, 0.0).cut), (0.0, 0.0));
     }
 
-    /// Outside 1.02's loops stand for every ground but snow, whose wheels have a sound of their own.
+    /// A camera outside turns off the tyres' loops alone: the gears and the turbo are heard there as the game has them.
     #[test]
-    fn outside_a_wheel_on_snow_plays_none_of_the_game_s_loops() {
-        let snow = Wheel { snow: 1.0, ..Wheel::default() };
-        let part = Wheel { snow: 0.25, loose: 0.75, ..Wheel::default() };
-        let wheels = [snow, part, Wheel { loose: 1.0, ..Wheel::default() }, Wheel::default()];
-        let gain = |wheel, material| {
-            let mut command = Command::Tyre { wheel, slot: 0, material, skid: false, gain: 1.0, pitch: 1.0 };
-            mute_outside(&mut command, &wheels);
-            matches!(command, Command::Tyre { gain, .. } if gain > 0.0)
+    fn outside_the_tyres_loops_alone_are_muted() {
+        let gain = |mut command: Command| {
+            mute_tyres(&mut command);
+            match command {
+                Command::Loop { gain, .. } | Command::Tyre { gain, .. } => gain,
+                _ => unreachable!(),
+            }
         };
-        assert_eq!([0, 1].map(|wheel| gain(wheel, Material::Snow)), [false; 2]);
-        assert_eq!([0, 1, 2].map(|wheel| gain(wheel, Material::Gravel)), [false, true, true]);
-        assert!(gain(3, Material::Tarmac));
+        let tyre = |material, skid| Command::Tyre { wheel: 0, slot: 0, material, skid, gain: 1.0, pitch: 1.0 };
+        for material in [Material::Tarmac, Material::Gravel, Material::Snow] {
+            assert_eq!(gain(tyre(material, false)), 0.0);
+        }
+        assert_eq!(gain(tyre(Material::Tarmac, true)), SQUEAL);
+        assert_eq!(gain(Command::Loop { voice: Loop::Gearbox, gain: 1.0, pitch: 1.0 }), 1.0);
     }
 
     #[test]

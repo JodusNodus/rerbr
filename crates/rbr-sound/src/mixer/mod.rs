@@ -786,11 +786,7 @@ impl Mixer {
                         continue;
                     };
                     v.gain.target += gain.max(0.0).powf(TYRE_CURVE) * TYRE_TRIM * placed * self.volumes[Lever::Road];
-                    let cutoff = match self.open {
-                        Some(_) => Some(open::TYRES),
-                        None => (self.inside && !skid).then_some(CABIN_CUTOFF),
-                    };
-                    match cutoff {
+                    match (self.inside && !skid).then_some(CABIN_CUTOFF) {
                         Some(cutoff) => v.low_pass.get_or_insert_default().retune(self.rate, cutoff),
                         None => v.low_pass = None,
                     }
