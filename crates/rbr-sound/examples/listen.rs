@@ -2,7 +2,7 @@
 //! `listen OUT_DIR [CAR]`. Reads `RBR_DATA` (a Root with `audio.dat`) and `RBR_PATCH`.
 //!
 //! - `OUT/retail/ID-K.wav` and `OUT/ours/ID-K.wav`: each voice's samples, 1.02's own (`CarBank::install_only`) and
-//!   ours (`CarBank::load_with` with our set), car `CAR`, default 6, mono 16-bit at their own rate. A voice the install has no sound
+//!   ours (`CarBank::embedded`), car `CAR`, default 6, mono 16-bit at their own rate. A voice the install has no sound
 //!   for (`audio.dat` gives the same wave as ours) is dumped under `ours` only.
 //! - `OUT/engine/NAME-VIEW-SCENE.wav`: the engine at 44.1 kHz, stereo: the install's `.eng` voice, and each of the
 //!   default engine banks ours plays for a car without a bank of its own, over the same rpm and throttle, heard
@@ -186,7 +186,7 @@ fn main() -> Result<(), String> {
         return Err("RBR_DATA has no Root/audio.dat: nothing to compare".into());
     }
     let retail = CarBank::install_only(&data, car)?;
-    let ours = CarBank::load_with(&data, car, true)?;
+    let ours = CarBank::embedded()?;
     for dir in ["retail", "ours", "engine"] {
         std::fs::create_dir_all(out.join(dir)).map_err(|e| e.to_string())?;
     }

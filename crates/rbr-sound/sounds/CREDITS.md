@@ -1,13 +1,12 @@
 # Sound credits
 
-Recordings embedded in `rbr-sound` (`data.rs`, `include_bytes!`) for the windscreen's dry wiper strokes and in-car
-rain (`data::GlassBank`), the bump stops' knocks (`suspension.rs`), the crashes (`impact.rs`), the tyres' squeal
-on tarmac (`tyre.rs`) and the verge (`verge.rs`, from the ElevenLabs set),
-which play install or not, as do the voices the user labelled perfect (`data.rs` `replace_perfect`, `notes/sound.md`
-"Ours for everyone"); the disc-less fill of the retail voices when `audio.dat` is absent or `RERBR_OUR_SOUNDS=1`
-(`data.rs` `without_audio_dat`): the ElevenLabs set (`sounds/elevenlabs/`, below); and the
-default engine banks (`default_bank.rs` `sounds/engines/`, OGG Vorbis, built by `scripts/engine-loops`).
-1.02's co-driver comes from the player's own `audio.dat`, the engine from a default bank or an FMOD bank. All WAVs
+ReRBR embeds the driving effects and co-driver, along with default engines (`sounds/engines/`, OGG Vorbis,
+built by `scripts/engine-loops`). Cars can also supply engine recordings or an FMOD bank.
+The H-shifter grind uses the ElevenLabs dog ring strikes. The service park reuses them with the driveshaft,
+blow-off, wind and cooling fan recordings (`mechanical.rs` and `menu.rs`). Only rally school speech comes
+from the player's `audio.dat` in the game.
+
+All WAVs
 are mono 16-bit PCM at 44100 Hz, made from the Freesound HQ previews (128 kbit/s MP3; the originals need a login),
 synthesised (seeded NumPy, no source recording) or cut from the ElevenLabs takes.
 

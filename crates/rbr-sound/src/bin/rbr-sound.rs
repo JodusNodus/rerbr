@@ -217,22 +217,6 @@ fn parse(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
     Ok(args)
 }
 
-/// A pack car's default-bank params: an RSF car's from its install, a spec car's from its core, else the
-/// `--car-pack` pack and model.
-fn default_params(args: &Args) -> Result<rbr_sound::default_bank::EngineParams, String> {
-    use rbr_sound::default_bank::EngineParams;
-    if let Some(key) = &args.rsf_car {
-        let root = std::env::var_os("RBR_RSF").map(PathBuf::from).ok_or("RBR_RSF is not set")?;
-        return EngineParams::for_rsf(&root, key);
-    }
-    if let Some(spec) = &args.pack_car.spec {
-        return EngineParams::for_spec_file(spec);
-    }
-    let pack = args.pack_car.pack.as_deref().ok_or("no pack car")?;
-    let model = args.pack_car.model.as_deref().ok_or("--car-pack needs --car-model")?;
-    EngineParams::for_pack_model(pack, model)
-}
-
 /// The roadside of a `--roadside` CSV (`rbr-render`'s `roadside_probe` example), by step: the car's left, right and
 /// overhead as `distance,size,hardness` each.
 fn read_roadside(path: &Path) -> Result<HashMap<usize, Roadside>, String> {
@@ -504,7 +488,7 @@ fn run() -> Result<(), String> {
     let data = Data::from_env().ok_or("RBR_DATA is not set")?;
     let mut args = args;
     if let Some(replay) = args.replay.clone() {
-        let drive = replay_drive(&replay, &args.standalone.clone(), args.standalone_given, &mut args.pack_car)?;
+        let drive = replay_drive(&replay, &mut args)?;
         return render(&args, &data, drive);
     }
     let [map, car, weather, tyre] = auto(&args.recording)?;
@@ -583,17 +567,14 @@ fn read_verge(path: &Path) -> Result<HashMap<usize, Vec<rbr_sound::verge::Touch>
 /// A replay's drive: its own stepping command (the viewer arguments after `--live`) run back to back, the car
 /// its `--car` or the pack car's slot, its pack flags taken into `pack_car` (whose own bank wins). The weather is dry
 /// and the sirens are left out.
-fn replay_drive(
-    replay: &Path,
-    standalone: &Path,
-    given: bool,
-    pack_car: &mut rbr_formats::car_pack::Flags,
-) -> Result<Drive, String> {
+fn replay_drive(replay: &Path, args: &mut Args) -> Result<Drive, String> {
+    let (standalone, given, pack_car) = (&args.standalone, args.standalone_given, &mut args.pack_car);
     let file = std::fs::File::open(replay).map_err(|e| format!("{}: {e}", replay.display()))?;
     let viewer = replay::read_args(BufReader::new(file))?;
     let drive = replay::DriveArgs::split(&viewer).command.ok_or("the replay has no --live command")?;
     let [program, live @ ..] = drive else { return Err("the replay's --live command is empty".into()) };
     let mut car_index = rbr_formats::car_pack::SLOT;
+    args.rsf_car = replay::value(live, "--rsf-car").map(str::to_owned);
     let asked = pack_car.bank.clone();
     for pair in live.windows(2) {
         if pair[0] == "--car" {
@@ -620,7 +601,9 @@ fn replay_drive(
 fn render(args: &Args, data: &Data, drive: Drive) -> Result<(), String> {
     let Drive { car_index, sky, spheres, payloads, settled, mut command, stage } = drive;
     let steps = (f64::from(args.seconds) * STEPS_PER_SECOND) as usize;
-    let bank = CarBank::load(data, car_index)?;
+    // Only the explicit 1.02 comparison modes need the original sounds.
+    let reference = args.retail || !args.fmod;
+    let bank = if reference { CarBank::install_only(data, car_index)? } else { CarBank::embedded()? };
     let mut models = Models::new(&bank, sky, spheres);
     models.codriver.muted = !args.codriver;
     models.cabin = !args.retail;
@@ -647,51 +630,20 @@ fn render(args: &Args, data: &Data, drive: Drive) -> Result<(), String> {
     if let Some(custom) = &models.custom {
         mixer.set_voice(custom.samples());
     }
-    // The pack car's FMOD bank: `--car-bank`'s, else the RSF install's for `--rsf-car` (`--default-bank`
-    // skips it: the generated bank plays instead, for A/B renders).
-    let bank = if args.default_bank {
-        None
-    } else {
-        match (&args.pack_car.bank, args.rsf_car.as_deref().filter(|_| args.fmod)) {
-            (Some(bank), _) => Some(bank.clone()),
-            (None, Some(key)) => {
-                let root = std::env::var_os("RBR_RSF").map(PathBuf::from);
-                rbr_formats::rsf::select(data.clone(), key, root.as_deref())?.audio_bank
-            }
-            (None, None) => None,
+    if !reference {
+        let mut flags = args.pack_car.clone();
+        if let Some(key) = &args.rsf_car {
+            let root = std::env::var_os("RBR_RSF").map(PathBuf::from);
+            let selected = rbr_formats::rsf::select(data.clone(), key, root.as_deref())?;
+            rbr_sound::default_bank::select_rsf(&mut flags, &selected);
         }
-    };
-    if let Some(path) = bank {
-        let mut fmod = rbr_sound::fmod::FmodCar::load(&path)?;
-        fmod.set_volumes(args.pack_car.volumes.unwrap_or_default());
-        if !args.retail {
-            fmod.clear_engine();
+        if args.default_bank {
+            flags.bank = None;
         }
-        eprintln!("rbr-sound: {} ({} slots, {} recordings)", path.display(), fmod.slots.len(), fmod.waves.len());
-        mixer.set_fmod(fmod.loop_waves(), fmod.waves.clone(), &fmod.buses);
-        models.fmod = Some(fmod);
-    }
-    // A pack or RSF car without an FMOD bank plays the generated default bank, install or not (`--default-bank`
-    // forces it on a bank car too; `--no-fmod` keeps slot 5's retail sound, the 1.02 reference: both A/B renders).
-    if args.fmod
-        && (models.fmod.is_none() || args.default_bank)
-        && (args.rsf_car.is_some() || args.pack_car.pack.is_some() || args.pack_car.spec.is_some())
-    {
-        match default_params(args) {
-            Ok(params) => match rbr_sound::default_bank::car(&params) {
-                Ok(mut car) => {
-                    car.set_volumes(args.pack_car.volumes.unwrap_or_default());
-                    if !args.retail {
-                        car.clear_engine();
-                    }
-                    eprintln!("rbr-sound: default engine bank ({params:?})");
-                    mixer.set_fmod(car.loop_waves(), car.waves.clone(), &car.buses);
-                    models.fmod = Some(car);
-                }
-                Err(e) => eprintln!("rbr-sound: no default engine bank: {e}"),
-            },
-            Err(e) => eprintln!("rbr-sound: no default engine bank: {e}"),
-        }
+        let mut car = rbr_sound::default_bank::for_car(&flags, car_index)?;
+        car.clear_engine();
+        mixer.set_fmod(car.loop_waves(), car.waves.clone(), &car.buses);
+        models.fmod = Some(car);
     }
 
     let mut child = command

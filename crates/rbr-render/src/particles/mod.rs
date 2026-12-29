@@ -590,6 +590,8 @@ impl Particles {
 pub struct Drawn {
     pub particles: Particles,
     pub sprites: gpu::Sprites,
+    /// The same surface lookup as the stage markings, including the dry fallback for missing weather entries.
+    pub snow_ground: Option<Arc<Ground>>,
 }
 
 impl Drawn {
@@ -602,16 +604,21 @@ impl Drawn {
         // The dust by the kind of surface, which a weather without its own `.mat` entry takes from the dry one.
         let maps = data.install().join("Maps");
         let ground = crate::stage::marking(particles.ground.as_ref(), &maps, &stage.name, stage.selection);
-        if let Some(ground) = ground {
-            particles.dust = wheel_spray::dust::of_stage(stage, &ground);
+        if let Some(ground) = &ground {
+            particles.dust = wheel_spray::dust::of_stage(stage, ground);
         }
+        // Assume loose powder on snow stages unless rain has wetted it. The paths check the actual surface.
+        let snow_ground = ground.filter(|_| {
+            (stage.snow_ground || crate::skylight::snowy(&stage.atmosphere))
+                && particles.precipitation().is_none_or(|p| p.snow || p.intensity == 0.0)
+        });
         let map = stage.water.clone().filter(|_| puddles);
         particles.use_wheel_spray(map, puddles && matches!(stage.selection.weather, crate::stage::Weather::Wet));
         let mut sprites = gpu::Sprites::default();
         for (id, rgba) in wheel_spray::sprites::all() {
             sprites.insert(id, rgba);
         }
-        Drawn { particles, sprites }
+        Drawn { particles, sprites, snow_ground }
     }
 
     /// Follows the drive to its current frame (with the live process's tyre payloads) and gives `renderer` the work

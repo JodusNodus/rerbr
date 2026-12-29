@@ -370,11 +370,11 @@ impl Form {
         }
     }
 
-    /// The menus' sound, started on first use; `None` without an audio device or data.
+    /// The menus' sound, started on first use; `None` without an audio device.
     pub fn menu_player(&mut self) -> Option<&MenuPlayer> {
         self.menu_sound
             .get_or_insert_with(|| {
-                MenuPlayer::start(&self.data, self.sound.volumes[Lever::Overall])
+                MenuPlayer::start(self.sound.volumes[Lever::Overall])
                     .map_err(|e| eprintln!("launcher: no menu sound: {e}"))
                     .ok()
             })

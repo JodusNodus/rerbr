@@ -1469,6 +1469,12 @@ RX 9060 XT, 35-frame GPU medians for particles and rain 0.24 to 0.25 ms.
 
 `particles/` throws our built-in pools (`builtin.rs`), sprites drawn in code. `--no-particles`.
 
+Wind-blown snow (`effects/spindrift`) follows the falling snow's wind on snow stages without rain. Each 1.45 m
+cell caches five snow heights along the wind and two across to follow the grade. One draw moves powder along
+visible paths. Gusts fade in from 52 to 28 m, before the nearer grains appear. Reach, speed, shape, lift and
+density are guesses. RX 9060 XT, 1080p Ultra TAA, 45-frame GPU medians for particles and rain with clumps in
+both views. Komarov Snow Golf bonnet 0.01 to 0.17 ms, chase 0.29 to 0.41 ms, Peklo GC8 bonnet 0.01 to 0.08 ms.
+
 The payload and cadence follow 1.02 (`particles/*.rs` cite it; `E82F_BlkD0::Emit` 0x5ddba0 emits `rate * frame
 dt` a payload, we use 1/60 s). The payload layout is in `rbr_recording::particles` (wheel, edges, velocity, rubber,
 smoke, mass, depth, dirt, splash, surfaces, blend, contact). Ours: the step, sparks (1.02 throws none), no 3D

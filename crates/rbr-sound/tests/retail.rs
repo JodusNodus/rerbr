@@ -1,10 +1,7 @@
-//! The retail sound data every model plays (`RBR_DATA`, and `RBR_PATCH` for the 1.02 `audio.ini`): each car's bank
-//! loads, with the tyre, rumble, wetness, gravel-hit, off-road, impact, suspension, exhaust, fire and countdown samples and the co-driver's numbers and damage calls (the built-in
-//! voice's) decoded; the scripted events' samples; the service park's banks.
+//! Sound playback checks. Only the 1.02 comparison banks and school speech need installed data.
 
 use rbr_formats::data::Data;
 use rbr_sound::data::CarBank;
-use rbr_sound::menu::{MenuBank, MenuMixer};
 
 #[test]
 fn every_car_bank_loads_with_the_codriver() {
@@ -13,7 +10,7 @@ fn every_car_bank_loads_with_the_codriver() {
         return;
     };
     for car in 0..8 {
-        let bank = CarBank::load(&data, car).unwrap_or_else(|e| panic!("car {car}: {e}"));
+        let bank = CarBank::install_only(&data, car).unwrap_or_else(|e| panic!("car {car}: {e}"));
         assert!(bank.surfaces.iter().flatten().all(|w| !w.samples.is_empty()), "car {car}: a surface loop is empty");
         assert_eq!((bank.offroad.len(), bank.ranged.len()), (7, 20));
         let counts =
@@ -28,30 +25,10 @@ fn every_car_bank_loads_with_the_codriver() {
 }
 
 #[test]
-fn the_service_park_plays() {
-    let Some(data) = Data::from_env() else {
-        eprintln!("RBR_DATA is not set; skipped");
-        return;
-    };
-    let bank = MenuBank::load(&data).expect("menu bank");
-    assert_eq!(bank.park.iter().map(Vec::len).collect::<Vec<_>>(), [1; 6]);
-    let mut mixer = MenuMixer::new(bank, 44100, 1.0);
-    mixer.set_park(true);
-    let mut out = vec![[0.0; 2]; 44100 * 2];
-    mixer.render(&mut out);
-    let rms = (out[44100..].iter().map(|f| f[0] * f[0]).sum::<f32>() / 44100.0).sqrt();
-    assert!(rms > 0.01, "rms {rms}");
-}
-
-#[test]
 fn one_shots_are_refused_at_the_sound_limit_and_ranged_impacts_steal() {
     use rbr_sound::mixer::{Mixer, SOUND_LIMIT};
     use rbr_sound::voice::{Command, Shot};
-    let Some(data) = Data::from_env() else {
-        eprintln!("RBR_DATA is not set; skipped");
-        return;
-    };
-    let bank = CarBank::load(&data, 0).expect("car 0");
+    let bank = CarBank::embedded().unwrap();
     let mut mixer = Mixer::new(&bank, 44100, rbr_sound::Volumes::default());
     let squeak = |i| Command::Shot { shot: Shot::Squeak(i), gain: 1.0 };
     // The requests until a frame all see its count: 9 sounds always count, so the squeaks filling the rest are made.
@@ -68,11 +45,7 @@ fn one_shots_are_refused_at_the_sound_limit_and_ranged_impacts_steal() {
 fn the_speech_queue_drops_nothing_past_ten_entries() {
     use rbr_sound::mixer::Mixer;
     use rbr_sound::voice::{Command, Speech};
-    let Some(data) = Data::from_env() else {
-        eprintln!("RBR_DATA is not set; skipped");
-        return;
-    };
-    let bank = CarBank::load(&data, 0).expect("car 0");
+    let bank = CarBank::embedded().unwrap();
     let mut mixer = Mixer::new(&bank, 44100, rbr_sound::Volumes::default());
     let one = &bank.codriver.numbers[1];
     let seconds = one.samples.len() as f32 / one.rate as f32;
@@ -98,7 +71,14 @@ fn the_school_voice_plays_the_briefing_and_a_trigger() {
         eprintln!("RBR_DATA is not set; skipped");
         return;
     };
-    let mut player = Player::offline(&data, 0, 44100, Sky::default(), true, Volumes::default()).expect("player");
+    let mut player = Player::offline(
+        rbr_sound::default_bank::for_car(&Default::default(), 5).unwrap(),
+        44100,
+        Sky::default(),
+        true,
+        Volumes::default(),
+    )
+    .expect("player");
     player.load_school(&data).expect("school bank");
     // The briefing at priority 0, then a frame's stop and a trigger id at priority 1 after a flush.
     player.apply(&[Command::Speech(Speech::School { id: 294, priority: 0 })]);
@@ -137,7 +117,7 @@ fn the_engine_pitch_keeps_rising_past_9000_rpm() {
         eprintln!("RBR_DATA is not set; skipped");
         return;
     };
-    let bank = CarBank::load(&data, 0).expect("car 0");
+    let bank = CarBank::install_only(&data, 0).expect("car 0");
     let mut mixer = Mixer::new(&bank, 44100, rbr_sound::Volumes::default());
     let (at_9000, at_12000) = (firing_period(&mut mixer, 9000), firing_period(&mut mixer, 12000));
     eprintln!("firing period: {at_9000} samples at 9000 rpm, {at_12000} at 12000");
@@ -148,11 +128,7 @@ fn the_engine_pitch_keeps_rising_past_9000_rpm() {
 fn the_wind_comes_through_the_cabin_low_pass_in_the_car() {
     use rbr_sound::mixer::{Mixer, LAYERS};
     use rbr_sound::voice::{Command, Loop};
-    let Some(data) = Data::from_env() else {
-        eprintln!("RBR_DATA is not set; skipped");
-        return;
-    };
-    let bank = CarBank::load(&data, 0).expect("car 0");
+    let bank = CarBank::embedded().unwrap();
     // The high band's share of the wind alone: the first difference's RMS over the signal's. The wind sample is dark
     // already (an RMS frequency near 320 Hz), so the 1 kHz low-pass takes only a few per cent off.
     let brightness = |inside: bool| {

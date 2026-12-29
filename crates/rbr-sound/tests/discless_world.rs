@@ -1,15 +1,6 @@
-//! The disc-less bank (`CarBank::without_audio_dat`, phase 4c and the ElevenLabs set): every filled
-//! voice plays. Needs no install: the
-//! `Data` sits on an empty dir, so `audio.dat` is missing.
+//! Every embedded world and effect voice plays without an install.
 
-use rbr_formats::data::Data;
 use rbr_sound::data::{CarBank, Wave};
-
-fn empty_data() -> Data {
-    let dir = std::env::temp_dir().join("rbr-sound-discless-world-test");
-    std::fs::create_dir_all(&dir).unwrap();
-    Data::new(dir, None)
-}
 
 fn sounding(w: &Wave) -> bool {
     w.rate == 44100 && w.samples.iter().any(|s| *s != 0.0)
@@ -23,7 +14,7 @@ fn dbfs(w: &Wave) -> f32 {
 
 #[test]
 fn the_discless_bank_plays_the_world_and_effects() {
-    let bank = CarBank::load(&empty_data(), 0).expect("disc-less bank");
+    let bank = CarBank::embedded().expect("disc-less bank");
     // World and ambience: wind, birds, siren, helicopter, bird hit.
     assert!(sounding(&bank.wind));
     assert_eq!(bank.birds.len(), 7);

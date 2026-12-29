@@ -93,7 +93,7 @@
 //! `enabled = 0`, through the first SDL haptic device with a constant force). With `shifting = realistic` in
 //! the `[controls]` section the car is shifted as its gearbox is (`rbr_input::shifter`): `--car-gearbox
 //! synchro|dog|sequential` (synchro without it), an H-pattern by the direct gears, with the clutch or matched revs, a
-//! sequential one by the gear up and down actions, and `--grind-sound WAV` is the grind it plays (RBRControls' `Shifter_Error.wav`; silent without).
+//! sequential one by the gear up and down actions. The grind is built in.
 //! With `--screenshot`, the first frame (the image's step) is drawn, or with `--at N` the frame N payloads later (no keys
 //! pressed). From the stage start (`rbr-standalone --live --boot`), the game's start orbit replaces the view until the
 //! go (`rbr_render::views::start_orbit`). The live drive plays the car's sound
@@ -193,7 +193,7 @@ mod video;
 mod window;
 
 use rbr_formats::data::Data;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 /// Counts the allocations for `--frames`' per-frame line.
@@ -268,23 +268,20 @@ fn run() -> Result<(), String> {
         let pad = rbr_btb::pad::prepare(material, &data).map_err(|e| format!("pad: {e}"))?;
         args.stage = Some(pad.stage);
     }
-    let mut fmod_bank = None;
     if let Some(key) = &args.rsf_car {
         let root = std::env::var_os("RBR_RSF").map(PathBuf::from);
         let selected = rbr_formats::rsf::select(data, key, root.as_deref())?;
         eprintln!("viewer: {}", selected.describe());
         args.car.get_or_insert_with(|| selected.folder().to_owned());
-        fmod_bank = selected.audio_bank;
+        rbr_sound::default_bank::select_rsf(&mut args.pack_car, &selected);
         args.car_year = selected.car.year;
         args.pack_car.key.get_or_insert_with(|| format!("rsf-{}", selected.car.id));
-        args.pack_car.model = Some(rbr_formats::car_pack::file_under(&selected.root, &selected.model.entry.file_name));
         data = selected.data;
     } else if args.pack_car.pack.is_some() {
         let resolved = args.pack_car.resolve(data)?;
         let key = args.pack_car.key.as_deref().unwrap_or("pack car");
         eprintln!("viewer: {}", resolved.describe(key, None));
         args.car.get_or_insert_with(|| resolved.folder().to_owned());
-        fmod_bank = resolved.bank;
         data = resolved.data;
     } else if args.pack_car.spec.is_some() {
         // A spec car: no pack to open; its model loads as a pack car's would (`with_model`) and the stepping
@@ -293,7 +290,6 @@ fn run() -> Result<(), String> {
         let spec = args.pack_car.spec.as_deref().map(|p| p.display().to_string()).unwrap_or_default();
         eprintln!("viewer: spec car {spec} (model {})", model.entry.file_name);
         args.car.get_or_insert_with(|| model.folder().to_owned());
-        fmod_bank = args.pack_car.bank.clone();
         data = with;
         // Its lamps, where the description states them; the stepping process reports a spec it cannot read.
         let lights = args.pack_car.spec.as_deref().and_then(|p| rbr_car_spec::car::Car::read(p).ok()?.lights);
@@ -302,35 +298,9 @@ fn run() -> Result<(), String> {
         // A retail car's skin (a pack car's went in with `resolve`).
         data = data.with_skin(car, dir.clone());
     }
-    // A pack car without an FMOD bank plays the generated default bank from its own data, install or not
-    // (`--default-bank` forces it on a bank car too, for A/B renders).
-    let mut default_fmod = None;
-    if fmod_bank.is_none() || args.default_bank {
-        // A pack car's params come from its pack, a spec car's from its core.
-        let params = match (&args.pack_car.pack, &args.pack_car.model, &args.pack_car.spec) {
-            (Some(pack), Some(model), _) => {
-                Some((model, rbr_sound::default_bank::EngineParams::for_pack_model(pack, model)))
-            }
-            (None, Some(model), Some(spec)) => {
-                Some((model, rbr_sound::default_bank::EngineParams::for_spec_file(spec)))
-            }
-            _ => None,
-        };
-        if let Some((model, params)) = params {
-            match params {
-                Ok(params) => match rbr_sound::default_bank::car(&params) {
-                    Ok(car) => {
-                        eprintln!("viewer: sound: default engine bank ({} {params:?})", model.display());
-                        default_fmod = Some(car);
-                    }
-                    Err(e) => eprintln!("viewer: sound: no default engine bank: {e}"),
-                },
-                Err(e) => eprintln!("viewer: sound: no default engine bank: {e}"),
-            }
-        }
+    if args.default_bank {
+        args.pack_car.bank = None;
     }
-    // The default bank plays instead of the car's own FMOD bank when forced.
-    let fmod_bank = if default_fmod.is_some() { None } else { fmod_bank };
     args.ffb.rotation = args.ffb.rotation_for(args.car_lock);
     if let Some(dir) = &args.perf_log {
         if let Err(e) = rbr_render::perf_log::start(dir) {
@@ -344,26 +314,22 @@ fn run() -> Result<(), String> {
     let result = match (&args.video, &args.screenshot) {
         (Some(path), _) => {
             let mut scene = scene::load(&args, &data, &mut |_| {})?;
-            video::render(&mut scene, &args, &data, fmod_bank.as_deref(), default_fmod, path).map_err(|e| e.to_string())
+            video::render(&mut scene, &args, &data, path).map_err(|e| e.to_string())
         }
         (None, Some(path)) => {
             let mut scene = scene::load(&args, &data, &mut |_| {})?;
             screenshot::screenshot(&mut scene, &args, path).map_err(|e| e.to_string())
         }
-        (None, None) => window::run_window(args, data, fmod_bank, default_fmod, edit),
+        (None, None) => window::run_window(args, data, edit),
     };
     rbr_render::perf_log::finish();
     result
 }
 
-/// The live drive's sound (`--no-sound` turns it off): the car's FMOD bank when the community car has one, and the
-/// `--grind-sound`; the rain or snow the scene's (`Scene::precipitation`). With `offline`'s sample rate no device
-/// plays it (`--video`).
+/// The live drive's sound with the scene's precipitation. Offline video renders use the same mix.
 fn start_sound(
     args: &args::Args,
     data: &Data,
-    fmod_bank: Option<&Path>,
-    default_bank: Option<rbr_sound::fmod::FmodCar>,
     precipitation: Option<rbr_render::particles::Precipitation>,
     offline: Option<u32>,
 ) -> Option<rbr_render::sound::Player> {
@@ -373,7 +339,8 @@ fn start_sound(
             let amount = precipitation.map_or(0.0, |p| p.intensity * 100.0);
             let rain = if precipitation.is_some_and(|p| p.snow) { 0.0 } else { amount };
             let sky = rbr_render::sound::Sky { rain, precipitation: amount, ..Default::default() };
-            let mut player = rbr_render::sound::start(data, car, sky, args.codriver, args.volumes, offline);
+            let mut player =
+                rbr_render::sound::start(data, car, &args.pack_car, sky, args.codriver, args.volumes, offline);
             if let Some(player) = &mut player {
                 player.listen(args.spatial);
                 player.set_intercom(args.intercom);
@@ -387,19 +354,6 @@ fn start_sound(
             if let (Some(player), Some(spec)) = (&mut player, &args.pack_car.spec) {
                 player.set_synchro(rbr_sound::car::synchro(spec));
                 player.set_engine(rbr_sound::default_bank::EngineParams::for_spec_file(spec).ok());
-            }
-            let volumes = args.pack_car.volumes.unwrap_or_default();
-            if let (Some(player), Some(mut car)) = (&mut player, default_bank) {
-                car.set_volumes(volumes);
-                player.use_fmod(car);
-            } else if let (Some(player), Some(path)) = (&mut player, fmod_bank) {
-                rbr_render::sound::use_fmod(player, path, volumes);
-            }
-            if let (Some(player), Some(path)) = (&mut player, &args.grind_sound) {
-                match std::fs::read(path).map_err(|e| e.to_string()).and_then(|b| rbr_render::sound::Wave::decode(&b)) {
-                    Ok(wave) => player.set_grind(wave),
-                    Err(e) => eprintln!("viewer: {}: {e}", path.display()),
-                }
             }
             player
         }

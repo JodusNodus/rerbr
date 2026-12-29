@@ -146,25 +146,6 @@ const NEGLIGIBLE: f32 = 0.001;
 // The share of the lamps' glow a wisp takes: its great size would hold the tail lamps' red as a blot.
 const WISP_LAMPS: f32 = 0.2;
 
-// A lattice point's value, 0 to 1, the same on every GPU: "Hash without Sine" (`hash13`), Copyright (c) 2014 David
-// Hoskins, MIT (`notes/references/hash-without-sine/LicenseText.txt`; `hash` in `shader.wgsl`).
-fn soft_hash(p: vec3<f32>) -> f32 {
-    var p3 = fract(p * 0.1031);
-    p3 += dot(p3, p3.zyx + 31.32);
-    return fract((p3.x + p3.y) * p3.z);
-}
-
-fn soft_noise(p: vec3<f32>) -> f32 {
-    let i = floor(p);
-    let f = fract(p);
-    let u = f * f * (3.0 - 2.0 * f);
-    let a = mix(mix(soft_hash(i), soft_hash(i + vec3<f32>(1.0, 0.0, 0.0)), u.x),
-        mix(soft_hash(i + vec3<f32>(0.0, 1.0, 0.0)), soft_hash(i + vec3<f32>(1.0, 1.0, 0.0)), u.x), u.y);
-    let b = mix(mix(soft_hash(i + vec3<f32>(0.0, 0.0, 1.0)), soft_hash(i + vec3<f32>(1.0, 0.0, 1.0)), u.x),
-        mix(soft_hash(i + vec3<f32>(0.0, 1.0, 1.0)), soft_hash(i + vec3<f32>(1.0, 1.0, 1.0)), u.x), u.y);
-    return mix(a, b, u.z);
-}
-
 @fragment
 fn fs_soft(in: Out) -> @location(0) vec4<f32> {
     // Billowing dust softens with its size on screen (`DUST_BLUR`): a large or near puff shows a blurred, thinner rim
