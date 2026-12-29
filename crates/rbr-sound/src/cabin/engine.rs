@@ -6,8 +6,8 @@
 use std::sync::Arc;
 
 use crate::data::Wave;
-use crate::engine::Rng;
 use crate::mixer::voices::interpolate;
+use crate::rng::Rng;
 
 /// The bands' upper edges, Hz: octaves, the first 44 to 88 Hz with all below it, the last all above 5657; half octaves
 /// from 1414, as the harmonics of a whole one would gather at its foot.

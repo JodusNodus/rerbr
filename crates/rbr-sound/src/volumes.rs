@@ -128,7 +128,7 @@ pub fn shot(shot: Shot) -> Lever {
         Shot::BlowOff(_) | Shot::ExhaustPop(_) | Shot::Pop(_) | Shot::Bang(_) | Shot::Fire | Shot::Ignition => {
             Lever::Engine
         }
-        Shot::GearChange | Shot::DogRing(_) | Shot::DriveShaft(_) => Lever::Gears,
+        Shot::DogRing(_) | Shot::DriveShaft(_) => Lever::Gears,
         Shot::Grus(_) => Lever::Road,
         Shot::Offroad(_) | Shot::Ranged(_) | Shot::Squeak(_) | Shot::Bottoming(_) => Lever::Knocks,
         Shot::Bird(_)
@@ -144,7 +144,7 @@ pub fn shot(shot: Shot) -> Lever {
 /// A named loop's lever.
 pub fn named_loop(voice: Loop) -> Lever {
     match voice {
-        Loop::Engine | Loop::Turbo | Loop::Cooler => Lever::Engine,
+        Loop::Turbo | Loop::Cooler => Lever::Engine,
         Loop::Gearbox | Loop::Diff => Lever::Gears,
         Loop::Grass | Loop::Brush => Lever::Road,
         Loop::Slide => Lever::Knocks,

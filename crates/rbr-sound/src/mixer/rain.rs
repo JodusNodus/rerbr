@@ -1,7 +1,7 @@
 //! The rain stream the mixer synthesises (`E25Rain::Render90` 0x4b7b90).
 
 use super::voices::{Gain, OnePole};
-use crate::engine::Rng;
+use crate::rng::Rng;
 
 /// The rain stream, `E25Rain::Render90` (0x4b7b90) on `E30Rain`'s three streams. Each drop is `span` samples of
 /// a two-pole smoothing (`KernelA0`, `k` 0.25 from `Set50(0.25, 0.8)`) of a step of `amp` (up to 4095, its sign

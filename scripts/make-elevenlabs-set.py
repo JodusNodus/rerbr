@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Our embedded sound set from the user's ElevenLabs takes (`notes/sound.md` "Disc-less ElevenLabs set").
+"""Our embedded sound set from the user's ElevenLabs takes (`notes/sound.md` "Our recorded set").
 
 Reads the 48 kHz stereo takes named in `scripts/elevenlabs-set.tsv` from SRC (read-only, outside the repo; run
 with `python3 -I`, the folder is downloaded data) and writes one mono 16-bit 44100 Hz WAV per table row to

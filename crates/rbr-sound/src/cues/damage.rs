@@ -12,9 +12,9 @@
 
 use rbr_recording::WHEELS;
 
-use crate::engine::Rng;
 use crate::extras::Extra;
 use crate::flat::FULL_LOAD;
+use crate::rng::Rng;
 use crate::tyre;
 use crate::voice::Command;
 

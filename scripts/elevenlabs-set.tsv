@@ -1,12 +1,7 @@
 # The ElevenLabs set: one row per output file in crates/rbr-sound/sounds/elevenlabs/ (scripts/make-elevenlabs-set.py).
 # Times in s of the take, filters in Hz, fades and crossfades in ms; pitch is the playback rate; target dBFS by level (rms, win:S, peak).
 out	source	start	end	kind	level	target	limit	hp	lp	shelf	pitch	fade_in	fade_out	xfade	flatten	tone	mix	clip	shape	voice
-roll_gravel.wav	roll_gravel_02.wav	6.5	10	loop	rms	-11.6		40						200	500					TIRE::SURFACES NormalGravel (2026-12-14 take, its own tone)
 skid_gravel.wav	skid_gravel_02.wav	0.2	1.4	loop	rms	-9.7		40						150	200					TIRE::SURFACES SkidGravel (2026-12-14 take, its own tone)
-roll_tarmac.wav	roll_tarmac_cabin_01.wav	2	6	loop	rms	-14.9		40						200	500	-42,-36,-30,-25,-12,-16,-16,-15,-13,-12,-11,-9,-11,-9,-8,-10,-12,-17,-20,-26,-32,-38,-44,-54,-60,-64,-65,-65,-65,x				TIRE::SURFACES NormalTarmac
-roll_snow.wav	roll_snow_02.wav	5	9	loop	rms	-12.6		40						200	500					TIRE::SURFACES NormalSnow (2026-12-14 take, its own tone)
-skid_snow.wav	skid_snow_02.wav	0.5	3	loop	rms	-9.9		40						200	500					TIRE::SURFACES SkidSnow (2026-12-14 take, its own tone)
-rumble.wav	roll_gravel_01.wav	6.8	9.4	loop	rms	-9.5	12	30						300	500	-27,-24,-15,-11,-16,-14,-10,-13,-14,-12,-10,-13,-8,-8,-12,-18,-19,-21,-24,-25,-26,-26,-25,-30,-31,-34,x,x,x,x				CAR::RUMBLE Rumble (the gravel roll's later stretch at the rumble's tone)
 wetness.wav	wet_road_01.wav	2	4	loop	rms	-9.1	14	60						200	500	-52,-48,-48,-44,-34,-22,-18,-10,-12,-12,-12,-13,-13,-11,-12,-13,-13,-15,-14,-12,-16,-17,-12,-12,-14,-17,-50,-50,-50,x				TIRE::SURFACES SkidWater (the wetness)
 wind.wav	outside_wind_01.wav	4	8	loop	rms	-17.8		30						300	800	-33,-27,-22,-19,-17,-14,-12,-9,-7,-8,-8,-9,-12,-17,-20,-24,-28,-31,-36,-41,-48,-52,-53,-53,-54,-56,x,x,x,x				AMBIENTFX wind
 helicopter.wav	helicopter_02.wav	4.5	8	loop	rms	-18.8		30						150	500					heli_g (2026-12-14 take)
@@ -20,9 +15,6 @@ blow_off1.wav	blow_off_03.wav	0.03	0.60	shot	win:0.1	-13	6	300				3	60			x,x,x,-
 blow_off2.wav	blow_off_04.wav	0.03	0.60	shot	win:0.1	-13	6	300				3	60			x,x,x,-30,-18,-9,-4,-4,-8,-20			0.10:0.33	CAR::OTHER Valve (2026-12-29 takes; tone and decay of real valves heard outside)
 blow_off3.wav	blow_off_06.wav	0.09	0.60	shot	win:0.1	-13	6	300				3	60			x,x,x,-30,-18,-9,-4,-4,-8,-20			0.10:0.33	CAR::OTHER Valve (2026-12-29 takes; tone and decay of real valves heard outside)
 bird_hit.wav	bird_hit_01.wav	0.04	0.29	shot	win:0.01	-4.2		50				3	80							IMPACT::VARIOUS birdhit
-gear1.wav	gear_shift_01.wav	4.09	4.35	shot	rms	-13.6	24	60				1	60			-36,-19,-11,-4,-5,-10,-15,-22,-16,x		12	0.080:0.239	CAR::TRANSMISSION GearChange1
-gear2.wav	gear_shift_01.wav	5.888	6.04	shot	win:0.01	-2.9	24	60				1	40			-26,-20,-11,-6,-4,-9,-14,-17,-23,-28		12	0.118:0.145	GearChange2
-gear3.wav	gear_shift_01.wav	3.1	3.21	shot	win:0.01	-3.2	24	60				1	30			-31,-21,-15,-7,-3,-8,-15,-17,-23,-27		12	0.101:0.114	GearChange3
 driveshaft1.wav	drivetrain_clunk_01.wav	8.383	8.503	shot	win:0.032	-6.8		40				1	50			x,x,-20,-15,-9,-3,-6,-13,-28,-44		6	0.032:0.032	CAR::DRIVESHAFT DS1
 driveshaft2.wav	drivetrain_clunk_01.wav	8.383	8.4934	shot	win:0.038	-8.7		40			0.92	1	50			x,x,-21,-16,-6,-4,-5,-12,-31,-44		6	0.036:0.038	CAR::DRIVESHAFT DS2
 driveshaft3.wav	drivetrain_clunk_01.wav	8.383	8.5126	shot	win:0.043	-8.5		40			1.08	1	50			x,x,-17,-16,-7,-3,-6,-14,-29,-45		6	0.038:0.043	CAR::DRIVESHAFT DS3
@@ -144,26 +136,6 @@ bird4.wav	bird_call_01.wav	1.55	2	shot	rms	-23.8		1500				15	80							AMBIENTFX 
 bird5.wav	bird_call_01.wav	1.95	2.45	shot	rms	-20.1		1500				15	80							AMBIENTFX bird5
 bird6.wav	bird_call_01.wav	2.45	2.95	shot	rms	-23.2		1500				15	80							AMBIENTFX bird6
 bird7.wav	bird_call_01.wav	3.45	4	shot	rms	-18.0		1500				15	80							AMBIENTFX bird7
-grus_inside01.wav	cabin_stones_02.wav	0.245	0.309	shot	rms	-22.4	12	150				1	25.6							IMPACT::GRUS Snd1 in the car (the 2026-12-14 take)
-grus_inside02.wav	cabin_stones_02.wav	0.72	0.752	shot	rms	-19.0	12	150				1	12.8							IMPACT::GRUS Snd2 in the car (the 2026-12-14 take)
-grus_inside03.wav	cabin_stones_02.wav	1.04	1.078	shot	rms	-16.5	12	150				1	15.2							IMPACT::GRUS Snd3 in the car (the 2026-12-14 take)
-grus_inside04.wav	cabin_stones_02.wav	1.695	1.734	shot	rms	-21.5	12	150				1	15.6							IMPACT::GRUS Snd4 in the car (the 2026-12-14 take)
-grus_inside05.wav	cabin_stones_02.wav	2.11	2.152	shot	rms	-12.5	12	150				1	16.8							IMPACT::GRUS Snd5 in the car (the 2026-12-14 take)
-grus_inside06.wav	cabin_stones_02.wav	2.725	2.773	shot	rms	-18.5	12	150				1	19.2							IMPACT::GRUS Snd6 in the car (the 2026-12-14 take)
-grus_inside07.wav	cabin_stones_02.wav	3.45	3.51	shot	rms	-16.6	12	150				1	24.0							IMPACT::GRUS Snd7 in the car (the 2026-12-14 take)
-grus_inside08.wav	cabin_stones_02.wav	0.245	0.365	shot	rms	-18.5	12	150			0.9	1	48.0							IMPACT::GRUS Snd8 in the car (the 2026-12-14 take)
-grus_inside09.wav	cabin_stones_02.wav	0.72	0.79	shot	rms	-18.4	12	150			0.9	1	28.0							IMPACT::GRUS Snd9 in the car (the 2026-12-14 take)
-grus_inside10.wav	cabin_stones_02.wav	1.04	1.11	shot	rms	-20.2	12	150			0.9	1	28.0							IMPACT::GRUS Snd10 in the car (the 2026-12-14 take)
-grus_inside11.wav	cabin_stones_02.wav	1.695	1.765	shot	rms	-14.9	12	150			0.9	1	28.0							IMPACT::GRUS Snd11 in the car (the 2026-12-14 take)
-grus_inside12.wav	cabin_stones_02.wav	2.11	2.22	shot	rms	-20.6	12	150			0.9	1	44.0							IMPACT::GRUS Snd12 in the car (the 2026-12-14 take)
-grus_inside13.wav	cabin_stones_02.wav	2.725	2.845	shot	rms	-14.3	12	150			0.9	1	48.0							IMPACT::GRUS Snd13 in the car (the 2026-12-14 take)
-grus_inside14.wav	cabin_stones_02.wav	3.45	3.65	shot	rms	-18.2	12	150			0.9	1	60.0							IMPACT::GRUS Snd14 in the car (the 2026-12-14 take)
-grus_inside15.wav	cabin_stones_02.wav	0.245	0.445	shot	rms	-20.0	12	150			1.1	1	60.0							IMPACT::GRUS Snd15 in the car (the 2026-12-14 take)
-grus_inside16.wav	cabin_stones_02.wav	0.72	0.92	shot	rms	-15.6	12	150			1.1	1	60.0							IMPACT::GRUS Snd16 in the car (the 2026-12-14 take)
-grus_inside17.wav	cabin_stones_02.wav	1.04	1.24	shot	rms	-16.5	12	150			1.1	1	60.0							IMPACT::GRUS Snd17 in the car (the 2026-12-14 take)
-grus_inside18.wav	cabin_stones_02.wav	1.695	1.895	shot	rms	-15.3	12	150			1.1	1	60.0							IMPACT::GRUS Snd18 in the car (the 2026-12-14 take)
-grus_inside19.wav	cabin_stones_02.wav	2.11	2.31	shot	rms	-17.7	12	150			1.1	1	60.0							IMPACT::GRUS Snd19 in the car (the 2026-12-14 take)
-grus_inside20.wav	cabin_stones_02.wav	2.725	2.925	shot	rms	-19.5	12	150			1.1	1	60.0							IMPACT::GRUS Snd20 in the car (the 2026-12-14 take)
 fire.wav	fire_02.wav	5	9	loop	rms	-10.4		30						250	500					Effects fire (the engine fire; was sounds/fire.wav, -10.4 as it)
 wiper_motor.wav	wipers_02.wav	3.6	4.2	loop	rms	-24		150	3000					80						wipers, the motor between strokes (ours, -24 as the old wiper_motor.wav)
 wiper_wet1.wav	wipers_02.wav	1.4	1.85	shot	win:0.05	-15		80				5	120							wipers, a wet stroke turning at the top (ours, loudest 50 ms at -15 as before)

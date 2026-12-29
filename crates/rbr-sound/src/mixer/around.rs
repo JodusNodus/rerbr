@@ -1,4 +1,4 @@
-//! The cabin round the driver (`crate::cabin`'s switch, ours): the panels throw every sound back from all sides within
+//! The cabin round the driver (`crate::cabin`, ours): the panels throw every sound back from all sides within
 //! milliseconds, so above a few hundred Hz the two ears hardly hear it in the same phase. The mix stood in the middle of
 //! the head; here each ear's phases turn at notes of its own, and every note keeps its level in both. What comes
 //! back later is heard as the cabin itself: [`ECHOES`] (`notes/sound.md` "Rally cabin").

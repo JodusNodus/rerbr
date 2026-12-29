@@ -1,4 +1,4 @@
-//! The car from outside, in the open air (`crate::cabin`'s switch, ours): 1.02 plays the engine at its full level out to
+//! The car from outside, in the open air (`crate::cabin`, ours): 1.02 plays the engine at its full level out to
 //! 40 m and cuts the tyres there, so a car hardly comes or goes. Here its level follows the distance, the air takes the
 //! top off, and the stones it throws land where it was, so they still fall beside the camera when it has gone
 //! (`notes/sound.md` "Rally cabin").

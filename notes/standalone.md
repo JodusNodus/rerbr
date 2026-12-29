@@ -82,9 +82,7 @@ on track-34_E, none added). The fences draw ours, made in code.
 HUD/strings: `Root/strings.rbz` → `Strings/bstrings.eng` (`strings.rs:46`, launcher list only);
 `Generic/PC_Generic_1280.bnk` + `PC_1280_01.dds` (HUD sprite bank, `stage_picture.rs:137`).
 
-Sound (rbr-sound probe, bank and `--no-fmod` paths): `Root/audio.dat` (SND1 voices, PCN1 co-driver calls,
-`rbr-sound/src/data.rs:419`; members are not an rbz) and `audio.ini` from the patch (amps, `data.rs:411`, built-in
-fallback); a pack car's `AudioFMOD/<name>.bank` beside it (RSF or player dir, `cars::resolve`, bypass, confirmed by
+Sound: `Root/audio.dat` for the rally school's speech only; a pack car's `AudioFMOD/<name>.bank` beside it (RSF or player dir, `cars::resolve`, bypass, confirmed by
 the `61 slots, 41 recordings` log line).
 
 Gameplay: the above plus `Misc/times.ini`, `ai.ini`/`aidrv.ini`, the flip scripts; the
@@ -113,7 +111,7 @@ game-root check (`ngp_dll.rs:41`); BTB archives via untraced helpers (`scene.rs:
 - (a) RSF 55 Focus WRC (bank `Focus_Mk2_WRC`) on BTB Bareyo 1032 (RX_CONTENT): autopilot boot 60k steps, viewer
   screenshot dry and wet/heavy, added-car pack form 3k steps. `--command` prepared it fresh as `track-1032_M`.
 - (b) RSF 49 Lancer Evo II (no bank) on AC import Akina 1290447: boot 60k steps, screenshot.
-- Sound/HUD/co-driver/rendering: rbr-sound 60 s on retail Tanner (bank and `--no-fmod` paths; its 7 stage files
+- Sound/HUD/co-driver/rendering: rbr-sound 60 s on retail Tanner (its 7 stage files
   excluded as probe artifacts); HUD Stock overlay drawn in every screenshot; codriver-mod read from RSF
   `Plugins/Pacenote` (community).
 - Launcher: `--list`, `--screenshot DIR` (offscreen), `--command` for (a) and (b), all traced.

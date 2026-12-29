@@ -25,7 +25,7 @@ Parsers: `crates/rbr-formats/src/`; retail tests: `crates/rbr-formats/tests/` (`
 | NGP car specs | `common.lsp`, `r_<surface>.lsp` | `car_specs` | unit `every_rsf_pack_reads` | headline specs |
 | repair tree | `repair.ini` | `repair` | `all_retail_repair_ini_parse` | yes |
 | menu sprites | `PC_Generic_<w>.bnk` | `bnk` | unit `retail_banks_parse` | yes |
-| sound | `audio.dat` inis, `.eng` | `audio`, `eng` | `audio.rs` | yes |
+| sound | `audio.dat` members | `audio` | `rbr-school/src/speech.rs` | the school's speech |
 | FMOD bank | community `.bank` | `fmod` | unit `every_rsf_bank_reads` | partial |
 | FMOD assignment | `AudioFMOD/AudioFMOD.ini` | `fmod_ini` | unit tests | `[CarNN]` only |
 | saves | `SavedGames/*` | `saves` | golden files (`RBR_SAVES`) | season partly raw |
@@ -252,10 +252,9 @@ RGT: 12 of 14 files); the car and stage loaders convert them and add the box-fil
 ## Audio
 
 `Root/audio.dat` (`CHELALIC`, `Audio/`): PCM16 mono `.wav`, `.ogg` (music may start with a 132-byte `INFO` block),
-`.eng`, inis (`audio.rs`; a key missing from the patch's `audio.ini` reads 0; with no `audio.ini`, as on the retail disc,
-the 1.02 amps `Amps::PATCH_1_02`). Every car plays `subaru.eng`.
+`.eng`, inis. The game reads the rally school's `RS/ENG/<id>.ogg` only (`audio.rs`). Every 1.02 car plays `subaru.eng`.
 
-`.eng` (`CEngine::Vf04` 0x4bc370): `ENGI`, version, bank count, parts per bank, parts `{PART, version, rpm, load,
+`.eng` (no reader here since 2026-12-29; `CEngine::Vf04` 0x4bc370): `ENGI`, version, bank count, parts per bank, parts `{PART, version, rpm, load,
 unused, WAVE, version, rate, i16 samples (counted), firing positions (counted, 16.16)}`, then for 0x101 two counted
 tables. Files with two waves per part do not load in 1.02.
 

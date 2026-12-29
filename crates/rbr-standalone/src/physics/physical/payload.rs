@@ -138,7 +138,7 @@ mod tests {
         // The hit goes through PEV1 into the impact model, which plays a blow.
         let [Event::CarDamage(read)] = Events(vec![(CAR_DAMAGE, soft.payload())]).known()[..] else { panic!() };
         assert_eq!(read, soft);
-        let out = Impacts::new(1.0, 20).with_crash([1; 4]).step(&[read], 3.0, None, |_| 0.0, || 0);
+        let out = Impacts::new([1; 4]).step(&[read], 3.0, None, |_| 0.0, || 0);
         assert!(out.iter().any(|c| matches!(c, Command::Crash { layer: Crash::Blow, .. })), "{out:?}");
     }
 }

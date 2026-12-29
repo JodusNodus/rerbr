@@ -791,7 +791,7 @@ fn one_crash() {
 pub fn heard(emits: &[(f32, f32, CarDamage)]) -> Vec<f32> {
     use rbr_sound::voice::{Command, Crash};
     let period = rbr_recording::STEP_SECONDS;
-    let mut impacts = rbr_sound::impact::Impacts::new(1.0, 20).with_crash([8, 8, 6, 5]);
+    let mut impacts = rbr_sound::impact::Impacts::new([8, 8, 6, 5]);
     let mut played = Vec::new();
     let last = emits.last().map_or(0, |e| (e.0 / period) as usize + 1);
     let mut next = 0;

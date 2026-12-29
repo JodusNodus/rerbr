@@ -22,13 +22,14 @@ fn the_discless_bank_plays_the_world_and_effects() {
     assert!(sounding(&bank.siren));
     assert!(sounding(&bank.helicopter));
     assert!(sounding(&bank.bird_hit));
-    // Effects: ignition, gear changes, transmission, turbo, blow-off.
+    // Effects: ignition, transmission, turbo, blow-off.
     assert!(sounding(&bank.ignition));
-    assert_eq!(bank.gear_changes.len(), 3);
-    assert!(bank.gear_changes.iter().all(sounding));
     assert!(sounding(&bank.transmission));
     assert!(sounding(&bank.turbo));
     assert!(bank.blow_off.len() == 3 && bank.blow_off.iter().all(sounding));
+    // The wheels' loops, the body slide's, the off-road rattles.
+    assert!([&bank.squeal, &bank.wetness, &bank.slide].into_iter().all(sounding));
+    assert!(bank.offroad.len() == 7 && bank.offroad.iter().all(sounding));
     // Damage and wear: driveshafts, dog rings, pops, bangs, fire, cooler, grus, squeaks.
     assert_eq!(bank.drive_shafts.len(), 13);
     assert!(bank.drive_shafts.iter().all(sounding));
@@ -44,12 +45,9 @@ fn the_discless_bank_plays_the_world_and_effects() {
     assert!(sounding(&bank.cooler));
     assert_eq!(bank.grus.len(), 20);
     assert!(bank.grus.iter().all(sounding));
-    // Our set's in-car stones and cockpit rattle (the retail bank has neither).
-    assert_eq!(bank.grus_inside.len(), 20);
-    assert!(bank.grus_inside.iter().all(sounding));
     assert_eq!(bank.squeaks.len(), 18);
     assert!(bank.squeaks.iter().all(sounding));
-    // The 1.02 wiper timer path reads the bank's array (the glass path has its own).
+    // The wiper without a rain-on-glass renderer reads the bank's array (the glass path has its own).
     assert!(bank.wiper.iter().all(sounding));
     // The ranged crashes play, light to heavy.
     assert_eq!(bank.ranged.len(), 20);
@@ -58,7 +56,6 @@ fn the_discless_bank_plays_the_world_and_effects() {
     let filled: Vec<&Wave> = [&bank.wind, &bank.siren, &bank.helicopter, &bank.bird_hit]
         .into_iter()
         .chain(&bank.birds)
-        .chain(&bank.gear_changes)
         .chain([&bank.transmission, &bank.turbo])
         .chain(&bank.blow_off)
         .chain(&bank.drive_shafts)
@@ -68,16 +65,13 @@ fn the_discless_bank_plays_the_world_and_effects() {
         .chain(&bank.bangs)
         .chain([&bank.fire, &bank.ignition, &bank.cooler])
         .chain(&bank.grus)
-        .chain(&bank.grus_inside)
         .chain(&bank.squeaks)
         .chain(&bank.ranged)
         .chain(&bank.wiper)
         .collect();
-    assert_eq!(filled.len(), 4 + 7 + 3 + 2 + 3 + 13 + 8 + 11 + 11 + 6 + 3 + 20 + 20 + 18 + 20 + 3);
+    assert_eq!(filled.len(), 4 + 7 + 2 + 3 + 13 + 8 + 11 + 11 + 6 + 3 + 20 + 18 + 20 + 3);
     for w in filled {
         let level = dbfs(w);
         assert!((-30.0..-3.0).contains(&level), "level {level:.1} dBFS");
     }
-    // The engine is the synthesised voice's or an FMOD bank's (4a); the contact voices (4b) are `data.rs`'s own test.
-    assert!(bank.engine.banks.is_empty());
 }

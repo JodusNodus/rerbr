@@ -1,13 +1,9 @@
 //! The voice commands the models give and the mixer plays: what the original sets on its DirectSound voices
-//! through the voice vtable (rbr-recomp `notes/sound.md` 2.2) and on the engine stream.
-
-use crate::engine::EngineNoise;
+//! through the voice vtable (rbr-recomp `notes/sound.md` 2.2), and ours.
 
 /// The looping voices.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Loop {
-    /// The granular engine stream.
-    Engine,
     /// `CAR::TRANSMISSION Transmission`, at the gearbox and the diff pitch.
     Gearbox,
     Diff,
@@ -34,8 +30,6 @@ pub enum Loop {
 /// The one-shots.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Shot {
-    /// `CAR::TRANSMISSION GearChange1-3`, one at random.
-    GearChange,
     /// `CAR::OTHER Valve`; ours has several, by index.
     BlowOff(usize),
     /// `CAR::OTHER Offroad1-7`, by index.
@@ -73,11 +67,11 @@ pub enum Shot {
     WiperDry(usize),
 }
 
-/// The per-wheel loops of `CTireSnd` besides the surface voices.
+/// The per-wheel loops of `CTireSnd`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum WheelLoop {
-    /// `CAR::RUMBLE Rumble` (`M6750` 0x4d6750), in the car only.
-    Rumble,
+    /// `TIRE::SURFACES SkidTarmac`: a tyre sliding on tarmac (`crate::tyre`).
+    Squeal,
     /// `TIRE::SURFACES SkidWater`, the splash (`M5fd0`, from `M6560`'s `CSigTireParticles` +0x98); ours, also the
     /// swish in a puddle (`tyre::Water`).
     Wetness,
@@ -104,14 +98,6 @@ pub enum Repeat {
     IfIdle,
 }
 
-/// The surface materials of the tyre loops (`TIRE::SURFACES`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Material {
-    Gravel,
-    Tarmac,
-    Snow,
-}
-
 /// What the speech voice says (rbr-recomp `notes/sound.md` 10.3): each is one sample, played back to back.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Speech {
@@ -130,12 +116,8 @@ pub enum Speech {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Command {
-    /// The engine stream's input for the next firing periods.
-    Engine(EngineNoise),
-    /// The camera is in the car: the engine takes the in-car low-pass.
+    /// The camera is in the car, whose shell the sounds from outside it come through.
     Inside(bool),
-    /// A voice's linear gain.
-    Gain { voice: Loop, gain: f32 },
     /// A loop's gain and pitch (1 = the recorded rate).
     Loop { voice: Loop, gain: f32, pitch: f32 },
     /// Plays a one-shot once.
@@ -151,13 +133,11 @@ pub enum Command {
     Hit { shot: Shot, gain: f32, pitch: f32, distance: f32, wheel: u8 },
     /// Plays a one-shot once, as [`Command::Shot`], made at wheel `wheel`.
     WheelShot { shot: Shot, gain: f32, wheel: u8 },
-    /// A hit as [`Command::Hit`] on side `pan` (-1 left to 1 right) in place of the car's (ours, `crate::verge`).
-    HitAt { shot: Shot, gain: f32, pitch: f32, distance: f32, pan: f32 },
-    /// A wheel's rumble or wetness loop.
+    /// A wheel's squeal or wetness loop.
     WheelLoop { wheel: u8, voice: WheelLoop, gain: f32, pitch: f32 },
-    /// One of a wheel's two surface voices: its material's normal or skid loop.
-    Tyre { wheel: u8, slot: u8, material: Material, skid: bool, gain: f32, pitch: f32 },
-    /// What the rally cabin's sound takes from the step (`crate::cabin`), sent while it is on.
+    /// A gear change's clack, which the cabin makes (`crate::cabin`): not heard outside the car.
+    GearClick { gain: f32 },
+    /// What the rally cabin's sound takes from the step (`crate::cabin`).
     Cabin(crate::cabin::Step),
     /// Queues a sample on the speech voice.
     Speech(Speech),
@@ -172,8 +152,8 @@ pub enum Command {
     /// The pause after each word (`E31Speech::Vf08` 0x4d2e30: before the race clock runs), seconds.
     SpeechGap(f32),
     /// Where the car is from the camera: its distance, metres, and its side (-1 left to 1 right). The car's voices
-    /// take their `SOUNDDEF` distance gain from it, and the engine's outside low-pass its cutoff. `car_doppler` is the
-    /// pitch factor their motion gives them (1 from inside the car; ours).
+    /// take their distance gain from it. `car_doppler` is the pitch factor their motion gives them (1 from inside the
+    /// car; ours).
     Listener { car_distance: f32, car_pan: f32, car_doppler: f32 },
     /// Ours: where the car's sounds come from, for the mixer's stage (`crate::places`); the plain mix leaves it.
     Places(crate::places::Places),
@@ -184,9 +164,7 @@ pub enum Command {
     /// Ours: the recorded rain heard in the car (`world::cabin_rain`): the light and heavy loops' gains, and their
     /// pitch.
     CabinRain { gains: [f32; 2], pitch: f32 },
-    /// The engine reflections' gain, and whether each door (left, right) is off the car (`crate::reflections`).
-    Reflections { gain: f32, doors_off: [bool; 2] },
-    /// The roadside the reflections follow (ours; `None`: 1.02's fixed delays).
+    /// The roadside that sends the engine back (`crate::reflections`; `None`: it was not probed).
     Roadside(Option<crate::reflections::Roadside>),
     /// An FMOD bank's loop (`crate::fmod`, ours): slot `slot`'s gain and pitch, outside the car or in it.
     FmodLoop { slot: u16, gain: f32, pitch: f32, outside: bool },

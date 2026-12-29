@@ -2103,12 +2103,12 @@ fn the_physical_car_drives_live_in_place_of_ngp_s() {
         let cranking = QuantizedControl { aux: 1, ..pressed };
         // The sound hears the starter: it rises while the engine is dead, and the ignition one-shot
         // (`rbr_sound::effects`, the starter cranking) plays once, as under NGP.
-        let mut effects = rbr_sound::effects::Effects::new(Default::default(), 0);
+        let mut effects = rbr_sound::effects::Effects::new(0);
         let mut ignitions = 0;
         for _ in 0..1440 {
             live.answer(&payload(&cranking.car_control(), 0)).unwrap();
             let car = &live.last.car;
-            let stopped = rbr_sound::engine::EngineNoise::of(&car.engine).stopped;
+            let stopped = rbr_sound::car::engine_stopped(&car.engine);
             let out = effects.step(car, stopped, true, 0.0, 0.007, || 0);
             ignitions += out
                 .iter()

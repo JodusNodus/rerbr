@@ -7,7 +7,6 @@ use std::sync::Arc;
 
 use crate::data::Wave;
 use crate::places::Source;
-use crate::voice::Material;
 
 /// The interpolation's taps per output sample and its table's phases (fractions of a sample).
 const TAPS: usize = 16;
@@ -73,7 +72,7 @@ pub(crate) fn interpolate(samples: &[f32], looping: bool, pos: f64, step: f64) -
     row.iter().enumerate().map(|(k, h)| at(first + k as i64) * h).sum()
 }
 
-/// The fade over a one-shot's first and last samples, and over a stopped one-shot's rest, seconds (ours: many retail
+/// The fade over a one-shot's first and last samples, and over a stopped one-shot's rest, seconds (ours: many
 /// samples start or end far from zero, and a stopped voice would end mid-wave; either clicks).
 const EDGE_IN: f32 = 0.001;
 const EDGE_OUT: f32 = 0.004;
@@ -383,53 +382,6 @@ impl Playing {
     }
 }
 
-/// A wheel's surface loops (ours): a voice per material and skid state, each at the summed gain of the wheel's two
-/// slots that play it, so a change of surface or skid state crossfades from one loop to the next at the gains' pace
-/// instead of swapping the slots' samples at once as 1.02 does. A voice no slot asks for fades out and goes.
-#[derive(Debug, Clone, Default)]
-pub(crate) struct WheelTyres {
-    pub voices: Vec<((Material, bool), LoopVoice)>,
-}
-
-impl WheelTyres {
-    /// The voice of `key`, made from `wave` (a quarter of its length per `wheel` in, as `WaveParse` and `SetScaled`
-    /// start it) at `pitch` when the wheel has none.
-    pub(crate) fn voice(
-        &mut self,
-        key: (Material, bool),
-        wave: Option<&Arc<Wave>>,
-        wheel: u8,
-        pitch: f32,
-    ) -> Option<&mut LoopVoice> {
-        let at = match self.voices.iter().position(|(k, _)| *k == key) {
-            Some(at) => at,
-            None => {
-                let wave = wave?.clone();
-                let pos = wave.samples.len() as f64 * 0.25 * f64::from(wheel);
-                self.voices.push((key, LoopVoice { wave, pos, pitch, ..LoopVoice::default() }));
-                self.voices.len() - 1
-            }
-        };
-        Some(&mut self.voices[at].1)
-    }
-
-    pub(crate) fn add(&mut self, out: &mut [[f32; 2]], rate: u32, k: f32) {
-        self.each(|v| v.add(out, rate, k));
-    }
-
-    /// Adds them to the mono `out` (a place's bus, [`super::stage`]).
-    pub(crate) fn add_mono(&mut self, out: &mut [f32], rate: u32, k: f32) {
-        self.each(|v| v.add_mono(out, rate, k, 1.0));
-    }
-
-    fn each(&mut self, mut add: impl FnMut(&mut LoopVoice)) {
-        self.voices.retain_mut(|(_, v)| {
-            add(v);
-            v.audible()
-        });
-    }
-}
-
 /// A one-pole low-pass, the bilinear form of `E32Flt` (`E32Flt::Filter` 0x4da1e0) and `E25Engine::Filter80`
 /// (0x4b8780): with `p = 2 pi cutoff`, `y = (2r - p) / (2r + p) * y + p / (2r + p) * (x + x')`.
 #[derive(Debug, Clone, Copy, Default)]
@@ -501,27 +453,6 @@ mod tests {
         let x: Vec<f32> =
             (0..(n as f64 * step) as usize + 64).map(|i| (2.0 * PI * freq * i as f32 / rate).sin()).collect();
         (0..n).map(|k| interpolate(&x, false, 32.0 + k as f64 * step, step)).collect()
-    }
-
-    #[test]
-    fn a_wheels_loops_crossfade_and_the_silent_one_goes() {
-        let wave = |v: f32| Arc::new(Wave { rate: 44100, samples: vec![v; 1000] });
-        let (gravel, tarmac) = ((Material::Gravel, false), (Material::Tarmac, false));
-        let mut wheel = WheelTyres::default();
-        let v = wheel.voice(gravel, Some(&wave(1000.0)), 0, 1.0).unwrap();
-        v.gain = Gain { now: 1.0, target: 1.0 };
-        // The next step asks for tarmac: gravel fades out, tarmac in.
-        wheel.voices[0].1.gain.target = 0.0;
-        wheel.voice(tarmac, Some(&wave(-1000.0)), 0, 1.0).unwrap().gain.target = 1.0;
-        let k = 1.0 - (-1.0 / (44100.0 * 0.05f32)).exp();
-        let mut out = vec![[0.0; 2]; 44100];
-        wheel.add(&mut out, 44100, k);
-        assert!((out[0][0] - 1000.0).abs() < 50.0, "{}", out[0][0]);
-        assert!(out.windows(2).all(|w| (w[1][0] - w[0][0]).abs() < 50.0));
-        assert!((out[44099][0] + 1000.0).abs() < 1.0);
-        assert_eq!(wheel.voices.len(), 1);
-        // Without a sample a key makes no voice.
-        assert!(wheel.voice((Material::Snow, true), None, 0, 1.0).is_none());
     }
 
     #[test]

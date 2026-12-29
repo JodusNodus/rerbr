@@ -74,8 +74,6 @@ macro_rules! extras {
 extras! {
     /// The cockpit rattling on a rough road (`cues::cabin`).
     CabinRattle: Loop "cabin_rattle", Knocks, Heard::Cabin;
-    /// The air around the cabin at speed (`cues::weather`).
-    CabinWind: Loop "cabin_wind", Surroundings, Heard::Cabin;
     /// Rain falling on the stage, heard outside the car (`cues::weather`; in the car `world::cabin_rain` plays).
     OutsideRain: Loop "outside_rain", Surroundings, Heard::World { inside: 0.0 };
     /// The woods' birds and air, where the roadside is wooded (`cues::weather`).

@@ -288,7 +288,7 @@ const SOIL_LATERAL: f32 = 4.87;
 
 /// One wheel's contact and strut as they are heard. Its slide is the brush's combined
 /// slip, 1 where the patch slides whole, the force's peak for a pure slip. How fast the ground presses the tread in is left
-/// 0: the rumble adds 1 to it, so it only matters below -1 m/s. The bump is the compression speed while the strut rides its
+/// 0: nothing hears it. The bump is the compression speed while the strut rides its
 /// bump rubber.
 fn rolling(wheel: &WheelRead, heard: &rerbr_car_physics::WheelSound) -> Wheel {
     let contact = wheel.on_ground.then_some(Contact {
@@ -313,7 +313,7 @@ fn rolling(wheel: &WheelRead, heard: &rerbr_car_physics::WheelSound) -> Wheel {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rbr_sound::voice::Material;
+    use rbr_sound::tyre::Material;
     use rerbr_car_physics::WheelSound;
 
     #[test]
@@ -373,27 +373,14 @@ mod tests {
     }
 
     #[test]
-    fn a_rolling_wheel_rolls_and_a_sliding_one_screeches_by_its_surface() {
+    fn a_sliding_wheel_squeals_on_tarmac_only() {
         let play = |tag: u32, slide: f32, spin_slip: f32| on_ground(&heard(tag, slide, spin_slip));
         for material in [Material::Tarmac, Material::Gravel] {
             let tag = surface(material);
-            let rolling = play(tag, 0.0, 0.0);
-            assert_eq!(rolling.materials[0].0, material);
-            assert!(rolling.materials[0].1 > 0.0, "{material:?} rolls");
-            assert_eq!(rolling.skid, 0.0, "{material:?} rolling: no skid");
-            let sliding = play(tag, 1.2, 40.0);
-            assert_eq!(sliding.skid, 1.0, "{material:?} sliding: the skid loops are on");
-            if material == Material::Tarmac {
-                assert!(sliding.squeal[0] > 0.1, "{material:?} squeals {:?}", sliding.squeal);
-            } else {
-                assert!(sliding.skid_level[0] > 0.5, "{material:?} skids {:?}", sliding.skid_level);
-            }
+            assert_eq!(play(tag, 0.0, 0.0).squeal, 0.0, "{material:?} rolling");
+            let squeal = play(tag, 1.2, 40.0).squeal;
+            assert_eq!(squeal > 0.1, material == Material::Tarmac, "{material:?} sliding: {squeal}");
         }
-        // Each wheel plays the surface it stands on: tarmac and gravel differ in material.
-        assert_ne!(
-            play(surface(Material::Tarmac), 0.0, 0.0).materials[0].0,
-            play(surface(Material::Gravel), 0.0, 0.0).materials[0].0
-        );
     }
 
     #[test]
@@ -434,7 +421,7 @@ mod tests {
     #[test]
     fn a_strut_riding_its_bump_rubber_knocks() {
         let frame = 1.0 / 60.0;
-        let mut s = rbr_sound::suspension::Suspension::new([1.0; 3], [18, 8, 20]);
+        let mut s = rbr_sound::suspension::Suspension::new([18, 8, 20]);
         let car = |bump: f32| {
             let h = WheelSound { strut_velocity: -bump, bump, ..Default::default() };
             CarState { wheels: [super::rolling(&read(4000.0, true), &h); 4], ..CarState::default() }

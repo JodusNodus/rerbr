@@ -5,17 +5,16 @@
 //! set sounds in retail (`SOUNDDEF::SHATTER` and `GLASS` are muted). 1.02's scream of the driver on a hard hit is left out.
 //!
 //! Ours: a hit is a [`Crash`], laid together from recordings the way real ones go on ([`Impacts::crash`]), in place of
-//! one ranged sample (which the pure 1.02 bank still plays); a contact that lasts while the car moves plays one impact, not 1.02's one for every step of it
+//! one ranged sample; a contact that lasts while the car moves plays one impact, not 1.02's one for every step of it
 //! ([`Impacts::step`]); and with no wheel down, the body sliding on loose ground plays the ground's loop.
 
 use rbr_recording::particles::CarDamage;
 
-use crate::voice::{Command, Crash, Loop, Shot};
+use crate::voice::{Command, Crash, Loop};
 
-/// The impact sounds from a power of 100 (0x72bf10); the ranged set takes the power plus 500 (0x731cd4) and plays
-/// from 200 (0x730890), its index rising by 0.005 per unit above 200.
+/// The impact sounds from a power of 100 (0x72bf10); the ranged set plays from 200 (0x730890), its index rising by 0.005
+/// per unit above 200.
 pub(crate) const MIN_POWER: f32 = 100.0;
-const RANGED_ADD: f32 = 500.0;
 const RANGED_FROM: f32 = 200.0;
 const RANGED_STEP: f32 = 0.005;
 /// Ours: after a ranged impact the next plays only after this many steps (0.15 s) and once the contact has
@@ -24,9 +23,6 @@ const RANGED_STEP: f32 = 0.005;
 /// of 3 ranged impacts only thins.
 const GAP_STEPS: u32 = 21;
 pub(crate) const HARDER: f32 = 1.5;
-/// Ours: a ranged impact's level is its power's share of this (amplitude by the hit's strength); 1.02 plays a
-/// touch of 100 as loud as a crash. The sample still follows the power.
-const FULL_POWER: f32 = 1000.0;
 /// Ours, a crash. A hit is as loud as its power to the [`CRASH_RISE`], full ([`CRASH_GAIN`]) from [`CRASH_FULL`] (11 m/s
 /// lost at once, a 60 km/h crash into a tree), and lower the harder it is ([`CRASH_PITCH`], touch to full). From
 /// [`BLOW`] it is a blow and no longer a knock, the body crumples after it and pieces land, each from silent to full
@@ -63,10 +59,7 @@ const SLIDE_FLOOR: f32 = 0.001;
 /// The impact state between steps.
 #[derive(Debug, Clone, Default)]
 pub struct Impacts {
-    /// `SOUNDDEF::RANGED` volume times the `Impacts` amp.
-    pub ranged_gain: f32,
-    pub ranged_count: usize,
-    /// How many samples each layer of a [`Crash`] has ([`Impacts::with_crash`]) and the last it played, and the steps
+    /// How many samples each layer of a [`Crash`] has and the last it played, and the steps
     /// until the body may crumple again ([`CRUMPLE_STEPS`]).
     crash: [usize; 4],
     layers: [usize; 4],
@@ -82,13 +75,9 @@ pub struct Impacts {
 }
 
 impl Impacts {
-    pub fn new(ranged_gain: f32, ranged_count: usize) -> Impacts {
-        Impacts { ranged_gain, ranged_count, ..Impacts::default() }
-    }
-
-    /// Hits are crashes with so many samples to each layer; with none they play 1.02's ranged ones.
-    pub fn with_crash(self, crash: [usize; 4]) -> Impacts {
-        Impacts { crash, ..self }
+    /// Whose crashes have so many samples to each layer.
+    pub fn new(crash: [usize; 4]) -> Impacts {
+        Impacts { crash, ..Impacts::default() }
     }
 
     /// The commands for a step's `CSigCarDamage` emits with the car at `speed` m/s; `rand` stands for the original's
@@ -111,12 +100,8 @@ impl Impacts {
         let touching = self.hold > 0;
         let mut out = Vec::new();
         if new && ranged && ((self.wait == 0 && !touching) || power > self.last_power * HARDER) {
-            if let Some(hit) = hit.filter(|_| self.crash[0] > 0) {
+            if let Some(hit) = hit {
                 self.crash(power, side(hit.at) * CRASH_SIDE, &mut rand, &mut out);
-                (self.wait, self.last_power) = (GAP_STEPS, power);
-            } else if let Some(index) = ranged_index(power + RANGED_ADD, self.ranged_count, &mut rand) {
-                let gain = self.ranged_gain * (power / FULL_POWER).min(1.0);
-                out.push(Command::Shot { shot: Shot::Ranged(index), gain });
                 (self.wait, self.last_power) = (GAP_STEPS, power);
             }
         }
@@ -129,7 +114,7 @@ impl Impacts {
             }
         }
         let pace = ((speed.abs() - SLIDE_SPEED[0]) / (SLIDE_SPEED[1] - SLIDE_SPEED[0])).clamp(0.0, 1.0);
-        let target = if self.run > 1 && slide == Some(true) { self.ranged_gain * pace * SLIDE_GROUND } else { 0.0 };
+        let target = if self.run > 1 && slide == Some(true) { pace * SLIDE_GROUND } else { 0.0 };
         let was = self.ground;
         self.ground += (target - was) * if target > was { SLIDE_RISE } else { SLIDE_FALL };
         if self.ground < SLIDE_FLOOR && target == 0.0 {
@@ -145,7 +130,7 @@ impl Impacts {
     /// The layers of a hit of `power` heard on side `pan`.
     fn crash(&mut self, power: f32, pan: f32, rand: &mut impl FnMut() -> u32, out: &mut Vec<Command>) {
         let hard = (power / CRASH_FULL).min(1.0);
-        let gain = self.ranged_gain * CRASH_GAIN * hard.powf(CRASH_RISE);
+        let gain = CRASH_GAIN * hard.powf(CRASH_RISE);
         let pitch = CRASH_PITCH[0] + (CRASH_PITCH[1] - CRASH_PITCH[0]) * hard;
         let share = |[from, to]: [f32; 2]| ((power - from) / (to - from)).clamp(0.0, 1.0);
         let crumples = self.crumple_wait == 0 || power > self.last_power * HARDER;
@@ -180,6 +165,9 @@ pub fn ranged_index(v: f32, count: usize, rand: &mut impl FnMut() -> u32) -> Opt
 mod tests {
     use super::*;
 
+    /// The samples of each layer.
+    const LAYERS: [usize; 4] = [8, 8, 6, 5];
+
     /// A step with one ranged emit of `power`.
     fn hit(power: f32) -> [CarDamage; 1] {
         [CarDamage { code: 0, kind: 2, index: 0, force: power, at: [0.0; 3] }]
@@ -194,29 +182,26 @@ mod tests {
     }
 
     #[test]
-    fn an_emit_plays_once_and_louder_the_harder_it_is() {
-        let mut impacts = Impacts::new(1.0, 20);
-        assert!(impacts.step(&[], 0.0, None, |_| 0.0, || 0).is_empty());
-        let out = impacts.step(&hit(1000.0), 0.0, None, |_| 0.0, || 0);
-        assert_eq!(out, [Command::Shot { shot: Shot::Ranged(6), gain: 1.0 }]);
-        // A light touch plays at its power's share of 1000, once the gap is over.
-        (0..GAP_STEPS).for_each(|_| assert!(impacts.step(&[], 0.0, None, |_| 0.0, || 0).is_empty()));
-        let out = impacts.step(&hit(250.0), 0.0, None, |_| 0.0, || 0);
-        assert_eq!(out, [Command::Shot { shot: Shot::Ranged(2), gain: 0.25 }]);
-        // A harder one plays at once, and the pace notes go on; within the gap and not 1.5 times harder, none does.
-        let out = impacts.step(&hit(9000.0), 0.0, None, |_| 0.0, || 1);
-        assert_eq!(out, [Command::Shot { shot: Shot::Ranged(18), gain: 1.0 }]);
-        assert!(impacts.step(&hit(9500.0), 0.0, None, |_| 0.0, || 0).is_empty());
-        // Of a step's emits the strongest plays.
-        (0..GAP_STEPS).for_each(|_| _ = impacts.step(&[], 0.0, None, |_| 0.0, || 0));
-        let both = [hit(300.0)[0], hit(1000.0)[0]];
-        assert_eq!(impacts.step(&both, 0.0, None, |_| 0.0, || 0), [Command::Shot { shot: Shot::Ranged(6), gain: 1.0 }]);
+    fn the_strongest_of_a_step_plays_and_none_in_the_gap_unless_it_is_much_harder() {
+        let mut impacts = Impacts::new(LAYERS);
+        let mut played = |hits: &[CarDamage]| {
+            let out = impacts.step(hits, 0.0, None, |_| 0.0, || 0);
+            out.iter().find_map(|c| if let Command::Crash { gain, .. } = c { Some(*gain) } else { None })
+        };
+        let gain = |power: f32| Some(CRASH_GAIN * (power / CRASH_FULL).sqrt());
+        assert_eq!(played(&[]), None);
+        assert_eq!(played(&[hit(300.0)[0], hit(1000.0)[0]]), gain(1000.0));
+        assert!((1..GAP_STEPS).all(|_| played(&[]).is_none()));
+        // Over the gap a light touch plays, in it only one more than 1.5 times as hard.
+        assert_eq!(played(&hit(250.0)), gain(250.0));
+        assert_eq!(played(&hit(9000.0)), gain(9000.0));
+        assert_eq!(played(&hit(9500.0)), None);
     }
 
     #[test]
     fn a_harder_hit_is_louder_and_lower_and_brings_more_with_it() {
         let played = |power: f32| {
-            let mut impacts = Impacts::new(1.0, 20).with_crash([8, 8, 6, 5]);
+            let mut impacts = Impacts::new(LAYERS);
             impacts
                 .step(&hit(power), 10.0, None, |_| 1.0, || 512)
                 .into_iter()
@@ -241,7 +226,7 @@ mod tests {
 
     #[test]
     fn a_roll_crumples_on_without_starting_again_at_every_hit() {
-        let mut impacts = Impacts::new(1.0, 20).with_crash([8, 8, 6, 5]);
+        let mut impacts = Impacts::new(LAYERS);
         let mut seed = 1u32;
         let mut heard = Vec::new();
         // Six hits as hard as each other, 0.2 s apart.
@@ -271,12 +256,12 @@ mod tests {
 
     #[test]
     fn a_contact_plays_its_first_impact_and_the_harder_ones_only() {
-        let mut impacts = Impacts::new(1.0, 20);
+        let mut impacts = Impacts::new(LAYERS);
         // An emit every step for a second at 20 m/s: the first impact and the harder one, no others.
         let steps: Vec<Vec<Command>> = (0..143)
             .map(|k| impacts.step(&hit(if k == 30 { 3000.0 } else { 1000.0 + k as f32 }), 20.0, None, |_| 0.0, || 0))
             .collect();
-        let shot = |out: &Vec<Command>| out.iter().any(|c| matches!(c, Command::Shot { .. }));
+        let shot = |out: &Vec<Command>| out.iter().any(|c| matches!(c, Command::Crash { .. }));
         assert_eq!((0..143).filter(|&k| shot(&steps[k])).collect::<Vec<_>>(), [0, 30]);
         // On its wheels the contact makes no loop. The contact over, the next touch is an impact again.
         assert!(steps.iter().flatten().all(|c| !matches!(c, Command::Loop { .. })));
@@ -289,7 +274,7 @@ mod tests {
     #[test]
     fn a_body_sliding_with_no_wheel_down_holds_its_contact_and_on_loose_ground_plays_the_ground() {
         let level = |slide: Option<bool>, speed: f32| {
-            let mut impacts = Impacts::new(1.0, 20);
+            let mut impacts = Impacts::new(LAYERS);
             let out: Vec<Command> = (0..143)
                 .flat_map(|k| impacts.step(&hit(700.0 + (k % 2) as f32), speed, slide, |_| 0.0, || 0))
                 .collect();
