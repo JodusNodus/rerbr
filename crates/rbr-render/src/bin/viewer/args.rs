@@ -557,7 +557,7 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
             }
             "--car-gearbox" => a.car_gearbox = Some(flag.parsed("synchro, dog or sequential", CarBox::parse_arg)?),
             "--car-lock" => a.car_lock = Some(flag.number("degrees")?),
-            // Old replay headers name a grind sample. The mixer synthesises it.
+            // Old replay headers name the external grind sample. Always play the embedded one.
             "--grind-sound" => {
                 flag.path("a WAV")?;
             }

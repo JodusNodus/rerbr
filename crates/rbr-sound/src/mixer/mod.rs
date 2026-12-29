@@ -1105,7 +1105,6 @@ impl Mixer {
 
     /// A loop's gain and pitch; the car's loops take their distance gain and side.
     fn set_loop(&mut self, voice: Loop, gain: f32, pitch: Option<f32>) {
-        let option = self.volumes[volumes::named_loop(voice)];
         let place = match voice {
             // 2D in the car; outside (ours) at the car, as the exhaust.
             Loop::Gearbox | Loop::Diff if self.inside => Some(Place::Flat),
@@ -1128,6 +1127,7 @@ impl Mixer {
             _ => None,
         };
         let cabin = cutoff.map(|c| self.inside.then(|| OnePole::new(self.rate, c)));
+        let option = self.volumes[volumes::named_loop(voice)];
         if let Some(v) = self.loops.get_mut(&voice) {
             let verge = if self.inside && matches!(voice, Loop::Grass | Loop::Brush) { VERGE_GAIN } else { 1.0 };
             v.gain.target = gain * placed.map_or(1.0, |(g, _)| g) * option * verge;
