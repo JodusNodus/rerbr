@@ -85,7 +85,7 @@ fn the_discless_bank_plays_the_world_and_effects() {
         .chain(&bank.ranged)
         .chain(&bank.wiper)
         .collect();
-    assert_eq!(filled.len(), 5 + 7 + 3 + 3 + 13 + 8 + 11 + 11 + 6 + 3 + 20 + 20 + 18 + 3 + 20 + 3);
+    assert_eq!(filled.len(), 4 + 7 + 3 + 2 + 3 + 13 + 8 + 11 + 11 + 6 + 3 + 20 + 20 + 18 + 3 + 20 + 3);
     for w in filled {
         let level = dbfs(w);
         assert!((-30.0..-3.0).contains(&level), "level {level:.1} dBFS");
