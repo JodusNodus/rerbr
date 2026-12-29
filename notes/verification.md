@@ -89,8 +89,8 @@ A stage load opens the car pack's three `setups/d_*.lsp`, RSF scans every `rsfda
 `data/physics-outcomes.csv` holds what Physical gives: every catalogue tyre's side, braking, driving and locked grip on
 every ground, how five tyres' force builds with slip, load, speed, lean, pressure, heat and wear, and what the checks'
 car (on tarmac, gravel and snow) and a made four-wheel-drive car do at their limits. The physics gives the same bits on
-every system, so `crates/rerbr-car-physics/tests/outcomes.rs` (1 s, in every test run) fails on any difference and lists
-each outcome's old and new value. For a change that is meant:
+every system, so `crates/rerbr-car-physics/tests/outcomes.rs` (1 s) fails on any difference and lists each outcome's old
+and new value. `rust-check.sh` runs it at every merge, whatever changed. For a change that is meant:
 
 1. Raise `PHYSICAL_VERSION` (`crates/rbr-recording/src/physics.rs`): `rust-check.sh` fails when an outcome differs from
    main's under main's version, also when two branches took the same number.
