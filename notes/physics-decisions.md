@@ -75,6 +75,7 @@ The damp transition is recorded [below](#full-wets-on-damp-tarmac).
 
 | Choice | Why and evidence | Revisit with |
 | --- | --- | --- |
+| Account for intake heating without a simulated turbo. 0.1.62 | [Engine tests](engine-model.md#intake-temperature) support cylinder air mass varying as 1/√T at fixed pressures. Constant volumetric efficiency gave about twice the expected cold-weather power gain. Part load and extreme cold are extrapolations. | Matched rally engine tests across intake temperatures at fixed pressure, speed, mixture and throttle |
 | Model transient airflow and boost. Physical engine | [Bench tests](engine-model.md#against-measured-engines) constrain the full-load curve. Scaling it by pedal alone misses spool and overrun. Some part-throttle samples exceed the road-car comparison. | Rally engine pedal, pressure and torque traces through tip-in and lift |
 | Use source-specific losses and wheel-side differential coupling. Owner, 2026-11-11 for AWD losses | [Driveline evidence](physical-realism.md#driveline-and-engine) supports 17% loss on NGP-derived AWD cars. Component estimates cover missing values. Locking depends on differential type. | Measured crank and wheel torque together, or a differential bench map |
 | Halve NGP downforce and add device drag. Owner, 2026-11-11 | [Braking versus speed and full-throttle data](physical-realism.md#aerodynamics) suggest less load and more drag than the files imply. The drag increment depends on lift area. Applying it to independently sourced cars would double count their measured drag. | Coast-down and axle load against speed from the same car |
@@ -139,6 +140,8 @@ and [map comparisons](../data/tyre-rain.csv).
 
 Keep the dry-pattern tarmac and gravel tables at 0.1.61. In [matched WRC runs](tyre-realism.md#checking-the-road-assumption)
 the 4% dry-pattern trial removed one of eleven damp cornering discrepancies and widened the
-braking discrepancy. Two crews repeatedly exceeded the wet-gravel estimate on the same bend.
-The result depends on the assumed ground. Establish the surface, banking and line there before
-changing the catalogue, since even a small gravel side adjustment moves straight-line force.
+braking discrepancy. Two crews exceeded the flat wet-gravel estimate at Puhoi. [Both terrain
+surveys](tyre-realism.md#banking-at-puhoi) show enough inward slope on the matched lines to
+remove the repeatable excess in a steady-turn check. Other lines run too close to steep verges
+to tell. Seek measured crossfall and surface condition on the driven line before changing the
+catalogue, since even a small gravel side adjustment moves straight-line force.

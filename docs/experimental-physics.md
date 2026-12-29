@@ -73,7 +73,8 @@ and gives rivals the same pace on either set, making Classic more demanding.
 
 In NGP the pedal scales the torque curve immediately. In Physical the throttle opens, the engine fills
 with air and a turbo takes time to spin up. Anti-lag, where fitted, helps keep it spinning off throttle.
-At steady full throttle the model targets the car's specified torque curve.
+At steady full throttle at sea level and 20 °C the model targets the car's specified torque curve.
+Higher stages cost power. Cold air generally adds power, but warms up on its way into the cylinders.
 
 ![After a sudden full-throttle input, the non-turbo sample responds almost immediately. The turbo sample starts near half torque and builds over about a second.](images/engine-model/tip-in.png)
 
@@ -123,6 +124,7 @@ car's balance in different directions. Some cars have fixed bars or limited adju
 | --- | --- | --- |
 | [Golf suspension tests](../notes/physical-car-validation.md) | Predicted weight transfer, pitch, roll and spring frequencies agreed within 4% in the reference tests. | Accuracy of another car's geometry or dampers |
 | [Sweden 2022 and 2023](../notes/tyre-realism.md#studded-tyres-on-snow) | Median cornering at 80–130 km/h was 0.85 g both years. Our three-car snow pad comparison gave 0.84–0.88 g. | A single tyre's force. The cars, lines and surfaces differ, and we used these runs to set the level. |
+| [New Zealand 2022](../notes/tyre-realism.md#banking-at-puhoi) | Two crews cornered harder at Puhoi than our wet gravel estimate on level ground. Surveys show the road slopes into the bend, which helps the car turn. | How wet the line was, or the exact grip of either crew's tyres |
 | [Recorded GT86 laps](../notes/gt86-replay.md) | Comparing the model with the recorded movement helped identify excess grip on lightly loaded wheels. | The exact behaviour of a rally tyre on a stage |
 
 ### What is still a guess
@@ -137,6 +139,12 @@ If you have measurements, [tell us about them](https://github.com/JodusNodus/rer
 Knowing the tyre, load, surface, temperature and speed makes a comparison much more useful.
 
 ## Recent changes
+
+### Physical 0.1.62
+
+Cars without a simulated turbo gain less power in cold weather and lose less in the heat.
+Expect a little less wheelspin when you get on the throttle on a cold stage. Power at 20 °C
+and the behaviour of turbo engines stay the same. [Intake temperature](../notes/engine-model.md#intake-temperature)
 
 ### Physical 0.1.61
 

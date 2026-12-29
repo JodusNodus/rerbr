@@ -25,8 +25,8 @@ fn placed(height: f32, temperature: f32, speed: f32) -> Car {
     car
 }
 
-/// At full throttle the engine burns fuel by the air it draws, which follows the air's density: 78 % of sea level's 2000 m
-/// up, 92 % on a day of 45 °C.
+/// Full-throttle fuel per turn follows pressure at altitude. At 45 °C the intake heats the air less,
+/// so a naturally aspirated engine still draws about sqrt(293 / 318) of its usual charge.
 #[test]
 fn the_engine_draws_the_air_at_the_car() {
     // Per turn of the crank, revving up in neutral as it passes one speed.
@@ -43,7 +43,7 @@ fn the_engine_draws_the_air_at_the_car() {
     let (high, hot) = (fuel(2000.0, 20.0) / sea, fuel(0.0, 45.0) / sea);
     eprintln!("fuel per turn over sea level's: 2000 m {high:.3}, 45 °C {hot:.3}");
     assert!((high - 0.785).abs() < 0.03, "{high}");
-    assert!((hot - 0.92).abs() < 0.03, "{hot}");
+    assert!((hot - 0.96).abs() < 0.015, "{hot}");
 }
 
 /// Coasting in neutral the car loses less speed in thin air: what the drag takes follows the density.

@@ -108,6 +108,19 @@ impl Spec {
         ((r_c - pow(p_em.max(0.0) / p.max(1.0), 1.0 / GAMMA_RESIDUAL)) / (r_c - 1.0)).max(0.0)
     }
 
+    /// Colder air warms more on the way into the cylinders. Taylor fig. 6-19 gives the resulting change in
+    /// volumetric efficiency at fixed pressure for naturally aspirated engines. The turbo's charge goes through
+    /// the compressor and intercooler, outside those tests.
+    fn volumetric_efficiency(&self, rpm: f64, t: f64) -> f64 {
+        let reference = self.eta_v.at(rpm);
+        // Calibration uses f64 and the live air comes in as f32. Keep reference air identical in both.
+        if self.turbo.is_some() || t as f32 == T_REF as f32 {
+            reference
+        } else {
+            reference * sqrt(t / T_REF)
+        }
+    }
+
     /// The cylinders' air flow at manifold pressure `p` and exhaust pressure `p_em` (Pa), `rpm` and charge
     /// temperature `t`, kg/s.
     pub fn cylinder_flow(&self, p: f64, p_em: f64, rpm: f64, t: f64) -> f64 {
@@ -116,7 +129,7 @@ impl Spec {
 
     /// The air trapped per cycle (all cylinders), kg.
     pub fn charge(&self, p: f64, p_em: f64, rpm: f64, t: f64) -> f64 {
-        self.eta_v.at(rpm) * self.residual(p, p_em) * p * self.geometry.v_d / (R * t)
+        self.volumetric_efficiency(rpm, t) * self.residual(p, p_em) * p * self.geometry.v_d / (R * t)
     }
 
     /// Friction, N·m (positive, against rotation), at `rpm`, viscosity scale `phi`, intake over ambient `p_ratio`:
@@ -402,7 +415,7 @@ pub fn step(spec: &Spec, s: &mut State, x: &Step) -> Out {
     // The exhaust pressure of the last step (it follows from this step's flow).
     let p_em = s.p_em;
     // Air path: boost pipe then manifold, sub-stepped when the manifold is fast.
-    let eta_v = spec.eta_v.at(rpm);
+    let eta_v = spec.volumetric_efficiency(rpm, x.t_a);
     let tau = spec.v_im * 120.0 / (eta_v * spec.geometry.v_d * rpm.max(300.0));
     let n = ((3.0 * dt / tau).ceil() as usize).clamp(1, 16);
     let h = dt / n as f64;

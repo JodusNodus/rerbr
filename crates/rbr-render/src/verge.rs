@@ -91,7 +91,7 @@ pub fn touches(roadside: &Roadside, position: Vec3, forward: Vec3) -> [Option<To
             Growth::Bush(density) => (density, false),
             Growth::Branches => (1.0, true),
         };
-        let at = closest(p, a, b).extend(position.z).to_array();
+        let at = post.nearest(p).extend(position.z).to_array();
         found.push(Touch { id, at, depth, density, branches });
     }
     found.sort_by(|a, b| b.depth.total_cmp(&a.depth));

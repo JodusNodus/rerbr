@@ -311,13 +311,21 @@ whine/turbo/blow-off in `car.rs`.
 - Roadside reflections (ours, realism; tuning is game feel): with a stage loaded two reflection taps follow the
   roadside (`rbr_render::roadside` probes it after each frame's step, `Scene.roadside`
   carries it, `reflections::side_gain`/`side_cutoff`/`side_delay` map it; `viewer --no-roadside` and a missing probe
-  leave them out). Probe: the `.trk` scenery placements as upright cylinders (surface id sets the hardness; bushes,
+  leave them out). Probe: the `.trk` scenery placements by their boxes' footprints (surface id sets the hardness; bushes,
   `Bendable_Tree`, spectators and cones left out; the index keeps the first two for the verge) summed in a 120° lobe
   each side to 35 m, plus 4 `.col` rays a side (square of the face's cosine, so the road and gentle slopes count for
   nothing) and a ceiling segment. Delay is the round trip, gain `4.5 * size * hardness * min(1, 5 / d)` capped at 2,
   cutoff 1.2-6 kHz by hardness halved by 40 m; glides 30 ms (delay, slew 0.16 sample/sample)
   and 25 ms (gain), a jump over 1.5 m of path crossfades in 20 ms. Outside cameras: the same from the car, sides as the
   camera faces.
+- Placements by their footprints (ours, 2026-12-29, user: missing echoes; not judged by ear yet): `Post::nearest` gives
+  a placement's distance and side, its line and thickness its cross-section, in place of the cylinder round it, which
+  put a long wall beside the road at the car (skipped) or metres too near. Along the drivelines of 242 stages the car
+  is inside a cylinder on over 1 % of the line on five (479, 480, 506, 511, 567); there placements over 1.5 m lie 0.1
+  to 0.4 m from their meshes at the median and 0.3 to 2.8 at the 90th percentile (the cylinder 0.8 to 2.6 and 6 to
+  17). In-car mean side gain on the retail stages -0.7 to +0.1 dB, so `ECHO_GAIN` stays; on the walled modded stages it
+  moves by over 0.3 on 5 to 21 % of the line (346 most). 75 s of the user's drive on 519, in the car: the mix moves
+  -0.6 to +0.4 dB in any half second, the same peak. A slab holds the car on 3 % of 479 and 480: no echo of it there.
 - Roadside evidence (scratch, not in code): probe 7-11 us mean, 13-23 us p99, under 0.1 ms worst a call over 32 000
   poses (retail, release). Along the retail drivelines at 22 m/s the in-car mean side gain is about 0.9 on forest stages
   (35_N, 22_N, 4x up to 1.2 on Mont Blanc's walls), 0.1 on 66_E (80 % open) and 0.4-0.8 elsewhere, against 1.02's 1;
@@ -478,8 +486,8 @@ the player's NGP.dll, a retail install without it had no sound and a disc-less o
   it, and hears it at the line's nearest point. Modded stages mark long thin panels `Bendable_Tree`, 2 to
   53 m (map 519: 0.2 m thick, cylinders to 21 m, over the road). Two of the user's drives on 519: 20.0 and 23.0 s in
   contact before, 0.6 and 0 s now; against the distance to the meshes themselves within 0.03 m. Installed `.trk`s: 4068
-  vegetation placements over 1 m are more than twice as long as thick, 11 stages have them over 3 m. The echoes keep the
-  cylinder: a long wall whose cylinder holds the car gives no echo (99 stages have such placements over 3 m). Open.
+  vegetation placements over 1 m are more than twice as long as thick, 11 stages have them over 3 m. The echoes take the
+  same footprint ("Roadside reflections").
 - What the stages give the verge (2026-11-12, `rbr-render` example `verge_survey`: the ground's surface every 5 m
   along the driveline at 4, 6 and 9 m to each side, and the `.trk`'s bush and bendable-tree placements within 8 m;
   one variant a map). 479 of the 501 installed classic maps read (19 `.col` encrypted): grass is 20 % or more of

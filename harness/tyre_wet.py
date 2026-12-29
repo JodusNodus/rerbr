@@ -13,6 +13,8 @@ import numpy as np
 
 from rally_wot import load_telemetry
 
+RADIUS = 6371000
+
 
 def trajectory(root, year, ss, driver):
     return track(root / f"espana-{year}", ss, driver, (1.4, 41.4))
@@ -23,8 +25,8 @@ def track(folder, ss, driver, origin):
     a = np.array([(r["t"], *r["pos"]) for r in load_telemetry(path)])
     t, lon, lat = a[np.r_[True, np.diff(a[:, 0]) > .02]].T
     # Common local origin for all passes. Work at 10 Hz with half-second smoothing.
-    x = np.radians(lon - origin[0]) * 6371000 * np.cos(np.radians(origin[1]))
-    y = np.radians(lat - origin[1]) * 6371000
+    x = np.radians(lon - origin[0]) * RADIUS * np.cos(np.radians(origin[1]))
+    y = np.radians(lat - origin[1]) * RADIUS
     grid = np.arange(0, t[-1] - t[0], .1)
     p = np.convolve(np.interp(grid, t - t[0], x + 1j * y), np.ones(5) / 5, "same")
     gap = np.diff(t)[np.clip(np.searchsorted(t - t[0], grid) - 1, 0, len(t) - 2)]
@@ -64,11 +66,14 @@ def circle(arc, speed):
     return speed**2 / (9.81 * radii.mean()), radii.std()
 
 
+def nearest(p, point):
+    return abs(p - point).argmin()
+
+
 def matched(trace, point, sign, half):
     p, v, g, clean = trace
-    distance = abs(p - point)
-    i = distance.argmin()
-    if not clean[i] or distance[i] > 10 or sign * g[i] <= 0 or v[i] < 8:
+    i = nearest(p, point)
+    if not clean[i] or abs(p[i] - point) > 10 or sign * g[i] <= 0 or v[i] < 8:
         return None
     return abs(g[i]), v[i] * 3.6, *circle(p[i-half:i+half+1], v[i])
 
