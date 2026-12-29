@@ -18,6 +18,7 @@
 //! The particles live in the stage's [`Simulation`] pools of their own, drawn lit and soft like the rest, with
 //! sprites drawn here ([`sprites`]).
 
+pub(crate) mod clumps;
 pub mod dust;
 pub mod front;
 pub mod ground;
@@ -185,6 +186,7 @@ pub const NEUTRAL_DUST: [f32; 3] = [0.7, 0.66, 0.6];
 /// The spray's pools in the simulation and each wheel's carried fraction of a particle per pool.
 #[derive(Debug, Clone)]
 pub struct WheelSpray {
+    pub(crate) clumps: clumps::Clumps,
     pools: [usize; POOLS.len()],
     carry: [[f32; POOLS.len()]; 4],
     /// The dry-dust emission since the last drain ([`WheelSpray::take_births`]), for the volumetric fog's dust
@@ -275,6 +277,7 @@ impl WheelSpray {
     pub fn new(sim: &mut Simulation, dust: [f32; 3], map: Option<Arc<Field>>, film: bool) -> WheelSpray {
         let pools = POOLS.map(|pool| sim.put_pool(def(pool, dust)));
         WheelSpray {
+            clumps: clumps::Clumps::default(),
             pools,
             carry: [[0.0; POOLS.len()]; 4],
             births: Vec::new(),
@@ -293,6 +296,7 @@ impl WheelSpray {
 
     /// Back to nothing carried and dry wheels.
     pub fn clear(&mut self) {
+        self.clumps = clumps::Clumps::default();
         self.carry = [[0.0; POOLS.len()]; 4];
         self.births.clear();
         self.air = None;
@@ -315,6 +319,7 @@ impl WheelSpray {
     /// rubber is 0 to 1, so the slip comes from the mass flow ([`super::slip_of_mass`]); playback's rubber is the slip.
     /// Gives the splats of standing water the front tyres threw over the bonnet ([`BOW_SPLATS`]).
     pub fn feed(&mut self, sim: &mut Simulation, payloads: &[TyreParticles], pose: &Pose, dt: f32, game: bool) -> f32 {
+        self.clumps.advance(dt);
         let speed = pose.velocity.length();
         let forward = pose.velocity.try_normalize().unwrap_or(pose.side.cross(pose.up));
         let air = front::wake(self.air, pose.velocity, dt);
@@ -342,6 +347,7 @@ impl WheelSpray {
                     .then(|| front::slide(edges, Vec3::from(p.velocity), pose.up).unwrap_or((out, 0.0))),
             };
             let wheel = p.wheel as usize;
+            self.clumps.contact(wheel, &w, here.ground, dt);
             let splashing = if here.film { here.standing * FILM_SPLASH } else { here.standing };
             (standing[wheel], water[wheel]) = (splashing, here);
             if standing[wheel] - self.standing[wheel] >= BURST_RISE {
@@ -976,6 +982,21 @@ mod tests {
         assert!((through - BOW_SPLATS * 0.01).abs() < 1e-6, "running through: {through}");
         assert_eq!(feed(0, 0.04), 0.0, "a wet rut's film throws none over the bonnet");
         assert_eq!(feed(2, 0.0) + feed(2, 0.5), 0.0, "a rear tyre's splash stays behind");
+    }
+
+    #[test]
+    fn spinning_on_snow_throws_clumps_even_at_rest_and_clearing_a_seek_drops_them() {
+        let mut sim = Simulation::empty(1);
+        let mut spray = WheelSpray::new(&mut sim, NEUTRAL_DUST, None, false);
+        let snow = ground::by_name("SnowOnIce_Deep");
+        let loose = ground::by_name("Gravel_Medium_Deep_Dry");
+        spray.clumps.contact(2, &throw(0.0, 0.0), snow, 0.1);
+        spray.clumps.contact(2, &throw(10.0, 12.0), loose, 0.1);
+        assert!(spray.clumps.live.is_empty());
+        spray.clumps.contact(2, &throw(0.0, 12.0), snow, 0.1);
+        assert!(!spray.clumps.live.is_empty());
+        spray.clear();
+        assert!(spray.clumps.live.is_empty());
     }
 
     #[test]

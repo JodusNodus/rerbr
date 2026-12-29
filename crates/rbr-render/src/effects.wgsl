@@ -204,3 +204,33 @@ fn phase(c: f32, g: f32) -> f32 {
     let g2 = g * g;
     return (1.0 - g2) / pow(1.0 + g2 - 2.0 * g * c, 1.5);
 }
+
+// The signed distance from `p` to the box `lo`..`hi`.
+fn box_distance(p: vec3<f32>, lo: vec3<f32>, hi: vec3<f32>) -> f32 {
+    let q = abs(p - (lo + hi) * 0.5) - (hi - lo) * 0.5;
+    return length(max(q, vec3<f32>(0.0))) + min(max(q.x, max(q.y, q.z)), 0.0);
+}
+
+// The in-car views draw nothing inside the car's body or cabin (`particles::cabin::CabinMask::shown`, `CABIN_EDGE` its
+// `EDGE`): the wheels' spray would show through the interior's gaps, while outside the doors and over the bonnet it
+// is what a driver sees. Without the car's shape, nothing within the cabin's reach of the eye (as the rain in
+// `rain.wgsl`).
+const CABIN_EDGE: f32 = 0.15;
+fn cabin_shown(world: vec3<f32>) -> f32 {
+    if (effects.ambient.w <= 0.0) {
+        return 1.0;
+    }
+    if (effects.cabin_box[0].w <= 0.0) {
+        return smoothstep(effects.ambient.w, effects.ambient.w + 0.5, distance(world, effects.eye.xyz));
+    }
+    let p = (effects.cabin_from_stage * vec4<f32>(world, 1.0)).xyz;
+    let body = box_distance(p, effects.cabin_box[0].xyz, effects.cabin_box[1].xyz);
+    let room = box_distance(p, effects.cabin_box[2].xyz, effects.cabin_box[3].xyz);
+    return smoothstep(0.0, CABIN_EDGE, min(body, room));
+}
+
+// Linear light on airborne particles in the stage's units.
+const PARTICLE_PI: f32 = 3.14159265;
+fn particle_daylight(sky: f32, sun: f32, lamps: vec3<f32>) -> vec3<f32> {
+    return effects.day_sky.rgb * sky + effects.day_sun.rgb * sun + lamps * effects.day_sun.w / PARTICLE_PI;
+}

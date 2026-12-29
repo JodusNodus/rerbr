@@ -145,7 +145,6 @@ const DUST_BOUNCE: f32 = 0.8;
 const NEGLIGIBLE: f32 = 0.001;
 // The share of the lamps' glow a wisp takes: its great size would hold the tail lamps' red as a blot.
 const WISP_LAMPS: f32 = 0.2;
-const PARTICLE_PI: f32 = 3.14159265;
 
 // A lattice point's value, 0 to 1, the same on every GPU: "Hash without Sine" (`hash13`), Copyright (c) 2014 David
 // Hoskins, MIT (`notes/references/hash-without-sine/LicenseText.txt`; `hash` in `shader.wgsl`).
@@ -164,30 +163,6 @@ fn soft_noise(p: vec3<f32>) -> f32 {
     let b = mix(mix(soft_hash(i + vec3<f32>(0.0, 0.0, 1.0)), soft_hash(i + vec3<f32>(1.0, 0.0, 1.0)), u.x),
         mix(soft_hash(i + vec3<f32>(0.0, 1.0, 1.0)), soft_hash(i + vec3<f32>(1.0, 1.0, 1.0)), u.x), u.y);
     return mix(a, b, u.z);
-}
-
-// The signed distance from `p` to the box `lo`..`hi`.
-fn box_distance(p: vec3<f32>, lo: vec3<f32>, hi: vec3<f32>) -> f32 {
-    let q = abs(p - (lo + hi) * 0.5) - (hi - lo) * 0.5;
-    return length(max(q, vec3<f32>(0.0))) + min(max(q.x, max(q.y, q.z)), 0.0);
-}
-
-// The in-car views draw nothing inside the car's body or cabin (`particles::cabin::CabinMask::shown`, `CABIN_EDGE` its
-// `EDGE`): the wheels' spray would show through the interior's gaps, while outside the doors and over the bonnet it
-// is what a driver sees. Without the car's shape, nothing within the cabin's reach of the eye (as the rain in
-// `rain.wgsl`).
-const CABIN_EDGE: f32 = 0.15;
-fn cabin_shown(world: vec3<f32>) -> f32 {
-    if (effects.ambient.w <= 0.0) {
-        return 1.0;
-    }
-    if (effects.cabin_box[0].w <= 0.0) {
-        return smoothstep(effects.ambient.w, effects.ambient.w + 0.5, distance(world, effects.eye.xyz));
-    }
-    let p = (effects.cabin_from_stage * vec4<f32>(world, 1.0)).xyz;
-    let body = box_distance(p, effects.cabin_box[0].xyz, effects.cabin_box[1].xyz);
-    let room = box_distance(p, effects.cabin_box[2].xyz, effects.cabin_box[3].xyz);
-    return smoothstep(0.0, CABIN_EDGE, min(body, room));
 }
 
 @fragment
@@ -288,7 +263,7 @@ fn fs_soft(in: Out) -> @location(0) vec4<f32> {
         // the day's light, so dust under an overcast or a fog is as bright against the ground as the ground's light
         // makes it, not the game's ambient through the particles' tone curve.
         let albedo = to_linear(texel.rgb * in.color.rgb);
-        let e = effects.day_sky.rgb * sky + effects.day_sun.rgb * sun + lamps * effects.day_sun.w / PARTICLE_PI;
+        let e = particle_daylight(sky, sun, lamps);
         rgb = pow(albedo * e, vec3<f32>(1.0 / 2.2));
     } else {
         rgb = graded(texel.rgb * in.color.rgb * (effects.ambient.rgb * sky + effects.sun_colour.rgb * sun + lamps));
