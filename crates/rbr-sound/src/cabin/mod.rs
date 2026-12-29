@@ -123,7 +123,7 @@ pub(crate) fn mute(command: &mut Command) {
         | Command::Extra { extra: Extra::CabinWind, gain, .. }
         | Command::Hit { shot: Shot::Grus(_), gain, .. } => *gain = 0.0,
         Command::Tyre { material: Material::Tarmac, skid: true, gain, .. } => *gain *= SQUEAL,
-        Command::Loop { voice: Loop::Turbo, gain, .. } | Command::Effect { shot: Shot::BlowOff, gain, .. } => {
+        Command::Loop { voice: Loop::Turbo, gain, .. } | Command::Effect { shot: Shot::BlowOff(_), gain, .. } => {
             *gain *= TURBO;
         }
         Command::Tyre { gain, .. } => *gain = 0.0,

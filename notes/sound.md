@@ -709,7 +709,7 @@ pops (`/tmp/discless-world/`). Loops wrap at 0.00xRMS (baked crossfades); render
 
 The user's ElevenLabs takes (64 in two batches, 48 kHz stereo, `~/Projects/rerbr-sound-sources/elevenlabs/`, outside
 the repo; made on a paid plan, `sounds/CREDITS.md`) replace the rejected disc-less fill. `scripts/make-elevenlabs-set.py`
-builds `sounds/elevenlabs/` (164 mono 16-bit 44.1 kHz WAVs, 7.0 MB) from `scripts/elevenlabs-set.tsv`, one row per
+builds `sounds/elevenlabs/` (166 mono 16-bit 44.1 kHz WAVs, 7.0 MB) from `scripts/elevenlabs-set.tsv`, one row per
 file: cut, high/low-pass, shelf, playback rate, fades, loop end searched within 40 ms for the best match and
 crossfaded, level. Deterministic (rebuilt twice, same bytes). `scripts/elevenlabs-candidates.tsv` builds the
 candidates the user has not chosen (not embedded).
@@ -804,7 +804,7 @@ domenicodr's CC0; the dry scrape stays). Rows built alone (the 2026-12-07 takes 
 - Squeaks: the take's nine creaks at 0.92 and 1.08, stored at twice the rate (`squeak` plays at 0.5).
 - `grus_inside`: the take's seven clean hits at 1, 0.9 and 1.1, at most 0.2 s; 16 and 18 stay 2.4 and 3.7 dB under
   (single hits against retail's multi-stone files).
-- Blow-off: 1.6 s of the hiss (was 0.2 s), its loudest 0.2 s at the old RMS.
+- Blow-off: 1.6 s of the hiss; replaced on 2026-12-29 ("Ours for everyone").
 - Still 1.02's with the install (`replace_perfect` unchanged): all of these but the wipers. Not judged by ear.
 
 ## Extras, cues and the frame context (ours, 2026-12-07, branch `sound/architecture`)
@@ -1104,9 +1104,18 @@ The user's labels on the listening page (37 perfect, 2 ok, 17 bad, 12 not labell
 - Ours now: turbo, gear changes, driveshaft clunks, dog rings, ignition, cooler, tarmac roll, wetness, off-road rattles, grunts,
   wind, birds, bird hit, the siren; grass, brush, the tarmac squeal, the in-car rain and the countdown and damage calls (ours in both banks
   already); the extras, so their cues run on every install.
-- Still 1.02's from `audio.dat`: transmission whine and underbody rumble (ok); blow-off valve, pops, bangs, engine fire, gravel and
-  snow loops, helicopter (bad); stones, squeaks and crashes (not labelled); the engine. The gains, distances
+- Still 1.02's from `audio.dat`: transmission whine and underbody rumble (ok); pops, bangs, engine fire, gravel and
+  snow loops (bad); stones, squeaks and crashes (not labelled); the engine. The gains, distances
   and the mix come from the install as before.
+- Ours too since 2026-12-29, measured against recordings (`references/world`: `heli.py`, `bov.py`; nothing of them ships):
+  - Helicopter: five over rallies beat at 17-22 Hz, 0.1-0.4 deep, most of the energy at 250 Hz to 1 kHz. Ours beats at 17.8 Hz
+    with that balance; 1.02's at 13 Hz with silence between the blows (1.1 deep).
+  - Blow-off: nine real valves heard outside last 60-250 ms within 6 dB of their top and 90-330 ms more to -12 dB, with 2 and
+    4 kHz loudest (-4 dB each), 8 kHz -8, 16 kHz -20. Three takes at that tone and decay, in turn; 1.02's is right in length but
+    10 dB too bright, our last take 1.6 s and brighter still. It falls off with distance as the exhaust does: at 1.02's 2 to 40 m
+    neither rose over the car at all from the chase camera; now 5-7 dB in the top octave on a Sierra, 1-4 dB on a Fabia Rally2.
+    In the car it stays unheard, as in 17 onboards of turbo cars: no whistle, valve or flutter there tells them from the 10
+    without a turbo, so the cabin keeps its turbo level.
 - Labelled bad and not in 1.02, removed (2026-12-13, user: "first of the bad ones, that aren't in the original, just remove
   them"): puddle splashes (with the gush that ducked the swish and hiss under them), body scrape (the loop; its impacts and the
   body slide's gravel loop stay), windscreen splats (with the glass model's `splatted` queue) and the `Mud` extra (with

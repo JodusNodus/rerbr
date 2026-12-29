@@ -94,7 +94,7 @@ const IGNITION: &[u8] = set!("ignition");
 const GEAR_CHANGES: [&[u8]; 3] = set!("gear"; 1 2 3);
 const TRANSMISSION: &[u8] = set!("transmission");
 const TURBO: &[u8] = set!("turbo");
-const BLOW_OFF: &[u8] = set!("blow_off");
+const BLOW_OFFS: [&[u8]; 3] = set!("blow_off"; 1 2 3);
 const DRIVE_SHAFTS: [&[u8]; 13] = set!("driveshaft"; 1 2 3 4 5 6 7 8 9 10 11 12 13);
 const DOG_RINGS: [&[u8]; 8] = set!("dogring"; 1 2 3 4 5 6 7 8);
 const EXHAUST_POPS: [&[u8]; 11] = set!("epop"; 1 2 3 4 5 6 7 8 9 10 11);
@@ -305,7 +305,7 @@ pub struct CarBank {
     pub engine: Arc<eng::Engine>,
     pub transmission: Wave,
     pub turbo: Wave,
-    pub blow_off: Wave,
+    pub blow_off: Vec<Wave>,
     pub gear_changes: Vec<Wave>,
     /// The tyre loops by material (gravel, tarmac, snow), normal then skid (`TIRE::SURFACES`; tarmac's skid ours,
     /// [`SKID_TARMAC`]); disc-less, our embedded rolling/skid loops ([`ROLL_GRAVEL`] et al.).
@@ -473,11 +473,14 @@ impl CarBank {
 
     /// The install's bank with the voices labelled perfect on the listening page (`scripts/sound-listen.sh`,
     /// `notes/sound.md` "Listening page") ours in place of 1.02's, for everyone: no sample of the install's plays for
-    /// them. Every other voice stays as it was: the ones labelled ok or bad, the unlabelled, and the engine.
+    /// them, nor for those where ours measures closer to recordings of the real thing (the valve, the helicopter, the
+    /// siren). Every other voice stays as it was: the ones labelled ok or bad, the unlabelled, and the engine.
     fn replace_perfect(self, ours: CarBank) -> CarBank {
         CarBank {
             extras: ours.extras,
             turbo: ours.turbo,
+            blow_off: ours.blow_off,
+            helicopter: ours.helicopter,
             gear_changes: ours.gear_changes,
             drive_shafts: ours.drive_shafts,
             dog_rings: ours.dog_rings,
@@ -518,7 +521,7 @@ impl CarBank {
             }),
             transmission: embedded(TRANSMISSION)?,
             turbo: embedded(TURBO)?,
-            blow_off: embedded(BLOW_OFF)?,
+            blow_off: all(&BLOW_OFFS)?,
             gear_changes: all(&GEAR_CHANGES)?,
             surfaces: [
                 [embedded(ROLL_GRAVEL)?, embedded(SKID_GRAVEL)?],
@@ -645,7 +648,7 @@ impl CarBank {
             engine,
             transmission: wave("CAR::TRANSMISSION", "Transmission")?,
             turbo: wave("CAR::OTHER", "Turbo")?,
-            blow_off: wave("CAR::OTHER", "Valve")?,
+            blow_off: vec![wave("CAR::OTHER", "Valve")?],
             gear_changes: (1..=3)
                 .map(|k| wave("CAR::TRANSMISSION", &format!("GearChange{k}")))
                 .collect::<Result<_, _>>()?,
@@ -797,7 +800,10 @@ mod tests {
             CarBank::load_with(&data, 0, true).unwrap(),
         );
         // Ours, whatever the install has (`replace_perfect`).
-        assert_eq!(played.turbo, ours.turbo);
+        assert_eq!(
+            (&played.turbo, &played.blow_off, &played.helicopter),
+            (&ours.turbo, &ours.blow_off, &ours.helicopter)
+        );
         assert_eq!(
             (&played.gear_changes, &played.drive_shafts, &played.dog_rings),
             (&ours.gear_changes, &ours.drive_shafts, &ours.dog_rings)
@@ -814,16 +820,13 @@ mod tests {
         assert!(names(&install).is_empty());
         assert_eq!(names(&played), crate::extras::Extra::ALL);
         // 1.02's, as before: the ones labelled ok or bad and the unlabelled.
-        assert_eq!(
-            (&played.transmission, &played.blow_off, &played.rumble),
-            (&install.transmission, &install.blow_off, &install.rumble)
-        );
+        assert_eq!((&played.transmission, &played.rumble), (&install.transmission, &install.rumble));
         assert_eq!(
             (&played.exhaust_pops, &played.pops, &played.bangs, &played.fire),
             (&install.exhaust_pops, &install.pops, &install.bangs, &install.fire)
         );
         assert_eq!((&played.surfaces[0], &played.surfaces[2]), (&install.surfaces[0], &install.surfaces[2]));
-        assert_eq!((&played.helicopter, &played.wiper), (&install.helicopter, &install.wiper));
+        assert_eq!(&played.wiper, &install.wiper);
         assert_eq!((&played.grus, &played.squeaks, &played.ranged), (&install.grus, &install.squeaks, &install.ranged));
         assert!(played.grus_inside.is_empty());
         assert_eq!((played.engine.banks.len(), &played.gains), (install.engine.banks.len(), &install.gains));

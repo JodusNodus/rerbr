@@ -251,8 +251,6 @@ enum Place {
     Flat,
 }
 
-/// The blow-off valve's distances (`+0x78` 2, then `+0x74` 40, as called).
-const BLOW_OFF_DISTANCES: (f32, f32) = (2.0, 40.0);
 /// The tyre loops' distances on the software path (`CTireSnd::M6cb0` 0x4d6cb0: `+0x78` 10, then `+0x74` 40 on each
 /// wheel's two surface voices), which `E30MixerBase::Mce250` reads from the voice's own fields (`+0x80` min, `+0x7c`
 /// max), so 1.02 and NGP play them alike. The hardware path (`M69a0` 0x4d69a0, 0x21 or more free hardware channels)
@@ -432,7 +430,7 @@ fn loop_source(voice: Loop) -> Option<Source> {
 /// voices.
 fn source(shot: Shot) -> Option<Source> {
     match shot {
-        Shot::BlowOff | Shot::Ignition | Shot::Fire => Some(Source::Engine),
+        Shot::BlowOff(_) | Shot::Ignition | Shot::Fire => Some(Source::Engine),
         Shot::ExhaustPop(_) | Shot::Pop(_) | Shot::Bang(_) => Some(Source::Exhaust),
         Shot::GearChange | Shot::DogRing(_) | Shot::Offroad(_) => Some(Source::Gearbox),
         Shot::Grus(_) | Shot::Squeak(_) | Shot::Bottoming(_) | Shot::DriveShaft(_) => Some(Source::Floor),
@@ -473,7 +471,7 @@ impl Mixer {
         ]);
         let materials = [Material::Gravel, Material::Tarmac, Material::Snow];
         let banks = Banks {
-            blow_off: shared(std::slice::from_ref(&bank.blow_off)),
+            blow_off: shared(&bank.blow_off),
             gear_changes: shared(&bank.gear_changes),
             offroad: shared(&bank.offroad),
             ranged: shared(&bank.ranged),
@@ -650,7 +648,8 @@ impl Mixer {
             Place::Exhaust => d.exhaust,
             Place::Flat => return 1.0,
             Place::Tire => return SOFTWARE_TIRE_SCALE * software_gain(distance, TIRE_DISTANCES),
-            Place::BlowOff => BLOW_OFF_DISTANCES,
+            // Ours: it falls off with the rest of the car. 1.02's 2 to 40 m (as called) leaves it unheard from outside.
+            Place::BlowOff => d.exhaust,
             // `CCollisionSnd::Vf64` (0x4b2ed0) calls `+0x78` with the min (0x4b2f9c), then `+0x74` with the max (0x4b2fa7).
             Place::Ranged => d.ranged,
             Place::Offroad => OFFROAD_DISTANCES,
@@ -918,7 +917,7 @@ impl Mixer {
             Shot::WiperDown => (&self.banks.wiper, 2, None),
             Shot::WiperWet(i) => (&self.banks.wiper_wet, i, None),
             Shot::WiperDry(i) => (&self.banks.wiper_dry, i, None),
-            Shot::BlowOff
+            Shot::BlowOff(_)
             | Shot::Grus(_)
             | Shot::Squeak(_)
             | Shot::Bottoming(_)
@@ -965,7 +964,7 @@ impl Mixer {
             Shot::Pop(i) => (&self.banks.pops, i, Place::ExhaustPop, Some(Family::Pop)),
             Shot::Bang(i) => (&self.banks.bangs, i, Place::ExhaustPop, Some(Family::Bang)),
             Shot::Fire => (&self.banks.fire, 0, Place::Fire, Some(Family::Fire)),
-            Shot::BlowOff => (&self.banks.blow_off, 0, Place::BlowOff, Some(Family::BlowOff)),
+            Shot::BlowOff(i) => (&self.banks.blow_off, i, Place::BlowOff, Some(Family::BlowOff)),
             Shot::Ignition => (&self.banks.ignition, 0, Place::Ignition, Some(Family::Ignition)),
             _ => return None,
         })

@@ -46,7 +46,7 @@ fn voices(retail: &CarBank, ours: &CarBank) -> Vec<Voice> {
 
     add("Drivetrain", "transmission", "Transmission whine", one(&retail.transmission), one(&ours.transmission));
     add("Drivetrain", "turbo", "Turbo whistle", one(&retail.turbo), one(&ours.turbo));
-    add("Drivetrain", "blow_off", "Blow-off valve", one(&retail.blow_off), one(&ours.blow_off));
+    add("Drivetrain", "blow_off", "Blow-off valve", &retail.blow_off, &ours.blow_off);
     add("Drivetrain", "gear", "Gear changes", &retail.gear_changes, &ours.gear_changes);
     add("Drivetrain", "driveshaft", "Driveshaft clunks", &retail.drive_shafts, &ours.drive_shafts);
     add("Drivetrain", "dogring", "Dog rings", &retail.dog_rings, &ours.dog_rings);

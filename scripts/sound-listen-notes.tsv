@@ -7,7 +7,7 @@
 @Co-driver	unjudged		1.02's own co-driver voice is not loaded (decision 2026-12-03: it cannot say all the pacenotes), so there is nothing of 1.02's to set against these.
 transmission	unjudged	Gearbox and diff whine, a loop pitched by the gear's speed.	Our take's 955 Hz whine is moved to 742 Hz, the pitch of 1.02's loop, because the mixer's pitch is a rate on the sample. Level, brightness and the octave bands are within a dB or two. Not judged by ear.
 turbo	kept	Turbo whistle, pitched by the shaft speed.	Your label: perfect (2026-12-13). Ours plays for everyone; 1.02's sample is not used. Our 600 Hz whistle is moved to 2 kHz for the same reason (1.02's dominant tone is 2007 Hz, ours 1962). Level and brightness match. Not judged by ear.
-blow_off	unjudged	The hiss when the throttle closes on boost.	Replaced 2026-12-14 by your new take (notes/sound.md "Replaced takes"); not heard yet. Ours plays only in our set: 1.02's with the install.
+blow_off	unjudged	The hiss when the throttle closes on boost.	Three new takes, 2026-12-29, at the tone and length of nine real valves (notes/sound.md "Ours for everyone"); not heard yet. Ours plays for everyone; 1.02's sample is not used.
 gear	kept	A gear change's clunk.	Your label: perfect (2026-12-13). Ours plays for everyone; 1.02's sample is not used.
 driveshaft	kept	Only with a broken driveshaft: a clunk as each wheel turns.	Your label: perfect (2026-12-13). Ours plays for everyone; 1.02's sample is not used.
 dogring	kept	Dog-box rings engaging on a gear change, in the car.	Your label: perfect (2026-12-13). Ours plays for everyone; 1.02's sample is not used.
@@ -39,7 +39,7 @@ rain	kept	Rain heard inside the car: light, then heavy.	Your label: perfect (202
 wind	kept	Wind, by speed in the car, by cloud outside.	Your label: perfect (2026-12-13). Ours plays for everyone; 1.02's sample is not used. Before the tone match it was 34 dB brighter than 1.02's (notes); now 271 Hz centroid against 276. Not judged by ear.
 bird	kept	Birdsong from cameras outside the car.	Your label: perfect (2026-12-13). Ours plays for everyone; 1.02's sample is not used.
 siren	unjudged	The siren, trackside camera only.	1.02's file is a fan's air horn, whatever its name, so ours is the crowd's air horn since 2026-12-29. Ours plays for everyone; 1.02's sample is not used.
-helicopter	unjudged	The rescue helicopter's hover loop.	Replaced 2026-12-14 by your new take (notes/sound.md "Replaced takes"); not heard yet. Ours plays only in our set: 1.02's with the install.
+helicopter	unjudged	The rescue helicopter's hover loop.	Your take of 2026-12-14; not heard yet. Measured closer to real helicopters over rallies than 1.02's (notes/sound.md), so ours plays for everyone since 2026-12-29.
 bird_hit	kept	The scripted bird strike.	Your label: perfect (2026-12-13). Ours plays for everyone; 1.02's sample is not used.
 countdown	kept	The go, then one, two, three.	Your label: perfect (2026-12-13). Ours plays for everyone; 1.02's sample is not used. Both columns are the built-in voice (Kokoro bm_daniel, levelled to -12 dBFS RMS). Transcribed with Whisper, not checked by ear.
 damage	kept	The damage calls: battery, steering, engine, brakes, water temperature, suspension, fire, gearbox.	Your label: perfect (2026-12-13). Ours plays for everyone; 1.02's sample is not used. Both columns are the built-in voice, as the countdown. Transcribed with Whisper, not checked by ear.

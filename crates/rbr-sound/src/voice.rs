@@ -38,8 +38,8 @@ pub enum Loop {
 pub enum Shot {
     /// `CAR::TRANSMISSION GearChange1-3`, one at random.
     GearChange,
-    /// `CAR::OTHER Valve`.
-    BlowOff,
+    /// `CAR::OTHER Valve`; ours has several, by index.
+    BlowOff(usize),
     /// `CAR::OTHER Offroad1-7`, by index.
     Offroad(usize),
     /// `IMPACT::RANGED Snd0-19`, by index.

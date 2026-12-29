@@ -115,6 +115,8 @@ pub struct Car {
     turbo_flow: f32,
     /// The blow-off valve is armed (`+0x41690`), and it has played since its volume was last at 0.1 or below (ours).
     blow_off: bool,
+    /// The valve's openings so far, which take its samples in turn.
+    openings: usize,
     vented: bool,
     /// The smoothed gearbox and diff loads and pitches (ours, [`WHINE_SMOOTH`]); `None` before the first step.
     whine: Option<[f32; 4]>,
@@ -213,8 +215,9 @@ impl Car {
             self.blow_off = false;
             if volume > BLOW_OFF_OFF {
                 self.vented = true;
+                self.openings += 1;
                 out.push(Command::Effect {
-                    shot: Shot::BlowOff,
+                    shot: Shot::BlowOff(self.openings),
                     gain: volume * self.gains.blow_off * fade,
                     pitch: 1.0,
                     repeat: Repeat::IfIdle,
@@ -366,7 +369,8 @@ mod tests {
         s.engine[3] = 1.0f32.to_bits();
         s.engine[6] = 0.1f32.to_bits();
         let first = car.step(&s, true, &NgpSound::default(), true);
-        let blow_off = |out: &[Command]| out.iter().any(|c| matches!(c, Command::Effect { shot: Shot::BlowOff, .. }));
+        let blow_off =
+            |out: &[Command]| out.iter().any(|c| matches!(c, Command::Effect { shot: Shot::BlowOff(_), .. }));
         assert!(blow_off(&first));
         let (gain, pitch) = find(&first, Loop::Turbo);
         assert!((gain - 0.76923 * 0.2 * 0.1).abs() < 1e-5);

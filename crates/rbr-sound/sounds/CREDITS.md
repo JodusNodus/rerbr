@@ -26,7 +26,7 @@ synthesised (seeded NumPy, no source recording) or cut from the ElevenLabs takes
 
 ## ElevenLabs set (`sounds/elevenlabs/`)
 
-ElevenLabs Sound Effects, generated 2026-12-07 by the user from the prompts below (`PROMPTS.md` of the source folder,
+ElevenLabs Sound Effects, generated 2026-12-07 (later ones by their date) from the prompts below (`PROMPTS.md` of the source folder,
 kept outside the repo). Licence: ElevenLabs' paid plans, commercial use included (all takes were made on one, the user
 confirmed on 2026-12-28; a free plan's could not ship). Built by
 `scripts/make-elevenlabs-set.py` from the 48 kHz stereo takes, mixed to mono, one row per file in
@@ -54,7 +54,7 @@ tarmac squeal, the splashes, the scrape, the knocks, the in-car rain and the wip
 | `grass.wav` (every install) | `grass_01.wav` | 63: Car tyres rolling steadily over long dry grass: a constant soft swishing. |
 | `brush.wav` (every install) | `brush_01.wav` | 23: A car body pushing steadily through dense low bushes and grass: continuous swishing and rustling. |
 | `ignition.wav` | `starter_01.wav` | 25: A car starter motor cranking for one second, then stopping. No engine catching. |
-| `blow_off.wav` | `blow_off_02.wav` | the user's own prompt, text not recorded (2026-12-14 take, downloaded as `short_Blow-off_valve_#4-….wav`). |
+| `blow_off1.wav`, `blow_off2.wav`, `blow_off3.wav` | `blow_off_03.wav`, `blow_off_04.wav`, `blow_off_06.wav` | 2026-12-29: Turbo dump valve of a rally car heard from a few metres outside the car: one short sharp pshh of released air as the throttle snaps shut, an instant hard start, airy and mid-toned rather than thin, dying away within half a second. Dry, close, no engine, no music, no voices. |
 | `bird_hit.wav` | `bird_hit_01.wav` | 29: A small bird hitting a car windscreen: one soft feathery thump. |
 | `gear1.wav`, `gear2.wav`, `gear3.wav` | `gear_shift_01.wav` | 12: A sequential rally gearbox engaging the next gear: one hard short mechanical clack. |
 | `driveshaft1.wav` to `driveshaft13.wav` | `drivetrain_clunk_01.wav` | 13: A car's driveshaft and differential taking up slack under sudden load: one dull heavy metallic clunk. |

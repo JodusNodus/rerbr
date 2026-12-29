@@ -37,7 +37,7 @@ fn the_discless_bank_plays_the_world_and_effects() {
     assert!(bank.gear_changes.iter().all(sounding));
     assert!(sounding(&bank.transmission));
     assert!(sounding(&bank.turbo));
-    assert!(sounding(&bank.blow_off));
+    assert!(bank.blow_off.len() == 3 && bank.blow_off.iter().all(sounding));
     // Damage and wear: driveshafts, dog rings, pops, bangs, fire, cooler, grus, squeaks.
     assert_eq!(bank.drive_shafts.len(), 13);
     assert!(bank.drive_shafts.iter().all(sounding));
@@ -70,7 +70,8 @@ fn the_discless_bank_plays_the_world_and_effects() {
         .into_iter()
         .chain(&bank.birds)
         .chain(&bank.gear_changes)
-        .chain([&bank.transmission, &bank.turbo, &bank.blow_off])
+        .chain([&bank.transmission, &bank.turbo])
+        .chain(&bank.blow_off)
         .chain(&bank.drive_shafts)
         .chain(&bank.dog_rings)
         .chain(&bank.exhaust_pops)
