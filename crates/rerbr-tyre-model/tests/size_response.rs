@@ -1,5 +1,5 @@
 //! The brush's response to the tyre's stated size at a fixed compound and load (`notes/tyre-catalogue.md`).
-//! Print-only: `cargo test -p rerbr-tyre-model --test size_response -- --ignored --nocapture`.
+//! Print-only: `cargo test -p rerbr-tyre-model --test all size_response -- --ignored --nocapture`.
 //! Peak μ_y, μ_x, cornering stiffness (secant at 1°, per rad) and trail (at 0.5°) at 2/4/6 kN for widths
 //! 0.16/0.20/0.25 m and radii 0.28/0.31 m, 15 m/s, dry tarmac, default compound.
 

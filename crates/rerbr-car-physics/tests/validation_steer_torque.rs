@@ -3,7 +3,7 @@
 //! work of the load (independent of the axis and lever code), the scrub radius's pull under split-grip braking, and the
 //! pneumatic trail's collapse past the peak slip.
 
-mod validation_support;
+use crate::validation_support;
 use rerbr_car_contract::{CarControl, CarPhysics, GroundHit, SurfaceRead, WorldQuery};
 use rerbr_car_physics::support::{placed_pose, FlatPlane};
 use rerbr_car_physics::Car;

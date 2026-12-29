@@ -6,7 +6,7 @@
 //! It checks the mechanics: ratios, splits, which side each lock pushes, what sticks and what slips, the clutch's reaction on
 //! the crank. It cannot check the clutch's and locks' sizes, which both share.
 
-mod common;
+use crate::common;
 
 use rbr_car_spec::parts::DiffKind;
 use rbr_car_spec::Layout;

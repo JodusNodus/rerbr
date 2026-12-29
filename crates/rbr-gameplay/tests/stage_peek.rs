@@ -17,7 +17,7 @@ use rbr_recording::{Frame, Frames};
 use std::fmt::Debug;
 use std::path::PathBuf;
 
-mod common;
+use crate::common;
 use common::{peeked_f32, peeked_u32, read};
 
 const DRIVE: &str = "g7-tanner-corolla";

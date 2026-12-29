@@ -56,7 +56,7 @@ use rbr_physics::{car_body, rigid_body};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
 
-mod common;
+use crate::common;
 
 use common::hex;
 

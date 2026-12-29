@@ -10,7 +10,7 @@ use rbr_formats::{lsp, lsp_keys, lsp_tables};
 use std::collections::BTreeSet;
 use std::path::Path;
 
-mod common;
+use crate::common;
 
 use lsp::Node;
 

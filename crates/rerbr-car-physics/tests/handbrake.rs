@@ -3,7 +3,7 @@
 //! states no handbrake torque: the build's multiple of the rear service brakes) and, where `RBR_CAR_PACKS` or
 //! `RBR_RSF` name the installed packs, on the pack cars (rear, front and all-wheel drive) (which state it: NGP's pressure).
 
-mod validation_support;
+use crate::validation_support;
 use validation_support::*;
 
 use rbr_car_spec::car::Car as SpecCar;

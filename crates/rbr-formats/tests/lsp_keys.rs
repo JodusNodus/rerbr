@@ -22,7 +22,7 @@ use rbr_formats::{lsp, lsp_keys, lsp_keys_ngp, ngp};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-mod common;
+use crate::common;
 
 use lsp::Node;
 use lsp_keys::Class;

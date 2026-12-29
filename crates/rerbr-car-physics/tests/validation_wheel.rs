@@ -3,7 +3,7 @@
 //! ch. 5, 8: `f = sqrt((k_w + k_t) / m_u) / 2 pi` with the body held, a little above it with the body free), and the
 //! car dropped onto the plane or lifted by a step in it must come to rest at its static loads.
 
-mod validation_support;
+use crate::validation_support;
 use validation_support::*;
 
 use rerbr_car_contract::worlds::Flat;

@@ -12,7 +12,7 @@ use std::fmt::Write as _;
 use std::io::{Read, Write};
 use std::path::Path;
 
-mod common;
+use crate::common;
 
 #[test]
 fn all_retail_archives_read_with_valid_crc() {

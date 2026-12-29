@@ -3,7 +3,7 @@
 //! centre, the propeller shaft's torque presses the left wheel down, and links that aim at the anti-squat line hold the
 //! tail up (Gillespie, Fundamentals of Vehicle Dynamics, ch. 2, 7 and 8; Milliken & Milliken, ch. 17).
 
-mod common;
+use crate::common;
 
 use glam::{DVec3, Vec3};
 use rbr_car_spec::car::Car as SpecCar;

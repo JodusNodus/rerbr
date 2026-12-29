@@ -19,7 +19,7 @@ use std::path::PathBuf;
 use rbr_gameplay::race_clock::{AssistSettings, RaceClock};
 use rbr_recording::peek::{PeekFile, Probe, Record};
 
-mod common;
+use crate::common;
 use common::{peeked_f32, peeked_u32};
 
 /// One step's time in these runs.

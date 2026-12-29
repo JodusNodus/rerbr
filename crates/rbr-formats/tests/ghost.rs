@@ -5,7 +5,7 @@
 use rbr_formats::ghost::{Ghost, Sample, QUAT_SCALE};
 use std::path::Path;
 
-mod common;
+use crate::common;
 
 #[test]
 fn every_retail_ghost_parses_and_round_trips() {

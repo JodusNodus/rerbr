@@ -23,6 +23,34 @@ fn models() -> &'static [(&'static str, Params, Realistic)] {
     })
 }
 
+/// A model's steady torque at the pedal's tenths, 0 to 10, by rpm.
+type Pedals = Vec<(f64, [f64; 11])>;
+
+/// Every sample with its [`Pedals`] each 250 rpm from 1000 rpm (or idle, if lower) to the limit, run once.
+fn part_torques() -> impl Iterator<Item = (&'static (&'static str, Params, Realistic), &'static Pedals)> {
+    static TORQUES: OnceLock<Vec<Pedals>> = OnceLock::new();
+    let run = |(_, p, m): &(&str, Params, Realistic)| {
+        let from = first(p).min(1000.0);
+        (0..)
+            .map(|i| from + 250.0 * f64::from(i))
+            .take_while(|&n| n <= rpm(p.rev_limit))
+            .map(|n| (n, std::array::from_fn(|k| calibrate::part(m.spec(), n, k as f64 / 10.0).1.torque)))
+            .collect()
+    };
+    let torques = TORQUES.get_or_init(|| {
+        std::thread::scope(|s| {
+            let runs: Vec<_> = models().iter().map(|m| s.spawn(move || run(m))).collect();
+            runs.into_iter().map(|r| r.join().unwrap()).collect()
+        })
+    });
+    models().iter().zip(torques)
+}
+
+/// The first whole 250 rpm from idle up.
+fn first(p: &Params) -> f64 {
+    (rpm(p.idle_speed) / 250.0).ceil() * 250.0
+}
+
 fn rpm(w: f32) -> f64 {
     f64::from(w) * RPM
 }
@@ -127,49 +155,44 @@ fn the_overrun_cut_never_drives() {
 
 #[test]
 fn part_throttle_never_beats_wot_and_a_closed_pedal_holds_idle() {
-    for (name, p, m) in models() {
-        let spec = m.spec();
-        let idle = rpm(p.idle_speed);
-        let t = calibrate::part(spec, idle, 0.0).1.torque;
+    for ((name, p, m), torques) in part_torques() {
+        let t = calibrate::part(m.spec(), rpm(p.idle_speed), 0.0).1.torque;
         assert!(t.abs() < 1.0, "{name}: closed pedal at idle {t:.1}");
-        let mut n = 1000.0;
         // Up to the limiter's range: inside it the cut, not the pedal, sets the torque.
-        while n <= rpm(p.rev_limit) - rbr_engine::ecu::LIMITER_RANGE {
-            let wot = calibrate::wot(spec, n).1.torque;
-            for k in 0..10 {
-                let pedal = f64::from(k) / 10.0;
-                let t = calibrate::part(spec, n, pedal).1.torque;
-                assert!(t <= wot + 1e-3 * wot.abs() + 0.1, "{name} {n:.0} rpm pedal {pedal}: {t:.1} over WOT {wot:.1}");
+        let to = rpm(p.rev_limit) - rbr_engine::ecu::LIMITER_RANGE;
+        for (n, row) in torques.iter().filter(|(n, _)| (1000.0..=to).contains(n) && n % 500.0 == 0.0) {
+            let wot = row[10];
+            for (k, t) in row.iter().enumerate() {
+                assert!(*t <= wot + 1e-3 * wot.abs() + 0.1, "{name} {n:.0} rpm pedal {k}/10: {t:.1} over WOT {wot:.1}");
             }
-            n += 500.0;
         }
     }
 }
 
 fn dbw_turbos() -> impl Iterator<Item = &'static (&'static str, Params, Realistic)> {
-    models()
-        .iter()
-        .filter(|(_, p, m)| p.turbo && m.calibration().class.unwrap().actuation == rbr_engine::class::Actuation::Dbw)
+    models().iter().filter(|(_, p, m)| is_dbw_turbo(p, m))
+}
+
+fn is_dbw_turbo(p: &Params, m: &Realistic) -> bool {
+    p.turbo && m.calibration().class.unwrap().actuation == rbr_engine::class::Actuation::Dbw
 }
 
 /// The electronic gate's aim follows the plate, so a part pedal has one steady state whichever way it is approached.
 #[test]
 fn a_dbw_turbo_part_pedal_is_the_same_from_closed_and_from_wot() {
-    for (name, p, m) in dbw_turbos() {
+    for ((name, p, m), torques) in part_torques().filter(|((_, p, m), _)| is_dbw_turbo(p, m)) {
         let spec = m.spec();
-        let mut n = (rpm(p.idle_speed) / 250.0).ceil() * 250.0;
-        while n <= rpm(p.rev_limit) {
-            for k in 0..=10 {
-                let pedal = f64::from(k) / 10.0;
-                let up = calibrate::part(spec, n, pedal).1.torque;
-                let down = calibrate::steady(spec, &mut calibrate::wot(spec, n).0, n, pedal).torque;
+        for &(n, row) in torques.iter().filter(|(n, _)| *n >= first(p)) {
+            let wot = calibrate::wot(spec, n).0;
+            for (k, up) in row.into_iter().enumerate() {
+                let pedal = k as f64 / 10.0;
+                let down = calibrate::steady(spec, &mut wot.clone(), n, pedal).torque;
                 let band = 0.02 * up.abs().max(down.abs()) + 1.0;
                 assert!(
                     (up - down).abs() <= band,
                     "{name} {n:.0} rpm pedal {pedal}: {up:.1} from closed, {down:.1} from WOT"
                 );
             }
-            n += 250.0;
         }
     }
 }
@@ -212,17 +235,10 @@ fn a_spring_gate_spikes_about_a_psi() {
 /// The most net torque over rpm (from idle to the limiter) rises with the pedal on every sample.
 #[test]
 fn the_most_torque_rises_with_the_pedal() {
-    for (name, p, m) in models() {
-        let from = (rpm(p.idle_speed) / 250.0).ceil() * 250.0;
+    for ((name, p, _), torques) in part_torques() {
         let to = rpm(p.rev_limit) - rbr_engine::ecu::LIMITER_RANGE;
-        let most = |pedal: f64| {
-            (0..)
-                .map(|i| from + 250.0 * f64::from(i))
-                .take_while(|&n| n <= to)
-                .map(|n| calibrate::part(m.spec(), n, pedal).1.torque)
-                .fold(f64::MIN, f64::max)
-        };
-        let row: Vec<f64> = (0..=10).map(|k| most(f64::from(k) / 10.0)).collect();
+        let free = || torques.iter().filter(|(n, _)| (first(p)..=to).contains(n));
+        let row: Vec<f64> = (0..=10).map(|k| free().map(|(_, row)| row[k]).fold(f64::MIN, f64::max)).collect();
         assert!(row.windows(2).all(|w| w[1] > w[0]), "{name}: {row:.1?}");
     }
 }
@@ -494,9 +510,10 @@ fn a_launch_does_not_depend_on_the_step() {
 
 /// An engine built again for the same params takes the first one's calibration, bit for bit, and it is the
 /// calibration itself (a direct run, whose scans run side by side) that it equals; another params calibrate on their own.
+/// On the engine without a turbo, whose calibration is quick; the turbo's own bits are pinned in `cache.rs`.
 #[test]
 fn a_second_engine_of_the_same_params_has_the_first_calibration() {
-    let p = samples::turbo();
+    let p = samples::na();
     let (first, second) = (Realistic::new(&p), Realistic::new(&p));
     assert_eq!(format!("{:?}", first.spec()), format!("{:?}", second.spec()));
     assert_eq!(format!("{:?}", first.calibration()), format!("{:?}", second.calibration()));

@@ -5,8 +5,8 @@
 //!
 //! It checks the mechanics and the stepping, from the car's reads alone; not the tyres' or the springs' forces.
 
-mod common;
-mod validation_support;
+use crate::common;
+use crate::validation_support;
 
 use glam::{DMat3, DQuat, DVec3};
 use rerbr_car_contract::worlds::{Empty, Flat};

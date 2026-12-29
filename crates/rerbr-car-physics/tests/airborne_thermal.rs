@@ -8,7 +8,7 @@ use rerbr_car_contract::{CarControl, CarPhysics};
 use rerbr_car_physics::support::placed_pose;
 use rerbr_car_physics::Car;
 
-mod common;
+use crate::common;
 
 const DT: f32 = 0.007;
 

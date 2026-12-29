@@ -2,7 +2,7 @@
 //! synthetic car (every number from its spec: a plain AWD car with straight struts, `J = 1`, the library's tyre) and
 //! on the checks' car, the Golf II GTI 16V (`docs/cars.md`), its published figures.
 
-mod common;
+use crate::common;
 
 use rbr_car_spec::fixture::checks_spec;
 use rerbr_car_physics::figures::{figures, Figures, BRAKE_DECELERATIONS_G};

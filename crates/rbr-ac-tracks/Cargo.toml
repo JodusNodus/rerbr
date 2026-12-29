@@ -1,5 +1,6 @@
 [package]
 name = "rbr-ac-tracks"
+autotests = false
 version = "0.1.0"
 edition = "2021"
 description = "Assetto Corsa tracks as BTB stages: the KN5 and AI readers, and the import interface"
@@ -29,3 +30,6 @@ zip = { version = "9.0.1", default-features = false, features = ["deflate-flate2
 [dev-dependencies]
 rbr-ac-tracks = { path = ".", features = ["fixture"] }
 rbr-formats = { path = "../rbr-formats", features = ["fixture"] }
+
+[[test]]
+name = "all"

@@ -1,6 +1,6 @@
 //! The E38 solver passes (0x4fb7f0-0x4fca20) on hand-built solvers, with a host that logs the calls.
 
-mod common;
+use crate::common;
 
 use common::shared_mem;
 use rbr_physics::collision::contact_solver::{self, Correction, SolverContact};

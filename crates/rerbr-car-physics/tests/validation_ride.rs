@@ -8,7 +8,7 @@
 //! hub, which the tyre holds to the ground (Gillespie ch. 5, 8), and the characteristic equation is solved for its
 //! complex roots near the body's two modes.
 
-mod validation_support;
+use crate::validation_support;
 use validation_support::*;
 
 use rerbr_car_contract::{CarControl, CarPhysics};

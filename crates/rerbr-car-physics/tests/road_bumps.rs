@@ -1,7 +1,7 @@
 //! The surface's bumps under the wheels (`WorldQuery::bump`): the wheels' loads vary about the same mean, more on higher
 //! bumps, and what the car reads of the ground stays the mesh's.
 
-mod common;
+use crate::common;
 
 use rerbr_car_contract::{Bump, CarControl, CarPhysics, GroundHit, Patch, SurfaceRead, WorldQuery};
 use rerbr_car_physics::support::{placed_pose, FlatPlane};

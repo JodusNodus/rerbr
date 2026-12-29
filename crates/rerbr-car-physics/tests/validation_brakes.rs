@@ -2,7 +2,7 @@
 //! from 100 km/h with 30 s between, the pedal held where no wheel locks, the discs heating and the pad fading
 //! along the published curve (`rerbr_car_physics::brakes`: the rally pads' charts, Limpert's convection).
 
-mod validation_support;
+use crate::validation_support;
 use validation_support::*;
 
 use rerbr_car_contract::{CarControl, CarPhysics};
