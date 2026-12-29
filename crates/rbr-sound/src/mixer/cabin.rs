@@ -14,18 +14,23 @@ use crate::volumes::{Lever, Volumes};
 const FOLLOW: f32 = 0.03;
 
 /// A road's or the air's bands: where each sits, Hz, and its width.
-const BANDS: [(f32, f32); 4] = [(45.0, 0.6), (220.0, 0.7), (700.0, 0.7), (2100.0, 0.8)];
+const BANDS: [(f32, f32); 5] = [(45.0, 0.6), (220.0, 0.7), (700.0, 0.7), (2100.0, 0.8), (220.0, 0.7)];
 /// The first band's skirt falls off faster from here, Hz, to leave the engine's notes alone.
 const RUMBLE: f32 = 110.0;
+/// The last band is gravel's alone, the second cut off here, Hz: gravel rumbles far louder at 250 Hz than any other ground,
+/// and the wide skirt of so loud a band would be the loudest thing in the car up to 4 kHz.
+const GRAVEL: f32 = 300.0;
+/// A band a ground does not have.
+const NONE: f32 = f32::NEG_INFINITY;
 /// The top falls off through the shell and the helmet.
 const TOP: f32 = 4200.0;
 /// The four wheels together at [`ROAD_SPEED`], by ground: dB in the mix per band.
-const TARMAC: [f32; 4] = [-17.0, -35.0, -37.0, -47.0];
-const LOOSE: [f32; 4] = [-14.5, -18.5, -25.0, -28.0];
-const SNOW: [f32; 4] = [-20.0, -23.0, -33.0, -40.0];
+const TARMAC: [f32; 5] = [-17.0, -35.0, -37.0, -47.0, NONE];
+const LOOSE: [f32; 5] = [-14.5, NONE, -31.0, -37.0, -17.5];
+const SNOW: [f32; 5] = [-20.0, -23.0, -33.0, -40.0, NONE];
 const ROAD_SPEED: f32 = 28.0;
 /// Each band rises with this power of the speed.
-const ROAD_POWER: [f32; 4] = [1.0, 1.3, 1.5, 1.8];
+const ROAD_POWER: [f32; 5] = [1.0, 1.3, 1.5, 1.8, 1.3];
 /// A slide adds this much of a rolling road's level for each m/s, on tarmac and on loose ground.
 const SCRUB: [f32; 2] = [0.05, 0.12];
 /// The most a slide makes of it: a locked wheel at speed drowned the engine, where the loudest hundredth of 31 gravel cabins
@@ -36,7 +41,7 @@ const SCRUB_MOST: f32 = 2.0;
 const PATCH_HZ: f32 = 9.0;
 const PATCH: f32 = 0.45;
 /// The air round the car at [`AIR_SPEED`], as [`TARMAC`].
-const AIR: [f32; 4] = [-44.0, -41.0, -43.0, -49.0];
+const AIR: [f32; 5] = [-44.0, -41.0, -43.0, -49.0, NONE];
 const AIR_SPEED: f32 = 40.0;
 const AIR_POWER: f32 = 2.2;
 
@@ -44,12 +49,13 @@ const AIR_POWER: f32 = 2.2;
 #[derive(Debug, Clone)]
 struct Hiss {
     noise: Noise,
-    bands: [Biquad; 4],
+    bands: [Biquad; 5],
     rumble: Biquad,
+    gravel: Biquad,
     top: Biquad,
-    gains: [Gain; 4],
+    gains: [Gain; 5],
     /// Each band's own wander.
-    patches: [f32; 4],
+    patches: [f32; 5],
 }
 
 impl Hiss {
@@ -58,9 +64,10 @@ impl Hiss {
             noise: Noise(seed),
             bands: BANDS.map(|(hz, q)| Biquad::noise_band(rate, hz, q)),
             rumble: Biquad::low_pass(rate, RUMBLE, 0.7),
+            gravel: Biquad::low_pass(rate, GRAVEL, 0.7),
             top: Biquad::low_pass(rate, TOP, 0.7),
             gains: Default::default(),
-            patches: [0.0; 4],
+            patches: [0.0; 5],
         }
     }
 
@@ -68,13 +75,13 @@ impl Hiss {
         let x = self.noise.next();
         // A one-pole low-pass leaves noise at sqrt(k / 2) of its level.
         let wander = (6.0 / patch_k).sqrt();
-        let mut out = [0.0; 4];
+        let mut out = [0.0; 5];
         let bands = self.bands.iter_mut().zip(&mut self.gains).zip(&mut self.patches);
         for (out, ((band, gain), patch)) in out.iter_mut().zip(bands) {
             *patch += (self.noise.next() * wander - *patch) * patch_k;
             *out = band.run(x) * gain.next(k) * (PATCH * *patch).exp();
         }
-        self.rumble.run(out[0]) + self.top.run(out[1] + out[2] + out[3])
+        self.rumble.run(out[0]) + self.gravel.run(out[4]) + self.top.run(out[1] + out[2] + out[3])
     }
 }
 
@@ -467,7 +474,12 @@ mod tests {
     fn gravel_is_louder_than_tarmac_and_only_it_throws_stones() {
         let road = [false, true, false, false];
         let stones = [false, false, false, true];
-        assert!(db(&second(on(1.0), road)) > db(&second(on(0.0), road)) + 4.0);
+        let [gravel, tarmac] = [1.0, 0.0].map(|loose| second(on(loose), road));
+        assert!(db(&gravel) > db(&tarmac) + 1.5, "{} {}", db(&gravel), db(&tarmac));
+        // It rumbles: over 700 Hz the stones are what is heard, not a hiss that hides them.
+        let mut high = Biquad::high_pass(RATE as f32, 700.0, 0.7);
+        let hiss: Vec<f32> = gravel.iter().map(|&s| high.run(s)).collect();
+        assert!(db(&hiss) < db(&gravel) - 10.0, "{} {}", db(&hiss), db(&gravel));
         let thrown = second(on(1.0), stones);
         assert!(db(&second(on(0.0), stones)) < -100.0 && (-30.0..-15.0).contains(&db(&thrown)), "{}", db(&thrown));
         // Single hits: the peaks stand far over the mean.
