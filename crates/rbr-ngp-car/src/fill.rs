@@ -797,6 +797,7 @@ fn overlay(out: &mut Car, source: &Car) {
     out.driveline.shift_time_down = source.driveline.shift_time_down;
     out.driveline.clutch_capacity = source.driveline.clutch_capacity;
     out.steering.road_wheel_lock_rad = source.steering.road_wheel_lock_rad;
+    out.steering.assist = source.steering.assist;
     for g in 0..3 {
         let (d_out, d_src) = (out.driveline.diffs.get_mut(g), source.driveline.diffs.get(g));
         if d_out.preload_torque.is_none() {
