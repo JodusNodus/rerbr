@@ -898,6 +898,11 @@ A bus with nothing in it takes its level at once (`Tree::set_gain`): sliding the
 thump 11 dB over its idle, and a gear change or backfire after a silence began at an old level.
 
 - NGP's FMOD output sits 6.8 dB (car) and 8.8 dB (outside) above ours (not in code).
+- An automation's points lie on the property's own scale (a volume's fader, -42 to 10; the `MAP` gives dB), the way between two bent by the first's
+  shape (`rbr_formats::fmod::trace`). Until 2026-12-29 we went straight in dB: a crossfade from the closed to the open throttle's recordings lost 10 dB at
+  0.2 to 0.4 throttle (median of the 57 banks; the Fabia R5 28), now under 1. The bend's formula is ours: FMOD documents only its sign, and
+  the shape its editor gives a crossfade (0.2547) has equal power with it. Falls of 8 dB within a drive: 1 to 15 a minute before, 0 to 4 now, 0 in a public
+  video of the original with the same Fiesta Rally2 bank. The S-curve flag (724 points, all shape 0.5) as two mirrored halves is a guess.
 - One loudness for every bank (2026-12-26; user: the Alpine sounded much quieter than the rest, all cars should be in one range). The trims
   matched plain RMS at 2000 to 6500 rpm, which takes a low note for as loud as a high one: by the A-weighting the banks lay from -23 to -13 dB in
   the car, the A110 and the Golf at the quiet end. `fmod_loudness` weights as the ear now (`Ear`) and plays 3500 to 8000 rpm, where stages are
