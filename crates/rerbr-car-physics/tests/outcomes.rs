@@ -5,7 +5,8 @@
 mod common;
 
 use common::rig::{rig, rig_at};
-use rbr_car_spec::car::{Car as SpecCar, Source};
+use rbr_car_spec::car::{Car as SpecCar, Driveline, Source};
+use rbr_car_spec::Layout;
 use rerbr_car_contract::{CarControl, CarPhysics, CarPose, GroundHit, SurfaceRead, WorldQuery};
 use rerbr_car_physics::support::{accelerate, brake_from_100, placed_pose, FlatPlane, STEP};
 use rerbr_car_physics::{build_with, catalogue, defaults, BuildOptions, Car};
@@ -177,9 +178,23 @@ fn decisions() -> Vec<Row> {
 fn measure() -> Vec<Row> {
     let golf = rbr_car_spec::fixture::checks_spec().expect("the checks' car: scripts/checks-car.sh");
     let made = common::synthetic();
-    // The same as read from an NGP file, and with no figure of its struts or hubs, for what stands in then.
-    let mut bare = SpecCar { source: Some(Source::Ngp), ..common::synthetic() };
-    bare.corners = Default::default();
+    // Cars that leave out what a car may, one per layout, for what stands in then; the four-wheel-drive one's loss is an
+    // NGP file's, which has a rule of its own.
+    let bare = [(Layout::Fwd, "front"), (Layout::Rwd, "rear"), (Layout::Awd, "four")].map(|(layout, wheels)| {
+        let mut car = common::synthetic();
+        car.corners = Default::default();
+        car.source = (layout == Layout::Awd).then_some(Source::Ngp);
+        let stated = car.driveline.efficiency.filter(|_| layout == Layout::Awd);
+        car.driveline = Driveline {
+            layout: Some(layout),
+            efficiency: stated,
+            gear_engage_time: None,
+            gear_disengage_time: None,
+            shift_latency: None,
+            ..car.driveline
+        };
+        (format!("a {wheels}-wheel-drive car that states little"), car)
+    });
     let own = |set, kind: u32| of(set, kind).name.as_str();
     std::thread::scope(|s| {
         let mut runs = vec![s.spawn(decisions)];
@@ -196,7 +211,7 @@ fn measure() -> Vec<Row> {
             }));
         }
         runs.push(s.spawn(|| car("a made four-wheel-drive car", &made, "tarmac", 0, 37)));
-        runs.push(s.spawn(|| car("a made car of an NGP file that states little", &bare, "tarmac", 0, 37)));
+        runs.extend(bare.iter().map(|(name, spec)| s.spawn(|| car(name, spec, "tarmac", 0, 37))));
         runs.into_iter().flat_map(|r| r.join().unwrap()).collect()
     })
 }
