@@ -3,36 +3,27 @@ use std::path::{Path, PathBuf};
 
 use rbr_formats::data::Data;
 use rbr_gameplay::crt::CrtRand;
-use rbr_gameplay::markers::MarkerSettings;
-use rbr_gameplay::race_options::{DriverAids, RaceOptions};
 use rbr_gameplay::weather::{Preset, Season};
-use rbr_render::coords;
-use rbr_render::playback::CHASE_FOV_DEGREES;
-use rbr_render::present::Present;
 use rbr_render::renderer::AntiAliasing;
-use rbr_sound::custom_codriver;
+use rbr_sound::custom_codriver::DEFAULT_STYLE;
 
-use crate::catalog::{self, Catalog, TyreChoice};
+use crate::catalog::{self, Catalog};
+use crate::codriver_packs::builtin::{self, VOICE};
+use crate::codriver_packs::BUILTIN_PACK;
+use crate::codriver_page::Codriver;
 use crate::controls_page::ControlsPage;
-use crate::graphics_page::{Graphics, DEFAULT_GRAPHICS};
-use crate::hud_page::HudChoice;
 use crate::pages::Page;
 use crate::school_page::SchoolPage;
-use crate::screen_page::{
-    SCREEN_DIAGONAL_DEFAULT, SCREEN_DISTANCE_DEFAULT, SCREEN_RADIUS_DEFAULT, TRIPLE_BEZEL_DEFAULT,
-    TRIPLE_DIAGONAL_DEFAULT, TRIPLE_DISTANCE_DEFAULT,
-};
 use crate::setup_page::SetupPage;
 use crate::{install, official, preview, Form, Paths, Start};
 
-use super::weather::WeatherChoice;
-use super::{pick_car, Settings, DEFAULT_SIZE};
+use super::{pick_car, Settings};
 #[cfg(test)]
 use crate::catalog::Car;
 
 /// The settings file's settings (the defaults without one).
 pub fn read_settings(path: &Path) -> Settings {
-    std::fs::read(path).map(|t| Settings::parse(&String::from_utf8_lossy(&t))).unwrap_or_default()
+    Settings::default().read_file(path)
 }
 
 /// The form for the game of `settings`: its sources (`sources.ini`, or the list `install_folder` gives), or
@@ -164,41 +155,30 @@ fn move_renamed_keys(settings: &mut Settings, renamed: &[(String, String)]) {
     }
 }
 
-/// The built-in pack's install record, the co-driver pack to use and an install error's text. The pack installs
-/// into the player's folder `home` once (the record keeps a later deletion deleted) and becomes the chosen pack
-/// at that moment unless the settings already choose a co-driver: a pack, a voice (the original 1.02 one
-/// included), a call style other than the default (saved with the plugin's default voice), or the co-driver off.
-/// Afterwards the saved choice stands. A record of an earlier built-in voice replaces that pack where it is still
-/// installed (a deletion stays deleted), keeping the player's choice.
-fn builtin_default(home: &Path, settings: &Settings) -> (Option<String>, Option<String>, Option<String>) {
-    use crate::codriver_packs::builtin::{self, VOICE};
-    use rbr_sound::custom_codriver::DEFAULT_STYLE;
-    let record = Some(VOICE.to_owned());
-    let failed = |e: String| {
-        (settings.builtin_pack.clone(), settings.codriver_pack.clone(), Some(format!("built-in co-driver: {e}")))
+/// The co-driver with the built-in pack's install record, and an install error's text. The pack installs into the
+/// player's folder `home` once (the record keeps a later deletion deleted) and becomes the chosen pack at that moment
+/// unless the settings already choose a co-driver: a pack, a voice, a call style other than the default (saved with
+/// the plugin's default voice), or the co-driver off. Afterwards the saved choice stands. A record of an earlier
+/// built-in voice replaces that pack where it is still installed (a deletion stays deleted), keeping the player's
+/// choice.
+fn builtin_default(home: &Path, mut codriver: Codriver) -> (Codriver, Option<String>) {
+    let installed = match codriver.builtin.as_deref() {
+        None => builtin::install(home).map(drop),
+        Some(record) if record != VOICE && builtin::present(home) => builtin::replace(home).map(drop),
+        Some(_) => Ok(()),
     };
-    match settings.builtin_pack.as_deref() {
-        Some(VOICE) => return (record, settings.codriver_pack.clone(), None),
-        Some(_) if builtin::present(home) => {
-            return match builtin::replace(home) {
-                Ok(_) => (record, settings.codriver_pack.clone(), None),
-                Err(e) => failed(e),
-            };
-        }
-        Some(_) => return (record, settings.codriver_pack.clone(), None),
-        None => {}
+    if let Err(e) = installed {
+        return (codriver, Some(format!("built-in co-driver: {e}")));
     }
-    if let Err(e) = builtin::install(home) {
-        return failed(e);
+    let chosen = codriver.pack.is_some()
+        || codriver.voice.is_some()
+        || !codriver.style.eq_ignore_ascii_case(DEFAULT_STYLE)
+        || !codriver.on;
+    if codriver.builtin.is_none() && !chosen {
+        codriver.pack = Some(BUILTIN_PACK.to_owned());
     }
-    let styled = settings.codriver_style.as_deref().is_some_and(|s| !s.eq_ignore_ascii_case(DEFAULT_STYLE));
-    let chosen = settings.codriver_pack.is_some()
-        || settings.codriver_voice.is_some()
-        || styled
-        || settings.codriver == Some(false);
-    let pack =
-        if chosen { settings.codriver_pack.clone() } else { Some(crate::codriver_packs::BUILTIN_PACK.to_owned()) };
-    (record, pack, None)
+    codriver.builtin = Some(VOICE.to_owned());
+    (codriver, None)
 }
 
 /// Each unset NGP path takes NGP 7.4.778's kept copy in the player's folder `here` when it keeps one
@@ -244,13 +224,8 @@ impl Form {
             .position(|map| plays_on_drive(map) && catalog.availability(&season, map).is_ok())
             .unwrap_or(0);
         let map = settings.map.and_then(|number| catalog.map_index(number)).unwrap_or(default_map);
-        let aids = DriverAids::default();
-        // A specific row launches like Random with that row; a section that is not this map's falls back to Good.
-        let (mut preset, mut weather_row) =
-            match settings.weather.clone().unwrap_or(WeatherChoice::Preset(Preset::Good)) {
-                WeatherChoice::Preset(preset) => (preset, None),
-                WeatherChoice::Row(section) => (Preset::Random, Some(section)),
-            };
+        // A section that is not this map's falls back to Good.
+        let (mut options, mut weather_row) = (settings.options, settings.weather_row.clone());
         // With an empty catalog (no-install with no content yet) there is no map: Good with no row.
         let map_entry = catalog.maps.get(map);
         let map_number = map_entry.map(|m| m.number).unwrap_or(0);
@@ -262,30 +237,18 @@ impl Form {
             _ => false,
         };
         if row_missing {
-            (preset, weather_row) = (Preset::Good, None);
+            (options.weather, weather_row) = (Preset::Good, None);
         }
-        let options = RaceOptions {
-            weather: preset,
-            damage: settings.damage.unwrap_or_default(),
-            aids: DriverAids { auto_gears: settings.auto_gears.unwrap_or(aids.auto_gears), ..aids },
-        };
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
-        let size = settings.size.unwrap_or(DEFAULT_SIZE);
         // Below 100% the temporal anti-aliasing must stay on to upscale: a hand-edited `off` reads as TAA.
-        let render_scale = settings.render_scale.unwrap_or(100);
-        let anti_aliasing = match settings.anti_aliasing.unwrap_or(AntiAliasing::Taa) {
-            AntiAliasing::Off if render_scale == 100 => AntiAliasing::Off,
-            _ => AntiAliasing::Taa,
-        };
-        let defaults = MarkerSettings::default();
-        let marker = MarkerSettings {
-            callout_distance: settings.callout_distance.unwrap_or(defaults.callout_distance),
-            marker_threshold: settings.marker_threshold.unwrap_or(defaults.marker_threshold),
-        };
+        let mut graphics = settings.graphics;
+        if graphics.render_scale != 100 {
+            graphics.anti_aliasing = AntiAliasing::Taa;
+        }
         let adding = crate::car_packs::Adding::new(&paths.settings.with_file_name(crate::car_packs::DIR));
         let home = paths.settings.parent().unwrap_or(Path::new(".")).to_path_buf();
         let game_root = paths.game_root();
-        let (builtin_pack, codriver_pack, install_error) = builtin_default(&home, settings);
+        let (codriver, install_error) = builtin_default(&home, settings.codriver.clone());
         let mut form = Form {
             catalog,
             paths,
@@ -309,8 +272,7 @@ impl Form {
             // Filled by `list_cars`.
             car_browser: Default::default(),
             gearboxes: settings.gearboxes.clone(),
-            telemetry_udp: settings.telemetry_udp.clone().unwrap_or_default(),
-            simhub: settings.simhub.clone().unwrap_or_default(),
+            telemetry: settings.telemetry.clone(),
             // Filled by `list_maps`.
             stage_browser: Default::default(),
             circuit_browser: Default::default(),
@@ -321,34 +283,21 @@ impl Form {
             favourite_cars: settings.favourite_cars.clone(),
             favourite_maps: settings.favourite_maps.clone(),
             skins: crate::car_skins::Skins::new(home.clone(), settings.car_skins.clone())
-                .with_light_pod(settings.light_pod.unwrap_or_default()),
+                .with_light_pod(settings.light_pod),
             car_tyres: settings.car_tyres.clone(),
             options,
             rand: CrtRand::srand(now.as_secs() as u32),
             weather_row,
-            wetness: settings.wetness,
-            fog: settings.fog,
-            clouds: settings.clouds,
-            precipitation: settings.precipitation,
+            custom: settings.custom,
             weather_adjust: false,
             stage_wears: Default::default(),
-            wear: settings.wear.map(|w| w.min(2)),
-            gravel_setup_maps: settings.gravel_setup_maps.clone(),
-            tyre: settings.tyre.unwrap_or(TyreChoice::Auto),
-            tyre_start: settings.tyre_start.unwrap_or_default(),
-            air: settings.air,
-            size,
-            sizes: vec![size],
-            fov: settings.fov.unwrap_or(coords::FOV_DEGREES),
-            chase_fov: settings.chase_fov.unwrap_or(CHASE_FOV_DEGREES),
+            road: settings.road.clone(),
+            display: settings.display,
+            sizes: vec![settings.display.size],
             cockpit: settings.camera.cockpit,
-            volumes: settings.volumes.unwrap_or_default(),
-            spatial_sound: settings.spatial_sound.unwrap_or_default(),
-            intercom: settings.intercom.unwrap_or(false),
-            codriver: settings.codriver.unwrap_or(true),
+            sound: settings.sound,
+            codriver,
             codriver_mods: crate::command::CodriverMods::scan(&game_root),
-            codriver_pack,
-            builtin_pack,
             note_sources: Vec::new(),
             rsf_plugin: false,
             rsf_voices: Vec::new(),
@@ -362,77 +311,21 @@ impl Form {
             owned_notes: crate::codriver_packs::note_packs(&home),
             codriver_status: None,
             content: Default::default(),
-            codriver_voice: settings.codriver_voice.clone(),
-            codriver_style: settings.codriver_style.clone().unwrap_or_else(|| custom_codriver::DEFAULT_STYLE.into()),
-            ghost: settings.ghost.clone().unwrap_or_default(),
+            ghost: settings.ghost.clone(),
             menu_sound: None,
-            hud: HudChoice {
-                show: settings.hud.unwrap_or(true),
-                mph: settings.mph.unwrap_or(false),
-                fps: settings.fps.unwrap_or(false),
-                stack: settings.pace_stack.unwrap_or(0),
-                card: settings.pace_card.unwrap_or_default(),
-                parts: settings.hud_hide.unwrap_or_default(),
-                layout: settings.hud_layout.unwrap_or_default(),
-            },
-            graphics_defaulted: settings.grass.is_none()
-                && settings.windscreen.is_none()
-                && settings.relief.is_none()
-                && settings.wet_roads.is_none()
-                && settings.detail.is_none()
-                && settings.cockpit_lighting.is_none()
-                && settings.mirrors.is_none()
-                && settings.reflection_rate.is_none()
-                && settings.reflection_scale.is_none(),
-            graphics: Graphics {
-                grass: settings.grass.unwrap_or(DEFAULT_GRAPHICS.grass),
-                windscreen: settings.windscreen.unwrap_or(DEFAULT_GRAPHICS.windscreen),
-                relief: settings.relief.unwrap_or(DEFAULT_GRAPHICS.relief),
-                motion_blur: settings.motion_blur.unwrap_or(DEFAULT_GRAPHICS.motion_blur),
-                wet_roads: settings.wet_roads.unwrap_or(DEFAULT_GRAPHICS.wet_roads),
-                detail: settings.detail.unwrap_or(DEFAULT_GRAPHICS.detail),
-                cockpit_lighting: settings.cockpit_lighting.unwrap_or(DEFAULT_GRAPHICS.cockpit_lighting),
-                mirrors: settings.mirrors.unwrap_or(DEFAULT_GRAPHICS.mirrors),
-                reflection_rate: settings.reflection_rate.unwrap_or(DEFAULT_GRAPHICS.reflection_rate),
-                reflection_scale: settings.reflection_scale.unwrap_or(DEFAULT_GRAPHICS.reflection_scale),
-            },
-            render_scale,
-            anti_aliasing,
-            upscale_textures: settings.upscale_textures.unwrap_or(false),
+            hud: settings.hud,
+            graphics_defaulted: !settings.quality_saved,
+            graphics,
             upscaler: rbr_render::upscale::Upscaler::find(&home.join(rbr_render::upscale::DIR)).is_some(),
             upscaler_download: Default::default(),
             upscaler_cache: Default::default(),
-            present: settings.present.map_or_else(Present::default, Present::offered),
-            max_fps: settings.max_fps.unwrap_or(0),
-            fullscreen: settings.fullscreen.unwrap_or(true),
-            fullscreen_size: settings.fullscreen_size.flatten(),
-            triple: settings.triple.unwrap_or(false),
-            triple_diagonal: settings.triple_diagonal.unwrap_or(TRIPLE_DIAGONAL_DEFAULT),
-            triple_bezel: settings.triple_bezel.unwrap_or(TRIPLE_BEZEL_DEFAULT),
-            triple_distance: settings.triple_distance.unwrap_or(TRIPLE_DISTANCE_DEFAULT),
-            triple_angle: settings.triple_angle.unwrap_or(None),
-            triple_monitors: settings.triple_monitors.clone(),
-            curved: settings.curved.unwrap_or(false),
-            screen_diagonal: settings.screen_diagonal.unwrap_or(SCREEN_DIAGONAL_DEFAULT),
-            screen_radius: settings.screen_radius.unwrap_or(SCREEN_RADIUS_DEFAULT),
-            screen_distance: settings.screen_distance.unwrap_or(SCREEN_DISTANCE_DEFAULT),
-            screen_aspect: settings.screen_aspect,
-            screen_units: settings.screen_units.unwrap_or_default(),
-            fov_from_screen: settings.fov_from_screen.unwrap_or(false),
+            screen: settings.screen.clone(),
             monitors: Vec::new(),
             monitor: None,
-            hdr: settings.hdr.unwrap_or(false),
-            hdr_paper_white: settings.hdr_paper_white.unwrap_or(0),
-            hdr_peak: settings.hdr_peak.unwrap_or(0),
-            perf_log: settings.perf_log.unwrap_or(false),
+            perf_log: settings.perf_log,
             packs: Vec::new(),
-            start_time: settings.start_time.unwrap_or_default(),
-            wipers: settings.wipers.unwrap_or_default(),
-            circuit: crate::circuit_page::CircuitPage::from_settings(
-                settings.circuit,
-                settings.circuit_laps,
-                settings.circuit_notes,
-            ),
+            wipers: settings.wipers,
+            circuit: crate::circuit_page::CircuitPage::new(settings.circuit),
             sources: None,
             no_install: false,
             folder,
@@ -449,7 +342,7 @@ impl Form {
             ngp_problem: None,
             ngp_label: String::new(),
             ngp_cars: Vec::new(),
-            marker,
+            marker: settings.marker,
             child: None,
             crash: Default::default(),
             update: Default::default(),
@@ -460,7 +353,7 @@ impl Form {
             ffb_cars: settings.ffb_cars.clone(),
             ffb_load: settings.ffb_load.clone(),
             head_gasket: settings.head_gasket.unwrap_or(1),
-            physics: settings.physics.unwrap_or_default(),
+            physics: settings.physics,
             session_physics: None,
             controls: ControlsPage::new(),
             saved: None,
@@ -490,96 +383,37 @@ impl Form {
         Settings {
             car: self.car().map(|c| c.name.clone()),
             map: self.catalog.maps.get(self.map).map(|m| m.number),
-            circuit: self.circuit.map,
-            circuit_laps: Some(self.circuit.laps),
-            circuit_notes: Some(self.circuit.pace_notes),
+            circuit: self.circuit.session,
             recent_cars: self.recent_cars.clone(),
             recent_maps: self.recent_maps.clone(),
             favourite_cars: self.favourite_cars.clone(),
             favourite_maps: self.favourite_maps.clone(),
             car_skins: self.skins.chosen.clone(),
             car_tyres: self.car_tyres.clone(),
-            light_pod: Some(self.skins.light_pod),
+            light_pod: self.skins.light_pod,
             stage_browser: self.stage_browser.state(),
             car_browser: self.car_browser.state(),
-            weather: Some(match &self.weather_row {
-                Some(section) => WeatherChoice::Row(section.clone()),
-                None => WeatherChoice::Preset(self.options.weather),
-            }),
-            wetness: self.wetness,
-            fog: self.fog,
-            clouds: self.clouds,
-            precipitation: self.precipitation,
-            wear: self.wear,
-            gravel_setup_maps: self.gravel_setup_maps.clone(),
-            tyre: Some(self.tyre),
-            tyre_start: Some(self.tyre_start),
-            air: self.air,
-            size: Some(self.size),
-            fov: Some(self.fov),
-            chase_fov: Some(self.chase_fov),
-            volumes: Some(self.volumes),
-            spatial_sound: Some(self.spatial_sound),
-            intercom: Some(self.intercom),
-            codriver: Some(self.codriver),
-            codriver_voice: self.codriver_voice.clone(),
-            codriver_style: Some(self.codriver_style.clone()),
-            codriver_pack: self.codriver_pack.clone(),
-            builtin_pack: self.builtin_pack.clone(),
-            hud: Some(self.hud.show),
-            mph: Some(self.hud.mph),
-            fps: Some(self.hud.fps),
-            pace_stack: Some(self.hud.stack),
-            pace_card: Some(self.hud.card),
-            hud_hide: Some(self.hud.parts),
-            hud_layout: Some(self.hud.layout),
-            grass: Some(self.graphics.grass),
-            windscreen: Some(self.graphics.windscreen),
-            relief: Some(self.graphics.relief),
-            motion_blur: Some(self.graphics.motion_blur),
-            wet_roads: Some(self.graphics.wet_roads),
-            detail: Some(self.graphics.detail),
-            cockpit_lighting: Some(self.graphics.cockpit_lighting),
-            mirrors: Some(self.graphics.mirrors),
-            reflection_rate: Some(self.graphics.reflection_rate),
-            reflection_scale: Some(self.graphics.reflection_scale),
-            render_scale: Some(self.render_scale),
-            anti_aliasing: Some(self.anti_aliasing),
-            upscale_textures: Some(self.upscale_textures),
-            present: Some(self.present),
-            max_fps: Some(self.max_fps),
-            fullscreen: Some(self.fullscreen),
-            fullscreen_size: Some(self.fullscreen_size),
-            triple: Some(self.triple),
-            triple_diagonal: Some(self.triple_diagonal),
-            triple_bezel: Some(self.triple_bezel),
-            triple_distance: Some(self.triple_distance),
-            triple_angle: Some(self.triple_angle),
-            triple_monitors: self.triple_monitors().cloned(),
-            curved: Some(self.curved),
-            screen_diagonal: Some(self.screen_diagonal),
-            screen_radius: Some(self.screen_radius),
-            screen_distance: Some(self.screen_distance),
-            screen_aspect: self.screen_aspect,
-            screen_units: Some(self.screen_units),
-            fov_from_screen: Some(self.fov_from_screen),
-            hdr: Some(self.hdr),
-            hdr_paper_white: Some(self.hdr_paper_white),
-            hdr_peak: Some(self.hdr_peak),
-            perf_log: Some(self.perf_log),
-            start_time: Some(self.start_time),
-            wipers: Some(self.wipers),
-            callout_distance: Some(self.marker.callout_distance),
-            marker_threshold: Some(self.marker.marker_threshold),
-            damage: Some(self.options.damage),
-            auto_gears: Some(self.options.aids.auto_gears),
-            ghost: Some(self.ghost.clone()),
+            options: self.options,
+            weather_row: self.weather_row.clone(),
+            custom: self.custom,
+            road: self.road.clone(),
+            display: self.display,
+            sound: self.sound,
+            codriver: self.codriver.clone(),
+            hud: self.hud,
+            graphics: self.graphics,
+            quality_saved: true,
+            screen: self.screen.clone(),
+            perf_log: self.perf_log,
+            wipers: self.wipers,
+            marker: self.marker,
+            ghost: self.ghost.clone(),
             install_folder,
             no_install,
             ngp_physics: Some(self.ngp_physics.trim().to_owned()).filter(|p| !p.is_empty()),
             ngp_dll: Some(self.ngp_dll.path.trim().to_owned()),
             head_gasket: Some(self.head_gasket),
-            physics: Some(self.physics),
+            physics: self.physics,
             bindings: self.bindings.clone(),
             ffb: rbr_input::ffb::Options {
                 settings: rbr_gameplay::ffb::Settings { strength: file_s.settings.strength, ..self.ffb.settings },
@@ -591,8 +425,7 @@ impl Form {
             camera: Default::default(),
             gearboxes: self.gearboxes.clone(),
             setups: self.setup.choices.clone(),
-            telemetry_udp: super::udp_address(&self.telemetry_udp).map(str::to_owned),
-            simhub: super::udp_address(&self.simhub).map(str::to_owned),
+            telemetry: self.telemetry.clone(),
         }
     }
 
@@ -671,40 +504,35 @@ mod tests {
     /// The built-in pack installs on first run and drives unless the settings choose otherwise.
     #[test]
     fn builtin_pack_installs_and_defaults() {
-        use crate::codriver_packs::{builtin, BUILTIN_PACK};
         let home = crate::test_dir("settings-builtin-default");
         std::fs::create_dir_all(&home).unwrap();
         // Fresh settings: the pack installs and is the default.
-        let (installed, pack, error) = builtin_default(&home, &Settings::default());
-        assert!(error.is_none(), "{error:?}");
-        assert_eq!(installed.as_deref(), Some(builtin::VOICE));
-        assert_eq!(pack.as_deref(), Some(BUILTIN_PACK));
+        let recorded = Codriver { builtin: Some(VOICE.into()), ..Codriver::default() };
+        let installed = Codriver { pack: Some(BUILTIN_PACK.into()), ..recorded.clone() };
+        assert_eq!(builtin_default(&home, Codriver::default()), (installed.clone(), None));
         assert!(builtin::present(&home));
         assert!(home.join("codrivers").join(BUILTIN_PACK).join("PaceNote.ini").is_file());
         // An explicit pack, voice, call style or switch-off keeps the saved source.
-        for settings in [
-            Settings { codriver_pack: Some("luppis".into()), ..Settings::default() },
-            Settings { codriver_voice: Some("Janne Laahanen EnNu A".into()), ..Settings::default() },
-            Settings { codriver_style: Some("Numeric.ini".into()), ..Settings::default() },
-            Settings { codriver: Some(false), ..Settings::default() },
+        for chosen in [
+            Codriver { pack: Some("luppis".into()), ..Codriver::default() },
+            Codriver { voice: Some("Janne Laahanen EnNu A".into()), ..Codriver::default() },
+            Codriver { style: "Numeric.ini".into(), ..Codriver::default() },
+            Codriver { on: false, ..Codriver::default() },
         ] {
-            let (_, pack, _) = builtin_default(&home, &settings);
-            assert_eq!(pack, settings.codriver_pack, "explicit choice respected");
+            let kept = Codriver { builtin: Some(VOICE.into()), ..chosen.clone() };
+            assert_eq!(builtin_default(&home, chosen), (kept, None), "explicit choice respected");
         }
-        // A saved default style is no choice: the pack still drives.
-        let plain = Settings { codriver_style: Some("Rbr.ini".into()), ..Settings::default() };
-        let (_, pack, _) = builtin_default(&home, &plain);
-        assert_eq!(pack.as_deref(), Some(BUILTIN_PACK));
         // An earlier built-in voice's record replaces the installed pack and keeps the saved choice.
         let earlier =
-            Settings { builtin_pack: Some("on".into()), codriver_pack: Some("luppis".into()), ..Settings::default() };
-        assert_eq!(builtin_default(&home, &earlier), (Some(builtin::VOICE.into()), Some("luppis".into()), None));
+            |pack: &str| Codriver { builtin: Some("on".into()), pack: Some(pack.into()), ..Codriver::default() };
+        let luppis = Codriver { pack: Some("luppis".into()), ..recorded.clone() };
+        assert_eq!(builtin_default(&home, earlier("luppis")), (luppis, None));
         assert!(builtin::present(&home));
         // Once recorded the saved choice stands, and a deletion stays deleted, whichever voice the record names.
         crate::codriver_packs::remove_voice(&home, BUILTIN_PACK).unwrap();
-        for record in [builtin::VOICE, "on"] {
-            let recorded = Settings { builtin_pack: Some(record.into()), ..Settings::default() };
-            assert_eq!(builtin_default(&home, &recorded), (Some(builtin::VOICE.into()), None, None));
+        for record in [VOICE, "on"] {
+            let deleted = Codriver { builtin: Some(record.into()), ..Codriver::default() };
+            assert_eq!(builtin_default(&home, deleted), (recorded.clone(), None));
             assert!(!builtin::present(&home));
         }
         std::fs::remove_dir_all(&home).unwrap();
@@ -853,33 +681,11 @@ mod tests {
         std::fs::remove_dir_all(&player).unwrap();
     }
 
-    /// The form of the settings file `settings`, with one car and one stage and no game.
+    /// The form of the settings file `settings`, with one car.
     fn one_car(settings: &Path) -> Form {
-        let here = settings.parent().unwrap();
-        let catalog = Catalog {
-            cars: vec![Car { name: "COROLLA".into(), ..Default::default() }],
-            all_cars: Vec::new(),
-            unlisted: Vec::new(),
-            renamed: Vec::new(),
-            found_in: Default::default(),
-            maps: vec![catalog::Map {
-                number: 54,
-                stages: vec![catalog::Stage { name: "track-54_O".into(), map: 54, letter: 'O' }],
-                origin: catalog::Origin::Retail,
-            }],
-        };
-        let paths = Paths {
-            data: here.join("data"),
-            patch: None,
-            layers: Vec::new(),
-            rsf: None,
-            viewer: PathBuf::from("/bin/viewer"),
-            standalone: PathBuf::from("/bin/rbr-standalone"),
-            settings: settings.to_path_buf(),
-        };
+        let car = Car { name: "COROLLA".into(), ..Default::default() };
         let season = Season { rows: Vec::new(), nice: Vec::new(), bad: Vec::new(), sky: None };
-        let data = Data::new(here.join("data"), None);
-        Form::new(catalog, &read_settings(settings), paths, data, season, install::Folder::default())
+        crate::test_form(settings, &read_settings(settings), vec![car], season)
     }
 
     /// A form opened and left alone writes nothing; any setting changed in it is written once, not before the button is
@@ -908,21 +714,21 @@ mod tests {
         frame(&mut form, Vec::new());
         assert!(!form.unsaved() && !settings.exists());
 
-        form.volumes[Lever::Overall] = 0.5;
+        form.sound.volumes[Lever::Overall] = 0.5;
         assert!(form.unsaved());
         frame(&mut form, button(true));
         assert!(form.unsaved() && !settings.exists());
         frame(&mut form, button(false));
-        assert_eq!(read_settings(&settings).volumes, Some(form.volumes));
+        assert_eq!(read_settings(&settings).sound, form.sound);
 
         form.hud.mph = true;
         assert!(form.unsaved());
         ctx.memory_mut(|m| m.request_focus(field));
         frame(&mut form, Vec::new());
-        assert_eq!(read_settings(&settings).mph, Some(false));
+        assert!(!read_settings(&settings).hud.mph);
         ctx.memory_mut(|m| m.surrender_focus(field));
         frame(&mut form, Vec::new());
-        assert_eq!(read_settings(&settings).mph, Some(true));
+        assert!(read_settings(&settings).hud.mph);
 
         // An open browser's place waits for it to close.
         form.stage_browser.open_on(0, &[], None);

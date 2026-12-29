@@ -67,7 +67,8 @@ pub fn pages(form: &mut Form, dir: &Path, rally_damage: Option<PathBuf>) -> Resu
         form.page = page;
         if page == Page::Circuit {
             form.wait_for_scan(&egui::Context::default());
-            let circuit = form.circuit.map.and_then(|n| form.catalog.map_index(n)).or(form.circuits().first().copied());
+            let circuit =
+                form.circuit.session.map.and_then(|n| form.catalog.map_index(n)).or(form.circuits().first().copied());
             if let (Some(index), Some(car)) = (circuit, &car) {
                 form.previews.wait_for(
                     &form.catalog.maps[index].clone(),
@@ -109,8 +110,7 @@ pub fn pages(form: &mut Form, dir: &Path, rally_damage: Option<PathBuf>) -> Resu
     form.page = Page::Settings;
     shot_sized(&dir.join("settings-whole.png"), (1280, 1000), |ctx| form.ui(ctx))?;
     // The Drive page with the Custom weather, its controls closed and open.
-    let saved =
-        (form.clouds, form.precipitation, form.fog, form.wetness, form.options.weather, form.weather_row.clone());
+    let saved = (form.custom, form.options.weather, form.weather_row.clone());
     for (name, adjust) in [("drive-weather-custom", false), ("drive-weather-adjust", true)] {
         form.page = Page::Drive;
         form.screenshot_custom_weather(adjust);
@@ -119,7 +119,9 @@ pub fn pages(form: &mut Form, dir: &Path, rally_damage: Option<PathBuf>) -> Resu
         }
         shot(&dir.join(format!("{name}.png")), |ctx| form.ui(ctx))?;
     }
-    (form.clouds, form.precipitation, form.fog, form.wetness, form.options.weather, form.weather_row) = saved;
+    let start_time = form.custom.start_time;
+    (form.custom, form.options.weather, form.weather_row) = saved;
+    form.custom.start_time = start_time;
     form.weather_adjust = false;
     // Settings with the NGP download's confirmation, and Get more with gvrc.de's car list open (from a fixed list).
     form.page = Page::Settings;
@@ -331,10 +333,9 @@ fn render(
     let (device, queue) =
         block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).map_err(|e| e.to_string())?;
     let format = wgpu::TextureFormat::Rgba8Unorm;
-    let extent = wgpu::Extent3d { width, height, depth_or_array_layers: 1 };
     let target = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("screenshot"),
-        size: extent,
+        size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
@@ -385,7 +386,7 @@ fn render(
     let primitives = context.tessellate(output.shapes, output.pixels_per_point);
     let view = target.create_view(&Default::default());
     let mut encoder = device.create_command_encoder(&Default::default());
-    let mut buffers = renderer.update_buffers(&device, &queue, &mut encoder, &primitives, &screen);
+    let buffers = renderer.update_buffers(&device, &queue, &mut encoder, &primitives, &screen);
     {
         let pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("egui"),
@@ -399,27 +400,8 @@ fn render(
         });
         renderer.render(&mut pass.forget_lifetime(), &primitives, &screen);
     }
-    let row = (4 * width).div_ceil(256) * 256;
-    let readback = device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("screenshot readback"),
-        size: u64::from(row * height),
-        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-        mapped_at_creation: false,
-    });
-    encoder.copy_texture_to_buffer(
-        target.as_image_copy(),
-        wgpu::TexelCopyBufferInfo {
-            buffer: &readback,
-            layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: Some(height) },
-        },
-        extent,
-    );
-    buffers.push(encoder.finish());
     queue.submit(buffers);
-    readback.slice(..).map_async(wgpu::MapMode::Read, |_| {});
-    device.poll(wgpu::PollType::wait_indefinitely()).map_err(|e| e.to_string())?;
-    let mapped = readback.slice(..).get_mapped_range().map_err(|e| e.to_string())?;
-    let rgba = mapped.chunks(row as usize).flat_map(|r| &r[..4 * width as usize]).copied().collect();
+    let rgba = rbr_render::renderer::read_texture(&device, &queue, encoder, &target).map_err(|e| e.to_string())?;
     let mut overflows = crate::responsive::take_overflows(&context);
     overflows.extend(crate::responsive::scan(&context));
     Ok((rgba, overflows))

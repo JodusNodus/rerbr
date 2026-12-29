@@ -318,7 +318,7 @@ impl Casting<'_> {
 
 /// Whether `mesh` is one the sun's maps may draw.
 fn casts(mesh: &GpuMesh) -> bool {
-    mesh.visible && mesh.in_car.is_none() && !mesh.sky_dome
+    mesh.visible && mesh.in_car.is_none()
 }
 
 /// The box of `mesh` where it casts into the sun's near cascades, if it does.
@@ -354,7 +354,7 @@ impl Movers {
             let Some(mesh) = meshes.get(index as usize) else {
                 continue;
             };
-            let could = mesh.in_car.is_none() && !mesh.sky_dome && mesh.sun_cascades;
+            let could = mesh.in_car.is_none() && mesh.sun_cascades;
             let now = mesh.bounds.filter(|_| could && mesh.draws.iter().any(|draw| casting(mesh, draw)));
             let was = match now {
                 Some(now) => self.boxes.insert(index, now),
@@ -427,13 +427,7 @@ pub(super) fn shadow_map(
             ..Default::default()
         })
     });
-    let shadow_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-        label: Some("car shadow"),
-        mag_filter: wgpu::FilterMode::Linear,
-        min_filter: wgpu::FilterMode::Linear,
-        compare: Some(wgpu::CompareFunction::LessEqual),
-        ..Default::default()
-    });
+    let shadow_sampler = gpu_util::shadow_sampler(device, "car shadow");
     (shadow_view, shadow_layers, shadow_sampler)
 }
 

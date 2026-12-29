@@ -40,7 +40,7 @@ const GRAVEL_ROAD: f64 = 0.9;
 impl Surfaces {
     pub fn read(path: &Path, overrides: BTreeMap<String, u8>) -> Result<Self, String> {
         let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
-        let sections = rbr_formats::ini::parse(&text).map_err(|e| e.to_string())?;
+        let sections = rbr_formats::ini::sections(&text);
         let number = |s: &rbr_formats::ini::Section, k: &str| {
             // The number alone: some files follow it with a comment.
             let v = s.get(k)?.trim_start();

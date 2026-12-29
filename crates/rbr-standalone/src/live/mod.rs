@@ -1,32 +1,9 @@
 //! Live mode (`rbr-standalone --live --boot --stage NAME`): the viewer's stepping process. It speaks the live protocol
 //! (`rbr_recording::realtime`: the viewer's messages, the clock, the step records), served in `realtime.rs`.
 //!
-//! An answer ([`Live::answer`]) stands for the frames since the one before: an FRM1 frame (the image's step before and
-//! after them, their steps, the last payload echoed, the car and wheels), a HUD2 record (`rbr_recording::hud`), a DMG1
-//! record (`rbr_recording::damage`) and the tagged records (`rbr_recording::live`), each laid out in its module of
-//! `rbr_recording`:
-//!
-//! ```text
-//! PTC1, PEV1  the tyres' particles, the particle events (particles)
-//! DET1, DOR1  the detached parts, the doors' angles (detach)
-//! SND1        the sound's inputs (sound)
-//! PCN1        the pace-note callouts (pacenote)
-//! SPL1        the splits, and how the race ended (splits)
-//! DSH1        the HUD's dash values (dash)
-//! CAM1        the camera's mode and start orbit (camera)
-//! CLK1        the step clock (clock)
-//! FLW1        the race flow's events (flow)
-//! FFB1        the steering force (ffb)
-//! NSD1        NGP's sound words (sound::NgpSound)
-//! GBX1, SHF1  the gear ratios and drive speed, the shift points (gearbox, shift)
-//! HUB1, TYR1  the tyres' hub offsets, their temperatures and wear (hub, tyre)
-//! MNU1        where the race stands for the pause menu (menu)
-//! SCH1, LAP1  a lesson's state, a circuit session's laps, on those drives (school, laps)
-//! FMB1        what NGP's FMOD block takes from the car (sound::FmodBlock)
-//! CDM1        the damage handler's carried words (damage)
-//! CTL1        the car's control the last step took (live)
-//! SCN1        the scenery's poses, always last
-//! ```
+//! An answer (`rbr_recording::live::Answer`) stands for the frames since the one before: an FRM1 frame (the image's step
+//! before and after them, their steps, the last payload echoed, the car and wheels) and the records after it, each laid
+//! out in its module of `rbr_recording`.
 //!
 //! The records hold the car after its last step and what the frames emitted. An event is in one answer: one that no
 //! step ran for (the countdown, a message box, the race's end) repeats the car without its events
@@ -87,28 +64,26 @@ use rbr_physics::step::runner;
 use rbr_physics::step::runner::{Playback, CAR_BYTES};
 use rbr_recording::camera::{Camera, MODE_CHASE, MODE_START_ORBIT};
 use rbr_recording::clock::StepClock;
-use rbr_recording::dash::DSH1;
+use rbr_recording::damage::Carried;
 use rbr_recording::flow::Flow;
 use rbr_recording::input::{Input, Payload, ACCEPT_MESSAGE, RETIRE};
-use rbr_recording::live as records;
+use rbr_recording::live::{self, Answer, Records};
 #[cfg(test)]
 use rbr_recording::menu::Menu;
-use rbr_recording::pacenote::{self, PCN1};
-use rbr_recording::particles;
+use rbr_recording::particles::{self, Events};
 #[cfg(test)]
 use rbr_recording::school;
 #[cfg(test)]
 use rbr_recording::school::School;
-use rbr_recording::sound::{TyreMax, SND1};
+use rbr_recording::sound::TyreMax;
 use rbr_recording::{CONTROL_BYTES, MAGIC};
 use rbr_school::SchoolRun;
 use rbr_session::{LapRules, TimingEvent};
 use std::panic::{self, AssertUnwindSafe};
 
-mod picture;
-pub(crate) use picture::hud_gear;
 mod car_data;
 mod physical_telemetry;
+mod picture;
 mod realtime;
 mod record;
 mod simhub;
@@ -260,59 +235,48 @@ impl<'a> Live<'a> {
         let camera = match self.game.start_camera().and_then(|c| c.angle()) {
             Some(angle) => Camera { mode: MODE_START_ORBIT, angle },
             None => Camera { mode: MODE_CHASE, angle: 0.0 },
-        }
-        .record();
-        let clock = self.clock.record();
-        let menu = self.menu().record();
+        };
         let school = self.school_record();
-        let laps = self.laps_record();
-        let mut out = Vec::new();
-        for word in [MAGIC, pre, pre + substeps, substeps, CAR_BYTES as u32] {
-            out.extend_from_slice(&word.to_le_bytes());
-        }
-        out.extend_from_slice(payload);
-        out.extend_from_slice(&self.last.body);
-        out.extend_from_slice(&self.last.hud);
-        out.extend_from_slice(&self.last.damage);
-        out.extend_from_slice(&particles::record(&self.last.tyres));
-        out.extend_from_slice(&particles::events_record(&self.last.events));
-        out.extend_from_slice(&self.last.detached);
-        out.extend_from_slice(&self.last.doors);
-        records::write_record(&mut out, SND1, &self.last.sound.to_bytes());
-        records::write_record(&mut out, PCN1, &pacenote::to_bytes(&self.last.pace));
-        out.extend_from_slice(&self.last.splits);
-        records::write_record(&mut out, DSH1, &self.last.dash.to_bytes());
-        out.extend_from_slice(&camera);
-        out.extend_from_slice(&clock);
-        out.extend_from_slice(&self.last.flow.to_bytes());
-        out.extend_from_slice(&self.last.steering);
-        out.extend_from_slice(&self.last.ngp_sound);
-        out.extend_from_slice(&self.last.gearbox);
-        out.extend_from_slice(&self.last.hub);
-        out.extend_from_slice(&menu);
+        let last = &self.last;
+        let mut records = Records::default();
+        records.push(&last.tyres);
+        records.push(&last.events);
+        records.push(&last.detached);
+        records.push(&last.doors);
+        records.push(&last.sound);
+        records.push(&last.pace);
+        records.push(&last.splits);
+        records.push(&last.dash);
+        records.push(&camera);
+        records.push(&self.clock);
+        records.push(&last.flow);
+        records.push(&last.steering);
+        records.push(&last.ngp_sound);
+        records.push(&last.gearbox);
+        records.push(&last.shift);
+        records.push(&last.hub);
+        records.push(&last.tyre_temperatures);
+        records.push(&self.menu());
         if let Some(school) = school {
-            out.extend_from_slice(&school);
+            records.push(&school);
         }
-        if let Some(laps) = laps {
-            out.extend_from_slice(&laps);
+        if let Some(laps) = self.laps_record() {
+            records.push(&laps);
         }
-        out.extend_from_slice(&self.last.fmod_block);
-        out.extend_from_slice(&self.last.carried);
-        records::write_record(&mut out, records::CTL1, &self.control);
-        out.extend_from_slice(&records::SCN1);
-        out.extend_from_slice(&(self.last.scenery.len() as u32).to_le_bytes());
-        for pose in &self.last.scenery {
-            out.extend_from_slice(&pose.handle.to_le_bytes());
-            for value in pose.position.into_iter().chain(pose.orientation) {
-                out.extend_from_slice(&value.to_le_bytes());
-            }
-        }
-        out
+        records.push(&last.fmod_block);
+        records.push(&Carried(last.carried.to_bytes()));
+        records.push(&live::Control(self.control));
+        let header = [MAGIC, pre, pre + substeps, substeps, CAR_BYTES as u32].map(u32::to_le_bytes);
+        let frame = [header.as_flattened(), payload, &last.body].concat();
+        Answer { frame, hud: last.hud, damage: last.damage, records, poses: last.scenery.clone() }.to_bytes()
     }
 
     /// The last answer's PTC1 and PEV1 records (`events_out`), and whether the run has stopped.
-    pub fn particle_records(&self) -> ([Vec<u8>; 2], bool) {
-        ([particles::record(&self.last.tyres), particles::events_record(&self.last.events)], self.stopped)
+    pub fn particle_records(&self) -> (Records, bool) {
+        let mut records = Records::default();
+        records.push(&self.last.tyres);
+        records.push(&self.last.events);
+        (records, self.stopped)
     }
 
     /// The gameplay loop.
@@ -487,31 +451,29 @@ impl<'a> Live<'a> {
     /// `--physics physical`: `car` (built from `spec`) steps in place of NGP's car from here on, placed at the boot's
     /// start and settled there at the game's step; its wheel force is its front tyres' about their steering lines
     /// ([`rerbr_car_contract::SteerRead`]), through NGP's curve at the car's sensitivity (the boot's setup word, read once).
-    /// The player's `aids` (the race's clutch help and automatic gears) work in front of the car.
+    /// The player's aids (the race's clutch help and automatic gears) work in front of the car.
     pub fn set_physical_car(
         &mut self,
         car: rerbr_car_physics::Car,
         spec: &rbr_car_spec::car::Car,
-        aids: rerbr_car_physics::aids::Settings,
-        rest: physical::Rest,
+        race: &crate::boot::Race,
     ) {
         self.world_handle.get_or_insert_with(|| self.playback.runner.world_handle());
         let handle = self.world_handle();
-        let boot = handle.start_pose().unwrap_or_else(|| rbr_physics::step::read::car_pose(&self.playback.runner));
-        let start = physical::start_pose(&car, boot, handle);
-        let line = physical::drive_line(handle, &self.stage.track);
         let mut world = rbr_world::StageWorld::new(handle);
-        let mut car = Physical::new(car, spec, line, start, None).with_aids(aids).with_contacts(
-            StageObjects { characters: self.characters.clone(), ..physical::scenery(handle) },
-            Some((&mut world, self.clock.step)),
-        );
+        let mut car =
+            Physical::at_start(car, spec, handle, &self.stage.track).with_aids(physical::aids(race)).with_contacts(
+                StageObjects { characters: self.characters.clone(), ..physical::scenery(handle) },
+                Some((&mut world, self.clock.step)),
+            );
+        let rest = physical::Rest::of(spec, race.surface, race.ffb_sensitivity);
         car.set_ffb(rest.sensitivity);
         car.set_rest(rest);
         self.physical = Some(car);
         self.last = self.first_physical_picture();
     }
 
-    /// `--physics physical`: the damage the body's impacts do to the physical car ([`physical::race_damage`]).
+    /// `--physics physical`: the damage the body's impacts do to the physical car ([`physical::fitted`]).
     pub fn set_physical_damage(&mut self, damage: physical::Damage) {
         if let Some(car) = self.physical.take() {
             let mut car = car.with_damage(damage);
@@ -573,13 +535,13 @@ impl<'a> Live<'a> {
     /// NGP's.
     fn first_physical_picture(&self) -> Picture {
         let splits = split_record(&self.game, self.stage, None);
-        let mut last = self.physical_picture(race_hud(self.game.race_clock(), 0.0), &splits);
+        let mut last = self.physical_picture(race_hud(self.game.race_clock(), 0.0), splits);
         last.dash = self.dash((None, None), &[]);
         last
     }
 
     /// The answer's records for the physical car, all from the car ([`Picture::physical`]).
-    fn physical_picture(&self, race: rbr_recording::hud::RaceHud, splits: &rbr_recording::splits::Splits) -> Picture {
+    fn physical_picture(&self, race: rbr_recording::hud::RaceHud, splits: rbr_recording::splits::Splits) -> Picture {
         Picture::physical(self.physical.as_ref().expect("the physical car"), self.model_origin, race, splits)
     }
 
@@ -756,7 +718,7 @@ impl<'a> Live<'a> {
             // with no step.
             if let Some(end) = events.flow.end {
                 self.race_end(step, &end);
-                self.last.splits = split_record(&self.game, self.stage, self.saves.as_ref()).to_bytes();
+                self.last.splits = split_record(&self.game, self.stage, self.saves.as_ref());
             }
             return Ok(0);
         }
@@ -819,7 +781,7 @@ impl<'a> Live<'a> {
         if self.physical.is_some() {
             // Our car has no tyre particles; what it emits comes from the car.
             let splits = split_record(&self.game, self.stage, self.saves.as_ref());
-            self.last = self.physical_picture(race_hud(race_clock, self.penalties), &splits);
+            self.last = self.physical_picture(race_hud(race_clock, self.penalties), splits);
             // The body's hits since the last picture, as PEV1's `CSigCarDamage` events (the NGP car's come from the
             // runner's particle state).
             let mut hits: Vec<_> = self
@@ -832,7 +794,7 @@ impl<'a> Live<'a> {
                 .collect();
             // The rims on the ground now (a flat tyre's), which throw sparks.
             hits.extend(self.physical.iter().flat_map(Physical::rim_grinds).map(|r| (particles::RIM, r.payload())));
-            self.last.events = hits;
+            self.last.events = Events(hits);
             // The damage rules' engine fires and speech codes (the co-driver's damage calls), as NGP's emits are.
             if let Some(emits) = self.physical.as_mut().map(Physical::take_damage_emits) {
                 (self.last.sound.fires, self.last.sound.speech) = emits;
@@ -850,16 +812,16 @@ impl<'a> Live<'a> {
             self.last = Picture::of(
                 &self.playback.runner,
                 race_hud(race_clock, self.penalties),
-                &splits,
+                splits,
                 self.stage.interactive_handle_end,
-                &tyres,
+                tyres,
                 &self.detach,
                 dampers,
             );
             let runner = &self.playback.runner;
             (self.last.sound.fires, self.last.sound.speech) = (runner.take_engine_fires(), runner.take_speech());
             pending.tyre_max.apply(&mut self.last.sound);
-            self.last.events = rbr_physics::step::read::particle_state(runner);
+            self.last.events = Events(rbr_physics::step::read::particle_state(runner));
         }
         self.last.pace = callouts(&pending.marker_events, self.game.markers());
         let signals = match self.physical.as_mut() {
@@ -870,9 +832,7 @@ impl<'a> Live<'a> {
         self.last.flow = flow;
         self.last.dash = self.dash(signals, &pace);
         if self.ffb_tyres.is_some() {
-            if let Ok(steering) = rbr_recording::ffb::Steering::from_record(&self.last.steering) {
-                self.last.steering = rbr_recording::ffb::Steering { force: self.wheel_force(), ..steering }.to_bytes();
-            }
+            self.last.steering.force = self.wheel_force();
         }
     }
 }

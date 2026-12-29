@@ -104,19 +104,10 @@ pub fn viewpoints(points: &[Point]) -> Vec<Bend> {
 /// hidden, off the picture or under foliage (a busy 9 by 9 patch, [`SMOOTH`]). The viewer has no depth output and no
 /// switch to leave the trees out, so the road is judged by how smooth the picture is there.
 fn judge(png: &Path, bend: &Bend) -> Result<(f64, f64), String> {
-    let file = std::fs::File::open(png).map_err(|e| format!("{}: {e}", png.display()))?;
-    let mut reader = png::Decoder::new(std::io::BufReader::new(file)).read_info().map_err(|e| e.to_string())?;
-    let mut data = vec![0; reader.output_buffer_size().ok_or("picture too large")?];
-    let info = reader.next_frame(&mut data).map_err(|e| e.to_string())?;
-    let (w, h, channels) = (info.width as usize, info.height as usize, info.color_type.samples());
-    let rgb = |x: usize, y: usize| {
-        let p = &data[(y * w + x) * channels..];
-        if channels >= 3 {
-            [f64::from(p[0]), f64::from(p[1]), f64::from(p[2])]
-        } else {
-            [f64::from(p[0]); 3]
-        }
-    };
+    let bytes = std::fs::read(png).map_err(|e| format!("{}: {e}", png.display()))?;
+    let (w, h, rgba) = rbr_image::decode_png(&bytes).map_err(|e| format!("{}: {e}", png.display()))?;
+    let (w, h) = (w as usize, h as usize);
+    let rgb = |x: usize, y: usize| [0, 1, 2].map(|k| f64::from(rgba[(y * w + x) * 4 + k]));
     let top = w * (h / 3);
     let dark = (0..top)
         .filter(|&i| {

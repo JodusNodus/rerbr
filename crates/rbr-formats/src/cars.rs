@@ -30,7 +30,6 @@ pub struct CarEntry {
 /// Failure to read `Cars.ini`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Error {
-    Ini(ini::ParseError),
     /// A section that is not `Car` followed by decimal digits.
     BadSectionName(String),
     MissingKey {
@@ -42,7 +41,6 @@ pub enum Error {
 impl Display for Error {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         match self {
-            Error::Ini(e) => write!(f, "Cars.ini: {e}"),
             Error::BadSectionName(name) => write!(f, "Cars.ini: bad section [{name}]"),
             Error::MissingKey { section, key } => {
                 write!(f, "Cars.ini: [{section}] has no {key}")
@@ -58,16 +56,15 @@ const PATH_KEYS: [&str; 5] = ["FileName", "IniFile", "ShaderFile", "ShaderSettin
 /// A point of the car by its own `.ini` (`[<name>] Pos`: `Point_exhaust1`, `Point_engine`), model space: metres left, up from
 /// the road and behind the rear axle.
 pub fn point(ini: &str, name: &str) -> Option<[f32; 3]> {
-    let sections = ini::parse(ini).ok()?;
-    let pos = sections.iter().find(|s| s.name.eq_ignore_ascii_case(name))?.get("Pos")?;
+    let sections = ini::sections(ini);
+    let pos = ini::section(&sections, name)?.get("Pos")?;
     let v: Vec<f32> = pos.split_whitespace().filter_map(|t| t.parse().ok()).collect();
     v.try_into().ok()
 }
 
 /// Parses `Cars/Cars.ini`. Every section must be `[CarNN]` with all five path keys.
 pub fn parse(text: &str) -> Result<Vec<CarEntry>, Error> {
-    let sections = ini::parse(text).map_err(Error::Ini)?;
-    sections
+    ini::sections(text)
         .iter()
         .map(|section| {
             let index = section

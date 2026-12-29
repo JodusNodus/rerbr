@@ -26,6 +26,7 @@
 //! impacts guessed from the recorded speed ([`impact_from_speeds`]).
 
 use glam::Vec3;
+use rbr_math::math::smoothstep;
 
 use rbr_recording::particles::RimGrind;
 
@@ -236,7 +237,7 @@ impl CarEffects {
         let speed = velocity.length();
         let rate = if hard {
             let load = (grind.load / RIM_FULL_LOAD).clamp(0.0, 1.0);
-            RIM_SPARKS_PER_SECOND * load * ground::smoothstep(RIM_SPEEDS, speed)
+            RIM_SPARKS_PER_SECOND * load * smoothstep(RIM_SPEEDS, speed)
         } else {
             0.0
         };

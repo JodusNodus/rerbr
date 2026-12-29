@@ -6,8 +6,7 @@ use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec3, Vec4};
 use wgpu::util::DeviceExt;
 
-use crate::gpu_util;
-use crate::renderer::DEPTH_FORMAT;
+use crate::gpu_util::{self, UNIFORM};
 use crate::stage_lamps::StageLamp;
 
 const SHADER: &str = include_str!("stage_lamps.wgsl");
@@ -58,22 +57,9 @@ impl BulbPass {
         let view = gpu_util::uniform_buffer(device, "stage lamps view", size_of::<ViewUniform>());
         let frame_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("stage lamps frame"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                },
-                count: None,
-            }],
+            entries: &[gpu_util::entry(0, wgpu::ShaderStages::VERTEX_FRAGMENT, UNIFORM)],
         });
-        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("stage lamps"),
-            bind_group_layouts: &[Some(&frame_layout)],
-            immediate_size: 0,
-        });
+        let layout = gpu_util::pipeline_layout(device, "stage lamps", &[Some(&frame_layout)]);
         const ATTRIBUTES: [wgpu::VertexAttribute; 1] = wgpu::vertex_attr_array![0 => Float32x4];
         let add = wgpu::BlendComponent {
             src_factor: wgpu::BlendFactor::One,
@@ -99,13 +85,7 @@ impl BulbPass {
                 })],
             },
             primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleList, ..Default::default() },
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: DEPTH_FORMAT,
-                depth_write_enabled: Some(false),
-                depth_compare: Some(wgpu::CompareFunction::GreaterEqual),
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
+            depth_stencil: Some(gpu_util::depth_state(false, wgpu::CompareFunction::GreaterEqual)),
             multisample: Default::default(),
             fragment: Some(wgpu::FragmentState {
                 module: &shader,

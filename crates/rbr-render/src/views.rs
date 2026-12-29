@@ -734,15 +734,14 @@ mod tests {
     #[test]
     fn mounts_read_the_camera_sections() {
         // COROLLA's sections.
-        let sections = ini::parse(
+        let sections = ini::sections(
             "[Cam_bonnet]\r\nFOV = 1.308997\r\nNear = 0.083100\r\nPos = 0.000000 0.831452 -2.846988\r\n\
              Target = 0.000000 0.681264 -5.624203\r\nUp = 0.000000 1.000000 0.000000\r\n\
              [Cam_internal]\r\nFOV = 1.308997\r\nNear = 0.193100\r\nPos = 0.329818 1.022179 -1.225576\r\n\
              Target = 0.329818 0.895248 -3.788919\r\nUp = 0.000000 1.000000 0.000000\r\n\
              [Cam_bonnet2]\r\nFOV = 1.308997\r\nNear = 0.150000\r\nPos = 0.000000 1.009285 -1.234858\r\n\
              Target = 0.000000 1.009285 -5.020657\r\nUp = 0.000000 1.000000 0.000000\r\n",
-        )
-        .unwrap();
+        );
         let lo = Vec3::new(-0.9, -0.3, -3.4);
         let hi = Vec3::new(0.9, 1.1, 0.9);
         let mounts = Mounts::from_sections(&sections, lo, hi, &[], &[], None).unwrap();
@@ -774,17 +773,16 @@ mod tests {
         );
         assert!(Mounts::from_sections(&sections[..1], lo, hi, &[], &[], None).is_err());
         // Without a usable Cam_bonnet, the bonnet eye is on the centre line ahead of the internal camera.
-        let emptied = ini::parse("[Cam_bonnet]\r\nPos =\r\n").unwrap().into_iter().chain(sections[1..].to_vec());
+        let emptied = ini::sections("[Cam_bonnet]\r\nPos =\r\n").into_iter().chain(sections[1..].to_vec());
         let mounts = Mounts::from_sections(&emptied.collect::<Vec<_>>(), lo, hi, &[], &[], None).unwrap();
         let fallback = Vec3::new(0.0, 1.022179 - BONNET_BELOW_INTERNAL, -1.225576 - BONNET_AHEAD_OF_INTERNAL);
         assert!((mounts.bonnet.eye - fallback).length() < 1e-5);
         assert!((mounts.bonnet.target - mounts.bonnet.eye - BONNET_LOOK).length() < 1e-5);
         // A copy of the internal camera with the model's own kept as the backup: the backup.
-        let copied = ini::parse(
+        let copied = ini::sections(
             "[Cam_bonnet]\r\nNear = 0.1931\r\nPos = 0.329818 1.022179 -1.225576\r\nTarget = 0.329818 0.895248 -3.788919\r\n\
              Backup_Near = 0.0831\r\nBackup_Pos = 0 0.82 -3.0\r\nBackup_Target = 0 0.7 -5.8\r\n",
         )
-        .unwrap()
         .into_iter()
         .chain(sections[1..].to_vec());
         let mounts = Mounts::from_sections(&copied.collect::<Vec<_>>(), lo, hi, &[], &[], None).unwrap();
@@ -793,36 +791,9 @@ mod tests {
 
     /// A two-triangle mesh through four corners.
     fn quad(corners: [Vec3; 4]) -> Mesh {
-        use crate::stage::{Address, Draw, DrawState, Layer, Lod, Vertex};
-        use bytemuck::Zeroable;
-        Mesh {
-            layer: Layer::Solid,
-            bounds: None,
-            cell: None,
-            vertices: corners.map(|p| Vertex { position: p.into(), ..Vertex::zeroed() }).to_vec(),
-            indices: vec![0, 1, 2, 0, 2, 3],
-            draws: vec![Draw {
-                indices: 0..6,
-                state: DrawState {
-                    textures: [None, None],
-                    address: [Address::Wrap; 2],
-                    second_texture: false,
-                    alpha_ref: None,
-                    mip_bias: false,
-                    ground: false,
-                    grass: None,
-                    cull_back: false,
-                    blend: false,
-                    depth_test: true,
-                    depth_write: true,
-                    shade: None,
-                    specular: None,
-                    surface: None,
-                },
-                lod: Lod::Always,
-            }],
-            sun_cascades: true,
-        }
+        use crate::stage::{testing, DrawState, Vertex};
+
+        testing::quad(corners.map(|p| Vertex { position: p.into(), ..Default::default() }), DrawState::default())
     }
 
     #[test]

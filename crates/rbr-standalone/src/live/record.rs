@@ -101,7 +101,7 @@ impl<'a> Live<'a> {
     /// stop when the flow moved since the last answer, the ids `Trigger` queued this answer, and the failed end's
     /// reasons (only once the verdict is known and failed). Takes the answer's events, as the viewer's panels
     /// and speech read them.
-    pub(super) fn school_record(&mut self) -> Option<Vec<u8>> {
+    pub(super) fn school_record(&mut self) -> Option<School> {
         let school = self.school.as_mut()?;
         let events = school.take_events();
         let state = match self.game.stage().state() {
@@ -131,45 +131,39 @@ impl<'a> Live<'a> {
         } else {
             Vec::new()
         };
-        Some(
-            School {
-                lesson: school.lesson().index(),
-                state,
-                verdict,
-                time,
-                perfect: school.bank().perfect_time,
-                pass: school.bank().pass_time,
-                incident,
-                stop,
-                speech,
-                reasons,
-            }
-            .record(),
-        )
+        Some(School {
+            lesson: school.lesson().index(),
+            state,
+            verdict,
+            time,
+            perfect: school.bank().perfect_time,
+            pass: school.bank().pass_time,
+            incident,
+            stop,
+            speech,
+            reasons,
+        })
     }
 
     /// The circuit record (LAP1) after SCH1, only for a circuit session: the lap in progress and its time, the last
     /// and best laps, and the sector times of this lap and of the best.
-    pub(super) fn laps_record(&self) -> Option<Vec<u8>> {
+    pub(super) fn laps_record(&self) -> Option<Laps> {
         let timing = self.laps.as_ref()?.timing();
         let elapsed = timing.lap_elapsed(self.game.elapsed()).unwrap_or(0.0);
-        Some(
-            Laps {
-                lap: timing.lap().unwrap_or(0),
-                laps: match timing.rule() {
-                    EndRule::Finish => 1,
-                    EndRule::Laps(n) => n,
-                    EndRule::Time(_) | EndRule::Open => 0,
-                },
-                finished: timing.finished(),
-                elapsed,
-                last: timing.lap_times().last().copied().unwrap_or(0.0),
-                best: timing.best().unwrap_or(0.0),
-                sectors: timing.sector_times().to_vec(),
-                best_sectors: timing.best_sector_times().to_vec(),
-            }
-            .record(),
-        )
+        Some(Laps {
+            lap: timing.lap().unwrap_or(0),
+            laps: match timing.rule() {
+                EndRule::Finish => 1,
+                EndRule::Laps(n) => n,
+                EndRule::Time(_) | EndRule::Open => 0,
+            },
+            finished: timing.finished(),
+            elapsed,
+            last: timing.lap_times().last().copied().unwrap_or(0.0),
+            best: timing.best().unwrap_or(0.0),
+            sectors: timing.sector_times().to_vec(),
+            best_sectors: timing.best_sector_times().to_vec(),
+        })
     }
 
     /// The FLW1 record of an answer's frames: their `events`, and where the flow stands after them.

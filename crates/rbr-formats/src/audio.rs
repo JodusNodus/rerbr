@@ -46,7 +46,7 @@ impl AudioDat {
     /// The ini the game opens as `name`, parsed.
     pub fn ini(&self, name: &str) -> Result<Vec<Section>, String> {
         let bytes = self.file(name).ok_or_else(|| format!("audio.dat has no {name}"))?;
-        parse_ini(bytes).map_err(|e| format!("{name}: {e}"))
+        Ok(parse_ini(bytes))
     }
 }
 
@@ -55,9 +55,9 @@ fn strip_prefix_ignore_case<'a>(s: &'a str, prefix: &str) -> Option<&'a str> {
 }
 
 /// Parses an audio ini: [`crate::ini`] over the bytes as Latin-1.
-pub fn parse_ini(bytes: &[u8]) -> Result<Vec<Section>, ini::ParseError> {
+pub fn parse_ini(bytes: &[u8]) -> Vec<Section> {
     let text: String = bytes.iter().map(|&b| b as char).collect();
-    ini::parse(&text)
+    ini::sections(&text)
 }
 
 /// The value of `key` in section `section`, as a float (the game's `atof`).
@@ -68,8 +68,7 @@ pub fn float(sections: &[Section], section: &str, key: &str) -> Option<f32> {
 
 /// The value of `key` in section `section`, as text, without an inline `;` comment (`audio.ini` has them).
 pub fn text<'a>(sections: &'a [Section], section: &str, key: &str) -> Option<&'a str> {
-    let value = sections.iter().find(|s| s.name.eq_ignore_ascii_case(section))?.get(key)?;
-    Some(value.split(';').next().unwrap_or("").trim())
+    Some(ini::uncommented(ini::section(sections, section)?.get(key)?, &[";"]))
 }
 
 /// `audio.ini` `[AMP::SOUNDS]` (read by `E31Master::M4a70` 0x4d4a70): the volume multipliers, in the master's order.
@@ -226,13 +225,13 @@ mod tests {
 
     #[test]
     fn reads_amps_sounddefs_and_cars() {
-        let audio = parse_ini(b"[AMP::SOUNDS]\r\nEngine = 1.0\t\t; engine\r\nTurbo=0.2\r\n").unwrap();
+        let audio = parse_ini(b"[AMP::SOUNDS]\r\nEngine = 1.0\t\t; engine\r\nTurbo=0.2\r\n");
         let amps = Amps::read(&audio);
         assert_eq!((amps.engine, amps.turbo, amps.impacts), (1.0, 0.2, 0.0));
-        let ingame = parse_ini(b"[SOUNDDEF::EXHAUST]\nVolume=1.0\nMinDistance=40\nMaxDistance=100\n").unwrap();
+        let ingame = parse_ini(b"[SOUNDDEF::EXHAUST]\nVolume=1.0\nMinDistance=40\nMaxDistance=100\n");
         let exhaust = SoundDef::read(&ingame, "EXHAUST");
         assert_eq!((exhaust.volume, exhaust.min_distance, exhaust.max_distance), (1.0, 40.0, 100.0));
-        let cars = parse_ini(b"[CARS]\nInsideCutFrequency=750.0\nCar3=subaru\nCar3_LowShelfAmp=2.0\n").unwrap();
+        let cars = parse_ini(b"[CARS]\nInsideCutFrequency=750.0\nCar3=subaru\nCar3_LowShelfAmp=2.0\n");
         let car = CarSound::read(&cars, 3).unwrap();
         assert_eq!((car.engine.as_str(), car.inside_cut_frequency, car.low_shelf_amp), ("subaru", 750.0, 2.0));
         assert_eq!(car.low_shelf_frequency, 300.0);

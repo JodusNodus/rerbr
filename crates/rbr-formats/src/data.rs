@@ -212,10 +212,7 @@ fn components(path: &str) -> Vec<&str> {
 /// them; [`crate::rbz::by_name`]). Untraced: [`Data::member`] traces the lookup.
 fn read_member(path: &Path, member: &str) -> Result<Vec<u8>, String> {
     let mut zip = crate::rbz::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let mut entry = crate::rbz::by_name(&mut zip, member).map_err(|e| e.to_string())?;
-    let mut bytes = Vec::new();
-    std::io::Read::read_to_end(&mut entry, &mut bytes).map_err(|e| e.to_string())?;
-    Ok(bytes)
+    crate::rbz::read(&mut zip, member)
 }
 
 #[cfg(test)]

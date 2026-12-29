@@ -28,7 +28,8 @@ use crate::gpu_util::{self, CLEAR, FILTERING, UNIFORM};
 use crate::post::SCENE_FORMAT;
 use crate::renderer::{depth_binding, TEXTURE};
 
-const SHADER: &str = concat!(include_str!("taa.wgsl"), include_str!("particle_layer.wgsl"));
+const SHADER: &str =
+    concat!(include_str!("taa.wgsl"), include_str!("particle_layer.wgsl"), include_str!("colour.wgsl"));
 #[cfg(test)]
 crate::shader_check::wgsl_builds!(the_taa_shader_builds, SHADER);
 

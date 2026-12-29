@@ -128,6 +128,23 @@ rerbr-tracks → `publish.py` in rerbr-content → published. Publishing is alwa
 
 Treat `original/`, `build/` and the recordings as local data. Do not commit their contents.
 
+## Shared helpers
+
+Look here before writing one; extend it when it nearly fits.
+
+| For | Use |
+| --- | --- |
+| Reading little-endian bytes and NUL-ended strings | `rbr_formats::le`: `Reader`, `u32_at`, `f32_at`, `c_str` |
+| INI text, a file in an `.rbz`, a DDS header | `rbr_formats::ini::{sections, read, section}`, `rbr_formats::rbz::{read, read_from}`, `rbr_image::dds_header` |
+| Vectors and triangles of a converter | `rbr_btb_writer::geometry` |
+| `smooth`, `smoothstep` | `rbr_math::math` |
+| wgpu buffers, layouts, samplers, reading back | `rbr-render/src/gpu_util.rs`; in shaders `colour.wgsl`, `froxels.wgsl`, `vertex_words.wgsl` |
+| A mesh in a test | `rbr-render/src/stage/testing.rs`, and `..Default::default()` for `Mesh`, `DrawState`, `Vertex` and `Stage` |
+| A flat or empty world under a car | `rerbr_car_contract::worlds`; a tyre alone `rerbr-tyre-model/src/rig.rs`; a booted drive `rbr-standalone/src/test_boots.rs` |
+| A launcher setting | One field, one read line and one write line in its group (`rbr-launcher/src/settings/keys.rs`), its viewer flag in the group's `args` |
+| A viewer flag, or one in a saved command | `rbr_render::options::{Args, Flag}`; `rbr_recording::replay::{value, has}` |
+| A live record | `impl rbr_recording::live::Record`, a field in the standalone's `Picture` and a `records.push` line in `Live::answer_bytes`; the viewer takes it with `records.get()` |
+
 ## Rust rules
 
 - NGP 7's port is frozen at tag `ngp-frozen`. The current NGP regression uses fixed Playground recordings

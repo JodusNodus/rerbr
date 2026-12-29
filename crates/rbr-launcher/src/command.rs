@@ -14,22 +14,18 @@ use rbr_gameplay::markers::MarkerSettings;
 use rbr_gameplay::race_options::{DriverAids, RaceOptions};
 use rbr_gameplay::weather::{self, Draws, Preset, Weather};
 use rbr_input::shifter::{CarBox, Shifting};
+use rbr_recording::replay;
 use rbr_render::car::LightPod;
-use rbr_render::glass::model::Switch;
-use rbr_render::renderer::{AntiAliasing, CockpitLighting, Detail, Enhance, Reflections};
-use rbr_render::triple::{Curved, Rig};
+use rbr_render::hud;
+use rbr_render::options::Args;
 use rbr_school::Lesson;
-use rbr_sound::mixer::Listening;
-use rbr_sound::Volumes;
 
 use crate::catalog::{self, Car, Stage, TyreChoice};
 use crate::ghosts;
-use crate::graphics_page::{Graphics, Grass, WetRoads};
-use crate::hud_page::HudChoice;
 use crate::screen_page::Screens;
-use crate::settings::{clock_text, wetness_name, Clouds, Fog, Rain, TyreStart};
+use crate::settings::{Clouds, TyreStart};
 use crate::times::Road;
-use crate::{pages::Choice, Form};
+use crate::Form;
 
 /// The `--ffb-tyres` value the launcher passes, mm (the switch for the force from the tyres; the physical car ignores
 /// the number, its force is about its own steering lines, and NGP's cars take their own trail).
@@ -66,119 +62,6 @@ pub fn temperature_args(temperatures: Option<[i32; 2]>, start: TyreStart) -> Vec
         .into_iter()
         .flat_map(|(flag, celsius)| [flag.to_owned(), celsius.to_string()])
         .collect()
-}
-
-/// The viewer's `--clock` arguments for a start time, none for the stage's own light.
-pub fn clock_args(start: Option<u32>) -> Vec<String> {
-    start.map_or_else(Vec::new, |minutes| vec!["--clock".into(), clock_text(minutes)])
-}
-
-/// The Environment's extra arguments: the viewer's `--sky` (the row's words) and
-/// `--fog`, `--clouds` and `--precipitation` (ours, still editable with a ghost), and `rbr-standalone`'s `--wetness` (the override; a ghost keeps its
-/// own wetness). The viewer's `--weather` word and the auto tyre already follow the override through the weather.
-///
-/// The first list goes to the viewer, the second to `rbr-standalone`.
-pub fn environment_args(
-    section: Option<String>,
-    fog: Option<Fog>,
-    clouds: Option<Clouds>,
-    precipitation: Option<Rain>,
-    wetness: Option<u32>,
-    ghosted: bool,
-) -> (Vec<String>, Vec<String>) {
-    let flags = [
-        ("--sky", section),
-        ("--fog", fog.map(|v| v.name().to_owned())),
-        ("--clouds", clouds.map(|v| v.name().to_owned())),
-        ("--precipitation", precipitation.map(|v| v.name().to_owned())),
-    ];
-    let viewer = flags.into_iter().filter_map(|(flag, v)| Some([flag.to_owned(), v?])).flatten().collect();
-    let standalone = wetness
-        .filter(|_| !ghosted)
-        .map_or_else(Vec::new, |wetness| vec!["--wetness".to_owned(), wetness_name(wetness).to_owned()]);
-    (viewer, standalone)
-}
-
-/// The viewer's `--perf-log` into `dir`, when the form has the performance log on.
-fn perf_log_args(on: bool, dir: &Path) -> Vec<String> {
-    if on {
-        vec!["--perf-log".to_owned(), dir.display().to_string()]
-    } else {
-        Vec::new()
-    }
-}
-
-/// The viewer's `--hdr` when on, with the paper white and the peak (cd/m2) where set (0: the display's).
-fn hdr_args(on: bool, paper_white: u32, peak: u32) -> Vec<String> {
-    if !on {
-        return Vec::new();
-    }
-    let mut args = vec!["--hdr".to_owned()];
-    for (flag, nits) in [("--hdr-paper-white", paper_white), ("--hdr-peak", peak)] {
-        if nits > 0 {
-            args.extend([flag.to_owned(), nits.to_string()]);
-        }
-    }
-    args
-}
-
-/// The viewer's triple-screen arguments for `rig`: `--triple` with the rig's text when on (windowed or
-/// fullscreen), and `--triple-monitors` with the three monitors' names when on, fullscreen and set (one
-/// borderless fullscreen window a monitor; without it, triple renders into the one window split in thirds).
-pub fn triple_args(rig: Option<Rig>, monitors: Option<&[String; 3]>, fullscreen: bool) -> Vec<String> {
-    let Some(rig) = rig else { return Vec::new() };
-    let mut args = vec!["--triple".to_owned(), rig.arg()];
-    if fullscreen {
-        if let Some(monitors) = monitors {
-            args.extend(["--triple-monitors".to_owned(), monitors.join(",")]);
-        }
-    }
-    args
-}
-
-/// The viewer's `--curved` arguments for `panel`: none for a flat screen or triple (the viewer refuses both).
-pub fn curved_args(panel: Option<Curved>) -> Vec<String> {
-    panel.map_or_else(Vec::new, |panel| vec!["--curved".to_owned(), panel.arg()])
-}
-
-/// The viewer's `--screen-aspect` for `aspect`: none when Auto, or for a single flat screen (a curved panel or
-/// triple screens draw each of their views at it).
-pub fn screen_aspect_args(aspect: Option<(u32, u32)>, curved_or_triple: bool) -> Vec<String> {
-    match (aspect, curved_or_triple) {
-        (Some((w, h)), true) => vec!["--screen-aspect".to_owned(), format!("{w}:{h}")],
-        _ => Vec::new(),
-    }
-}
-
-/// The viewer's `--anti-aliasing` arguments for `anti_aliasing` at `percent`: `--anti-aliasing off` only at full
-/// size without the temporal anti-aliasing; below 100% the TAA must stay on to upscale.
-pub fn anti_aliasing_args(percent: u32, anti_aliasing: AntiAliasing) -> Vec<String> {
-    match (percent, anti_aliasing) {
-        (100, AntiAliasing::Off) => vec!["--anti-aliasing".into(), AntiAliasing::Off.name().to_owned()],
-        _ => Vec::new(),
-    }
-}
-
-/// The viewer's `--render-scale` arguments for `percent`, none at full size.
-pub fn render_scale_args(percent: u32) -> Vec<String> {
-    match percent {
-        100 => Vec::new(),
-        percent => vec!["--render-scale".into(), (f64::from(percent) / 100.0).to_string()],
-    }
-}
-
-/// The `viewer --enhance` list of the additions `graphics` turn on (empty with none).
-pub fn enhance_list(graphics: &Graphics) -> String {
-    let on = |name: &str| match name {
-        "blur" => graphics.motion_blur,
-        "grass" => graphics.grass == Grass::Dense,
-        "grass-light" => graphics.grass == Grass::Light,
-        "relief" => graphics.relief,
-        "windscreen" => graphics.windscreen,
-        "wet" => graphics.wet_roads != WetRoads::Off,
-        _ => false,
-    };
-    Enhance::NAMES.into_iter().filter(|name| on(name)).collect::<Vec<_>>().join(",")
 }
 
 /// The Pacenote plugin in play: its folder and the voices, styles and range sets it offers.
@@ -267,21 +150,9 @@ pub struct ViewerLaunch {
     pub options: RaceOptions,
     pub weather: Weather,
     pub tyre: u32,
-    pub size: (u32, u32),
-    pub fov: f32,
-    /// The chase view's field of view, degrees (`viewer --chase-fov`).
-    pub chase_fov: f32,
-    pub volumes: Volumes,
-    pub spatial: Listening,
-    pub intercom: bool,
-    pub codriver: bool,
-    pub hud: HudChoice,
-    pub graphics: Graphics,
-    pub wipers: Switch,
     pub standalone: PathBuf,
     pub data: PathBuf,
     pub marker: MarkerSettings,
-    pub bindings: Option<PathBuf>,
     pub setup: Option<PathBuf>,
     /// The skin chosen for the car (`--car-skin`); none leaves the model's own textures, or RSF's selection.
     pub skin: Option<car_pack::Skin>,
@@ -311,20 +182,9 @@ impl Default for ViewerLaunch {
                 wear: 0,
             },
             tyre: 0,
-            size: (0, 0),
-            fov: 0.0,
-            chase_fov: 0.0,
-            volumes: Volumes::default(),
-            spatial: Listening::default(),
-            intercom: false,
-            codriver: false,
-            hud: HudChoice::default(),
-            graphics: Graphics::default(),
-            wipers: Switch::default(),
             standalone: PathBuf::new(),
             data: PathBuf::new(),
             marker: MarkerSettings::default(),
-            bindings: None,
             setup: None,
             skin: None,
             school: None,
@@ -334,33 +194,10 @@ impl Default for ViewerLaunch {
 }
 
 impl ViewerLaunch {
-    /// The argument vector: the viewer's flags, then `rbr-standalone`'s after the second `--live`.
-    fn args(&self, viewer_extra: impl IntoIterator<Item = String>) -> Vec<String> {
-        let ViewerLaunch {
-            stage,
-            car,
-            options,
-            weather,
-            tyre,
-            size,
-            fov,
-            chase_fov,
-            volumes,
-            spatial,
-            intercom,
-            codriver,
-            hud,
-            graphics,
-            wipers,
-            standalone,
-            data,
-            marker,
-            bindings,
-            setup,
-            skin,
-            school,
-            sound,
-        } = self;
+    /// The argument vector: the viewer's flags, `viewer` among them, then `rbr-standalone`'s after the second `--live`.
+    fn args(&self, viewer: impl IntoIterator<Item = String>) -> Vec<String> {
+        let ViewerLaunch { stage, car, options, weather, tyre, standalone, data, marker, setup, skin, school, sound } =
+            self;
         // The folder the viewer loads: an archive car's own, a pack or spec car's model folder; then the flags
         // resolving it, empty for an archive car.
         let folder = match &car.physics {
@@ -373,65 +210,8 @@ impl ViewerLaunch {
         args.extend(pack_car_args(car, skin.as_ref(), *sound));
         // The year picks the car's headlamp type.
         args.extend(car.year.iter().flat_map(|year| ["--car-year".to_owned(), year.to_string()]));
-        args.extend(vec![
-            "--weather".into(),
-            weather.mat_words().1.into(),
-            "--size".into(),
-            format!("{}x{}", size.0, size.1),
-            "--fov".into(),
-            fov.to_string(),
-            "--chase-fov".into(),
-            chase_fov.to_string(),
-            "--volumes".into(),
-            volumes.list(),
-        ]);
-        if *spatial != Listening::default() {
-            args.extend(["--spatial".into(), spatial.name().into()]);
-        }
-        if *intercom {
-            args.extend(["--intercom".into(), "on".into()]);
-        }
-        if !codriver {
-            args.push("--no-codriver".into());
-        }
-        if !hud.show {
-            args.push("--no-hud".into());
-        }
-        if hud.mph {
-            args.push("--mph".into());
-        }
-        args.extend(["--wipers".into(), wipers.name().into()]);
-        if hud.fps {
-            args.push("--fps".into());
-        }
-        if hud.stack > 0 {
-            args.extend(["--pace-stack".into(), hud.stack.to_string()]);
-        }
-        if hud.card != Default::default() {
-            args.extend(["--pace-card".into(), hud.card.mode.name().into()]);
-            args.extend(["--pace-card-scale".into(), hud.card.scale.to_string()]);
-        }
-        if let Some(list) = hud.parts.hidden() {
-            args.extend(["--hud-hide".into(), list]);
-        }
-        if let Some(list) = hud.parts.shown() {
-            args.extend(["--hud-show".into(), list]);
-        }
-        if hud.layout.scale != 100 {
-            args.extend(["--hud-scale".into(), hud.layout.scale.to_string()]);
-        }
-        if let Some(list) = hud.layout.list() {
-            args.extend(["--hud-layout".into(), list]);
-        }
-        if let Some(path) = bindings {
-            let path = path.display().to_string();
-            args.extend(["--bindings".into(), path.clone(), "--cameras".into(), path]);
-        }
-        let enhance = enhance_list(graphics);
-        if !enhance.is_empty() {
-            args.extend(["--enhance".into(), enhance]);
-        }
-        args.extend(viewer_extra);
+        args.extend(["--weather".into(), weather.mat_words().1.into()]);
+        args.extend(viewer);
         args.extend([
             "--live".into(),
             standalone.display().to_string(),
@@ -551,10 +331,10 @@ impl Form {
         }
         let season = self.catalog.maps[self.map].season(&self.season);
         let row = self.weather_row.as_deref().and_then(|s| catalog::row_by_section(&season, map, s));
-        let (preset, draws, specific) = match row.filter(|_| self.clouds.is_none()) {
+        let (preset, draws, specific) = match row.filter(|_| self.custom.clouds.is_none()) {
             // The Custom weather: our sky over the stage's good weather, or its bad one on a damp or wet road
             // (its light and textures made for the wet), with the chosen wear.
-            None if self.clouds.is_some() => (self.custom_base(), Draws::default(), true),
+            None if self.custom.clouds.is_some() => (self.custom_base(), Draws::default(), true),
             Some(k) => (Preset::Random, Draws { row: Some(k), wear: 1 }, true),
             None if self.options.weather == Preset::Random => (
                 Preset::Random,
@@ -567,23 +347,17 @@ impl Form {
         let (stage, mut weather) = self.catalog.stage_weather(&self.season, map, preset, draws)?;
         // The chosen wear where the stage offers it; else the game's (`quick_race`: Good and Bad new, Random its draw),
         // and new for a specific row (`Draws` takes the random weather's 1 or 2).
-        match self.wear.filter(|w| self.stage_wears(&stage.name).contains(w)) {
+        match self.road.wear.filter(|w| self.stage_wears(&stage.name).contains(w)) {
             Some(wear) => weather.wear = wear,
             None if specific => weather.wear = 0,
             None => {}
         }
-        if self.custom() {
-            if let Some(wetness) = self.wetness {
+        if self.custom.on() {
+            if let Some(wetness) = self.custom.wetness {
                 weather.wetness = wetness.min(2);
             }
         }
         Ok((stage, weather, preset))
-    }
-
-    /// Whether the weather is Custom (a cloud cover chosen): ours over the stage, its fog, rain, wetness and time of
-    /// day too; else the game's variant as authored, at the hour it was baked at.
-    pub(crate) fn custom(&self) -> bool {
-        self.clouds.is_some()
     }
 
     /// The road wears `stage` offers (`stage_wear::offered`), read on first use.
@@ -594,7 +368,7 @@ impl Form {
 
     /// The Custom weather's base: the stage's good weather on a dry road, its bad weather on a damp or wet one.
     pub(crate) fn custom_base(&self) -> Preset {
-        if self.wetness.unwrap_or(0) >= 1 {
+        if self.custom.wetness.unwrap_or(0) >= 1 {
             Preset::Bad
         } else {
             Preset::Good
@@ -622,9 +396,9 @@ impl Form {
     /// season's start clock.
     pub(crate) fn drive_temperatures(&self, weather: &Weather, chosen: Option<i32>) -> Option<[i32; 2]> {
         let site = self.catalog.map(weather.map).map(crate::time_of_day::site);
-        let custom = site.filter(|_| self.custom()).and_then(|site| self.start_time.minutes(site));
+        let custom = site.filter(|_| self.custom.on()).and_then(|site| self.custom.start_time.minutes(site));
         let minutes = custom.or_else(|| weather::start_clock(weather.cloud_letter).map(|s| (s / 60.0) as u32));
-        self.temperatures(weather, minutes.unwrap_or(12 * 60), self.clouds, chosen)
+        self.temperatures(weather, minutes.unwrap_or(12 * 60), self.custom.clouds, chosen)
     }
 
     /// The tyre the drive runs: the choice, Auto the game's for the surface and the road's wetness, as the drive's
@@ -632,13 +406,13 @@ impl Form {
     /// road and the start leave the other under its window ([`tyre_by_temperature`]).
     pub fn tyre_id(&self, weather: &Weather) -> Result<u32, String> {
         let physical = self.drive_physics().is_physical();
-        let tyre = match self.tyre {
+        let tyre = match self.road.tyre {
             TyreChoice::Auto => match weather::tyre_kind(self.car_surface(), weather.wetness)
                 .ok_or("the map surface and wetness have no tyre mapping")?
             {
                 tyre if physical => self
-                    .drive_temperatures(weather, self.air)
-                    .map_or(tyre, |[air, road]| tyre_by_temperature(tyre, self.tyre_start.celsius(air), road)),
+                    .drive_temperatures(weather, self.road.air)
+                    .map_or(tyre, |[air, road]| tyre_by_temperature(tyre, self.road.tyre_start.celsius(air), road)),
                 tyre => tyre,
             },
             TyreChoice::Fixed(id) if id <= 6 => id,
@@ -675,33 +449,22 @@ impl Form {
             self.ghost.viewer_args(&self.records(), &best, &words)
         };
         // The quick race keeps the stage record and the personal best in the game's save files of the player's folder.
-        let saves = SaveDir::new(&self.records()).path.display().to_string();
-        let mut extra = vec!["--saves".to_owned(), saves, "--profile".to_owned(), self.championship.profile.clone()];
+        let mut extra = self.records_args().0;
         // The Custom weather's Time of day is the quick race's: the viewer draws the stage at it and gives the start
         // board its clock (`--sun`). The Stage weather and a championship stage keep the stage's own light and the
-        // season's start clock.
-        let custom = self.custom();
-        let sun = if custom { self.start_time.sun_args() } else { Vec::new() };
-        let viewer_extra = [ghost, sun].concat();
-        // The Environment: the exact sky of the row or the Custom weather's base, and the Custom weather's fog, clouds,
-        // rain and wetness (a ghost keeps its own wetness).
-        let (sky_fog, wetness_args) = environment_args(
-            weather.section(&self.catalog.maps[self.map].season(&self.season)),
-            self.fog.filter(|_| custom),
-            self.clouds,
-            self.precipitation.filter(|_| custom),
-            self.wetness.filter(|_| custom),
-            self.ghost_weather().is_some(),
-        );
-        let viewer_extra = [viewer_extra, sky_fog].concat();
-        extra.extend(wetness_args);
+        // season's start clock. The viewer's `--weather` word and the auto tyre already follow the wetness through the
+        // weather.
+        let sky = weather.section(&self.catalog.maps[self.map].season(&self.season));
+        let viewer_extra = [ghost, self.custom.args(sky).0].concat();
+        extra.extend(self.custom.road_args(self.ghost_weather().is_some()));
         if self.drive_physics().is_physical() {
-            extra.extend(temperature_args(self.drive_temperatures(&weather, self.air), self.tyre_start));
+            extra.extend(temperature_args(self.drive_temperatures(&weather, self.road.air), self.road.tyre_start));
         }
         let options = RaceOptions { weather: preset, ..self.options };
         // A circuit is a session of laps (or free practice).
         if self.page == crate::pages::Page::Circuit && !free_roam {
-            let laps = if self.circuit.laps == 0 { "open".to_owned() } else { self.circuit.laps.to_string() };
+            let laps =
+                if self.circuit.session.laps == 0 { "open".to_owned() } else { self.circuit.session.laps.to_string() };
             extra.extend(["--laps".to_owned(), laps]);
         }
         // The quick race drives with the Drive page's setup (read again, a championship may have put its own).
@@ -711,6 +474,13 @@ impl Form {
             return None;
         }
         self.launch_args(stage, options, weather, extra, viewer_extra)
+    }
+
+    /// Where `rbr-standalone` keeps the drive's records: the game's save files of the player's folder, for the profile.
+    pub(crate) fn records_args(&self) -> Args {
+        Args::default()
+            .value("--saves", Some(SaveDir::new(&self.records()).path.display()))
+            .value("--profile", Some(&self.championship.profile))
     }
 
     /// The viewer's arguments for `stage`; `extra` goes to `rbr-standalone`, `viewer_extra` to the viewer. `None`, with
@@ -840,8 +610,7 @@ impl Form {
             self.status = "no car on the Drive page".into();
             return None;
         };
-        let saves = SaveDir::new(&self.records()).path.display().to_string();
-        let extra = vec!["--saves".into(), saves, "--profile".into(), self.championship.profile.clone()];
+        let extra = self.records_args().0;
         let options = RaceOptions { weather: Preset::Good, ..self.options };
         let launch = LaunchCar { car, tyre: None, setup: None, school: Some(lesson) };
         self.launch_with(stage, launch, options, weather, extra, Vec::new())
@@ -874,19 +643,13 @@ impl Form {
         }
         // A circuit session has no pace notes unless the Circuit page asks for them: no voice, no symbols, no stack.
         let notes = !self.catalog.map(stage.map).is_some_and(catalog::Map::free_roam)
-            && (self.page != crate::pages::Page::Circuit || self.circuit.pace_notes);
-        let codriver = self.codriver && notes;
-        let mut hud = self.hud;
-        if !notes {
-            hud.stack = 0;
-            hud.parts.0[rbr_render::hud::Part::Pace as usize] = false;
-        }
-        if let Some(mods) = self.codriver_mods.as_ref().filter(|_| codriver) {
+            && (self.page != crate::pages::Page::Circuit || self.circuit.session.pace_notes);
+        if let Some(mods) = self.codriver_mods.as_ref().filter(|_| self.codriver.on && notes) {
             // The stage's names for the note lookup: RSF's aliases where there are any, then the launcher's own
             // catalogue names, so the lookup works without an RSF stage list.
             let names = self.stage_note_names(&stage);
             let refs: Vec<&str> = names.iter().map(String::as_str).collect();
-            let mut args = codriver_base_args(mods, self.codriver_voice.as_deref(), &self.codriver_style);
+            let mut args = codriver_base_args(mods, self.codriver.voice.as_deref(), &self.codriver.style);
             // The notes picked for the stage (the owned packs' or the RSF install's MyPacenotes).
             if let Some(pick) = self.resolve_notes(&refs).filter(|_| !args.is_empty()) {
                 args.extend(["--pacenotes".into(), pick.file.display().to_string()]);
@@ -895,34 +658,23 @@ impl Form {
         }
         // Read-only, the file already holds the selection and the bindings, when there is one.
         let saved = self.save() || self.read_only && self.paths.settings.is_file();
-        let bindings = saved.then_some(self.paths.settings.as_path());
+        let shown = self.settings_args(notes, saved);
         let launch = ViewerLaunch {
             stage: stage.clone(),
             car: car.clone(),
             options,
             weather,
             tyre: tyre.unwrap_or(0),
-            size: self.size,
-            fov: self.drive_fov(),
-            chase_fov: self.chase_fov,
-            volumes: self.volumes,
-            spatial: self.spatial_sound,
-            intercom: self.intercom,
-            codriver,
-            hud,
-            graphics: self.graphics,
-            wipers: self.wipers,
             standalone: self.paths.standalone.clone(),
             data: self.paths.data.clone(),
             marker: self.marker,
-            bindings: bindings.map(Path::to_path_buf),
             setup,
             skin: self.skins.choice(car),
             school,
             sound,
         };
         viewer_extra.extend(replay_args(&self.here(), &stage.name));
-        self.append_display_args(&mut viewer_extra);
+        viewer_extra.extend(self.display_args());
         // The loading screen names the stage and the car (a school lesson: the lesson and the car).
         let map = match school {
             Some(lesson) => format!("Rally school lesson {}", lesson.index() + 1),
@@ -932,7 +684,7 @@ impl Form {
         if let Some(lock) = self.setup.steering_lock() {
             viewer_extra.extend(["--car-lock".into(), rbr_input::wheel_rotation::car_degrees(lock).to_string()]);
         }
-        let mut args = launch.args(viewer_extra);
+        let mut args = launch.args(shown.into_iter().chain(viewer_extra));
         args.extend(extra);
         if physics.reads_ngp_archive(car) {
             args.extend(["--ngp-physics".to_owned(), self.ngp_archive()]);
@@ -964,61 +716,43 @@ impl Form {
         }
         // The stick's and the keys' steering (ours, `rbr_gameplay::steering`): flags, so a replay steps with them.
         args.extend(self.bindings.steering.stepping_args());
-        for (flag, to) in [("--telemetry-udp", &self.telemetry_udp), ("--simhub", &self.simhub)] {
-            if let Some(to) = crate::settings::udp_address(to) {
-                args.extend([flag.to_owned(), to.to_owned()]);
-            }
-        }
+        args.extend(self.telemetry.args());
         self.sound_problem = problem;
         Some(args)
     }
 
-    /// Display settings belong to the viewer, before the live command.
-    fn append_display_args(&self, args: &mut Vec<String>) {
-        args.extend(render_scale_args(self.render_scale));
-        args.extend(anti_aliasing_args(self.render_scale, self.anti_aliasing));
-        let reflections = self.graphics.wet_roads.reflections();
-        if reflections != Reflections::default() {
-            args.extend(["--reflections".into(), reflections.name().to_owned()]);
+    /// The viewer's arguments for the view, the sound, the HUD, the bindings (the settings file's, once `saved`) and the
+    /// renderer's additions. Without pace `notes` the co-driver is silent and none is drawn.
+    fn settings_args(&self, notes: bool, saved: bool) -> Vec<String> {
+        let [view, ..] = self.display.args(self.drive_fov(), self.screen.screens() == Screens::Single);
+        let [additions, ..] = self.graphics.args();
+        let mut hud = self.hud;
+        if !notes {
+            hud.stack = 0;
+            hud.parts.0[hud::Part::Pace as usize] = false;
         }
-        if self.graphics.detail != Detail::default() {
-            args.extend(["--detail".into(), self.graphics.detail.name().to_owned()]);
-        }
-        let cockpit = self.graphics.cockpit_lighting;
-        if cockpit != CockpitLighting::default() {
-            args.extend(["--cockpit-lighting".into(), cockpit.name().to_owned()]);
-        }
-        let pod = self.skins.light_pod;
-        if pod != LightPod::default() {
-            args.extend(["--light-pod".into(), pod.name().to_owned()]);
-        }
-        args.extend(["--present".into(), self.present.name().to_owned()]);
-        if self.max_fps > 0 {
-            args.extend(["--max-fps".into(), self.max_fps.to_string()]);
-        }
-        args.extend([
-            "--mirrors".into(),
-            if self.graphics.mirrors { "on" } else { "off" }.into(),
-            "--reflection-rate".into(),
-            self.graphics.reflection_rate.name(),
-            "--reflection-res".into(),
-            self.graphics.reflection_scale.name().to_owned(),
-        ]);
-        if self.fullscreen {
-            args.push("--fullscreen".into());
-            if let Some((w, h)) = self.fullscreen_size.filter(|_| self.screens() == Screens::Single) {
-                args.extend(["--resolution".into(), format!("{w}x{h}")]);
-            }
-        }
-        args.extend(triple_args(self.triple_rig(), self.triple_monitors(), self.fullscreen));
-        args.extend(curved_args(self.curved_panel()));
-        args.extend(screen_aspect_args(self.screen_aspect, self.screens() != Screens::Single));
-        args.extend(hdr_args(self.hdr, self.hdr_paper_white, self.hdr_peak));
-        args.extend(perf_log_args(self.perf_log, &self.logs_dir()));
-        if self.upscale_textures && self.upscaler {
-            args.extend(["--upscale-textures".into(), self.upscaler_dir().display().to_string()]);
-        }
-        args.extend(["--cache".into(), self.here().join(crate::home::CACHE).display().to_string()]);
+        let [units, shown] = hud.args();
+        let silent = Args::default().switch("--no-codriver", !(self.codriver.on && notes));
+        let wipers = Args::default().value("--wipers", Some(self.wipers.name()));
+        let file = saved.then(|| self.paths.settings.display().to_string());
+        let file = Args::default().value("--bindings", file.as_ref()).value("--cameras", file.as_ref());
+        [view, self.sound.args(), silent, units, wipers, shown, file, additions].into_iter().flatten().collect()
+    }
+
+    /// The viewer's arguments for the frame, the window and the screens, and the folders they write to.
+    fn display_args(&self) -> Vec<String> {
+        let [_, frames, window, hdr] = self.display.args(self.drive_fov(), self.screen.screens() == Screens::Single);
+        let [_, frame, reflections] = self.graphics.args();
+        let pod = Args::default().changed("--light-pod", self.skins.light_pod, LightPod::name);
+        let upscale = self.graphics.upscale_textures && self.upscaler;
+        let folders = Args::default()
+            .value("--perf-log", self.perf_log.then(|| self.logs_dir().display().to_string()))
+            .value("--upscale-textures", upscale.then(|| self.upscaler_dir().display().to_string()))
+            .value("--cache", Some(self.here().join(crate::home::CACHE).display()));
+        [frame, pod, frames, reflections, window, self.screen.args(self.display.fullscreen), hdr, folders]
+            .into_iter()
+            .flatten()
+            .collect()
     }
 
     /// The stage's names for the stage-note lookup: RSF's aliases where there are any (its stage list's name and
@@ -1076,7 +810,7 @@ impl Form {
             Ok(log) => _ = command.stderr(log),
             Err(e) => eprintln!("launcher: no drive log: {e}"),
         }
-        if args.iter().any(|a| a == "--simhub") {
+        if replay::has(&args, "--simhub") {
             self.register_simhub();
         }
         self.controls.release();
@@ -1122,17 +856,13 @@ impl Form {
             }
             if self.child.is_none() {
                 // The pause menu's Camera, HUD, Sound and Force feedback pages may have changed them.
-                let saved = crate::settings::read_settings(&self.paths.settings);
+                let saved = self.settings().read_file(&self.paths.settings);
                 self.cockpit = saved.camera.cockpit;
                 // Changed on the Camera page while it followed the screen: set by hand from now on.
-                let fov = saved.fov.unwrap_or(self.fov);
-                self.fov_from_screen &= fov == self.fov;
-                self.fov = fov;
-                self.chase_fov = saved.chase_fov.unwrap_or(self.chase_fov);
-                self.hud.parts = saved.hud_hide.unwrap_or(self.hud.parts);
-                self.hud.layout = saved.hud_layout.unwrap_or(self.hud.layout);
-                self.volumes = saved.volumes.unwrap_or(self.volumes);
-                self.spatial_sound = saved.spatial_sound.unwrap_or(self.spatial_sound);
+                self.screen.matched &= saved.display.fov == self.display.fov;
+                (self.display.fov, self.display.chase_fov) = (saved.display.fov, saved.display.chase_fov);
+                (self.hud.parts, self.hud.layout) = (saved.hud.parts, saved.hud.layout);
+                (self.sound.volumes, self.sound.spatial) = (saved.sound.volumes, saved.sound.spatial);
                 self.ffb_cars = saved.ffb_cars;
                 self.ffb_load = saved.ffb_load;
                 self.ffb.settings.strength = saved.ffb.settings.strength;
@@ -1152,18 +882,22 @@ impl Form {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::catalog::Catalog;
-    use crate::graphics_page::{Quality, DEFAULT_GRAPHICS};
+    use crate::codriver_page::Codriver;
+    use crate::graphics_page::Quality;
+    use crate::pages::Choice;
     use crate::physics::PhysicsProfile;
-    use crate::settings::{load, read_settings, Settings, TyreSet, SEQUENTIAL};
-    use crate::{install, test_start as start, Paths, Start, SETTINGS_FILE};
-    use rbr_formats::data::Data;
+    use crate::settings::{load, read_settings, Fog, Rain, Settings, TyreSet, SEQUENTIAL};
+    use crate::sound_page::Sound;
+    use crate::{test_start as start, Start, SETTINGS_FILE};
     use rbr_gameplay::race_options::{DamageLevel, DriverAids};
     use rbr_gameplay::weather::Season;
     use rbr_input::shifter::Engagement;
+    use rbr_render::glass::model::Switch;
     use rbr_render::hud::layout::Layout;
     use rbr_render::hud::pace::{CardMode, PaceCard};
     use rbr_render::hud::Parts;
+    use rbr_sound::mixer::Listening;
+    use rbr_sound::Volumes;
     use std::path::PathBuf;
 
     /// A non-empty environment variable.
@@ -1188,17 +922,7 @@ mod tests {
 
     /// A launch with the fields every argument test shares; the tests set the rest.
     fn base() -> ViewerLaunch {
-        ViewerLaunch {
-            size: (1280, 720),
-            fov: 65.0,
-            chase_fov: 65.0,
-            codriver: true,
-            graphics: Quality::Low.graphics(),
-            wipers: Switch::Off,
-            standalone: PathBuf::from("/b/rbr-standalone"),
-            data: PathBuf::from("/d"),
-            ..Default::default()
-        }
+        ViewerLaunch { standalone: PathBuf::from("/b/rbr-standalone"), data: PathBuf::from("/d"), ..Default::default() }
     }
 
     /// The arguments after `--live`, for `rbr-standalone`.
@@ -1233,7 +957,7 @@ mod tests {
         assert_eq!(standalone.iter().filter(|s| *s == "--surface").count(), 1);
         // Auto's gravel tyre, the soft one on a road too cool for the hard one.
         assert_eq!(value(standalone, "--tyre").as_deref(), Some("4"));
-        form.tyre = TyreChoice::Fixed(2);
+        form.road.tyre = TyreChoice::Fixed(2);
         assert_eq!(value(standalone_part(&launch(&mut form)), "--tyre").as_deref(), Some("2"));
         form.open_setup();
         assert_eq!(form.car_surface(), 0);
@@ -1250,7 +974,7 @@ mod tests {
         form.map = form.catalog.map_index(42).unwrap();
         assert_eq!(form.car_surface(), 1);
         assert_eq!(value(standalone_part(&launch(&mut form)), "--surface"), None);
-        form.circuit.map = Some(41);
+        form.circuit.session.map = Some(41);
         form.page = Page::Circuit;
         form.open_setup();
         assert_eq!(form.setup_map().unwrap().number, 41);
@@ -1429,16 +1153,47 @@ mod tests {
         ),
     ];
 
+    /// The commands the other pages start, in the same file: a lesson, a championship's stage and a replay's export.
+    const OTHER_COMMANDS: [(&str, &str, Command); 3] = [
+        (
+            "school lesson",
+            "[launcher]\ncar = Mitsubishi Lancer Evo IX N4\nvolume = 0.75\nspatial_sound = headphones\nintercom = on\n\
+             hud_hide = inputs\nhud_show = trace\nhud_scale = 125\nhud_layout = dash:-40,0\nmirrors = off\n\
+             fullscreen = off\n",
+            |form| form.school_args(Lesson::new(2)?),
+        ),
+        (
+            "championship stage",
+            "[launcher]\ncar = Mitsubishi Lancer Evo IX N4\nngp_physics = {ngp}\nclouds = heavy\nwetness = wet\ntyre = 2\n\
+             start_time = night\ncockpit_lighting = low\nwet_roads = medium\nperf_log = on\nmax_fps = 120\n",
+            |form| {
+                form.championship_args(crate::championship_page::StageStart {
+                    map: 71,
+                    conditions: rbr_season::event::Conditions::Wet,
+                    clock: 16.5,
+                    tyre: 5,
+                    setup: rbr_gameplay::setup::SeasonSetup::Current,
+                    damage: rbr_season::config::Damage::Reduced,
+                    args: vec!["--championship".to_owned(), "rookie".to_owned()],
+                })
+            },
+        ),
+        (
+            "replay exported",
+            "[launcher]\nvolume = 0.75\nspatial_sound = headphones\nintercom = on\nsize = 1280x720\n",
+            |form| {
+                let (replay, video) = (form.here().join("replays/1-track.rrp"), form.here().join("videos/1.mp4"));
+                let video = Some((video.as_path(), (1920, 1080), 60));
+                Some(crate::replay_page::viewer_args(&replay, "chase", &form.sound, video))
+            },
+        ),
+    ];
+
+    /// A page's command, `None` with the reason in the status.
+    type Command = fn(&mut Form) -> Option<Vec<String>>;
+
     /// A rally school lesson's command: `--school N` with car 5 on the lesson's stage, without the flags
     /// `--school` refuses (tyre, setup, surface, championship, season row), and with the viewer's car.
-    #[test]
-    fn hdr_passes_the_levels_set_and_leaves_auto_to_the_display() {
-        assert!(hdr_args(false, 240, 600).is_empty());
-        assert_eq!(hdr_args(true, 0, 0), ["--hdr"]);
-        assert_eq!(hdr_args(true, 240, 600), ["--hdr", "--hdr-paper-white", "240", "--hdr-peak", "600"]);
-        assert_eq!(hdr_args(true, 0, 1000), ["--hdr", "--hdr-peak", "1000"]);
-    }
-
     #[test]
     fn school_args_carry_the_lesson_without_its_refused_flags() {
         use rbr_school::Lesson;
@@ -1519,16 +1274,9 @@ mod tests {
         assert_eq!(car.unavailable(), None);
         let weather =
             Weather { map: 54, row: Some(162), letter: 4, cloud: 1, cloud_letter: 0, preset: 0, wetness: 1, wear: 0 };
-        let args = ViewerLaunch {
-            stage,
-            car,
-            weather,
-            tyre: 4,
-            bindings: Some(PathBuf::from("/l/launcher-settings.ini")),
-            setup: Some(PathBuf::from("/l/setup-current.lsp")),
-            ..base()
-        }
-        .args([]);
+        let args =
+            ViewerLaunch { stage, car, weather, tyre: 4, setup: Some(PathBuf::from("/l/setup-current.lsp")), ..base() }
+                .args([]);
         assert_eq!(
             args[1..9],
             [
@@ -1623,63 +1371,55 @@ mod tests {
         let weather =
             Weather { map: 54, row: Some(167), letter: 3, cloud: 3, cloud_letter: 2, preset: 4, wetness: 2, wear: 2 };
         let options = RaceOptions { weather: Preset::Bad, ..RaceOptions::default() };
+        let here = crate::test_dir("command-viewer-args");
+        let file = here.join(SETTINGS_FILE);
+        let season = Season { rows: Vec::new(), nice: Vec::new(), bad: Vec::new(), sky: None };
+        let mut form = crate::test_form(&file, &Settings::default(), Vec::new(), season);
+        (form.display.fov, form.display.chase_fov) = (65.0, 65.0);
+        form.sound = Sound {
+            volumes: Volumes::parse("0.5,1,0.5,1,2,1.5,0").unwrap(),
+            spatial: Listening::Headphones,
+            intercom: true,
+        };
+        form.codriver.on = false;
+        form.hud = hud::options::Options {
+            show: false,
+            mph: true,
+            fps: true,
+            stack: 3,
+            card: PaceCard { mode: CardMode::Card, scale: 125 },
+            parts: Parts::hiding("inputs,car").unwrap().with("trace", true).unwrap(),
+            layout: Layout { scale: 125, ..Layout::parse("dash:-40,0").unwrap() },
+        };
+        form.graphics = Quality::Low.graphics();
+        form.wipers = Switch::Continuous;
         let args = ViewerLaunch {
             stage: stage.clone(),
             car: car.clone(),
             options,
             weather,
             tyre: 5,
-            size: (1280, 720),
-            fov: 65.0,
-            chase_fov: 65.0,
-            volumes: Volumes::parse("0.5,1,0.5,1,2,1.5,0").unwrap(),
-            spatial: Listening::Headphones,
-            intercom: true,
-            codriver: false,
-            hud: HudChoice {
-                show: false,
-                mph: true,
-                fps: true,
-                stack: 3,
-                card: PaceCard { mode: CardMode::Card, scale: 125 },
-                parts: Parts::hiding("inputs,car").unwrap().with("trace", true).unwrap(),
-                layout: Layout { scale: 125, ..Layout::parse("dash:-40,0").unwrap() },
-            },
-            graphics: Quality::Low.graphics(),
-            wipers: Switch::Continuous,
-            standalone: PathBuf::from("/b/rbr-standalone"),
-            data: PathBuf::from("/d"),
-            bindings: Some(PathBuf::from("/l/launcher-settings.ini")),
             setup: Some(PathBuf::from("/l/setup-current.lsp")),
-            ..Default::default()
+            ..base()
         }
-        .args([]);
+        .args(form.settings_args(true, true));
         assert_eq!(
-            args.join(" "),
+            args.join(" ").replace(&file.display().to_string(), "/l/launcher-settings.ini"),
             "track-54_O --car COROLLA --weather wet --size 1280x720 --fov 65 --chase-fov 65 --volumes 0.5,1,0.5,1,2,1.5,0 --spatial headphones --intercom on --no-codriver \
              --no-hud --mph --wipers continuous --fps --pace-stack 3 --pace-card card --pace-card-scale 125 --hud-hide inputs,car --hud-show trace --hud-scale 125 --hud-layout dash:-40,0 --bindings /l/launcher-settings.ini \
              --cameras /l/launcher-settings.ini --live /b/rbr-standalone --live --boot --weather 2 --wear worn --tyre 5 \
              --stage track-54_O --car 6 --data /d --callout-distance 4 --marker-threshold 25 \
              --damage safe --auto-gears off --gear-guard on --neutral-lock off --clutch-help on --setup /l/setup-current.lsp"
         );
+        form.graphics.motion_blur = true;
         let options = RaceOptions {
             weather: Preset::Random,
             damage: DamageLevel::Realistic,
             aids: DriverAids { auto_gears: true, gear_guard: false, neutral_lock: true, clutch_help: false },
         };
-        let args = ViewerLaunch {
-            stage,
-            car,
-            options,
-            weather,
-            tyre: 5,
-            volumes: Volumes::parse("0.5,1,1,1,1,1,1").unwrap(),
-            graphics: Graphics { motion_blur: true, ..Quality::Low.graphics() },
-            wipers: Switch::Auto,
-            ..base()
-        }
-        .args([])
-        .join(" ");
+        let args = ViewerLaunch { stage, car, options, weather, tyre: 5, ..base() }
+            .args(form.settings_args(true, true))
+            .join(" ");
         assert!(args.contains("--boot --weather 1 --wear worn"), "{args}");
         assert!(args.contains("--enhance blur --live "), "{args}");
         assert!(
@@ -1688,40 +1428,7 @@ mod tests {
             ),
             "{args}"
         );
-    }
-
-    /// The Environment's extra arguments: the row's exact sky, our fog, clouds and rain for the viewer, the wetness
-    /// override for `rbr-standalone` (a ghost keeps its own wetness, while the fog, clouds and rain stay editable).
-    #[test]
-    fn environment_args_name_the_sky_fog_clouds_rain_and_wetness() {
-        let (viewer, standalone) = environment_args(
-            Some("54O_E_heavyfog_heavycloud".into()),
-            Some(Fog::Heavy),
-            Some(Clouds::Partly),
-            Some(Rain::None),
-            Some(2),
-            false,
-        );
-        assert_eq!(
-            viewer,
-            ["--sky", "54O_E_heavyfog_heavycloud", "--fog", "heavy", "--clouds", "partly", "--precipitation", "none"]
-        );
-        assert_eq!(standalone, ["--wetness", "wet"]);
-        let (viewer, standalone) = environment_args(None, None, None, None, None, false);
-        assert!(viewer.is_empty() && standalone.is_empty());
-        let (viewer, standalone) = environment_args(
-            Some("54M_norain_partcloud".into()),
-            Some(Fog::Off),
-            Some(Clouds::Heavy),
-            Some(Rain::Heavy),
-            Some(0),
-            true,
-        );
-        assert_eq!(
-            viewer,
-            ["--sky", "54M_norain_partcloud", "--fog", "off", "--clouds", "heavy", "--precipitation", "heavy"]
-        );
-        assert!(standalone.is_empty());
+        std::fs::remove_dir_all(&here).unwrap();
     }
 
     /// The wetness override changes the viewer's `--weather` word (it replaces the weather's wetness after
@@ -1757,8 +1464,6 @@ mod tests {
     /// load. Needs no game data.
     #[test]
     fn a_specific_row_resolves_like_random_with_the_chosen_wear_and_override() {
-        use crate::catalog::{Map, Stage};
-        use crate::settings::WeatherChoice;
         use rbr_gameplay::weather::Row;
         let season = || Season {
             rows: vec![
@@ -1770,53 +1475,18 @@ mod tests {
             bad: vec![1],
             sky: None,
         };
-        let catalog = || Catalog {
-            cars: Vec::new(),
-            all_cars: Vec::new(),
-            unlisted: Vec::new(),
-            renamed: Vec::new(),
-            found_in: Default::default(),
-            maps: vec![Map {
-                number: 54,
-                stages: vec![Stage { name: "track-54_O".into(), map: 54, letter: 'O' }],
-                origin: catalog::Origin::Retail,
-            }],
-        };
         let section = catalog::environment_rows(&season(), 54)[1].1.clone();
         assert_eq!(section, "54O_M_norain_partcloud");
         let here = crate::test_dir("command-environment");
-        let paths = || Paths {
-            data: here.join("data"),
-            patch: None,
-            layers: Vec::new(),
-            rsf: None,
-            viewer: PathBuf::from("/bin/viewer"),
-            standalone: PathBuf::from("/bin/rbr-standalone"),
-            settings: here.join(SETTINGS_FILE),
-        };
-        // The stage offers every wear (as retail track-54_O does), or none.
         let form_with = |settings: &Settings, wears: Vec<u32>| {
-            let form = Form::new(
-                catalog(),
-                settings,
-                paths(),
-                Data::new(here.join("data"), None),
-                season(),
-                install::Folder::default(),
-            );
+            let form = crate::test_form(&here.join(SETTINGS_FILE), settings, Vec::new(), season());
             form.stage_wears.borrow_mut().insert("track-54_O".into(), wears);
             form
         };
-        let form = |settings: &Settings| form_with(settings, vec![0, 1, 2]);
-        let settings = Settings {
-            map: Some(54),
-            weather: Some(WeatherChoice::Row(section.clone())),
-            wetness: Some(2),
-            fog: Some(Fog::Heavy),
-            wear: Some(2),
-            ..Settings::default()
-        };
-        let row = form(&settings);
+        let settings = |lines: &str| Settings::parse(&format!("[launcher]\nmap = 54\n{lines}\n"));
+        let form = |lines: &str| form_with(&settings(lines), vec![0, 1, 2]);
+        let chosen = format!("weather = {section}\nwetness = wet\nfog = heavy");
+        let row = form(&format!("{chosen}\nroad_wear = worn"));
         assert_eq!(row.weather_row.as_deref(), Some(section.as_str()));
         assert_eq!(row.options.weather, Preset::Random);
         let (stage, weather, preset) = row.selection_from(&mut CrtRand::srand(1)).unwrap();
@@ -1827,44 +1497,27 @@ mod tests {
         assert_eq!(weather.mat_words(), ("worn", "damp"));
         // A stage whose wears are alike runs the row new, and so does no choice.
         let wear = |form: Form| form.selection_from(&mut CrtRand::srand(1)).unwrap().1.wear;
-        assert_eq!(wear(form_with(&settings, Vec::new())), 0);
-        assert_eq!(wear(form(&Settings { wear: None, ..settings.clone() })), 0);
+        assert_eq!(wear(form_with(&settings(&format!("{chosen}\nroad_wear = worn")), Vec::new())), 0);
+        assert_eq!(wear(form(&chosen)), 0);
         // The random weather draws its wear unless one is chosen (srand(1) draws worn); the good weather is new.
-        let random = Settings { weather: Some(WeatherChoice::Preset(Preset::Random)), ..settings.clone() };
-        assert_eq!(wear(form(&Settings { wear: None, ..random.clone() })), 2);
-        assert_eq!(wear(form(&Settings { wear: Some(1), ..random.clone() })), 1);
-        assert_eq!(wear(form_with(&Settings { wear: Some(0), ..random }, Vec::new())), 2);
-        let good = Settings { weather: Some(WeatherChoice::Preset(Preset::Good)), ..settings.clone() };
-        assert_eq!(wear(form(&Settings { wear: None, ..good.clone() })), 0);
-        assert_eq!(wear(form(&good)), 2);
+        assert_eq!(wear(form("weather = random")), 2);
+        assert_eq!(wear(form("weather = random\nroad_wear = normal")), 1);
+        assert_eq!(wear(form_with(&settings("weather = random\nroad_wear = new"), Vec::new())), 2);
+        assert_eq!(wear(form("weather = good")), 0);
+        assert_eq!(wear(form("weather = good\nroad_wear = worn")), 2);
         // A section that is not the map's falls back to Good at load.
-        let settings = Settings { weather: Some(WeatherChoice::Row("21O_E_heavyfog_heavycloud".into())), ..settings };
-        let fallen = form(&settings);
+        let fallen = form("weather = 21O_E_heavyfog_heavycloud");
         assert_eq!(fallen.weather_row, None);
         assert_eq!(fallen.options.weather, Preset::Good);
         // The Custom weather (a cloud cover) leaves the row: the good weather on a dry road, the bad on a wet one,
         // both with the chosen wear.
-        for (wetness, preset) in [(0, Preset::Good), (2, Preset::Bad)] {
-            let custom = Settings {
-                weather: Some(WeatherChoice::Row(section.clone())),
-                wetness: Some(wetness),
-                clouds: Some(Clouds::Broken),
-                precipitation: Some(Rain::Heavy),
-                ..settings.clone()
-            };
-            let (_, weather, chosen) = form(&custom).selection_from(&mut CrtRand::srand(1)).unwrap();
+        for (word, wetness, preset) in [("dry", 0, Preset::Good), ("wet", 2, Preset::Bad)] {
+            let custom = format!("wetness = {word}\nclouds = broken\nprecipitation = heavy\nroad_wear = worn");
+            let custom = form(&format!("weather = {section}\n{custom}"));
+            let (_, weather, chosen) = custom.selection_from(&mut CrtRand::srand(1)).unwrap();
             assert_eq!((chosen, weather.wear, weather.wetness), (preset, 2, wetness));
         }
         std::fs::remove_dir_all(&here).unwrap();
-    }
-
-    /// A specific row's start carries its sky, fog, wetness and season row, and the wetness override changes the
-    /// viewer's weather word. Needs `RBR_DATA`, `RBR_PATCH`, `RBR_NGP_PHYSICS` and `RBR_RSF`.
-    #[test]
-    fn the_performance_log_goes_to_the_logs_folder_when_on() {
-        let dir = Path::new("/l/logs");
-        assert_eq!(perf_log_args(true, dir), ["--perf-log", "/l/logs"]);
-        assert!(perf_log_args(false, dir).is_empty());
     }
 
     /// A circuit session starts with no pace notes unless the Circuit page asks for them: no voice, no note symbol, no
@@ -1879,19 +1532,21 @@ mod tests {
         assert_eq!(value(&drive, "--pace-stack").as_deref(), Some("3"));
         assert!(drive.iter().all(|a| a != "--laps"));
         form.page = crate::pages::Page::Circuit;
-        form.circuit.laps = 3;
+        form.circuit.session.laps = 3;
         let circuit = args(&mut form);
         assert!(circuit.iter().any(|a| a == "--no-codriver"), "no voice");
         assert_eq!(value(&circuit, "--pace-stack"), None, "no stack");
         let hidden = value(&circuit, "--hud-hide").unwrap();
         assert!(hidden.split(',').any(|p| p == "pace") && hidden.contains("inputs"), "{hidden}");
         assert_eq!(value(&circuit, "--laps").as_deref(), Some("3"));
-        form.circuit.pace_notes = true;
+        form.circuit.session.pace_notes = true;
         let asked = args(&mut form);
         assert_eq!(value(&asked, "--pace-stack").as_deref(), Some("3"));
         assert!(asked.iter().all(|a| a != "--no-codriver"));
     }
 
+    /// A specific row's start carries its sky, fog, wetness and season row, and the wetness override changes the
+    /// viewer's weather word. Needs `RBR_DATA`, `RBR_PATCH`, `RBR_NGP_PHYSICS` and `RBR_RSF`.
     #[test]
     fn a_specific_row_starts_with_its_sky_and_the_overrides() {
         let Some((here, mut form)) = real_form("command-row-start", "[launcher]\nmap = 54\n", true) else { return };
@@ -1902,11 +1557,11 @@ mod tests {
         };
         assert!(rows.len() > 1);
         form.weather_row = Some(rows[1].1.clone());
-        form.wetness = Some(2);
-        form.fog = Some(Fog::Heavy);
-        form.precipitation = Some(Rain::Heavy);
-        form.start_time = crate::time_of_day::StartTime::Moment(crate::time_of_day::Moment::Dusk);
-        form.wear = Some(1);
+        form.custom.wetness = Some(2);
+        form.custom.fog = Some(Fog::Heavy);
+        form.custom.precipitation = Some(Rain::Heavy);
+        form.custom.start_time = crate::time_of_day::StartTime::Moment(crate::time_of_day::Moment::Dusk);
+        form.road.wear = Some(1);
         let split = |args: Vec<String>| {
             let live = args.iter().position(|a| a == "--live").unwrap();
             let standalone = args[live..].to_vec();
@@ -1925,17 +1580,17 @@ mod tests {
         assert_eq!(value(&standalone, "--wear").as_deref(), Some("normal"));
         assert_eq!(value(&standalone, "--season-row"), weather.row.map(|row| row.to_string()));
         // The Custom weather takes them all over the bad weather (a wet road).
-        form.clouds = Some(Clouds::Broken);
+        form.custom.clouds = Some(Clouds::Broken);
         let (_, weather) = form.selection().unwrap();
         let (viewer, standalone) = split(form.start_args(&mut CrtRand::srand(1)).unwrap());
         assert_eq!(value(&viewer, "--sky"), weather.section(&form.season));
         assert_eq!(value(&viewer, "--fog").as_deref(), Some("heavy"));
         assert_eq!(value(&viewer, "--clouds").as_deref(), Some("broken"));
         assert_eq!(value(&viewer, "--precipitation").as_deref(), Some("heavy"));
-        form.precipitation = Some(Rain::Moderate);
+        form.custom.precipitation = Some(Rain::Moderate);
         let (viewer, _) = split(form.start_args(&mut CrtRand::srand(1)).unwrap());
         assert_eq!(value(&viewer, "--precipitation").as_deref(), Some("moderate"));
-        form.precipitation = Some(Rain::Heavy);
+        form.custom.precipitation = Some(Rain::Heavy);
         assert_eq!(value(&viewer, "--sun").as_deref(), Some("dusk"));
         assert_eq!(value(&viewer, "--weather").as_deref(), Some("wet"));
         assert_eq!(value(&standalone, "--wetness").as_deref(), Some("wet"));
@@ -1959,67 +1614,6 @@ mod tests {
         assert_eq!(args(None), format!("{head} english/steve {tail}"));
         assert_eq!(args(Some("Janne")), format!("{head} Janne {tail}"));
         std::fs::remove_dir_all(&tmp).unwrap();
-    }
-
-    /// Triple screens reach the viewer as `--triple` with the rig's text, and `--triple-monitors` with the three
-    /// names when on, fullscreen and set; off, nothing.
-    #[test]
-    fn triple_args_name_the_rig_and_its_monitors() {
-        use rbr_render::triple::Rig;
-        let rig = Rig { diagonal: 27.0, bezel: 10.0, distance: 70.0, angle: None };
-        let monitors = ["HDMI-1".to_owned(), "DP-1".to_owned(), "HDMI-2".to_owned()];
-        assert!(triple_args(None, None, true).is_empty());
-        assert!(triple_args(None, Some(&monitors), true).is_empty());
-        assert_eq!(triple_args(Some(rig), None, true), ["--triple", &rig.arg()]);
-        assert_eq!(triple_args(Some(rig), None, false), ["--triple", &rig.arg()]);
-        let turned = Rig { angle: Some(45.0), ..rig };
-        assert_eq!(
-            triple_args(Some(turned), Some(&monitors), true),
-            ["--triple", "27,10,70,45", "--triple-monitors", "HDMI-1,DP-1,HDMI-2"]
-        );
-        // Windowed, the monitors stay out: triple renders into the one window split in thirds.
-        assert_eq!(triple_args(Some(turned), Some(&monitors), false), ["--triple", "27,10,70,45"]);
-    }
-
-    /// A curved panel reaches the viewer as `--curved` with its text; a flat screen or triple, nothing.
-    #[test]
-    fn curved_args_name_the_panel() {
-        let panel = Curved { diagonal: 34.0, radius: 1800.0, distance: 70.0 };
-        assert!(curved_args(None).is_empty());
-        assert_eq!(curved_args(Some(panel)), ["--curved", &panel.arg()]);
-    }
-
-    /// A chosen aspect reaches the viewer as `--screen-aspect` for a curved panel or triple screens; Auto, or a
-    /// single flat screen, nothing.
-    #[test]
-    fn screen_aspect_args_name_the_chosen_aspect_for_curved_or_triple() {
-        assert!(screen_aspect_args(None, true).is_empty());
-        assert!(screen_aspect_args(None, false).is_empty());
-        assert!(screen_aspect_args(Some((32, 9)), false).is_empty());
-        assert_eq!(screen_aspect_args(Some((16, 9)), true), ["--screen-aspect", "16:9"]);
-        assert_eq!(screen_aspect_args(Some((32, 9)), true), ["--screen-aspect", "32:9"]);
-    }
-
-    #[test]
-    fn the_enhance_list_names_what_the_viewer_takes() {
-        assert_eq!(enhance_list(&Quality::Low.graphics()), "");
-        assert_eq!(enhance_list(&DEFAULT_GRAPHICS), "grass,relief,wet,windscreen");
-        // Ultra is every addition.
-        assert_eq!(Enhance::parse(&enhance_list(&Quality::Ultra.graphics())), Enhance::parse("all,grass"));
-        for preset in Quality::ALL {
-            assert_eq!(Quality::of(preset.graphics()), Some(preset));
-        }
-        assert_eq!(Quality::of(Graphics { grass: Grass::Off, ..DEFAULT_GRAPHICS }), None);
-        // The motion blur is off until asked for, and no preset's business.
-        let blurred = Graphics { motion_blur: true, ..Quality::Low.graphics() };
-        assert_eq!(enhance_list(&blurred), "blur");
-        assert_eq!(Quality::of(blurred), Some(Quality::Low));
-        assert!(Quality::High.over(blurred).motion_blur);
-        assert_eq!(Quality::for_device(wgpu::DeviceType::DiscreteGpu), Quality::High);
-        assert_eq!(Quality::for_device(wgpu::DeviceType::IntegratedGpu), Quality::Medium);
-        assert_eq!(Quality::for_device(wgpu::DeviceType::Cpu), Quality::Low);
-        assert_eq!(Quality::for_device(wgpu::DeviceType::VirtualGpu), Quality::Low);
-        assert_eq!(Quality::for_device(wgpu::DeviceType::Other), Quality::Low);
     }
 
     /// Realistic shifting takes the car's gearbox and the grind from RBRControls' folder.
@@ -2229,9 +1823,9 @@ mod tests {
             let temps = |args: &[String]| ["--air-temp", "--road-temp", "--tyre-temp"].map(|flag| number(args, flag));
             let [air, road, start] = temps(&args);
             assert!(road >= air && start == 35, "{args:?}");
-            (form.air, form.tyre_start) = (Some(-5), TyreStart::Cold);
+            (form.road.air, form.road.tyre_start) = (Some(-5), TyreStart::Cold);
             assert_eq!(temps(&launch(&mut form)), [-5, road - air - 5, -5]);
-            (form.air, form.tyre_start) = (None, TyreStart::default());
+            (form.road.air, form.road.tyre_start) = (None, TyreStart::default());
             assert!(value(standalone, "--car-pack").is_some_and(|p| p.contains("Ford_Fiesta_Rally2_ngp7")));
             // The UDP telemetry reaches it (the packet is filled from its own state).
             assert_eq!(value(standalone, "--telemetry-udp").as_deref(), Some("127.0.0.1:6776"), "{args:?}");
@@ -2386,7 +1980,9 @@ mod tests {
         };
         let golden = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/testdata/commands.txt");
         let mut cases = Vec::new();
-        for (n, (name, text)) in COMMAND_CASES.into_iter().enumerate() {
+        let race: Command = |form| form.start_args(&mut CrtRand::srand(1234));
+        let races = COMMAND_CASES.map(|(name, text)| (name, text, race));
+        for (n, (name, text, command)) in races.into_iter().chain(OTHER_COMMANDS).enumerate() {
             let text = text.replace("{ngp}", &ngp).replace("{rsf}", &rsf);
             let here = crate::test_dir(&format!("command-case-{n}"));
             let settings = here.join(SETTINGS_FILE);
@@ -2394,8 +1990,7 @@ mod tests {
             let start = start(settings.clone(), Some(PathBuf::from(&data)), Some(PathBuf::from(&patch)));
             let mut form = load(&start, Settings::parse(&text)).unwrap();
             form.read_only = true;
-            let mut rand = CrtRand::srand(1234);
-            let args = form.start_args(&mut rand).unwrap_or_else(|| panic!("{name}: {}", form.status));
+            let args = command(&mut form).unwrap_or_else(|| panic!("{name}: {}", form.status));
             let env: Vec<String> = form.child_env().iter().map(|(k, v)| format!("{k}={}", v.display())).collect();
             let lines = env.into_iter().chain(args);
             let mut case: String = lines.map(|line| line + "\n").collect();
@@ -2456,7 +2051,7 @@ mod tests {
         let mut form = load(&start, settings).unwrap();
         form.read_only = true;
         // Fresh settings: the built-in pack installs and drives, retail install or not.
-        assert_eq!(form.codriver_pack.as_deref(), Some(crate::codriver_packs::BUILTIN_PACK));
+        assert_eq!(form.codriver.pack.as_deref(), Some(crate::codriver_packs::BUILTIN_PACK));
         let installed = here.join(crate::codriver_packs::VOICES_DIR).join(crate::codriver_packs::BUILTIN_PACK);
         assert!(installed.join("PaceNote.ini").is_file());
         let defaults = launch(&mut form);
@@ -2468,15 +2063,15 @@ mod tests {
         let stepping = defaults[defaults.iter().position(|a| a == "--live").unwrap()..].to_vec();
 
         // An explicitly chosen voice of the install's plugin drives it.
-        form.codriver_pack = None;
-        form.codriver_voice = Some(voice.clone());
+        form.codriver.pack = None;
+        form.codriver.voice = Some(voice.clone());
         form.reselect_codriver();
         let retail = launch(&mut form);
         assert_eq!(value(&retail, "--codriver-mod"), Some(mods.dir.display().to_string()));
         assert_eq!(value(&retail, "--codriver-voice"), Some(voice.clone()));
 
-        form.codriver_voice = Some(voice.clone());
-        form.codriver_style = "Numeric.ini".into();
+        form.codriver.voice = Some(voice.clone());
+        form.codriver.style = "Numeric.ini".into();
         form.note_sources.clear();
         let custom = launch(&mut form);
         assert_eq!(value(&custom, "--codriver-voice"), Some(voice));
@@ -2485,8 +2080,8 @@ mod tests {
         assert!(value(&custom, "--pacenotes").is_none());
         assert_eq!(&custom[custom.iter().position(|a| a == "--live").unwrap()..], stepping);
 
-        form.codriver_voice = None;
-        form.codriver = false;
+        form.codriver.voice = None;
+        form.codriver.on = false;
         let muted = launch(&mut form);
         assert!(muted.iter().any(|a| a == "--no-codriver"));
         assert!(value(&muted, "--codriver-mod").is_none());
@@ -2532,13 +2127,13 @@ mod tests {
         let settings = Settings {
             map: Some(54),
             ngp_physics: Some(ngp.to_string_lossy().into_owned()),
-            codriver_pack: Some("download".into()),
+            codriver: Codriver { pack: Some("download".into()), ..Default::default() },
             ..Settings::default()
         };
         // The choices persist: written and read back.
         let text = settings.to_text();
         assert!(text.contains("codriver_pack = download\n"), "{text}");
-        assert_eq!(Settings::parse(&text).codriver_pack.as_deref(), Some("download"));
+        assert_eq!(Settings::parse(&text).codriver.pack.as_deref(), Some("download"));
         let mut form = load(&start, settings).unwrap();
         form.read_only = true;
         assert!(form.codriver_mods.is_some());
@@ -2563,7 +2158,7 @@ mod tests {
         assert_eq!(value(&again, "--codriver-mod"), Some(pack.display().to_string()));
         assert_eq!(&again[again.iter().position(|a| a == "--live").unwrap()..], stepping);
         // Mute keeps working with local packs chosen.
-        form.codriver = false;
+        form.codriver.on = false;
         let muted = launch(&mut form);
         assert!(muted.iter().any(|a| a == "--no-codriver"));
         assert!(value(&muted, "--codriver-mod").is_none());
@@ -2574,14 +2169,14 @@ mod tests {
         write(second.join("config/ranges/Voice.ini"), "[RANGE::50]\nSounds=1\nSnd0=50_1.ogg\n");
         write(second.join("sounds/other/ann/one_left.ogg"), "OggS fake");
         codriver_packs::import_path(&home, &second).unwrap();
-        form.codriver = true;
-        form.codriver_voice = Some("english/steve".into());
-        form.codriver_style = "Rbr.ini".into();
-        form.codriver_pack = Some("second".into());
+        form.codriver.on = true;
+        form.codriver.voice = Some("english/steve".into());
+        form.codriver.style = "Rbr.ini".into();
+        form.codriver.pack = Some("second".into());
         form.rescan_codrivers();
         form.normalize_codriver();
-        assert_eq!(form.codriver_voice, None);
-        assert_eq!(form.codriver_style, "Voice.ini");
+        assert_eq!(form.codriver.voice, None);
+        assert_eq!(form.codriver.style, "Voice.ini");
         // The pack without a PaceNote.ini speaks its discovered voice, and the normalized choices save.
         let switched = launch(&mut form);
         assert_eq!(value(&switched, "--codriver-voice").as_deref(), Some("other/ann"));

@@ -13,6 +13,7 @@
 //! shows as a rim. Triangles that are not drawn (the installed models' `invisible` materials, which hold other
 //! wheels' shapes) are left out.
 
+use crate::skylight::LUMA;
 use glam::{Mat4, Vec3};
 use rbr_formats::sgc;
 use std::collections::HashMap;
@@ -333,7 +334,7 @@ pub fn look(uvs: [[f32; 2]; 3], tone: &dyn Fn([f32; 2]) -> [f32; 4], blended: bo
     if blended && most(&|[.., a]| *a < SHOWN) {
         Look::Hidden
     } else if most(&|[r, g, b, _]| {
-        0.2126 * r + 0.7152 * g + 0.0722 * b > RIM_BRIGHT || r.max(*g).max(*b) - r.min(*g).min(*b) > RIM_COLOUR
+        Vec3::new(*r, *g, *b).dot(LUMA) > RIM_BRIGHT || r.max(*g).max(*b) - r.min(*g).min(*b) > RIM_COLOUR
     }) {
         Look::Rim
     } else {

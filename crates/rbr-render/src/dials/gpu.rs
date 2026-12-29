@@ -107,11 +107,7 @@ impl Pass {
     pub(crate) fn new(device: &wgpu::Device) -> Pass {
         let layout = gpu_util::layout(device, "dials", &[TEXTURE, TEXTURE, FILTERING]);
         let shader = gpu_util::shader(device, "dials", SHADER);
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("dials"),
-            bind_group_layouts: &[Some(&layout)],
-            immediate_size: 0,
-        });
+        let pipeline_layout = gpu_util::pipeline_layout(device, "dials", &[Some(&layout)]);
         let pipeline = |entry: &str, blend: Option<wgpu::BlendState>| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("dials"),
@@ -147,21 +143,12 @@ impl Pass {
                 dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
                 operation: wgpu::BlendOperation::Add,
             },
-            alpha: wgpu::BlendComponent {
-                src_factor: wgpu::BlendFactor::One,
-                dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
-                operation: wgpu::BlendOperation::Add,
-            },
+            alpha: wgpu::BlendComponent::OVER,
         };
         Pass {
             restore: pipeline("fs_restore", None),
             sprite: pipeline("fs_sprite", Some(over)),
-            sampler: device.create_sampler(&wgpu::SamplerDescriptor {
-                label: Some("dials atlas"),
-                mag_filter: wgpu::FilterMode::Linear,
-                min_filter: wgpu::FilterMode::Linear,
-                ..Default::default()
-            }),
+            sampler: gpu_util::linear_clamp(device, "dials atlas"),
             layout,
             atlases: HashMap::new(),
             groups: HashMap::new(),
@@ -239,12 +226,12 @@ impl Pass {
         }
         let bytes: &[u8] = bytemuck::cast_slice(&vertices);
         if self.vertices.as_ref().is_none_or(|b| b.size() < bytes.len() as u64) {
-            self.vertices = Some(device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("dials"),
-                size: (bytes.len() as u64).next_power_of_two(),
-                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            }));
+            self.vertices = Some(gpu_util::buffer(
+                device,
+                "dials",
+                (bytes.len() as u64).next_power_of_two(),
+                wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            ));
         }
         let buffer = self.vertices.as_ref().expect("made above");
         uploads.write(buffer, 0, bytes);

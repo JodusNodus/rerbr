@@ -18,7 +18,6 @@ use rbr_formats::lsp_tables::BITFIELD_MATERIAL;
 use rbr_formats::{ngp, prime_lsp, rbz};
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
-use std::io::Read as _;
 
 type R<T> = Result<T, String>;
 
@@ -93,12 +92,8 @@ fn main() -> R<()> {
     let [physics, dll, out] = args.as_slice() else {
         return Err("usage: gen_world_tables PHYSICS_RBZ NGP_DLL OUT".into());
     };
-    let mut zip = rbz::open(physics.as_ref()).map_err(|e| format!("{physics}: {e}"))?;
-    let mut source = String::new();
-    rbz::by_name(&mut zip, "Physics/physics.lsp")
-        .map_err(|e| format!("{physics}: {e}"))?
-        .read_to_string(&mut source)
-        .map_err(|e| e.to_string())?;
+    let source =
+        String::from_utf8(rbz::read_from(physics.as_ref(), "Physics/physics.lsp")?).map_err(|e| e.to_string())?;
     let file = lsp::parse(&source).map_err(|e| format!("physics.lsp: {e}"))?;
     let [Node::List(outer)] = file.as_slice() else { return Err("physics.lsp: no root group".into()) };
     let [Node::List(root)] = outer.as_slice() else { return Err("physics.lsp: no root group".into()) };

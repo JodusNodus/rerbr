@@ -8,7 +8,6 @@ use rbr_formats::lsp_keys::Class;
 use rbr_formats::lsp_keys_ngp::ngp_key_offset;
 use rbr_formats::{ngp, rbz, world};
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::Read as _;
 use std::path::PathBuf;
 
 fn root_of(file: &[Node]) -> Vec<Node> {
@@ -40,9 +39,7 @@ fn the_embedded_tree_is_physics_lsp_with_the_tables_values() {
         eprintln!("skipping: RBR_NGP_PHYSICS not set");
         return;
     };
-    let mut zip = rbz::open(&path).unwrap();
-    let mut text = String::new();
-    rbz::by_name(&mut zip, "Physics/physics.lsp").unwrap().read_to_string(&mut text).unwrap();
+    let text = String::from_utf8(rbz::read_from(&path, "Physics/physics.lsp").unwrap()).unwrap();
     let file = root_of(&lsp::parse(&text).unwrap());
     let ours = root_of(&world::nodes());
     assert_eq!(file.len(), ours.len(), "the root group's items");

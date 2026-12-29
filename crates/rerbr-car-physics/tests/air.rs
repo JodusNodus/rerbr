@@ -2,25 +2,16 @@
 
 mod common;
 
-use rerbr_car_contract::{CarControl, CarPhysics, GroundHit, SurfaceRead, WorldQuery};
-use rerbr_car_physics::support::{placed_pose, FlatPlane};
+use rerbr_car_contract::worlds::Flat;
+use rerbr_car_contract::{CarControl, CarPhysics};
+use rerbr_car_physics::support::placed_pose;
 use rerbr_car_physics::Car;
 
 const DT: f32 = 1.0 / 720.0;
 
 /// The flat plane at a height, m.
-struct Plateau(f32);
-
-impl WorldQuery for Plateau {
-    fn ground(&self, mut from: [f32; 3], dir: [f32; 3], len: f32) -> Option<GroundHit> {
-        from[2] -= self.0;
-        let mut hit = FlatPlane.ground(from, dir, len)?;
-        hit.point[2] += self.0;
-        Some(hit)
-    }
-    fn surface(&self, tag: u32) -> SurfaceRead {
-        FlatPlane.surface(tag)
-    }
+fn plateau(height: f32) -> Flat {
+    Flat { height, ..Flat::TARMAC }
 }
 
 /// The synthetic car on a plateau at `height` on a day of `temperature` °C, rolling at `speed` m/s.
@@ -42,7 +33,7 @@ fn the_engine_draws_the_air_at_the_car() {
     let fuel = |height: f32, temperature: f32| {
         let mut car = placed(height, temperature, 0.0);
         while car.drive().engine_speed < 400.0 {
-            car.step(DT, &CarControl { throttle: 1.0, ..Default::default() }, &mut Plateau(height));
+            car.step(DT, &CarControl { throttle: 1.0, ..Default::default() }, &mut plateau(height));
         }
         let engine = car.engine_telemetry().0;
         assert!((engine.air_pressure - car.air().pressure).abs() < 1.0, "{} Pa", engine.air_pressure);
@@ -65,7 +56,7 @@ fn thin_air_drags_less() {
             let mut car = placed(height, 20.0, speed);
             let mut run = |seconds: f32| {
                 for _ in 0..(seconds / DT) as usize {
-                    car.step(DT, &CarControl::default(), &mut Plateau(height));
+                    car.step(DT, &CarControl::default(), &mut plateau(height));
                 }
                 car.pose().speed()
             };

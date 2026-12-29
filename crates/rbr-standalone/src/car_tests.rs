@@ -25,6 +25,7 @@ use rbr_formats::car_pack;
 use rbr_formats::data::Data;
 use rbr_physics::step::runner::{RunSnapshot, Runner};
 use rbr_world::StageWorld;
+use rerbr_car_contract::worlds::Empty as NoWorld;
 use rerbr_car_contract::{CarControl, CarPhysics, CarPose, GroundHit, SurfaceRead, WorldQuery};
 use rerbr_car_tests::manoeuvre::{Kind, Manoeuvre};
 use rerbr_car_tests::metrics::StageSample as MetricSample;
@@ -295,24 +296,6 @@ fn specs() -> Vec<Spec> {
     v
 }
 
-/// A world that answers nothing (NGP's car steps on its own world).
-struct NoWorld;
-impl WorldQuery for NoWorld {
-    fn ground(&self, _from: [f32; 3], _dir: [f32; 3], _len: f32) -> Option<GroundHit> {
-        None
-    }
-    fn surface(&self, _tag: u32) -> SurfaceRead {
-        SurfaceRead {
-            class: 0,
-            friction_static: 0.0,
-            friction_kinetic: 0.0,
-            wetness: 0.0,
-            soil_depth: 0.0,
-            resistance: 0.0,
-        }
-    }
-}
-
 /// The pad as a flat plane at the pad's own height and surface (the `StageWorld` alternative).
 #[derive(Clone)]
 struct PadPlane {
@@ -332,15 +315,9 @@ impl WorldQuery for PadPlane {
         if t < 0.0 || t > len {
             return None;
         }
-        Some(GroundHit {
-            point: [from[0] + dir[0] * t, from[1] + dir[1] * t, from[2] + dir[2] * t],
-            normal: [0.0, 0.0, 1.0],
-            surface_tags: [self.tag, self.tag],
-            surface_blend: 0.0,
-            wetness: self.surface.wetness,
-            soil_depth: self.soil,
-            water_depth: None,
-        })
+        let point = [from[0] + dir[0] * t, from[1] + dir[1] * t, from[2] + dir[2] * t];
+        let (wetness, soil_depth) = (self.surface.wetness, self.soil);
+        Some(GroundHit { wetness, soil_depth, ..GroundHit::flat(point, self.tag) })
     }
     fn surface(&self, _tag: u32) -> SurfaceRead {
         self.surface
@@ -689,9 +666,8 @@ fn run_stage_one(
     let prepared = prepare_tyres(&entry.spec, &pairing.tyre, &format!("{surface}.lsp"), race.tyre)?;
     let mut pcar = build_physical_car(&entry.spec, &prepared, &pairing.engine, surface, None)?;
     let handle = live.runner().world_handle();
-    let boot = handle.start_pose().unwrap_or_else(|| rbr_physics::step::read::car_pose(live.runner()));
-    crate::physics::physical::use_body_hull(&mut pcar, &data2, &race, boot, &handle);
-    let start_pose = crate::physics::physical::start_pose(&pcar, boot, &handle);
+    crate::physics::physical::use_body_hull(&mut pcar, &data2, &race, &handle);
+    let start_pose = crate::physics::physical::start_pose(&pcar, &handle);
     let line = crate::physics::physical::drive_line(&handle, &stage_data.track);
     let hint = line.progress(start_pose.position, 0.0);
     let start_dist = f64::from(crate::autopilot::distance(&stage_data.track_values, hint));
@@ -704,7 +680,7 @@ fn run_stage_one(
         return Err("stage finish must be ahead of the start".into());
     }
     let stop = stage_stop(start_dist + target);
-    let physical = crate::physics::physical::Physical::new(pcar, &entry.spec, line, start_pose, None)
+    let physical = crate::physics::physical::Physical::new(pcar, &entry.spec, line, start_pose)
         .with_contacts(crate::physics::physical::scenery(&handle), None);
     let ours_out = crate::autopilot::physical::drive_physical(
         &live,

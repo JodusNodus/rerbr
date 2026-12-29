@@ -93,11 +93,11 @@ mod tests {
             selected: Some("A car".into()),
             scroll: 123.5,
         };
-        let sections = rbr_formats::ini::parse(&state.to_text("car_browser")).unwrap();
+        let sections = rbr_formats::ini::sections(&state.to_text("car_browser"));
         assert_eq!(State::read(&sections, "car_browser"), state);
         assert_eq!(State::read(&sections, "stage_browser"), State::default());
         for scroll in ["NaN", "inf", "-4", "oops"] {
-            let sections = rbr_formats::ini::parse(&format!("[car_browser]\nscroll = {scroll}\n")).unwrap();
+            let sections = rbr_formats::ini::sections(&format!("[car_browser]\nscroll = {scroll}\n"));
             assert_eq!(State::read(&sections, "car_browser").scroll, 0.0);
         }
     }

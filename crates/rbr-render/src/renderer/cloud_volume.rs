@@ -395,11 +395,7 @@ impl Passes {
             }),
             params: gpu_util::uniform_buffer(device, "clouds", size_of::<Params>()),
         };
-        let volume = wgpu::BindingType::Texture {
-            sample_type: wgpu::TextureSampleType::Float { filterable: true },
-            view_dimension: wgpu::TextureViewDimension::D3,
-            multisampled: false,
-        };
+        let volume = gpu_util::sampled(wgpu::TextureViewDimension::D3);
         let march_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("cloud march"),
             entries: &[
@@ -414,39 +410,18 @@ impl Passes {
             label: Some("cloud weather"),
             entries: &[texture_entry(9, UNIFORM)],
         });
-        let empty_layout =
-            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("clouds"), entries: &[] });
+        let empty_layout = gpu_util::layout(device, "clouds", &[]);
         let pipeline =
             |first: &wgpu::BindGroupLayout, group: &wgpu::BindGroupLayout, entry: &str, format: wgpu::TextureFormat| {
-                let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                    label: Some(entry),
-                    bind_group_layouts: &[Some(first), Some(&empty_layout), Some(group)],
-                    immediate_size: 0,
-                });
-                device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                    label: Some(entry),
-                    layout: Some(&layout),
-                    vertex: wgpu::VertexState {
-                        module: &context.shader,
-                        entry_point: Some("vs_sky"),
-                        compilation_options: Default::default(),
-                        buffers: &[],
-                    },
-                    primitive: Default::default(),
-                    depth_stencil: None,
-                    multisample: Default::default(),
-                    fragment: Some(wgpu::FragmentState {
-                        module: &context.shader,
-                        entry_point: Some(entry),
-                        compilation_options: wgpu::PipelineCompilationOptions {
-                            constants: &[("LOW_DETAIL", context.low_detail)],
-                            ..Default::default()
-                        },
-                        targets: &[Some(format.into())],
-                    }),
-                    multiview_mask: None,
-                    cache: None,
-                })
+                gpu_util::full_screen_pipeline(
+                    device,
+                    entry,
+                    &context.shader,
+                    ("vs_sky", entry),
+                    &[first, &empty_layout, group],
+                    &[Some(format.into())],
+                    &[("LOW_DETAIL", context.low_detail)],
+                )
             };
         let march = pipeline(frame_layout, &march_layout, "fs_cloud_dome", FORMAT);
         let weather_pass = pipeline(frame_layout, &params_layout, "fs_cloud_weather", WEATHER_FORMAT);
@@ -461,11 +436,7 @@ impl Passes {
             layout: &params_layout,
             entries: &[wgpu::BindGroupEntry { binding: 9, resource: resources.params.as_entire_binding() }],
         });
-        let empty = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("clouds"),
-            layout: &empty_layout,
-            entries: &[],
-        });
+        let empty = gpu_util::bind_group(device, "clouds", &empty_layout, &[]);
         let view = wgpu::BindingResource::TextureView;
         let march_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("cloud march"),

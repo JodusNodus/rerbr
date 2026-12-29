@@ -2,7 +2,8 @@
 //! the clutch help and the automatic gears are a control layer ([`rerbr_car_physics::aids`]); the stall and its restart
 //! are the driveline's ([`rerbr_car_physics::driveline::DriveState`]).
 
-use rerbr_car_contract::{CarControl, CarPhysics, GroundHit, SurfaceRead, WorldQuery};
+use rerbr_car_contract::worlds::Flat;
+use rerbr_car_contract::{CarControl, CarPhysics, SurfaceRead};
 use rerbr_car_physics::aids::{Aids, Settings};
 use rerbr_car_physics::support::FlatPlane;
 use rerbr_car_physics::Car;
@@ -215,18 +216,7 @@ fn a_gear_key_the_player_presses_goes_through_the_automatic_gears(engine: &str) 
 }
 
 /// The flat plane at half its grip, where the brakes lock every wheel.
-struct Slippery;
-
-impl WorldQuery for Slippery {
-    fn ground(&self, from: [f32; 3], dir: [f32; 3], len: f32) -> Option<GroundHit> {
-        FlatPlane.ground(from, dir, len)
-    }
-
-    fn surface(&self, tag: u32) -> SurfaceRead {
-        let s = FlatPlane.surface(tag);
-        SurfaceRead { friction_static: 0.5 * s.friction_static, friction_kinetic: 0.5 * s.friction_kinetic, ..s }
-    }
-}
+const SLIPPERY: Flat = Flat { surface: SurfaceRead::dry(2, [0.5 * 1.30, 0.5 * 1.04]), ..Flat::TARMAC };
 
 fn wheels_that_lock_at_speed_keep_the_automatic_gears_in_a_gear_the_road_takes(engine: &str) {
     let mut rig = Rig::new(engine, Settings { clutch_help: true, auto_gears: true });
@@ -240,7 +230,7 @@ fn wheels_that_lock_at_speed_keep_the_automatic_gears_in_a_gear_the_road_takes(e
     for k in 0..(2.0 / DT) as usize {
         let control = if k as f32 * DT < 1.0 { HOLD } else { CarControl { throttle: 1.0, ..zero() } };
         let control = rig.aids.control(DT, control, &rig.car);
-        rig.car.step(DT, &control, &mut Slippery);
+        rig.car.step(DT, &control, &mut { SLIPPERY });
         locked |= rig.car.wheels().iter().all(|w| w.rim_speed.abs() < 1.0);
         let turned = rig.car.gearbox_input_at(rig.gear(), rig.car.pose().speed());
         assert!(

@@ -47,5 +47,5 @@ fn mirror_image(k: u32, world: vec3<f32>) -> vec3<f32> {
     let ndc = clip.xy / max(clip.w, 1e-6);
     let uv = clamp(vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5), vec2<f32>(0.0), vec2<f32>(1.0)) * view.scale.xy;
     let image = textureSampleLevel(mirror_images, reflection_sampler, uv, k, 0.0).rgb;
-    return ungraded(image) * MIRROR_SILVER;
+    return to_display(image) * MIRROR_SILVER;
 }

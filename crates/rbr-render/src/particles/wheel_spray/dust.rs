@@ -65,12 +65,11 @@ pub fn of_stage(stage: &Stage, ground: &Ground) -> [f32; 3] {
         (road, loose)
     });
     let road: f32 = found.iter().map(|(road, _)| road).sum();
-    let textures = |d: &Draw| [d.state.textures[0], d.state.textures[1].filter(|_| d.state.second_texture)];
     let wanted: BTreeSet<TextureRef> = draws
         .iter()
         .zip(&found)
         .filter(|(_, (_, loose))| !loose.is_empty())
-        .flat_map(|((_, d), _)| textures(d))
+        .flat_map(|((_, d), _)| d.state.textures)
         .flatten()
         .collect();
     let wanted: Vec<TextureRef> = wanted.into_iter().collect();
@@ -79,7 +78,7 @@ pub fn of_stage(stage: &Stage, ground: &Ground) -> [f32; 3] {
         wanted.into_iter().zip(made).filter_map(|(t, texels)| Some((t, texels?))).collect();
     let (mut loose, mut sum) = (0.0, Vec3::ZERO);
     for ((mesh, draw), (_, triangles)) in draws.iter().zip(&found) {
-        let [first, second] = textures(draw).map(|t| t.and_then(|t| texels.get(&t)));
+        let [first, second] = draw.state.textures.map(|t| t.and_then(|t| texels.get(&t)));
         let Some(first) = first else { continue };
         for &(start, area) in triangles {
             let Some(v) = corners(mesh, &mesh.indices[start..start + 3]) else { continue };

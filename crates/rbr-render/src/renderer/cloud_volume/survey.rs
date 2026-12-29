@@ -161,12 +161,6 @@ impl CloudSurvey {
             view_formats: &[],
         });
         let target_view = target.create_view(&Default::default());
-        let readback = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("cloud survey readback"),
-            size: u64::from(width) * u64::from(height) * 16,
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
         let mut encoder = device.create_command_encoder(&Default::default());
         for (pipeline, groups, view) in
             [(&self.weather, &self.weather_groups, &self.weather_view), (&self.march, &self.march_groups, &target_view)]
@@ -175,29 +169,7 @@ impl CloudSurvey {
             let clear = wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT);
             gpu_util::full_screen_pass(&mut encoder, "cloud survey", view, clear, pipeline, &groups);
         }
-        encoder.copy_texture_to_buffer(
-            target.as_image_copy(),
-            wgpu::TexelCopyBufferInfo {
-                buffer: &readback,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(width * 16),
-                    rows_per_image: Some(height),
-                },
-            },
-            wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
-        );
-        queue.submit([encoder.finish()]);
-        let (sender, receiver) = std::sync::mpsc::channel();
-        readback.slice(..).map_async(wgpu::MapMode::Read, move |result| {
-            let _ = sender.send(result);
-        });
-        device.poll(wgpu::PollType::wait_indefinitely()).map_err(ReadbackError::Poll)?;
-        receiver.recv().expect("map callback runs before poll returns").map_err(ReadbackError::Map)?;
-        let mapped = readback.slice(..).get_mapped_range().expect("mapped above");
-        let samples = bytemuck::cast_slice(&mapped).to_vec();
-        drop(mapped);
-        readback.unmap();
+        let samples = bytemuck::pod_collect_to_vec(&gpu_util::read_texture(device, queue, encoder, &target)?);
         Ok(samples)
     }
 }

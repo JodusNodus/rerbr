@@ -27,7 +27,7 @@
 //! append a `CMAP` block there (`notes/formats.md` "RSF stages"). All length
 //! checks are bounds-checked; counts are never used for unchecked allocation.
 
-use crate::le::{self, Truncated};
+use crate::le::{self, Reader, Truncated};
 use std::fmt::{self, Display, Formatter};
 
 /// One 264-byte material run: grid dimensions plus the 16x16 class bytes.
@@ -116,44 +116,20 @@ impl From<Truncated> for Error {
 
 /// Parses a whole `.mat` buffer.
 pub fn parse(bytes: &[u8]) -> Result<MatFile, Error> {
-    if bytes.len() < 4 {
-        return Err(Error::Truncated { offset: 0, needed: 4, len: bytes.len() });
-    }
-    let entry_count = le::read_u32_le(bytes, 0)?;
-    let mut offset = 4usize;
+    let mut r = Reader::<Error>::new(bytes);
     let mut entries = Vec::new();
-
-    for _ in 0..entry_count {
-        let name_start = offset;
-        let nul = bytes[offset..].iter().position(|&b| b == 0).ok_or(Error::MissingNul { offset: name_start })?;
-        let name_bytes = &bytes[offset..offset + nul];
-        let name = std::str::from_utf8(name_bytes).map_err(|_| Error::InvalidName { offset: name_start })?.to_owned();
-        offset += nul + 1;
-
-        let run_count = le::read_u32_le(bytes, offset)? as usize;
-        offset += 4;
-
+    for _ in 0..r.u32()? {
+        let start = r.pos();
+        let name = r.take_cstr().map_err(|_| Error::MissingNul { offset: start })?;
+        let name = std::str::from_utf8(name).map_err(|_| Error::InvalidName { offset: start })?.to_owned();
         let mut runs = Vec::new();
-        for _ in 0..run_count {
-            let end = offset.checked_add(RECORD_LEN).ok_or(Error::Truncated {
-                offset,
-                needed: RECORD_LEN,
-                len: bytes.len(),
-            })?;
-            if end > bytes.len() {
-                return Err(Error::Truncated { offset, needed: RECORD_LEN, len: bytes.len() });
-            }
-            let width = le::read_u32_le(bytes, offset)?;
-            let height = le::read_u32_le(bytes, offset + 4)?;
-            let mut cells = [0u8; GRID_CELLS];
-            cells.copy_from_slice(&bytes[offset + 8..offset + RECORD_LEN]);
-            runs.push(MatRun { width, height, cells });
-            offset = end;
+        for _ in 0..r.u32()? {
+            r.require(1, RECORD_LEN)?;
+            runs.push(MatRun { width: r.u32()?, height: r.u32()?, cells: r.array()? });
         }
         entries.push(MatEntry { name, runs });
     }
-
-    Ok(MatFile { entries, tail: bytes[offset..].to_vec() })
+    Ok(MatFile { entries, tail: r.rest()?.to_vec() })
 }
 
 #[cfg(test)]

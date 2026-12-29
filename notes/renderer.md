@@ -15,9 +15,13 @@ rbr-recomp `rust/rbr-render/README.md`, `notes/visual-enhancements.md`.
 - macOS (Metal) and Linux (Vulkan), portable code. `shader_check.rs` validates every WGSL module and override set
   through naga to SPIR-V as wgpu's Vulkan backend does. Reversed-edge `smoothstep` is undefined on Metal.
 - The passes make their wgpu objects through `gpu_util` (2026-11-25): full-screen pipelines and passes, 2-D targets,
-  the linear clamped sampler, uniform buffers, compute pipelines, bind groups and layouts numbered from 0; a pass that
-  differs (depth, vertex buffers, sparse bindings, arrays, mips) keeps the long form. 31 files, net -777 lines; the 37
+  the linear clamped and the shadow maps' samplers, buffers, compute pipelines, pipeline layouts, depth states, the
+  binding types, bind groups and layouts numbered from 0; a pass that differs (depth, vertex buffers, sparse bindings,
+  arrays, mips) keeps the long form around them. 31 files, net -777 lines; the 37
   reference shots byte-identical.
+- WGSL the shaders share is a file joined in front of theirs (`concat!(include_str!(..))`): `colour.wgsl` (the
+  luminance weights, the plain 2.2 power), `froxels.wgsl` (the fog volume's depth slices), `vertex_words.wgsl` (the
+  fields of `Vertex` as words).
 - wgpu 30, naga 30, egui 0.37 (2026-10-25, from 27 and 0.33). wgpu 30 checks the fragment stage's sampled textures at
   the pipeline layout (the reflections read 17; `request_gpu` asks the adapter's limit), refuses to reconfigure a
   surface while another thread submits (the loading thread: `present::configure` reports it and the windows try
@@ -1163,7 +1167,7 @@ swaps the `Predicate = on/off` parts and restarts the flare fade.
   pattern over the cosine (at least 0.25), at least 3% of the axis's, held under 30000 renderer units (half floats).
   It needs the glare (`hdr` below): the old 6% bloom spread it into a red fog. Was `LAMP_GLOW` 1.6 times the
   texture, a tail lamp's 0.3 of it by day (2026-10-31). The game's rear sprites read as blobs by day. The luminance
-  goes into the draws' graded colour (`shining`, `ungraded`); its first day it went in linear, so the frame drew it
+  goes into the draws' graded colour (`shining`, `to_display`); its first day it went in linear, so the frame drew it
   to the power 2.2 (a tail lamp's 90 units at night at 20000, a capped headlight's past the half floats): 45O night
   chase, the tail lamps' red glare now faint about their burnt cores, by day no change (their glow under the
   texture).
@@ -3631,7 +3635,7 @@ charts. Outside views only (the in-car view lights lit draws with the cabin's li
   - Tried and dropped: `VIBRANCE` 0.45 with `DESATURATE` 0.1 (+5% chroma, hardly seen); open snow's key (0.9 over the
     land's 0.2, 4.5) with every snow stage taking it (snow frames' median 72 against 50, Vargasen 10% clipped).
 - The lit draws and the stage in shade (2026-12-15; clay builds with the light's terms by debug view, 4-6 shots):
-  - `surroundings` measures the ambient as cube over open sky in display colours (the probes through `ungraded`, the
+  - `surroundings` measures the ambient as cube over open sky in display colours (the probes through `to_display`, the
     sky cube's display colour), and `light_sum` multiplied the day's linear light by it: a forest's 0.1 of the sky lit
     the car and crowd at 0.1^(1/2.2) = 0.35, the clay's 3x. Now linear by day (the game's light keeps it): the grey card
     in shade 100-108 to 74-78 of 255; ground over chart Odry 0.33 to 0.64, 621 0.59 to 1.16, 580 0.77 to 1.44 (the

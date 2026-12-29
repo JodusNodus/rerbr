@@ -6,6 +6,7 @@ use crate::coords::rgba_from_d3dcolor;
 use bytemuck::{Pod, Zeroable};
 use glam::Vec3;
 use rbr_formats::lbs;
+use rbr_formats::le::u16_at;
 use std::ops::Range;
 
 /// Which pass a mesh is drawn in. Sky first, then solid, then blended.
@@ -35,6 +36,21 @@ pub struct Mesh {
     pub sun_cascades: bool,
 }
 
+/// An empty solid mesh without bounds.
+impl Default for Mesh {
+    fn default() -> Mesh {
+        Mesh {
+            layer: Layer::Solid,
+            bounds: None,
+            cell: None,
+            vertices: Vec::new(),
+            indices: Vec::new(),
+            draws: Vec::new(),
+            sun_cascades: true,
+        }
+    }
+}
+
 /// Axis-aligned bounds of a mesh.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Bounds {
@@ -43,7 +59,7 @@ pub struct Bounds {
 }
 
 /// One vertex: position, D3DCOLOR colour as RGBA, and the texture 0, 1 and 2 coordinates (2 is the shadow uv).
-#[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
+#[derive(Debug, Clone, Copy, PartialEq, Default, Pod, Zeroable)]
 #[repr(C)]
 pub struct Vertex {
     pub position: [f32; 3],
@@ -145,12 +161,11 @@ impl Lod {
 /// The render state of one draw. Each field's source is noted where it is set.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct DrawState {
-    /// Texture 0 and texture 1. `None` means no texture (vertex colour only).
+    /// Texture 0 and texture 1. `None` means no texture (vertex colour only). The second blends in by its alpha and the
+    /// vertex alpha (`double` shader types).
     pub textures: [Option<TextureRef>; 2],
     /// Address modes for U and V.
     pub address: [Address; 2],
-    /// The second texture blends in by its alpha and the vertex alpha (`double` shader types).
-    pub second_texture: bool,
     /// Alpha test threshold in 1/255: texels with `alpha <= ref` are dropped.
     pub alpha_ref: Option<u8>,
     /// Textures 0 and 1 are sampled with the mip LOD bias [`MIP_MAP_BIAS`] (the shadow light map never is).
@@ -165,8 +180,6 @@ pub struct DrawState {
     pub cull_back: bool,
     /// Alpha blended over the frame.
     pub blend: bool,
-    /// Depth test against the depth buffer.
-    pub depth_test: bool,
     /// Write depth.
     pub depth_write: bool,
     /// Lit with the stage's sun, ambient and sky reflection (the car; `None`: unlit).
@@ -175,6 +188,26 @@ pub struct DrawState {
     pub specular: Option<TextureRef>,
     /// A BTB material's normal map and highlight ([`super::btb`]); `None` elsewhere.
     pub surface: Option<Surface>,
+}
+
+/// No texture, opaque, both sides drawn: a draw names what it does otherwise.
+impl Default for DrawState {
+    fn default() -> DrawState {
+        DrawState {
+            textures: [None; 2],
+            address: [Address::Wrap; 2],
+            alpha_ref: None,
+            mip_bias: false,
+            ground: false,
+            grass: None,
+            cull_back: false,
+            blend: false,
+            depth_write: true,
+            shade: None,
+            specular: None,
+            surface: None,
+        }
+    }
 }
 
 impl DrawState {
@@ -621,20 +654,12 @@ pub(super) fn block_mesh(block: &lbs::GeometryBlock, report: &mut LoadReport) ->
                 indices: first..indices.len(),
                 state: DrawState {
                     textures,
-                    address: [Address::Wrap; 2],
-                    second_texture: textures[1].is_some(),
-                    alpha_ref: None,
                     // List 1 (the render set's list at `+0x94`) is the one `HH_H12D_7500_FillFloat` biases.
                     mip_bias: lod == Lod::Near,
                     ground: lod == Lod::Near,
-                    grass: None,
                     cull_back: true,
-                    blend: false,
-                    depth_test: true,
-                    depth_write: true,
-                    shade: None,
                     specular,
-                    surface: None,
+                    ..Default::default()
                 },
                 lod,
             });
@@ -642,16 +667,14 @@ pub(super) fn block_mesh(block: &lbs::GeometryBlock, report: &mut LoadReport) ->
     }
 
     Mesh {
-        layer: Layer::Solid,
         bounds: Some(Bounds {
             center: Vec3::from(block.bounds.center),
             half_extent: Vec3::from(block.bounds.half_extent),
         }),
-        cell: None,
         vertices,
         indices,
         draws,
-        sun_cascades: true,
+        ..Default::default()
     }
 }
 
@@ -670,32 +693,14 @@ pub(super) fn object_mesh(item: &lbs::ObjectItem, report: &mut LoadReport) -> Me
         },
         None => {
             report.skipped_draws += 1;
-            return Mesh {
-                layer: Layer::Solid,
-                bounds: Some(bounds_of(item.bounds)),
-                cell: None,
-                vertices: Vec::new(),
-                indices: Vec::new(),
-                draws: Vec::new(),
-                sun_cascades: true,
-            };
+            return Mesh { bounds: Some(bounds_of(item.bounds)), ..Default::default() };
         }
     };
     let state = DrawState {
         textures: [item.texture_index().map(TextureRef::stage), None],
         address: [address(kind.slot0), address(kind.slot1)],
-        second_texture: false,
         alpha_ref: Some(OBJECT_ALPHA_REF),
-        mip_bias: false,
-        ground: false,
-        grass: None,
-        cull_back: false,
-        blend: false,
-        depth_test: true,
-        depth_write: true,
-        shade: None,
-        specular: None,
-        surface: None,
+        ..Default::default()
     };
     let mesh = buffer_mesh(&item.buffers, fields, Layer::Solid, state, report);
     Mesh { bounds: Some(bounds_of(item.bounds)), ..mesh }
@@ -705,15 +710,7 @@ pub(super) fn object_mesh(item: &lbs::ObjectItem, report: &mut LoadReport) -> Me
 /// same texture-0, alpha-test, depth and address defaults as stage object draws; this is the
 /// data-backed stand-in for the runtime render-state factory.
 pub(super) fn interactive_mesh(object: &lbs::InteractiveObject<'_>, report: &mut LoadReport) -> Mesh {
-    let mut mesh = Mesh {
-        layer: Layer::Solid,
-        bounds: None,
-        cell: None,
-        vertices: Vec::new(),
-        indices: Vec::new(),
-        draws: Vec::new(),
-        sun_cascades: true,
-    };
+    let mut mesh = Mesh::default();
     let fields =
         SlotLayout { color: 12, texcoord0: Some(16), texcoord1: None, texcoord2: None, normal: None, specular: None };
     for item in &object.draws {
@@ -725,19 +722,8 @@ pub(super) fn interactive_mesh(object: &lbs::InteractiveObject<'_>, report: &mut
         };
         let state = DrawState {
             textures: [item.texture0.map(TextureRef::stage), None],
-            address: [Address::Wrap; 2],
-            second_texture: false,
             alpha_ref: Some(OBJECT_ALPHA_REF),
-            mip_bias: false,
-            ground: false,
-            grass: None,
-            cull_back: false,
-            blend: false,
-            depth_test: true,
-            depth_write: true,
-            shade: None,
-            specular: None,
-            surface: None,
+            ..Default::default()
         };
         let part = buffer_mesh(&buffers, fields, Layer::Solid, state, report);
         let vertex_base = mesh.vertices.len() as u32;
@@ -762,19 +748,9 @@ pub(super) fn interactive_mesh(object: &lbs::InteractiveObject<'_>, report: &mut
 pub(super) fn face_mesh(item: &lbs::SkyItem, report: &mut LoadReport) -> Mesh {
     let state = DrawState {
         textures: [item.texture0.map(TextureRef::stage), item.texture1.map(TextureRef::stage)],
-        address: [Address::Wrap; 2],
-        second_texture: item.texture1.is_some(),
         alpha_ref: Some(OBJECT_ALPHA_REF),
-        mip_bias: false,
-        ground: false,
-        grass: None,
-        cull_back: false,
-        blend: false,
-        depth_test: true,
         depth_write: false,
-        shade: None,
-        specular: None,
-        surface: None,
+        ..Default::default()
     };
     buffer_mesh(&item.buffers, sky_fields(item.flags), Layer::Sky, state, report)
 }
@@ -783,19 +759,10 @@ pub(super) fn face_mesh(item: &lbs::SkyItem, report: &mut LoadReport) -> Mesh {
 pub(super) fn water_state() -> DrawState {
     DrawState {
         textures: [Some(TextureRef::water_stand_in()), None],
-        address: [Address::Wrap; 2],
-        second_texture: false,
         alpha_ref: Some(0),
-        mip_bias: false,
-        ground: false,
-        grass: None,
         cull_back: true,
         blend: true,
-        depth_test: true,
-        depth_write: true,
-        shade: None,
-        specular: None,
-        surface: None,
+        ..Default::default()
     }
 }
 
@@ -832,11 +799,7 @@ pub(super) fn water_mesh(item: &lbs::SurfaceItem<'_>, report: &mut LoadReport) -
                 uv2: first,
                 normal: [f32_at(raw, 12), f32_at(raw, 16), f32_at(raw, 20)],
                 specular: [second[0], second[1], 0.0],
-                occlusion: 0.0,
-                sky_dir: 0,
-                bounce: [0; 2],
-                wet: 0.0,
-                edge: 0.0,
+                ..Default::default()
             }
         })
         .collect();
@@ -847,10 +810,7 @@ pub(super) fn water_mesh(item: &lbs::SurfaceItem<'_>, report: &mut LoadReport) -
         report.bad_triangles += 1;
     }
     for triangle in 0..index_count / 3 {
-        let at = triangle * 6;
-        let index =
-            |at: usize| buffers.indices.get(at..at + 2).map(|bytes| u16::from_le_bytes([bytes[0], bytes[1]]) as usize);
-        match [index(at), index(at + 2), index(at + 4)] {
+        match [0, 1, 2].map(|k| u16_at(buffers.indices, 2 * (3 * triangle + k)).map(usize::from)) {
             [Some(a), Some(b), Some(c)] if [a, b, c].into_iter().all(|i| i < vertices.len()) => {
                 indices.extend([a, b, c].map(|i| i as u32));
             }
@@ -863,7 +823,7 @@ pub(super) fn water_mesh(item: &lbs::SurfaceItem<'_>, report: &mut LoadReport) -
     } else {
         vec![Draw { indices: 0..indices.len(), state: water_state(), lod: Lod::Always }]
     };
-    Mesh { layer: Layer::Blended, bounds: None, cell: None, vertices, indices, draws, sun_cascades: true }
+    Mesh { layer: Layer::Blended, vertices, indices, draws, ..Default::default() }
 }
 
 /// Vertex fields of a sky item: 24-byte vertices (flags 0x15) have texcoord0 at 16; 32-byte vertices
@@ -900,7 +860,7 @@ fn buffer_mesh(
     }
     let draws =
         if indices.is_empty() { Vec::new() } else { vec![Draw { indices: 0..indices.len(), state, lod: Lod::Always }] };
-    Mesh { layer, bounds: None, cell: None, vertices, indices, draws, sun_cascades: true }
+    Mesh { layer, vertices, indices, draws, ..Default::default() }
 }
 
 /// A `(2,10)` visibility cell's box: its first vector is the centre, its second the half extent (the game's tests,
@@ -943,11 +903,7 @@ fn repack(buffers: &lbs::Buffers, v: usize, fields: SlotLayout) -> Vertex {
             .specular
             .and_then(|at| vertex_bytes(buffers, v, at, 12))
             .map_or([0.0; 3], |b| [f32_at(b, 0), f32_at(b, 4), f32_at(b, 8)]),
-        occlusion: 0.0,
-        sky_dir: 0,
-        bounce: [0; 2],
-        wet: 0.0,
-        edge: 0.0,
+        ..Default::default()
     }
 }
 

@@ -2,6 +2,7 @@
 //! scalar SSE operations (`sse`), the CRT float-to-int (`ftol`), the x87 sine and cosine (`trig`), the sorted-table
 //! segment search (`table`), and the absolute value, compare and sign forms (`abs_by_subtraction`, `le_or_unordered`,
 //! `sign`). They follow the operation order; `notes/physics.md` "x87 and float rules" has the x87 and SSE model.
+//! `smooth` and `smoothstep` are ours, for the rendering and the sound.
 
 pub mod ftol;
 pub mod rcp;
@@ -38,4 +39,15 @@ pub fn sign(v: f32) -> i32 {
     } else {
         0
     }
+}
+
+/// 0 up to 0, 1 from 1 on, and between them `t`'s cubic that leaves and arrives flat.
+pub fn smooth(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// [`smooth`] over `x` from `from` to `to` (falling where `to` is the lower).
+pub fn smoothstep([from, to]: [f32; 2], x: f32) -> f32 {
+    smooth((x - from) / (to - from))
 }

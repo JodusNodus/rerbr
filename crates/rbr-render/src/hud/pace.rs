@@ -47,10 +47,6 @@ impl CardMode {
         }
     }
 
-    pub fn parse(name: &str) -> Option<CardMode> {
-        CardMode::ALL.into_iter().find(|m| m.name() == name)
-    }
-
     /// The mode's name for the player.
     pub const fn label(self) -> &'static str {
         match self {

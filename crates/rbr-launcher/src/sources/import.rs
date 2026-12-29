@@ -379,9 +379,7 @@ fn patch_exe(path: &Path) -> Result<Vec<u8>, Fail> {
     let [exe] = &exes[..] else {
         return Err(format!("{} should hold one .exe, the patch; it holds {exes:?}", path.display()));
     };
-    let mut bytes = Vec::new();
-    zip.by_name(exe).and_then(|mut f| Ok(f.read_to_end(&mut bytes)?)).map_err(with_path(path))?;
-    Ok(bytes)
+    rbz::read(&mut zip, exe).map_err(with_path(path))
 }
 
 /// The patch's cabinets, inside its `.exe`'s overlay.

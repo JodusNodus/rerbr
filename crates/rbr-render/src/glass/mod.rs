@@ -35,6 +35,7 @@ use std::collections::BTreeMap;
 use glam::{DMat3, DVec3, Mat3, Vec2, Vec3};
 use rbr_formats::data::Data;
 use rbr_formats::sgc;
+use rbr_math::math::smoothstep;
 
 use crate::car;
 use crate::coords;
@@ -577,12 +578,7 @@ impl Tints {
 pub fn printed(rgba: [u8; 4]) -> f32 {
     let [r, g, b, a] = rgba.map(|c| f32::from(c) / 255.0);
     let chroma = r.max(g).max(b) - r.min(g).min(b);
-    a * smoothstep(0.5, 0.75, a).max(smoothstep(0.3, 0.45, chroma))
-}
-
-fn smoothstep(from: f32, to: f32, x: f32) -> f32 {
-    let t = ((x - from) / (to - from)).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
+    a * smoothstep([0.5, 0.75], a).max(smoothstep([0.3, 0.45], chroma))
 }
 
 /// The film corners of `glass` on its chart `w`, row by row.

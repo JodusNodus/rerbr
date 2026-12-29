@@ -8,7 +8,6 @@
 //! --example pace'`.
 
 use std::collections::BTreeMap;
-use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use rbr_formats::ai_ini;
@@ -47,11 +46,7 @@ fn main() {
     // The 1.02 AI's best driver: the highest technique, speed and condition in `aidrv.ini`.
     let misc = data.join("Root/misc.rbz");
     let mut zip = rbr_formats::rbz::open(&misc).expect("misc.rbz");
-    let mut read = |name: &str| {
-        let mut text = Vec::new();
-        rbr_formats::rbz::by_name(&mut zip, name).expect(name).read_to_end(&mut text).expect(name);
-        String::from_utf8_lossy(&text).into_owned()
-    };
+    let mut read = |name: &str| String::from_utf8_lossy(&rbr_formats::rbz::read(&mut zip, name).unwrap()).into_owned();
     let master = ai_ini::parse_master(&read("Misc/ai/ai.ini")).expect("ai.ini");
     let roster = ai_ini::parse_roster(&read("Misc/ai/aidrv.ini")).expect("aidrv.ini");
     let best = roster

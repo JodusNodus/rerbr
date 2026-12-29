@@ -589,8 +589,7 @@ fn wet_plus(colour: vec3<f32>, v: VertexOut, stones: vec4<f32>, light: f32, foot
     var soaked = soak(colour, film.soaked) * display_gain(mix(1.0, mix(PUDDLE_DARK, TARMAC_POOL, tarmac), film.puddle) * mix(1.0, PUDDLE_MARGIN, film.margin * (1.0 - film.puddle)));
     // A loose road's puddle: its turbid body (`MUD_ALBEDO`), the road's hue at one brightness.
     if (film.turbid > 0.0) {
-        let luma = vec3<f32>(0.2126, 0.7152, 0.0722);
-        let hue = colour / max(dot(colour, luma), 1e-4);
+        let hue = colour / max(luminance(colour), 1e-4);
         let mud = mix(hue, vec3<f32>(1.0), MUD_GREY) * MUD_ALBEDO * light;
         soaked = mix(soaked, mud, film.turbid);
     }
@@ -604,7 +603,7 @@ fn wet_plus(colour: vec3<f32>, v: VertexOut, stones: vec4<f32>, light: f32, foot
     let view = normalize(frame.eye.xyz - v.world);
     let mirrored = reflect(-view, film.normal);
     let daylight = frame.ambient.rgb + frame.diffuse.rgb * max(-frame.sun.y, 0.0);
-    var around = graded(mirrored_light(mirrored, daylight));
+    var around = to_linear(mirrored_light(mirrored, daylight));
     // The surroundings as blurred as the surface is rough: the film's and a puddle's levels, tarmac's by its water.
     let level = mix(mix(2.0, 0.5, film.puddle), 7.0 * film.rough, tarmac);
     if (frame.reflection.x != 0.0) {
@@ -638,7 +637,7 @@ fn wet_plus(colour: vec3<f32>, v: VertexOut, stones: vec4<f32>, light: f32, foot
     var wetted = mirror;
     let glinted = shine * film.wet * max(film.edge, film.puddle);
     if (any(glinted > vec3<f32>(0.0))) {
-        wetted = graded(ungraded(mirror) + glinted);
+        wetted = to_linear(to_display(mirror) + glinted);
     }
     // Splashes only where water lies (the full film and puddles), not on a drying road.
     if (frame.wetness.x < 1.0) {

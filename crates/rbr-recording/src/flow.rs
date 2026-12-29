@@ -15,15 +15,11 @@
 //! f32 black   the off-stage fade's alpha, NaN when not drawn
 //! ```
 //!
-//! It is one of the tagged records (`crate::live`), so a reader that does not know it skips it by its length. A step
-//! the game does not run (after the race's end) writes it with no flags.
+//! A step the game does not run (after the race's end) writes it with no flags.
 
-use crate::word;
+use crate::live::{flags, put, put_floats, Fields, Record};
+use crate::splits::{option, value};
 
-/// The tag.
-pub const FLW1: [u8; 4] = *b"FLW1";
-const PAYLOAD_BYTES: usize = 16;
-const OLD_PAYLOAD_BYTES: usize = 8;
 const HELICOPTER: u32 = 1;
 const INCIDENT: u32 = 2;
 const FINISH_LINE: u32 = 4;
@@ -55,10 +51,11 @@ pub struct Flow {
     pub black: Option<f32>,
 }
 
-impl Flow {
-    /// The tagged record.
-    pub fn to_bytes(&self) -> Vec<u8> {
-        let flags = [
+impl Record for Flow {
+    const TAG: [u8; 4] = *b"FLW1";
+
+    fn write(&self, out: &mut Vec<u8>) {
+        let flags = flags([
             (self.helicopter_called, HELICOPTER),
             (self.rally_incident, INCIDENT),
             (self.finish_line, FINISH_LINE),
@@ -67,26 +64,14 @@ impl Flow {
             (self.message == Some(MessageBox::RetireBystand), BOX_BYSTAND),
             (self.message == Some(MessageBox::RetireOffstage), BOX_OFFSTAGE),
             (self.service_next, SERVICE_NEXT),
-        ]
-        .iter()
-        .filter(|(set, _)| *set)
-        .fold(0, |flags, (_, bit)| flags | bit);
-        let mut payload = flags.to_le_bytes().to_vec();
-        payload.extend_from_slice(&self.page.to_le_bytes());
-        for alpha in [self.red, self.black] {
-            payload.extend_from_slice(&alpha.unwrap_or(f32::NAN).to_le_bytes());
-        }
-        crate::live::record(FLW1, &payload)
+        ]);
+        put(out, [flags, self.page]);
+        put_floats(out, [value(self.red), value(self.black)]);
     }
 
-    /// Reads the record's payload (the bytes after its tag and length); `None` when it is neither 16 nor 8 bytes.
-    pub fn from_payload(payload: &[u8]) -> Option<Flow> {
-        if payload.len() != PAYLOAD_BYTES && payload.len() != OLD_PAYLOAD_BYTES {
-            return None;
-        }
-        let alpha =
-            |i: usize| payload.get(4 * i..4 * i + 4).map(|_| f32::from_bits(word(payload, i))).filter(|a| !a.is_nan());
-        let flags = word(payload, 0);
+    fn read(payload: &mut Fields) -> Option<Self> {
+        let [flags, page] = payload.u32s()?;
+        let [red, black] = if payload.is_empty() { [f32::NAN; 2] } else { payload.f32s()? };
         let message = if flags & BOX_BYSTAND != 0 {
             Some(MessageBox::RetireBystand)
         } else if flags & BOX_OFFSTAGE != 0 {
@@ -99,12 +84,12 @@ impl Flow {
             rally_incident: flags & INCIDENT != 0,
             finish_line: flags & FINISH_LINE != 0,
             ended: flags & ENDED != 0,
-            page: word(payload, 1),
+            page,
             helicopter_active: flags & HELICOPTER_ACTIVE != 0,
             message,
             service_next: flags & SERVICE_NEXT != 0,
-            red: alpha(2),
-            black: alpha(3),
+            red: option(red),
+            black: option(black),
         })
     }
 }
@@ -112,15 +97,12 @@ impl Flow {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::live::{from_payload, tests::round_trip};
 
     #[test]
     fn a_record_round_trips() {
         let flow = Flow { helicopter_called: true, ended: true, page: 0x12, ..Flow::default() };
-        let bytes = flow.to_bytes();
-        assert_eq!(&bytes[..4], b"FLW1");
-        assert_eq!(bytes[4..8], 16u32.to_le_bytes());
-        assert_eq!(Flow::from_payload(&bytes[8..]), Some(flow));
-        assert_eq!(Flow::from_payload(&bytes[8..12]), None);
+        assert_eq!(round_trip(&flow).len(), 16);
         let up = Flow {
             helicopter_active: true,
             message: Some(MessageBox::RetireOffstage),
@@ -129,15 +111,14 @@ mod tests {
             black: Some(0.5),
             ..Flow::default()
         };
-        assert_eq!(Flow::from_payload(&up.to_bytes()[8..]), Some(up));
-        let bystand = Flow { message: Some(MessageBox::RetireBystand), ..Flow::default() };
-        assert_eq!(Flow::from_payload(&bystand.to_bytes()[8..]), Some(bystand));
+        round_trip(&up);
+        round_trip(&Flow { message: Some(MessageBox::RetireBystand), ..Flow::default() });
     }
 
     /// An older process's 8-byte record reads without tints.
     #[test]
     fn an_old_record_reads() {
-        let bytes = Flow { finish_line: true, page: 0x10, ..Flow::default() }.to_bytes();
-        assert_eq!(Flow::from_payload(&bytes[8..16]), Some(Flow { finish_line: true, page: 0x10, ..Flow::default() }));
+        let flow = Flow { finish_line: true, page: 0x10, ..Flow::default() };
+        assert_eq!(from_payload(&round_trip(&flow)[..8]), Ok(flow));
     }
 }

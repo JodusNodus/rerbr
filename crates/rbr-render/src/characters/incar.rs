@@ -27,7 +27,7 @@
 //! as his arms alone ([`Drawn::Arms`], the eye being in his head) and the co-driver whole, both in the cabin's light,
 //! each as the player's camera choices say (`crate::camera_prefs`).
 
-use super::alive::{blink, smooth, Alive, Hands};
+use super::alive::{blink, Alive, Hands};
 use super::anim::Skeleton;
 use super::crew::{self, Entry, Move, Ring, Settings};
 use super::figures;
@@ -40,6 +40,7 @@ use crate::stage::{Bounds, Draw, Lod, Mesh, Stage, Vertex};
 use glam::{Mat4, Quat, Vec3};
 use rbr_formats::data::Data;
 use rbr_formats::sgc;
+use rbr_math::math::{smooth, smoothstep};
 use std::collections::HashMap;
 
 /// The figures, the driver then the co-driver.
@@ -989,10 +990,6 @@ pub fn paint((main, accent): ([u8; 3], [u8; 3]), rgba: &mut [u8]) {
     // The built texture's navy and orange, as value (0 to 1).
     const NAVY: f32 = 0.2;
     const ORANGE: f32 = 0.95;
-    let smooth = |a: f32, b: f32, x: f32| {
-        let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
-        t * t * (3.0 - 2.0 * t)
-    };
     for texel in rgba.chunks_exact_mut(4) {
         let c = Vec3::new(f32::from(texel[0]), f32::from(texel[1]), f32::from(texel[2])) / 255.0;
         let (high, low) = (c.max_element(), c.min_element());
@@ -1010,9 +1007,9 @@ pub fn paint((main, accent): ([u8; 3], [u8; 3]), rgba: &mut [u8]) {
             60.0 * ((c.x - c.y) / (high - low) + 4.0)
         };
         let (colour, share, reference) = if (190.0..260.0).contains(&hue) {
-            (main, smooth(0.2, 0.4, saturation), NAVY)
+            (main, smoothstep([0.2, 0.4], saturation), NAVY)
         } else if (5.0..45.0).contains(&hue) {
-            (accent, smooth(0.45, 0.7, saturation), ORANGE)
+            (accent, smoothstep([0.45, 0.7], saturation), ORANGE)
         } else {
             continue;
         };

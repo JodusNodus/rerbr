@@ -13,7 +13,6 @@ use crate::track::Track;
 use crate::D3dx;
 use crate::{xfile, xform};
 use rbr_formats::rbz;
-use std::io::Read;
 
 /// The 12 triangles of the box, as indexes into its 8 corners (corner bit 0 is x, bit 1 y, bit 2 z), in the order
 /// the plugin writes them (`DAT_1005e5a8`); each is written `a, c, b` after a zero tag byte.
@@ -48,7 +47,7 @@ pub fn build(track: &Track, d3dx: D3dx) -> Result<(u32, Vec<u8>), String> {
             zip = Some(rbz::open(&path).map_err(|e| format!("{}: {e}", path.display()))?);
         }
         let zip = zip.as_mut().expect("opened above");
-        let placements = match read(zip, &format!("Objects/{}.xform", object.xform)) {
+        let placements = match rbz::read(zip, &format!("Objects/{}.xform", object.xform)) {
             Ok(bytes) => xform::parse(&bytes).map_err(|e| format!("{}.xform: {e}", object.xform))?,
             // `ReadClones`: a missing file is one clone with the identity matrix.
             Err(_) => vec![IDENTITY],
@@ -56,7 +55,7 @@ pub fn build(track: &Track, d3dx: D3dx) -> Result<(u32, Vec<u8>), String> {
         let corners = match object.col_box {
             Some(extents) => box_corners(extents),
             None => {
-                let bytes = read(zip, &format!("Objects/{}.x", object.file))?;
+                let bytes = rbz::read(zip, &format!("Objects/{}.x", object.file))?;
                 mesh_corners(&object.file, &bytes)?
             }
         };
@@ -67,15 +66,6 @@ pub fn build(track: &Track, d3dx: D3dx) -> Result<(u32, Vec<u8>), String> {
 }
 
 const IDENTITY: [f32; 16] = [1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1.];
-
-fn read<R: Read + std::io::Seek>(zip: &mut rbz::ZipArchive<R>, name: &str) -> Result<Vec<u8>, String> {
-    let mut bytes = Vec::new();
-    rbz::by_name(zip, name)
-        .map_err(|e| format!("{name}: {e}"))?
-        .read_to_end(&mut bytes)
-        .map_err(|e| format!("{name}: {e}"))?;
-    Ok(bytes)
-}
 
 /// The eight corners of a `colBox` `(a, b, c)`: half extents `a/2` (x), `c/2` (y) and a z from `-0.1 * b/2` (the
 /// f32 of 0.1) to `b` (`2 * b/2`).

@@ -18,7 +18,7 @@
 //! after the default file. The text layout is ours (the game's printer, `CBase::GetValueText` 0x52f590, puts every
 //! tweak of the tree; its spacing is not matched); the game's loader takes it.
 
-use rbr_formats::lsp::{self, Node};
+use rbr_formats::lsp::{self, atof, Node};
 
 /// The wheels, in the setup's key order.
 pub const WHEELS: [&str; 4] = ["LF", "RF", "LB", "RB"];
@@ -502,11 +502,6 @@ fn is_integer(t: &str) -> bool {
     digits.bytes().all(|c| c.is_ascii_digit())
 }
 
-/// `atof`, rounded to the member's float.
-fn atof(t: &str) -> f32 {
-    t.parse::<f64>().unwrap_or(0.0) as f32
-}
-
 /// The items of a file's one top-level group, `(("Name" ...))`.
 pub fn root(file: &[Node]) -> Option<&[Node]> {
     match file {
@@ -549,15 +544,8 @@ impl CarSetup {
     /// The same from the `physics.rbz` at `archive` (under NGP its own, whose slots hold the installed NGP cars).
     pub fn load_in(archive: &std::path::Path, car: usize, surface: &str) -> Result<CarSetup, String> {
         let folder = CAR_FOLDERS.get(car).ok_or(format!("car {car}: not a retail car"))?;
-        let mut zip = rbr_formats::rbz::open(archive).map_err(|e| format!("{}: {e}", archive.display()))?;
-        let mut file = |name: String| -> Result<String, String> {
-            let mut text = String::new();
-            std::io::Read::read_to_string(
-                &mut rbr_formats::rbz::by_name_in(archive, &mut zip, &name).map_err(|e| format!("{name}: {e}"))?,
-                &mut text,
-            )
-            .map_err(|e| format!("{name}: {e}"))?;
-            Ok(text)
+        let file = |name: String| {
+            String::from_utf8(rbr_formats::rbz::read_from(archive, &name)?).map_err(|e| format!("{name}: {e}"))
         };
         CarSetup::parse(&file(format!("{folder}setups/d_{surface}.lsp"))?, &file(format!("{folder}r_{surface}.lsp"))?)
     }

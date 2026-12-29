@@ -61,12 +61,6 @@ const LAMP_OFFSET: f32 = 0.05;
 // that holds it runs slower even where no lamp is lit. Only the frames with a lamp lit take the pipelines with it.
 override LAMPS: bool = true;
 
-// The volume's range and depth (`volumetrics::grid`; `grid::the_range_matches_the_shader` holds the pairing with the
-// light pass's).
-const VOLUME_NEAR: f32 = 0.5;
-const VOLUME_FAR: f32 = 800.0;
-const VOLUME_SLICES: u32 = 64u;
-
 // The froxel volume's lit froxels (rgb in-scattering, a extinction), marched by the soft particles to their depth
 // with the volume's sampler.
 @group(1) @binding(4) var volume_lit: texture_3d<f32>;

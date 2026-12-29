@@ -11,6 +11,7 @@
 //! lights stay off (the recordings hold no gear). Ours: no sprite is drawn (user, 2026-10-31); every lit lamp's part
 //! glows, and the records place the lamps' light on the stage ([`lamp`]).
 
+use crate::skylight::LUMA;
 use glam::Vec3;
 use rbr_formats::car_parts;
 use rbr_formats::ini::Section;
@@ -799,13 +800,13 @@ pub fn lamp(light: &Light, position: Vec3, normal: Vec3, forward: Vec3, up: Vec3
     let (candela, beam) = (light.candela, light.kind == Kind::Front);
     let forward = if beam { forward } else { normal };
     let colour = Vec3::from(light.colour);
-    let luminance = colour.dot(Vec3::new(0.2126, 0.7152, 0.0722)).max(1e-3);
+    let luminance = colour.dot(LUMA).max(1e-3);
     let colour = colour / luminance * candela * UNITS_PER_CANDELA * fade;
     Lamp { kind: light.kind, position, forward, up, colour, beam, main: beam && main, spread: 0.0 }
 }
 
 fn intensity(lamp: &Lamp) -> f32 {
-    lamp.colour.dot(Vec3::new(0.2126, 0.7152, 0.0722))
+    lamp.colour.dot(LUMA)
 }
 
 /// `a` and `b` as one lamp: the summed colour at the mean position weighted by intensity, the first's way of pointing
@@ -855,7 +856,7 @@ mod tests {
     use rbr_formats::ini;
 
     fn sections(text: &str) -> Vec<Section> {
-        ini::parse(text).expect("ini")
+        ini::sections(text)
     }
 
     fn test_lamp(kind: Kind, x: f32, red: f32) -> Lamp {

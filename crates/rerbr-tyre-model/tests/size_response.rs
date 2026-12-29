@@ -4,36 +4,19 @@
 //! 0.16/0.20/0.25 m and radii 0.28/0.31 m, 15 m/s, dry tarmac, default compound.
 
 use rerbr_tyre_model::catalogue::{self, Size};
-use rerbr_tyre_model::wheel::{default_compound, Brush, BrushCompound, Force, Input, Surface, Tyre};
+use rerbr_tyre_model::rig::settle;
+use rerbr_tyre_model::wheel::{default_compound, Brush, BrushCompound, Force, Input, Surface};
 
 fn input(compound: BrushCompound, load: f32, width: f32, radius: f32, alpha_deg: f32, kappa: f32) -> Input {
     let speed = 15.0f32;
     let (s, c) = alpha_deg.to_radians().sin_cos();
-    Input {
-        dt: 0.007,
-        load,
-        v_forward: speed * c,
-        v_left: speed * s,
-        spin: speed * c / (radius * compound.rolling_over_free as f32) * (1.0 + kappa),
-        radius,
-        width,
-        camber_sin: 0.0,
-        turn: 0.0,
-        surface: Surface {
-            class: [2, 2],
-            blend: 0.0,
-            friction: [1.15; 2],
-            wetness: [0.0; 2],
-            soil_depth: [0.0; 2],
-            water_depth: None,
-            resistance: 0.0,
-        },
-    }
+    let rolling = Input::rolling([speed * c, speed * s], radius * compound.rolling_over_free as f32);
+    let spin = rolling.spin * (1.0 + kappa);
+    Input { dt: 0.007, load, spin, radius, width, surface: Surface::hard(2, 1.15), ..rolling }
 }
 
 fn settled(compound: BrushCompound, x: &Input) -> Force {
-    let mut t = Brush::new(compound);
-    (0..400).map(|_| t.contact(x)).last().unwrap()
+    settle(&mut Brush::new(compound), x, 400)
 }
 
 /// The default compound (size-neutral) or the catalogue's dry tarmac type on each size (rim 0.19 m).

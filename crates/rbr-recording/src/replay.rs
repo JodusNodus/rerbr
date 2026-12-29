@@ -23,7 +23,7 @@ use std::path::{Path, PathBuf};
 use crate::physics::PhysicsId;
 use crate::realtime::{Logged, LOGGED_BYTES, LOG_MAGIC};
 use crate::splits::{Splits, SPL1};
-use crate::{invalid, word_at};
+use crate::{invalid, live, word_at};
 
 /// The first bytes of a replay.
 pub const MAGIC: [u8; 4] = *b"RRP1";
@@ -35,7 +35,7 @@ pub fn result_path(replay: &Path) -> PathBuf {
 
 /// Saves the existing SPL1 record when a recorded drive closes, including an unfinished drive's last clock.
 pub fn save_result(replay: &Path, result: &Splits) -> std::io::Result<()> {
-    std::fs::write(result_path(replay), result.to_bytes())
+    std::fs::write(result_path(replay), live::record(result))
 }
 
 /// Reads the optional result. Older recordings have none; damaged metadata never supplies a guessed time.
@@ -45,7 +45,7 @@ pub fn read_result(replay: &Path) -> std::io::Result<Splits> {
     if bytes.len() < 8 || bytes[..4] != SPL1 || word_at(&bytes, 4) as usize != bytes.len() - 8 {
         return Err(invalid("invalid replay result"));
     }
-    Splits::from_payload(&bytes[8..])
+    live::from_payload(&bytes[8..]).map_err(invalid)
 }
 
 /// The drive's setup file, kept beside the replay: the header's `--setup` names the launcher's one current setup,
@@ -123,6 +123,16 @@ pub fn of_drive(first: &Path) -> Vec<PathBuf> {
     runs.into_iter().map(|(_, path)| path).collect()
 }
 
+/// The value of `flag` in a viewer's or a stepping command's `args`: the last one, which is the one their parsers keep.
+pub fn value<'a>(args: &'a [String], flag: &str) -> Option<&'a str> {
+    args.windows(2).rev().find(|pair| pair[0] == flag).map(|pair| pair[1].as_str())
+}
+
+/// Whether `flag` is among `args`.
+pub fn has(args: &[String], flag: &str) -> bool {
+    args.iter().any(|arg| arg == flag)
+}
+
 /// The two argument lists stored in an RRP1 header. The first `--live` introduces
 /// the stepping command, which includes the executable and its own `--live`.
 #[derive(Clone, Copy, Debug)]
@@ -142,7 +152,7 @@ impl<'a> DriveArgs<'a> {
 
     /// The original title, even when the frame log was never completed.
     pub fn title(self) -> Option<&'a str> {
-        self.viewer.windows(2).find(|w| w[0] == "--title").map(|w| w[1].as_str())
+        value(self.viewer, "--title")
     }
 }
 
@@ -168,8 +178,7 @@ pub fn kept_physics(replay: &Path) -> Option<PhysicsId> {
 pub fn drove(replay: &Path, args: &[String]) -> Option<PhysicsId> {
     kept_physics(replay).or_else(|| {
         let command = DriveArgs::split(args).command.unwrap_or_default();
-        let profile = command.windows(2).rev().find(|w| w[0] == "--physics").map_or("ngp", |w| w[1].as_str());
-        PhysicsId::unversioned(profile)
+        PhysicsId::unversioned(value(command, "--physics").unwrap_or("ngp"))
     })
 }
 
@@ -283,6 +292,14 @@ mod tests {
         assert_eq!(DriveArgs::split(&args[..2]).command, None);
         assert_eq!(DriveArgs::split(&args[..3]).command, Some(&args[3..3]));
         assert_eq!(DriveArgs::split(&args[2..]).title(), None);
+    }
+
+    #[test]
+    fn a_flag_given_twice_has_its_last_value() {
+        let args = ["--tyre", "2", "--tyre", "4", "--laps"].map(String::from);
+        assert_eq!(value(&args, "--tyre"), Some("4"));
+        assert_eq!((value(&args, "--laps"), has(&args, "--laps")), (None, true));
+        assert_eq!((value(&args, "--stage"), has(&args, "--stage")), (None, false));
     }
 
     #[test]

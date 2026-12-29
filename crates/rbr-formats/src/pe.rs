@@ -2,6 +2,7 @@
 //! `.rdata` (vtables, constant tables, the initial globals) as the process starts with them. A section's bytes past
 //! its raw data, up to its virtual size, read as zero, as the loader maps them.
 
+use crate::le;
 use std::fmt::{self, Display, Formatter};
 
 /// One section, mapped at `base + virtual_address`.
@@ -51,11 +52,11 @@ impl Display for Error {
 impl std::error::Error for Error {}
 
 fn u16_at(b: &[u8], at: usize) -> Result<u16, Error> {
-    b.get(at..at + 2).map(|s| u16::from_le_bytes([s[0], s[1]])).ok_or(Error::BadHeader)
+    le::u16_at(b, at).ok_or(Error::BadHeader)
 }
 
 fn u32_at(b: &[u8], at: usize) -> Result<u32, Error> {
-    b.get(at..at + 4).map(|s| u32::from_le_bytes([s[0], s[1], s[2], s[3]])).ok_or(Error::BadHeader)
+    le::u32_at(b, at).ok_or(Error::BadHeader)
 }
 
 pub fn parse(bytes: &[u8]) -> Result<Image, Error> {
@@ -123,7 +124,7 @@ impl Image {
 
     /// The little-endian word at `at`.
     pub fn u32(&self, at: u32) -> Option<u32> {
-        self.read(at, 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+        self.read(at, 4).map(le::u32_of)
     }
 }
 

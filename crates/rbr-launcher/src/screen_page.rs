@@ -10,36 +10,30 @@
 
 use egui::ComboBox;
 use rbr_render::coords;
+use rbr_render::options::Args;
 use rbr_render::triple::{Curved, Rig};
 
 use crate::display_page::slider;
 use crate::kit;
 use crate::pages::combo;
+use crate::settings::keys::{on_off, text, Keys, Line};
 use crate::settings_page::note;
 use crate::theme::{self, WARN};
 use crate::Form;
 
 /// Triple screens (`viewer --triple`): three like screens side by side, the side ones turned towards the player.
-/// Each screen's diagonal in inches (10 to 65, 27 by default), the frame around each screen's image in millimetres
-/// (0 to 60, 10 by default), the eye to the centre screen in centimetres (30 to 200, 70 by default), and the side
-/// screens' turn in degrees (`None`: facing the eye, the default; 0 to 90).
-pub const TRIPLE_DIAGONAL_DEFAULT: f32 = 27.0;
-pub const TRIPLE_DIAGONAL_RANGE: std::ops::RangeInclusive<f32> = 10.0..=65.0;
-pub const TRIPLE_BEZEL_DEFAULT: f32 = 10.0;
-pub const TRIPLE_BEZEL_RANGE: std::ops::RangeInclusive<f32> = 0.0..=60.0;
-pub const TRIPLE_DISTANCE_DEFAULT: f32 = 70.0;
-pub const TRIPLE_DISTANCE_RANGE: std::ops::RangeInclusive<f32> = 30.0..=200.0;
-pub const TRIPLE_ANGLE_RANGE: std::ops::RangeInclusive<f32> = 0.0..=rbr_render::triple::MAX_ANGLE;
+/// each screen's diagonal in inches, the frame around each screen's image in millimetres, the eye to the centre screen
+/// in centimetres, and the side screens' turn in degrees.
+const TRIPLE_DIAGONAL_RANGE: std::ops::RangeInclusive<f32> = 10.0..=65.0;
+const TRIPLE_BEZEL_RANGE: std::ops::RangeInclusive<f32> = 0.0..=60.0;
+const TRIPLE_DISTANCE_RANGE: std::ops::RangeInclusive<f32> = 30.0..=200.0;
+const TRIPLE_ANGLE_RANGE: std::ops::RangeInclusive<f32> = 0.0..=rbr_render::triple::MAX_ANGLE;
 
-/// One flat or curved screen (`viewer --curved`): its diagonal in inches (24 to 65, 34 by default), a curved
-/// panel's radius in millimetres (800 to 4000, 1800 by default: a 1800R) and the eye to its middle in centimetres
-/// (30 to 200, 70 by default).
-pub const SCREEN_DIAGONAL_DEFAULT: f32 = 34.0;
-pub const SCREEN_DIAGONAL_RANGE: std::ops::RangeInclusive<f32> = 24.0..=65.0;
-pub const SCREEN_RADIUS_DEFAULT: f32 = 1800.0;
-pub const SCREEN_RADIUS_RANGE: std::ops::RangeInclusive<f32> = 800.0..=4000.0;
-pub const SCREEN_DISTANCE_DEFAULT: f32 = 70.0;
-pub const SCREEN_DISTANCE_RANGE: std::ops::RangeInclusive<f32> = 30.0..=200.0;
+/// One flat or curved screen (`viewer --curved`): its diagonal in inches, a curved panel's radius in millimetres (a
+/// 1800R's 1800) and the eye to its middle in centimetres.
+const SCREEN_DIAGONAL_RANGE: std::ops::RangeInclusive<f32> = 24.0..=65.0;
+const SCREEN_RADIUS_RANGE: std::ops::RangeInclusive<f32> = 800.0..=4000.0;
+const SCREEN_DISTANCE_RANGE: std::ops::RangeInclusive<f32> = 30.0..=200.0;
 
 /// Millimetres per centimetre per inch: the distance sliders show centimetres or inches, always stored in centimetres.
 pub const CM_PER_IN: f32 = 2.54;
@@ -64,15 +58,6 @@ pub enum ScreenUnits {
 }
 
 impl ScreenUnits {
-    /// Parses the `screen_units` key: `cm` or `in`.
-    pub fn parse(text: &str) -> Option<ScreenUnits> {
-        match text {
-            "cm" => Some(ScreenUnits::Cm),
-            "in" => Some(ScreenUnits::In),
-            _ => None,
-        }
-    }
-
     /// The `screen_units` key's word.
     pub fn name(self) -> &'static str {
         match self {
@@ -163,11 +148,6 @@ pub const PRESETS: [ScreenPreset; 12] = [
     ScreenPreset { label: "55\" TV 16:9 flat", diagonal: 55.0, aspect: (16, 9), radius: None },
 ];
 
-/// `names` once each monitor is picked: `viewer --triple-monitors` takes three.
-fn picked(names: Option<&[String; 3]>) -> Option<&[String; 3]> {
-    names.filter(|names| names.iter().all(|name| !name.is_empty()))
-}
-
 /// One screen's aspect on a display or window `whole` pixels: all of it with a window a monitor (`per_monitor`),
 /// else a third of it.
 fn screen_aspect(whole: (u32, u32), per_monitor: bool) -> f32 {
@@ -183,7 +163,99 @@ fn in_range(degrees: f32) -> f32 {
     degrees.clamp(*coords::FOV_RANGE_DEGREES.start(), *coords::FOV_RANGE_DEGREES.end())
 }
 
-impl Form {
+/// What the player drives on.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Screen {
+    /// Triple screens (`viewer --triple`), of `rig`; the field of view is the centre screen's.
+    pub triple: bool,
+    pub rig: Rig,
+    /// The three monitors' names (left, centre, right, `viewer --triple-monitors`); none: one wide display.
+    pub monitors: Option<[String; 3]>,
+    /// One curved panel (`viewer --curved`), `panel`; off for a flat screen, which shares its diagonal and distance.
+    /// Triple wins when both are on.
+    pub curved: bool,
+    pub panel: Curved,
+    /// The aspect ratio the field-of-view math uses instead of the pixels'; none: Auto.
+    pub aspect: Option<(u32, u32)>,
+    pub units: ScreenUnits,
+    /// The in-car views' field of view follows the screen; else it is the Camera section's.
+    pub matched: bool,
+}
+
+impl Default for Screen {
+    fn default() -> Self {
+        Screen {
+            triple: false,
+            rig: Rig { diagonal: 27.0, bezel: 10.0, distance: 70.0, angle: None },
+            monitors: None,
+            curved: false,
+            panel: Curved { diagonal: 34.0, radius: 1800.0, distance: 70.0 },
+            aspect: None,
+            units: ScreenUnits::Cm,
+            matched: false,
+        }
+    }
+}
+
+impl Screen {
+    pub fn read(&self, keys: &Keys) -> Self {
+        let angle = |text: &str| match text {
+            "auto" => Some(None),
+            degrees => degrees.parse().ok().filter(|a| TRIPLE_ANGLE_RANGE.contains(a)).map(Some),
+        };
+        Screen {
+            triple: keys.on_off("triple").unwrap_or(self.triple),
+            rig: Rig {
+                diagonal: keys.ranged("triple_diagonal", TRIPLE_DIAGONAL_RANGE).unwrap_or(self.rig.diagonal),
+                bezel: keys.ranged("triple_bezel", TRIPLE_BEZEL_RANGE).unwrap_or(self.rig.bezel),
+                distance: keys.ranged("triple_distance", TRIPLE_DISTANCE_RANGE).unwrap_or(self.rig.distance),
+                angle: keys.parsed("triple_angle", angle).unwrap_or(self.rig.angle),
+            },
+            monitors: keys.parsed("triple_monitors", parse_monitors),
+            curved: keys.on_off("curved").unwrap_or(self.curved),
+            panel: Curved {
+                diagonal: keys.ranged("screen_diagonal", SCREEN_DIAGONAL_RANGE).unwrap_or(self.panel.diagonal),
+                radius: keys.ranged("screen_radius", SCREEN_RADIUS_RANGE).unwrap_or(self.panel.radius),
+                distance: keys.ranged("screen_distance", SCREEN_DISTANCE_RANGE).unwrap_or(self.panel.distance),
+            },
+            aspect: keys.parsed("screen_aspect", parse_aspect),
+            units: keys
+                .one_of("screen_units", &[ScreenUnits::Cm, ScreenUnits::In], ScreenUnits::name)
+                .unwrap_or(self.units),
+            matched: keys.on_off("fov_from_screen").unwrap_or(self.matched),
+        }
+    }
+
+    pub fn lines(&self) -> Vec<Line> {
+        vec![
+            ("triple", on_off(self.triple)),
+            ("triple_diagonal", text(self.rig.diagonal)),
+            ("triple_bezel", text(self.rig.bezel)),
+            ("triple_distance", text(self.rig.distance)),
+            ("triple_angle", text(self.rig.angle.map_or_else(|| "auto".to_owned(), |a| a.to_string()))),
+            ("triple_monitors", self.picked_monitors().map(|monitors| monitors.join(","))),
+            ("curved", on_off(self.curved)),
+            ("screen_diagonal", text(self.panel.diagonal)),
+            ("screen_radius", text(self.panel.radius)),
+            ("screen_distance", text(self.panel.distance)),
+            ("screen_aspect", self.aspect.map(|(w, h)| format!("{w}:{h}"))),
+            ("screen_units", text(self.units.name())),
+            ("fov_from_screen", on_off(self.matched)),
+        ]
+    }
+
+    /// The viewer's flags: the monitors' names are for a window a monitor, `fullscreen` (without them triple screens
+    /// are the one window split in thirds), and a single flat screen takes no aspect.
+    pub fn args(&self, fullscreen: bool) -> Args {
+        let monitors = self.picked_monitors().filter(|_| self.triple && fullscreen);
+        let aspect = self.aspect.filter(|_| self.screens() != Screens::Single);
+        Args::default()
+            .value("--triple", self.triple.then(|| self.rig.arg()))
+            .value("--triple-monitors", monitors.map(|monitors| monitors.join(",")))
+            .value("--curved", self.curved_panel().map(|panel| panel.arg()))
+            .value("--screen-aspect", aspect.map(|(w, h)| format!("{w}:{h}")))
+    }
+
     /// The screens in use: triple wins over curved when the file has both on.
     pub fn screens(&self) -> Screens {
         match (self.triple, self.curved) {
@@ -194,73 +266,67 @@ impl Form {
     }
 
     /// The curved panel, when curved and not triple (`viewer --curved`).
-    pub fn curved_panel(&self) -> Option<Curved> {
-        (self.screens() == Screens::Curved).then_some(Curved {
-            diagonal: self.screen_diagonal,
-            radius: self.screen_radius,
-            distance: self.screen_distance,
-        })
-    }
-
-    /// The triple-screen rig, when triple screens are on (`viewer --triple`).
-    pub fn triple_rig(&self) -> Option<Rig> {
-        self.triple.then(|| self.rig())
-    }
-
-    fn rig(&self) -> Rig {
-        Rig {
-            diagonal: self.triple_diagonal,
-            bezel: self.triple_bezel,
-            distance: self.triple_distance,
-            angle: self.triple_angle,
-        }
+    fn curved_panel(&self) -> Option<Curved> {
+        (self.screens() == Screens::Curved).then_some(self.panel)
     }
 
     /// The three monitors' names once each is picked (`viewer --triple-monitors`).
-    pub fn triple_monitors(&self) -> Option<&[String; 3]> {
-        picked(self.triple_monitors.as_ref())
+    fn picked_monitors(&self) -> Option<&[String; 3]> {
+        self.monitors.as_ref().filter(|names| names.iter().all(|name| !name.is_empty()))
     }
+}
 
+/// Parses `triple_monitors`' `LEFT,CENTRE,RIGHT` names.
+fn parse_monitors(text: &str) -> Option<[String; 3]> {
+    let monitors: Vec<String> = text.split(',').map(|name| name.trim().to_owned()).collect();
+    monitors.try_into().ok().filter(|names: &[String; 3]| names.iter().all(|name| !name.is_empty()))
+}
+
+impl Form {
     /// Each triple screen's aspect on the monitor (fullscreen) or the window; 16:9 before the monitor is known.
     fn per_screen_aspect(&self) -> f32 {
-        match (self.fullscreen, self.monitor) {
-            (true, Some(monitor)) => screen_aspect(monitor, self.triple_monitors().is_some()),
+        match (self.display.fullscreen, self.monitor) {
+            (true, Some(monitor)) => screen_aspect(monitor, self.screen.picked_monitors().is_some()),
             (true, None) => 16.0 / 9.0,
-            (false, _) => screen_aspect(self.size, false),
+            (false, _) => screen_aspect(self.display.size, false),
         }
     }
 
     /// The whole monitor's (fullscreen) or window's aspect, for a single or curved screen; 16:9 before the monitor
     /// is known.
     fn whole_aspect(&self) -> f32 {
-        match (self.fullscreen, self.monitor) {
+        match (self.display.fullscreen, self.monitor) {
             (true, Some(monitor)) => screen_aspect(monitor, true),
             (true, None) => 16.0 / 9.0,
-            (false, _) => screen_aspect(self.size, true),
+            (false, _) => screen_aspect(self.display.size, true),
         }
     }
 
     /// The aspect the field-of-view math uses for one screen: the chosen one, else the pixels'.
     fn single_aspect(&self) -> f32 {
-        self.screen_aspect.map_or_else(|| self.whole_aspect(), aspect_value)
+        self.screen.aspect.map_or_else(|| self.whole_aspect(), aspect_value)
     }
 
     /// The aspect each triple screen is drawn at: the chosen one, else a third of a spanned display or the monitor's.
     fn triple_screen_aspect(&self) -> f32 {
-        self.screen_aspect.map_or_else(|| self.per_screen_aspect(), aspect_value)
+        self.screen.aspect.map_or_else(|| self.per_screen_aspect(), aspect_value)
     }
 
     /// The field of view, degrees, that shows the world at its true size from the seat: the whole flat screen's, the
     /// whole curved panel's, or triple screens' centre one's (what `viewer --fov` means for each).
     pub fn screen_fov(&self) -> f32 {
-        let fov = match self.screens() {
+        let fov = match self.screen.screens() {
             Screens::Single => {
-                let flat =
-                    Rig { diagonal: self.screen_diagonal, bezel: 0.0, distance: self.screen_distance, angle: None };
+                let flat = Rig {
+                    diagonal: self.screen.panel.diagonal,
+                    bezel: 0.0,
+                    distance: self.screen.panel.distance,
+                    angle: None,
+                };
                 flat.true_fov(self.single_aspect())
             }
-            Screens::Curved => self.curved_panel().map_or(0.0, |panel| panel.true_fov(self.single_aspect())),
-            Screens::Triple => self.rig().true_fov(self.triple_screen_aspect()),
+            Screens::Curved => self.screen.curved_panel().map_or(0.0, |panel| panel.true_fov(self.single_aspect())),
+            Screens::Triple => self.screen.rig.true_fov(self.triple_screen_aspect()),
         };
         fov.to_degrees()
     }
@@ -268,18 +334,24 @@ impl Form {
     /// The vertical field of view, degrees, from the seat: the screen's (or the triple centre screen's) height over
     /// the distance; a curved panel's middle, by the same formula.
     pub fn screen_fov_vertical(&self) -> f32 {
-        let aspect = match self.screens() {
+        let aspect = match self.screen.screens() {
             Screens::Triple => self.triple_screen_aspect(),
             _ => self.single_aspect(),
         };
-        let (width, distance) = match self.screens() {
+        let (width, distance) = match self.screen.screens() {
             Screens::Single => {
-                let flat =
-                    Rig { diagonal: self.screen_diagonal, bezel: 0.0, distance: self.screen_distance, angle: None };
-                (flat.width(aspect), self.screen_distance)
+                let flat = Rig {
+                    diagonal: self.screen.panel.diagonal,
+                    bezel: 0.0,
+                    distance: self.screen.panel.distance,
+                    angle: None,
+                };
+                (flat.width(aspect), self.screen.panel.distance)
             }
-            Screens::Curved => (self.curved_panel().map_or(0.0, |panel| panel.width(aspect)), self.screen_distance),
-            Screens::Triple => (self.rig().width(aspect), self.triple_distance),
+            Screens::Curved => {
+                (self.screen.curved_panel().map_or(0.0, |panel| panel.width(aspect)), self.screen.panel.distance)
+            }
+            Screens::Triple => (self.screen.rig.width(aspect), self.screen.rig.distance),
         };
         (2.0 * ((width / aspect) * 0.5 / (distance * 10.0)).atan()).to_degrees()
     }
@@ -287,22 +359,27 @@ impl Form {
     /// The in-car views' field of view when it follows the screen ([`Form::screen_fov`] within the viewer's range,
     /// to a tenth of a degree), else `None`: the Camera section's slider.
     pub fn matched_fov(&self) -> Option<f32> {
-        self.fov_from_screen.then(|| (in_range(self.screen_fov()) * 10.0).round() / 10.0)
+        self.screen.matched.then(|| (in_range(self.screen_fov()) * 10.0).round() / 10.0)
     }
 
     /// The in-car views' field of view the drive starts with (`viewer --fov`).
     pub fn drive_fov(&self) -> f32 {
-        self.matched_fov().unwrap_or(self.fov)
+        self.matched_fov().unwrap_or(self.display.fov)
     }
 
     /// The top-down geometry of the eye and the screens, in millimetres, for the diagram.
     fn diagram(&self) -> ScreenDiagram {
-        match self.screens() {
-            Screens::Single => flat_diagram(self.screen_diagonal, self.single_aspect(), self.screen_distance),
-            Screens::Curved => {
-                curved_diagram(self.screen_diagonal, self.single_aspect(), self.screen_radius, self.screen_distance)
+        match self.screen.screens() {
+            Screens::Single => {
+                flat_diagram(self.screen.panel.diagonal, self.single_aspect(), self.screen.panel.distance)
             }
-            Screens::Triple => triple_diagram(&self.rig(), self.triple_screen_aspect()),
+            Screens::Curved => curved_diagram(
+                self.screen.panel.diagonal,
+                self.single_aspect(),
+                self.screen.panel.radius,
+                self.screen.panel.distance,
+            ),
+            Screens::Triple => triple_diagram(&self.screen.rig, self.triple_screen_aspect()),
         }
     }
 
@@ -310,34 +387,34 @@ impl Form {
     /// matched to them or set by hand.
     pub(crate) fn screen_fields(&mut self, ui: &mut egui::Ui) {
         kit::group_label(ui, "Screen", None);
-        let triple = self.screens() == Screens::Triple;
+        let triple = self.screen.screens() == Screens::Triple;
         kit::panel(ui, |rows| {
             let tip = "Single: one screen, flat or curved, ultrawides too. Triple: three like screens side by \
                        side, the side ones turned towards you";
             rows.row("Setup", |ui| {
-                let mut triple = self.triple;
+                let mut triple = self.screen.triple;
                 let options = [(false, "Single"), (true, "Triple")];
                 if kit::segmented(ui, "screen setup", &mut triple, &options).on_hover_text(tip).changed() {
-                    self.triple = triple;
-                    self.fov_from_screen |= triple;
+                    self.screen.triple = triple;
+                    self.screen.matched |= triple;
                 }
             });
-            if !self.triple {
+            if !self.screen.triple {
                 let tip = "Flat: one flat screen, ultrawides too. Curved: the picture is pre-bent to match your \
                            panel's curve, so straight lines stay straight and the edges don't stretch, as through a \
                            window. Needs the right size, radius and distance";
                 rows.row("Shape", |ui| {
-                    let mut curved = self.curved;
+                    let mut curved = self.screen.curved;
                     let options = [(false, "Flat"), (true, "Curved")];
                     if kit::segmented(ui, "screen shape", &mut curved, &options).on_hover_text(tip).changed() {
-                        self.curved = curved;
-                        self.fov_from_screen |= curved;
+                        self.screen.curved = curved;
+                        self.screen.matched |= curved;
                     }
                 });
             }
             self.common_rows(rows, triple);
             self.aspect_row(rows, triple);
-            match self.screens() {
+            match self.screen.screens() {
                 Screens::Single => self.flat_rows(rows, false),
                 Screens::Curved => self.flat_rows(rows, true),
                 Screens::Triple => self.triple_rows(rows),
@@ -347,14 +424,14 @@ impl Form {
                        and your distance to them. Manual: the Camera section's slider";
             rows.row("Field of view", |ui| {
                 let options = [(true, "Match my screen"), (false, "Manual")];
-                kit::segmented(ui, "field of view from the screen", &mut self.fov_from_screen, &options)
+                kit::segmented(ui, "field of view from the screen", &mut self.screen.matched, &options)
                     .on_hover_text(tip);
             });
             let diagram = self.diagram();
             rows.full(|ui| paint_diagram(ui, &diagram));
             rows.hint(&self.fov_text());
         });
-        let hint = match self.screens() {
+        let hint = match self.screen.screens() {
             Screens::Single => "Measure from your eyes to the middle of the screen, sitting as you drive.",
             Screens::Curved => {
                 "Corrects the curve's distortion, measured from your eyes to the panel's middle: straight lines \
@@ -373,13 +450,13 @@ impl Form {
     /// The common screens' combo: picking one fills in the size, aspect and curve; "Custom" when the fields match
     /// none. Triple offers the flat 16:9/16:10 ones fitting its sizes.
     fn common_rows(&mut self, rows: &mut kit::Rows<'_>, triple: bool) {
-        let diagonal = if triple { self.triple_diagonal } else { self.screen_diagonal };
+        let diagonal = if triple { self.screen.rig.diagonal } else { self.screen.panel.diagonal };
         // Triple screens stay flat: the shape plays no part in the match.
-        let curved = !triple && self.curved;
+        let curved = !triple && self.screen.curved;
         let matched = PRESETS
             .iter()
             .filter(|preset| preset.offered(triple))
-            .find(|preset| preset.matches(diagonal, self.screen_aspect, curved, self.screen_radius));
+            .find(|preset| preset.matches(diagonal, self.screen.aspect, curved, self.screen.panel.radius));
         let tip = "A generic screen filling in the size, aspect and curve below";
         rows.row("Common screens", |ui| {
             ComboBox::from_id_salt("common screens")
@@ -389,15 +466,15 @@ impl Form {
                         let picked = matched.is_some_and(|found| std::ptr::eq(found, preset));
                         if ui.selectable_label(picked, preset.label).clicked() {
                             if triple {
-                                self.triple_diagonal = preset.diagonal;
+                                self.screen.rig.diagonal = preset.diagonal;
                             } else {
-                                self.screen_diagonal = preset.diagonal;
-                                self.curved = preset.radius.is_some();
+                                self.screen.panel.diagonal = preset.diagonal;
+                                self.screen.curved = preset.radius.is_some();
                                 if let Some(radius) = preset.radius {
-                                    self.screen_radius = radius;
+                                    self.screen.panel.radius = radius;
                                 }
                             }
-                            self.screen_aspect = Some(preset.aspect);
+                            self.screen.aspect = Some(preset.aspect);
                         }
                     }
                 })
@@ -417,7 +494,7 @@ impl Form {
         let auto = format!("Auto ({})", aspect_text(nearest_aspect(resolved)));
         let options: Vec<Option<(u32, u32)>> = [None].into_iter().chain(ASPECTS.map(Some)).collect();
         rows.row("Aspect ratio", |ui| {
-            combo(ui, "screen aspect", None, &mut self.screen_aspect, &options, |aspect| {
+            combo(ui, "screen aspect", None, &mut self.screen.aspect, &options, |aspect| {
                 aspect.map_or_else(|| auto.clone(), aspect_text)
             })
             .on_hover_text(
@@ -435,17 +512,23 @@ impl Form {
         } else {
             String::new()
         };
-        let side = match (self.screens(), self.triple_angle) {
+        let side = match (self.screen.screens(), self.screen.rig.angle) {
             (Screens::Triple, None) => {
-                format!(", side screens turned {:.0}°", self.rig().side_angle(self.triple_screen_aspect()).to_degrees())
+                format!(
+                    ", side screens turned {:.0}°",
+                    self.screen.rig.side_angle(self.triple_screen_aspect()).to_degrees()
+                )
             }
             _ => String::new(),
         };
-        let unknown =
-            if self.fullscreen && self.monitor.is_none() { ", taking a 16:9 monitor until it is known" } else { "" };
-        match self.fov_from_screen {
+        let unknown = if self.display.fullscreen && self.monitor.is_none() {
+            ", taking a 16:9 monitor until it is known"
+        } else {
+            ""
+        };
+        match self.screen.matched {
             true => format!("{across:.0}° across, {high:.0}° high from your seat{limited}{side}{unknown}"),
-            false if self.screens() == Screens::Single => {
+            false if self.screen.screens() == Screens::Single => {
                 "Set in the Camera section. Match my screen works it out from its size and your distance".into()
             }
             false => {
@@ -460,19 +543,19 @@ impl Form {
     /// A single screen's or a curved panel's size and distance, and the panel's radius.
     fn flat_rows(&mut self, rows: &mut kit::Rows<'_>, curved: bool) {
         rows.row("Screen size", |ui| {
-            slider(ui, &mut self.screen_diagonal, SCREEN_DIAGONAL_RANGE, " in", "The screen's diagonal")
+            slider(ui, &mut self.screen.panel.diagonal, SCREEN_DIAGONAL_RANGE, " in", "The screen's diagonal")
         });
         if curved {
             let tip = "The curve's radius, on the box or in the manual: a 1800R panel is 1800 mm";
             rows.row("Curve radius", |ui| {
-                slider(ui, &mut self.screen_radius, SCREEN_RADIUS_RANGE, " mm", tip);
+                slider(ui, &mut self.screen.panel.radius, SCREEN_RADIUS_RANGE, " mm", tip);
             });
             rows.full(|ui| {
                 ui.horizontal_wrapped(|ui| {
                     for radius in QUICK_RADII {
-                        let picked = (self.screen_radius - radius).abs() < 0.5;
+                        let picked = (self.screen.panel.radius - radius).abs() < 0.5;
                         if ui.selectable_label(picked, format!("{radius:.0}R")).on_hover_text(tip).clicked() {
-                            self.screen_radius = radius;
+                            self.screen.panel.radius = radius;
                         }
                     }
                 });
@@ -480,49 +563,49 @@ impl Form {
         }
         rows.row("Distance", |ui| {
             let tip = "From your eyes to the middle of the screen, sitting as you drive";
-            distance_slider(ui, &mut self.screen_distance, SCREEN_DISTANCE_RANGE, &mut self.screen_units, tip);
+            distance_slider(ui, &mut self.screen.panel.distance, SCREEN_DISTANCE_RANGE, &mut self.screen.units, tip);
         });
     }
 
     /// Triple screens' size, bezel, distance and side angle, and the monitors they are on.
     fn triple_rows(&mut self, rows: &mut kit::Rows<'_>) {
-        let auto_degrees = Rig { angle: None, ..self.rig() }.side_angle(self.triple_screen_aspect()).to_degrees();
+        let auto_degrees = Rig { angle: None, ..self.screen.rig }.side_angle(self.triple_screen_aspect()).to_degrees();
         let names = self.monitors.clone();
         rows.row("Screen size", |ui| {
-            slider(ui, &mut self.triple_diagonal, TRIPLE_DIAGONAL_RANGE, " in", "Each screen's diagonal")
+            slider(ui, &mut self.screen.rig.diagonal, TRIPLE_DIAGONAL_RANGE, " in", "Each screen's diagonal")
         });
         rows.row("Bezel", |ui| {
             let tip = "The frame around each screen's image: two of them part neighbouring images";
-            slider(ui, &mut self.triple_bezel, TRIPLE_BEZEL_RANGE, " mm", tip)
+            slider(ui, &mut self.screen.rig.bezel, TRIPLE_BEZEL_RANGE, " mm", tip)
         });
         rows.row("Distance", |ui| {
             let tip = "From your eyes to the centre screen, sitting as you drive";
-            distance_slider(ui, &mut self.triple_distance, TRIPLE_DISTANCE_RANGE, &mut self.screen_units, tip);
+            distance_slider(ui, &mut self.screen.rig.distance, TRIPLE_DISTANCE_RANGE, &mut self.screen.units, tip);
         });
 
         let tip = "How far each side screen is turned towards you from the centre screen's plane. Auto faces their \
                    middles at your eyes at this distance";
-        let mut auto = self.triple_angle.is_none();
-        let mut degrees = self.triple_angle.unwrap_or(auto_degrees);
+        let mut auto = self.screen.rig.angle.is_none();
+        let mut degrees = self.screen.rig.angle.unwrap_or(auto_degrees);
         rows.row("Side angle", |ui| {
             ui.add_enabled_ui(!auto, |ui| {
                 slider(ui, &mut degrees, TRIPLE_ANGLE_RANGE, "°", tip);
             });
             if ui.checkbox(&mut auto, "Auto").on_hover_text(tip).changed() {
-                self.triple_angle = if auto { None } else { Some(degrees) };
+                self.screen.rig.angle = if auto { None } else { Some(degrees) };
             }
         });
         if !auto {
-            self.triple_angle = Some(degrees);
+            self.screen.rig.angle = Some(degrees);
         }
 
         let tip = "One borderless fullscreen window a monitor, or one window split in thirds on a spanned display \
                    such as NVIDIA Surround or AMD Eyefinity";
-        let mut three = self.triple_monitors.is_some();
+        let mut three = self.screen.monitors.is_some();
         rows.row("Displays", |ui| {
             let options = [(false, "One wide display (Surround / Eyefinity)"), (true, "Three monitors")];
             if kit::segmented(ui, "triple displays", &mut three, &options).on_hover_text(tip).changed() {
-                self.triple_monitors = three.then(|| {
+                self.screen.monitors = three.then(|| {
                     [
                         names.first().cloned().unwrap_or_default(),
                         names.get(1).cloned().unwrap_or_default(),
@@ -531,7 +614,7 @@ impl Form {
                 });
             }
         });
-        if let Some(monitors) = &mut self.triple_monitors {
+        if let Some(monitors) = &mut self.screen.monitors {
             for (slot, side) in monitors.iter_mut().zip(["Left", "Centre", "Right"]) {
                 let mut options = names.clone();
                 if !slot.is_empty() && !options.contains(slot) {
@@ -667,10 +750,31 @@ mod tests {
 
     #[test]
     fn triple_monitors_go_once_all_three_are_picked() {
-        let names = ["DP-1".to_owned(), String::new(), "DP-2".to_owned()];
-        assert_eq!(picked(Some(&names)), None);
-        let names = ["DP-1".to_owned(), "DP-3".to_owned(), "DP-2".to_owned()];
-        assert_eq!(picked(Some(&names)), Some(&names));
+        let mut screen = Screen { monitors: Some(["DP-1", "", "DP-2"].map(str::to_owned)), ..Screen::default() };
+        assert_eq!(screen.picked_monitors(), None);
+        screen.monitors = Some(["DP-1", "DP-3", "DP-2"].map(str::to_owned));
+        assert_eq!(screen.picked_monitors(), screen.monitors.as_ref());
+    }
+
+    /// Triple screens are `--triple` with the rig's text, and `--triple-monitors` with the three names when fullscreen; a
+    /// curved panel `--curved` with its own, unless triple; a chosen aspect goes with either, not with a single flat screen.
+    #[test]
+    fn the_viewer_is_told_of_the_screens_in_use() {
+        let monitors = Some(["HDMI-1", "DP-1", "HDMI-2"].map(str::to_owned));
+        let single = Screen { monitors, aspect: Some((32, 9)), ..Screen::default() };
+        let args = |screen: &Screen, fullscreen| screen.args(fullscreen).0.join(" ");
+        assert_eq!(args(&single, true), "");
+        let triple = Screen { triple: true, curved: true, ..single.clone() };
+        assert_eq!(
+            args(&triple, true),
+            "--triple 27,10,70,auto --triple-monitors HDMI-1,DP-1,HDMI-2 --screen-aspect 32:9"
+        );
+        let turned = Screen { rig: Rig { angle: Some(45.0), ..triple.rig }, aspect: None, ..triple };
+        assert_eq!(args(&turned, false), "--triple 27,10,70,45");
+        assert_eq!(args(&Screen { monitors: None, ..turned }, true), "--triple 27,10,70,45");
+        let curved = Screen { curved: true, ..single };
+        assert_eq!(args(&curved, true), "--curved 34,1800,70 --screen-aspect 32:9");
+        assert_eq!(args(&Screen { aspect: None, ..curved }, true), "--curved 34,1800,70");
     }
 
     #[test]
@@ -688,10 +792,6 @@ mod tests {
         for bad in ["", "auto", "16", "16x9", "0:9", "16:0", "-16:9", "a:b", "16:9:3"] {
             assert_eq!(parse_aspect(bad), None, "{bad}");
         }
-        assert_eq!(ScreenUnits::parse("cm"), Some(ScreenUnits::Cm));
-        assert_eq!(ScreenUnits::parse("in"), Some(ScreenUnits::In));
-        assert_eq!(ScreenUnits::parse(""), None);
-        assert_eq!(ScreenUnits::Cm.name(), "cm");
     }
 
     #[test]

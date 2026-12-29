@@ -171,16 +171,7 @@ impl Chunk {
     /// Decodes the header as little-endian u32 words, if its length is a
     /// multiple of 4.
     pub fn header_u32s(&self) -> Option<Vec<u32>> {
-        if !self.header.len().is_multiple_of(4) {
-            return None;
-        }
-        let mut out = Vec::with_capacity(self.header.len() / 4);
-        for w in self.header.chunks_exact(4) {
-            let mut buf = [0u8; 4];
-            buf.copy_from_slice(w);
-            out.push(u32::from_le_bytes(buf));
-        }
-        Some(out)
+        (0..self.header.len().div_ceil(4)).map(|i| le::u32_at(&self.header, 4 * i)).collect()
     }
 
     /// The observed 8-byte header as `(type, kind)`, e.g. `(3, 0x14)`.
@@ -334,30 +325,12 @@ fn parse_collision_meshes(bytes: &[u8]) -> Result<CollisionMeshData, Error> {
 /// Parses the outer chunks and all recognized 1.02 `.trk` payloads.
 pub fn parse(bytes: &[u8]) -> Result<TrkFile, Error> {
     let mut chunks = Vec::new();
-    let mut offset = 0usize;
-    let len = bytes.len();
-
-    while offset < len {
-        let header_len = le::read_u32_le(bytes, offset)? as usize;
-        offset += 4;
-
-        let header_end = offset.checked_add(header_len).ok_or(Error::Truncated { offset, needed: header_len, len })?;
-        if header_end > len {
-            return Err(Error::Truncated { offset, needed: header_len, len });
-        }
-        let header = bytes[offset..header_end].to_vec();
-        offset = header_end;
-
-        let payload_len = le::read_u32_le(bytes, offset)? as usize;
-        offset += 4;
-
-        let data_end = offset.checked_add(payload_len).ok_or(Error::Truncated { offset, needed: payload_len, len })?;
-        if data_end > len {
-            return Err(Error::Truncated { offset, needed: payload_len, len });
-        }
-        let data = bytes[offset..data_end].to_vec();
-        offset = data_end;
-
+    let mut r = Reader::<Error>::new(bytes);
+    while !r.is_empty() {
+        let header_len = r.u32()? as usize;
+        let header = r.take(header_len)?.to_vec();
+        let payload_len = r.u32()? as usize;
+        let data = r.take(payload_len)?.to_vec();
         let payload = match (header.len(), le::u32_at(&header, 0), le::u32_at(&header, 4)) {
             (8, Some(3), Some(0x14)) => ChunkPayload::DriveLine(parse_driveline(&data)?),
             (8, Some(3), Some(0x16)) => ChunkPayload::CollisionMeshes(parse_collision_meshes(&data)?),
@@ -365,7 +338,6 @@ pub fn parse(bytes: &[u8]) -> Result<TrkFile, Error> {
         };
         chunks.push(Chunk { header, data, payload });
     }
-
     Ok(TrkFile { chunks })
 }
 

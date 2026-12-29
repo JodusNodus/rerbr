@@ -36,16 +36,21 @@ pub fn weathers(id: u8) -> [u8; 3] {
     }
 }
 
-/// The stage's `physics=`: snow where over half of the drive lies on snow ids, else gravel where over half lies on
-/// gravel or dirt, else tarmac. `along` pairs a surface id with the length of road it covers. (No AC surface becomes
-/// snow by itself, but CSP's `ICE` (117) or `--surface ROAD=117`.)
+/// [`physics_of`] with the gravel and dirt ids the converters give a road themselves. (No AC surface becomes snow by
+/// itself, but CSP's `ICE` (117) or `--surface ROAD=117`.)
 pub fn physics(along: impl IntoIterator<Item = (u8, f64)>) -> &'static str {
+    physics_of(along, |id| matches!(id, 1 | 9 | 17 | 133 | 141 | 149))
+}
+
+/// The stage's `physics=`: snow where over half of the drive lies on snow ids, else gravel where over half lies on ids
+/// that `is_loose` takes, else tarmac. `along` pairs a surface id with the length of road it covers.
+pub fn physics_of(along: impl IntoIterator<Item = (u8, f64)>, is_loose: impl Fn(u8) -> bool) -> &'static str {
     let (mut snow, mut loose, mut all) = (0., 0., 0.);
     for (id, length) in along {
         all += length;
         if matches!(id, 101..=103 | 117..=119) {
             snow += length;
-        } else if matches!(id, 1 | 9 | 17 | 133 | 141 | 149) {
+        } else if is_loose(id) {
             loose += length;
         }
     }

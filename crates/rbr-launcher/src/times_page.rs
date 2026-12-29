@@ -7,6 +7,7 @@ use std::time::{Duration, UNIX_EPOCH};
 
 use egui::RichText;
 use rbr_recording::physics::PhysicsId;
+use rbr_recording::replay;
 
 use crate::browser;
 use crate::kit;
@@ -295,9 +296,9 @@ impl Form {
 
     /// A drive's start, with its arguments: its replay and the physics it steps, to log at its exit.
     pub(crate) fn times_drive_started(&mut self, args: &[String]) {
-        let replay = args.windows(2).find(|pair| pair[0] == "--save-replay").map(|pair| PathBuf::from(&pair[1]));
+        let replay = replay::value(args, "--save-replay").map(PathBuf::from);
         // The physics the drive was started on, by its arguments.
-        let named = args.windows(2).rev().find(|pair| pair[0] == "--physics").map_or("ngp", |pair| pair[1].as_str());
+        let named = replay::value(args, "--physics").unwrap_or("ngp");
         self.times.pending = replay.zip(PhysicsId::current(named));
     }
 
@@ -329,7 +330,7 @@ impl Form {
         let class = times::class_of(self.catalog.cars.get(self.car)?.group.as_deref());
         let known = self.options.weather != rbr_gameplay::weather::Preset::Random
             || self.weather_row.is_some()
-            || self.clouds.is_some();
+            || self.custom.clouds.is_some();
         let road =
             known.then(|| self.selection().ok()).flatten().and_then(|(_, weather)| Road::parse(weather.mat_words().1));
         let best = query::best_for(&self.times.runs, &self.drive_physics().id(), stage, &class, road)?;

@@ -32,22 +32,15 @@
 //!
 //! Ours: the game's HUD reads the signals, not a record.
 
+use crate::live::{flags, put, put_floats, Fields, Record};
 use crate::splits::{option, value};
 
-/// The tag.
-pub const DSH1: [u8; 4] = *b"DSH1";
-/// The payload's size without the two lists.
-const HEAD_BYTES: usize = 4 * 12;
 /// The flag bits.
 const ENGINE_RUNS: u32 = 1;
 const STILL: u32 = 2;
 const PROBLEM: u32 = 4;
 const WRONG_WAY: u32 = 8;
 const FALSE_STARTS_SHIFT: u32 = 8;
-/// Words per pace-stack key.
-const STACK_WORDS: usize = 6;
-/// Most entries a list may have (a guard against a bad stream).
-const MAX_LIST: usize = 256;
 
 /// One dash record.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -98,107 +91,71 @@ pub struct StackKey {
     pub position: Option<[f32; 3]>,
 }
 
-impl Dash {
-    /// The record's payload.
-    pub fn to_bytes(&self) -> Vec<u8> {
-        let flags = if self.engine_runs { ENGINE_RUNS } else { 0 }
-            | if self.still.is_some() { STILL } else { 0 }
-            | if self.problem.is_some() { PROBLEM } else { 0 }
-            | if self.wrong_way { WRONG_WAY } else { 0 }
-            | u32::from(self.false_starts) << FALSE_STARTS_SHIFT;
+impl Record for Dash {
+    const TAG: [u8; 4] = *b"DSH1";
+
+    fn write(&self, out: &mut Vec<u8>) {
+        put_floats(out, [value(self.distance), value(self.start), value(self.finish)]);
+        put_floats(out, [self.water, self.brakes, self.engine, self.battery, self.boost]);
+        let flags = flags([
+            (self.engine_runs, ENGINE_RUNS),
+            (self.still.is_some(), STILL),
+            (self.problem.is_some(), PROBLEM),
+            (self.wrong_way, WRONG_WAY),
+        ]);
         let still = self.still.unwrap_or_default();
-        let floats = [
-            value(self.distance),
-            value(self.start),
-            value(self.finish),
-            self.water,
-            self.brakes,
-            self.engine,
-            self.battery,
-            self.boost,
-        ];
-        let mut words: Vec<u32> = floats.iter().map(|f| f.to_bits()).collect();
-        words.extend([flags, still[0], still[1], self.problem.unwrap_or(0)]);
+        let flags = flags | u32::from(self.false_starts) << FALSE_STARTS_SHIFT;
+        put(out, [flags, still[0], still[1], self.problem.unwrap_or(0)]);
         for list in [&self.splits, &self.callouts] {
-            words.push(list.len() as u32);
-            words.extend(list.iter().map(|f| f.to_bits()));
+            put(out, [list.len() as u32]);
+            put_floats(out, list.iter().copied());
         }
         if self.clock.is_some() || !self.stack.is_empty() || self.oil.is_some() {
-            words.push(value(self.clock).to_bits());
-            words.push(self.stack.len() as u32);
+            put(out, [value(self.clock).to_bits(), self.stack.len() as u32]);
             for key in &self.stack {
-                let [x, y, z] = key.position.unwrap_or([f32::NAN; 3]);
-                words.extend([key.tag, key.word1, key.distance.to_bits(), x.to_bits(), y.to_bits(), z.to_bits()]);
+                put(out, [key.tag, key.word1, key.distance.to_bits()]);
+                put_floats(out, key.position.unwrap_or([f32::NAN; 3]));
             }
         }
         if let Some(oil) = self.oil {
-            words.extend([oil.temperature.to_bits(), oil.pressure.to_bits()]);
+            put_floats(out, [oil.temperature, oil.pressure]);
         }
-        words.iter().flat_map(|w| w.to_le_bytes()).collect()
     }
 
-    /// The record from its payload, or `None` when the payload's size does not match its lists.
-    pub fn from_bytes(bytes: &[u8]) -> Option<Dash> {
-        if bytes.len() < HEAD_BYTES + 4 || !bytes.len().is_multiple_of(4) {
-            return None;
-        }
-        let words: Vec<u32> = bytes.chunks_exact(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())).collect();
-        let float = |i: usize| f32::from_bits(words[i]);
-        let mut at = HEAD_BYTES / 4;
-        let mut list = || {
-            let count = *words.get(at)? as usize;
-            let floats = words.get(at + 1..at + 1 + count).filter(|_| count <= MAX_LIST)?;
-            at += 1 + count;
-            Some(floats.iter().map(|w| f32::from_bits(*w)).collect::<Vec<_>>())
-        };
-        let (splits, callouts) = (list()?, list()?);
-        let (mut clock, mut stack, mut oil) = (None, Vec::new(), None);
-        if at != words.len() {
-            clock = option(f32::from_bits(*words.get(at)?));
-            let count = *words.get(at + 1)? as usize;
-            let body = words.get(at + 2..at + 2 + count * STACK_WORDS).filter(|_| count <= MAX_LIST)?;
-            stack = body
-                .chunks_exact(STACK_WORDS)
-                .map(|w| {
-                    let x = f32::from_bits(w[3]);
-                    StackKey {
-                        tag: w[0],
-                        word1: w[1],
-                        distance: f32::from_bits(w[2]),
-                        position: (!x.is_nan()).then(|| [x, f32::from_bits(w[4]), f32::from_bits(w[5])]),
-                    }
-                })
-                .collect();
-            at += 2 + count * STACK_WORDS;
-            if let [temperature, pressure] = words[at..] {
-                oil = Some(Oil { temperature: f32::from_bits(temperature), pressure: f32::from_bits(pressure) });
-                at += 2;
-            }
-        }
-        if at != words.len() {
-            return None;
-        }
-        let flags = words[8];
-        Some(Dash {
-            distance: option(float(0)),
-            start: option(float(1)),
-            finish: option(float(2)),
-            water: float(3),
-            brakes: float(4),
-            engine: float(5),
-            battery: float(6),
-            boost: float(7),
+    fn read(payload: &mut Fields) -> Option<Self> {
+        let [distance, start, finish] = payload.f32s()?.map(option);
+        let [water, brakes, engine, battery, boost] = payload.f32s()?;
+        let [flags, count, kind, problem] = payload.u32s()?;
+        let mut dash = Dash {
+            distance,
+            start,
+            finish,
+            water,
+            brakes,
+            engine,
+            battery,
+            boost,
             engine_runs: flags & ENGINE_RUNS != 0,
-            still: (flags & STILL != 0).then_some([words[9], words[10]]),
-            problem: (flags & PROBLEM != 0).then_some(words[11]),
-            splits,
-            callouts,
+            still: (flags & STILL != 0).then_some([count, kind]),
+            problem: (flags & PROBLEM != 0).then_some(problem),
+            splits: payload.list(Fields::f32)?,
+            callouts: payload.list(Fields::f32)?,
             wrong_way: flags & WRONG_WAY != 0,
             false_starts: (flags >> FALSE_STARTS_SHIFT) as u8,
-            clock,
-            stack,
-            oil,
-        })
+            ..Dash::default()
+        };
+        if !payload.is_empty() {
+            dash.clock = option(payload.f32()?);
+            dash.stack = payload.list(|key| {
+                let ([tag, word1], distance, at) = (key.u32s()?, key.f32()?, key.f32s::<3>()?);
+                Some(StackKey { tag, word1, distance, position: (!at[0].is_nan()).then_some(at) })
+            })?;
+        }
+        if !payload.is_empty() {
+            let [temperature, pressure] = payload.f32s()?;
+            dash.oil = Some(Oil { temperature, pressure });
+        }
+        Some(dash)
     }
 }
 
@@ -220,6 +177,7 @@ pub struct DashState {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::live::{from_payload, tests::round_trip};
 
     #[test]
     fn a_record_round_trips() {
@@ -243,27 +201,21 @@ mod tests {
             stack: Vec::new(),
             oil: None,
         };
-        let bytes = dash.to_bytes();
-        assert_eq!(bytes.len(), HEAD_BYTES + 4 + 8 + 4 + 4);
-        assert_eq!(Dash::from_bytes(&bytes), Some(dash.clone()));
-        assert_eq!(Dash::from_bytes(&bytes[..bytes.len() - 4]), None);
+        let head = 4 * 12;
+        assert_eq!(round_trip(&dash).len(), head + 4 + 8 + 4 + 4);
         let key = StackKey { tag: 3, word1: 0, distance: 1400.0, position: Some([1.0, 2.0, 3.0]) };
         let tailed =
             Dash { clock: Some(29_700.0), stack: vec![key, StackKey { position: None, ..key }], ..dash.clone() };
-        let bytes = tailed.to_bytes();
-        assert_eq!(bytes.len(), HEAD_BYTES + 4 + 8 + 4 + 4 + 8 + 2 * 24);
-        assert_eq!(Dash::from_bytes(&bytes), Some(tailed.clone()));
-        assert_eq!(Dash::from_bytes(&bytes[..bytes.len() - 4]), None);
+        assert_eq!(round_trip(&tailed).len(), head + 4 + 8 + 4 + 4 + 8 + 2 * 24);
         // The oil after the tail: eight bytes more, with the stack or with no clock and no stack at all.
         let oil = Some(Oil { temperature: 96.5, pressure: 4.7 });
         for (oiled, tail) in [(Dash { oil, ..tailed }, 8 + 2 * 24), (Dash { oil, ..dash }, 8)] {
-            let bytes = oiled.to_bytes();
-            assert_eq!(bytes.len(), HEAD_BYTES + 4 + 8 + 4 + 4 + tail + 8);
-            assert_eq!(Dash::from_bytes(&bytes), Some(oiled.clone()));
-            assert_eq!(Dash::from_bytes(&bytes[..bytes.len() - 4]), None);
-            assert_eq!(Dash::from_bytes(&bytes[..bytes.len() - 8]), Some(Dash { oil: None, ..oiled }));
+            let bytes = round_trip(&oiled);
+            assert_eq!(bytes.len(), head + 4 + 8 + 4 + 4 + tail + 8);
+            assert!(from_payload::<Dash>(&bytes[..bytes.len() - 4]).is_err());
+            assert_eq!(from_payload(&bytes[..bytes.len() - 8]), Ok(Dash { oil: None, ..oiled }));
         }
-        let empty = Dash::default();
-        assert_eq!(Dash::from_bytes(&empty.to_bytes()).unwrap().distance, None);
+        let empty = round_trip(&Dash::default());
+        assert_eq!(from_payload::<Dash>(&empty).unwrap().distance, None);
     }
 }

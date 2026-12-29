@@ -34,7 +34,7 @@ fn rolling_is_no_slide_and_locked_braking_slides_every_patch() {
         assert!(w.slide < 0.5, "wheel {k} rolling slides {}", w.slide);
         assert!(w.ground_speed > 15.0, "wheel {k} ground speed {}", w.ground_speed);
         assert!(w.spin_slip < 5.0, "wheel {k} spin slip {}", w.spin_slip);
-        assert_eq!(w.tags, [rerbr_car_physics::defaults::PLANE_TAG; 2]);
+        assert_eq!(w.tags, [rerbr_car_contract::worlds::Flat::TARMAC.tag; 2]);
         assert!(w.strut_velocity.abs() < 1.0);
     }
     // The discs start at a liaison's temperature and the pad holds less there (`brakes::pad_mu_scale`): hard stops from

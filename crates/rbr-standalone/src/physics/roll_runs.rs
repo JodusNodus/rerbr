@@ -65,26 +65,15 @@ impl WorldQuery for Terrain {
             }
         });
         best.map(|(t, n)| GroundHit {
-            point: (from + dir * t).to_array(),
             normal: n.to_array(),
-            surface_tags: [self.class, self.class],
-            surface_blend: 0.0,
-            wetness: 0.0,
             soil_depth: self.surface(self.class).soil_depth,
-            water_depth: None,
+            ..GroundHit::flat((from + dir * t).to_array(), self.class)
         })
     }
 
     fn surface(&self, tag: u32) -> SurfaceRead {
-        SurfaceRead {
-            class: tag,
-            friction_static: 1.0,
-            friction_kinetic: 0.8,
-            wetness: 0.0,
-            // Class 5 is grass here, not ice.
-            soil_depth: if tag == 5 { 0.05 } else { 0.0 },
-            resistance: 0.0,
-        }
+        // Class 5 is grass here, not ice.
+        SurfaceRead { soil_depth: if tag == 5 { 0.05 } else { 0.0 }, ..SurfaceRead::dry(tag, [1.0, 0.8]) }
     }
 
     fn ground_triangles(&self, low: [f32; 3], high: [f32; 3], out: &mut Vec<[[f32; 3]; 3]>) {

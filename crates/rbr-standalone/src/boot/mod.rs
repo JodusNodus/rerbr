@@ -18,7 +18,6 @@
 
 use std::cell::Cell;
 use std::collections::HashMap;
-use std::io::Read;
 use std::rc::Rc;
 
 use crate::StageData;
@@ -635,14 +634,7 @@ fn archive_root(data: &Data, race: &Race, archive: &str, name: &str) -> Result<V
 
 /// The bytes of the file `name` in the game's `archive` ([`Race::archive`]).
 pub(crate) fn archive_bytes(data: &Data, race: &Race, archive: &str, name: &str) -> Result<Vec<u8>, String> {
-    let path = race.archive(data, archive)?;
-    let mut zip = rbz::open(&path).map_err(|e| format!("{archive}: {e}"))?;
-    let mut bytes = Vec::new();
-    rbz::by_name_in(&path, &mut zip, name)
-        .map_err(|e| format!("{archive}/{name}: {e}"))?
-        .read_to_end(&mut bytes)
-        .map_err(|e| format!("{archive}/{name}: {e}"))?;
-    Ok(bytes)
+    rbz::read_from(&race.archive(data, archive)?, name)
 }
 
 /// The car placement `part` at `at` (its handle, the registry index `index`, the damage handler `hook`), as the car

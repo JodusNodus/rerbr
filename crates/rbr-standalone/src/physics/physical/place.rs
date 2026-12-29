@@ -36,11 +36,12 @@ pub fn drive_line(world: &WorldHandle, track: &[DriveLineRecord]) -> DriveLine {
     })
 }
 
-/// The start pose for `car` from its boot pose `boot` (the stage's start location on a world boot, NGP's car's
+/// The start pose for `car` on `world` from its boot pose (the stage's start location on a world boot, NGP's car's
 /// at the boot otherwise): its position x/y for our centre of gravity (the placement's position is the centre
 /// of gravity, ours is the spec's origin on the rear axle), at the car's own init height over the ground
-/// sampled under its origin on `world` (the pad tests' placement), at rest.
-pub fn start_pose(car: &rerbr_car_physics::Car, boot: CarPose, world: &WorldHandle) -> CarPose {
+/// sampled under its origin (the pad tests' placement), at rest.
+pub fn start_pose(car: &rerbr_car_physics::Car, world: &WorldHandle) -> CarPose {
+    let boot = world.start_pose().or(world.car_pose).expect("a booted stage holds its start or NGP's car");
     let cg = boot.rotate(car.body().cg);
     let at = [boot.position[0] - cg[0], boot.position[1] - cg[1], boot.position[2] - cg[2]];
     let world = StageWorld::new(world);

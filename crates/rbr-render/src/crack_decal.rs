@@ -156,17 +156,7 @@ pub fn dds() -> Vec<u8> {
             .collect();
         levels.push(next);
     }
-    let mut bytes = vec![0u8; 128];
-    bytes[..4].copy_from_slice(b"DDS ");
-    let put = |bytes: &mut Vec<u8>, at: usize, v: u32| bytes[at..at + 4].copy_from_slice(&v.to_le_bytes());
-    put(&mut bytes, 4, 124);
-    put(&mut bytes, 8, 0x2_1007);
-    put(&mut bytes, 12, SIZE as u32);
-    put(&mut bytes, 16, SIZE as u32);
-    put(&mut bytes, 28, levels.len() as u32);
-    put(&mut bytes, 76, 32);
-    put(&mut bytes, 80, 4);
-    bytes[84..88].copy_from_slice(b"DXT3");
+    let mut bytes = rbr_image::dds_header(*b"DXT3", SIZE as u32, SIZE as u32, SIZE * SIZE, levels.len() as u32, true);
     for level in &levels {
         let size = (level.len() as f32).sqrt() as usize;
         for by in 0..size / 4 {

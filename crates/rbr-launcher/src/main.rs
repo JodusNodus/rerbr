@@ -198,7 +198,7 @@ mod window;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ExitCode};
 
-use catalog::{Catalog, TyreChoice};
+use catalog::Catalog;
 use controls_page::ControlsPage;
 use ghosts::GhostChoice;
 use pages::Page;
@@ -210,9 +210,7 @@ use rbr_gameplay::race_options::RaceOptions;
 use rbr_gameplay::weather::Season;
 use rbr_input::bindings::Bindings;
 use rbr_render::glass::model::Switch;
-use rbr_render::renderer::AntiAliasing;
 use rbr_sound::menu::MenuPlayer;
-use rbr_sound::mixer::Listening;
 use school_page::SchoolPage;
 use settings::{load, or_folder, read_settings, Gearboxes};
 use setup_page::SetupPage;
@@ -236,6 +234,34 @@ pub(crate) fn test_dir(name: &str) -> PathBuf {
 pub(crate) fn test_start(settings: PathBuf, data: Option<PathBuf>, patch: Option<PathBuf>) -> Start {
     let (viewer, standalone) = (PathBuf::from("/bin/viewer"), PathBuf::from("/bin/rbr-standalone"));
     Start { viewer, standalone, settings, data, patch, physics: None, read_only: false }
+}
+
+/// The form of `settings`, saved at `file`, with `cars`, one stage on map 54 and no game.
+#[cfg(test)]
+pub(crate) fn test_form(
+    file: &Path,
+    settings: &settings::Settings,
+    cars: Vec<catalog::Car>,
+    season: rbr_gameplay::weather::Season,
+) -> Form {
+    let start = test_start(file.to_path_buf(), None, None);
+    let data = file.with_file_name("data");
+    let paths = Paths {
+        data: data.clone(),
+        patch: None,
+        layers: Vec::new(),
+        rsf: None,
+        viewer: start.viewer,
+        standalone: start.standalone,
+        settings: start.settings,
+    };
+    let map = catalog::Map {
+        number: 54,
+        stages: vec![catalog::Stage { name: "track-54_O".into(), map: 54, letter: 'O' }],
+        origin: catalog::Origin::Retail,
+    };
+    let catalog = Catalog { cars, maps: vec![map], ..Default::default() };
+    Form::new(catalog, settings, paths, Data::new(data, None), season, install::Folder::default())
 }
 
 const SETTINGS_FILE: &str = "launcher-settings.ini";
@@ -577,64 +603,31 @@ struct Form {
     car_tyres: settings::CarTyres,
     /// Each car's gearbox for realistic shifting (`[gearbox]`).
     gearboxes: Gearboxes,
-    /// The Settings page's UDP telemetry field (`[telemetry]`'s `udp`, `rbr-standalone --telemetry-udp`): sent only
-    /// when `settings::udp_address` reads it, empty for off.
-    telemetry_udp: String,
-    /// Its SimHub field (`simhub`, `rbr-standalone --simhub`), likewise.
-    simhub: String,
+    /// The Settings page's addresses.
+    telemetry: settings::Telemetry,
     /// The weather preset, the damage level and the driver aids.
     options: RaceOptions,
     /// The random weather's `rand()` stream (`srand(time)` at the launcher's start).
     rand: CrtRand,
     /// The Drive page's specific season row (its `TrackSettings.ini` section); none for the preset in `options`.
     weather_row: Option<String>,
-    /// The road wetness over the weather row's (`rbr-standalone --wetness`); none takes it from the weather.
-    wetness: Option<u32>,
-    /// Our fog over the stage (`viewer --fog`); none takes it from the weather.
-    fog: Option<settings::Fog>,
-    /// Our cloud cover and our rain or snow over the stage (`viewer --clouds`, `--precipitation`); none takes them
-    /// from the weather.
-    clouds: Option<settings::Clouds>,
-    precipitation: Option<settings::Rain>,
+    custom: settings::CustomWeather,
     /// Whether the Drive page shows the Custom weather's own controls.
     weather_adjust: bool,
-    /// The road wear chosen (0 new, 1 normal, 2 worn), applied where the stage offers it (`stage_wear`); none takes
-    /// the game's: drawn by the random weather, else new.
-    wear: Option<u32>,
+    road: settings::Road,
     /// Each stage's offered wears (`stage_wear::offered`), read once.
     stage_wears: std::cell::RefCell<std::collections::HashMap<String, Vec<u32>>>,
-    tyre: TyreChoice,
-    /// What the physical car's tyres start at (`rbr-standalone --tyre-temp`).
-    tyre_start: settings::TyreStart,
-    /// The air's temperature chosen for the physical car, °C (`rbr-standalone --air-temp`); none is the stage's own
-    /// ([`Form::air_temp`]).
-    air: Option<i32>,
-    gravel_setup_maps: Vec<u32>,
-    size: (u32, u32),
+    display: display_page::Display,
     sizes: Vec<(u32, u32)>,
-    /// Every view's horizontal field of view, degrees.
-    fov: f32,
-    /// The chase view's horizontal field of view, degrees.
-    chase_fov: f32,
     /// The cockpit view's choices (`[camera]`: the head, the driver's arms, the co-driver and the car's wheel,
     /// `rbr_render::camera_prefs::Cockpit`), written when changed: the viewer owns the section.
     cockpit: rbr_render::camera_prefs::Cockpit,
-    /// The volumes (`viewer --volumes`).
-    volumes: rbr_sound::Volumes,
-    /// What the player listens on, for the car's sounds at their places on it (`viewer --spatial`).
-    spatial_sound: Listening,
-    /// The co-driver speaks over the helmets' intercom (`viewer --intercom`).
-    intercom: bool,
-    /// The co-driver calls the pace notes.
-    codriver: bool,
+    sound: sound_page::Sound,
+    codriver: codriver_page::Codriver,
     /// The co-driver mod: the active Pacenote plugin (the chosen local pack, else the game folder's; none
     /// without either), the voice chosen (none: the plugin's), the style and
     /// range set, and the stage's MyPacenotes notes.
     codriver_mods: Option<command::CodriverMods>,
-    /// The locally owned voice pack (`codriver_packs::VOICES_DIR`), or the game folder's plugin when unset.
-    codriver_pack: Option<String>,
-    /// The built-in co-driver pack's install record (`Settings::builtin_pack`: set at load, saved with the settings).
-    builtin_pack: Option<String>,
     /// The note files of every notes source (the owned packs, then the game folder's MyPacenotes), re-read by
     /// `rescan_codrivers`: the stage's notes are picked among them.
     note_sources: Vec<codriver_packs::NoteSource>,
@@ -663,26 +656,15 @@ struct Form {
     codriver_status: Option<Result<String, String>>,
     /// The shared Add (`content`): its run, its notice and the recent downloads.
     content: content::Add,
-    codriver_voice: Option<String>,
-    codriver_style: String,
     /// The quick race's ghost car.
     ghost: GhostChoice,
     /// The menus' sound, once something has played (`None` without an audio device).
     menu_sound: Option<Option<MenuPlayer>>,
-    /// The HUD shown, its speed unit, and the FPS counter.
-    hud: hud_page::HudChoice,
-    /// The Quality section's choices.
+    hud: rbr_render::hud::options::Options,
     graphics: graphics_page::Graphics,
     /// True when none of the Quality keys were set in `launcher-settings.ini`, so the first adapter seen
     /// (`Gfx::new`) can pick an adapter-appropriate starting preset ([`graphics_page::Quality::for_device`]).
     graphics_defaulted: bool,
-    /// The render scale, percent ([`graphics_page::RENDER_SCALES`]).
-    render_scale: u32,
-    /// The frame's anti-aliasing (`viewer --anti-aliasing`): the temporal anti-aliasing, or one sample a pixel at
-    /// 100% (`graphics_page::RENDER_CHOICES`). Below 100% always the former; the Quality presets leave it as it is.
-    anti_aliasing: AntiAliasing,
-    /// The car's and the stage's textures upscaled (`viewer --upscale-textures`), when [`Form::upscaler`].
-    upscale_textures: bool,
     /// Whether the upscaler is installed ([`rbr_render::upscale::Upscaler::find`]), looked for at the start and after
     /// its download.
     upscaler: bool,
@@ -690,53 +672,15 @@ struct Form {
     upscaler_download: upscaler::Download,
     /// The upscaled textures' folder: its packing, its size and "Clear…" ([`upscaler`]).
     upscaler_cache: upscaler::Cache,
-    /// How the driving window presents its frames (`viewer --present`).
-    present: rbr_render::present::Present,
-    /// The driving window's frames a second at most (`viewer --max-fps`; 0: none), one of
-    /// [`display_page::FRAME_CAPS`].
-    max_fps: u32,
-    /// The driving window fills the monitor (`viewer --fullscreen`); `size` applies when off.
-    fullscreen: bool,
-    /// Fullscreen's resolution (`viewer --resolution`), one of [`display_page::fullscreen_sizes`]; none: native.
-    fullscreen_size: Option<(u32, u32)>,
-    /// Triple screens (`viewer --triple`); the field of view is the centre screen's.
-    triple: bool,
-    /// Each screen's diagonal (inches), frame (millimetres) and eye distance (centimetres).
-    triple_diagonal: f32,
-    triple_bezel: f32,
-    triple_distance: f32,
-    /// The side screens' turn, degrees; none faces them at the eye (`viewer --triple`'s `auto`).
-    triple_angle: Option<f32>,
-    /// The three monitors' names (left, centre, right, `viewer --triple-monitors`); none: one wide display.
-    triple_monitors: Option<[String; 3]>,
-    /// One curved panel (`viewer --curved`); off for a flat screen. Triple wins when both are on.
-    curved: bool,
-    /// The panel's diagonal (inches), curve radius (mm) and distance (cm): the flat screen shares the two it has.
-    screen_diagonal: f32,
-    screen_radius: f32,
-    screen_distance: f32,
-    /// The aspect ratio the field-of-view math uses instead of the pixels' (`screen_page`); none: Auto.
-    screen_aspect: Option<(u32, u32)>,
-    /// The distance sliders' units (`screen_page`); stored centimetres either way.
-    screen_units: screen_page::ScreenUnits,
-    /// The in-car views' field of view follows the screen (`screen_page`, `fov_from_screen`); else `fov`.
-    fov_from_screen: bool,
+    screen: screen_page::Screen,
     /// The monitor names winit sees now, for the Displays dropdowns (never saved).
     monitors: Vec<String>,
     /// The current monitor's size, for the true field of view (never saved).
     monitor: Option<(u32, u32)>,
-    /// The driving window shows the highlights past an HDR display's SDR white (`viewer --hdr`).
-    hdr: bool,
-    /// HDR10's and scRGB's paper white and peak, cd/m2 (`viewer --hdr-paper-white`, `--hdr-peak`; 0: the display's,
-    /// else HDR10's reference), one of [`display_page::HDR_PAPER_WHITES`] and [`display_page::HDR_PEAKS`].
-    hdr_paper_white: u32,
-    hdr_peak: u32,
     /// The viewer writes a performance log to the player's `logs` folder (`viewer --perf-log`).
     perf_log: bool,
     /// The installed ReRBR packs, as of the load or the last car removed.
     packs: Vec<official::Manifest>,
-    /// The Custom weather's start time (`viewer --clock`).
-    start_time: time_of_day::StartTime,
     /// The wiper switch at the start (`viewer --wipers`).
     wipers: Switch,
     /// The Circuit page's choices and the best laps it shows.

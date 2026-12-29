@@ -374,6 +374,7 @@ fn index_nodes(node: Node, at: usize, index: &mut BTreeMap<String, usize>) {
 mod tests {
     use super::*;
     use crate::pssg::tests::sample_areas;
+    use rbr_btb_writer::geometry::{dot, face_normal};
 
     #[test]
     fn halves_decode() {
@@ -455,16 +456,9 @@ mod tests {
                 let (mut facing, mut total) = (0usize, 0usize);
                 for m in meshes.iter().filter(|m| !m.normals.is_empty()).step_by(7) {
                     for t in &m.triangles {
-                        let [a, b, c] = t.map(|i| m.positions[i as usize]);
-                        let (u, v) = (
-                            std::array::from_fn::<f32, 3, _>(|k| b[k] - a[k]),
-                            std::array::from_fn::<f32, 3, _>(|k| c[k] - a[k]),
-                        );
-                        let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
-                        let vn = m.normals[t[0] as usize];
-                        let dot: f32 = (0..3).map(|k| n[k] * vn[k]).sum();
+                        let n = face_normal(t.map(|i| m.positions[i as usize]));
                         total += 1;
-                        facing += usize::from(dot >= 0.);
+                        facing += usize::from(dot(n, m.normals[t[0] as usize]) >= 0.);
                     }
                 }
                 assert!(facing as f64 > 0.99 * total as f64, "{facing}/{total} faces follow their normals");

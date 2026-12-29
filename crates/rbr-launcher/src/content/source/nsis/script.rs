@@ -47,7 +47,7 @@ fn value(lo: u32, hi: u32) -> u32 {
 /// The block (offset, count) pairs follow the flags: pages, sections, entries, strings, language tables, ...
 fn block(header: &[u8], n: usize) -> Option<(usize, usize)> {
     let at = 4 + 8 * n;
-    let get = |at: usize| Some(u32::from_le_bytes(header.get(at..at + 4)?.try_into().ok()?) as usize);
+    let get = |at: usize| rbr_formats::le::u32_at(header, at).map(|w| w as usize);
     Some((get(at)?, get(at + 4)?))
 }
 

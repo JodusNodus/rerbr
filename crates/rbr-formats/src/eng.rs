@@ -88,7 +88,7 @@ pub fn parse(bytes: &[u8]) -> Result<Engine, Error> {
     let mut c = Cursor::new(bytes);
     c.take(4)?;
     let version = c.u32()?;
-    let nbanks = c.u32()?;
+    let nbanks = c.u32()? as usize;
     let nparts = c.u32s(nbanks)?;
     // No reservation: both counts come from the file; each loop below fails at the first missing field.
     let mut banks = Vec::new();
@@ -104,8 +104,8 @@ pub fn parse(bytes: &[u8]) -> Result<Engine, Error> {
             let nsamples = c.u32()? as usize;
             let raw = c.take(nsamples.checked_mul(2).ok_or(Error::Truncated { offset: c.pos() })?)?;
             let samples = raw.chunks_exact(2).map(|s| i16::from_le_bytes([s[0], s[1]])).collect();
-            let ncycles = c.u32()?;
-            let rows = c.u32s(ncycles.checked_mul(2).ok_or(Error::Truncated { offset: c.pos() })?)?;
+            let ncycles = c.u32()? as usize;
+            let rows = c.u32s(2 * ncycles)?;
             let cycles = rows.chunks_exact(2).map(|r| f64::from(r[0]) + f64::from(r[1]) / 65536.0).collect();
             if bytes.get(c.pos()..c.pos() + 4) == Some(b"WAVE") {
                 return Err(Error::TwoWaveParts);
@@ -117,7 +117,7 @@ pub fn parse(bytes: &[u8]) -> Result<Engine, Error> {
     let (table_a, table_b) = if version == 0x100 {
         (Vec::new(), Vec::new())
     } else {
-        let n = c.u32()?;
+        let n = c.u32()? as usize;
         (c.u32s(n)?, c.u32s(n)?)
     };
     if c.pos() != bytes.len() {

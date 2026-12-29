@@ -22,8 +22,7 @@ mod tests {
     fn up_is_z_and_the_rotation_keeps_handedness() {
         assert_eq!(world([0., 1., 0.]), [0., 0., 1.]);
         // x × y = z in DR maps to x × y = z in the world: a rotation, not a reflection.
-        let (x, y) = (world([1., 0., 0.]), world([0., 1., 0.]));
-        let z = [x[1] * y[2] - x[2] * y[1], x[2] * y[0] - x[0] * y[2], x[0] * y[1] - x[1] * y[0]];
+        let z = rbr_btb_writer::geometry::cross(world([1., 0., 0.]), world([0., 1., 0.]));
         assert_eq!(z, world([0., 0., 1.]));
         assert_eq!(world_dir([0., 0., 1.]), [0., -1., 0.]);
     }

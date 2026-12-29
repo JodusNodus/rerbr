@@ -25,7 +25,7 @@ pub struct ResultRecord {
 
 impl ResultRecord {
     pub fn name(&self) -> String {
-        super::season::c_str(&self.name)
+        crate::le::c_str(&self.name)
     }
 }
 

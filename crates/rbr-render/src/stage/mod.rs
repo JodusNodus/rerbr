@@ -24,6 +24,8 @@ pub use crate::puddles::Roads;
 mod btb;
 mod mesh;
 pub mod placed;
+#[cfg(test)]
+pub(crate) mod testing;
 mod textures;
 
 use mesh::{block_mesh, cell_bounds, face_mesh, interactive_mesh, object_mesh, start_pose, water_mesh};
@@ -212,8 +214,8 @@ impl TextureRef {
 }
 
 /// A loaded stage: its meshes, the texture names it uses, and (after [`Stage::load_textures`]) the
-/// texture files for one selection.
-#[derive(Debug, Clone, PartialEq)]
+/// texture files for one selection. The default is an empty one.
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct Stage {
     pub name: String,
     /// Weather and wear: picks the global sky and the texture folders.
@@ -391,15 +393,6 @@ pub struct InteractiveInstance {
     pub cell: Option<Bounds>,
 }
 
-/// One pose from the awake physics list. The live channel serializes these as three position and four
-/// quaternion floats after the `handle`.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct InteractivePose {
-    pub handle: u32,
-    pub position: [f32; 3],
-    pub orientation: [f32; 4],
-}
-
 /// The original assigns each `.lbs` visibility record a runtime handle in file order.
 pub fn interactive_handle(index: u32) -> u32 {
     INTERACTIVE_HANDLE_BASE + index
@@ -480,11 +473,6 @@ pub enum Error {
         source: std::io::Error,
     },
     Lbs(lbs::Error),
-    Ini {
-        path: PathBuf,
-        line: usize,
-        message: &'static str,
-    },
     /// A BTB track folder that does not load ([`btb`]).
     Btb(String),
     FilenameMap(stage_textures::Error),
@@ -496,7 +484,6 @@ impl Display for Error {
         match self {
             Error::Io { path, source } => write!(f, "{}: {source}", path.display()),
             Error::Lbs(e) => write!(f, "lbs: {e}"),
-            Error::Ini { path, line, message } => write!(f, "{}:{line}: {message}", path.display()),
             Error::Btb(e) => write!(f, "btb: {e}"),
             Error::FilenameMap(e) => write!(f, "TextureFilenameMap.dat: {e}"),
             Error::NoGeometry => write!(f, "no geometry chunk"),
@@ -695,23 +682,14 @@ fn load_stage(maps: &Path, name: &str, selection: Selection) -> Result<Stage, Er
         name: name.to_owned(),
         selection,
         meshes,
-        placed: Placed::default(),
         interactive: interactive_instances,
         texture_names,
-        textures: BTreeMap::new(),
-        backlight: None,
-        start_digits: None,
-        snow_ground: false,
-        relief_grains: Default::default(),
-        grass_fx: None,
         collision,
         start,
         atmosphere,
         driveline: driveline(maps, name),
-        roads: None,
-        people: Vec::new(),
-        water: None,
         report,
+        ..Default::default()
     })
 }
 
@@ -817,12 +795,7 @@ fn driveline(maps: &Path, name: &str) -> Vec<Vec3> {
 }
 
 fn ini_sections(path: &Path) -> Result<Vec<ini::Section>, Error> {
-    let bytes = read(path)?;
-    ini::parse(&String::from_utf8_lossy(&bytes)).map_err(|e| Error::Ini {
-        path: path.to_owned(),
-        line: e.line,
-        message: e.message,
-    })
+    Ok(ini::sections(&String::from_utf8_lossy(&read(path)?)))
 }
 
 fn read(path: &Path) -> Result<Vec<u8>, Error> {

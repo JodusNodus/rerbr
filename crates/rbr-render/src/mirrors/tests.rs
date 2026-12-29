@@ -1,46 +1,14 @@
 use super::*;
 use crate::camera::FreeFly;
-use crate::stage::{Address, DrawState, FaceRole, Layer, Lod, Shade, Vertex};
-use bytemuck::Zeroable;
+use crate::stage::{testing, DrawState, FaceRole, Shade};
 
 /// The cockpit's eye in the tests' model space (the car looks along `-z`).
 const EYE: Vec3 = Vec3::new(0.3, 1.0, -0.8);
 
 /// One opaque draw of `triangles`, each vertex with `normal`, of the glass class when `glass`.
 fn mesh(triangles: &[[Vec3; 3]], normal: Vec3, glass: bool) -> Mesh {
-    let vertices: Vec<Vertex> = triangles
-        .iter()
-        .flatten()
-        .map(|&p| Vertex { position: p.into(), normal: normal.into(), ..Vertex::zeroed() })
-        .collect();
-    Mesh {
-        layer: Layer::Solid,
-        bounds: None,
-        cell: None,
-        indices: (0..vertices.len() as u32).collect(),
-        draws: vec![Draw {
-            indices: 0..vertices.len(),
-            state: DrawState {
-                textures: [None, None],
-                address: [Address::Wrap; 2],
-                second_texture: false,
-                alpha_ref: None,
-                mip_bias: false,
-                ground: false,
-                grass: None,
-                cull_back: false,
-                blend: false,
-                depth_test: true,
-                depth_write: true,
-                shade: glass.then(|| Shade { role: FaceRole::Glass, ..Shade::default() }),
-                specular: None,
-                surface: None,
-            },
-            lod: Lod::Always,
-        }],
-        vertices,
-        sun_cascades: true,
-    }
+    let shade = glass.then(|| Shade { role: FaceRole::Glass, ..Shade::default() });
+    testing::flat(triangles, normal, DrawState { shade, ..Default::default() })
 }
 
 /// The two triangles of the rectangle about `centre` spanning `u` and `v` (half sizes).
@@ -60,13 +28,14 @@ fn named(mirror: Option<Mirror>) -> MeshDamage {
 
 #[test]
 fn rates_parse_name_and_take_turns() {
+    let read = |text: &str| crate::options::named(&Rate::ALL, Rate::name, text);
     for rate in Rate::ALL {
-        assert_eq!(Rate::parse(&rate.name()), Some(rate));
+        assert_eq!(read(&rate.name()), Some(rate));
     }
-    assert_eq!(Rate::parse("4"), None);
-    assert!(Rate::parse("off").is_some_and(Rate::off));
+    assert_eq!(read("4"), None);
+    assert!(read("off").is_some_and(Rate::off));
     assert_eq!(Rate::default().every(), 3);
-    let every = |n: u32| Rate::parse(&n.to_string()).unwrap();
+    let every = |n: u32| read(&n.to_string()).unwrap();
     assert!((0..6).all(|frame| every(1).due(1, frame)));
     // Every 2nd frame: two mirrors in turn, one a frame.
     let two: Vec<[bool; 2]> = (0..4).map(|f| [0, 1].map(|k| every(2).due(k, f))).collect();

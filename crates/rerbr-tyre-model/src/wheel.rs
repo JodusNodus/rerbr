@@ -116,7 +116,7 @@ impl Surface {
 }
 
 /// One step's inputs to a tyre: the car's own quantities at one wheel.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Default)]
 pub struct Input {
     /// The step, s.
     pub dt: f32,
@@ -881,6 +881,7 @@ impl Tyre for Brush {
 mod tests {
     use super::*;
     use crate::grip::Weather;
+    use crate::rig::settle;
 
     /// The rolling radius of the tests' 0.315 m tyre, m.
     const ROLLS: f32 = 0.315 * ROLLING_OVER_FREE as f32;
@@ -901,27 +902,11 @@ mod tests {
         Input {
             dt: 0.007,
             load: 4000.0,
-            v_forward: speed * c,
-            v_left: speed * s,
-            spin: speed * c / ROLLS,
             radius: 0.315,
             width: 0.2,
-            camber_sin: 0.0,
-            turn: 0.0,
-            surface: Surface {
-                class: [2, 2],
-                blend: 0.0,
-                friction: [1.15; 2],
-                wetness: [0.0; 2],
-                soil_depth: [0.0; 2],
-                water_depth: None,
-                resistance: 0.0,
-            },
+            surface: Surface::hard(2, 1.15),
+            ..Input::rolling([speed * c, speed * s], ROLLS)
         }
-    }
-
-    fn settle(tyre: &mut Brush, x: &Input, steps: usize) -> Force {
-        (0..steps).map(|_| tyre.contact(x)).last().unwrap()
     }
 
     /// The catalogue type of `kind`'s brush at its reference size on bare ice (NGP's material 116: class 5, 0.10, hard),
@@ -969,14 +954,10 @@ mod tests {
             let x = Input {
                 dt,
                 load: 4000.0,
-                v_forward: 20.0 * cs,
-                v_left: 20.0 * sn,
-                spin: 20.0 * cs / (0.32 * ROLLING_OVER_FREE as f32),
                 radius: 0.32,
                 width: 0.2,
-                camber_sin: 0.0,
-                turn: 0.0,
                 surface,
+                ..Input::rolling([20.0 * cs, 20.0 * sn], 0.32 * ROLLING_OVER_FREE as f32)
             };
             let f = tyre.contact(&x);
             rolling_j += f64::from(-f.rolling_moment * x.spin * dt);
@@ -985,15 +966,7 @@ mod tests {
     }
 
     fn gravel_surface() -> Surface {
-        Surface {
-            class: [loose::GRAVEL_CLASS, loose::GRAVEL_CLASS],
-            blend: 0.0,
-            friction: [0.9; 2],
-            wetness: [0.0; 2],
-            soil_depth: [0.009; 2],
-            water_depth: None,
-            resistance: 0.0,
-        }
+        Surface { soil_depth: [0.009; 2], ..Surface::hard(loose::GRAVEL_CLASS, 0.9) }
     }
 
     #[test]
@@ -1042,14 +1015,10 @@ mod tests {
             let x = Input {
                 dt: 1.0 / 144.0,
                 load: 4000.0,
-                v_forward: 20.0 * 0.1f32.cos(),
-                v_left: 20.0 * 0.1f32.sin(),
-                spin: 20.0 * 0.1f32.cos() / (0.32 * ROLLING_OVER_FREE as f32),
                 radius: 0.32,
                 width: 0.2,
-                camber_sin: 0.0,
-                turn: 0.0,
                 surface,
+                ..Input::rolling([20.0 * 0.1f32.cos(), 20.0 * 0.1f32.sin()], 0.32 * ROLLING_OVER_FREE as f32)
             };
             let f_fresh = settle(&mut fresh, &x, 432);
             let f_dutied = settle(&mut dutied, &x, 432);

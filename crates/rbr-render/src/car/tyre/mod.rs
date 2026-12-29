@@ -11,7 +11,7 @@ use std::ops::Range;
 use super::files::Textures;
 use super::shading::{draw_state, shade_for, List, Order, Pass};
 use crate::damage::MeshDamage;
-use crate::stage::{Bounds, Draw, FaceRole, Layer, Lod, Mesh, Shade, Vertex};
+use crate::stage::{Bounds, Draw, FaceRole, Lod, Mesh, Shade, Vertex};
 use glam::{Mat3, Mat4, Vec3};
 use rbr_formats::ini::Section;
 
@@ -159,13 +159,7 @@ pub(super) fn drawn(
                 color: [open, open, open, 0],
                 uv0: v.uv,
                 uv1: v.uv,
-                uv2: [0.0; 2],
-                specular: [0.0; 3],
-                occlusion: 0.0,
-                sky_dir: 0,
-                bounce: [0; 2],
-                wet: 0.0,
-                edge: 0.0,
+                ..Default::default()
             }
         })
         .collect();
@@ -179,13 +173,11 @@ pub(super) fn drawn(
         lod: Lod::Always,
     };
     let mesh = Mesh {
-        layer: Layer::Solid,
         bounds: Some(Bounds { center: (low + high) / 2.0, half_extent: (high - low) / 2.0 }),
-        cell: None,
         vertices,
         indices: made.indices,
         draws: vec![draw(made.wall, wall), draw(made.tread, tread)],
-        sun_cascades: true,
+        ..Default::default()
     };
     ((List::Wheels, rank), mesh, MeshDamage { wheel: Some(wheel), ..MeshDamage::default() })
 }

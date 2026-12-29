@@ -17,6 +17,7 @@ use crate::camera::Lens;
 use crate::coords::physics_to_stage;
 use crate::playback::car_to_stage;
 use glam::{Quat, Vec3};
+use rbr_math::math::smoothstep;
 use rbr_recording::pose::CarPose;
 
 /// The lock out of the box: a light one, the cockpit's feel since 2026-11-01.
@@ -160,9 +161,7 @@ impl Head {
 /// How far the lock holds a car whose up is `up` against `to`: wholly up to the first of [`LETS_GO`], then less, not at
 /// all from the second, so a car going over takes its view with it and the way round to the horizon never flips.
 fn upright(up: Vec3, to: Vec3) -> f32 {
-    let [holds, gone] = LETS_GO;
-    let t = ((up.angle_between(to).to_degrees() - holds) / (gone - holds)).clamp(0.0, 1.0);
-    1.0 - t * t * (3.0 - 2.0 * t)
+    1.0 - smoothstep(LETS_GO, up.angle_between(to).to_degrees())
 }
 
 /// The angle from `from` to `to` about `axis`, rad: turning `from` by it about `axis` brings it towards `to`.

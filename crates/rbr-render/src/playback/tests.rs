@@ -266,7 +266,7 @@ fn door_angles_hang_and_reset() {
 #[test]
 fn a_tyres_round_box_holds_it_however_it_rolls() {
     let centre = Vec3::new(0.8, 0.3, -1.2);
-    let vertex = |p: Vec3| Vertex { position: (centre + p).to_array(), ..bytemuck::Zeroable::zeroed() };
+    let vertex = |p: Vec3| Vertex { position: (centre + p).to_array(), ..Default::default() };
     let tyre: Vec<Vertex> = (0..64)
         .flat_map(|k| {
             let a = k as f32 / 64.0 * std::f32::consts::TAU;

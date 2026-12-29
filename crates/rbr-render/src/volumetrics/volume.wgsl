@@ -1,11 +1,8 @@
 // The froxel volume's light and integration passes (renderer addition, `volumetrics`, ours). After Wronski's
 // "Volumetric Fog" (AC4, SIGGRAPH 2014): exponential depth slices over `VOLUME_NEAR`..`VOLUME_FAR`, lit per froxel
 // and integrated front-to-back. `lamps.wgsl` gives the lamps' beams; the height fog's medium is the same atmosphere
-// `height_fog.rs` uses. `VOLUME_*` mirror `volumetrics::grid` (`grid::the_range_matches_the_shader`).
+// `height_fog.rs` uses. The grid is `froxels.wgsl`'s.
 
-const VOLUME_NEAR: f32 = 0.5;
-const VOLUME_FAR: f32 = 800.0;
-const VOLUME_SLICES: u32 = 64u;
 // The screen tiles the dust is read through (`volumetrics::dust`, `TILES`, `TILE_BLOBS`).
 const TILE_X: u32 = 16u;
 const TILE_Y: u32 = 9u;
@@ -72,15 +69,6 @@ fn slice_span(i: u32) -> f32 {
     let lo = VOLUME_NEAR * pow(step, f32(i) / f32(VOLUME_SLICES));
     let hi = VOLUME_NEAR * pow(step, f32(i + 1u) / f32(VOLUME_SLICES));
     return hi - lo;
-}
-
-// The lit map's depth coordinate of the slice coordinate `s` (0 to 1 over the slices): the map stacks the air's
-// slices (`own` false) under the dust's and the lamps' (`own` true), each held to its own half so the filtering never
-// blends the two. Both hold linear light; they stay apart because a sky pixel takes the second alone (`volume_march`
-// in `post.wgsl`: the sky carries its own mist).
-fn volume_half(s: f32, own: bool) -> f32 {
-    let c = clamp(s * f32(VOLUME_SLICES), 0.5, f32(VOLUME_SLICES) - 0.5) / f32(VOLUME_SLICES);
-    return 0.5 * (c + select(0.0, 1.0, own));
 }
 
 // The view ray through froxel `(x, y)`: from the eye along the unprojected direction.

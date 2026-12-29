@@ -14,7 +14,7 @@ pub fn speech_ids(strings: &[u8], offset: u32) -> Vec<u32> {
     if offset >= strings.len() || strings[offset] == 0 {
         return Vec::new();
     }
-    let end = strings[offset..].iter().position(|&b| b == 0).map_or(strings.len(), |n| offset + n);
+    let end = offset + rbr_formats::le::until_nul(&strings[offset..]).len();
     let mut ids = Vec::new();
     let mut at = offset;
     loop {

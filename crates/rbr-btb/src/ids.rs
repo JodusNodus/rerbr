@@ -44,10 +44,8 @@ pub fn splash_id(folder: &Path) -> Option<u32> {
 
 /// The `[stage<id>] name=...` entries of the install's `rallysimfans_personal.ini` (lossy, as read).
 pub fn personal_names(root: &Path) -> HashMap<u32, String> {
-    let path = root.join("rallysimfans_personal.ini");
-    let bytes = std::fs::read(path).unwrap_or_default();
-    let Ok(sections) = ini::parse(&String::from_utf8_lossy(&bytes)) else { return HashMap::new() };
-    sections
+    ini::read(&root.join("rallysimfans_personal.ini"))
+        .unwrap_or_default()
         .into_iter()
         .filter_map(|s| {
             let id: u32 = s

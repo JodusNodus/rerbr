@@ -8,8 +8,10 @@ use super::points::Points;
 use super::{bounce, with_seen, Mirror, FACING, INTERIOR, MIRROR};
 use crate::damage::MeshDamage;
 use crate::parallel::in_parallel;
+use crate::skylight::LUMA;
 use crate::stage::{Draw, Image, Mesh, StageTexture, TextureRef, Vertex};
 use glam::{Vec2, Vec3};
+use rbr_math::math::smoothstep;
 use std::collections::BTreeMap;
 
 /// The rays over a point's hemisphere at first; then about how many more all the points' come to and the most a point
@@ -243,7 +245,7 @@ pub fn bake(
     let Bounced { points: bounced, dials, fitted, lifts } = bounce::bake(interior, &points.of_vertex, &looks, textures);
     let dials = in_parallel(&points.places, |&place| dials.iter().map(|dial| dial.on(place, &faces)).sum::<Vec3>());
     // The dials' light as one colour for the car and its share at each point.
-    let luma = |c: Vec3| c.dot(Vec3::new(0.2126, 0.7152, 0.0722));
+    let luma = |c: Vec3| c.dot(LUMA);
     let dash = dials.iter().sum::<Vec3>();
     let dash = dash / dash.max_element().max(1e-9);
     let taken: Vec<[f32; 13]> = looks
@@ -347,8 +349,7 @@ const OUTSIDE: [f32; 2] = [0.6, 0.9];
 
 /// How far a face that sees `sky` of the sky is inside the cabin, 1 to 0 over [`OUTSIDE`].
 pub(super) fn inside(sky: f32) -> f32 {
-    let t = ((sky - OUTSIDE[0]) / (OUTSIDE[1] - OUTSIDE[0])).clamp(0.0, 1.0);
-    1.0 - t * t * (3.0 - 2.0 * t)
+    1.0 - smoothstep(OUTSIDE, sky)
 }
 
 /// The largest texel the albedo is read at: the texture's level at most this wide.
@@ -569,8 +570,7 @@ pub(crate) fn rgba_at_most(image: &Image, largest: u32) -> Option<(usize, usize,
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::stage::{Address, DrawState, Layer, Lod};
-    use bytemuck::Zeroable;
+    use crate::stage::{testing, DrawState};
 
     #[test]
     fn a_bc7_textures_colour_is_read() {
@@ -595,39 +595,7 @@ mod tests {
 
     /// One opaque draw of `triangles`, each vertex with `normal`.
     fn opaque_mesh(triangles: &[[Vec3; 3]], normal: Vec3) -> Mesh {
-        let vertices: Vec<Vertex> = triangles
-            .iter()
-            .flatten()
-            .map(|&p| Vertex { position: p.into(), normal: normal.into(), ..Vertex::zeroed() })
-            .collect();
-        Mesh {
-            layer: Layer::Solid,
-            bounds: None,
-            cell: None,
-            indices: (0..vertices.len() as u32).collect(),
-            draws: vec![Draw {
-                indices: 0..vertices.len(),
-                state: DrawState {
-                    textures: [None, None],
-                    address: [Address::Wrap; 2],
-                    second_texture: false,
-                    alpha_ref: None,
-                    mip_bias: false,
-                    ground: false,
-                    grass: None,
-                    cull_back: false,
-                    blend: false,
-                    depth_test: true,
-                    depth_write: true,
-                    shade: None,
-                    specular: None,
-                    surface: None,
-                },
-                lod: Lod::Always,
-            }],
-            vertices,
-            sun_cascades: true,
-        }
+        testing::flat(triangles, normal, DrawState::default())
     }
 
     /// The two triangles of the square `a b c d`.

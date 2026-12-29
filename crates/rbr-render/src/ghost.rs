@@ -94,16 +94,7 @@ fn ramp_u(alpha: f32) -> f32 {
 
 /// A 16x4 DXT3 texture, white, whose alpha rises from 0 to 1 across its 16 columns.
 fn ramp_dds() -> Vec<u8> {
-    let mut bytes = vec![0u8; 128];
-    bytes[..4].copy_from_slice(b"DDS ");
-    let put = |bytes: &mut Vec<u8>, at: usize, v: u32| bytes[at..at + 4].copy_from_slice(&v.to_le_bytes());
-    put(&mut bytes, 4, 124);
-    put(&mut bytes, 12, 4);
-    put(&mut bytes, 16, RAMP_TEXELS);
-    put(&mut bytes, 28, 1);
-    put(&mut bytes, 76, 32);
-    put(&mut bytes, 80, 4);
-    bytes[84..88].copy_from_slice(b"DXT3");
+    let mut bytes = rbr_image::dds_header(*b"DXT3", RAMP_TEXELS, 4, 4 * RAMP_TEXELS as usize, 1, false);
     for block in 0..RAMP_TEXELS / 4 {
         // Explicit 4-bit alpha, row by row, the first texel in the low nibble; then a white colour block.
         let row = (0..4).fold(0u16, |row, i| row | ((block * 4 + i) as u16) << (4 * i));
@@ -544,18 +535,10 @@ impl GhostCar {
         let state = DrawState {
             textures: [Some(ramp), None],
             address: [Address::Clamp; 2],
-            second_texture: false,
-            alpha_ref: None,
-            mip_bias: false,
-            ground: false,
-            grass: None,
             cull_back: true,
             blend: true,
-            depth_test: true,
             depth_write: false,
-            shade: None,
-            specular: None,
-            surface: None,
+            ..Default::default()
         };
         let first = stage.meshes.len();
         for mesh in &mut ghost.meshes {

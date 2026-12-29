@@ -7,6 +7,8 @@
 //! 0 the root, children a contiguous run, `text` 0 meaning none), `0x1c` `(name, value)` string pairs. BXML
 //! (`start_lights.xml`) and plain XML are not read.
 
+use rbr_formats::le;
+
 /// One element: its attributes in file order, its text (trimmed, `None` when empty) and its children.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Element {
@@ -57,8 +59,7 @@ const MAGIC: [u8; 3] = [0x22, b'R', b'r'];
 const MAX_DEPTH: usize = 64;
 
 fn u32_at(b: &[u8], at: usize) -> Result<u32, String> {
-    let bytes = b.get(at..at + 4).ok_or("binary xml: truncated")?;
-    Ok(u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
+    Ok(le::u32_at(b, at).ok_or("binary xml: truncated")?)
 }
 
 /// The words of a section's data.
@@ -108,9 +109,8 @@ struct Strings<'a> {
 impl Strings<'_> {
     fn get(&self, index: u32) -> Result<String, String> {
         let start = *self.offsets.get(index as usize).ok_or("binary xml: string index out of range")? as usize;
-        let tail = self.blob.get(start..).ok_or("binary xml: string offset out of range")?;
-        let end = tail.iter().position(|&b| b == 0).ok_or("binary xml: unterminated string")?;
-        Ok(tail[..end].iter().map(|&b| b as char).collect())
+        let text = le::cstr_at(self.blob, start).ok_or("binary xml: string out of range or unterminated")?;
+        Ok(text.iter().map(|&b| b as char).collect())
     }
 }
 

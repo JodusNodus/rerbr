@@ -3,11 +3,16 @@ use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 
 use rbr_btb::scene::Grass;
+use rbr_formats::ini::{self, Section};
 
 /// An ini value without its comment: CSP takes `;` and `//` (Embrun–Prunières' `PIECE_0 = 1,1 // daisy`).
 fn uncommented(value: &str) -> &str {
-    let end = [value.find(';'), value.find("//")].into_iter().flatten().min().unwrap_or(value.len());
-    value[..end].trim()
+    ini::uncommented(value, &[";", "//"])
+}
+
+/// The comma-separated names of `value`, lowercase.
+fn names(value: &str) -> impl Iterator<Item = String> + '_ {
+    value.split(',').map(|n| n.trim().to_lowercase()).filter(|n| !n.is_empty())
 }
 
 /// The text of each `extension/*.ini` file, in order.
@@ -24,33 +29,28 @@ pub(super) fn inis(root: &Path) -> Vec<String> {
     inis
 }
 
+/// The sections of every `extension/*.ini` file.
+pub(super) fn sections(root: &Path) -> Vec<Section> {
+    inis(root).iter().flat_map(|text| ini::sections(text)).collect()
+}
+
 /// The meshes CSP hides from each model (`[MODEL_REPLACEMENT_<n>]` `FILE` and `HIDE`), keyed by the lowercase file name:
 /// a track with a tree list replaces its drawn trees and hedges with them.
 pub fn replaced(root: &Path) -> BTreeMap<String, HashSet<String>> {
     let mut hidden = BTreeMap::<String, HashSet<String>>::new();
-    for text in inis(root) {
-        let (mut file, mut hide, mut active) = (String::new(), Vec::new(), false);
-        let mut flush = |file: &mut String, hide: &mut Vec<String>, active: bool| {
-            if active && !file.is_empty() {
-                hidden.entry(std::mem::take(file).to_lowercase()).or_default().extend(hide.drain(..));
-            }
-            file.clear();
-            hide.clear();
-        };
-        for line in text.lines().map(str::trim) {
-            if line.starts_with('[') {
-                flush(&mut file, &mut hide, active);
-                active = line.to_uppercase().starts_with("[MODEL_REPLACEMENT");
-            } else if let Some((key, value)) = line.split_once('=').filter(|_| active) {
-                let value = uncommented(value);
-                match key.trim().to_uppercase().as_str() {
-                    "FILE" => file = value.to_owned(),
-                    "HIDE" => hide.extend(value.split(',').map(|n| n.trim().to_lowercase()).filter(|n| !n.is_empty())),
-                    _ => {}
-                }
+    for section in sections(root).iter().filter(|s| s.name.to_uppercase().starts_with("MODEL_REPLACEMENT")) {
+        let (mut file, mut hide) = ("", Vec::new());
+        for (key, value) in &section.entries {
+            let value = uncommented(value);
+            match key.to_uppercase().as_str() {
+                "FILE" => file = value,
+                "HIDE" => hide.extend(names(value)),
+                _ => {}
             }
         }
-        flush(&mut file, &mut hide, active);
+        if !file.is_empty() {
+            hidden.entry(file.to_lowercase()).or_default().extend(hide);
+        }
     }
     hidden
 }
@@ -58,38 +58,25 @@ pub fn replaced(root: &Path) -> BTreeMap<String, HashSet<String>> {
 /// The names (lowercase, `?` and `*` wildcards) of the meshes `[MESH_ADJUSTMENT_<n>]` makes unrenderable (`IS_RENDERABLE = 0`,
 /// `ACTIVE` and `CONDITION` unset or always on): Thizy's night window glows.
 pub fn unrendered(root: &Path) -> Vec<String> {
-    let mut names = Vec::new();
-    for text in inis(root) {
+    let mut out = Vec::new();
+    let adjusts = |name: &str| ["MESH_ADJUSTMENT", "MESH_ADJUSTEMENT"].iter().any(|n| name.starts_with(n));
+    for section in sections(root).iter().filter(|s| adjusts(&s.name.to_uppercase())) {
         let (mut meshes, mut hide, mut active, mut always) = (Vec::new(), false, true, true);
-        let mut flush = |meshes: &mut Vec<String>, hide: bool, active: bool, always: bool| {
-            if hide && active && always {
-                names.append(meshes);
-            }
-            meshes.clear();
-        };
-        let mut section = false;
-        for line in text.lines().map(str::trim) {
-            if line.starts_with('[') {
-                flush(&mut meshes, hide, active, always);
-                let upper = line.to_uppercase();
-                section = upper.starts_with("[MESH_ADJUSTMENT") || upper.starts_with("[MESH_ADJUSTEMENT");
-                (hide, active, always) = (false, true, true);
-            } else if let Some((key, value)) = line.split_once('=').filter(|_| section) {
-                let value = uncommented(value);
-                match key.trim().to_uppercase().as_str() {
-                    "MESHES" => meshes.extend(
-                        value.split(',').map(|n| n.trim().to_lowercase()).filter(|n| !n.is_empty() && !n.contains(':')),
-                    ),
-                    "IS_RENDERABLE" => hide = value == "0",
-                    "ACTIVE" => active = value != "0",
-                    "CONDITION" => always = value.eq_ignore_ascii_case("ALWAYS_ON"),
-                    _ => {}
-                }
+        for (key, value) in &section.entries {
+            let value = uncommented(value);
+            match key.to_uppercase().as_str() {
+                "MESHES" => meshes.extend(names(value).filter(|n| !n.contains(':'))),
+                "IS_RENDERABLE" => hide = value == "0",
+                "ACTIVE" => active = value != "0",
+                "CONDITION" => always = value.eq_ignore_ascii_case("ALWAYS_ON"),
+                _ => {}
             }
         }
-        flush(&mut meshes, hide, active, always);
+        if hide && active && always {
+            out.append(&mut meshes);
+        }
     }
-    names
+    out
 }
 
 /// CSP's `MASK_MAIN_THRESHOLD` and `MASK_RED_THRESHOLD` where a track gives none (CSP's GrassFX documentation).
@@ -320,7 +307,8 @@ impl GrassFx {
     }
 }
 
-/// The track's GrassFX, if it lists materials.
+/// The track's GrassFX, if it lists materials. Its lines are walked here, not through [`sections`]: a texture group
+/// whose every key is commented out still counts as one.
 pub fn grass_fx(root: &Path) -> Option<GrassFx> {
     let mut fx = GrassFx::default();
     for text in inis(root) {
@@ -341,7 +329,7 @@ pub fn grass_fx(root: &Path) -> Option<GrassFx> {
                 }
             } else if let Some((key, value)) = line.split_once('=') {
                 let (key, value) = (key.trim().to_uppercase(), uncommented(value).to_owned());
-                let list = || value.split(',').map(|m| m.trim().to_lowercase()).filter(|m| !m.is_empty()).collect();
+                let list = || names(&value).collect();
                 let configuration = section.strip_prefix("GRASS_FX_CONFIGURATION_").and_then(|c| match c {
                     "A" | "B" | "C" | "D" => Some(usize::from(c.as_bytes()[0] - b'A')),
                     _ => None,
@@ -381,10 +369,7 @@ pub fn grass_fx(root: &Path) -> Option<GrassFx> {
             fx.maps.push(adjustment.map);
         }
     }
-    let list = |key: &str| -> Vec<String> {
-        let value = fx.keys.get(key).map_or("", String::as_str);
-        value.split(',').map(|m| m.trim().to_lowercase()).filter(|m| !m.is_empty()).collect()
-    };
+    let list = |key: &str| fx.keys.get(key).map_or_else(Vec::new, |value| names(value).collect());
     fx.materials = list("GRASS_MATERIALS");
     fx.occluding = [list("OCCLUDING_MATERIALS"), list("OCCLUDING_MATERIALS_ALPHA")];
     if fx.materials.is_empty() {
@@ -518,6 +503,26 @@ mod tests {
         let hidden = replaced(&dir);
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(hidden["hedges.kn5"], HashSet::from(["hedgesb".to_owned(), "hedgesc".to_owned()]));
+    }
+
+    #[test]
+    fn repeated_keys_and_sections_and_both_comments_read_as_the_files_mean_them() {
+        let dir = std::env::temp_dir().join(format!("csp-odd-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("extension/trees")).unwrap();
+        std::fs::write(dir.join("extension/trees/a.txt"), "tree: a.bin; 1,2,3\n").unwrap();
+        std::fs::write(
+            dir.join("extension/a.ini"),
+            "AUTHOR = x\nHIDE = early\n[MODEL_REPLACEMENT_...] ; one\nFILE = no.kn5\nFILE = A.kn5 // the last one\n; FILE = b.kn5\n\
+             HIDE = m1, M2 ; m3\nHIDE = m4 // m5\n// HIDE = m6\n[MODEL_REPLACEMENT_...]\nHIDE = no file\n\
+             [MODEL_REPLACEMENT_...]\nFILE = a.KN5\nHIDE = m7\n[MESH_ADJUSTMENT_...]\nMESHES = n1 ; n2\nMESHES = n3\n\
+             IS_RENDERABLE = 1\nIS_RENDERABLE = 0 // hidden\n; ACTIVE = 0\n[TREES]\nLIST_0 = a.txt ; all\n; LIST_1 = a.txt\n\
+             [trees]\nLIST_0 = a.txt\n",
+        )
+        .unwrap();
+        let (hidden, unrendered, trees) = (replaced(&dir), unrendered(&dir), super::super::trees::read(&dir));
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(hidden, BTreeMap::from([("a.kn5".into(), ["m1", "m2", "m4", "m7"].map(String::from).into())]));
+        assert_eq!((unrendered, trees.len()), (vec!["n1".to_owned(), "n3".to_owned()], 2));
     }
 
     #[test]

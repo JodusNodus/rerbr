@@ -151,11 +151,6 @@ pub(crate) fn invalid(message: impl Into<String>) -> std::io::Error {
     std::io::Error::new(std::io::ErrorKind::InvalidData, message.into())
 }
 
-/// `bytes` as exactly `N` bytes, or an `InvalidData` error with `message`.
-pub(crate) fn sized<const N: usize>(bytes: &[u8], message: impl Into<String>) -> std::io::Result<&[u8; N]> {
-    bytes.try_into().map_err(|_| invalid(message))
-}
-
 /// Little-endian u32 at `offset` in a car or wheel block, or `None` if the four
 /// bytes are not all present.
 pub fn read_u32(bytes: &[u8], offset: usize) -> Option<u32> {

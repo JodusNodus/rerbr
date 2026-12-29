@@ -1,6 +1,7 @@
-//! The little-endian reads the format parsers share: a bounds-checked cursor ([`Reader`]) whose failures are a
-//! [`Truncated`] each module's error converts from, and offset reads that fail as [`Truncated`], `None` or a panic
-//! (for slices the caller already holds).
+//! The little-endian reads of every format reader, in this crate and the others. Two forms, neither of which panics on
+//! a file cut short: a bounds-checked cursor ([`Reader`]) for records read in order, whose failures are a
+//! [`Truncated`] each module's error (or a `String`) converts from, and offset reads ([`u32_at`] and its like) for
+//! tables read by position, which give `None` past the end (`u32_at(bytes, at).ok_or("trees.bin: truncated")?`).
 
 use std::fmt::{self, Display, Formatter};
 use std::marker::PhantomData;
@@ -10,7 +11,7 @@ use std::marker::PhantomData;
 /// `Truncated { offset, needed, len }` variant converts from this, so cursor
 /// code below just returns it and `?` maps it into the module's error.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Truncated {
+pub struct Truncated {
     pub offset: usize,
     pub needed: usize,
     pub len: usize,
@@ -25,6 +26,12 @@ impl Display for Truncated {
 
 impl std::error::Error for Truncated {}
 
+impl From<Truncated> for String {
+    fn from(t: Truncated) -> Self {
+        t.to_string()
+    }
+}
+
 /// The [`Truncated`] text shared by the `Truncated { offset, needed, len }`
 /// `Display` arms. (The `.lbs` reader reports the bytes left in scope
 /// instead and keeps its own line.)
@@ -33,7 +40,8 @@ pub(crate) fn fmt_truncated(f: &mut Formatter<'_>, offset: usize, needed: usize,
 }
 
 /// A read position in `bytes`, valid up to `end`. Offsets are absolute.
-pub(crate) struct Reader<'a, E> {
+#[derive(Clone)]
+pub struct Reader<'a, E = Truncated> {
     bytes: &'a [u8],
     pos: usize,
     end: usize,
@@ -45,12 +53,12 @@ pub(crate) struct Reader<'a, E> {
 
 impl<'a, E: From<Truncated>> Reader<'a, E> {
     /// A reader over the whole buffer, reporting its length in errors.
-    pub(crate) fn new(bytes: &'a [u8]) -> Self {
+    pub fn new(bytes: &'a [u8]) -> Self {
         Reader { bytes, pos: 0, end: bytes.len(), remaining: false, error: PhantomData }
     }
 
     /// A reader at `offset`, reporting the buffer length in errors.
-    pub(crate) fn at(bytes: &'a [u8], offset: usize) -> Result<Self, E> {
+    pub fn at(bytes: &'a [u8], offset: usize) -> Result<Self, E> {
         if offset > bytes.len() {
             return Err(E::from(Truncated { offset, needed: 0, len: bytes.len() }));
         }
@@ -59,13 +67,13 @@ impl<'a, E: From<Truncated>> Reader<'a, E> {
 
     /// A reader over `bytes[pos..end]`, reporting the bytes left in scope in errors (the `.lbs` chunks). The
     /// bounds are not checked up front; the first read past them fails.
-    pub(crate) fn within(bytes: &'a [u8], pos: usize, end: usize) -> Self {
+    pub fn within(bytes: &'a [u8], pos: usize, end: usize) -> Self {
         Reader { bytes, pos, end, remaining: true, error: PhantomData }
     }
 
     /// The truncation error at the current position, for the rare failure a
     /// checked read cannot name (a fixed-size record that cannot convert).
-    pub(crate) fn truncated(&self, needed: usize) -> E {
+    pub fn truncated(&self, needed: usize) -> E {
         E::from(Truncated { offset: self.pos, needed, len: self.error_len() })
     }
 
@@ -78,46 +86,57 @@ impl<'a, E: From<Truncated>> Reader<'a, E> {
     }
 
     /// The current absolute offset.
-    pub(crate) fn pos(&self) -> usize {
+    pub fn pos(&self) -> usize {
         self.pos
     }
 
     /// The bytes left in scope.
-    pub(crate) fn remaining(&self) -> usize {
+    pub fn remaining(&self) -> usize {
         self.end.saturating_sub(self.pos)
     }
 
     /// Whether the scope is consumed exactly.
-    pub(crate) fn is_empty(&self) -> bool {
+    pub fn is_empty(&self) -> bool {
         self.pos == self.end
     }
 
-    pub(crate) fn take(&mut self, n: usize) -> Result<&'a [u8], E> {
+    pub fn take(&mut self, n: usize) -> Result<&'a [u8], E> {
         let stop = self.pos.checked_add(n).filter(|&s| s <= self.end).ok_or_else(|| self.truncated(n))?;
         let slice = self.bytes.get(self.pos..stop).ok_or_else(|| self.truncated(n))?;
         self.pos = stop;
         Ok(slice)
     }
 
-    pub(crate) fn u8(&mut self) -> Result<u8, E> {
+    /// The bytes not read yet.
+    pub fn rest(&mut self) -> Result<&'a [u8], E> {
+        self.take(self.remaining())
+    }
+
+    /// The next `N` bytes.
+    pub fn array<const N: usize>(&mut self) -> Result<[u8; N], E> {
+        let b = self.take(N)?;
+        Ok(std::array::from_fn(|i| b[i]))
+    }
+
+    pub fn u8(&mut self) -> Result<u8, E> {
         Ok(self.take(1)?[0])
     }
 
-    pub(crate) fn u16(&mut self) -> Result<u16, E> {
-        Ok(u16::from_le_bytes(le_bytes(self.take(2)?)))
+    pub fn u16(&mut self) -> Result<u16, E> {
+        Ok(u16::from_le_bytes(self.array()?))
     }
 
-    pub(crate) fn u32(&mut self) -> Result<u32, E> {
-        Ok(u32::from_le_bytes(le_bytes(self.take(4)?)))
+    pub fn u32(&mut self) -> Result<u32, E> {
+        Ok(u32::from_le_bytes(self.array()?))
     }
 
-    pub(crate) fn f32(&mut self) -> Result<f32, E> {
+    pub fn f32(&mut self) -> Result<f32, E> {
         Ok(f32::from_bits(self.u32()?))
     }
 
     /// `n` words in file order. Nothing is reserved: `n` comes from the file, and the loop fails at the first
     /// missing word.
-    pub(crate) fn u32s(&mut self, n: u32) -> Result<Vec<u32>, E> {
+    pub fn u32s(&mut self, n: usize) -> Result<Vec<u32>, E> {
         let mut out = Vec::new();
         for _ in 0..n {
             out.push(self.u32()?);
@@ -126,7 +145,7 @@ impl<'a, E: From<Truncated>> Reader<'a, E> {
     }
 
     /// `N` words in file order.
-    pub(crate) fn words<const N: usize>(&mut self) -> Result<[u32; N], E> {
+    pub fn words<const N: usize>(&mut self) -> Result<[u32; N], E> {
         let mut words = [0u32; N];
         for word in &mut words {
             *word = self.u32()?;
@@ -135,14 +154,14 @@ impl<'a, E: From<Truncated>> Reader<'a, E> {
     }
 
     /// `N` floats in file order.
-    pub(crate) fn f32s<const N: usize>(&mut self) -> Result<[f32; N], E> {
+    pub fn f32s<const N: usize>(&mut self) -> Result<[f32; N], E> {
         let b = self.take(N * 4)?;
         Ok(std::array::from_fn(|i| f32_of(&b[i * 4..])))
     }
 
     /// Bytes up to the next NUL, advancing past it. A missing NUL fails like
     /// a one-byte read past the end of the scope.
-    pub(crate) fn take_cstr(&mut self) -> Result<&'a [u8], E> {
+    pub fn take_cstr(&mut self) -> Result<&'a [u8], E> {
         let rest = self.bytes.get(self.pos..self.end).ok_or_else(|| self.truncated(1))?;
         let len = rest.iter().position(|&b| b == 0).ok_or_else(|| self.truncated(1))?;
         let out = self.take(len)?;
@@ -152,7 +171,7 @@ impl<'a, E: From<Truncated>> Reader<'a, E> {
 
     /// Fails unless `count` records of `stride` bytes fit in what remains,
     /// before anything is allocated for them.
-    pub(crate) fn require(&self, count: usize, stride: usize) -> Result<(), E> {
+    pub fn require(&self, count: usize, stride: usize) -> Result<(), E> {
         let needed = count
             .checked_mul(stride)
             .ok_or_else(|| E::from(Truncated { offset: self.pos, needed: usize::MAX, len: self.error_len() }))?;
@@ -163,43 +182,23 @@ impl<'a, E: From<Truncated>> Reader<'a, E> {
     }
 }
 
-/// The slice `bytes[offset..offset+len]`, or a truncation error naming `offset`.
-/// Returns [`Truncated`] itself so `?` maps it into the caller's error.
-pub(crate) fn bytes_at(bytes: &[u8], offset: usize, len: usize) -> Result<&[u8], Truncated> {
-    let end = offset.checked_add(len).ok_or(Truncated { offset, needed: len, len: bytes.len() })?;
-    if end > bytes.len() {
-        return Err(Truncated { offset, needed: len, len: bytes.len() });
-    }
-    Ok(&bytes[offset..end])
-}
-
-/// Fails unless `count` bytes at `offset` are in the buffer.
-pub(crate) fn need(bytes: &[u8], offset: usize, count: usize) -> Result<(), Truncated> {
-    bytes_at(bytes, offset, count).map(|_| ())
-}
-
-/// The little-endian word at `offset`.
-pub(crate) fn read_u32_le(bytes: &[u8], offset: usize) -> Result<u32, Truncated> {
-    Ok(u32::from_le_bytes(bytes_at(bytes, offset, 4)?.try_into().unwrap()))
-}
-
-/// The little-endian float at `offset`.
-pub(crate) fn read_f32_le(bytes: &[u8], offset: usize) -> Result<f32, Truncated> {
-    read_u32_le(bytes, offset).map(f32::from_bits)
-}
-
 /// The little-endian half word at `at`, or `None` when it runs past the end.
-pub(crate) fn u16_at(b: &[u8], at: usize) -> Option<u16> {
+pub fn u16_at(b: &[u8], at: usize) -> Option<u16> {
     Some(u16::from_le_bytes(b.get(at..at.checked_add(2)?)?.try_into().ok()?))
 }
 
 /// The little-endian word at `at`, or `None` when it runs past the end.
-pub(crate) fn u32_at(b: &[u8], at: usize) -> Option<u32> {
+pub fn u32_at(b: &[u8], at: usize) -> Option<u32> {
     Some(u32::from_le_bytes(b.get(at..at.checked_add(4)?)?.try_into().ok()?))
 }
 
+/// The little-endian double word at `at`, or `None` when it runs past the end.
+pub fn u64_at(b: &[u8], at: usize) -> Option<u64> {
+    Some(u64::from_le_bytes(b.get(at..at.checked_add(8)?)?.try_into().ok()?))
+}
+
 /// The little-endian float at `at`, or `None` when it runs past the end.
-pub(crate) fn f32_at(b: &[u8], at: usize) -> Option<f32> {
+pub fn f32_at(b: &[u8], at: usize) -> Option<f32> {
     u32_at(b, at).map(f32::from_bits)
 }
 
@@ -221,13 +220,20 @@ pub(crate) fn floats_of<const N: usize>(b: &[u8]) -> [f32; N] {
     std::array::from_fn(|i| f32_of(&b[i * 4..]))
 }
 
-/// Copies up to `N` bytes into an array. Missing bytes stay zero, so this never panics.
-pub(crate) fn le_bytes<const N: usize>(b: &[u8]) -> [u8; N] {
-    let mut out = [0; N];
-    for (d, s) in out.iter_mut().zip(b) {
-        *d = *s;
-    }
-    out
+/// The bytes from `at` up to the next NUL, or `None` when none follows.
+pub fn cstr_at(b: &[u8], at: usize) -> Option<&[u8]> {
+    let rest = b.get(at..)?;
+    rest.get(..rest.iter().position(|&c| c == 0)?)
+}
+
+/// A fixed-width field's bytes up to its first NUL, all of them without one.
+pub fn until_nul(b: &[u8]) -> &[u8] {
+    b.split(|&c| c == 0).next().unwrap_or(b)
+}
+
+/// [`until_nul`] as text.
+pub fn c_str(b: &[u8]) -> String {
+    String::from_utf8_lossy(until_nul(b)).into_owned()
 }
 
 #[cfg(test)]
@@ -331,18 +337,24 @@ mod tests {
     #[test]
     fn offset_helpers_match() {
         let bytes = [1u8, 0, 0, 0, 0, 0, 0x80, 0x3f];
-        assert_eq!(read_u32_le(&bytes, 0).unwrap(), 1);
-        assert_eq!(read_f32_le(&bytes, 4).unwrap(), 1.0);
-        assert_eq!(read_u32_le(&bytes, 6).unwrap_err(), Truncated { offset: 6, needed: 4, len: 8 });
-        assert!(need(&bytes, 0, 8).is_ok());
-        assert_eq!(need(&bytes, 7, 4).unwrap_err(), Truncated { offset: 7, needed: 4, len: 8 });
         assert_eq!(u16_at(&bytes, 0), Some(1));
         assert_eq!(u32_at(&bytes, 0), Some(1));
         assert_eq!(f32_at(&bytes, 4), Some(1.0));
         assert_eq!(u16_at(&bytes, 8), None);
         assert_eq!(u32_at(&bytes, 6), None);
+        assert_eq!(u32_at(&bytes, usize::MAX), None);
+        assert_eq!((u64_at(&bytes, 0), u64_at(&bytes, 1)), (Some(0x3f80_0000_0000_0001), None));
         assert_eq!(u32_of(&bytes), 1);
         assert_eq!(f32_of(&bytes[4..]), 1.0);
         assert_eq!(floats_of::<2>(&[0, 0, 0x80, 0x3f, 0, 0, 0x80, 0x3f]), [1.0, 1.0]);
+    }
+
+    #[test]
+    fn names_end_at_their_nul() {
+        assert_eq!(
+            (cstr_at(b"road\0x", 1), cstr_at(b"road\0x", 5), cstr_at(b"road", 5)),
+            (Some(&b"oad"[..]), None, None)
+        );
+        assert_eq!((until_nul(b"road\0x"), until_nul(b"road"), until_nul(b"")), (&b"road"[..], &b"road"[..], &b""[..]));
     }
 }

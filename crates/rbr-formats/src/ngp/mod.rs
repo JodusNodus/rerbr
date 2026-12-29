@@ -6,6 +6,7 @@ mod initializers;
 pub mod locate;
 
 use crate::data::Data;
+use crate::le::{cstr_at, u32_of};
 use crate::lsp_keys::{Class, KEYS};
 use crate::pe;
 use locate::Rebase;
@@ -162,9 +163,8 @@ pub fn current() -> Option<&'static Tables> {
 fn string(image: &pe::Image, address: u32) -> Result<String> {
     let section = image.section(".rdata").ok_or("NGP .rdata")?;
     let offset = address.checked_sub(section.address).ok_or("NGP string pointer")? as usize;
-    let bytes = section.bytes.get(offset..).ok_or("NGP string outside .rdata")?;
-    let end = bytes.iter().position(|&b| b == 0).ok_or("NGP unterminated string")?;
-    std::str::from_utf8(&bytes[..end]).map(str::to_owned).map_err(|e| e.to_string())
+    let bytes = cstr_at(&section.bytes, offset).ok_or("NGP string outside .rdata or unterminated")?;
+    std::str::from_utf8(bytes).map(str::to_owned).map_err(|e| e.to_string())
 }
 
 type KeyTables = (Vec<Key>, Vec<(Class, String)>);
@@ -257,14 +257,14 @@ fn key_tables(image: &pe::Image, rebase: &Rebase) -> Result<KeyTables> {
             continue;
         }
         let call = text.address + i as u32;
-        let target = (call + 5).wrapping_add(u32::from_le_bytes(bytes[1..].try_into().unwrap()));
+        let target = (call + 5).wrapping_add(u32_of(&bytes[1..]));
         if target != rename {
             continue;
         }
         let mut names = Vec::new();
         for j in i.saturating_sub(32)..i.saturating_sub(4) {
             if text.bytes[j] == 0x68 {
-                let pointer = u32::from_le_bytes(text.bytes[j + 1..j + 5].try_into().unwrap());
+                let pointer = u32_of(&text.bytes[j + 1..]);
                 if let Ok(name) = string(image, pointer) {
                     names.push(name);
                 }

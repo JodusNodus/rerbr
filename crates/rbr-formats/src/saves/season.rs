@@ -3,6 +3,7 @@
 //! profile's damage and setup blocks) is [`super::after_season`].
 
 use super::{Error, Reader, Writer};
+use crate::le::c_str;
 
 pub const MAGIC: [u8; 4] = *b"7RBR";
 pub const VERSION: u32 = 0x13;
@@ -332,11 +333,6 @@ impl StageResult {
         w.f32(self.f34);
         w.u32(self.retired);
     }
-}
-
-pub(crate) fn c_str(b: &[u8]) -> String {
-    let end = b.iter().position(|&c| c == 0).unwrap_or(b.len());
-    String::from_utf8_lossy(&b[..end]).into_owned()
 }
 
 #[cfg(test)]

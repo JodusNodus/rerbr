@@ -101,10 +101,8 @@ fn stamp(folder: &Path) -> String {
 /// The BTB folder a prepared stage folder (`<out>`, or the stage name's folder) was built from; `None` when it has no
 /// `btb.ini` or the folder is gone.
 pub fn source(stage_folder: &Path) -> Option<PathBuf> {
-    let text = std::fs::read(stage_files::in_dir(stage_folder, SOURCE_FILE)?).ok()?;
-    let sections = ini::parse(&String::from_utf8_lossy(&text)).ok()?;
-    let folder = crate::track::find_entry(crate::track::find_section(&sections, "BTB")?, "folder")?;
-    Some(PathBuf::from(folder)).filter(|f| f.is_dir())
+    let sections = ini::read(&stage_files::in_dir(stage_folder, SOURCE_FILE)?).ok()?;
+    Some(PathBuf::from(ini::section(&sections, "BTB")?.get("folder")?)).filter(|f| f.is_dir())
 }
 
 /// The default session of a prepared circuit. An explicit lap rule takes priority.
@@ -120,8 +118,7 @@ pub fn free_roam(stage_name: &str) -> bool {
 pub fn own_weather(stage_name: &str) -> [Option<String>; 2] {
     let read = || {
         let folder = source(stage_files::folder(stage_name)?)?;
-        let text = std::fs::read(stage_files::in_dir(&folder, "track.ini")?).ok()?;
-        crate::track::TrackInfo::parse(&ini::parse(&String::from_utf8_lossy(&text)).ok()?)
+        crate::track::TrackInfo::parse(&ini::read(&stage_files::in_dir(&folder, "track.ini")?).ok()?)
     };
     read().map_or([None, None], |info| [info.weather_good, info.weather_bad])
 }
@@ -142,7 +139,7 @@ mod tests {
     #[test]
     fn free_roam_requires_an_opted_in_ring() {
         for (keys, expected) in [("circuit=1", false), ("free_roam=1", false), ("circuit=1\nfree_roam=1", true)] {
-            let sections = ini::parse(&format!("[INFO]\n{keys}\n")).unwrap();
+            let sections = ini::sections(&format!("[INFO]\n{keys}\n"));
             assert_eq!(crate::track::TrackInfo::parse(&sections).unwrap().free_roam, expected);
         }
     }
@@ -204,7 +201,7 @@ mod tests {
     #[test]
     fn embedded_stage_ini_is_minimal_and_retail_has_34_textures() {
         let embedded = rbr_formats::embedded::file("Maps\\track-41_M.ini").expect("embedded ini");
-        let sections = rbr_formats::ini::parse(&String::from_utf8_lossy(embedded)).unwrap();
+        let sections = ini::sections(&String::from_utf8_lossy(embedded));
         assert_eq!(sections.len(), 1);
         assert_eq!(sections[0].name, "TextureInfo");
         assert_eq!(sections[0].get("NumTextures"), Some("0"));

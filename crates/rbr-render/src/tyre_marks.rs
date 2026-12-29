@@ -14,9 +14,10 @@
 
 use std::collections::VecDeque;
 
+use rbr_math::math::smoothstep;
 use rbr_recording::particles::TyreParticles;
 
-use crate::particles::wheel_spray::ground::{self, smoothstep, Kind as Ground, Material};
+use crate::particles::wheel_spray::ground::{self, Kind as Ground, Material};
 
 /// Wheels with a trail.
 pub const WHEELS: usize = 4;

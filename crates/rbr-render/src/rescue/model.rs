@@ -7,7 +7,7 @@
 //! placement goes through the stage's mirror (`crate::coords`), so the triangles are wound the other way here. A
 //! material's base colour (JPEG) is block-compressed at load.
 
-use crate::stage::{Address, Draw, DrawState, FaceRole, Image, Layer, Lod, Mesh, Shade, StageTexture};
+use crate::stage::{Draw, DrawState, FaceRole, Image, Layer, Lod, Mesh, Shade, StageTexture};
 use crate::stage::{TextureRef, TextureSet, Vertex};
 use glam::Mat4;
 use std::collections::{BTreeMap, HashMap};
@@ -131,11 +131,10 @@ pub fn load(first_texture: u32) -> Result<Model, String> {
             let mesh = Mesh {
                 layer: if k == 1 { Layer::Blended } else { Layer::Solid },
                 bounds: crate::renderer::mesh_bounds(&vertices),
-                cell: None,
                 vertices,
                 indices,
                 draws,
-                sun_cascades: true,
+                ..Default::default()
             };
             parts.push(Part { mesh, node: frame, spin });
         }
@@ -147,20 +146,7 @@ pub fn load(first_texture: u32) -> Result<Model, String> {
 }
 
 fn vertex(position: [f32; 3], normal: [f32; 3], uv: [f32; 2]) -> Vertex {
-    Vertex {
-        position,
-        color: [255; 4],
-        uv0: uv,
-        uv1: uv,
-        uv2: [0.0; 2],
-        normal,
-        specular: [0.0; 3],
-        occlusion: 0.0,
-        sky_dir: 0,
-        bounce: [0; 2],
-        wet: 0.0,
-        edge: 0.0,
-    }
+    Vertex { position, color: [255; 4], uv0: uv, uv1: uv, normal, ..Default::default() }
 }
 
 /// A base colour image of the binary chunk as a DXT1 `.dds` with its mips; a missing or bad one is grey.
@@ -180,20 +166,12 @@ fn texture(image: &gltf::Image<'_>, blob: &[u8]) -> StageTexture {
 fn draw_state(texture: TextureRef, glass: bool) -> DrawState {
     DrawState {
         textures: [Some(texture), None],
-        address: [Address::Wrap; 2],
-        second_texture: false,
-        alpha_ref: None,
-        mip_bias: false,
-        ground: false,
-        grass: None,
         // The glass shows from inside the cabin too; the rotor blades are thin sheets.
         cull_back: !glass,
         blend: glass,
-        depth_test: true,
         depth_write: !glass,
         shade: Some(if glass { GLASS } else { PAINT }),
-        specular: None,
-        surface: None,
+        ..Default::default()
     }
 }
 

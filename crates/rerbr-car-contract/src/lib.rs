@@ -8,6 +8,7 @@
 pub mod control;
 pub mod pose;
 pub mod traits;
+pub mod worlds;
 
 pub use control::CarControl;
 pub use pose::{CarPose, WheelPose};

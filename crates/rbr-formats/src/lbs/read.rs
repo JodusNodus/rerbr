@@ -55,7 +55,7 @@ fn chunk<'a>(kind: (u32, u32), mut c: Cursor<'a>) -> Result<Chunk<'a>, Error> {
         TRACK_VECTORS => Chunk::TrackVectors(track_vectors(&mut c)?),
         VISIBLE_OBJECTS => Chunk::VisibleObjects(visible_objects(&mut c)?),
         _ => {
-            let data = c.take(c.remaining())?;
+            let data = c.rest()?;
             return Ok(Chunk::Other { kind, data });
         }
     };

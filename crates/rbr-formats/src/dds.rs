@@ -8,6 +8,7 @@
 //! `notes/formats.md` "Textures and sprites". Community car models (RSF's) also use DXT5 (BC3, interpolated alpha, 16 bytes per block).
 //! A DX10 header (FourCC `DX10` and a 20-byte extension) is read for BC1, BC2, BC3 and BC7 (converted BeamNG levels).
 
+use crate::le::u32_of;
 use std::fmt::{self, Display, Formatter};
 
 const MAGIC: &[u8; 4] = b"DDS ";
@@ -152,10 +153,6 @@ impl Display for Error {
 
 impl std::error::Error for Error {}
 
-fn u32_at(bytes: &[u8], at: usize) -> u32 {
-    u32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]])
-}
-
 /// A file's header: its size, format, stored mip levels and where the levels start. Reads only the header (128
 /// bytes, 148 with a DX10 one), so a file's first bytes do.
 pub fn header(bytes: &[u8]) -> Result<Header, Error> {
@@ -165,15 +162,15 @@ pub fn header(bytes: &[u8]) -> Result<Header, Error> {
     if &bytes[..4] != MAGIC {
         return Err(Error::Magic);
     }
-    if u32_at(bytes, 4) != HEADER_SIZE {
+    if u32_of(&bytes[4..]) != HEADER_SIZE {
         return Err(Error::Header { what: "header size" });
     }
-    if u32_at(bytes, OFFSET_PF_SIZE) != PIXEL_FORMAT_SIZE {
+    if u32_of(&bytes[OFFSET_PF_SIZE..]) != PIXEL_FORMAT_SIZE {
         return Err(Error::Header { what: "pixel format size" });
     }
-    let flags = u32_at(bytes, OFFSET_PF_FLAGS);
+    let flags = u32_of(&bytes[OFFSET_PF_FLAGS..]);
     let fourcc: [u8; 4] = bytes[OFFSET_FOURCC..OFFSET_FOURCC + 4].try_into().expect("four bytes");
-    let masks = std::array::from_fn(|i| u32_at(bytes, OFFSET_RGBA_MASKS + 4 * i));
+    let masks = std::array::from_fn(|i| u32_of(&bytes[OFFSET_RGBA_MASKS + 4 * i..]));
     let mut start = HEADER_LEN;
     let format = if flags & PF_FOURCC != 0 && &fourcc == b"DX10" {
         start += DX10_LEN;
@@ -181,7 +178,7 @@ pub fn header(bytes: &[u8]) -> Result<Header, Error> {
             return Err(Error::Truncated { len: bytes.len() });
         }
         // The `_SRGB` variants read as the plain ones: the renderer samples colour textures as unorm.
-        match u32_at(bytes, HEADER_LEN) {
+        match u32_of(&bytes[HEADER_LEN..]) {
             71 | 72 => Format::Dxt1,
             74 | 75 => Format::Dxt3,
             77 | 78 => Format::Dxt5,
@@ -197,12 +194,12 @@ pub fn header(bytes: &[u8]) -> Result<Header, Error> {
         }
     } else if flags & PF_RGB == 0 {
         return Err(Error::Header { what: "pixel format without a FourCC or RGB masks" });
-    } else if u32_at(bytes, OFFSET_RGB_BITS) == 32 && masks == RGBA_MASKS {
+    } else if u32_of(&bytes[OFFSET_RGB_BITS..]) == 32 && masks == RGBA_MASKS {
         Format::Rgba8
     } else {
         return Err(Error::Format { fourcc: [0; 4] });
     };
-    let (width, height) = (u32_at(bytes, OFFSET_WIDTH), u32_at(bytes, OFFSET_HEIGHT));
+    let (width, height) = (u32_of(&bytes[OFFSET_WIDTH..]), u32_of(&bytes[OFFSET_HEIGHT..]));
     if width == 0 || height == 0 {
         return Err(Error::Header { what: "zero dimension" });
     }
@@ -211,7 +208,7 @@ pub fn header(bytes: &[u8]) -> Result<Header, Error> {
     }
     // Retail files leave the `DDSD_MIPMAPCOUNT` flag clear but store the count (4), so the field
     // is read whenever it is non-zero.
-    let mip_count = u32_at(bytes, OFFSET_MIP_COUNT).max(1);
+    let mip_count = u32_of(&bytes[OFFSET_MIP_COUNT..]).max(1);
     // A chain stops at 1x1, so more levels than that cannot be a real file.
     if mip_count > width.max(height).ilog2() + 1 {
         return Err(Error::Header { what: "mip count" });
@@ -252,9 +249,9 @@ const PF_ALPHA: u32 = 0x1;
 /// formats.
 pub fn to_rgba8(bytes: &[u8]) -> Option<Vec<u8>> {
     let header = bytes.get(..HEADER_LEN)?;
-    let flags = u32_at(header, OFFSET_PF_FLAGS);
-    let bits = u32_at(header, OFFSET_RGB_BITS);
-    let masks: [u32; 4] = std::array::from_fn(|i| u32_at(header, OFFSET_RGBA_MASKS + 4 * i));
+    let flags = u32_of(&header[OFFSET_PF_FLAGS..]);
+    let bits = u32_of(&header[OFFSET_RGB_BITS..]);
+    let masks: [u32; 4] = std::array::from_fn(|i| u32_of(&header[OFFSET_RGBA_MASKS + 4 * i..]));
     if &header[..4] != MAGIC || flags & (PF_FOURCC | PF_RGB) != PF_RGB || !matches!(bits, 24 | 32) {
         return None;
     }
@@ -266,11 +263,11 @@ pub fn to_rgba8(bytes: &[u8]) -> Option<Vec<u8>> {
     let lane = |mask: u32| (0..bits / 8).find(|&b| mask == 0xff << (8 * b)).map(|b| b as usize);
     let lanes = [lane(masks[0])?, lane(masks[1])?, lane(masks[2])?];
     let alpha_lane = if alpha { Some(lane(masks[3])?) } else { None };
-    let (width, height) = (u32_at(header, OFFSET_WIDTH), u32_at(header, OFFSET_HEIGHT));
+    let (width, height) = (u32_of(&header[OFFSET_WIDTH..]), u32_of(&header[OFFSET_HEIGHT..]));
     if width == 0 || height == 0 || width > MAX_DIMENSION || height > MAX_DIMENSION {
         return None;
     }
-    let mips = u32_at(header, OFFSET_MIP_COUNT).max(1);
+    let mips = u32_of(&header[OFFSET_MIP_COUNT..]).max(1);
     if mips > width.max(height).ilog2() + 1 {
         return None;
     }

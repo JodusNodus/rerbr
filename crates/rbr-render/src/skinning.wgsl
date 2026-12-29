@@ -35,11 +35,9 @@ struct Rest {
 @group(0) @binding(3) var<storage, read_write> vertices: array<u32>;
 @group(0) @binding(4) var<storage, read_write> previous: array<f32>;
 
-// `stage::Vertex` in words: its size, and where its position, `uv2`, normal and `specular.y` are.
-const STRIDE: u32 = 22u;
+// Where `stage::Vertex` has its position, `uv2` and `specular.y`, in words (`vertex_words.wgsl`).
 const POSITION: u32 = 0u;
 const UV2: u32 = 8u;
-const NORMAL: u32 = 10u;
 const SPECULAR_Y: u32 = 14u;
 // The occlusion, the sky direction and the bounce's two words.
 const BAKED: vec2<u32> = vec2<u32>(16u, 20u);
@@ -59,9 +57,9 @@ fn skin(@builtin(global_invocation_id) id: vec3<u32>) {
     let at = params.vertex_start + i * STRIDE;
     if ((params.flags & 2u) != 0u) {
         let p = params.previous_start + i * 3u;
-        previous[p] = bitcast<f32>(vertices[at + POSITION]);
-        previous[p + 1u] = bitcast<f32>(vertices[at + POSITION + 1u]);
-        previous[p + 2u] = bitcast<f32>(vertices[at + POSITION + 2u]);
+        previous[p] = word(at + POSITION);
+        previous[p + 1u] = word(at + POSITION + 1u);
+        previous[p + 2u] = word(at + POSITION + 2u);
     }
     if ((params.flags & 1u) == 0u) {
         return;
@@ -90,6 +88,6 @@ fn skin(@builtin(global_invocation_id) id: vec3<u32>) {
     }
     vertices[at + UV2] = bitcast<u32>(params.seen.x);
     vertices[at + UV2 + 1u] = bitcast<u32>(params.seen.y);
-    let y = bitcast<f32>(vertices[at + SPECULAR_Y]);
+    let y = word(at + SPECULAR_Y);
     vertices[at + SPECULAR_Y] = bitcast<u32>(floor(y) + params.seen.z);
 }

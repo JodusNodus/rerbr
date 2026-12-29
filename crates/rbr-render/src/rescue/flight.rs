@@ -7,6 +7,7 @@
 //! [`DESCENT_START`], then a smoothstep down to the ground at [`LAND`]: no speed at the end of either.
 
 use glam::{Mat4, Quat, Vec2, Vec3};
+use rbr_math::math::smooth;
 
 pub const CRUISE_SPEED: f32 = 35.0;
 pub const CRUISE_END: f32 = 6.0;
@@ -28,11 +29,6 @@ const FLARE: f32 = 0.6;
 const SWAY: f32 = 0.02;
 const SETTLE: f32 = 3.0;
 const GRAVITY: f32 = 9.81;
-
-fn smoothstep(u: f32) -> f32 {
-    let u = u.clamp(0.0, 1.0);
-    u * u * (3.0 - 2.0 * u)
-}
 
 /// The horizontal distance still to fly at time `t`, metres.
 pub fn remaining(t: f32) -> f32 {
@@ -57,12 +53,12 @@ fn speed(t: f32) -> (f32, f32) {
     }
     let slow = OVER - CRUISE_END;
     let u = ((t - CRUISE_END) / slow).clamp(0.0, 1.0);
-    (CRUISE_SPEED * (1.0 - smoothstep(u)), -CRUISE_SPEED * 6.0 * u * (1.0 - u) / slow)
+    (CRUISE_SPEED * (1.0 - smooth(u)), -CRUISE_SPEED * 6.0 * u * (1.0 - u) / slow)
 }
 
 /// The share of the cruise height left at `t`.
 pub fn height_share(t: f32) -> f32 {
-    1.0 - smoothstep((t - DESCENT_START) / (LAND - DESCENT_START))
+    1.0 - smooth((t - DESCENT_START) / (LAND - DESCENT_START))
 }
 
 /// The main and tail rotors' turn at `t`, radians.

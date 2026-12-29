@@ -8,7 +8,7 @@
 use super::{
     density, patches, seen, smoothstep, tile_of, Field, Level, Light, BAND, COVER, DENSITY, FAR_SHARE, FULL, TILE,
 };
-use crate::gpu_util;
+use crate::gpu_util::{self, STORAGE, STORAGE_WRITE, UNIFORM};
 use crate::uploads::Uploads;
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec2, Vec3, Vec3Swizzles, Vec4};
@@ -397,21 +397,8 @@ impl Drop for Made {
 pub(crate) fn cards_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
     device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("grass cards"),
-        entries: &[storage_entry(0, wgpu::ShaderStages::VERTEX, true)],
+        entries: &[gpu_util::entry(0, wgpu::ShaderStages::VERTEX, STORAGE)],
     })
-}
-
-fn storage_entry(binding: u32, visibility: wgpu::ShaderStages, read_only: bool) -> wgpu::BindGroupLayoutEntry {
-    wgpu::BindGroupLayoutEntry {
-        binding,
-        visibility,
-        ty: wgpu::BindingType::Buffer {
-            ty: wgpu::BufferBindingType::Storage { read_only },
-            has_dynamic_offset: false,
-            min_binding_size: None,
-        },
-        count: None,
-    }
 }
 
 /// Whether `mesh` is the grass's draw for the GPU ([`super::add`]): a grass draw with no vertices.
@@ -501,12 +488,12 @@ impl Made {
         let light = Arc::new(light);
         let (jobs, done, workers) = spawn_workers(&field, &light);
         let tiles = POOL[usize::from(field.level == Level::Dense)];
-        let pool = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("grass pool"),
-            size: (tiles * TILE_WORDS * 4) as u64,
-            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        let pool = gpu_util::buffer(
+            device,
+            "grass pool",
+            (tiles * TILE_WORDS * 4) as u64,
+            wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+        );
         let (profiles, pieces) = field.pieces();
         let init = |label, contents: &[u8]| {
             wgpu::util::DeviceExt::create_buffer_init(
@@ -529,30 +516,17 @@ impl Made {
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("grass made"),
             entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: compute,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                },
-                storage_entry(1, compute, true),
-                storage_entry(2, compute, true),
-                storage_entry(3, compute, true),
-                storage_entry(4, compute, true),
-                storage_entry(5, compute, false),
-                storage_entry(6, compute, false),
+                gpu_util::entry(0, compute, UNIFORM),
+                gpu_util::entry(1, compute, STORAGE),
+                gpu_util::entry(2, compute, STORAGE),
+                gpu_util::entry(3, compute, STORAGE),
+                gpu_util::entry(4, compute, STORAGE),
+                gpu_util::entry(5, compute, STORAGE_WRITE),
+                gpu_util::entry(6, compute, STORAGE_WRITE),
             ],
         });
         let module = gpu_util::shader(device, "grass made", &source());
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("grass made"),
-            bind_group_layouts: &[Some(&layout)],
-            immediate_size: 0,
-        });
+        let pipeline_layout = gpu_util::pipeline_layout(device, "grass made", &[Some(&layout)]);
         let pipeline = |entry: &str| {
             device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: Some("grass made"),
@@ -565,14 +539,7 @@ impl Made {
         };
         let (generate, finish) = (pipeline("cs_generate"), pipeline("cs_finish"));
         let view = {
-            let buffer = |label, size: u64, usage| {
-                device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some(label),
-                    size,
-                    usage,
-                    mapped_at_creation: false,
-                })
-            };
+            let buffer = |label, size: u64, usage| gpu_util::buffer(device, label, size, usage);
             let copy = wgpu::BufferUsages::COPY_DST;
             let cull = buffer("grass cull", size_of::<Cull>() as u64, wgpu::BufferUsages::UNIFORM | copy);
             let tiles = buffer("grass tiles", (tiles * size_of::<Walk>()) as u64, wgpu::BufferUsages::STORAGE | copy);
@@ -610,14 +577,7 @@ impl Made {
             generate,
             finish,
             stats: std::env::var_os("RERBR_GRASS_STATS").map(|_| {
-                let usage = wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST;
-                let read = device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some("grass stats"),
-                    size: 4,
-                    usage,
-                    mapped_at_creation: false,
-                });
-                (device.clone(), read, std::cell::Cell::new(0))
+                (device.clone(), gpu_util::readback_buffer(device, "grass stats", 4), std::cell::Cell::new(0))
             }),
         }
     }
@@ -629,10 +589,8 @@ impl Made {
         let n = frame.get();
         frame.set(n + 1);
         if n % STATS_EVERY == 1 {
-            read.slice(..).map_async(wgpu::MapMode::Read, |_| ());
-            let _ = device.poll(wgpu::PollType::wait_indefinitely());
-            let cards = read.slice(..).get_mapped_range().map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
-            read.unmap();
+            let cards = gpu_util::read_buffer(device, read, bytemuck::pod_read_unaligned::<u32>)
+                .inspect_err(|e| eprintln!("grass made: {e}"));
             let candidates: u32 = walks.iter().map(|w| w.count).sum();
             let resident = self.resident.len();
             eprintln!(

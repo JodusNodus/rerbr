@@ -22,6 +22,8 @@
 //! The item's matrix places the type's mesh (its own space, y up) in the world's frame like an `objects.ens`
 //! transform. Layout read off Greece route_0 (120 types, 13394 items) and checked by the install tests: the counts, the
 //! boxes and the placements on the terrain.
+use rbr_formats::le;
+
 use crate::objects::Mat;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -85,9 +87,7 @@ pub fn parse(bytes: &[u8], references_xml: &str) -> Result<Trees, String> {
 }
 
 fn parse_v16(bytes: &[u8], references_xml: &str) -> Result<Trees, String> {
-    let u32_at = |at: usize| {
-        bytes.get(at..at + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])).ok_or("trees.bin: truncated")
-    };
+    let u32_at = |at: usize| le::u32_at(bytes, at).ok_or("trees.bin: truncated");
     let f32_at = |at: usize| u32_at(at).map(f32::from_bits);
     let (items, table) = (u32_at(0x30)? as usize, u32_at(0x3c)? as usize);
     if bytes.len() != table + items * ITEM_SIZE_V16 {
@@ -127,9 +127,7 @@ fn item_matrix(f: impl Fn(usize) -> Result<f32, &'static str>) -> Result<Mat, &'
 }
 
 fn parse_v12(bytes: &[u8]) -> Result<Trees, String> {
-    let u32_at = |at: usize| {
-        bytes.get(at..at + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])).ok_or("trees.bin: truncated")
-    };
+    let u32_at = |at: usize| le::u32_at(bytes, at).ok_or("trees.bin: truncated");
     let f32_at = |at: usize| u32_at(at).map(f32::from_bits);
     let boxes = |at: usize| -> Result<[f32; 6], String> {
         let mut b = [0.; 6];
@@ -147,10 +145,8 @@ fn parse_v12(bytes: &[u8]) -> Result<Trees, String> {
     for k in 0..types {
         let at = type_table + k * TYPE_SIZE;
         let name_at = u32_at(at)? as usize;
-        let name =
-            bytes.get(name_at..).and_then(|b| b.split(|&c| c == 0).next()).ok_or("trees.bin: name past the end")?;
         out.types.push(Type {
-            name: String::from_utf8_lossy(name).into_owned(),
+            name: le::c_str(bytes.get(name_at..).ok_or("trees.bin: name past the end")?),
             bounds: boxes(at + 8)?,
             count: u32_at(at + 36)?,
         });

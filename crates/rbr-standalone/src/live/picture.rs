@@ -4,65 +4,59 @@
 use rbr_formats::markers::{MarkerKey, TAG_FINISH, TAG_SPLIT, TAG_START};
 use rbr_formats::times::StageTimes;
 use rbr_formats::trk::DriveLineRecord;
+use rbr_gameplay::car_damage::CarriedDamage;
 use rbr_gameplay::driveline;
 use rbr_gameplay::game::Game;
 use rbr_gameplay::markers::{self, MarkerEvent, MarkerTicker, PaceCallout, FIRED};
 use rbr_gameplay::race_clock::RaceClock;
 use rbr_gameplay::result::Outcome;
-use rbr_physics::spring_damper::DamperSignal;
-use rbr_recording::damage::{self, Damage};
+use rbr_physics::step::read;
+use rbr_recording::damage::Damage;
 use rbr_recording::dash::{Dash, StackKey};
-use rbr_recording::detach;
+use rbr_recording::detach::{DoorAngle, PartPose};
 use rbr_recording::ffb::Steering;
 use rbr_recording::flow::Flow;
-use rbr_recording::hub;
-use rbr_recording::hud::RaceHud;
-use rbr_recording::live as records;
+use rbr_recording::gearbox::Gearbox;
+use rbr_recording::hub::Hub;
+use rbr_recording::hud::{Hud, RaceHud};
+use rbr_recording::live;
 use rbr_recording::pacenote::Callout;
-use rbr_recording::particles::{ENGINE_NOISE, EVENT_PAYLOAD_BYTES, EXHAUST, LIGHTS, PAYLOAD_BYTES};
-use rbr_recording::sound::{self, Sound, DAMPER_WORDS, MODEL_ANTI_LAG};
+use rbr_recording::particles::{Events, TyrePayloads, ENGINE_NOISE, EXHAUST, LIGHTS, PAYLOAD_BYTES};
+use rbr_recording::shift::ShiftPoints;
+use rbr_recording::sound::{self, FmodBlock, NgpSound, Sound, DAMPER_WORDS, MODEL_ANTI_LAG};
 use rbr_recording::splits::{Split, Splits};
-use rbr_recording::tyre::{self, Tyre};
+use rbr_recording::tyre::Tyre;
 
 use super::car_data::CarData;
 use crate::saves::Saves;
 use crate::stage::StageData;
 
-/// What the viewer draws from one answer's steps. A record that holds events is kept as its value, which
-/// [`Picture::drop_events`] clears; the others are the car's state, as the bytes the answer sends.
+/// What the viewer draws from one answer's steps: the car's state after them, and the events they emitted, which
+/// [`Picture::drop_events`] clears.
 #[derive(Clone, Default)]
 pub struct Picture {
     /// The car and wheel bytes.
     pub body: Vec<u8>,
-    /// HUD2, with the race clock.
-    pub hud: Vec<u8>,
-    pub damage: Vec<u8>,
-    /// PTC1: the tyre-particle payloads.
-    pub tyres: Vec<[u8; PAYLOAD_BYTES]>,
-    /// PEV1: the other particle signals, each its kind and payload.
-    pub events: Vec<(u32, [u8; EVENT_PAYLOAD_BYTES])>,
-    pub detached: Vec<u8>,
-    /// The attached doors' hinge angles (DOR1, [`rbr_physics::step::read::door_angles`]).
-    pub doors: Vec<u8>,
-    pub splits: Vec<u8>,
-    pub steering: Vec<u8>,
+    pub hud: Hud,
+    pub damage: Damage,
+    pub tyres: TyrePayloads,
+    pub events: Events,
+    pub detached: Vec<PartPose>,
+    pub doors: Vec<DoorAngle>,
+    pub splits: Splits,
+    pub steering: Steering,
     pub scenery: Vec<rbr_physics::step::read::InteractivePose>,
     pub sound: Sound,
-    /// PCN1: the pace-note callouts.
     pub pace: Vec<Callout>,
     pub dash: Dash,
-    /// FLW1: the race flow's events and where it stands.
     pub flow: Flow,
-    /// The tagged NSD1 record under NGP (NGP.dll's sound words), empty under 1.02.
-    pub ngp_sound: Vec<u8>,
-    /// GBX1: the gear ratios and the drive speed and SHF1: the shift points ([`CarData::gearbox_records`]).
-    pub gearbox: Vec<u8>,
-    /// HUB1: each tyre's `HubOffset` and the model's root (`car_hub`), then TYR1: its temperatures (`tyre_temperatures`).
-    pub hub: Vec<u8>,
-    /// The tagged FMB1 record: what NGP's FMOD block takes from the car beyond SND1 (`rbr_recording::sound::FmodBlock`).
-    pub fmod_block: Vec<u8>,
-    /// The tagged CDM1 record: the damage handler's carried words, for the HUD's car status.
-    pub carried: Vec<u8>,
+    pub ngp_sound: NgpSound,
+    pub gearbox: Gearbox,
+    pub shift: ShiftPoints,
+    pub hub: Hub,
+    pub tyre_temperatures: [Tyre; 4],
+    pub fmod_block: FmodBlock,
+    pub carried: CarriedDamage,
 }
 
 /// The split record after a step: the stage result's splits with the reference times (`rbr_recording::splits`).
@@ -94,61 +88,40 @@ pub fn split_record(game: &Game, stage: &StageData, saves: Option<&Saves>) -> Sp
     }
 }
 
-/// SND1's damper words and strut velocities for a frame: each wheel's emitted damper payload, falling back to its
-/// image words for a strut with no event ([`rbr_physics::step::read::damper_frame`]).
-pub fn damper_frame(
-    runner: &rbr_physics::step::runner::Runner,
-    events: &[(u32, DamperSignal)],
-) -> ([[u32; DAMPER_WORDS]; 4], [f32; 4]) {
-    rbr_physics::step::read::damper_frame(runner, events)
-}
-
 impl Picture {
     #[allow(clippy::too_many_arguments)]
     pub fn of(
         runner: &rbr_physics::step::runner::Runner,
         race: RaceHud,
-        splits: &Splits,
+        splits: Splits,
         interactive_handle_end: u32,
-        tyres: &[[u8; PAYLOAD_BYTES]],
+        tyres: Vec<[u8; PAYLOAD_BYTES]>,
         detach: &[(u32, u32)],
         dampers: ([[u32; DAMPER_WORDS]; 4], [f32; 4]),
     ) -> Self {
         let data = CarData::ngp(runner);
-        let damage = Damage { zones: rbr_physics::step::read::damage_zones(runner) };
         Self {
-            body: rbr_physics::step::read::frame_bytes(runner),
-            hud: data.hud(race).to_bytes(),
-            damage: damage.to_bytes(),
-            tyres: tyres.to_vec(),
-            detached: detach::to_bytes(&rbr_physics::step::read::detached_poses(runner, detach)),
-            doors: detach::door_angles_to_bytes(&rbr_physics::step::read::door_angles(runner)),
-            splits: splits.to_bytes(),
+            body: read::frame_bytes(runner),
+            hud: data.hud(race),
+            damage: Damage { zones: read::damage_zones(runner) },
+            tyres: TyrePayloads(tyres),
+            detached: read::detached_poses(runner, detach),
+            doors: read::door_angles(runner),
+            splits,
             steering: Steering {
-                force: rbr_physics::step::read::picture_steering_force(runner),
-                surface: Some(rbr_physics::step::read::surface_index(runner)),
-            }
-            .to_bytes(),
-            scenery: rbr_physics::step::read::interactive_poses(runner, interactive_handle_end),
-            sound: rbr_physics::step::read::sound_record(runner, dampers),
-            ngp_sound: rbr_physics::step::read::ngp_sound_record(runner),
-            gearbox: data.gearbox_records(),
-            hub: [hub::record(car_hub(runner)), tyre::record(tyre_temperatures(runner))].concat(),
-            fmod_block: {
-                let block = rbr_physics::step::read::fmod_block(runner);
-                let mut out = Vec::new();
-                records::write_record(&mut out, sound::FMB1, &block.to_bytes());
-                out
+                force: read::picture_steering_force(runner),
+                surface: Some(read::surface_index(runner)),
             },
-            carried: {
-                let mut out = Vec::new();
-                records::write_record(
-                    &mut out,
-                    damage::CDM1,
-                    &rbr_physics::step::read::carried_damage(runner).to_bytes(),
-                );
-                out
-            },
+            scenery: read::interactive_poses(runner, interactive_handle_end),
+            sound: read::sound_record(runner, dampers),
+            // The reader gives the whole record: its payload follows the tag and the length.
+            ngp_sound: live::from_payload(&read::ngp_sound_record(runner)[8..]).expect("an NSD1 record"),
+            gearbox: data.gearbox,
+            shift: data.shift,
+            hub: Hub { offsets: read::hub_offsets(runner), root: read::model_root(runner) },
+            tyre_temperatures: read::tyre_temperatures(runner),
+            fmod_block: read::fmod_block(runner),
+            carried: read::carried_damage(runner),
             ..Self::default()
         }
     }
@@ -157,8 +130,8 @@ impl Picture {
     /// the impacts, bushes, engine fires and rims on the ground, the sound's fires and speech codes, the callouts, the
     /// HUD's signals and the race flow's events. The engine's noise, the exhaust and the lamps are the car's state.
     pub fn drop_events(&mut self) {
-        self.tyres.clear();
-        self.events.retain(|(kind, _)| matches!(*kind, ENGINE_NOISE | EXHAUST | LIGHTS));
+        self.tyres.0.clear();
+        self.events.0.retain(|(kind, _)| matches!(*kind, ENGINE_NOISE | EXHAUST | LIGHTS));
         (self.sound.fires, self.sound.speech) = (0, 0);
         self.pace.clear();
         (self.dash.still, self.dash.problem) = (None, None);
@@ -177,66 +150,41 @@ impl Picture {
         car: &crate::physics::physical::Physical,
         model_origin: f32,
         race: RaceHud,
-        splits: &Splits,
+        splits: Splits,
     ) -> Self {
         use rerbr_car_contract::CarPhysics;
         let data = CarData::physical(car);
         let cg = car.car.body().cg;
         let root = [-cg[0], -cg[1], model_origin - cg[2]];
-        let hub = [hub::record(hub::Hub { offsets: [0.0; 4], root }), tyre::record(car.tyres())].concat();
         // The turbo words (shaft, boost, blow-off, anti-lag) are the engine model's telemetry.
         let mut sound = car.sound();
         let (telemetry, turbo) = car.car.engine_telemetry();
         if turbo {
             model_turbo(&mut sound, &telemetry);
         }
-        let mut fmod_block = Vec::new();
-        records::write_record(&mut fmod_block, sound::FMB1, &car.fmod_block().to_bytes());
         let (zones, carried) = match car.damage() {
             Some(d) => (d.dents(), d.carried()),
             None => ([0.0; rbr_recording::damage::ZONES], Default::default()),
         };
-        let mut carried_record = Vec::new();
-        records::write_record(&mut carried_record, damage::CDM1, &carried.to_bytes());
         Self {
             body: car.frame_bytes(),
-            hud: data.hud(race).to_bytes(),
-            damage: Damage { zones }.to_bytes(),
-            detached: detach::to_bytes(&[]),
-            doors: detach::door_angles_to_bytes(&car.doors()),
-            splits: splits.to_bytes(),
+            hud: data.hud(race),
+            damage: Damage { zones },
+            doors: car.doors().to_vec(),
+            splits,
             steering: car.steering(),
             scenery: car.prop_poses(),
             sound,
             ngp_sound: car.ngp_sound(),
-            gearbox: data.gearbox_records(),
-            hub,
-            fmod_block,
-            carried: carried_record,
+            gearbox: data.gearbox,
+            shift: data.shift,
+            hub: Hub { offsets: [0.0; 4], root },
+            tyre_temperatures: car.tyres(),
+            fmod_block: car.fmod_block(),
+            carried,
             ..Self::default()
         }
     }
-}
-
-/// NGP's tyres and model on its car, for HUB1.
-fn car_hub(runner: &rbr_physics::step::runner::Runner) -> hub::Hub {
-    hub::Hub { offsets: hub_offsets(runner), root: rbr_physics::step::read::model_root(runner) }
-}
-
-/// Each wheel's tyre `HubOffset` ([`rbr_physics::step::read::hub_offsets`]); 0 for a wheel not built.
-pub fn hub_offsets(runner: &rbr_physics::step::runner::Runner) -> [f32; 4] {
-    rbr_physics::step::read::hub_offsets(runner)
-}
-
-/// Each wheel's tyre temperatures and wear for the HUD (TYR1)
-/// ([`rbr_physics::step::read::tyre_temperatures`]); zeros for a wheel not built.
-pub fn tyre_temperatures(runner: &rbr_physics::step::runner::Runner) -> [Tyre; 4] {
-    rbr_physics::step::read::tyre_temperatures(runner)
-}
-
-/// The gear the HUD shows ([`rbr_physics::step::read::hud_gear`]).
-pub fn hud_gear(runner: &rbr_physics::step::runner::Runner) -> u32 {
-    rbr_physics::step::read::hud_gear(runner)
 }
 
 /// The 1.02 sim's turbo speed over the model's on one drive, so the whine keeps the pitch range `rbr-sound`'s constants
@@ -394,15 +342,15 @@ mod tests {
     use rbr_physics::mem::Mem;
     use rbr_physics::spring_damper::DamperSignal;
     use rbr_physics::step::runner::CAR_PTR;
-    use rbr_recording::particles::RIM;
+    use rbr_recording::particles::{EVENT_PAYLOAD_BYTES, RIM};
     use rbr_recording::sound::{CAR_WHEELS, WHEEL_STRUT, WHEEL_STRUT_VELOCITY};
 
     #[test]
     fn dropping_the_events_keeps_the_car_s_state() {
-        let kinds = |p: &Picture| p.events.iter().map(|(kind, _)| *kind).collect::<Vec<_>>();
+        let kinds = |p: &Picture| p.events.0.iter().map(|(kind, _)| *kind).collect::<Vec<_>>();
         let mut picture = Picture {
-            tyres: vec![[1; PAYLOAD_BYTES]],
-            events: (1..=RIM).map(|kind| (kind, [0; EVENT_PAYLOAD_BYTES])).collect(),
+            tyres: TyrePayloads(vec![[1; PAYLOAD_BYTES]]),
+            events: Events((1..=RIM).map(|kind| (kind, [0; EVENT_PAYLOAD_BYTES])).collect()),
             sound: Sound { speed: 9.0, fires: 1, speech: 1 << 8, ..Sound::default() },
             pace: vec![Callout::default()],
             dash: Dash { water: 88.0, still: Some([6, 3]), problem: Some(4), callouts: vec![50.0], ..Dash::default() },
@@ -411,7 +359,7 @@ mod tests {
         };
         picture.drop_events();
         assert_eq!(kinds(&picture), [ENGINE_NOISE, EXHAUST, LIGHTS]);
-        assert!(picture.tyres.is_empty() && picture.pace.is_empty());
+        assert!(picture.tyres.0.is_empty() && picture.pace.is_empty());
         assert_eq!(picture.sound, Sound { speed: 9.0, ..Sound::default() });
         assert_eq!(picture.dash, Dash { water: 88.0, ..Dash::default() });
         assert_eq!(picture.flow, Flow::default());

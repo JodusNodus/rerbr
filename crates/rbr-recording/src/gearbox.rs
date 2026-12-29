@@ -13,18 +13,11 @@
 //! ```
 //!
 //! So the engine speed in gear `g` with the clutch engaged is about `ratios[g] * drive_speed`.
-//!
-//! It is one of the tagged records (`crate::live`), so a reader that does not know it skips it by its length.
 
-use std::io;
+use crate::live::{put, put_floats, Fields, Record};
 
-use crate::{sized, word};
-
-/// The tag.
-pub const GBX1: [u8; 4] = *b"GBX1";
 /// The ratios the record holds.
 pub const GEARS: usize = 9;
-const PAYLOAD_BYTES: usize = 8 + 4 * GEARS;
 
 /// One gearbox record.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -40,41 +33,30 @@ impl Gearbox {
         let ratio = *self.ratios.get(usize::from(gear)).filter(|_| u32::from(gear) < self.count)?;
         Some((ratio * self.drive_speed).abs())
     }
+}
 
-    /// The record.
-    pub fn to_bytes(&self) -> Vec<u8> {
-        let mut payload = Vec::with_capacity(PAYLOAD_BYTES);
-        payload.extend_from_slice(&self.drive_speed.to_le_bytes());
-        payload.extend_from_slice(&self.count.to_le_bytes());
-        self.ratios.iter().for_each(|r| payload.extend_from_slice(&r.to_le_bytes()));
-        crate::live::record(GBX1, &payload)
+impl Record for Gearbox {
+    const TAG: [u8; 4] = *b"GBX1";
+
+    fn write(&self, out: &mut Vec<u8>) {
+        put(out, [self.drive_speed.to_bits(), self.count]);
+        put_floats(out, self.ratios);
     }
 
-    /// Reads the record's payload (the bytes after its tag and length, `crate::live::read_records`).
-    pub fn from_payload(payload: &[u8]) -> io::Result<Gearbox> {
-        let payload: &[u8; PAYLOAD_BYTES] = sized(payload, format!("a gearbox record of {} bytes", payload.len()))?;
-        Ok(Gearbox {
-            drive_speed: f32::from_bits(word(payload, 0)),
-            count: word(payload, 1),
-            ratios: std::array::from_fn(|g| f32::from_bits(word(payload, 2 + g))),
-        })
+    fn read(payload: &mut Fields) -> Option<Self> {
+        Some(Gearbox { drive_speed: payload.f32()?, count: payload.u32()?, ratios: payload.f32s()? })
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::live::tests::round_trip;
 
     #[test]
     fn a_record_round_trips() {
         let record = Gearbox { drive_speed: 42.5, count: 7, ratios: [-3.5, 0.0, 3.2, 2.1, 1.5, 1.2, 1.0, 0.0, 0.0] };
-        let mut out = record.to_bytes();
-        out.extend_from_slice(b"SCN1");
-        let records = crate::live::read_records(&mut &out[..]).unwrap();
-        assert_eq!(records.len(), 1);
-        assert_eq!(records[0].0, GBX1);
-        assert_eq!(Gearbox::from_payload(&records[0].1).unwrap(), record);
-        assert!(Gearbox::from_payload(&[0; 4]).is_err());
+        assert_eq!(round_trip(&record).len(), 44);
         assert_eq!(record.engine_speed(0), Some(148.75));
         assert_eq!(record.engine_speed(3), Some(2.1 * 42.5));
         assert_eq!(record.engine_speed(7), None);

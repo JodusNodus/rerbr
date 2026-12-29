@@ -68,8 +68,8 @@ pub fn write(mut live: Live, stage: &StageData, recording: &Path, out: &Path) ->
                     diverged = Some(live.next_step());
                 }
             }
-            let length = records.iter().map(|r| r.len()).sum::<usize>() as u32;
-            [&live.next_step().to_le_bytes()[..], &length.to_le_bytes(), &records[0], &records[1]]
+            let records = records.to_bytes();
+            [&live.next_step().to_le_bytes()[..], &(records.len() as u32).to_le_bytes(), &records]
                 .iter()
                 .try_for_each(|bytes| file.write_all(bytes))
                 .map_err(|e| format!("{}: {e}", out.display()))?;

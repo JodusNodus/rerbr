@@ -669,8 +669,9 @@ impl Map {
 pub const WEARS: [&str; 3] = ["new", "normal", "worn"];
 
 /// Whether to use the game's computed tyre, or a tyre selected by the player.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum TyreChoice {
+    #[default]
     Auto,
     Fixed(u32),
 }

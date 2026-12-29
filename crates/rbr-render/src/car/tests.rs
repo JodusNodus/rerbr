@@ -1,5 +1,5 @@
 use super::*;
-use crate::stage::{Draw, FaceRole, Layer, Lod};
+use crate::stage::{testing, Draw, FaceRole, Layer, Lod};
 use rbr_formats::{ini, sgc};
 use rbr_recording::detach;
 
@@ -190,24 +190,14 @@ fn a_damaged_panel_moves_by_its_placed_delta_and_scrapes() {
 
 #[test]
 fn the_glass_gets_an_inner_side_drawn_before_it() {
-    let vertex = |position: [f32; 3]| Vertex { position, normal: [0.0, 0.0, 1.0], ..bytemuck::Zeroable::zeroed() };
+    let vertex = |position: [f32; 3]| Vertex { position, normal: [0.0, 0.0, 1.0], ..Default::default() };
     let mesh = |glass: bool| {
         let role = if glass { FaceRole::Glass } else { FaceRole::Body };
         let shade = Shade { role, ..Shade::default() };
         let pass = if glass { Pass::Blended } else { Pass::Opaque };
-        Mesh {
-            layer: Layer::Blended,
-            bounds: None,
-            cell: None,
-            vertices: vec![vertex([0.0; 3]), vertex([1.0, 0.0, 0.0]), vertex([0.0, 1.0, 0.0])],
-            indices: vec![0, 1, 2],
-            draws: vec![Draw {
-                indices: 0..3,
-                state: draw_state(None, None, None, pass, Some(shade)),
-                lod: Lod::Always,
-            }],
-            sun_cascades: true,
-        }
+        let vertices = vec![vertex([0.0; 3]), vertex([1.0, 0.0, 0.0]), vertex([0.0, 1.0, 0.0])];
+        let state = draw_state(None, None, None, pass, Some(shade));
+        Mesh { layer: Layer::Blended, ..testing::mesh(vertices, vec![0, 1, 2], state) }
     };
     let crack = MeshDamage { crack: Some(damage::Crack { window: 0, high: false }), ..MeshDamage::default() };
     let mut car = Car {
@@ -266,8 +256,7 @@ fn passes_and_lists_follow_class_and_opacity() {
 
 #[test]
 fn skip_reasons_follow_name_and_part() {
-    let parts = ini::parse("[e_wheel_gravel_lf]\r\nFaceBlock0_Shader = CarTire\r\nFaceBlock0_Material = m\r\n[e_light_lf]\r\nFaceBlock0_Shader = CarLight\r\nFaceBlock0_Material = m\r\nSwitch = true\r\nSwitchBox = light_lf\r\nPredicate = on\r\n[e_light_lf_off]\r\nFaceBlock0_Shader = CarLight\r\nFaceBlock0_Material = m\r\nSwitch = true\r\nSwitchBox = light_lf\r\nPredicate = off\r\n[e_box_off]\r\nFaceBlock0_Shader = CarLight\r\nFaceBlock0_Material = m\r\nSwitch = true\r\nSwitchBox = horn\r\nPredicate = off\r\n[e_sparewheelstrap_snow]\r\nFaceBlock0_Shader = CarTextureNoDirt\r\nFaceBlock0_Material = m\r\n[e_empty]\r\nSwitch = false\r\n[e_body]\r\nFaceBlock0_Shader = CarPaint\r\nFaceBlock0_Material = m\r\n")
-        .unwrap();
+    let parts = ini::sections("[e_wheel_gravel_lf]\r\nFaceBlock0_Shader = CarTire\r\nFaceBlock0_Material = m\r\n[e_light_lf]\r\nFaceBlock0_Shader = CarLight\r\nFaceBlock0_Material = m\r\nSwitch = true\r\nSwitchBox = light_lf\r\nPredicate = on\r\n[e_light_lf_off]\r\nFaceBlock0_Shader = CarLight\r\nFaceBlock0_Material = m\r\nSwitch = true\r\nSwitchBox = light_lf\r\nPredicate = off\r\n[e_box_off]\r\nFaceBlock0_Shader = CarLight\r\nFaceBlock0_Material = m\r\nSwitch = true\r\nSwitchBox = horn\r\nPredicate = off\r\n[e_sparewheelstrap_snow]\r\nFaceBlock0_Shader = CarTextureNoDirt\r\nFaceBlock0_Material = m\r\n[e_empty]\r\nSwitch = false\r\n[e_body]\r\nFaceBlock0_Shader = CarPaint\r\nFaceBlock0_Material = m\r\n");
     assert_eq!(part_for("ghost_external", &parts, SURFACE).unwrap_err(), Skip::Ghost);
     assert_eq!(part_for("texture_dirtmap", &parts, SURFACE).unwrap_err(), Skip::Overlay);
     assert_eq!(part_for("Plane_body", &parts, SURFACE).unwrap_err(), Skip::Plane);
@@ -350,7 +339,7 @@ fn a_set_draws_the_part_a_model_holds_once() {
 fn a_personal_camera_looking_out_the_side_is_not_taken() {
     let section = |pos: &str, target: &str| {
         let text = format!("[Cam_internal]\nPos = {pos}\nTarget = {target}\n");
-        ini::parse(&text).unwrap().remove(0)
+        ini::sections(&text).remove(0)
     };
     // The Porsche 911 GT3 RS (2010) RGT pack's: 60 degrees left.
     assert!(!looks_ahead(&section("-0.572096 0.787231 -0.881491", "3.9079 0.826193 -3.50321")));
@@ -358,29 +347,21 @@ fn a_personal_camera_looking_out_the_side_is_not_taken() {
     assert!(looks_ahead(&section("0.35 0.897231 -0.901491", "0.35 0.806193 -3.50321")));
     assert!(looks_ahead(&section("0 0.9 -0.9", "0.5 0.9 -3.5")));
     // Without a place, as it is.
-    assert!(looks_ahead(&ini::parse("[Cam_internal]\nFOV = 1\n").unwrap().remove(0)));
+    assert!(looks_ahead(&ini::sections("[Cam_internal]\nFOV = 1\n").remove(0)));
 }
 
 #[test]
 fn a_second_sets_normal_map_moves_with_its_textures() {
     let key = |index| TextureRef { set: TextureSet::Car, index };
-    let vertex = |position: [f32; 3]| Vertex { position, normal: [0.0, 0.0, 1.0], ..bytemuck::Zeroable::zeroed() };
+    let vertex = |position: [f32; 3]| Vertex { position, normal: [0.0, 0.0, 1.0], ..Default::default() };
     let texture = StageTexture { request: "t".to_owned(), image: None, glow: None };
     let car = |diffuse: u32, normal: u32| Car {
         name: "x".to_owned(),
-        meshes: vec![Mesh {
-            layer: Layer::Solid,
-            bounds: None,
-            cell: None,
-            vertices: vec![vertex([0.0; 3]), vertex([1.0, 0.0, 0.0]), vertex([0.0, 1.0, 0.0])],
-            indices: vec![0, 1, 2],
-            draws: vec![Draw {
-                indices: 0..3,
-                state: draw_state(Some(key(diffuse)), None, Some(key(normal)), Pass::Opaque, None),
-                lod: Lod::Always,
-            }],
-            sun_cascades: true,
-        }],
+        meshes: vec![testing::mesh(
+            vec![vertex([0.0; 3]), vertex([1.0, 0.0, 0.0]), vertex([0.0, 1.0, 0.0])],
+            vec![0, 1, 2],
+            draw_state(Some(key(diffuse)), None, Some(key(normal)), Pass::Opaque, None),
+        )],
         damage: vec![MeshDamage::default()],
         lamp_points: Vec::new(),
         textures: BTreeMap::from([(key(diffuse), texture.clone()), (key(normal), texture.clone())]),
@@ -425,19 +406,7 @@ fn a_needle_is_lit_with_its_dials() {
         std::fs::write(folder.join(file), rbr_formats::dds::rgba8_file(4, 4, &[at; 64])).unwrap();
     }
     let data = Data::new(&install, None);
-    let mesh = |key| Mesh {
-        layer: Layer::Solid,
-        bounds: None,
-        cell: None,
-        vertices: Vec::new(),
-        indices: Vec::new(),
-        draws: vec![Draw {
-            indices: 0..0,
-            state: draw_state(Some(key), None, None, Pass::Opaque, None),
-            lod: Lod::Always,
-        }],
-        sun_cascades: true,
-    };
+    let mesh = |key| testing::mesh(Vec::new(), Vec::new(), draw_state(Some(key), None, None, Pass::Opaque, None));
     let needle = MeshDamage { needle: Some(0), ..MeshDamage::default() };
     let worn = |dials: &str| {
         let mut textures = files::Textures::new(&data);

@@ -11,6 +11,7 @@ use super::letters;
 use super::tread::Tread;
 use super::Kind;
 use rbr_formats::dds;
+use rbr_math::math::smooth;
 
 /// The name on the wall: ours, no maker's.
 pub const MAKER: &str = "RERBR";
@@ -230,12 +231,6 @@ pub fn wall(kind: Kind) -> [Map; 2] {
         }
     }
     canvas.maps()
-}
-
-/// 0 below 0, 1 above 1, a smooth step between.
-fn smooth(t: f32) -> f32 {
-    let t = t.clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
 }
 
 /// A triangle wave of period 1 from -1 to 1.

@@ -17,6 +17,8 @@
 //! resolve. `ROK+` and `RBK+` (rock, 14 areas) inherit `TRM_`, the hard class, and stay DiRT Rally's 49.
 //! DiRT Rally has its own `GD2`/`GM2` and no materials file ([`rbr`]).
 
+use rbr_formats::le::cstr_at;
+
 /// The kind of ground a code stands for, before the stage's own default is known.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Surface {
@@ -38,9 +40,8 @@ impl Materials {
     pub fn parse(bytes: &[u8]) -> Materials {
         const TAG: &[u8] = b"MATERIAL\0";
         let text = |at: usize| -> Option<(&str, usize)> {
-            let end = at + bytes.get(at..)?.iter().position(|&c| c == 0)?;
-            let s = std::str::from_utf8(&bytes[at..end]).ok()?;
-            (s.bytes().all(|c| (0x20..0x7f).contains(&c))).then_some((s, end + 1))
+            let s = std::str::from_utf8(cstr_at(bytes, at)?).ok()?;
+            (s.bytes().all(|c| (0x20..0x7f).contains(&c))).then_some((s, at + s.len() + 1))
         };
         let mut map = std::collections::HashMap::new();
         for at in (1..bytes.len().saturating_sub(TAG.len())).filter(|&i| bytes[i..].starts_with(TAG)) {
@@ -208,25 +209,9 @@ pub fn weathers(id: u8) -> [u8; 3] {
     }
 }
 
-/// The stage's `physics=`: snow where over half of the drive lies on snow ids, else gravel where over half lies on
-/// gravel or dirt, else tarmac. `along` pairs a surface id with the length of road it covers.
+/// `rbr_btb_writer::surfaces::physics_of` with the gravel and dirt ids a DiRT Rally road can have.
 pub fn physics(along: impl IntoIterator<Item = (u8, f64)>) -> &'static str {
-    let (mut snow, mut loose, mut all) = (0., 0., 0.);
-    for (id, length) in along {
-        all += length;
-        if matches!(id, 101..=103 | 117..=119) {
-            snow += length;
-        } else if matches!(id, 1..=23 | 33..=35 | 41..=43 | 49..=51 | 133..=151) {
-            loose += length;
-        }
-    }
-    if snow * 2. > all {
-        "snow"
-    } else if loose * 2. > all {
-        "gravel"
-    } else {
-        "tarmac"
-    }
+    rbr_btb_writer::surfaces::physics_of(along, |id| matches!(id, 1..=23 | 33..=35 | 41..=43 | 49..=51 | 133..=151))
 }
 
 /// The stage's road surface for [`Surface::Default`] by its `physics=`.

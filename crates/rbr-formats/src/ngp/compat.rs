@@ -186,15 +186,14 @@ impl Report {
 
 /// The `PhysicsRevision_NGP` of the `physics.rbz` at `path` (`Physics/physics.lsp`): 778 for 7.4.778.
 pub fn physics_revision(path: &Path) -> Result<Option<u32>, String> {
-    use std::io::Read;
-    let mut zip = crate::rbz::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let mut text = String::new();
-    crate::rbz::by_name_in(path, &mut zip, "Physics/physics.lsp")
-        .map_err(|e| format!("{}: {e}", path.display()))?
-        .read_to_string(&mut text)
-        .map_err(|e| format!("{}: {e}", path.display()))?;
-    let mut words = text.split_whitespace().skip_while(|w| *w != "PhysicsRevision_NGP");
-    Ok(words.nth(1).and_then(|n| n.parse().ok()))
+    let lsp = crate::rbz::read_from(path, "Physics/physics.lsp")?;
+    Ok(revision(std::str::from_utf8(&lsp).map_err(|e| format!("{}: {e}", path.display()))?))
+}
+
+/// The number after `PhysicsRevision_NGP` in a `physics.lsp`.
+pub fn revision(lsp: &str) -> Option<u32> {
+    let mut words = lsp.split_whitespace().skip_while(|w| *w != "PhysicsRevision_NGP");
+    words.nth(1)?.parse().ok()
 }
 
 #[cfg(test)]

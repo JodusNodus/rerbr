@@ -72,14 +72,7 @@ impl SunMask {
             entries: &[
                 texture_entry(0, TEXTURE),
                 texture_entry(1, depth_binding()),
-                texture_entry(
-                    5,
-                    wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                        view_dimension: wgpu::TextureViewDimension::D2Array,
-                        multisampled: false,
-                    },
-                ),
+                texture_entry(5, gpu_util::unfiltered(wgpu::TextureViewDimension::D2Array)),
             ],
         });
         let passes = Some({

@@ -412,7 +412,7 @@ fn sound_def(ingame: &[rbr_formats::ini::Section], name: &str) -> SoundDef {
 pub(crate) fn amps(data: &Data) -> Result<Amps, String> {
     let Some(ini) = data.resolve("audio.ini") else { return Ok(Amps::PATCH_1_02) };
     let bytes = std::fs::read(&ini).map_err(|e| format!("{}: {e}", ini.display()))?;
-    Ok(Amps::read(&audio::parse_ini(&bytes).map_err(|e| format!("audio.ini: {e}"))?))
+    Ok(Amps::read(&audio::parse_ini(&bytes)))
 }
 
 /// `RERBR_OUR_SOUNDS=1`: our embedded set plays the retail voices even with `audio.dat` present (ours; read once

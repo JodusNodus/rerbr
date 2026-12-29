@@ -6,14 +6,18 @@
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec3};
 
-use crate::gpu_util;
-use crate::renderer::{LampUniform, DEPTH_FORMAT, MAX_LAMPS};
+use crate::gpu_util::{self, UNIFORM};
+use crate::renderer::{LampUniform, MAX_LAMPS};
 use crate::tyre_marks;
 use crate::uploads::Uploads;
 
 /// The shader of [`SkidPass::tyres`].
-const TYRE_SHADER: &str =
-    concat!(include_str!("skidmarks.wgsl"), include_str!("tyre_marks.wgsl"), include_str!("lamps.wgsl"));
+const TYRE_SHADER: &str = concat!(
+    include_str!("skidmarks.wgsl"),
+    include_str!("tyre_marks.wgsl"),
+    include_str!("lamps.wgsl"),
+    include_str!("colour.wgsl")
+);
 #[cfg(test)]
 crate::shader_check::wgsl_builds!(the_tyre_marks_shader_builds, TYRE_SHADER);
 
@@ -71,22 +75,9 @@ impl SkidPass {
         let view = gpu_util::uniform_buffer(device, "skid marks view", size_of::<ViewUniform>());
         let frame_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("skid marks frame"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                },
-                count: None,
-            }],
+            entries: &[gpu_util::entry(0, wgpu::ShaderStages::VERTEX_FRAGMENT, UNIFORM)],
         });
-        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("skid marks"),
-            bind_group_layouts: &[Some(&frame_layout)],
-            immediate_size: 0,
-        });
+        let layout = gpu_util::pipeline_layout(device, "skid marks", &[Some(&frame_layout)]);
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("skid marks"),
             layout: Some(&layout),
@@ -98,11 +89,8 @@ impl SkidPass {
             },
             primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleList, ..Default::default() },
             depth_stencil: Some(wgpu::DepthStencilState {
-                format: DEPTH_FORMAT,
-                depth_write_enabled: Some(false),
-                depth_compare: Some(wgpu::CompareFunction::GreaterEqual),
-                stencil: Default::default(),
                 bias: wgpu::DepthBiasState { constant: 8, slope_scale: 2.0, clamp: 0.0 },
+                ..gpu_util::depth_state(false, wgpu::CompareFunction::GreaterEqual)
             }),
             multisample: Default::default(),
             fragment: Some(wgpu::FragmentState {
@@ -169,12 +157,12 @@ impl SkidPass {
 }
 
 fn vertex_buffer(device: &wgpu::Device, capacity: u32) -> wgpu::Buffer {
-    device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("skid marks"),
-        size: capacity as u64 * VERTEX_FLOATS * 4,
-        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    })
+    gpu_util::buffer(
+        device,
+        "skid marks",
+        capacity as u64 * VERTEX_FLOATS * 4,
+        wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+    )
 }
 
 fn vertex_layout() -> wgpu::VertexBufferLayout<'static> {

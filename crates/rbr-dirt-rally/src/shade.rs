@@ -16,6 +16,7 @@
 use crate::material::{self, Material};
 use crate::mesh::Mesh;
 use crate::texture::Library;
+use rbr_btb_writer::geometry::{length, sub};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
@@ -52,20 +53,6 @@ pub struct Shader {
     details: HashMap<String, Option<Arc<Vec<u8>>>>,
     normals: HashMap<String, Option<Arc<Vec<u8>>>>,
     blended: HashMap<String, Option<Arc<Vec<u8>>>>,
-}
-
-type V3 = [f64; 3];
-
-fn sub(a: V3, b: V3) -> V3 {
-    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
-}
-
-fn dot(a: V3, b: V3) -> f64 {
-    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-}
-
-fn length(a: V3) -> f64 {
-    dot(a, a).sqrt()
 }
 
 /// Whether each triangle of `m` joins distant parts of the atlas (its corners belong to different islands): some edge

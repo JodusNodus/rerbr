@@ -187,6 +187,11 @@ pub fn parse(text: &str) -> Result<Vec<Node>, ParseError> {
     Parser { bytes: text.as_bytes(), pos: 0, line: 1, col: 1 }.parse_document()
 }
 
+/// `atof` as the physics stores it: the text read as a double, then rounded to a float.
+pub fn atof(t: &str) -> f32 {
+    t.parse::<f64>().unwrap_or(0.0) as f32
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

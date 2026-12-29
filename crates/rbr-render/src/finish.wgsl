@@ -106,9 +106,9 @@ fn finish_mirror(v: VertexOut, n: vec3<f32>, view: vec3<f32>, gloss: f32, open: 
         seen = paint_surroundings(r, level);
     } else {
         // The probes', which hold no sun: the cube's lit the Saxo's battery plate white in the roof's shade.
-        seen = ungraded(cabin_outside(r, level, car_cells()));
+        seen = to_display(cabin_outside(r, level, car_cells()));
     }
-    let grey = vec3<f32>(dot(seen, vec3<f32>(0.2126, 0.7152, 0.0722)));
+    let grey = vec3<f32>(luminance(seen));
     var mirror = mix(seen, grey, CABIN_NEUTRAL * environment.w) * environment.rgb;
     if (finish_kind() == 4u) {
         // DiRT gates in linear light, as the lit colour is before its tone curve.

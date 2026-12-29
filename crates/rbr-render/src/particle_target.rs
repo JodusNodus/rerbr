@@ -83,75 +83,48 @@ impl ParticleTarget {
         let attachment = wgpu::TextureUsages::RENDER_ATTACHMENT;
         let colour = texture("particles' target", SCENE_FORMAT, attachment);
         let reduced_depth = texture("particles' depth", DEPTH_FORMAT, attachment);
-        let float = wgpu::BindingType::Texture {
-            sample_type: wgpu::TextureSampleType::Float { filterable: false },
-            view_dimension: wgpu::TextureViewDimension::D2,
-            multisampled: false,
-        };
+        let float = gpu_util::unfiltered(wgpu::TextureViewDimension::D2);
         let layout = gpu_util::layout(device, "particles' target", &[depth_binding(), depth_binding(), float]);
         let views = [depth, &reduced_depth, &colour].map(wgpu::BindingResource::TextureView);
         let group = gpu_util::bind_group(device, "particles' target", &layout, &views);
         let full_layout = gpu_util::layout(device, "particles' depth", &[depth_binding()]);
         let full = gpu_util::bind_group(device, "particles' depth", &full_layout, &[views[0].clone()]);
         let shader = gpu_util::shader(device, "particles' target", SHADER);
-        let pipeline = |label, layout, fragment, target: Option<Option<wgpu::ColorTargetState>>, depth| {
-            let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some(label),
-                bind_group_layouts: &[Some(layout)],
-                immediate_size: 0,
-            });
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(label),
-                layout: Some(&layout),
-                vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: Some("vs_full"),
-                    compilation_options: Default::default(),
-                    buffers: &[],
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &shader,
-                    entry_point: Some(fragment),
-                    compilation_options: Default::default(),
-                    targets: target.as_slice(),
-                }),
-                primitive: Default::default(),
-                depth_stencil: depth,
-                multisample: Default::default(),
-                multiview_mask: None,
-                cache: None,
-            })
-        };
-        let reduce = pipeline(
-            "particles' depth",
-            &full_layout,
-            "fs_depth",
-            None,
-            Some(wgpu::DepthStencilState {
-                format: DEPTH_FORMAT,
-                depth_write_enabled: Some(true),
-                depth_compare: Some(wgpu::CompareFunction::Always),
-                stencil: Default::default(),
-                bias: Default::default(),
+        let reduce = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("particles' depth"),
+            layout: Some(&gpu_util::pipeline_layout(device, "particles' depth", &[Some(&full_layout)])),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_full"),
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_depth"),
+                compilation_options: Default::default(),
+                targets: &[],
             }),
-        );
+            primitive: Default::default(),
+            depth_stencil: Some(gpu_util::depth_state(true, wgpu::CompareFunction::Always)),
+            multisample: Default::default(),
+            multiview_mask: None,
+            cache: None,
+        });
         // The frame times the transmittance plus the particles' light, the coverage added to its alpha (the glass
         // mask, which keeps the composite's fog off them) as the particles drawn at the frame's size do.
-        let over = wgpu::BlendComponent {
-            src_factor: wgpu::BlendFactor::One,
-            dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
-            operation: wgpu::BlendOperation::Add,
-        };
-        let composite = pipeline(
+        let composite = gpu_util::full_screen_pipeline(
+            device,
             "particles' composite",
-            &layout,
-            "fs_composite",
-            Some(Some(wgpu::ColorTargetState {
+            &shader,
+            ("vs_full", "fs_composite"),
+            &[&layout],
+            &[Some(wgpu::ColorTargetState {
                 format: SCENE_FORMAT,
-                blend: Some(wgpu::BlendState { color: over, alpha: over }),
+                blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
                 write_mask: wgpu::ColorWrites::ALL,
-            })),
-            None,
+            })],
+            &[],
         );
         Some(ParticleTarget {
             size,

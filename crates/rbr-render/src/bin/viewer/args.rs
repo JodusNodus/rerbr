@@ -6,20 +6,21 @@ use rbr_input::bindings::Bindings;
 use rbr_input::ffb;
 use rbr_input::nav::Nav;
 use rbr_input::shifter::CarBox;
+use rbr_recording::replay::{has, value};
 use rbr_render::atmosphere::{Clouds, Fog, Rain};
 use rbr_render::camera::FreeFly;
+use rbr_render::car::LightPod;
 use rbr_render::coords;
 use rbr_render::damage::{self, Zones};
 use rbr_render::ghost;
-use rbr_render::glass;
-use rbr_render::hud::layout::{Layout, SCALES};
-use rbr_render::hud::model::STACK_MAX;
-use rbr_render::hud::pace::{CardMode, PaceCard, CARD_SCALES};
-use rbr_render::hud::Parts;
+use rbr_render::glass::model::Switch;
+use rbr_render::grade_chart::Facing;
+use rbr_render::hud;
 use rbr_render::mirrors::Rate;
+use rbr_render::options::{named, Flag};
 use rbr_render::playback::CHASE_FOV_DEGREES;
 use rbr_render::present::Present;
-use rbr_render::relight;
+use rbr_render::relight::Moment;
 use rbr_render::renderer::{AntiAliasing, CockpitLighting, DebugView, Detail, Enhance, ReflectionScale, Reflections};
 use rbr_render::stage::{Selection, Sky, Wear, Weather};
 use rbr_render::triple::{Curved, Rig, Screens};
@@ -140,7 +141,7 @@ pub struct Args {
     pub clock: Option<f32>,
     /// `--sun WORD`: the sun where a moment of the day puts it (`relight::Moment`, best light and golden hour where the sun reaches the
     /// stage's road, `relight::Clock::best`); `--clock` over it.
-    pub sun: Option<relight::Moment>,
+    pub sun: Option<Moment>,
     pub relight: bool,
     /// `--fog off|light|heavy`: our fog over the section's (`Atmosphere::fog`).
     pub fog: Option<Fog>,
@@ -209,23 +210,22 @@ pub struct Args {
     /// `--hide-wheel`: the cockpit's steering wheel is not drawn.
     pub hide_wheel: bool,
     /// `--light-pod`: when the car wears its lamp pod and extra lamps.
-    pub light_pod: rbr_render::car::LightPod,
+    pub light_pod: LightPod,
     /// `--chart camera|up`: a colour chart in the view, facing the eye or lying flat (`rbr_render::grade_chart`).
-    pub chart: Option<rbr_render::grade_chart::Facing>,
+    pub chart: Option<Facing>,
     /// `--light`: a screenshot also writes the light it showed, cd/m2, and the eye's adaptation
     /// (`rbr_render::renderer::Light`).
     pub light: bool,
     /// The engine's reflections follow the roadside (`rbr_render::roadside`); `--no-roadside` keeps 1.02's.
     pub roadside: bool,
-    /// `--wipers`: the wiper switch at the start (`glass::model::Switch`).
-    pub wipers: glass::model::Switch,
+    /// `--wipers`: the wiper switch at the start (`Switch`).
+    pub wipers: Switch,
     /// `--look-back`: the screenshot's chases look behind the car.
     pub look_back: bool,
     /// `--pause-menu MOVES`: the screenshot shows the pause menu, opened and then moved through `MOVES` (`u` up, `d`
     /// down, `l` left, `r` right, `e` select, `b` back; `-` none).
     pub pause_menu: Option<Vec<Nav>>,
-    /// `--no-hud`, `--mph`, `--fps`, `--pace-stack`, `--hud-hide` and `--hud-show`.
-    pub hud: HudOptions,
+    pub hud: hud::options::Options,
     /// `--ghost`, `--save-ghost`, `--best-ghost` and `--ghost-weather`.
     pub ghost: Option<PathBuf>,
     pub save_ghost: Option<PathBuf>,
@@ -245,10 +245,8 @@ pub struct Args {
 
 /// The standalone's marker callout distance from the live command (`--callout-distance`, the launcher's setting).
 pub fn callout_time(command: &[String]) -> f32 {
-    command
-        .iter()
-        .position(|a| a == "--callout-distance")
-        .and_then(|i| command.get(i + 1)?.parse().ok())
+    value(command, "--callout-distance")
+        .and_then(|distance| distance.parse().ok())
         .unwrap_or(rbr_gameplay::markers::MarkerSettings::default().callout_distance)
 }
 
@@ -261,38 +259,6 @@ pub enum QuitFrom {
     Go,
     /// The live race's end (`end+S`).
     End,
-}
-
-/// Whether the HUD is drawn, its speed unit, and whether it shows the frame rate.
-#[derive(Debug, Clone, Copy)]
-pub struct HudOptions {
-    pub show: bool,
-    pub mph: bool,
-    pub fps: bool,
-    /// `--pace-stack N`: the pace stack's notes (`PN_STACK`, 0 to 8 here, 4 in the game; 0, its default, hides it).
-    pub stack: u8,
-    /// `--pace-card off|card|then`, `--pace-card-scale PERCENT`: the pace card (ours, `rbr_render::hud::pace`).
-    pub card: PaceCard,
-    /// `--hud-hide LIST`, `--hud-show LIST`: the HUD's parts shown (`rbr_render::hud::Part`), all but the telemetry by
-    /// default.
-    pub parts: Parts,
-    /// `--hud-layout PART:X,Y;...`, `--hud-scale PERCENT`: where the parts stand and how large
-    /// (`rbr_render::hud::layout`).
-    pub layout: Layout,
-}
-
-impl Default for HudOptions {
-    fn default() -> Self {
-        HudOptions {
-            show: true,
-            mph: false,
-            fps: false,
-            stack: 0,
-            card: PaceCard::default(),
-            parts: Parts::default(),
-            layout: Layout::default(),
-        }
-    }
 }
 
 /// The options without flags: the viewer's defaults. `codriver_mod` stays `None` here; [`parse_args`] resolves the
@@ -384,14 +350,14 @@ impl Default for Args {
             dials: true,
             gauge_mode: 1,
             hide_wheel: false,
-            light_pod: rbr_render::car::LightPod::default(),
+            light_pod: LightPod::default(),
             chart: None,
             light: false,
             roadside: true,
-            wipers: glass::model::Switch::default(),
+            wipers: Switch::default(),
             look_back: false,
             pause_menu: None,
-            hud: HudOptions::default(),
+            hud: Default::default(),
             ghost: None,
             save_ghost: None,
             best_ghost: None,
@@ -451,14 +417,15 @@ pub fn parse_aspect(text: &str) -> Option<f32> {
     aspect.is_finite().then_some(aspect).filter(|a| *a > 0.0)
 }
 
-/// `flag`'s light in cd/m2 (`value`), in `range`.
-fn nits(value: Option<String>, flag: &str, range: std::ops::RangeInclusive<f32>) -> Result<f32, String> {
-    let value = value.ok_or_else(|| format!("{flag} needs cd/m2 (nits)"))?;
-    value
-        .parse()
-        .ok()
-        .filter(|n| range.contains(n))
-        .ok_or_else(|| format!("{flag} {value}: needs cd/m2 (nits) from {} to {}", range.start(), range.end()))
+/// Parses `WxH`, both above 0.
+fn parse_size(text: &str) -> Option<(u32, u32)> {
+    let (w, h) = text.split_once('x')?;
+    Some((w.parse().ok()?, h.parse().ok()?)).filter(|&(w, h)| w > 0 && h > 0)
+}
+
+/// Parses `N` numbers, comma-separated.
+fn numbers<const N: usize>(text: &str) -> Option<[f32; N]> {
+    text.split(',').map(|n| n.parse().ok()).collect::<Option<Vec<f32>>>()?.try_into().ok()
 }
 
 pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String> {
@@ -476,6 +443,7 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
     let mut channel_tone = false;
     let mut choice = rbr_sound::custom_codriver::Choice::default();
     while let Some(arg) = args.next() {
+        let mut flag = Flag { name: &arg, rest: &mut args };
         match arg.as_str() {
             "--help" | "-h" => {
                 println!("{USAGE}");
@@ -489,483 +457,215 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
             "--no-fences" => a.fences = false,
             "--no-dials" => a.dials = false,
             "--hide-wheel" => a.hide_wheel = true,
-            "--light-pod" => {
-                let value = args.next().ok_or("--light-pod needs auto, on or off")?;
-                a.light_pod =
-                    rbr_render::car::LightPod::parse(&value).ok_or(format!("--light-pod {value}: auto, on or off"))?;
-            }
-            "--chart" => {
-                let value = args.next().ok_or("--chart needs camera or up")?;
-                let facing = rbr_render::grade_chart::Facing::parse(&value);
-                a.chart = Some(facing.ok_or(format!("--chart {value}: camera or up"))?);
-            }
+            "--light-pod" => a.light_pod = flag.one_of(&LightPod::ALL, LightPod::name)?,
+            "--chart" => a.chart = Some(flag.parsed("camera or up", Facing::parse)?),
             "--light" => a.light = true,
             "--no-roadside" => a.roadside = false,
-            "--gauge-mode" => {
-                let value = args.next().ok_or("--gauge-mode needs a mode, 1 on")?;
-                a.gauge_mode = value.parse().ok().filter(|&n| n >= 1).ok_or(format!("--gauge-mode {value}: 1 on"))?;
-            }
+            "--gauge-mode" => a.gauge_mode = flag.parsed("a mode, 1 on", |v| v.parse().ok().filter(|&n| n >= 1))?,
             "--look-back" => a.look_back = true,
             "--fullscreen" => a.fullscreen = true,
             "--triple" => {
-                let value = args.next().ok_or("--triple needs DIAGONAL,BEZEL,DISTANCE[,ANGLE]")?;
-                triple = Some(Rig::parse(&value).ok_or_else(|| {
-                    format!("--triple {value}: needs inches, mm and cm above 0 (bezel 0 or more) and auto or 0 to 90 degrees")
-                })?);
+                let needs =
+                    "DIAGONAL,BEZEL,DISTANCE[,ANGLE]: inches, mm and cm above 0 (bezel 0 or more) and auto or 0 to \
+                             90 degrees";
+                triple = Some(flag.parsed(needs, Rig::parse)?);
             }
             "--curved" => {
-                let value = args.next().ok_or("--curved needs DIAGONAL,RADIUS,DISTANCE")?;
-                curved = Some(Curved::parse(&value).ok_or_else(|| {
-                    format!("--curved {value}: needs inches, mm and cm above 0, the diagonal under half the circle")
-                })?);
+                let needs = "DIAGONAL,RADIUS,DISTANCE: inches, mm and cm above 0, the diagonal under half the circle";
+                curved = Some(flag.parsed(needs, Curved::parse)?);
             }
-            "--screen-aspect" => {
-                let value = args.next().ok_or("--screen-aspect needs W:H or a decimal")?;
-                a.screen_aspect = Some(
-                    parse_aspect(&value)
-                        .ok_or_else(|| format!("--screen-aspect {value}: needs W:H or a decimal above 0"))?,
-                );
-            }
+            "--screen-aspect" => a.screen_aspect = Some(flag.parsed("W:H or a decimal above 0", parse_aspect)?),
             "--triple-monitors" => {
-                let value = args.next().ok_or("--triple-monitors needs LEFT,CENTRE,RIGHT")?;
-                let names: Vec<String> = value.split(',').map(|name| name.trim().to_owned()).collect();
-                let names = <[String; 3]>::try_from(names).ok().filter(|names| names.iter().all(|n| !n.is_empty()));
-                a.triple_monitors = Some(names.ok_or_else(|| format!("--triple-monitors {value}: needs three names"))?);
+                a.triple_monitors = Some(flag.parsed("three names, LEFT,CENTRE,RIGHT", |value| {
+                    let names: Vec<String> = value.split(',').map(|name| name.trim().to_owned()).collect();
+                    <[String; 3]>::try_from(names).ok().filter(|names| names.iter().all(|n| !n.is_empty()))
+                })?);
             }
             "--hdr" => a.hdr = true,
-            "--hdr-paper-white" => a.hdr_paper_white = Some(nits(args.next(), "--hdr-paper-white", 40.0..=1000.0)?),
-            "--hdr-peak" => a.hdr_peak = Some(nits(args.next(), "--hdr-peak", 100.0..=10000.0)?),
-            "--title" => a.title = Some(args.next().ok_or("--title needs a text")?),
+            "--hdr-paper-white" => a.hdr_paper_white = Some(flag.within("cd/m2 (nits)", 40.0..=1000.0)?),
+            "--hdr-peak" => a.hdr_peak = Some(flag.within("cd/m2 (nits)", 100.0..=10000.0)?),
+            "--title" => a.title = Some(flag.text("a text")?),
             "--pause-menu" => {
-                let value = args.next().ok_or("--pause-menu needs moves (u, d, l, r, e, b) or -")?;
                 let nav = |c| match c {
-                    'u' => Ok(Nav::Up),
-                    'd' => Ok(Nav::Down),
-                    'l' => Ok(Nav::Left),
-                    'r' => Ok(Nav::Right),
-                    'e' => Ok(Nav::Select),
-                    'b' => Ok(Nav::Back),
-                    c => Err(format!("--pause-menu: {c}?")),
+                    'u' => Some(Nav::Up),
+                    'd' => Some(Nav::Down),
+                    'l' => Some(Nav::Left),
+                    'r' => Some(Nav::Right),
+                    'e' => Some(Nav::Select),
+                    'b' => Some(Nav::Back),
+                    _ => None,
                 };
-                a.pause_menu = Some(value.chars().filter(|&c| c != '-').map(nav).collect::<Result<_, _>>()?);
+                let moves = |value: &str| value.chars().filter(|&c| c != '-').map(nav).collect();
+                a.pause_menu = Some(flag.parsed("moves (u, d, l, r, e, b) or -", moves)?);
             }
-            "--wipers" => {
-                let value = args.next().ok_or("--wipers needs off, intermittent, continuous or auto")?;
-                a.wipers = glass::model::Switch::parse(&value).ok_or(format!("--wipers: {value}?"))?;
-            }
-            "--save-replay" => a.save_replay = Some(PathBuf::from(args.next().ok_or("--save-replay needs a file")?)),
-            "--replay" => a.replay = Some(PathBuf::from(args.next().ok_or("--replay needs a file")?)),
-            "--ghost" => a.ghost = Some(PathBuf::from(args.next().ok_or("--ghost needs a ghost file")?)),
-            "--save-ghost" => a.save_ghost = Some(PathBuf::from(args.next().ok_or("--save-ghost needs a file")?)),
-            "--best-ghost" => a.best_ghost = Some(PathBuf::from(args.next().ok_or("--best-ghost needs a file")?)),
-            "--ghost-weather" => {
-                a.ghost_weather = ghost::parse_weather(&args.next().ok_or("--ghost-weather needs eight words")?)?
-            }
-            "--video" => a.video = Some(PathBuf::from(args.next().ok_or("--video needs a path")?)),
+            "--wipers" => a.wipers = flag.parsed("off, intermittent, continuous or auto", Switch::parse)?,
+            "--save-replay" => a.save_replay = Some(flag.path("a file")?),
+            "--replay" => a.replay = Some(flag.path("a file")?),
+            "--ghost" => a.ghost = Some(flag.path("a ghost file")?),
+            "--save-ghost" => a.save_ghost = Some(flag.path("a file")?),
+            "--best-ghost" => a.best_ghost = Some(flag.path("a file")?),
+            "--ghost-weather" => a.ghost_weather = ghost::parse_weather(&flag.text("eight words")?)?,
+            "--video" => a.video = Some(flag.path("a path")?),
             "--video-fps" => {
-                let value = args.next().ok_or("--video-fps needs a rate")?;
-                a.video_fps = value
-                    .parse()
-                    .ok()
-                    .filter(|r: &f32| r.is_finite() && *r > 0.0)
-                    .ok_or_else(|| format!("--video-fps {value}: needs a rate per second"))?;
+                let rate = |v: &str| v.parse().ok().filter(|r: &f32| r.is_finite() && *r > 0.0);
+                a.video_fps = flag.parsed("a rate per second", rate)?;
             }
             "--video-span" => {
-                let value = args.next().ok_or("--video-span needs FROM,TO seconds")?;
-                let (from, to) = value.split_once(',').ok_or(format!("--video-span {value}: needs FROM,TO"))?;
-                let parsed = |s: &str| s.parse::<f32>().ok().filter(|n| n.is_finite());
-                match (parsed(from), parsed(to)) {
-                    (Some(from), Some(to)) if from >= 0.0 && to > from => a.video_span = Some((from, to)),
-                    _ => return Err(format!("--video-span {value}: needs FROM,TO seconds with 0 <= FROM < TO")),
-                }
-            }
-            "--screenshot" => {
-                let path = args.next().ok_or("--screenshot needs a path")?;
-                a.screenshot = Some(PathBuf::from(path));
-            }
-            "--camera" => {
-                let value = args.next().ok_or("--camera needs ex,ey,ez,fx,fy,fz")?;
-                let numbers = value
-                    .split(',')
-                    .map(str::parse)
-                    .collect::<Result<Vec<f32>, _>>()
-                    .map_err(|e| format!("--camera {value}: {e}"))?;
-                let [ex, ey, ez, fx, fy, fz] = numbers[..] else {
-                    return Err(format!("--camera {value}: needs six numbers"));
-                };
-                a.camera = Some(FreeFly::looking_along(Vec3::new(ex, ey, ez), Vec3::new(fx, fy, fz)));
-            }
-            "--serve" => a.serve = Some(PathBuf::from(args.next().ok_or("--serve needs a socket path")?)),
-            "--headless" => a.headless = true,
-            "--watch" => a.watch = true,
-            "--edit" => a.edit = Some(PathBuf::from(args.next().ok_or("--edit needs a file")?)),
-            "--props-index" => a.props_index = Some(PathBuf::from(args.next().ok_or("--props-index needs a file")?)),
-            "--map-data" => a.map_data = Some(PathBuf::from(args.next().ok_or("--map-data needs a folder")?)),
-            "--flyby" => {
-                let value = args.next().ok_or("--flyby needs ahead,side,height")?;
-                let numbers = value.split(',').map(str::parse).collect::<Result<Vec<f32>, _>>();
-                let numbers = numbers.map_err(|e| format!("--flyby {value}: {e}"))?;
-                a.flyby =
-                    Some(<[f32; 3]>::try_from(numbers).map_err(|_| format!("--flyby {value}: needs three numbers"))?);
-            }
-            "--size" | "--resolution" => {
-                let value = args.next().ok_or_else(|| format!("{arg} needs WxH"))?;
-                let parsed = value
-                    .split_once('x')
-                    .and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))
-                    .filter(|&(w, h): &(u32, u32)| w > 0 && h > 0);
-                let size = Some(parsed.ok_or_else(|| format!("{arg} {value}: needs WxH"))?);
-                if arg == "--size" {
-                    a.size = size;
-                } else {
-                    a.resolution = size;
-                }
-            }
-            "--fov" => {
-                let value = args.next().ok_or("--fov needs degrees")?;
-                let range = coords::FOV_RANGE_DEGREES;
-                let degrees = value.parse().ok().filter(|degrees| range.contains(degrees));
-                let degrees: f32 = degrees
-                    .ok_or_else(|| format!("--fov {value}: needs {} to {} degrees", range.start(), range.end()))?;
-                a.fov = degrees.to_radians();
-            }
-            "--chase-fov" => {
-                let value = args.next().ok_or("--chase-fov needs degrees")?;
-                let range = coords::FOV_RANGE_DEGREES;
-                let degrees: f32 = value.parse().ok().filter(|degrees| range.contains(degrees)).ok_or_else(|| {
-                    format!("--chase-fov {value}: needs {} to {} degrees", range.start(), range.end())
-                })?;
-                a.chase_fov = degrees.to_radians();
-            }
-            "--cameras" => a.cameras = Some(PathBuf::from(args.next().ok_or("--cameras needs a file")?)),
-            "--view" => {
-                let value = args.next().ok_or("--view needs a view name")?;
-                a.view = Some(CarView::parse(&value).ok_or_else(|| {
-                    let names: Vec<&str> = CarView::ALL.iter().map(|v| v.name()).collect();
-                    format!("unknown view {value}; use {}", names.join(", "))
+                a.video_span = Some(flag.parsed("FROM,TO seconds with 0 <= FROM < TO", |value| {
+                    let (from, to) = value.split_once(',')?;
+                    let (from, to) = (from.parse::<f32>().ok()?, to.parse::<f32>().ok()?);
+                    (from >= 0.0 && to > from && to.is_finite()).then_some((from, to))
                 })?);
             }
-            "--car" => {
-                let name = args.next().ok_or("--car needs a car name")?;
-                a.car = Some(name);
+            "--screenshot" => a.screenshot = Some(flag.path("a path")?),
+            "--camera" => {
+                let [ex, ey, ez, fx, fy, fz] = flag.parsed("six numbers, ex,ey,ez,fx,fy,fz", numbers)?;
+                a.camera = Some(FreeFly::looking_along(Vec3::new(ex, ey, ez), Vec3::new(fx, fy, fz)));
             }
-            "--rsf-car" => a.rsf_car = Some(args.next().ok_or("--rsf-car needs a pack or an id")?),
-            "--car-year" => {
-                let value = args.next().ok_or("--car-year needs a year")?;
-                a.car_year = Some(value.parse().map_err(|_| format!("--car-year: {value} is not a year"))?);
+            "--serve" => a.serve = Some(flag.path("a socket path")?),
+            "--headless" => a.headless = true,
+            "--watch" => a.watch = true,
+            "--edit" => a.edit = Some(flag.path("a file")?),
+            "--props-index" => a.props_index = Some(flag.path("a file")?),
+            "--map-data" => a.map_data = Some(flag.path("a folder")?),
+            "--flyby" => a.flyby = Some(flag.parsed("three numbers, ahead,side,height", numbers)?),
+            "--size" => a.size = Some(flag.parsed("WxH", parse_size)?),
+            "--resolution" => a.resolution = Some(flag.parsed("WxH", parse_size)?),
+            "--fov" => a.fov = flag.within("degrees", coords::FOV_RANGE_DEGREES)?.to_radians(),
+            "--chase-fov" => a.chase_fov = flag.within("degrees", coords::FOV_RANGE_DEGREES)?.to_radians(),
+            "--cameras" => a.cameras = Some(flag.path("a file")?),
+            "--view" => {
+                let names = CarView::ALL.map(CarView::name).join(", ");
+                a.view = Some(flag.parsed(&format!("a view: {names}"), CarView::parse)?);
             }
-            "--tyre" => {
-                let value = args.next().ok_or("--tyre needs a tyre, 0 to 6")?;
-                let tyre = value.parse().ok().filter(|tyre| *tyre <= 6);
-                a.tyre = Some(tyre.ok_or_else(|| format!("--tyre {value}: needs 0 to 6"))?);
+            "--car" => a.car = Some(flag.text("a car name")?),
+            "--rsf-car" => a.rsf_car = Some(flag.text("a pack or an id")?),
+            "--car-year" => a.car_year = Some(flag.number("a year")?),
+            "--tyre" => a.tyre = Some(flag.within("a tyre", 0..=6)?),
+            "--tyres" => a.tyres_ours = flag.one_of(&[true, false], |ours| if ours { "ours" } else { "model" })?,
+            "--car-pack" | "--car-spec" | "--car-model" | "--car-bank" | "--car-volumes" | "--car-key"
+            | "--car-skin" => {
+                let value = flag.text("a value")?;
+                assert!(a.pack_car.take(&arg, &value));
             }
-            "--tyres" => {
-                a.tyres_ours = match args.next().as_deref() {
-                    Some("ours") => true,
-                    Some("model") => false,
-                    other => return Err(format!("--tyres {}: needs ours or model", other.unwrap_or_default())),
-                };
-            }
-            flag @ ("--car-pack" | "--car-spec" | "--car-model" | "--car-bank" | "--car-volumes" | "--car-key"
-            | "--car-skin") => {
-                let value = args.next().ok_or(format!("{flag} needs a value"))?;
-                assert!(a.pack_car.take(flag, &value));
-            }
-            "--drive" => {
-                let path = args.next().ok_or("--drive needs a recording file")?;
-                a.drive = Some(PathBuf::from(path));
-            }
-            "--live" => {
-                a.live = Some(args.by_ref().collect());
-            }
+            "--drive" => a.drive = Some(flag.path("a recording file")?),
+            "--live" => a.live = Some(args.by_ref().collect()),
             "--bindings" => {
-                let path = args.next().ok_or("--bindings needs a file")?;
+                let path = flag.text("a file")?;
                 let text = std::fs::read_to_string(&path).map_err(|e| format!("{path}: {e}"))?;
                 a.bindings = Bindings::parse(&text);
                 a.ffb = ffb::Options::parse(&text);
                 a.bindings_file = Some(PathBuf::from(path));
             }
-            "--car-gearbox" => {
-                let value = args.next().ok_or("--car-gearbox needs synchro, dog or sequential")?;
-                a.car_gearbox =
-                    Some(CarBox::parse_arg(&value).ok_or(format!("--car-gearbox {value}: synchro|dog|sequential"))?);
-            }
-            "--car-lock" => {
-                let value = args.next().ok_or("--car-lock needs degrees")?;
-                a.car_lock = Some(value.parse().map_err(|_| format!("--car-lock {value}: degrees"))?);
-            }
-            "--grind-sound" => a.grind_sound = Some(PathBuf::from(args.next().ok_or("--grind-sound needs a WAV")?)),
+            "--car-gearbox" => a.car_gearbox = Some(flag.parsed("synchro, dog or sequential", CarBox::parse_arg)?),
+            "--car-lock" => a.car_lock = Some(flag.number("degrees")?),
+            "--grind-sound" => a.grind_sound = Some(flag.path("a WAV")?),
             "--debug-view" => {
-                let value = args.next().ok_or("--debug-view needs a mode")?;
-                debug_view = DebugView::parse(&value)
-                    .ok_or(format!("--debug-view {value}: use {}", DebugView::MODES.join(", ")))?;
+                debug_view = flag.parsed(&format!("a mode: {}", DebugView::MODES.join(", ")), DebugView::parse)?;
             }
             "--tone" => {
-                let value = args.next().ok_or("--tone needs hue or channel")?;
-                channel_tone = match value.as_str() {
-                    "hue" => false,
-                    "channel" => true,
-                    _ => return Err(format!("--tone {value}: hue or channel")),
-                };
+                channel_tone = flag.one_of(&[false, true], |channel| if channel { "channel" } else { "hue" })?
             }
             "--damage" => {
-                let value = args.next().ok_or("--damage needs zone:value pairs")?;
-                a.damage = Some(damage::parse_zones(&value).map_err(|e| format!("--damage: {e}"))?);
+                let zones = damage::parse_zones(&flag.text("zone:value pairs")?);
+                a.damage = Some(zones.map_err(|e| format!("--damage: {e}"))?);
             }
             "--crack" => {
-                let value = args.next().ok_or("--crack needs code:index pairs")?;
-                a.cracks = damage::parse_events(&value).map_err(|e| format!("--crack: {e}"))?;
+                let events = damage::parse_events(&flag.text("code:index pairs")?);
+                a.cracks = events.map_err(|e| format!("--crack: {e}"))?;
             }
             "--mirrors" => {
-                let value = args.next().ok_or("--mirrors needs on or off")?;
                 // 1, 2 and 3 are the rate of before `--reflection-rate`: on, at that rate.
-                (mirrors, mirrors_rate) = match value.as_str() {
-                    "on" => (true, None),
-                    "off" => (false, None),
-                    _ => (true, Some(Rate::parse(&value).ok_or(format!("--mirrors {value}: on or off"))?)),
-                };
+                (mirrors, mirrors_rate) = flag.parsed("on or off", |value| match value {
+                    "on" => Some((true, None)),
+                    "off" => Some((false, None)),
+                    _ => named(&Rate::ALL, Rate::name, value).map(|rate| (true, Some(rate))),
+                })?;
             }
-            "--reflection-rate" => {
-                let value = args.next().ok_or("--reflection-rate needs 1, 2, 3 or off")?;
-                reflection_rate =
-                    Some(Rate::parse(&value).ok_or(format!("--reflection-rate {value}: 1, 2, 3 or off"))?);
-            }
-            "--reflection-res" => {
-                let value = args.next().ok_or("--reflection-res needs 50, 75 or 100")?;
-                reflection_scale =
-                    Some(ReflectionScale::parse(&value).ok_or(format!("--reflection-res {value}: 50, 75 or 100"))?);
-            }
-            "--anti-aliasing" => {
-                let value = args.next().ok_or("--anti-aliasing needs taa or off")?;
-                anti_aliasing = AntiAliasing::parse(&value).ok_or(format!("--anti-aliasing {value}: taa or off"))?;
-            }
-            "--reflections" => {
-                let value = args.next().ok_or("--reflections needs high, medium, low or off")?;
-                reflections =
-                    Reflections::parse(&value).ok_or(format!("--reflections {value}: high, medium, low or off"))?;
-            }
-            "--detail" => {
-                let value = args.next().ok_or("--detail needs low, high or ultra")?;
-                detail = Detail::parse(&value).ok_or(format!("--detail {value}: low, high or ultra"))?;
-            }
-            "--cockpit-lighting" => {
-                let value = args.next().ok_or("--cockpit-lighting needs low or high")?;
-                cockpit_lighting =
-                    CockpitLighting::parse(&value).ok_or(format!("--cockpit-lighting {value}: low or high"))?;
-            }
+            "--reflection-rate" => reflection_rate = Some(flag.one_of(&Rate::ALL, Rate::name)?),
+            "--reflection-res" => reflection_scale = Some(flag.one_of(&ReflectionScale::ALL, ReflectionScale::name)?),
+            "--anti-aliasing" => anti_aliasing = flag.one_of(&AntiAliasing::ALL, AntiAliasing::name)?,
+            "--reflections" => reflections = flag.one_of(&Reflections::ALL, Reflections::name)?,
+            "--detail" => detail = flag.one_of(&Detail::ALL, Detail::name)?,
+            "--cockpit-lighting" => cockpit_lighting = flag.one_of(&CockpitLighting::ALL, CockpitLighting::name)?,
             "--enhance" => {
-                let value = args.next().ok_or("--enhance needs a list")?;
-                enhance = Enhance::parse(&value)
-                    .ok_or_else(|| format!("--enhance {value}: use all or {}", Enhance::NAMES.join(", ")))?;
+                enhance = flag.parsed(&format!("a list of all or {}", Enhance::NAMES.join(", ")), Enhance::parse)?;
             }
             "--no-relight" => a.relight = false,
             "--clock" => {
-                let value = args.next().ok_or("--clock needs HH:MM")?;
-                let hour = value
-                    .split_once(':')
-                    .and_then(|(h, m)| Some(h.parse::<f32>().ok()? + m.parse::<f32>().ok()? / 60.0))
-                    .ok_or(format!("--clock {value}: use HH:MM"))?;
-                a.clock = Some(hour);
+                a.clock = Some(flag.parsed("HH:MM", |value| {
+                    let (h, m) = value.split_once(':')?;
+                    Some(h.parse::<f32>().ok()? + m.parse::<f32>().ok()? / 60.0)
+                })?);
             }
-            "--sun" => {
-                let value = args.next().ok_or("--sun needs a moment")?;
-                a.sun = Some(relight::Moment::parse(&value).ok_or(format!("--sun {value}: use a moment of the day"))?);
-            }
-            "--time" => {
-                let value = args.next().ok_or("--time needs seconds")?;
-                a.time = value.parse().map_err(|e| format!("--time {value}: {e}"))?;
-            }
-            "--render-scale" => {
-                let value = args.next().ok_or("--render-scale needs a share")?;
-                a.render_scale = value
-                    .parse()
-                    .ok()
-                    .filter(|s| (0.25..=1.0).contains(s))
-                    .ok_or_else(|| format!("--render-scale {value}: use 0.25 to 1"))?;
-            }
-            "--present" => {
-                let value = args.next().ok_or("--present needs a mode")?;
-                a.present =
-                    Present::parse(&value).ok_or(format!("--present {value}: use mailbox, fifo or immediate"))?;
-            }
-            "--pacing" => {
-                a.pacing = match args.next().as_deref() {
-                    Some("on") => true,
-                    Some("off") => false,
-                    _ => return Err("--pacing needs on or off".into()),
-                };
-            }
+            "--sun" => a.sun = Some(flag.one_of(&Moment::ALL, Moment::word)?),
+            "--time" => a.time = flag.number("seconds")?,
+            "--render-scale" => a.render_scale = flag.within("a share", 0.25..=1.0)?,
+            "--present" => a.present = flag.parsed("mailbox, fifo or immediate", Present::parse)?,
+            "--pacing" => a.pacing = flag.on_off()?,
             "--max-fps" => {
-                let value = args.next().ok_or("--max-fps needs a rate")?;
-                a.max_fps = Some(
-                    value
-                        .parse()
-                        .ok()
-                        .filter(|r: &f32| *r >= 10.0)
-                        .ok_or_else(|| format!("--max-fps {value}: use 10 or more"))?,
-                );
+                a.max_fps = Some(flag.parsed("a rate, 10 or more", |v| v.parse().ok().filter(|r: &f32| *r >= 10.0))?);
             }
-            "--frames" => {
-                let value = args.next().ok_or("--frames needs a count")?;
-                a.frames = value.parse().map_err(|e| format!("--frames {value}: {e}"))?;
-            }
+            "--frames" => a.frames = flag.number("a count")?,
             "--profile" => a.profile = true,
-            "--perf-log" => a.perf_log = Some(PathBuf::from(args.next().ok_or("--perf-log needs a folder")?)),
-            "--sequence" => {
-                let value = args.next().ok_or("--sequence needs a count")?;
-                a.sequence = value.parse().map_err(|e| format!("--sequence {value}: {e}"))?;
-            }
-            "--sequence-step" => {
-                let value = args.next().ok_or("--sequence-step needs a count")?;
-                a.sequence_step = value.parse().map_err(|e| format!("--sequence-step {value}: {e}"))?;
-            }
-            "--textures" => {
-                let path = args.next().ok_or("--textures needs a pack folder")?;
-                a.textures = Some(PathBuf::from(path));
-            }
-            "--upscale-textures" => {
-                a.upscale = Some(PathBuf::from(args.next().ok_or("--upscale-textures needs the upscaler's folder")?));
-            }
-            "--cache" => a.cache = Some(PathBuf::from(args.next().ok_or("--cache needs a folder")?)),
+            "--perf-log" => a.perf_log = Some(flag.path("a folder")?),
+            "--sequence" => a.sequence = flag.number("a count")?,
+            "--sequence-step" => a.sequence_step = flag.number("a count")?,
+            "--textures" => a.textures = Some(flag.path("a pack folder")?),
+            "--upscale-textures" => a.upscale = Some(flag.path("the upscaler's folder")?),
+            "--cache" => a.cache = Some(flag.path("a folder")?),
             "--no-sound" => a.sound = false,
             "--volumes" => {
-                let value = args.next().ok_or("--volumes needs O,C,E,G,R,K,S")?;
-                a.volumes = rbr_sound::Volumes::parse(&value).map_err(|e| format!("--volumes {e}"))?;
+                let volumes = rbr_sound::Volumes::parse(&flag.text("O,C,E,G,R,K,S")?);
+                a.volumes = volumes.map_err(|e| format!("--volumes {e}"))?;
             }
-            "--spatial" => {
-                let value = args.next().unwrap_or_default();
-                a.spatial = Listening::parse(&value).ok_or("--spatial needs speakers or headphones")?;
-            }
-            "--intercom" => {
-                a.intercom = match args.next().as_deref() {
-                    Some("on") => true,
-                    Some("off") => false,
-                    _ => return Err("--intercom needs on or off".into()),
-                };
-            }
+            "--spatial" => a.spatial = flag.one_of(&Listening::ALL, Listening::name)?,
+            "--intercom" => a.intercom = flag.on_off()?,
             "--no-codriver" => a.codriver = false,
             "--default-bank" => a.default_bank = true,
-            flag if rbr_sound::custom_codriver::Choice::FLAGS.contains(&flag) => {
-                choice.set(flag, args.next().ok_or_else(|| format!("{flag} needs a value"))?)
+            name if rbr_sound::custom_codriver::Choice::FLAGS.contains(&name) => {
+                choice.set(name, flag.text("a value")?)
             }
-            "--no-hud" => a.hud.show = false,
-            "--mph" => a.hud.mph = true,
-            "--fps" => a.hud.fps = true,
-            "--pace-stack" => {
-                let value = args.next().ok_or("--pace-stack needs 0 to 8")?;
-                a.hud.stack = value
-                    .parse()
-                    .ok()
-                    .filter(|n| *n <= STACK_MAX)
-                    .ok_or(format!("--pace-stack {value}: 0 to {STACK_MAX}"))?;
-            }
-            "--pace-card" => {
-                let value = args.next().ok_or("--pace-card needs off, card or then")?;
-                a.hud.card.mode = CardMode::parse(&value).ok_or(format!("--pace-card {value}: off, card or then"))?;
-            }
-            "--pace-card-scale" => {
-                let value = args.next().ok_or("--pace-card-scale needs a percentage")?;
-                let wrong =
-                    || format!("--pace-card-scale {value}: {} to {} (percent)", CARD_SCALES.start(), CARD_SCALES.end());
-                a.hud.card.scale = value.parse().ok().filter(|s| CARD_SCALES.contains(s)).ok_or_else(wrong)?;
-            }
-            "--hud-hide" | "--hud-show" => {
-                let list = args.next().ok_or(format!("{arg} needs a list of HUD parts"))?;
-                a.hud.parts = a.hud.parts.with(&list, arg == "--hud-show")?;
-            }
-            "--hud-layout" => {
-                let scale = a.hud.layout.scale;
-                a.hud.layout =
-                    Layout { scale, ..Layout::parse(&args.next().ok_or("--hud-layout needs PART:X,Y;...")?)? };
-            }
-            "--hud-scale" => {
-                let value = args.next().ok_or("--hud-scale needs a percentage")?;
-                let wrong = || format!("--hud-scale {value}: {} to {} (percent)", SCALES.start(), SCALES.end());
-                a.hud.layout.scale = value.parse().ok().filter(|s| SCALES.contains(s)).ok_or_else(wrong)?;
-            }
-            "--at-drive" => a.at_drive = Some(PathBuf::from(args.next().ok_or("--at-drive needs a recording")?)),
-            "--at" => {
-                let value = args.next().ok_or("--at needs a step counter")?;
-                a.at = Some(value.parse().map_err(|e| format!("--at {value}: {e}"))?);
-            }
+            "--at-drive" => a.at_drive = Some(flag.path("a recording")?),
+            "--at" => a.at = Some(flag.number("a step counter")?),
             "--at-periods" => {
-                let value = args.next().ok_or("--at-periods needs a count")?;
-                a.at_periods =
-                    value.parse().ok().filter(|n| *n >= 1).ok_or(format!("--at-periods {value}: 1 or more"))?;
+                a.at_periods = flag.parsed("a count, 1 or more", |v| v.parse().ok().filter(|n| *n >= 1))?
             }
             "--sky" => {
-                let value = args.next().ok_or("--sky needs a weather row (54O_E_lightrain_heavycloud)")?;
-                a.selection.sky =
-                    Some(Sky::parse(&value).ok_or_else(|| format!("--sky {value}: not a weather section"))?);
+                a.selection.sky = Some(flag.parsed("a weather row (54O_E_lightrain_heavycloud)", Sky::parse)?);
             }
-            "--ambient" => {
-                let value = args.next().ok_or("--ambient needs a share of the sky's light, 0 to 2")?;
-                a.ambient = Some(
-                    value
-                        .parse()
-                        .ok()
-                        .filter(|v: &f32| (0.0..=2.0).contains(v))
-                        .ok_or(format!("--ambient {value}: 0 to 2"))?,
-                );
-            }
-            "--fog" => {
-                let value = args.next().ok_or("--fog needs off, light or heavy")?;
-                a.fog = Some(Fog::parse(&value).ok_or_else(|| format!("--fog {value}: use off, light or heavy"))?);
-            }
-            "--precipitation" => {
-                let value = args.next().ok_or("--precipitation needs none, light, moderate or heavy")?;
-                a.precipitation = Some(
-                    Rain::parse(&value)
-                        .ok_or_else(|| format!("--precipitation {value}: use none, light, moderate or heavy"))?,
-                );
-            }
-            "--clouds" => {
-                let value = args.next().ok_or("--clouds needs clear, partly, light or heavy")?;
-                a.clouds = Some(
-                    Clouds::parse(&value)
-                        .ok_or_else(|| format!("--clouds {value}: use clear, partly, light or heavy"))?,
-                );
-            }
-            "--weather" => {
-                let value = args.next().ok_or("--weather needs dry, damp or wet")?;
-                a.selection.weather =
-                    Weather::parse(&value).ok_or_else(|| format!("unknown weather {value}; use dry, damp or wet"))?;
-            }
-            "--wear" => {
-                let value = args.next().ok_or("--wear needs new, normal or worn")?;
-                a.selection.wear =
-                    Wear::parse(&value).ok_or_else(|| format!("unknown wear {value}; use new, normal or worn"))?;
-            }
+            "--ambient" => a.ambient = Some(flag.within("a share of the sky's light", 0.0..=2.0)?),
+            "--fog" => a.fog = Some(flag.parsed("off, light or heavy", Fog::parse)?),
+            "--precipitation" => a.precipitation = Some(flag.parsed("none, light, moderate or heavy", Rain::parse)?),
+            "--clouds" => a.clouds = Some(flag.parsed("clear, partly, light or heavy", Clouds::parse)?),
+            "--weather" => a.selection.weather = flag.parsed("dry, damp or wet", Weather::parse)?,
+            "--wear" => a.selection.wear = flag.parsed("new, normal or worn", Wear::parse)?,
             "--birdstrike" => a.birdstrike = true,
             "--quit-after" => {
-                let value = args.next().ok_or("--quit-after needs seconds")?;
-                let (seconds, from) = match value.split_once('+') {
-                    Some(("go", s)) => (s, QuitFrom::Go),
-                    Some(("end", s)) => (s, QuitFrom::End),
-                    _ => (value.as_str(), QuitFrom::Open),
-                };
-                a.quit_after = Some((seconds.parse().map_err(|e| format!("--quit-after {value}: {e}"))?, from));
+                a.quit_after = Some(flag.parsed("seconds, go+S or end+S", |value| {
+                    let (seconds, from) = match value.split_once('+') {
+                        Some(("go", s)) => (s, QuitFrom::Go),
+                        Some(("end", s)) => (s, QuitFrom::End),
+                        _ => (value, QuitFrom::Open),
+                    };
+                    Some((seconds.parse().ok()?, from))
+                })?);
             }
-            "--seed" => {
-                let value = args.next().ok_or("--seed needs a number")?;
-                a.seed = value.parse().map_err(|e| format!("--seed {value}: {e}"))?;
-            }
-            "--rescue-at" => {
-                let value = args.next().ok_or("--rescue-at needs a step counter")?;
-                a.rescue_at = Some(value.parse().map_err(|e| format!("--rescue-at {value}: {e}"))?);
-            }
+            "--seed" => a.seed = flag.number("a number")?,
+            "--rescue-at" => a.rescue_at = Some(flag.number("a step counter")?),
             "--recovery-at" => {
-                let value = args.next().ok_or("--recovery-at needs STEP,left|right|stuck")?;
-                let wrong = || format!("--recovery-at {value}: not STEP,left|right|stuck");
-                let (step, way) = value.split_once(',').ok_or_else(wrong)?;
-                let side = match way {
-                    "left" => Some(1.0),
-                    "right" => Some(-1.0),
-                    "stuck" => None,
-                    _ => return Err(wrong()),
-                };
-                a.recovery_at = Some((step.parse().map_err(|_| wrong())?, side));
+                a.recovery_at = Some(flag.parsed("STEP,left|right|stuck", |value| {
+                    let (step, way) = value.split_once(',')?;
+                    let side = match way {
+                        "left" => Some(1.0),
+                        "right" => Some(-1.0),
+                        "stuck" => None,
+                        _ => return None,
+                    };
+                    Some((step.parse().ok()?, side))
+                })?);
             }
+            _ if a.hud.take(&mut flag)? => {}
             option if option.starts_with("--") => return Err(format!("unknown option {option}\n{USAGE}")),
             _ => {
                 if a.stage.replace(arg).is_some() {
@@ -985,10 +685,10 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
         return Err("--video takes no --screenshot".to_owned());
     }
     if let Some(command) = a.live.as_mut().filter(|_| a.video.is_some() || a.screenshot.is_some()) {
-        if command.iter().any(|a| a == "--replay") && !command.iter().any(|a| a == "--replay-pace") {
+        if has(command, "--replay") && !has(command, "--replay-pace") {
             command.extend(["--replay-pace".to_owned(), "free".to_owned()]);
         }
-        if a.video.is_some() && !command.iter().any(|a| a == "--replay") {
+        if a.video.is_some() && !has(command, "--replay") {
             return Err("--video needs --replay in the live command (it renders a replay)".to_owned());
         }
     }
@@ -1024,9 +724,8 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
     // The force model is the stepping process's (`rbr-standalone --ffb-tyres`, `--ffb-surface`, `--physics`): with
     // the tyres' the wheel maps it as a line, and on the physical car always.
     let live = a.live.as_deref().unwrap_or_default();
-    let given = |flag: &str| live.iter().any(|a| a == flag);
-    (a.ffb.tyres, a.ffb.surface) = (given("--ffb-tyres"), given("--ffb-surface"));
-    a.ffb.physical = live.windows(2).any(|w| w[0] == "--physics" && rbr_recording::physics::is_physical(&w[1]));
+    (a.ffb.tyres, a.ffb.surface) = (has(live, "--ffb-tyres"), has(live, "--ffb-surface"));
+    a.ffb.physical = value(live, "--physics").is_some_and(rbr_recording::physics::is_physical);
     // Without the flags the reflections update and draw as the detail does.
     let (rate, scale) = match detail {
         Detail::Low | Detail::High => (Rate::default(), ReflectionScale::default()),
@@ -1067,6 +766,7 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rbr_render::hud::pace::CardMode;
 
     fn parse(line: &str) -> Result<Args, String> {
         parse_args(line.split_whitespace().map(str::to_owned))
@@ -1107,6 +807,12 @@ mod tests {
             let given = |flag: &str| words.iter().take_while(|w| *w != "--live").position(|w| w == flag);
             let value = |flag: &str| given(flag).map(|at| words[at + 1].as_str());
             let args = parse_args(words.clone().into_iter()).unwrap_or_else(|e| panic!("{name}: {e}"));
+            // A replay brings its drive's stage, car and live command itself.
+            if let Some(replay) = &args.replay {
+                assert_eq!(Some(replay.as_path()), value("--replay").map(Path::new), "{name}");
+                assert_eq!(args.volumes.list(), value("--volumes").unwrap(), "{name}");
+                continue;
+            }
             assert_eq!(args.stage.as_deref(), Some(words[0].as_str()), "{name}");
             assert_eq!(args.car.as_deref(), value("--car"), "{name}");
             let degrees = |flag| value(flag).map(|v| v.parse::<f32>().unwrap().to_radians());
@@ -1283,7 +989,7 @@ mod tests {
 
     #[test]
     fn the_sun_is_a_moment_of_the_day() {
-        assert_eq!(parse("track-54_E --sun golden").unwrap().sun, Some(relight::Moment::Golden));
+        assert_eq!(parse("track-54_E --sun golden").unwrap().sun, Some(Moment::Golden));
         assert_eq!(parse("track-54_E").unwrap().sun, None);
         assert!(parse("track-54_E --sun 17:00").is_err());
     }

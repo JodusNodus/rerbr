@@ -6,8 +6,7 @@ use super::figures::Kind;
 use super::random;
 use super::script::{Host, Lua, Value};
 use crate::stage::{
-    Address, Bounds, Draw, DrawState, FaceRole, Image, Layer, Lod, Mesh, Shade, Stage, StageTexture, TextureRef,
-    TextureSet, Vertex,
+    Bounds, Draw, DrawState, FaceRole, Image, Lod, Mesh, Shade, Stage, StageTexture, TextureRef, TextureSet, Vertex,
 };
 use glam::Vec3;
 use rbr_formats::data::Data;
@@ -494,8 +493,7 @@ impl<'a> Assets<'a> {
     }
 
     fn ini(&self, dos_path: &str) -> Result<Vec<ini::Section>, String> {
-        let bytes = self.read(dos_path)?;
-        ini::parse(&String::from_utf8_lossy(&bytes)).map_err(|e| format!("{dos_path}: line {}: {}", e.line, e.message))
+        Ok(ini::sections(&String::from_utf8_lossy(&self.read(dos_path)?)))
     }
 
     /// A model `[sgs, ini, shaders ini]`, loaded once.
@@ -614,25 +612,17 @@ impl<'a> Assets<'a> {
                     color: [255, 255, 255, 255],
                     uv0: uv,
                     uv1: uv,
-                    uv2: [0.0; 2],
                     normal: v.normal,
-                    specular: [0.0; 3],
-                    occlusion: 0.0,
-                    sky_dir: 0,
-                    bounce: [0; 2],
-                    wet: 0.0,
-                    edge: 0.0,
+                    ..Default::default()
                 }
             })
             .collect();
         Mesh {
-            layer: Layer::Solid,
             bounds: Some(Bounds { center: Vec3::ZERO, half_extent: Vec3::ONE }),
-            cell: None,
             vertices,
             indices,
             draws,
-            sun_cascades: true,
+            ..Default::default()
         }
     }
 
@@ -669,19 +659,10 @@ impl<'a> Assets<'a> {
 fn draw_state(texture: Option<TextureRef>, opacity: bool) -> DrawState {
     DrawState {
         textures: [texture, None],
-        address: [Address::Wrap; 2],
-        second_texture: false,
         alpha_ref: opacity.then_some(ALPHA_REF),
-        mip_bias: false,
-        ground: false,
-        grass: None,
         cull_back: !opacity,
-        blend: false,
-        depth_test: true,
-        depth_write: true,
         shade: Some(SHADE),
-        specular: None,
-        surface: None,
+        ..Default::default()
     }
 }
 

@@ -5,17 +5,7 @@
 //! Newton's method on the body's translation and rotation, numeric Jacobian. A wheel fixed to one arm (a swing axle, a
 //! trailing arm) turns with it about the arm's hinge, in closed form.
 
-use crate::geometry::V3;
-
-fn sub(a: V3, b: V3) -> V3 {
-    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
-}
-fn dot(a: V3, b: V3) -> f64 {
-    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-}
-fn cross(a: V3, b: V3) -> V3 {
-    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
-}
+use crate::geometry::{cross, dot, sub, V3};
 
 /// Rodrigues' rotation of `v` by the rotation vector `r`.
 fn rotate(r: V3, v: V3) -> V3 {

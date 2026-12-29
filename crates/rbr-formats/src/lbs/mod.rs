@@ -213,9 +213,7 @@ impl Buffers<'_> {
 
     /// The index at `i`, if it exists.
     pub fn index(&self, i: usize) -> Option<u16> {
-        let at = i.checked_mul(2)?;
-        let b = self.indices.get(at..at.checked_add(2)?)?;
-        Some(u16::from_le_bytes([b[0], b[1]]))
+        crate::le::u16_at(self.indices, i.checked_mul(2)?)
     }
 
     /// The position (first float3) of vertex `v`, if it exists and the

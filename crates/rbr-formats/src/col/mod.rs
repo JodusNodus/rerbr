@@ -31,7 +31,7 @@
 //! definition is the only unparsed region), so trailing or overlapping
 //! data is an error. All reads are bounds-checked.
 
-use crate::le::{self, bytes_at, floats_of, read_u32_le, u32_of, Truncated};
+use crate::le::{self, floats_of, u32_of, Reader, Truncated};
 use std::collections::HashSet;
 use std::fmt::{self, Display, Formatter};
 use std::ops::Range;
@@ -286,6 +286,15 @@ fn read_triangle(b: &[u8]) -> Triangle {
         materials: [b[10], b[11]],
         grid: [b[12], b[13], b[14], b[15], b[16], b[17]],
     }
+}
+
+/// `len` bytes at `offset`: the file is a tree of offsets, read by position.
+fn bytes_at(bytes: &[u8], offset: usize, len: usize) -> Result<&[u8], Error> {
+    Reader::at(bytes, offset)?.take(len)
+}
+
+fn read_u32_le(bytes: &[u8], offset: usize) -> Result<u32, Error> {
+    Reader::at(bytes, offset)?.u32()
 }
 
 fn padded4(len: usize) -> usize {

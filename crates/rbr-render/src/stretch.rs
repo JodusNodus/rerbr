@@ -5,7 +5,7 @@
 //! at the window's.
 
 use crate::gpu_util::{self, CLEAR, FILTERING};
-use crate::renderer::{BLIT_SHADER, TEXTURE};
+use crate::renderer::{BLIT, TEXTURE};
 
 /// The frame's size for `resolution` in a `window`: the window's shape, at most `resolution` on each side and at most
 /// the window. 1920x1080 in 5120x2880 is 1920x1080, in 2560x1600 1728x1080.
@@ -31,7 +31,7 @@ impl Stretch {
         let frame = renderer.offscreen_target(size);
         let layout = gpu_util::layout(device, "stretch", &[TEXTURE, FILTERING]);
         let sampler = gpu_util::linear_clamp(device, "stretch");
-        let shader = gpu_util::shader(device, "stretch", BLIT_SHADER);
+        let shader = gpu_util::shader(device, "stretch", BLIT);
         let pipeline = gpu_util::full_screen_pipeline(
             device,
             "stretch",

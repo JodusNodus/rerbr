@@ -95,11 +95,10 @@ const SEEN_Z: [f32; 2] = [0.5, 0.45];
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bytemuck::Zeroable;
 
     #[test]
     fn where_a_vertex_sees_the_sky_keeps_its_mark_and_turns_with_the_car() {
-        let vertex = Vertex { specular: [0.0, GAUGE, 0.25], ..Vertex::zeroed() };
+        let vertex = Vertex { specular: [0.0, GAUGE, 0.25], ..Default::default() };
         let dir = Vec3::new(0.3, -0.2, 0.6);
         let seen_at = with_seen(vertex, dir);
         assert_eq!(seen_at.specular[1].floor(), GAUGE);
@@ -108,7 +107,7 @@ mod tests {
         let turn = Mat4::from_rotation_y(std::f32::consts::FRAC_PI_2) * Mat4::from_translation(Vec3::X);
         assert!((seen(&turned(&seen_at, turn)) - turn.transform_vector3(dir)).length() < 1e-5);
         // Not the interior's: left as it is.
-        let glass = Vertex { uv2: [0.5, 0.5], ..Vertex::zeroed() };
+        let glass = Vertex { uv2: [0.5, 0.5], ..Default::default() };
         assert_eq!(turned(&glass, turn), glass);
     }
 

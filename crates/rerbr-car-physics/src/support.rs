@@ -1,47 +1,11 @@
-//! Test support (ours): a flat plane `WorldQuery` and the small drivers the tests and the comparison
-//! example use. Kept in the crate so the integration tests and `examples/pace` share one plane and one
-//! automatic shift; the automatic shift is for tests only — driving aids belong in gameplay.
+//! Test support (ours): the small drivers the tests and the comparison example run on the flat plane. Kept in the
+//! crate so the integration tests and `examples/pace` share one automatic shift; it is for tests only — driving aids
+//! belong in gameplay.
 
-use crate::defaults;
 use crate::Car;
 use glam::Vec3;
-use rerbr_car_contract::{CarControl, CarPhysics, CarPose, GroundHit, SurfaceRead, WorldQuery};
-
-/// The flat plane: ground at z = 0, one dry tarmac material.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct FlatPlane;
-
-impl WorldQuery for FlatPlane {
-    fn ground(&self, from: [f32; 3], dir: [f32; 3], len: f32) -> Option<GroundHit> {
-        if dir[2] >= 0.0 || len < 0.0 {
-            return None;
-        }
-        let t = -from[2] / dir[2];
-        if t < 0.0 || t > len {
-            return None;
-        }
-        Some(GroundHit {
-            point: (Vec3::from_array(from) + Vec3::from_array(dir) * t).to_array(),
-            normal: [0.0, 0.0, 1.0],
-            surface_tags: [defaults::PLANE_TAG, defaults::PLANE_TAG],
-            surface_blend: 0.0,
-            wetness: 0.0,
-            soil_depth: 0.0,
-            water_depth: None,
-        })
-    }
-
-    fn surface(&self, tag: u32) -> SurfaceRead {
-        SurfaceRead {
-            class: tag,
-            friction_static: defaults::PLANE_FRICTION_STATIC,
-            friction_kinetic: defaults::PLANE_FRICTION_KINETIC,
-            wetness: 0.0,
-            soil_depth: 0.0,
-            resistance: 0.0,
-        }
-    }
-}
+pub use rerbr_car_contract::worlds::FlatPlane;
+use rerbr_car_contract::{CarControl, CarPhysics, CarPose};
 
 /// The ISO-to-contract-body component map (the contract's body frame: x left, y back, z up; the spec's ISO
 /// frame: x forward, y left, z up).
@@ -249,8 +213,8 @@ pub fn accelerate(car: &mut Car, world: &mut FlatPlane, max_seconds: f32) -> Acc
     }
 }
 
-/// [`accelerate`]'s run up to `until_kmh`: the car's speed each [`STEP`] from the launch, m/s.
-pub fn standing_start(car: &mut Car, world: &mut FlatPlane, max_seconds: f32, until_kmh: f32) -> Vec<f32> {
+/// Settle 1 s, then launch and drive flat out until `until_kmh` or for `max_seconds`: the car's speed each [`STEP`], m/s.
+fn launch_to(car: &mut Car, world: &mut FlatPlane, max_seconds: f32, until_kmh: f32) -> Vec<f32> {
     settle(car, world, 1.0);
     let top_gear = car.top_gear();
     let mut speeds = Vec::new();
@@ -266,11 +230,18 @@ pub fn standing_start(car: &mut Car, world: &mut FlatPlane, max_seconds: f32, un
         let flags = launch_shift_flags(car, &drive, first, launch.done, top_gear);
         let control = CarControl { steering: hold_straight(car), throttle, clutch, flags, ..Default::default() };
         car.step(STEP, &control, world);
-        speeds.push(car.pose().speed());
-        if speeds.last().copied().unwrap_or(0.0) * 3.6 >= until_kmh {
+        let speed = car.pose().speed();
+        speeds.push(speed);
+        if speed * 3.6 >= until_kmh {
             break;
         }
     }
+    speeds
+}
+
+/// [`accelerate`]'s run up to `until_kmh`: the car's speed each [`STEP`] from the launch, m/s.
+pub fn standing_start(car: &mut Car, world: &mut FlatPlane, max_seconds: f32, until_kmh: f32) -> Vec<f32> {
+    let mut speeds = launch_to(car, world, max_seconds, until_kmh);
     // Times run from the launch (first sustained motion), as `harness/car_pace.py` measures NGP's: a
     // standing start's rev-building bog is not part of the 0-60/0-100 being compared.
     let window = (1.0 / STEP) as usize;
@@ -291,23 +262,7 @@ pub struct BrakeReport {
 
 /// Accelerate to 100 km/h, then brake at full pedal declutched to a stop.
 pub fn brake_from_100(car: &mut Car, world: &mut FlatPlane) -> BrakeReport {
-    settle(car, world, 1.0);
-    let top_gear = car.top_gear();
-    let mut first = false;
-    let mut launch = Launch::new();
-    for _ in 0..(30.0 / STEP) as usize {
-        let drive = car.drive();
-        if drive.gear >= 1 {
-            first = true;
-        }
-        let (throttle, clutch) = launch.control(drive.engine_speed, drive.rev_limit, launch_slip(car), STEP);
-        let flags = launch_shift_flags(car, &drive, first, launch.done, top_gear);
-        let control = CarControl { steering: hold_straight(car), throttle, clutch, flags, ..Default::default() };
-        car.step(STEP, &control, world);
-        if car.pose().speed() * 3.6 >= 100.0 {
-            break;
-        }
-    }
+    launch_to(car, world, 30.0, 100.0);
     let start = car.pose().position;
     let mut speeds = Vec::new();
     for _ in 0..(25.0 / STEP) as usize {
@@ -330,19 +285,4 @@ pub fn brake_from_100(car: &mut Car, world: &mut FlatPlane) -> BrakeReport {
 pub fn time_to(speeds: &[f32], kmh: f32) -> Option<f32> {
     let want = kmh / 3.6;
     speeds.iter().position(|v| *v >= want).map(|i| i as f32 * STEP)
-}
-
-/// The distance travelled while a trace falls from `from_kmh` to rest (speeds m/s at [`STEP`], the trace
-/// starting at or above `from_kmh`).
-pub fn braking_distance(speeds: &[f32], from_kmh: f32) -> Option<f32> {
-    let want = from_kmh / 3.6;
-    let start = speeds.iter().position(|v| *v <= want)?;
-    let mut dist = 0.0f32;
-    for pair in speeds[start..].windows(2) {
-        dist += 0.5 * (pair[0] + pair[1]) * STEP;
-        if pair[1] <= 0.01 {
-            break;
-        }
-    }
-    Some(dist)
 }

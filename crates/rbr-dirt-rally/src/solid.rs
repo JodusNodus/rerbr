@@ -4,7 +4,7 @@
 use crate::frame;
 use crate::mesh::{self, Mat};
 use crate::objects::{Hull, Shape};
-use rbr_btb_writer::geometry::Triangle;
+use rbr_btb_writer::geometry::{dot, face_normal, Triangle};
 
 /// Sides of a round hull (cylinder, capsule, sphere, cone) over `THIN` metres of radius, and of a thinner one (a trunk).
 const SIDES: usize = 8;
@@ -16,18 +16,6 @@ const THIN: f32 = 0.4;
 pub const MIN_RISE: f64 = 0.3;
 
 type P = [f32; 3];
-
-fn sub(a: P, b: P) -> P {
-    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
-}
-
-fn cross(a: P, b: P) -> P {
-    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
-}
-
-fn dot(a: P, b: P) -> f32 {
-    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-}
 
 /// A prism, frustum or cone about y, from `y0` to `y1`, with the radii at both ends (0 is an apex), and its end caps
 /// (the lower one only `below`). Its polygon is `THIN_SIDES` sided where the radius is under `THIN`, else `SIDES`.
@@ -80,7 +68,7 @@ fn hull(h: &Hull, below: bool) -> (Vec<P>, Vec<[usize; 3]>) {
     let t = t
         .into_iter()
         .filter_map(|[a, b, c]| {
-            let n = cross(sub(v[b], v[a]), sub(v[c], v[a]));
+            let n = face_normal([v[a], v[b], v[c]]);
             if dot(n, n) < 1e-12 {
                 return None;
             }

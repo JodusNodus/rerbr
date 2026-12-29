@@ -3,7 +3,8 @@
 //! (`cargo test -p rerbr-tyre-model --test pressure -- --ignored --nocapture`).
 
 use rerbr_tyre_model::catalogue::{self, Size, Type, CX_OVER_CY, PATCH_FILL, SIGMA_OVER_RADIUS};
-use rerbr_tyre_model::wheel::{Brush, Force, Input, Surface, Tyre};
+use rerbr_tyre_model::rig::settle;
+use rerbr_tyre_model::wheel::{Brush, Force, Input, Surface};
 
 fn near(value: f64, expected: f64, tolerance: f64, what: &str) {
     assert!((value - expected).abs() <= tolerance, "{what}: {value} against {expected} ± {tolerance}");
@@ -139,31 +140,13 @@ fn any_pressure_is_safe_and_held_to_a_sane_range() {
 fn input(load: f32, radius: f32, alpha_deg: f32, kappa: f32) -> Input {
     let (s, c) = alpha_deg.to_radians().sin_cos();
     let speed = 15.0;
-    Input {
-        dt: 0.001,
-        load,
-        v_forward: speed * c,
-        v_left: speed * s,
-        spin: speed * c / (radius * tarmac().rolling_over_free as f32) * (1.0 + kappa),
-        radius,
-        width: 0.235,
-        camber_sin: 0.0,
-        turn: 0.0,
-        surface: Surface {
-            class: [2, 2],
-            blend: 0.0,
-            friction: [1.15; 2],
-            wetness: [0.0; 2],
-            soil_depth: [0.0; 2],
-            water_depth: None,
-            resistance: 0.0,
-        },
-    }
+    let rolling = Input::rolling([speed * c, speed * s], radius * tarmac().rolling_over_free as f32);
+    let spin = rolling.spin * (1.0 + kappa);
+    Input { dt: 0.001, load, spin, radius, width: 0.235, surface: Surface::hard(2, 1.15), ..rolling }
 }
 
 fn settled(t: &Type, p: f64, x: &Input) -> Force {
-    let mut brush = Brush::new(t.build_at(&t.reference_size(), Some(p)).compound);
-    (0..3000).map(|_| brush.contact(x)).last().unwrap()
+    settle(&mut Brush::new(t.build_at(&t.reference_size(), Some(p)).compound), x, 3000)
 }
 
 #[test]

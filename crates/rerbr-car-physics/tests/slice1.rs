@@ -4,6 +4,7 @@
 
 use rbr_car_spec::car::Car as SpecCar;
 use rbr_car_spec::parts::DiffKind;
+use rerbr_car_contract::worlds::Flat;
 use rerbr_car_contract::{CarControl, CarPhysics};
 use rerbr_car_physics::support::{accelerate, autoshift_control, brake_from_100, settle, FlatPlane, STEP};
 
@@ -485,21 +486,13 @@ fn the_tyres_get_the_surface_s_static_friction_as_their_grip() {
             Force::default()
         }
     }
-    struct Kinetic;
-    impl rerbr_car_contract::WorldQuery for Kinetic {
-        fn ground(&self, from: [f32; 3], dir: [f32; 3], len: f32) -> Option<rerbr_car_contract::GroundHit> {
-            FlatPlane.ground(from, dir, len)
-        }
-        fn surface(&self, tag: u32) -> rerbr_car_contract::SurfaceRead {
-            rerbr_car_contract::SurfaceRead { friction_static: 1.3, friction_kinetic: 0.4, ..FlatPlane.surface(tag) }
-        }
-    }
+    let mut slick = Flat { surface: rerbr_car_contract::SurfaceRead::dry(2, [1.3, 0.4]), ..Flat::TARMAC };
     let seen = Rc::new(Cell::new(0.0));
     let options = rerbr_car_physics::BuildOptions {
         tyres: std::array::from_fn(|_| Box::new(Spy(seen.clone())) as Box<dyn Tyre>),
         ..Default::default()
     };
     let mut car = rerbr_car_physics::build_with(&synthetic(), options).unwrap();
-    car.step(STEP, &CarControl::default(), &mut Kinetic);
+    car.step(STEP, &CarControl::default(), &mut slick);
     assert_eq!(seen.get(), 1.3);
 }

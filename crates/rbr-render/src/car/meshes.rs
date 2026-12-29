@@ -154,13 +154,7 @@ fn placed_mesh(mesh: &sgc::Mesh, matrix: Mat4, indices: Vec<u32>, draws: Vec<Dra
                     color: UNDAMAGED,
                     uv0: uv,
                     uv1: uv,
-                    uv2: [0.0; 2],
-                    specular: [0.0; 3],
-                    occlusion: 0.0,
-                    sky_dir: 0,
-                    bounce: [0; 2],
-                    wet: 0.0,
-                    edge: 0.0,
+                    ..Default::default()
                 });
                 vertices.len() as u32 - 1
             })
@@ -174,11 +168,10 @@ fn placed_mesh(mesh: &sgc::Mesh, matrix: Mat4, indices: Vec<u32>, draws: Vec<Dra
     let placed = Mesh {
         layer,
         bounds: Some(Bounds { center: (min + max) * 0.5, half_extent: (max - min) * 0.5 }),
-        cell: None,
         vertices,
         indices,
         draws,
-        sun_cascades: true,
+        ..Default::default()
     };
     (placed, sources)
 }

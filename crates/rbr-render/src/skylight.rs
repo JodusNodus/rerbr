@@ -19,6 +19,7 @@ use crate::atmosphere::Atmosphere;
 use crate::gpu_util;
 use bytemuck::{bytes_of, Pod, Zeroable};
 use glam::Vec3;
+use rbr_math::math::smooth;
 use std::cell::Cell;
 
 /// The eye's height above the planet's surface, km.
@@ -33,7 +34,7 @@ const AERIAL_SIZE: u32 = 32;
 const CUBE_SIZE: u32 = 32;
 const CUBE_LEVELS: u32 = 6;
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
-const SHADER: &str = include_str!("skylight.wgsl");
+const SHADER: &str = concat!(include_str!("skylight.wgsl"), include_str!("colour.wgsl"));
 #[cfg(test)]
 crate::shader_check::wgsl_builds!(the_skylight_shader_builds, SHADER);
 
@@ -132,10 +133,6 @@ const OVERCAST_AMBIENT_SHARE: f32 = 1.0;
 const NIGHT_AMBIENT_SHARE: f32 = 0.5;
 
 fn shade_settings(a: &Atmosphere, elevation: f32) -> [f32; 2] {
-    let smooth = |t: f32| {
-        let x = t.clamp(0.0, 1.0);
-        x * x * (3.0 - 2.0 * x)
-    };
     let daylight = if a.night { 0.0 } else { smooth(elevation / 8.0) };
     let (sunlit, by_day) = if a.overcast() { (0.0, OVERCAST_AMBIENT_SHARE) } else { (daylight, AMBIENT_SHARE) };
     // Partial adaptation to blue shade under a low sun. Ease out by 30 degrees. This only changes
@@ -284,7 +281,7 @@ fn moon_light(atmosphere: &Atmosphere) -> (Vec3, Vec3) {
 /// `night.wgsl`, 0.004 linear, for a full moon's 0.25 lux).
 pub(crate) const NIGHT_PRE_EXPOSURE: f32 = 0.004 * std::f32::consts::PI / 0.25;
 
-const LUMA: Vec3 = Vec3::new(0.2126, 0.7152, 0.0722);
+pub(crate) const LUMA: Vec3 = Vec3::new(0.2126, 0.7152, 0.0722);
 
 /// Mie absorption over scattering (`MIE_ABSORPTION` in `skylight.wgsl`).
 const MIE_ABSORPTION: f32 = 0.1;
@@ -374,7 +371,7 @@ fn haze_at_eye(reach: f32, aerosol: f32) -> f32 {
 }
 
 fn luminance(c: Vec3) -> f32 {
-    c.dot(Vec3::new(0.2126, 0.7152, 0.0722)).max(1e-6)
+    c.dot(LUMA).max(1e-6)
 }
 
 /// Whether the stage's land is snow: the section's row names snow, its map is one of the arctic's (10 to 19), or the
@@ -445,18 +442,13 @@ impl SkyLight {
         let uniform = gpu_util::uniform_buffer(device, "sky", size_of::<SkyUniform>());
         // Nine harmonics, the scale, the sunlight, the nine of the sky alone, the white balance and the day's light
         // (`SkyLight` in `skylight.wgsl`).
-        let light = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("sky light"),
-            size: LIGHT_SIZE,
-            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
-            mapped_at_creation: false,
-        });
-        let readback = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("day light"),
-            size: DAY_SIZE,
-            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        let light = gpu_util::buffer(
+            device,
+            "sky light",
+            LIGHT_SIZE,
+            wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+        );
+        let readback = gpu_util::readback_buffer(device, "day light", DAY_SIZE);
         let sampler = gpu_util::linear_clamp(device, "sky tables");
         let shader = gpu_util::shader(device, "sky tables", SHADER);
         let views = [&transmittance, &multiscatter, &sky_view].map(view);
@@ -585,11 +577,9 @@ impl SkyLight {
     pub(crate) fn day(&self, device: &wgpu::Device) -> Option<DayLight> {
         self.drawn.get()?;
         if self.day.get().is_none() {
-            let slice = self.readback.slice(..);
-            slice.map_async(wgpu::MapMode::Read, |_| {});
-            device.poll(wgpu::PollType::wait_indefinitely()).ok()?;
-            let v: [f32; 12] = bytemuck::pod_read_unaligned(&slice.get_mapped_range().ok()?);
-            self.readback.unmap();
+            let v: [f32; 12] = gpu_util::read_buffer(device, &self.readback, bytemuck::pod_read_unaligned)
+                .inspect_err(|e| eprintln!("the day's light: {e}"))
+                .ok()?;
             self.day.set(Some(DayLight {
                 sun: v[..4].try_into().unwrap(),
                 sky: v[4..8].try_into().unwrap(),

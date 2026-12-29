@@ -35,8 +35,7 @@ use crate::particles::weather::{TrackWeather, Wind};
 use crate::playback::{Playback, Sample};
 use crate::renderer::{mesh_bounds, Renderer};
 use crate::stage::{
-    Address, Draw, DrawState, Image, Layer, Lod, Mesh, Stage, StageTexture, TextureRef, TextureSet, Vertex,
-    OBJECT_ALPHA_REF,
+    Draw, DrawState, Image, Lod, Mesh, Stage, StageTexture, TextureRef, TextureSet, Vertex, OBJECT_ALPHA_REF,
 };
 use cloth::{CarShape, Fences, Line, TYPES};
 
@@ -98,7 +97,7 @@ fn textures(names: &[Vec<u8>]) -> Vec<StageTexture> {
     names
         .iter()
         .map(|name| {
-            let name = String::from_utf8_lossy(name.split(|&b| b == 0).next().unwrap_or(&[])).into_owned();
+            let name = rbr_formats::le::c_str(name);
             StageTexture { request: format!("Textures\\{name}.dds"), image: Some(stand_in(&name)), glow: None }
         })
         .collect()
@@ -523,19 +522,8 @@ fn mesh(line: &Line) -> Mesh {
         indices: range,
         state: DrawState {
             textures: [Some(TextureRef { set: TextureSet::Fence, index: texture }), None],
-            address: [Address::Wrap; 2],
-            second_texture: false,
             alpha_ref: Some(OBJECT_ALPHA_REF),
-            mip_bias: false,
-            ground: false,
-            grass: None,
-            cull_back: false,
-            blend: false,
-            depth_test: true,
-            depth_write: true,
-            shade: None,
-            specular: None,
-            surface: None,
+            ..Default::default()
         },
         lod: Lod::Always,
     };
@@ -543,15 +531,7 @@ fn mesh(line: &Line) -> Mesh {
         .into_iter()
         .filter(|d| !d.indices.is_empty())
         .collect();
-    Mesh {
-        layer: Layer::Solid,
-        bounds: mesh_bounds(&vertices),
-        cell: None,
-        vertices,
-        indices,
-        draws,
-        sun_cascades: true,
-    }
+    Mesh { bounds: mesh_bounds(&vertices), vertices, indices, draws, ..Default::default() }
 }
 
 fn span_quads(line: &Line) -> usize {
@@ -571,15 +551,9 @@ pub fn vertices(line: &Line) -> Vec<Vertex> {
         position: pos.to_array(),
         color: coords::rgba_from_d3dcolor(color.to_le_bytes()),
         uv0: uv,
-        uv1: [0.0; 2],
-        uv2: [0.0; 2],
         normal: normal.to_array(),
         specular: [FENCE, 0.0, through],
-        occlusion: 0.0,
-        sky_dir: 0,
-        bounce: [0; 2],
-        wet: 0.0,
-        edge: 0.0,
+        ..Default::default()
     };
     if span_quads(line) > 0 {
         let (cols, rows, layers) = (t.cols as usize, t.rows as usize, t.layers as usize);

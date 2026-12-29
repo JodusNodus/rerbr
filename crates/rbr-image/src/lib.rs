@@ -2,6 +2,7 @@
 //! cars use) to RGBA8, and DXT1/DXT5/BC7 `.dds` encoding with mips.
 
 use rbr_formats::dds;
+use rbr_formats::le::{u16_at, u32_at};
 
 /// An image as RGBA8 texels.
 pub type Image = (u32, u32, Vec<u8>);
@@ -16,7 +17,7 @@ pub fn decode(bytes: &[u8]) -> Option<Image> {
     if bytes.get(..4) != Some(b"DDS ") {
         return decode_image(bytes);
     }
-    let word = |at: usize| bytes.get(at..at + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+    let word = |at: usize| u32_at(bytes, at);
     let (height, width) = (word(12)?, word(16)?);
     let fourcc = bytes.get(FOURCC..FOURCC + 4)?;
     let dxgi = if fourcc == b"DX10" { word(HEADER) } else { None };
@@ -119,11 +120,22 @@ pub fn encode(alpha: bool, width: u32, height: u32, rgba: Vec<u8>) -> Vec<u8> {
     let format = if alpha { texpresso::Format::Bc3 } else { texpresso::Format::Bc1 };
     let fourcc = if alpha { *b"DXT5" } else { *b"DXT1" };
     with_mips(alpha, width, height, rgba, fourcc, |width, height, rgba| {
-        let mut block = vec![0; format.compressed_size(width as usize, height as usize)];
-        let params = texpresso::Params { algorithm: texpresso::Algorithm::RangeFit, ..Default::default() };
-        format.compress(rgba, width as usize, height as usize, params, &mut block);
-        block
+        compress(format, texpresso::Algorithm::RangeFit, width, height, rgba)
     })
+}
+
+/// One level of `rgba` as blocks of `format`.
+pub fn compress(
+    format: texpresso::Format,
+    algorithm: texpresso::Algorithm,
+    width: u32,
+    height: u32,
+    rgba: &[u8],
+) -> Vec<u8> {
+    let (width, height) = (width as usize, height as usize);
+    let mut blocks = vec![0; format.compressed_size(width, height)];
+    format.compress(rgba, width, height, texpresso::Params { algorithm, ..Default::default() }, &mut blocks);
+    blocks
 }
 
 /// [`encode`] with the cluster-fit search: slower, and it keeps near-grey blocks near-grey (range fit rounds each
@@ -133,9 +145,7 @@ pub fn encode(alpha: bool, width: u32, height: u32, rgba: Vec<u8>) -> Vec<u8> {
 pub fn encode_fine(alpha: bool, width: u32, height: u32, rgba: Vec<u8>) -> Vec<u8> {
     let (format, fourcc) = if alpha { (texpresso::Format::Bc3, *b"DXT5") } else { (texpresso::Format::Bc1, *b"DXT1") };
     with_mips(alpha, width, height, rgba, fourcc, |width, height, rgba| {
-        let mut block = vec![0; format.compressed_size(width as usize, height as usize)];
-        let params = texpresso::Params { algorithm: texpresso::Algorithm::ClusterFit, ..Default::default() };
-        format.compress(rgba, width as usize, height as usize, params, &mut block);
+        let mut block = compress(format, texpresso::Algorithm::ClusterFit, width, height, rgba);
         if alpha {
             hue_refit(rgba, width as usize, height as usize, &mut block);
         }
@@ -332,7 +342,7 @@ fn bc7_level(settings: &intel_tex_2::bc7::EncodeSettings, width: u32, height: u3
 }
 
 /// A `.dds` of `rgba` and its box-filtered mip chain, each level made by `level` (`fourcc` `DX10`: a BC7 one).
-fn with_mips(
+pub fn with_mips(
     alpha: bool,
     mut width: u32,
     mut height: u32,
@@ -352,27 +362,34 @@ fn with_mips(
         }
         (width, height, rgba) = half(width, height, &rgba);
     }
+    let mut file = dds_header(fourcc, w0, h0, levels[0].len(), levels.len() as u32, true);
+    for block in &levels {
+        file.extend_from_slice(block);
+    }
+    file
+}
+
+/// The header of a `.dds` of blocks (`fourcc` `DX10`: BC7, with its extension) whose first of `levels` levels takes
+/// `first` bytes. `mipped` sets the flags of a mip chain.
+pub fn dds_header(fourcc: [u8; 4], width: u32, height: u32, first: usize, levels: u32, mipped: bool) -> Vec<u8> {
     let mut header = [0u32; 32];
     header[0] = u32::from_le_bytes(*b"DDS ");
     header[1] = 124;
-    // Caps, height, width, pixel format, mip count and linear size are set.
-    header[2] = 0x1 | 0x2 | 0x4 | 0x1000 | 0x2_0000 | 0x8_0000;
-    header[3] = h0;
-    header[4] = w0;
-    header[5] = levels[0].len() as u32;
-    header[7] = levels.len() as u32;
+    // Caps, height, width, pixel format and linear size are set; and the mip count.
+    header[2] = 0x1 | 0x2 | 0x4 | 0x1000 | 0x8_0000 | if mipped { 0x2_0000 } else { 0 };
+    header[3] = height;
+    header[4] = width;
+    header[5] = first as u32;
+    header[7] = levels;
     header[19] = 32;
     header[20] = 0x4;
     header[21] = u32::from_le_bytes(fourcc);
-    // Texture, complex, mipmap.
-    header[27] = 0x1000 | 0x8 | 0x40_0000;
+    // Texture; complex, mipmap.
+    header[27] = 0x1000 | if mipped { 0x8 | 0x40_0000 } else { 0 };
     let mut file: Vec<u8> = header.iter().flat_map(|w| w.to_le_bytes()).collect();
     if &fourcc == b"DX10" {
         // DXGI_FORMAT_BC7_UNORM, a 2D texture, no flags, one in the array, alpha mode unknown.
         file.extend([98u32, 3, 0, 1, 0].iter().flat_map(|w| w.to_le_bytes()));
-    }
-    for block in &levels {
-        file.extend_from_slice(block);
     }
     file
 }
@@ -439,10 +456,9 @@ pub fn decode_png(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), Box<dyn std::erro
 
 /// An uncompressed 24- or 32-bit Windows bitmap's width, height and RGBA texels; `None` for the other layouts.
 fn bmp(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
-    let u16_at = |at: usize| Some(u16::from_le_bytes(bytes.get(at..at + 2)?.try_into().ok()?));
-    let u32_at = |at: usize| Some(u32::from_le_bytes(bytes.get(at..at + 4)?.try_into().ok()?));
-    let (offset, width, height) = (u32_at(10)? as usize, u32_at(18)? as i32, u32_at(22)? as i32);
-    let (bits, compression) = (u16_at(28)?, u32_at(30)?);
+    let word = |at: usize| u32_at(bytes, at);
+    let (offset, width, height) = (word(10)? as usize, word(18)? as i32, word(22)? as i32);
+    let (bits, compression) = (u16_at(bytes, 28)?, word(30)?);
     if width <= 0 || height == 0 || compression != 0 || !matches!(bits, 24 | 32) {
         return None;
     }
@@ -530,11 +546,7 @@ mod tests {
     /// A DXT5 `.dds` by the cluster-fit search alone, without [`encode_fine`]'s hue refit.
     fn cluster_fit(width: u32, height: u32, rgba: Vec<u8>) -> Vec<u8> {
         with_mips(true, width, height, rgba, *b"DXT5", |width, height, rgba| {
-            let format = texpresso::Format::Bc3;
-            let mut block = vec![0; format.compressed_size(width as usize, height as usize)];
-            let params = texpresso::Params { algorithm: texpresso::Algorithm::ClusterFit, ..Default::default() };
-            format.compress(rgba, width as usize, height as usize, params, &mut block);
-            block
+            compress(texpresso::Format::Bc3, texpresso::Algorithm::ClusterFit, width, height, rgba)
         })
     }
 

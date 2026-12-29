@@ -32,7 +32,6 @@ fn terrain_detail(v: VertexOut, steep: f32, keep: f32) -> f32 {
     // The window's side in metres.
     let tile = window.z * size.x / TERRAIN_DENSITY;
     let coarse = exp2(TERRAIN_BLUR);
-    let luma = vec3<f32>(0.2126, 0.7152, 0.0722);
     var ratio = 0.0;
     var weight = 0.0;
     for (var k = 0; k < 2; k++) {
@@ -62,7 +61,7 @@ fn terrain_detail(v: VertexOut, steep: f32, keep: f32) -> f32 {
             gy *= window.zw;
             let fine = textureSampleGrad(texture0, texture_sampler, uv, gx, gy).rgb;
             let mean = textureSampleGrad(texture0, texture_sampler, uv, gx * coarse, gy * coarse).rgb;
-            ratio += w[i] * (dot(fine, luma) / max(dot(mean, luma), 0.02) - 1.0);
+            ratio += w[i] * (luminance(fine) / max(luminance(mean), 0.02) - 1.0);
             weight += w[i];
         }
     }
@@ -128,7 +127,6 @@ fn terrain_bank(
     let size = vec2<f32>(textureDimensions(texture0));
     let tile = window.z * size.x / TERRAIN_DENSITY;
     let coarse = exp2(TERRAIN_BANK_MEAN);
-    let luma = vec3<f32>(0.2126, 0.7152, 0.0722);
     var fine = 0.0;
     var mean = 0.0;
     var weight = 0.0;
@@ -155,8 +153,8 @@ fn terrain_bank(
             let uv = window.xy + (1.0 - abs(1.0 - 2.0 * fract(0.5 * q))) * window.zw;
             gx *= window.zw;
             gy *= window.zw;
-            fine += w[i] * dot(textureSampleGrad(texture0, texture_sampler, uv, gx, gy).rgb, luma);
-            mean += w[i] * dot(textureSampleGrad(texture0, texture_sampler, uv, gx * coarse, gy * coarse).rgb, luma);
+            fine += w[i] * luminance(textureSampleGrad(texture0, texture_sampler, uv, gx, gy).rgb);
+            mean += w[i] * luminance(textureSampleGrad(texture0, texture_sampler, uv, gx * coarse, gy * coarse).rgb);
             weight += w[i];
         }
     }

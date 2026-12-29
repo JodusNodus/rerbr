@@ -13,7 +13,6 @@ use std::fmt::Write as _;
 use std::path::PathBuf;
 
 use glam::{Mat3, Quat, Vec2, Vec3};
-use rbr_formats::car_pack;
 use rbr_gameplay::control::CarControl;
 use rbr_physics::stage::typed::DriveLine;
 use rbr_physics::step::read::SceneryObject;
@@ -21,10 +20,9 @@ use rbr_recording::particles::CarDamage;
 use rbr_world::StageWorld;
 use rerbr_car_contract::{CarPhysics, CarPose, WorldQuery};
 
-use super::on_big_stack;
-use super::physical::Physical;
+use super::physical::{self, Physical};
 use super::rescue::{FLAG_CALL_FOR_HELP, HOLD_SECONDS};
-use crate::stage::stage_data;
+use crate::test_boots::on_rsf;
 
 const OUT: &str = "/tmp/rerbr-crashes";
 const DT: f32 = 1.0 / 720.0;
@@ -39,50 +37,21 @@ pub fn on_stage(
     car: &str,
     f: impl FnOnce(&mut Physical, &mut StageWorld<'_>, &[SceneryObject], &DriveLine) + Send,
 ) -> bool {
-    let (Some(_), Some(root), Some(ngp)) = (
-        rbr_formats::data::Data::from_env().filter(|d| d.patch().is_some()),
-        std::env::var_os("RBR_RSF").map(PathBuf::from),
-        std::env::var_os("RBR_NGP_PHYSICS").map(PathBuf::from),
-    ) else {
-        eprintln!("RBR_DATA, RBR_PATCH, RBR_RSF or RBR_NGP_PHYSICS unset; skipped");
-        return false;
-    };
-    if !root.join("rsfdata/cars").join(format!("{car}.zip")).is_file() {
-        eprintln!("{car} not installed; skipped");
-        return false;
-    }
-    let argv = format!(
-        "--autopilot /tmp/x --boot --rsf-stage {rsf} --rsf-car {car} --physics physical --ngp-physics {}",
-        ngp.display()
-    );
-    let env = |name| std::env::var_os(name).map(PathBuf::from);
-    let mut args = crate::args::parse(argv.split(' ').map(str::to_owned), env("RBR_DATA"), Some(root)).unwrap();
-    on_big_stack(move || {
-        let data = rbr_formats::data::Data::new(args.data.clone(), env("RBR_PATCH"));
-        let rsf = args.rsf.clone().unwrap();
-        let (_, weather) = crate::race::race_weather(&args, rsf.id).unwrap();
-        args.stage = rsf.stage(weather.letter_char());
-        let stage = stage_data(&data, &args.stage, car_pack::SLOT).unwrap();
-        let (data, race) = crate::race::race(&args, data, &stage, car_pack::SLOT).unwrap();
-        let live = crate::live::Live::boot(&data, &args.stage, &race, &stage, Default::default(), false).unwrap();
+    on_rsf(car, &format!("--autopilot /tmp/x --boot --rsf-stage {rsf} --physics physical"), |ready| {
+        let live = ready.live(false);
         let runner = live.runner();
-        let chosen = super::physical::race_car(&race, None).unwrap();
-        let mut car = super::physical::build(&race, &chosen, crate::profile::Profile::PHYSICAL.engine).unwrap();
+        let chosen = physical::race_car(&ready.race, None).unwrap();
         let handle = runner.world_handle();
-        let boot = handle.start_pose().unwrap_or_else(|| rbr_physics::step::read::car_pose(runner));
-        let fit = super::physical::use_body_hull(&mut car, &data, &race, boot, &handle);
-        let damage = super::physical::race_damage(&data, &race, &car, fit);
-        let start = super::physical::start_pose(&car, boot, &handle);
-        let line = super::physical::drive_line(&handle, &stage.track);
+        let engine = crate::profile::Profile::PHYSICAL.engine;
+        let (car, damage) = physical::fitted(&ready.data, &ready.race, &chosen, engine, &handle).unwrap();
         let mut world = StageWorld::new(&handle);
-        let mut physical = Physical::new(car, &chosen.spec, line.clone(), start, None)
+        let mut physical = Physical::at_start(car, &chosen.spec, &handle, &ready.stage.track)
             .with_damage(damage)
-            .with_contacts(super::physical::scenery(&handle), Some((&mut world, DT)));
+            .with_contacts(physical::scenery(&handle), Some((&mut world, DT)));
         let objects = rbr_physics::step::read::scenery(runner);
-        f(&mut physical, &mut world, &objects, &line);
+        f(&mut physical, &mut world, &objects, &physical::drive_line(&handle, &ready.stage.track));
     })
-    .unwrap();
-    true
+    .is_some()
 }
 
 /// The ground straight under `p` (from 30 m above it, 60 m down): its height and normal.

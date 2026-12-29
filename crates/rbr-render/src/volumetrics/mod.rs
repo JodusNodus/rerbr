@@ -21,14 +21,19 @@
 pub mod dust;
 pub mod grid;
 
+use crate::gpu_util;
 use dust::{DustBirth, DustTrail};
 use glam::{Mat4, Vec3};
 
 use grid::{FAR, SLICES};
 
 /// The volume's shader: the light (`cs_light`) and the integration (`cs_integrate`) passes.
-const SHADER: &str =
-    concat!(include_str!("volume.wgsl"), include_str!("../fog_light.wgsl"), include_str!("../lamps.wgsl"));
+const SHADER: &str = concat!(
+    include_str!("volume.wgsl"),
+    include_str!("../froxels.wgsl"),
+    include_str!("../fog_light.wgsl"),
+    include_str!("../lamps.wgsl")
+);
 #[cfg(test)]
 crate::shader_check::wgsl_builds!(the_volumetrics_shader_builds, SHADER);
 
@@ -111,31 +116,20 @@ impl Volume {
         sky: &crate::skylight::SkyLight,
     ) -> Volume {
         let uniform = crate::gpu_util::uniform_buffer(device, "volumetrics", size_of::<Uniform>());
-        let tiles = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("volumetric tiles"),
-            size: (TILES.0 * TILES.1 * (TILE_BLOBS + 1) * 4) as u64,
-            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let blobs = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("volumetric dust"),
-            size: (2 * MAX_BLOBS * 16) as u64,
-            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("volumetrics"),
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            ..Default::default()
-        });
-        let sun_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("volumetrics sun"),
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            compare: Some(wgpu::CompareFunction::LessEqual),
-            ..Default::default()
-        });
+        let tiles = gpu_util::buffer(
+            device,
+            "volumetric tiles",
+            (TILES.0 * TILES.1 * (TILE_BLOBS + 1) * 4) as u64,
+            wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+        );
+        let blobs = gpu_util::buffer(
+            device,
+            "volumetric dust",
+            (2 * MAX_BLOBS * 16) as u64,
+            wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+        );
+        let sampler = gpu_util::linear_clamp(device, "volumetrics");
+        let sun_sampler = gpu_util::shadow_sampler(device, "volumetrics sun");
         let shader = crate::gpu_util::shader(device, "volumetrics", SHADER);
         let light = crate::gpu_util::compute_pipeline(device, "volumetric light", &shader, "cs_light");
         Volume {
@@ -162,7 +156,7 @@ impl Volume {
 
     /// Both sets of lit froxels for the composite's and the effects' bind groups: they march them front-to-back each
     /// to its own pixel's depth. The first [`SLICES`] layers hold the air (rgb its in-scattering, linear, a the
-    /// extinction), the next the dust's and the lamps' linear in-scattering (`volume_half` in `volume.wgsl`).
+    /// extinction), the next the dust's and the lamps' linear in-scattering (`volume_half` in `froxels.wgsl`).
     pub(crate) fn lit(&self) -> &[wgpu::TextureView; 2] {
         &self.lit
     }
@@ -470,7 +464,6 @@ fn a_broken_frame_does_not_stay_in_the_history() {
     let sun = map(wgpu::TextureFormat::Depth32Float, 5, wgpu::TextureViewDimension::D2Array);
     let clouds = map(wgpu::TextureFormat::Rgba16Float, 1, wgpu::TextureViewDimension::D2);
     let sky = crate::skylight::SkyLight::new(&gpu.device);
-    // 96 froxels across: the readback's rows need no padding.
     let size = (1152, 648);
     let mut volume = Volume::new(&gpu.device, size, false, &sun, &clouds, &sky);
     volume.bind(&gpu.device, size);
@@ -497,24 +490,7 @@ fn a_broken_frame_does_not_stay_in_the_history() {
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
         volume.draw(&gpu.queue, &mut encoder, view, frame as f32 / 60.0, &params);
         let lit = volume.lit()[volume.current()].texture();
-        let (row, extent) = (lit.width() * 8, lit.size());
-        let buffer = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("froxels"),
-            size: u64::from(row * extent.height * extent.depth_or_array_layers),
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
-        let layout =
-            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: Some(extent.height) };
-        encoder.copy_texture_to_buffer(
-            lit.as_image_copy(),
-            wgpu::TexelCopyBufferInfo { buffer: &buffer, layout },
-            extent,
-        );
-        gpu.queue.submit([encoder.finish()]);
-        buffer.slice(..).map_async(wgpu::MapMode::Read, |r| r.unwrap());
-        gpu.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-        let bytes = buffer.slice(..).get_mapped_range().unwrap();
+        let bytes = gpu_util::read_texture(&gpu.device, &gpu.queue, encoder, lit).unwrap();
         // A half float's exponent is all ones for an infinity or a NaN.
         let broken = bytes.chunks_exact(2).filter(|h| h[1] & 0x7c == 0x7c).count();
         assert_eq!(broken, 0, "frame {frame}, ambient {ambient}");
