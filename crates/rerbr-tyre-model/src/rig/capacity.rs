@@ -7,8 +7,8 @@ use crate::wheel::{Brush, Force, Input, Tyre};
 /// may briefly exceed this steady estimate. No direction at zero force, no rig comparison at
 /// walking pace, in reverse, without load or after a state reset.
 pub fn capacity(tyre: &Brush, x: &Input, actual: &Force) -> Option<f32> {
-    let v = x.v_forward.hypot(x.v_left);
-    let force = actual.forward.hypot(actual.left);
+    let v = libm::hypotf(x.v_forward, x.v_left);
+    let force = libm::hypotf(actual.forward, actual.left);
     if actual.lost || x.load <= 1.0 || x.v_forward <= 0.0 || v < 3.0 || force == 0.0 {
         return None;
     }
