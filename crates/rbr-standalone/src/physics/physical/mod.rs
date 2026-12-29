@@ -13,7 +13,7 @@
 //! - `damage`: the damage the body's impacts do (phase 1, no effect on the physics: the state, zones and outputs);
 //! - `ffb`: its force feedback (the front tyres' torque);
 //! - `payload`: everything presentation needs, made from the contract's reads in the record formats (the frame's car
-//!   and wheel blocks, HUD, gearbox, shift points, FMOD block, sound words, dash, damage emits); nothing is written
+//!   and wheel blocks, HUD, gearbox, shift points, sound, dash, damage emits); nothing is written
 //!   into NGP's image;
 //! - `seat`: the driver's torso and head as the car throws them about, for the in-car views and the crew;
 //! - `game`: [`PhysicalStep`], the gameplay loop's `PhysicsStep` over [`Physical`], one car step per game step at

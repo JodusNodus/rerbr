@@ -23,14 +23,14 @@ const EASE: f32 = 0.3;
 impl Idle {
     /// `sound`, a step of `dt` seconds on, with the engine as it is heard; it idles at `idle_rpm`.
     pub(crate) fn step(&mut self, sound: &Sound, idle_rpm: f32, dt: f32) -> Sound {
-        let speed = sound.engine_f32(0);
+        let speed = sound.engine.speed;
         let over = speed * 60.0 / TAU / idle_rpm;
-        let idles = if sound.engine_f32(1) < CLOSED { (IDLES[1] - over) / (IDLES[1] - IDLES[0]) } else { 0.0 };
+        let idles = if sound.engine.throttle < CLOSED { (IDLES[1] - over) / (IDLES[1] - IDLES[0]) } else { 0.0 };
         self.share += (idles.clamp(0.0, 1.0) - self.share) * (dt / EASE).min(1.0);
         self.time += dt;
         let wander: f32 = RATES.iter().map(|hz| (TAU * hz * self.time).sin()).sum();
         let mut heard = *sound;
-        heard.engine[0] = (speed * (1.0 + HUNT * self.share * wander)).to_bits();
+        heard.engine.speed = speed * (1.0 + HUNT * self.share * wander);
         heard
     }
 }
@@ -41,10 +41,9 @@ mod tests {
 
     fn wander(rpm: f32, throttle: f32) -> f32 {
         let (mut idle, mut sound) = (Idle::default(), Sound::default());
-        sound.engine[0] = (rpm * TAU / 60.0).to_bits();
-        sound.engine[1] = throttle.to_bits();
+        (sound.engine.speed, sound.engine.throttle) = (rpm * TAU / 60.0, throttle);
         let heard: Vec<f32> =
-            (0..6000).map(|_| idle.step(&sound, 1000.0, 0.007).engine_f32(0) * 60.0 / TAU / rpm - 1.0).collect();
+            (0..6000).map(|_| idle.step(&sound, 1000.0, 0.007).engine.speed * 60.0 / TAU / rpm - 1.0).collect();
         (heard.iter().map(|h| h * h).sum::<f32>() / heard.len() as f32).sqrt()
     }
 
@@ -56,6 +55,6 @@ mod tests {
 
     #[test]
     fn a_stopped_engine_stays_stopped() {
-        assert_eq!(Idle::default().step(&Sound::default(), 1000.0, 0.007).engine_f32(0), 0.0);
+        assert_eq!(Idle::default().step(&Sound::default(), 1000.0, 0.007).engine.speed, 0.0);
     }
 }

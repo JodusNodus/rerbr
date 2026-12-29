@@ -34,11 +34,10 @@ const COUNTDOWN: [(f32, u32); 4] = [(3.0, 3), (2.0, 2), (1.0, 1), (0.0, 0)];
 const JUMP: f32 = 0.5;
 
 /// The damage calls' senders: the battery at or below 6 (0x731b0c) sends 1, no brakes 4, water above 120 (0x731b08)
-/// 5; the broken gearbox (the drivetrain's word 4 times `1 / (2 pi) * 0.5`) sends 8, and each `CSigCarDamageSpeech`
+/// 5; the broken gearbox (its dogs grind) sends 8, and each `CSigCarDamageSpeech`
 /// of the step sends its code (`RingStore`'s 8, the broken gear actuator; the ring's other steps send nothing).
 const BATTERY_FLAT: f32 = 6.0;
 const WATER_HOT: f32 = 120.0;
-const INV_TAU: f32 = 0.159_154_94;
 
 /// The co-driver's state between steps.
 #[derive(Debug, Clone, Default)]
@@ -67,13 +66,13 @@ impl CoDriver {
         if sound.battery <= BATTERY_FLAT {
             calls.push(1);
         }
-        if sound.brakes == 0 {
+        if sound.brakes_gone {
             calls.push(4);
         }
         if sound.water > WATER_HOT {
             calls.push(5);
         }
-        if f32::from_bits(sound.drivetrain[4]) * INV_TAU * 0.5 != 0.0 {
+        if sound.driveline.grind_speed != 0.0 {
             calls.push(8);
         }
         calls.extend((0..32).filter(|code| sound.speech & 1 << code != 0));
@@ -121,7 +120,7 @@ mod tests {
     #[test]
     fn the_countdown_says_three_two_one_go_once() {
         let mut c = CoDriver::default();
-        let sound = Sound { battery: 12.0, brakes: 1, ..Sound::default() };
+        let sound = Sound::default();
         let mut said = Vec::new();
         for k in 0..900 {
             said.extend(c.step(&sound, Some(7.0 - k as f32 * 0.01)));
@@ -144,7 +143,7 @@ mod tests {
     #[test]
     fn a_jump_start_says_no_more_of_the_countdown() {
         let mut c = CoDriver::default();
-        let sound = Sound { battery: 12.0, brakes: 1, ..Sound::default() };
+        let sound = Sound::default();
         let countdown = (0..450).map(|k| 7.0 - k as f32 * 0.01).chain((0..200).map(|k| k as f32 * -0.01));
         let said: Vec<_> = countdown.flat_map(|t| c.step(&sound, Some(t))).collect();
         assert_eq!(said, [Command::Speech(Speech::Number(3))]);
@@ -153,7 +152,7 @@ mod tests {
     #[test]
     fn a_restart_counts_down_and_calls_the_damage_again() {
         let mut c = CoDriver { muted: true, ..CoDriver::default() };
-        let mut sound = Sound { battery: 12.0, brakes: 1, ..Sound::default() };
+        let mut sound = Sound::default();
         let drive = |c: &mut CoDriver, sound: &Sound| -> Vec<_> {
             (0..900).flat_map(|k| c.step(sound, Some(7.0 - k as f32 * 0.01))).collect()
         };
@@ -170,7 +169,7 @@ mod tests {
     #[test]
     fn damage_calls_play_once_and_never_in_a_replay() {
         let mut c = CoDriver::default();
-        let mut sound = Sound { battery: 12.0, brakes: 1, water: 130.0, ..Sound::default() };
+        let mut sound = Sound { water: 130.0, ..Sound::default() };
         assert_eq!(c.step(&sound, None), [Command::Speech(Speech::Damage(5))]);
         assert!(c.step(&sound, None).is_empty());
         sound.speech = 1 << 8;

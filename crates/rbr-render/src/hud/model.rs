@@ -27,7 +27,7 @@
 //! `rbr_render::live`). Ours: the fade of the messages.
 
 use rbr_formats::strings::Strings;
-use rbr_gameplay::car_damage::{level, CarriedDamage, Rules};
+use rbr_gameplay::car_damage::{self, level, CarriedDamage, Rules};
 use rbr_recording::dash::{Dash, StackKey};
 use rbr_recording::flow::{Flow, MessageBox};
 use rbr_recording::laps::Laps;
@@ -714,15 +714,14 @@ impl HudModel {
 /// The car's systems as the service park has them, each with its repair parts' physics ids (`repair.ini`): the radiator,
 /// water and oil pumps, oil cooler and head gasket; the turbo, its hosing and the intercooler; the gearbox, its
 /// actuator, the clutch and the three differentials; the starter, battery and electrics; the hydraulics, brake circuit
-/// and the four calipers; the windscreen, bodywork, doors and their locks, bonnet and its lock, exhaust and its mount,
-/// bumpers and wing.
+/// and the four calipers; the bodywork.
 pub const SYSTEMS: [(&str, &[u32]); 6] = [
     ("Engine", &[10, 11, 12, 13, 23]),
     ("Turbo", &[20, 21, 22]),
     ("Gearbox", &[30, 31, 32, 90, 91, 92]),
     ("Electrics", &[33, 34, 36]),
     ("Brakes", &[35, 37, 108, 128, 148, 168]),
-    ("Bodywork", &[28, 29, 40, 41, 42, 43, 44, 45, 46, 47, 50, 51, 52]),
+    ("Bodywork", &car_damage::BODYWORK),
 ];
 /// [`SYSTEMS`]' bodywork.
 pub const BODYWORK: usize = 5;

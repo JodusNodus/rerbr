@@ -251,7 +251,6 @@ impl<'a> Live<'a> {
         records.push(&self.clock);
         records.push(&last.flow);
         records.push(&last.steering);
-        records.push(&last.ngp_sound);
         records.push(&last.gearbox);
         records.push(&last.shift);
         records.push(&last.hub);
@@ -263,7 +262,6 @@ impl<'a> Live<'a> {
         if let Some(laps) = self.laps_record() {
             records.push(&laps);
         }
-        records.push(&last.fmod_block);
         records.push(&Carried(last.carried.to_bytes()));
         records.push(&live::Control(self.control));
         let header = [MAGIC, pre, pre + substeps, substeps, CAR_BYTES as u32].map(u32::to_le_bytes);
@@ -805,8 +803,8 @@ impl<'a> Live<'a> {
                 tyres = last_per_wheel(tyres);
             }
             let splits = split_record(&self.game, self.stage, self.saves.as_ref());
-            // The wheel frame finish's damper reset, which the physics step does not run: emit each strut's payload
-            // as a typed event and reset its words, so SND1 carries the frame's payloads as the original's signal
+            // The wheel frame finish's damper reset, which the physics step does not run: emit each strut's signal
+            // as a typed event and reset it, so SND1 carries the frame's signals as the original's signal
             // traffic does ([`rbr_physics::step::read::damper_payloads`], unheld pointers, lowered once after the reset).
             let dampers = rbr_physics::step::read::damper_payloads(&self.playback.runner);
             self.last = Picture::of(
@@ -823,6 +821,7 @@ impl<'a> Live<'a> {
             pending.tyre_max.apply(&mut self.last.sound);
             self.last.events = Events(rbr_physics::step::read::particle_state(runner));
         }
+        self.last.sound.bodywork = rbr_gameplay::car_damage::bodywork(&self.last.carried);
         self.last.pace = callouts(&pending.marker_events, self.game.markers());
         let signals = match self.physical.as_mut() {
             Some(car) => car.take_hud_signals(),

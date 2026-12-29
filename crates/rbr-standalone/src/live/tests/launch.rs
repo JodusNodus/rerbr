@@ -35,7 +35,7 @@ pub(super) struct Sample {
     pub throttle: f32,
     pub clutch: f32,
     pub engagement: f32,
-    /// The dash's boost (Pa) and the sound record's boost over the air (SND1 engine word 3).
+    /// The dash's boost (Pa) and the sound's boost over the air (SND1).
     pub boost: f32,
     pub boost_ratio: f32,
 }
@@ -167,7 +167,7 @@ pub(super) fn drive(
                 clutch: word(3),
                 engagement,
                 boost: live.last.dash.boost,
-                boost_ratio: f32::from_bits(live.last.sound.engine[3]),
+                boost_ratio: live.last.sound.engine.boost,
             };
             samples.push(s);
             if s.t > seconds || s.kmh > 125.0 {

@@ -10,6 +10,7 @@ use rbr_gameplay::game::Game;
 use rbr_gameplay::markers::{self, MarkerEvent, MarkerTicker, PaceCallout, FIRED};
 use rbr_gameplay::race_clock::RaceClock;
 use rbr_gameplay::result::Outcome;
+use rbr_physics::spring_damper::DamperSignal;
 use rbr_physics::step::read;
 use rbr_recording::damage::Damage;
 use rbr_recording::dash::{Dash, StackKey};
@@ -19,11 +20,10 @@ use rbr_recording::flow::Flow;
 use rbr_recording::gearbox::Gearbox;
 use rbr_recording::hub::Hub;
 use rbr_recording::hud::{Hud, RaceHud};
-use rbr_recording::live;
 use rbr_recording::pacenote::Callout;
 use rbr_recording::particles::{Events, TyrePayloads, ENGINE_NOISE, EXHAUST, LIGHTS, PAYLOAD_BYTES};
 use rbr_recording::shift::ShiftPoints;
-use rbr_recording::sound::{self, FmodBlock, NgpSound, Sound, DAMPER_WORDS, MODEL_ANTI_LAG};
+use rbr_recording::sound::{Sound, BATTERY_SCALE};
 use rbr_recording::splits::{Split, Splits};
 use rbr_recording::tyre::Tyre;
 
@@ -50,12 +50,10 @@ pub struct Picture {
     pub pace: Vec<Callout>,
     pub dash: Dash,
     pub flow: Flow,
-    pub ngp_sound: NgpSound,
     pub gearbox: Gearbox,
     pub shift: ShiftPoints,
     pub hub: Hub,
     pub tyre_temperatures: [Tyre; 4],
-    pub fmod_block: FmodBlock,
     pub carried: CarriedDamage,
 }
 
@@ -97,7 +95,7 @@ impl Picture {
         interactive_handle_end: u32,
         tyres: Vec<[u8; PAYLOAD_BYTES]>,
         detach: &[(u32, u32)],
-        dampers: ([[u32; DAMPER_WORDS]; 4], [f32; 4]),
+        dampers: [(f32, DamperSignal); 4],
     ) -> Self {
         let data = CarData::ngp(runner);
         Self {
@@ -114,13 +112,10 @@ impl Picture {
             },
             scenery: read::interactive_poses(runner, interactive_handle_end),
             sound: read::sound_record(runner, dampers),
-            // The reader gives the whole record: its payload follows the tag and the length.
-            ngp_sound: live::from_payload(&read::ngp_sound_record(runner)[8..]).expect("an NSD1 record"),
             gearbox: data.gearbox,
             shift: data.shift,
             hub: Hub { offsets: read::hub_offsets(runner), root: read::model_root(runner) },
             tyre_temperatures: read::tyre_temperatures(runner),
-            fmod_block: read::fmod_block(runner),
             carried: read::carried_damage(runner),
             ..Self::default()
         }
@@ -141,7 +136,7 @@ impl Picture {
 
     /// The picture of our physical car: every record from the car, the race's clock and the splits, none from NGP's car.
     /// The frame's car and wheel blocks, the moved props' poses (SCN1), the HUD, the wheel force and the race's surface
-    /// index, the sound (the engine's turbo words from the model), the gearbox and shift points, the FMOD block, the
+    /// index, the sound, the gearbox and shift points, the
     /// healthy sensors, no hub offsets (our wheel anchors are the tyres' centres), the tyres' temperatures and wear (TYR1,
     /// [`crate::physics::physical::Physical::tyres`]), the dents and carried words of the car's own damage (a healthy car's
     /// without any), no detached part (none detaches) and both doors at the angle they swing to
@@ -156,12 +151,6 @@ impl Picture {
         let data = CarData::physical(car);
         let cg = car.car.body().cg;
         let root = [-cg[0], -cg[1], model_origin - cg[2]];
-        // The turbo words (shaft, boost, blow-off, anti-lag) are the engine model's telemetry.
-        let mut sound = car.sound();
-        let (telemetry, turbo) = car.car.engine_telemetry();
-        if turbo {
-            model_turbo(&mut sound, &telemetry);
-        }
         let (zones, carried) = match car.damage() {
             Some(d) => (d.dents(), d.carried()),
             None => ([0.0; rbr_recording::damage::ZONES], Default::default()),
@@ -174,43 +163,14 @@ impl Picture {
             splits,
             steering: car.steering(),
             scenery: car.prop_poses(),
-            sound,
-            ngp_sound: car.ngp_sound(),
+            sound: car.sound(),
             gearbox: data.gearbox,
             shift: data.shift,
             hub: Hub { offsets: [0.0; 4], root },
             tyre_temperatures: car.tyres(),
-            fmod_block: car.fmod_block(),
             carried,
             ..Self::default()
         }
-    }
-}
-
-/// The 1.02 sim's turbo speed over the model's on one drive, so the whine keeps the pitch range `rbr-sound`'s constants
-/// were set for: 0.79 at the median, 0.78 at the 99th percentile (Fiesta Rally2, track-11_O, 90 s of autopilot under
-/// `--physics experimental`, both read from the same run; `notes/sound.md`). The model's shaft runs faster (its design
-/// speed, `rbr_engine::turbo::OMEGA_STAR`, is a guess).
-const MODEL_TURBO_SPEED: f32 = 0.78;
-/// The blow-off valve's lift fully open in the 1.02 sim's units (state `+0x48`, `TurboBlowOffCoefficient_NGP`): 1e-4 on
-/// the Fiesta Rally2, as SND1 `p[7]` reads with the valve open.
-const BLOW_OFF_LIFT: f32 = 1e-4;
-
-/// SND1's turbo words from the engine model's telemetry instead of the 1.02 engine sim's turbo, which runs beside the
-/// model and knows nothing of its boost (ReRBR experimental physics), in the 1.02 sim's units (`Sim7D30` 0x517d30):
-/// `p[2]` the shaft speed (scaled), `p[3]` the boost over the air, `p[7]` the blow-off valve's lift and `p[6]` its
-/// flow, `(boost - air) * lift * 0.05` as the 1.02 sim's; `p[4]` [`MODEL_ANTI_LAG`] while the model's anti-lag runs
-/// (`rbr-sound` plays its pops from it), the 1.02 sim's misfire word otherwise.
-pub(super) fn model_turbo(sound: &mut Sound, model: &rbr_engine::Telemetry) {
-    let air = if model.air_pressure > 0.0 { model.air_pressure } else { model.boost_pressure.max(1.0) };
-    let lift = model.blow_off * BLOW_OFF_LIFT;
-    let mut set = |i: usize, v: f32| sound.engine[i] = v.to_bits();
-    set(2, model.turbo_speed * MODEL_TURBO_SPEED);
-    set(3, model.boost_pressure / air);
-    set(6, (model.boost_pressure - air).max(0.0) * lift * 0.05);
-    set(7, lift);
-    if model.anti_lag {
-        set(4, MODEL_ANTI_LAG);
     }
 }
 
@@ -258,7 +218,7 @@ pub fn dash(
         water: state.water,
         brakes: state.brakes as f32,
         engine: state.engine,
-        battery: state.battery * sound::BATTERY_SCALE,
+        battery: state.battery * BATTERY_SCALE,
         boost: state.boost,
         engine_runs: state.engine_runs,
         still: signals.0,
@@ -339,11 +299,7 @@ pub fn race_hud(clock: RaceClock, penalties: f32) -> RaceHud {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rbr_physics::mem::Mem;
-    use rbr_physics::spring_damper::DamperSignal;
-    use rbr_physics::step::runner::CAR_PTR;
     use rbr_recording::particles::{EVENT_PAYLOAD_BYTES, RIM};
-    use rbr_recording::sound::{CAR_WHEELS, WHEEL_STRUT, WHEEL_STRUT_VELOCITY};
 
     #[test]
     fn dropping_the_events_keeps_the_car_s_state() {
@@ -363,67 +319,5 @@ mod tests {
         assert_eq!(picture.sound, Sound { speed: 9.0, ..Sound::default() });
         assert_eq!(picture.dash, Dash { water: 88.0, ..Dash::default() });
         assert_eq!(picture.flow, Flow::default());
-    }
-
-    #[test]
-    fn the_model_s_turbo_takes_the_turbo_words_in_the_1_02_sim_s_units() {
-        let sound = Sound { engine: std::array::from_fn(|i| (100.0 + i as f32).to_bits()), ..Sound::default() };
-        let model = rbr_engine::Telemetry {
-            boost_pressure: 2.5e5,
-            air_pressure: 1e5,
-            turbo_speed: 9000.0,
-            blow_off: 0.5,
-            anti_lag: true,
-            cut: 1.0,
-            ..rbr_engine::Telemetry::default()
-        };
-        let mut got = sound;
-        model_turbo(&mut got, &model);
-        let word = |s: &Sound, i: usize| f32::from_bits(s.engine[i]);
-        assert_eq!(word(&got, 2), 9000.0 * MODEL_TURBO_SPEED);
-        assert_eq!(word(&got, 3), 2.5);
-        assert_eq!(word(&got, 4), MODEL_ANTI_LAG);
-        assert_eq!(word(&got, 6), 1.5e5 * 0.5 * BLOW_OFF_LIFT * 0.05);
-        assert_eq!(word(&got, 7), 0.5 * BLOW_OFF_LIFT);
-        for i in [0, 1, 5, 8, 9, 10, 11] {
-            assert_eq!(got.engine[i], sound.engine[i], "word {i}");
-        }
-        // Anti-lag runs whether or not the step cuts an event; outside it the misfire word is the 1.02 sim's.
-        model_turbo(&mut got, &rbr_engine::Telemetry { cut: 0.0, ..model });
-        assert_eq!(word(&got, 4), MODEL_ANTI_LAG);
-        let mut got = sound;
-        model_turbo(&mut got, &rbr_engine::Telemetry { anti_lag: false, ..model });
-        assert_eq!(got.engine[4], sound.engine[4]);
-        // Before the model's first step (no air yet) the boost reads as the air's.
-        model_turbo(&mut got, &rbr_engine::Telemetry { air_pressure: 0.0, blow_off: 1.0, ..model });
-        assert_eq!((word(&got, 3), word(&got, 6)), (1.0, 0.0));
-    }
-
-    #[test]
-    fn damper_frame_prefers_emitted_payloads_and_falls_back_to_memory() {
-        let mut mem = Mem::new();
-        let car = 0x10000;
-        mem.map(CAR_PTR, &[0; 4]);
-        mem.set_u32(CAR_PTR, car);
-        mem.map(car, &[0; 0x500]);
-        let wheels = [0x20000, 0x21000, 0x22000, 0x23000];
-        for (k, wheel) in wheels.iter().enumerate() {
-            mem.map(*wheel, &[0; 0x1000]);
-            mem.set_u32(car + CAR_WHEELS + 4 * k as u32, *wheel);
-        }
-        // Wheel 0 keeps its memory words: no event for its strut.
-        for (i, word) in [11u32, 12, 13, 14, 15].iter().enumerate() {
-            mem.set_u32(wheels[0] + WHEEL_STRUT + 0x1c + 4 * i as u32, *word);
-        }
-        mem.set_f32(wheels[0] + WHEEL_STRUT_VELOCITY, 2.5);
-        let signal =
-            DamperSignal { owner_id: 7, peak_velocity: 3.5, bump_velocity: 0.5, droop_velocity: -0.25, valid: 1 };
-        let events = [(wheels[1] + WHEEL_STRUT, signal)];
-        let (words, velocity) = rbr_physics::step::read::damper_frame_mem(&mem, &events);
-        assert_eq!(words[0], [11, 12, 13, 14, 15]);
-        assert_eq!(velocity[0], 2.5);
-        assert_eq!(words[1], [7, 3.5f32.to_bits(), 0.5f32.to_bits(), (-0.25f32).to_bits(), 1]);
-        assert_eq!(velocity[1], 3.5);
-        assert_eq!(words[2], [0; DAMPER_WORDS]);
     }
 }

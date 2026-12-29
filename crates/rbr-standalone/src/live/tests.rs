@@ -531,10 +531,10 @@ fn a_payload_of_three_periods_is_one_frame_of_three_steps() {
     });
 }
 
-/// The live picture resets the damper words once a frame and SND1 carries each frame's emitted payloads: after an
-/// answer with steps the memory words read reset while SND1 carries the frame's peaks.
+/// The live picture resets the dampers' signals once a frame and SND1 carries each frame's emitted ones: after an answer
+/// with steps the state's peaks read reset while SND1 carries the frame's.
 #[test]
-fn live_damper_words_reset_each_frame() {
+fn live_damper_signals_reset_each_frame() {
     quick_race(|data, stage, race| {
         let mut live = Live::boot(data, "track-11_O", &race, stage, MarkerSettings::default(), true).unwrap();
         live.pace(f64::from(rbr_recording::STEP_SECONDS));
@@ -562,12 +562,12 @@ fn live_damper_words_reset_each_frame() {
                 continue;
             }
             stepped += 1;
-            // The picture reset the words it just emitted.
+            // The picture reset the signals it just emitted.
             for (k, peak) in rbr_physics::step::read::damper_peaks(&live.playback.runner).into_iter().enumerate() {
                 assert_eq!(peak, 0.0, "wheel {k}: the damper peak was not reset");
             }
             let sound: Sound = record(&answer);
-            max_peak = max_peak.max(sound.dampers.iter().map(|w| f32::from_bits(w[1]).abs()).fold(0.0, f32::max));
+            max_peak = sound.wheels.iter().map(|w| w.strut_velocity.abs()).fold(max_peak, f32::max);
         }
         assert!(stepped == 600, "only {stepped} stepped frames");
         assert!(max_peak > 0.05, "SND1 carries no damper peaks (max {max_peak})");
@@ -1168,29 +1168,6 @@ fn the_physical_car_s_call_for_help_raises_the_flip_spectators_words() {
     });
 }
 
-/// SND1's engine words are the engine state's own: NGP's physics has no engine model to overlay them.
-#[test]
-fn snd1_engine_words_are_the_engine_state_s() {
-    use rbr_recording::sound::Sound;
-    quick_race(|data, stage, race| {
-        let mut live = Live::boot(data, "track-11_O", &race, stage, MarkerSettings::default(), false).unwrap();
-        let throttle = QuantizedControl { throttle: 255, ..QuantizedControl::default() };
-        for k in 0..2600 {
-            let control = if k < 2000 { [0; CONTROL_BYTES] } else { payload(&throttle.car_control(), 0) };
-            let answer = live.answer(&control).unwrap();
-            assert!(!live.stopped, "the boot stopped at step {k}");
-            if read(&answer).frame().substeps == 0 {
-                continue;
-            }
-            let state = rbr_physics::step::read::sound_record(
-                &live.playback.runner,
-                ([[0; rbr_recording::sound::DAMPER_WORDS]; 4], [0.0; 4]),
-            );
-            assert_eq!(record::<Sound>(&answer).engine, state.engine);
-        }
-    });
-}
-
 /// A socket `live` sends SimHub's packets to.
 fn simhub_socket(live: &mut Live) -> std::net::UdpSocket {
     let socket = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
@@ -1324,7 +1301,7 @@ fn typed_pose_reads_match_the_frame_bytes_parse_at_every_frame() {
     });
 }
 
-/// The SND1/FMB1 records and the particle payloads answer from the held state (the drive, engine and tyres
+/// The SND1 record and the particle payloads answer from the held state (the drive, engine and tyres
 /// are no longer lowered): at every frame they equal what they read after an explicit lower of the
 /// not-yet-retired subsystems, taken here after `runner.image()`.
 #[test]
@@ -1333,7 +1310,7 @@ fn presentation_records_match_the_lowered_image_at_every_frame() {
         let mut live = Live::boot(data, "track-11_O", &race, stage, MarkerSettings::default(), false).unwrap();
         let mut pilot = crate::autopilot::Pilot::new("autopilot", stage, &live).unwrap();
         let neutral = payload(&QuantizedControl::default().car_control(), 0);
-        let dampers = ([[0; rbr_recording::sound::DAMPER_WORDS]; 4], [0.0; 4]);
+        let dampers = [(0.0, rbr_physics::spring_damper::DamperSignal::default()); 4];
         let (mut exhaust_frames, mut noise_frames) = (0, 0);
         let mut last = None;
         for frame in 0..800 {
@@ -1342,13 +1319,11 @@ fn presentation_records_match_the_lowered_image_at_every_frame() {
             assert!(!live.stopped(), "the drive stopped at frame {frame}");
             let runner = live.runner();
             let sound = rbr_physics::step::read::sound_record(runner, dampers);
-            let fmod = rbr_physics::step::read::fmod_block(runner);
             let parts = rbr_physics::step::read::particle_state(runner);
             exhaust_frames += usize::from(parts.iter().any(|(kind, _)| *kind == rbr_recording::particles::EXHAUST));
             noise_frames += usize::from(parts.iter().any(|(kind, _)| *kind == rbr_recording::particles::ENGINE_NOISE));
             runner.image();
             assert_eq!(sound, rbr_physics::step::read::sound_record(runner, dampers), "sound at frame {frame}");
-            assert_eq!(fmod, rbr_physics::step::read::fmod_block(runner), "fmod at frame {frame}");
             assert_eq!(parts, rbr_physics::step::read::particle_state(runner), "particles at frame {frame}");
             last = Some(answer);
         }
@@ -1883,7 +1858,7 @@ fn physical_telemetry_packets_carry_the_cars_own_state() {
             simhub_packets += u32::from(simhub_shows_the_hud_s_values(&simhub, live, packet));
             assert_eq!(u32_at(packet, 44), hud.gear, "step {k}: the gear");
             assert_eq!(f32_at(packet, 136), hud.engine_speed * telemetry::RPM, "step {k}: the rpm");
-            assert_eq!(f32_at(packet, 60), car.fmod_block().transmission_speed * 3.6, "step {k}: the speed, km/h");
+            assert_eq!(f32_at(packet, 60), car.road_speed() * 3.6, "step {k}: the speed, km/h");
             let pose = car.pose();
             assert_eq!([64, 68, 72].map(|at| f32_at(packet, at)), pose.position, "step {k}: the position");
             let yaw_rate = car.car.body().angular_velocity[2];
@@ -2048,19 +2023,13 @@ fn the_physical_car_drives_live_in_place_of_ngp_s() {
         // (Not asserted: the straight runs by it on this stage data without moving it, which the test never saw as
         // it was skipped for the zipped car.)
         eprintln!("moved props on the straight: {:?}", thrown.iter().map(|p| p.handle).collect::<Vec<_>>());
-        // The sound's gear whine words are ours: in gear under load the gearbox's load (the clutch's torque over
-        // NGP's cap) is over the sound's quiet level, and the dash's water is the placeholder.
+        // In gear under load both pairs of gears turn and whine: the gearbox's load is over the sound's quiet level.
         let sound = live.last.sound;
-        let caps = live.last.ngp_sound;
         let dash = &live.last.dash;
-        let word = |i: usize| sound.drivetrain_f32(i);
-        eprintln!(
-            "whine: input {:.1} rad/s, pinion {}, drive {:.1} rad/s, ring {}, loads {:.1}/{:.1} N m (caps {}/{}); water {} boost {}",
-            word(0), sound.drivetrain[1], word(2), sound.drivetrain[3], word(6), word(7), caps.gear_load_cap,
-            caps.diff_load_cap, dash.water, dash.boost
-        );
-        assert!(word(6).min(caps.gear_load_cap) / caps.gear_load_cap > 0.001, "no gearbox load: {sound:?}");
-        assert!(word(0) > 0.0 && word(2) > 0.0 && sound.drivetrain[1] > 0 && sound.drivetrain[3] > 0);
+        let (gearbox, final_drive) = (sound.driveline.gearbox, sound.driveline.final_drive);
+        eprintln!("whine: {gearbox:?} {final_drive:?}; water {} boost {}", dash.water, dash.boost);
+        assert!(gearbox.load > 0.001, "no gearbox load: {sound:?}");
+        assert!([gearbox, final_drive].iter().all(|gears| gears.speed > 0.0 && gears.teeth > 0), "{sound:?}");
         // The water is the heat model's coolant, °C: a warm engine near its thermostat (88 °C at the start).
         let water = live.physical().unwrap().water();
         assert!((80.0..110.0).contains(&water), "water {water} °C");
@@ -2121,15 +2090,14 @@ fn the_physical_car_drives_live_in_place_of_ngp_s() {
         }
         assert!(engine_rpm(&live) < 10.0, "it started without the ignition: {:.0} rpm", engine_rpm(&live));
         let cranking = QuantizedControl { aux: 1, ..pressed };
-        // The sound hears the starter: SND1's starter word (drivetrain `p[9]`) rises while the engine is dead, and the
-        // ignition one-shot (`rbr_sound::effects`, the starter cranking) plays once, as under NGP.
+        // The sound hears the starter: it rises while the engine is dead, and the ignition one-shot
+        // (`rbr_sound::effects`, the starter cranking) plays once, as under NGP.
         let mut effects = rbr_sound::effects::Effects::new(Default::default(), 0);
         let mut ignitions = 0;
         for _ in 0..1440 {
             live.answer(&payload(&cranking.car_control(), 0)).unwrap();
             let sound = live.last.sound;
-            let min_rpm = live.last.ngp_sound.min_rpm;
-            let stopped = rbr_sound::engine::EngineNoise::from_payload(&sound.engine, min_rpm).stopped;
+            let stopped = rbr_sound::engine::EngineNoise::of(&sound.engine).stopped;
             let out = effects.step(&sound, stopped, true, 0.0, 0.007, || 0);
             ignitions += out
                 .iter()

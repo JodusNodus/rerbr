@@ -142,7 +142,7 @@ impl Page for HudPage {
 pub fn sample(base: Readout) -> Readout {
     let tyre = |celsius: f32, grip| {
         let kelvin = celsius + 273.15;
-        Tyre { surface: kelvin, tread: kelvin, grip, optimum: 348.15, wear: 0.006, lost: 0.0 }
+        Tyre { surface: kelvin, tread: kelvin, grip, optimum: 348.15, wear: 0.006 }
     };
     let trace = (0..300).map(|i| {
         let t = i as f32 / 30.0;

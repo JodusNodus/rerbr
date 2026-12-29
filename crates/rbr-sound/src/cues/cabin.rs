@@ -45,7 +45,7 @@ impl Cabin {
 
 #[cfg(test)]
 mod tests {
-    use rbr_recording::sound::Sound;
+    use rbr_recording::sound::{Sound, Wheel};
 
     use super::super::tests::{gain, step};
     use super::*;
@@ -53,7 +53,8 @@ mod tests {
     use crate::world::Scene;
 
     fn rattle(cabin: &mut Cabin, speed: f32, strut: f32, dt: f32) -> f32 {
-        let sound = Sound { speed, strut_velocity: [strut; 4], ..Sound::default() };
+        let sound =
+            Sound { speed, wheels: [Wheel { strut_velocity: strut, ..Wheel::default() }; 4], ..Sound::default() };
         let mut out = Vec::new();
         cabin.step(&Step { dt, ..step(&sound, &Scene::default(), &Context::default()) }, &mut out);
         gain(&out, Extra::CabinRattle).unwrap()

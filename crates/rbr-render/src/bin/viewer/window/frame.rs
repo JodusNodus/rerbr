@@ -303,7 +303,6 @@ impl App {
                     self.scene.glass.as_ref(),
                     self.scene.roadside.as_ref(),
                     Some(playback.sample()),
-                    self.scene.live.as_ref().and_then(|live| live.hud.car),
                     (&self.scene.people, self.scene.actors.cheering()),
                 ));
                 sounds.iter().for_each(|s| sound.step(s));

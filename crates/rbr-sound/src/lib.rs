@@ -18,7 +18,7 @@
 //! cues ([`cues`], pure rules per part of the drive), which read the step and the frame's [`Context`] ([`context`]:
 //! what the host sees of the car and the stage, set once a frame with [`Player::set_context`]).
 //!
-//! The sound is NGP 7.4.778's (its NSD1 record, [`Inputs::ngp`]): the models take NGP's patches of the 1.02 sound code:
+//! The sound is NGP 7.4.778's: the models take NGP's patches of the 1.02 sound code:
 //! the engine voice's low rpm and the whine caps from NGP.dll ([`car`], [`exhaust`]), the tyres' second surface, road
 //! list and skid threshold ([`tyre::wheel`]), the max distances NGP's fix of `E30DXSound` +0x74 gives (1.02's sets the
 //! min: `world::DEFAULT_MAX_DISTANCE`), and the damper's and the fire's damage calls the right way round. NGP's FMOD
@@ -213,10 +213,9 @@ impl Models {
         let sound = &inputs.sound;
         let inside = scene.inside;
         let rng = &mut self.rng;
-        let ngp = &inputs.ngp;
         // The world first: its listener command places the car voices that follow.
         let mut out = self.world.step(scene, STEP, || rng.rand());
-        self.placer.layout(scene, &sound.tyres);
+        self.placer.layout(scene, &sound.wheels);
         out.push(Command::Places(self.placer.step(scene, &inputs.impacts)));
         // A door stays off once it has come off (DET1 leaves out a sleeping part).
         self.car.doors_off = std::array::from_fn(|i| self.car.doors_off[i] || inputs.doors_off[i]);
@@ -227,13 +226,13 @@ impl Models {
             self.frame -= 1.0;
         }
         self.car.gear_click = self.fmod.as_ref().and_then(FmodCar::gear_click);
-        out.extend(self.car.step(sound, inside, ngp, frame));
+        out.extend(self.car.step(sound, inside, frame));
         // The loop bank carries no turbo, so the retail turbo loop and blow-off valve keep playing (the one turbo
         // source; ours). The whine, the exhaust pops and the reflections keep playing too.
         out.push(Command::Roadside(scene.roadside));
         let car_distance = (0..3).map(|i| (scene.car[i] - scene.listener[i]).powi(2)).sum::<f32>().sqrt();
         out.extend(self.tyres.step(
-            &sound.tyres,
+            &sound.wheels,
             &inputs.splash,
             sound.speed,
             STEP,
@@ -244,20 +243,19 @@ impl Models {
         let side = |at| world::pan(scene.listener, scene.right, at);
         out.extend(self.verges.step(sound.speed, STEP, side));
         out.extend(self.impacts.step(&inputs.impacts, sound.speed, self.tyres.slide(), side, || rng.rand()));
-        let wheels = std::array::from_fn(|k| tyre::distance(&sound.tyres[k], scene.listener));
+        let wheels = sound.wheels.map(|wheel| cues::distance(wheel.at, scene.listener));
         let (suspension, mut calls) = self.suspension.step(sound, inside, wheels, STEP, || rng.rand());
         if frame {
             out.extend(self.drive_shafts.frame(sound, wheels, 1.0 / tyre::FRAME_RATE, || rng.rand()));
         }
-        let min_rpm = ngp.min_rpm;
-        let (exhaust, fire) = self.exhaust.step(sound, min_rpm, STEP, || rng.rand());
+        let (exhaust, fire) = self.exhaust.step(sound, STEP, || rng.rand());
         out.extend(suspension.into_iter().chain(exhaust));
-        let stopped = EngineNoise::from_payload(&sound.engine, min_rpm).stopped;
+        let stopped = EngineNoise::of(&sound.engine).stopped;
         let precipitation = self.world.sky.precipitation;
         out.extend(self.effects.step(sound, stopped, inside, precipitation, STEP, || rng.rand()));
         if let Some(cues) = &mut self.cues {
             let (impacts, context, sky) = (&inputs.impacts[..], &self.context, self.world.sky);
-            out.extend(cues.step(&cues::Step { sound, impacts, flat: &inputs.flat, scene, context, sky, dt: STEP }));
+            out.extend(cues.step(&cues::Step { sound, impacts, scene, context, sky, dt: STEP }));
         }
         calls.extend(fire);
         calls.iter_mut().for_each(|c| *c = ngp_call(*c));
@@ -289,8 +287,8 @@ impl Models {
             }
             // Our loops alone: another's bank has its own limiter.
             let engine = self.engine.as_ref().filter(|_| self.fmod.as_ref().is_some_and(|f| f.in_step));
-            let mut step = cabin::Step::new(sound, ngp, self.car.synchro, engine);
-            self.flats.step(&inputs.flat, &mut step.wheels, STEP);
+            let mut step = cabin::Step::new(sound, self.car.synchro, engine);
+            self.flats.step(&sound.wheels, &mut step.wheels, STEP);
             let mut cabin = Command::Cabin(step);
             self.fmod.iter().for_each(|f| f.mute(&mut cabin));
             out.push(cabin);
@@ -626,6 +624,13 @@ impl Player {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rbr_recording::sound::{Contact, Engine, Wheel};
+
+    /// Four wheels on gravel (surface 1) at `speed`, throwing 2 l/s of it.
+    fn on_gravel(speed: f32) -> [Wheel; 4] {
+        let contact = Some(Contact { surfaces: [1, 0], speed, soil: 2.0, ..Contact::default() });
+        [Wheel { contact, strut_velocity: 0.2, ..Wheel::default() }; 4]
+    }
 
     #[test]
     fn the_damper_and_fire_calls_are_swapped_only() {
@@ -649,11 +654,14 @@ mod tests {
             kind: crate::default_bank::EngineType::I4Turbo,
         };
         let mut inputs = Inputs::default();
-        inputs.sound.engine[0] = (3000.0f32 / 9.549_296).to_bits();
-        inputs.sound.engine[1] = 1.0f32.to_bits();
-        inputs.sound.engine[2] = 500.0f32.to_bits();
-        inputs.sound.engine[3] = 2.0f32.to_bits();
-        inputs.sound.engine[6] = 0.5f32.to_bits();
+        inputs.sound.engine = Engine {
+            speed: 3000.0 / 9.549_296,
+            throttle: 1.0,
+            turbo_speed: 500.0,
+            boost: 2.0,
+            blow_off: 0.5,
+            ..Engine::default()
+        };
         let commands = |default: bool| {
             let mut models = Models::new(&bank, Sky::default(), Vec::new());
             if default {
@@ -717,7 +725,7 @@ mod tests {
             kind: crate::default_bank::EngineType::I4,
         };
         let mut inputs = Inputs { countdown: Some(rbr_gameplay::race_clock::COUNTDOWN), ..Inputs::default() };
-        inputs.sound.engine[0] = (1000.0f32 / 9.549_296).to_bits();
+        inputs.sound.engine.speed = 1000.0 / 9.549_296;
         let bank = CarBank::without_audio_dat().unwrap();
         let idles = |cabin: bool| {
             let mut models = Models::new(&bank, Sky::default(), Vec::new());
@@ -737,12 +745,10 @@ mod tests {
             return;
         };
         let bank = CarBank::load(&data, 0).unwrap();
-        // Every wheel on surface 1 (gravel first) at 15 m/s, a force sum of 2 (a hit every 24 frames, 1.02's rate).
+        // Every wheel on surface 1 (gravel first) at 15 m/s, throwing 2 l/s (a hit every 24 frames, 1.02's rate).
         let mut inputs = Inputs::default();
         inputs.sound.speed = 15.0;
-        for block in &mut inputs.sound.tyres {
-            (block[0x14], block[0x17], block[9], block[2]) = (1, 1, 15f32.to_bits(), 2f32.to_bits());
-        }
+        inputs.sound.wheels = on_gravel(15.0);
         let mut touches = [None; verge::TOUCHES];
         touches[0] = Some(verge::Touch { id: 3, depth: 0.4, density: 1.0, branches: true, ..Default::default() });
         let verge = verge::Verge { touches, ..Default::default() };
@@ -792,22 +798,12 @@ mod tests {
             (0..2000)
                 .flat_map(|step| {
                     inputs.sound.speed = (step as f32 * 0.02).min(30.0);
-                    for block in &mut inputs.sound.tyres {
-                        (block[0x14], block[0x17], block[9], block[2]) =
-                            (1, 1, inputs.sound.speed.to_bits(), 2f32.to_bits());
-                    }
-                    inputs.sound.strut_velocity = [0.2; 4];
-                    inputs.flat[2].lost = if step > 1000 { 1.0 } else { 0.0 };
+                    inputs.sound.handbrake = f32::from(u8::from(step % 800 > 400));
+                    inputs.sound.bodywork = 0.75;
+                    inputs.sound.wheels = on_gravel(inputs.sound.speed);
+                    inputs.sound.wheels[2].air_lost = if step > 1000 { 1.0 } else { 0.0 };
                     if step % 4 == 0 {
-                        models.set_context(Context {
-                            controls: context::Controls {
-                                brake: 0.0,
-                                handbrake: f32::from(u8::from(step % 800 > 400)),
-                            },
-                            body: 0.75,
-                            people: people.as_slice().into(),
-                            ..Context::default()
-                        });
+                        models.set_context(Context { people: people.as_slice().into(), ..Context::default() });
                     }
                     let x = step as f32 * 0.03;
                     let scene = Scene {
@@ -891,7 +887,7 @@ mod tests {
         let player = || Player::offline(&data, 0, 44100, Sky::default(), true, Volumes::default()).unwrap();
         let mut inputs = Inputs::default();
         inputs.sound.speed = 20.0;
-        inputs.sound.drivetrain[0] = 400.0f32.to_bits();
+        inputs.sound.driveline.gearbox.speed = 400.0;
         let mut block = vec![[0.0; 2]; 309];
         let mut drive = |player: &mut Player, steps: usize| -> Vec<[f32; 2]> {
             (0..steps)

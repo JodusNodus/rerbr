@@ -1,84 +1,178 @@
-//! The sound record (`SND1`) a live stepping process writes with each frame (`rbr_recording::live`), with what the
-//! gameplay sound takes from one physics step (rbr-recomp `notes/sound.md` sections 3-5). Payload, little-endian:
+//! What the gameplay sound hears of the car: one record ([`Sound`], `SND1`) of named values in real units that a live
+//! stepping process writes with each frame (`rbr_recording::live`), whatever physics drives the car. The physical car
+//! fills it from its own state (`rbr-standalone` `physics/physical/payload.rs`); NGP's memory words are translated in one
+//! place (`rbr_physics::step::read::sound_record`). The sound code (`rbr-sound`) never knows which it was.
 //!
-//! ```text
-//! u32 engine[12]      the EngineNoise payload: the engine state's words from +0x2c (CCar +0x690 is the CEngine, its +8
-//!                     the state); p[0] smoothed engine speed rad/s, p[1] throttle, p[2] turbo speed, p[3] boost,
-//!                     p[4] misfire, p[5], p[6] blow-off flow, p[7] blow-off valve lift, p[8..12] cylinder flags
-//! u32 drivetrain[14]  the DrivetrainState payload as CDrive::M8480 (0x508480) builds it at CDrive +0x1a4 (CCar +0x4b0
-//!                     is the CDrive): p[0] gearbox speed, p[1] gear teeth (int), p[2] diff speed, p[3] diff teeth
-//!                     (int), p[4..7], p[7] |drive +0x37c|, p[8] gear-change flag, p[9], p[10..14] wheel speeds
-//!                     while the wheel's driveshaft is broken, else 0
-//! f32 speed           the car's speed, m/s (CCar +0x15fc)
-//! u32 tyres[4][24]    each wheel's CSigTyreNoise block (the tyre scratch's +0x420, wheel +0xf00 + 0x420; CCar +0x470
-//!                     holds the wheels): [0] wheel, [4] scaled grip maximum, [5] tyre factor, [8] |slip ratio|,
-//!                     [9] speed, [0xc..] position, [0x10..] velocity, [0x14] surface id, [0x17] contact
-//! u32 speech          the step's CSigCarDamageSpeech codes, a bit per code (`1 << code`), filled in by the writer
-//! f32 battery         CarSensorData +0x30: the E39 block's scale (CCar +0x620, +0x8c) times 12
-//! u32 brakes          CarSensorData +0x2c as the count it is made from (the E39 block's +0x80)
-//! f32 water           CarSensorData +0x14: CEngine::SimE970 (0x50e970), filled in by the writer
-//! u32 dampers[4][5]   each wheel's damper signal words (the strut's CSpringDamper +0x1c, wheel +0xec4 + 0x1c, what
-//!                     CDamperSignal::Emit 0x52de60 sends): [0] owner id, [1] peak, [2] bump, [3] droop velocity,
-//!                     [4] valid
-//! f32 strut_velocity[4] each wheel's strut velocity (wheel +0x5cc)
-//! u32 fires           the step's CSigEngineFire emits, counted by the writer
-//! ```
-//!
-//! The standalone reads these words from memory after the step. `M8480` runs from the frame loop (`CCar::Vf28x`), not
-//! the physics step, so the drivetrain words are its reads of the drive, made again here without its writes. The live
-//! picture runs the wheels' damper reset (`CSpringDamper::ResetOutputs` 0x52e010) once a frame, as the frame finish
-//! (`CWheel::Vf28` 0x53f230) does: the damper words are the frame's emitted payload, the peak its maximum, the bump
-//! its last bump-stop hit. The headless trace runs no frames, so its words stand as the step leaves them: the peak a
-//! maximum since the start, the bump the last hit. The tyre block's word 1 is the frame's own: the writer folds each
-//! step's `FillOutputs` term ([`TyreMax`]) from the finish's 0, as the frame the game emits it after has it.
+//! [`Inputs`] is that record with the answer's other records the sound hears: the callouts, the countdown, the impacts.
 
 use crate::dash::Dash;
 use crate::detach::PartPose;
 use crate::hud::Hud;
-use crate::live::{put, put_floats, Fields, Record, Records};
+use crate::live::{flags, put, put_floats, Fields, Record, Records};
 use crate::pacenote::Callout;
 use crate::particles::{CarDamage, Event, Events, TyrePayloads};
-use crate::tyre::Tyre;
 use crate::WHEELS;
 
-/// Engine payload words.
-pub const ENGINE_WORDS: usize = 12;
-/// The misfire word `engine[4]` while an engine model's anti-lag runs (ReRBR experimental physics; `rbr-standalone`
-/// `live/picture.rs` `model_turbo`): above 1, which the 1.02 sim's misfire level never reaches (`min(rate * 50, 1)`,
-/// `rbr_physics::engine_driveline::engine::misfire_roll`), so the sound tells the model's anti-lag from a misfire.
-pub const MODEL_ANTI_LAG: f32 = 2.0;
-/// Drivetrain payload words.
-pub const DRIVETRAIN_WORDS: usize = 14;
-/// Tyre-noise block words, per wheel.
-pub const TYRE_WORDS: usize = 24;
-/// Damper payload words.
-pub const DAMPER_WORDS: usize = 5;
-
-/// `CCar` +0x690: the engine; its +8 the state, whose +0x2c is the EngineNoise payload.
-pub const CAR_ENGINE: u32 = 0x690;
-pub const ENGINE_STATE: u32 = 0x8;
-pub const STATE_NOISE: u32 = 0x2c;
-/// `CCar` +0x4b0: the drive; its +4 the definition (`lane`), its +8 the state (`dri`).
-pub const CAR_DRIVE: u32 = 0x4b0;
-pub const CAR_SPEED: u32 = 0x15fc;
-/// `CCar` +0x470: the four wheels; a wheel's +0xf00 is its tyre scratch, whose +0x420 is the tyre-noise block.
-pub const CAR_WHEELS: u32 = 0x470;
-pub const WHEEL_TYRE_SCRATCH: u32 = 0xf00;
-pub const WHEEL_TYRE_NOISE: u32 = WHEEL_TYRE_SCRATCH + 0x420;
-/// A wheel's +0xec4: the strut's `CSpringDamper`, whose +0x1c is the damper signal; +0x5cc: the strut velocity.
-pub const WHEEL_STRUT: u32 = 0xec4;
-pub const WHEEL_DAMPER_SIGNAL: u32 = WHEEL_STRUT + 0x1c;
-pub const WHEEL_STRUT_VELOCITY: u32 = 0x5cc;
-/// `CCar` +0x620: the E39 block `Sample9800` reads, its count (+0x80) and scale (+0x8c).
-pub const CAR_SENSOR_BLOCK: u32 = 0x620;
-/// The battery sensor is the scale times 12 (0x7316bc).
+/// The battery's voltage over the sensor's scale (`CarSensorData` +0x30 is the scale times 12, 0x7316bc).
 pub const BATTERY_SCALE: f32 = 12.0;
 
-/// Tyre block word 1 and the contact flag (word 0x17) that `FillOutputs` sets and the no-contact path clears.
-pub const TYRE_MAX: usize = 1;
-pub const TYRE_CONTACT: usize = 0x17;
+/// The car as the sound hears it after a frame's steps. The default is a healthy car standing in the air, its engine
+/// off.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Sound {
+    /// The car's speed, m/s.
+    pub speed: f32,
+    pub engine: Engine,
+    pub driveline: Driveline,
+    /// Front left, front right, rear left, rear right.
+    pub wheels: [Wheel; WHEELS],
+    /// How far the driver brakes and pulls the handbrake, 0 to 1.
+    pub brake: f32,
+    pub handbrake: f32,
+    /// How far its bodywork's worst part is gone, 0 whole to 1 lost.
+    pub bodywork: f32,
+    /// The electrical system's voltage, V.
+    pub battery: f32,
+    /// No brake works any more.
+    pub brakes_gone: bool,
+    /// The coolant's temperature, °C.
+    pub water: f32,
+    /// The engine fires that broke out in the frame's steps, and the co-driver's damage calls they made, a bit per code
+    /// (`1 << code`): the record's events ([`Inputs::again`]).
+    pub fires: u32,
+    pub speech: u32,
+}
 
-/// Each wheel's tyre block word 1 over a game frame: `CScratch::FillOutputs` (0x532f10) keeps the largest
+impl Default for Sound {
+    fn default() -> Sound {
+        Sound {
+            speed: 0.0,
+            engine: Engine::default(),
+            driveline: Driveline::default(),
+            wheels: Default::default(),
+            brake: 0.0,
+            handbrake: 0.0,
+            bodywork: 0.0,
+            battery: 12.0,
+            brakes_gone: false,
+            water: 0.0,
+            fires: 0,
+            speech: 0,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Engine {
+    /// rad/s.
+    pub speed: f32,
+    /// 0 to 1.
+    pub throttle: f32,
+    /// The speed it idles at, and the one under which it does not run (its voice stops), rpm.
+    pub idle_rpm: f32,
+    pub min_rpm: f32,
+    /// How strongly the starter turns it, 0 (not at all) to 1.
+    pub starter: f32,
+    /// How badly it misfires, 0 to 1, and which of its cylinders fire.
+    pub misfire: f32,
+    pub cylinders: [bool; 4],
+    /// The turbo's shaft speed, rad/s in the 1.02 engine's scale, and the charge's pressure over the air's.
+    pub turbo_speed: f32,
+    pub boost: f32,
+    /// The flow through the blow-off valve, in the 1.02 engine's units.
+    pub blow_off: f32,
+    /// The anti-lag burns fuel in the exhaust to keep the turbo turning.
+    pub anti_lag: bool,
+    /// The steam out of a broken cooler, whole from 1.
+    pub steam: f32,
+}
+
+impl Default for Engine {
+    fn default() -> Engine {
+        Engine {
+            speed: 0.0,
+            throttle: 0.0,
+            idle_rpm: 0.0,
+            min_rpm: 500.0,
+            starter: 0.0,
+            misfire: 0.0,
+            cylinders: [true; 4],
+            turbo_speed: 0.0,
+            boost: 0.0,
+            blow_off: 0.0,
+            anti_lag: false,
+            steam: 0.0,
+        }
+    }
+}
+
+/// A pair of gears in mesh.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Gears {
+    /// The speed, rad/s, and the teeth of the wheel of the two that the speed is of.
+    pub speed: f32,
+    pub teeth: u32,
+    /// The torque through them over what they whine loudest at, a little over the engine's peak.
+    pub load: f32,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Driveline {
+    /// The gear in: 0 reverse, 1 neutral, 2 first.
+    pub gear: i32,
+    /// The gear in mesh, turning with the engine, and the final drive, turning with the driven wheels (backwards below 0).
+    pub gearbox: Gears,
+    pub final_drive: Gears,
+    /// How far a gear is going in, 0 to 1.
+    pub shift: f32,
+    /// A broken gearbox's dogs: how fast they pass each other, rad/s, and how hard they grind.
+    pub grind_speed: f32,
+    pub grind: f32,
+    /// The speed over the ground the driven wheels turn for, m/s.
+    pub road_speed: f32,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Wheel {
+    /// Where it meets the road, in the world, or would if it were not in the air.
+    pub at: [f32; 3],
+    /// The road under it; `None` in the air.
+    pub contact: Option<Contact>,
+    /// Its rim's speed, m/s.
+    pub rim_speed: f32,
+    /// Its strut's velocity, m/s, negative compressing: the frame's peak where the physics has one.
+    pub strut_velocity: f32,
+    /// How fast the strut last ran into its bump stop, m/s.
+    pub bump: f32,
+    pub damper_broken: bool,
+    /// Its broken driveshaft's speed, rad/s; 0 with the shaft whole.
+    pub broken_shaft: f32,
+    /// The share of its air a cut has let out of its tyre, and what its rim then carries on the ground, N.
+    pub air_lost: f32,
+    pub rim_load: f32,
+}
+
+/// A tyre on the ground.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Contact {
+    /// The two surfaces the ground is blended from (`rbr_formats::world_tables`' ids), and the second one's share.
+    pub surfaces: [u32; 2],
+    pub share: f32,
+    /// Its speed over the ground, m/s.
+    pub speed: f32,
+    /// How far the tyre is into a slide: 0 rolling, 1 at the peak of its grip, 2 all of it sliding.
+    pub slide: f32,
+    /// The spin its speed over the ground does not explain, rad/s.
+    pub spin_slip: f32,
+    /// What it carries, N.
+    pub load: f32,
+    /// The soil it throws, litres a second.
+    pub soil: f32,
+    /// How fast the ground presses the tread in, m/s: the frame's largest.
+    pub press: f32,
+}
+
+/// Each wheel's [`Contact::press`] over a frame under NGP: `CScratch::FillOutputs` (0x532f10) keeps the largest
 /// `(tread depth + carcass radius - c - state +0x48) / dt` of the frame's tyre steps (`v > max`, so a NaN is not kept),
 /// a step without contact clears the block (0x5360c0's no-contact path), and the wheel's frame finish (`CWheel::Vf28`
 /// 0x53f230, `CScratch::EmitNoise`) sends it and sets it to 0 for the next frame. The terms come from the runner
@@ -103,88 +197,109 @@ impl TyreMax {
         }
     }
 
-    /// `sound` with the frame's word 1 in each tyre block.
+    /// `sound` with the frame's press at each wheel on the ground.
     pub fn apply(&self, sound: &mut Sound) {
-        for (block, max) in sound.tyres.iter_mut().zip(self.0) {
-            block[TYRE_MAX] = max.to_bits();
+        for (wheel, press) in sound.wheels.iter_mut().zip(self.0) {
+            if let Some(contact) = &mut wheel.contact {
+                contact.press = press;
+            }
         }
     }
 }
 
-/// One step's sound inputs.
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
-pub struct Sound {
-    pub engine: [u32; ENGINE_WORDS],
-    pub drivetrain: [u32; DRIVETRAIN_WORDS],
-    pub speed: f32,
-    pub tyres: [[u32; TYRE_WORDS]; 4],
-    pub speech: u32,
-    pub battery: f32,
-    pub brakes: u32,
-    pub water: f32,
-    pub dampers: [[u32; DAMPER_WORDS]; 4],
-    pub strut_velocity: [f32; 4],
-    pub fires: u32,
+impl Engine {
+    const ANTI_LAG: u32 = 1 << 4;
+
+    fn write(&self, out: &mut Vec<u8>) {
+        put_floats(out, [self.speed, self.throttle, self.idle_rpm, self.min_rpm, self.starter, self.misfire]);
+        put_floats(out, [self.turbo_speed, self.boost, self.blow_off, self.steam]);
+        let [a, b, c, d] = self.cylinders;
+        put(out, [flags([(a, 1), (b, 2), (c, 4), (d, 8), (self.anti_lag, Self::ANTI_LAG)])]);
+    }
+
+    fn read(payload: &mut Fields) -> Option<Engine> {
+        let [speed, throttle, idle_rpm, min_rpm, starter, misfire] = payload.f32s()?;
+        let [turbo_speed, boost, blow_off, steam] = payload.f32s()?;
+        let bits = payload.u32()?;
+        let cylinders = std::array::from_fn(|k| bits & 1 << k != 0);
+        let anti_lag = bits & Self::ANTI_LAG != 0;
+        Some(Engine {
+            speed,
+            throttle,
+            idle_rpm,
+            min_rpm,
+            starter,
+            misfire,
+            cylinders,
+            turbo_speed,
+            boost,
+            blow_off,
+            anti_lag,
+            steam,
+        })
+    }
 }
 
-impl Sound {
-    /// Builds the record from a memory reader `u32(address)`, with `car` the CCar address.
-    pub fn read_from(car: u32, u32_at: impl Fn(u32) -> u32) -> Sound {
-        let state = u32_at(car + CAR_ENGINE + ENGINE_STATE);
-        let engine = std::array::from_fn(|i| u32_at(state + STATE_NOISE + 4 * i as u32));
-        let drive = car + CAR_DRIVE;
-        let lane = u32_at(drive + 4);
-        let dri = u32_at(drive + 8);
-        let gear = u32_at(dri + 0x54c);
-        let mut drivetrain = [0; DRIVETRAIN_WORDS];
-        for (i, word) in drivetrain.iter_mut().enumerate() {
-            *word = u32_at(drive + 0x1a4 + 4 * i as u32);
-        }
-        drivetrain[1] = u32_at(lane.wrapping_add(gear.wrapping_mul(0x50)).wrapping_add(0x6a4));
-        drivetrain[2] = u32_at(dri + 0x384);
-        drivetrain[3] = u32_at(lane + 0x9d4);
-        drivetrain[7] = u32_at(dri + 0x37c) & 0x7fff_ffff;
-        // M8480 copies a wheel's speed only while its driveshaft is broken: its word in the drive's link block (+0x170,
-        // the damage handler's +0x3a18, linked by `E39_Link3AB0` 0x503ab0) is 0. Else the word in the drive stays as
-        // it was: the constructor's 0, as the standalone never runs M8480 (the game's last speed after a repair).
-        let link = u32_at(drive + 0x170);
-        for (k, at) in [0x94, 0x15c, 0x224, 0x2ec].into_iter().enumerate() {
-            if u32_at(link.wrapping_add(0x18 + 0xc * k as u32)) == 0 {
-                drivetrain[10 + k] = u32_at(dri + at);
-            }
-        }
-        let wheels: [u32; 4] = std::array::from_fn(|k| u32_at(car + CAR_WHEELS + 4 * k as u32));
-        fn words<const N: usize>(u32_at: &impl Fn(u32) -> u32, wheel: u32, at: u32) -> [u32; N] {
-            if wheel == 0 {
-                return [0; N];
-            }
-            std::array::from_fn(|i| u32_at(wheel + at + 4 * i as u32))
-        }
-        let tyres = wheels.map(|wheel| words(&u32_at, wheel, WHEEL_TYRE_NOISE));
-        let dampers = wheels.map(|wheel| words(&u32_at, wheel, WHEEL_DAMPER_SIGNAL));
-        let strut_velocity = wheels.map(|wheel| f32::from_bits(words::<1>(&u32_at, wheel, WHEEL_STRUT_VELOCITY)[0]));
-        let block = u32_at(car + CAR_SENSOR_BLOCK);
-        Sound {
-            engine,
-            drivetrain,
-            speed: f32::from_bits(u32_at(car + CAR_SPEED)),
-            tyres,
-            speech: 0,
-            battery: f32::from_bits(u32_at(block + 0x8c)) * BATTERY_SCALE,
-            brakes: u32_at(block + 0x80),
-            water: 0.0,
-            dampers,
-            strut_velocity,
-            fires: 0,
+impl Gears {
+    /// The gears at `speed` with `torque` through them, `full` what they whine loudest at (none known: no whine).
+    pub fn new(speed: f32, teeth: u32, torque: f32, full: f32) -> Gears {
+        Gears { speed, teeth, load: if full > 0.0 { torque / full } else { 0.0 } }
+    }
+
+    fn write(&self, out: &mut Vec<u8>) {
+        put(out, [self.speed.to_bits(), self.teeth, self.load.to_bits()]);
+    }
+
+    fn read(payload: &mut Fields) -> Option<Gears> {
+        Some(Gears { speed: payload.f32()?, teeth: payload.u32()?, load: payload.f32()? })
+    }
+}
+
+impl Driveline {
+    fn write(&self, out: &mut Vec<u8>) {
+        put(out, [self.gear as u32]);
+        self.gearbox.write(out);
+        self.final_drive.write(out);
+        put_floats(out, [self.shift, self.grind_speed, self.grind, self.road_speed]);
+    }
+
+    fn read(payload: &mut Fields) -> Option<Driveline> {
+        let gear = payload.u32()? as i32;
+        let (gearbox, final_drive) = (Gears::read(payload)?, Gears::read(payload)?);
+        let [shift, grind_speed, grind, road_speed] = payload.f32s()?;
+        Some(Driveline { gear, gearbox, final_drive, shift, grind_speed, grind, road_speed })
+    }
+}
+
+impl Wheel {
+    const ON_GROUND: u32 = 1;
+    const DAMPER_BROKEN: u32 = 2;
+
+    fn write(&self, out: &mut Vec<u8>) {
+        put(out, [flags([(self.contact.is_some(), Self::ON_GROUND), (self.damper_broken, Self::DAMPER_BROKEN)])]);
+        put_floats(out, self.at);
+        put_floats(
+            out,
+            [self.rim_speed, self.strut_velocity, self.bump, self.broken_shaft, self.air_lost, self.rim_load],
+        );
+        if let Some(c) = &self.contact {
+            put(out, c.surfaces);
+            put_floats(out, [c.share, c.speed, c.slide, c.spin_slip, c.load, c.soil, c.press]);
         }
     }
 
-    pub fn engine_f32(&self, i: usize) -> f32 {
-        f32::from_bits(self.engine[i])
-    }
-
-    pub fn drivetrain_f32(&self, i: usize) -> f32 {
-        f32::from_bits(self.drivetrain[i])
+    fn read(payload: &mut Fields) -> Option<Wheel> {
+        let (bits, at) = (payload.u32()?, payload.f32s()?);
+        let [rim_speed, strut_velocity, bump, broken_shaft, air_lost, rim_load] = payload.f32s()?;
+        let contact = if bits & Self::ON_GROUND != 0 {
+            let surfaces = payload.u32s()?;
+            let [share, speed, slide, spin_slip, load, soil, press] = payload.f32s()?;
+            Some(Contact { surfaces, share, speed, slide, spin_slip, load, soil, press })
+        } else {
+            None
+        };
+        let damper_broken = bits & Self::DAMPER_BROKEN != 0;
+        Some(Wheel { at, contact, rim_speed, strut_velocity, bump, damper_broken, broken_shaft, air_lost, rim_load })
     }
 }
 
@@ -192,163 +307,42 @@ impl Record for Sound {
     const TAG: [u8; 4] = *b"SND1";
 
     fn write(&self, out: &mut Vec<u8>) {
-        put(out, self.engine);
-        put(out, self.drivetrain);
-        put_floats(out, [self.speed]);
-        put(out, self.tyres.into_iter().flatten());
-        put(out, [self.speech, self.battery.to_bits(), self.brakes, self.water.to_bits()]);
-        put(out, self.dampers.into_iter().flatten());
-        put_floats(out, self.strut_velocity);
-        put(out, [self.fires]);
+        put_floats(out, [self.speed, self.brake, self.handbrake, self.bodywork, self.battery, self.water]);
+        put(out, [u32::from(self.brakes_gone), self.fires, self.speech]);
+        self.engine.write(out);
+        self.driveline.write(out);
+        self.wheels.iter().for_each(|wheel| wheel.write(out));
     }
 
     fn read(payload: &mut Fields) -> Option<Self> {
-        let mut sound =
-            Sound { engine: payload.u32s()?, drivetrain: payload.u32s()?, speed: payload.f32()?, ..Sound::default() };
-        for tyre in &mut sound.tyres {
-            *tyre = payload.u32s()?;
+        let [speed, brake, handbrake, bodywork, battery, water] = payload.f32s()?;
+        let [brakes_gone, fires, speech] = payload.u32s()?;
+        let (engine, driveline) = (Engine::read(payload)?, Driveline::read(payload)?);
+        let mut wheels = [Wheel::default(); WHEELS];
+        for wheel in &mut wheels {
+            *wheel = Wheel::read(payload)?;
         }
-        sound.speech = payload.u32()?;
-        sound.battery = payload.f32()?;
-        sound.brakes = payload.u32()?;
-        sound.water = payload.f32()?;
-        for damper in &mut sound.dampers {
-            *damper = payload.u32s()?;
-        }
-        sound.strut_velocity = payload.f32s()?;
-        sound.fires = payload.u32()?;
-        Some(sound)
-    }
-}
-
-/// The NGP sound record's tag (`NSD1`): sent under NGP 7.4.778 only, after FFB1.
-pub const NSD1: [u8; 4] = *b"NSD1";
-/// NGP.dll's words (file addresses) that NGP's patches of the 1.02 sound read instead of the exe's constants, which its
-/// engine init (`0x1004ab40`, `rbr_physics::ngp::layout::car_init`) sets per car: the gear and diff whine caps of
-/// `CCarSound::Me510` (0x4ae510; 0x72f00c, 0x731028) and the engine voice's low rpm of `CCarSound::M6a0` (0x4b06a0;
-/// 0x731cd4).
-pub const NGP_GEAR_LOAD_CAP: u32 = 0x1017_1acc;
-pub const NGP_DIFF_LOAD_CAP: u32 = 0x1017_1ad0;
-pub const NGP_MIN_RPM: u32 = 0x1017_1ad4;
-
-/// The NGP sound record (NSD1): `f32 gear_load_cap, diff_load_cap, min_rpm, idle_rpm`, NGP.dll's words
-/// [`NGP_GEAR_LOAD_CAP`], [`NGP_DIFF_LOAD_CAP`] and [`NGP_MIN_RPM`] after the step and the car's `IdleRPM_NGP`
-/// (an integer, rpm, which `NGP.dll` sends its FMOD daemon as the start orbit's `rpms`
-/// 0x100b3310-0x100b3353; the physics side reads it from its decoded setup options). `Default` is the exe's caps
-/// and low rpm (tests, examples).
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct NgpSound {
-    pub gear_load_cap: f32,
-    pub diff_load_cap: f32,
-    pub min_rpm: f32,
-    pub idle_rpm: f32,
-}
-
-impl Default for NgpSound {
-    fn default() -> NgpSound {
-        NgpSound { gear_load_cap: 600.0, diff_load_cap: 6000.0, min_rpm: 500.0, idle_rpm: 0.0 }
-    }
-}
-
-impl NgpSound {
-    pub fn to_bytes(&self) -> Vec<u8> {
-        let mut out = Vec::new();
-        self.write(&mut out);
-        out
-    }
-}
-
-impl Record for NgpSound {
-    const TAG: [u8; 4] = NSD1;
-
-    fn write(&self, out: &mut Vec<u8>) {
-        put_floats(out, [self.gear_load_cap, self.diff_load_cap, self.min_rpm, self.idle_rpm]);
-    }
-
-    fn read(payload: &mut Fields) -> Option<Self> {
-        let [gear_load_cap, diff_load_cap, min_rpm, idle_rpm] = payload.f32s()?;
-        Some(NgpSound { gear_load_cap, diff_load_cap, min_rpm, idle_rpm })
-    }
-}
-
-/// `CCar` +0x860: what `NGP.dll` sends its FMOD daemon as `brake` (block +0x10).
-pub const CAR_BRAKE: u32 = 0x860;
-/// `CCar` +0x34: the car definition, whose +0x24c scales the drive state's +0x384 into the transmission's speed.
-pub const CAR_DEF: u32 = 0x34;
-/// A wheel's (`CCar +0x470`) +0xaa0 and spin rate +0xa50, whose product is its speed.
-pub const WHEEL_SPEED_SCALE: u32 = 0xaa0;
-pub const WHEEL_SPIN: u32 = 0xa50;
-
-/// What `NGP.dll`'s `FUN_100b3470` copies from the car into its FMOD daemon's block (rbr-recomp `notes/sound.md` 14) that SND1
-/// does not have, read after the step (FMB1, sent under 1.02 and NGP alike; payload `i32 gear`, `f32 brake,
-/// transmission_speed, wheel_speeds[4]`):
-/// - `gear` the drive state's gear (`+0x54c`, block +0x14);
-/// - `brake` the car's [`CAR_BRAKE`] (block +0x10);
-/// - `transmission_speed` the drive state's +0x384 times the definition's +0x24c (m/s; block +0x30 takes its
-///   magnitude in km/h);
-/// - `wheel_speeds` each wheel's [`WHEEL_SPEED_SCALE`] times its [`WHEEL_SPIN`] (m/s; block +0x38..+0x44 the same).
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
-pub struct FmodBlock {
-    pub gear: i32,
-    pub brake: f32,
-    pub transmission_speed: f32,
-    pub wheel_speeds: [f32; 4],
-}
-
-impl FmodBlock {
-    /// The record from a memory reader `u32(address)`, with `car` the CCar address.
-    pub fn read_from(car: u32, u32_at: impl Fn(u32) -> u32) -> FmodBlock {
-        let f = |at: u32| f32::from_bits(u32_at(at));
-        let dri = u32_at(car + CAR_DRIVE + 8);
-        let def = u32_at(car + CAR_DEF);
-        let wheel_speeds = std::array::from_fn(|k| {
-            let wheel = u32_at(car + CAR_WHEELS + 4 * k as u32);
-            if wheel == 0 {
-                return 0.0;
-            }
-            f(wheel + WHEEL_SPEED_SCALE) * f(wheel + WHEEL_SPIN)
-        });
-        FmodBlock {
-            gear: u32_at(dri + 0x54c) as i32,
-            brake: f(car + CAR_BRAKE),
-            transmission_speed: f(dri + 0x384) * f(def + 0x24c),
-            wheel_speeds,
-        }
-    }
-}
-
-impl Record for FmodBlock {
-    const TAG: [u8; 4] = *b"FMB1";
-
-    fn write(&self, out: &mut Vec<u8>) {
-        put(out, [self.gear as u32]);
-        put_floats(out, [self.brake, self.transmission_speed]);
-        put_floats(out, self.wheel_speeds);
-    }
-
-    fn read(payload: &mut Fields) -> Option<Self> {
-        Some(FmodBlock {
-            gear: payload.u32()? as i32,
-            brake: payload.f32()?,
-            transmission_speed: payload.f32()?,
-            wheel_speeds: payload.f32s()?,
+        let brakes_gone = brakes_gone != 0;
+        Some(Sound {
+            speed,
+            engine,
+            driveline,
+            wheels,
+            brake,
+            handbrake,
+            bodywork,
+            battery,
+            brakes_gone,
+            water,
+            fires,
+            speech,
         })
     }
 }
 
-/// A tyre that lost air, as the sound hears it (the physical car's; every tyre of NGP's is whole).
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
-pub struct Flat {
-    /// The share of its air a cut has let out ([`Tyre::lost`]).
-    pub lost: f32,
-    /// What its rim carries on the ground, N ([`crate::particles::RimGrind`]).
-    pub rim: f32,
-}
-
 /// What the sound takes from one live answer: the SND1 record, the PCN1 callouts, HUD2's countdown, the PTC1
-/// splash, the PEV1 impacts, the DET1 doors, the FMB1 record, DSH1's driveline distance and, under NGP, the NSD1
-/// record. The callouts, the impacts and SND1's fires and speech codes are the answer's events, the rest its state
-/// ([`Inputs::again`]).
+/// splash, the PEV1 impacts, the DET1 doors and DSH1's driveline distance. The callouts, the impacts and SND1's fires
+/// and speech codes are the answer's events, the rest its state ([`Inputs::again`]).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Inputs {
     pub sound: Sound,
@@ -360,25 +354,20 @@ pub struct Inputs {
     /// Each wheel's last `CSigTireParticles` splash level of the step (+0x98, what `CTireSnd::M6560` 0x4d6560
     /// keeps), when the step emitted one.
     pub splash: [Option<f32>; 4],
-    pub flat: [Flat; WHEELS],
     /// The `CSigCarDamage` emits of the answer's steps, in order.
     pub impacts: Vec<CarDamage>,
     /// The left and right door are in the DET1 record: detached and awake. `CHingedRigidBody::SimFB40` (0x51fb40)
     /// emits each step whether its body is still on the car (`+0x650`, cleared on the detach), which the sound
     /// keeps (`CCarSound::SetPair` 0x4ac220); DET1 leaves out a part once it sleeps, so the sound latches it.
     pub doors_off: [bool; 2],
-    /// NGP's sound words (NSD1).
-    pub ngp: NgpSound,
-    /// What NGP's FMOD block takes from the car beyond SND1 (FMB1), when the answer has it.
-    pub block: Option<FmodBlock>,
     /// The car's driveline distance (DSH1), for a co-driver mod's notes, when the answer has it and the car is on
     /// the driveline.
     pub driveline: Option<f32>,
 }
 
 impl Inputs {
-    /// The inputs from an answer's tagged records and HUD record; `None` without SND1 or NSD1. A record that does not
-    /// read counts as none.
+    /// The inputs from an answer's tagged records and HUD record; `None` without SND1. A record that does not read counts
+    /// as none.
     pub fn of(records: &Records, hud: &Hud) -> Option<Inputs> {
         fn find<R: Record>(records: &Records) -> Option<R> {
             records.get().ok().flatten()
@@ -389,20 +378,8 @@ impl Inputs {
                 *s = Some(tyre.splash);
             }
         }
-        let tyres = find::<[Tyre; WHEELS]>(records).unwrap_or_default();
-        let mut flat = tyres.map(|tyre| Flat { lost: tyre.lost, rim: 0.0 });
-        let mut impacts = Vec::new();
-        for event in find::<Events>(records).unwrap_or_default().known() {
-            match event {
-                Event::CarDamage(hit) => impacts.push(hit),
-                Event::Rim(grind) => {
-                    if let Some(flat) = flat.get_mut(grind.wheel as usize) {
-                        flat.rim = grind.load;
-                    }
-                }
-                _ => {}
-            }
-        }
+        let hit = |event| if let Event::CarDamage(hit) = event { Some(hit) } else { None };
+        let impacts = find::<Events>(records).unwrap_or_default().known().into_iter().filter_map(hit).collect();
         let mut doors_off = [false; 2];
         for part in find::<Vec<PartPose>>(records).unwrap_or_default() {
             if let Some(door) = doors_off.get_mut(part.part as usize) {
@@ -415,11 +392,8 @@ impl Inputs {
             countdown: hud.race.map(|race| race.countdown),
             race_time: hud.race.map(|race| race.time),
             splash,
-            flat,
             impacts,
             doors_off,
-            ngp: find(records)?,
-            block: find(records),
             driveline: find::<Dash>(records).and_then(|dash| dash.distance),
         })
     }
@@ -440,7 +414,7 @@ impl Inputs {
 mod tests {
     use super::*;
     use crate::live::tests::round_trip;
-    use crate::particles::{RimGrind, CAR_DAMAGE, RIM};
+    use crate::particles::CAR_DAMAGE;
 
     #[test]
     fn the_tyre_max_keeps_the_frame_s_largest_term_and_a_lift_clears_it() {
@@ -450,8 +424,9 @@ mod tests {
         assert_eq!(fold(&[Some(3.0), None, Some(1.0)]), 1.0, "a step off the ground clears the block");
         assert_eq!(fold(&[Some(1.0), Some(f32::NAN)]), 1.0);
         let mut sound = Sound::default();
+        sound.wheels[2].contact = Some(Contact::default());
         TyreMax([1.0, 0.0, 2.0, 0.0]).apply(&mut sound);
-        assert_eq!((sound.tyres[0][1], sound.tyres[2][1]), (1f32.to_bits(), 2f32.to_bits()));
+        assert_eq!(sound.wheels.map(|w| w.contact.map(|c| c.press)), [None, None, Some(2.0), None]);
     }
 
     #[test]
@@ -459,9 +434,8 @@ mod tests {
         let hit = CarDamage { code: 0, kind: 1, index: 0, force: 900.0, at: [0.0; 3] };
         let sound = Sound { fires: 1, speech: 1 << 8, ..Sound::default() };
         let mut records = Records::default();
+        assert_eq!(Inputs::of(&records, &Hud::default()), None, "no SND1");
         records.push(&sound);
-        assert_eq!(Inputs::of(&records, &Hud::default()), None, "no NSD1");
-        records.push(&NgpSound::default());
         records.push(&Events(vec![(CAR_DAMAGE, hit.payload())]));
         let inputs = Inputs::of(&records, &Hud::default()).unwrap();
         assert_eq!(inputs.impacts.iter().map(|h| h.force).collect::<Vec<_>>(), [900.0]);
@@ -471,81 +445,66 @@ mod tests {
         assert_eq!(Inputs { sound, impacts: inputs.impacts.clone(), ..again }, inputs, "the state is kept");
     }
 
-    /// The air lost is the car's state, the rim's load what this step's event says.
+    /// Every field its own value: one written and read in different places comes back as another's.
     #[test]
-    fn a_flat_tyre_is_its_lost_air_and_its_rim_s_load() {
-        let mut tyres = [Tyre::default(); WHEELS];
-        tyres[2].lost = 0.75;
-        let rim = RimGrind { wheel: 2, surface: 37, load: 900.0, at: [0.0; 3], velocity: [0.0; 3] };
-        let mut records = Records::default();
-        records.push(&Sound::default());
-        records.push(&NgpSound::default());
-        records.push(&tyres);
-        records.push(&Events(vec![(RIM, rim.payload())]));
-        let inputs = Inputs::of(&records, &Hud::default()).unwrap();
-        assert_eq!((inputs.flat[2], inputs.flat[1]), (Flat { lost: 0.75, rim: 900.0 }, Flat::default()));
-        assert_eq!(inputs.again().flat, inputs.flat);
-    }
-
-    #[test]
-    fn records_round_trip() {
-        let mut sound = Sound { speed: 12.5, water: 90.0, ..Sound::default() };
-        sound.engine[0] = 300f32.to_bits();
-        sound.drivetrain[13] = 7;
-        sound.tyres[3][TYRE_CONTACT] = 1;
-        sound.dampers[2][2] = 0.5f32.to_bits();
-        sound.strut_velocity[1] = -0.25;
-        sound.fires = 1;
-        sound.speech = 1 << 8;
-        assert_eq!(round_trip(&sound).len(), 4 * (12 + 14 + 1 + 4 * 24 + 4 + 4 * 5 + 4 + 1));
-        round_trip(&NgpSound { gear_load_cap: 520.0, diff_load_cap: 5200.0, min_rpm: 750.0, idle_rpm: 1000.0 });
-        round_trip(&FmodBlock { gear: -1, brake: 0.5, transmission_speed: -3.0, wheel_speeds: [1.0, 2.0, 3.0, 4.0] });
-    }
-
-    #[test]
-    fn reads_the_payloads_from_memory() {
-        // A car at 0x1000: the engine state at 0x8000, the drive's definition at 0x9000 and state at 0xa000.
-        let car = 0x1000;
-        let mem = |at: u32| match at {
-            0x1698 => 0x8000,
-            0x8030 => 1.0f32.to_bits(),
-            0x14b4 => 0x9000,
-            0x14b8 => 0xa000,
-            0xa54c => 3,
-            0x9794 => 47,
-            0xa37c => (-2.0f32).to_bits(),
-            0x25fc => 20.0f32.to_bits(),
-            0x1478 => 0xb000,
-            0xc37c => 1,
-            0x1620 => 0xd000,
-            0xd08c => 0.5f32.to_bits(),
-            // The drive's link block is the same 0xd000: wheel 1's shaft is whole (its word 1), so its speed stays
-            // the drive's.
-            0xa094 => 30.0f32.to_bits(),
-            0xa15c => 40.0f32.to_bits(),
-            0xd024 => 1,
-            0x1680 => 5.0f32.to_bits(),
-            // FMB1: the brake, the definition at 0xe000 and its scale, the drive's speed, wheel 2's speed.
-            0x1860 => 0.75f32.to_bits(),
-            0x1034 => 0xe000,
-            0xe24c => 0.25f32.to_bits(),
-            0xa384 => 10.0f32.to_bits(),
-            0xbaa0 => 0.5f32.to_bits(),
-            0xba50 => (-20.0f32).to_bits(),
-            _ => 0,
+    fn the_record_round_trips() {
+        let mut next = 0.0;
+        let mut n = || {
+            next += 1.0;
+            next
         };
-        let block = FmodBlock::read_from(car, mem);
-        assert_eq!(
-            block,
-            FmodBlock { gear: 3, brake: 0.75, transmission_speed: 2.5, wheel_speeds: [0.0, 0.0, -10.0, 0.0] }
-        );
-        let sound = Sound::read_from(car, mem);
-        assert_eq!(sound.engine_f32(1), 1.0);
-        assert_eq!(sound.drivetrain[1], 47);
-        assert_eq!(sound.drivetrain_f32(7), 2.0);
-        assert_eq!((sound.drivetrain_f32(10), sound.drivetrain_f32(11)), (30.0, 5.0));
-        assert_eq!(sound.speed, 20.0);
-        assert_eq!((sound.tyres[2][TYRE_CONTACT], sound.tyres[0][TYRE_CONTACT]), (1, 0));
-        assert_eq!(sound.battery, 6.0);
+        let engine = Engine {
+            speed: n(),
+            throttle: n(),
+            idle_rpm: n(),
+            min_rpm: n(),
+            starter: n(),
+            misfire: n(),
+            cylinders: [true, false, false, true],
+            turbo_speed: n(),
+            boost: n(),
+            blow_off: n(),
+            anti_lag: true,
+            steam: n(),
+        };
+        let mut gears = || Gears { speed: n(), teeth: n() as u32, load: n() };
+        let (gearbox, final_drive) = (gears(), gears());
+        let driveline =
+            Driveline { gear: -1, gearbox, final_drive, shift: n(), grind_speed: n(), grind: n(), road_speed: n() };
+        let wheels = std::array::from_fn(|k| Wheel {
+            at: [n(), n(), n()],
+            contact: (k != 1).then(|| Contact {
+                surfaces: [n() as u32, n() as u32],
+                share: n(),
+                speed: n(),
+                slide: n(),
+                spin_slip: n(),
+                load: n(),
+                soil: n(),
+                press: n(),
+            }),
+            rim_speed: n(),
+            strut_velocity: n(),
+            bump: n(),
+            damper_broken: k == 2,
+            broken_shaft: n(),
+            air_lost: n(),
+            rim_load: n(),
+        });
+        let [speed, brake, handbrake, bodywork, battery, water] = std::array::from_fn(|_| n());
+        round_trip(&Sound {
+            speed,
+            engine,
+            driveline,
+            wheels,
+            brake,
+            handbrake,
+            bodywork,
+            battery,
+            brakes_gone: true,
+            water,
+            fires: 2,
+            speech: 1 << 8,
+        });
     }
 }

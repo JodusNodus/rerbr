@@ -8,10 +8,9 @@
 
 use rbr_formats::cars;
 use rbr_recording::particles::CarDamage;
-use rbr_recording::sound::{TYRE_CONTACT, TYRE_WORDS};
+use rbr_recording::sound::Wheel;
 
 use crate::impact::MIN_POWER;
-use crate::tyre;
 use crate::world::Scene;
 
 /// A place on the car.
@@ -136,13 +135,13 @@ impl Placer {
         Placer { points, ..Placer::default() }
     }
 
-    /// Takes the car's places from its wheels (`tyres`: their tyre-noise blocks), once all four stand on the road.
-    pub fn layout(&mut self, scene: &Scene, tyres: &[[u32; TYRE_WORDS]; 4]) {
-        if self.placed || tyres.iter().any(|t| t[TYRE_CONTACT] == 0) {
+    /// Takes the car's places from its wheels once all four stand on the road.
+    pub fn layout(&mut self, scene: &Scene, wheels: &[Wheel; 4]) {
+        if self.placed || wheels.iter().any(|w| w.contact.is_none()) {
             return;
         }
-        let wheels = tyres.map(|t| {
-            let from = std::array::from_fn(|i| f32::from_bits(t[tyre::PLACE + i]) - scene.car[i]);
+        let wheels = wheels.map(|wheel| {
+            let from = std::array::from_fn(|i| wheel.at[i] - scene.car[i]);
             scene.body.map(|axis| dot(from, axis))
         });
         // A wheel is where a wheel can be, or the block and the camera's car are not of one moment (a jump to the start).
@@ -179,6 +178,7 @@ fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rbr_recording::sound::Contact;
 
     /// The driver's seat: left of the middle, over the centre of mass and a little behind it.
     const EYE: [f32; 3] = [-0.35, 0.55, -0.3];
@@ -234,13 +234,9 @@ mod tests {
         let tyres = |down: [bool; 4]| {
             let at = wheels(1.37, 1.07);
             std::array::from_fn(|k| {
-                let mut block = [0; TYRE_WORDS];
-                block[TYRE_CONTACT] = u32::from(down[k]);
-                (0..3).for_each(|i| {
-                    let world = scene.car[i] + (0..3).map(|a| scene.body[a][i] * at[k][a]).sum::<f32>();
-                    block[tyre::PLACE + i] = world.to_bits();
-                });
-                block
+                let world = |i| scene.car[i] + (0..3).map(|a| scene.body[a][i] * at[k][a]).sum::<f32>();
+                let contact = down[k].then(Contact::default);
+                Wheel { at: std::array::from_fn(world), contact, ..Wheel::default() }
             })
         };
         let mut placer = Placer::new(Points { engine: Some([0.0, 0.55, -0.091]), exhaust: None });

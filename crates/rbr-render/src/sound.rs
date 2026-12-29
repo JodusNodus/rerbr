@@ -5,7 +5,7 @@ use glam::Vec3;
 use rbr_formats::cars;
 use rbr_formats::data::Data;
 use rbr_recording::pose::CarPose;
-pub use rbr_sound::context::{Controls, Group, Role};
+pub use rbr_sound::context::{Group, Role};
 pub use rbr_sound::custom_codriver::Choice;
 use rbr_sound::custom_codriver::CustomCoDriver;
 pub use rbr_sound::data::Wave;
@@ -15,7 +15,6 @@ pub use rbr_sound::{Context, Events, Player, Scene, Sky, Volumes};
 use crate::camera::Lens;
 use crate::characters::scripted::Event;
 use crate::glass::{self, model::Kind as Lying};
-use crate::hud::model::{CarStatus, BODYWORK};
 use crate::hud::school::{self, State as SchoolState};
 use crate::particles::wheel_spray::{self, ground::Kind};
 use crate::particles::Particles;
@@ -123,24 +122,20 @@ pub fn scene(lens: &Lens, car: &CarPose, inside: bool, replay: bool, roadside: O
 
 /// The frame's context for the sound (`rbr_sound::Context`, ours), everything it hears besides the steps' records,
 /// read from what the frame shows and never written: the water under the wheels ([`water`]), the
-/// windscreen ([`glass`]), the verge ([`verge`]) and the woods about the car ([`Roadside::woods`]), the drive's
-/// `sample` for the brake and handbrake controls, the HUD's car `status` for the bodywork, and the stage's `people` with
-/// those `cheering` at the car.
+/// windscreen ([`glass`]), the verge ([`verge`]) and the woods about the car of the drive's `sample`
+/// ([`Roadside::woods`]), and the stage's `people` with those `cheering` at the car.
 /// Each part is left at its default without its source, which plays as 1.02 does.
 pub fn context(
     particles: Option<&Particles>,
     glass: Option<&glass::Drawn>,
     roadside: Option<&Roadside>,
     sample: Option<&Sample>,
-    status: Option<CarStatus>,
     (people, cheering): (&std::sync::Arc<[Group]>, Option<Group>),
 ) -> Context {
     Context {
         water: particles.map(water),
         glass: glass.map(self::glass),
         verge: sample.and_then(|s| verge(particles, roadside, &s.car)),
-        controls: sample.map_or_else(Controls::default, |s| Controls { brake: s.control[1], handbrake: s.control[2] }),
-        body: status.map_or(0.0, |s| f32::from(s.systems[BODYWORK]) / 4.0),
         woods: roadside.zip(sample).map_or(0.0, |(r, s)| r.woods(Vec3::from(s.car.position).truncate())),
         birdless: roadside.is_some_and(|r| r.birdless),
         people: people.clone(),

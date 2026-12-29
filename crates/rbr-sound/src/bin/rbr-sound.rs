@@ -3,7 +3,7 @@
 //! HUD's countdown through the models and the mixer, one physics step (7 ms) of samples per step. At the end it
 //! prints each one-shot kind's made and refused requests under the sound limit (`rbr_sound::mixer::SOUND_LIMIT`).
 //!
-//! Usage: rbr-sound (--recording X | --replay RRP) [--stage NAME] --out WAV [--seconds S] [--camera inside|driver|chase|trackside] [--spatial speakers|headphones] [--retail] [--damage BODY]
+//! Usage: rbr-sound (--recording X | --replay RRP) [--stage NAME] --out WAV [--seconds S] [--camera inside|driver|chase|trackside] [--spatial speakers|headphones] [--retail]
 //!        [--no-codriver] [--verge CSV] [--volumes O,C,E,G,R,K,S] [--standalone PATH] [--log CSV] [--from S] [--events CSV] [--poses CSV] [--roadside CSV] [--car N]
 //!        --ngp-physics FILE [--rsf-car ID|PACK [--no-fmod] | --car-pack DIR|--car-spec FILE --car-model PATH [--car-bank PATH] [--car-volumes ...] [--car-key KEY]] [--solo LAYER] [--default-bank]
 //!        [--btb SKY --stage PATH [--surface NAME]]
@@ -19,7 +19,6 @@
 //! car, moved on once the car is 70 m past it, which plays the replay's birds, far wind and the `.dls` siren
 //! spheres. `--no-codriver` turns the pace notes off. `--volumes` gives the player's volumes: overall, the
 //! co-driver, the engine, the gears, the road, the knocks and the surroundings (`rbr_sound::volumes`; default 1 each).
-//! `--damage BODY` is the bodywork's damage through the whole drive, 0 to 1, for the loose panels.
 //! `--spatial` is what the player listens on (`rbr_sound::mixer::Listening`, default speakers).
 //! `--retail` plays 1.02's own car sounds, all at the car's side, in place of the recorded rally car's (`rbr_sound::cabin`), to compare them. `--log` writes each step's voice commands as CSV (step, rpm after the slew, load, then the gain and pitch
 //! of the gearbox, diff, turbo, wind and siren loops, the summed tyre, rumble and wetness gains, the first wheel's surface id, the one-shots, effects (`shot:gain@pitch`) and speech, an FMOD bank's loops and one-shots, and SND1's throttle and misfire words). `--from` starts the WAV at
@@ -56,7 +55,6 @@ use rbr_recording::replay;
 use rbr_recording::sound::Inputs;
 use rbr_recording::{Frames, CONTROL_BYTES};
 use rbr_sound::cabin::Wheel;
-use rbr_sound::context::Context;
 use rbr_sound::custom_codriver::{Choice, CustomCoDriver};
 use rbr_sound::data::CarBank;
 use rbr_sound::mixer::{Listening, Mixer};
@@ -116,8 +114,6 @@ struct Args {
     solo: Option<usize>,
     /// `--spatial`: what the player listens on.
     spatial: Listening,
-    /// `--damage`: the bodywork's through the whole drive.
-    damage: f32,
     /// `--retail`: the car without the rally car's sound (`rbr_sound::cabin`), all at its side.
     retail: bool,
     /// `--intercom`: the co-driver speaks over the helmets' intercom (`Mixer::set_intercom`).
@@ -159,7 +155,6 @@ fn parse(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
                 }
             }
             "--no-codriver" => args.codriver = false,
-            "--damage" => args.damage = value()?.parse().map_err(|e| format!("--damage: {e}"))?,
             "--retail" => args.retail = true,
             "--intercom" => args.intercom = true,
             "--spatial" => {
@@ -414,7 +409,7 @@ impl Camera {
 
 /// The load and the loops' and one-shots' columns of a `--log` line.
 fn log_line(inputs: &Inputs, commands: &[Command], fmod: Option<&rbr_sound::fmod::FmodCar>) -> String {
-    let load = rbr_sound::engine::EngineNoise::from_payload(&inputs.sound.engine, inputs.ngp.min_rpm).load;
+    let load = rbr_sound::engine::EngineNoise::of(&inputs.sound.engine).load;
     let mut cells = vec![load.to_string()];
     for voice in [Loop::Gearbox, Loop::Diff, Loop::Turbo, Loop::Wind, Loop::Siren] {
         let (gain, pitch) = commands
@@ -444,7 +439,7 @@ fn log_line(inputs: &Inputs, commands: &[Command], fmod: Option<&rbr_sound::fmod
             .sum();
         cells.push(sum.to_string());
     }
-    cells.push(inputs.sound.tyres[0][0x14].to_string());
+    cells.push(inputs.sound.wheels[0].contact.map_or(0, |on| on.surfaces[0]).to_string());
     let shots: Vec<String> = commands
         .iter()
         .filter_map(|c| match c {
@@ -489,17 +484,17 @@ fn log_line(inputs: &Inputs, commands: &[Command], fmod: Option<&rbr_sound::fmod
         }
     }
     cells.extend([wheel.to_string(), trans.to_string(), engine.to_string(), gear.join(" "), backfire.join(" ")]);
-    // SND1's throttle and misfire words, the speed, and the struts' velocities and last bump-stop hits.
+    // The throttle and the misfire, the speed, and the struts' velocities and last bump-stop hits.
     let sound = &inputs.sound;
-    cells.extend([sound.engine_f32(1), sound.engine_f32(4), sound.speed].map(|v| v.to_string()));
-    cells.extend(sound.strut_velocity.map(|v| v.to_string()));
-    cells.extend(sound.dampers.map(|d| f32::from_bits(d[2]).to_string()));
+    cells.extend([sound.engine.throttle, sound.engine.misfire, sound.speed].map(|v| v.to_string()));
+    cells.extend(sound.wheels.map(|wheel| wheel.strut_velocity.to_string()));
+    cells.extend(sound.wheels.map(|wheel| wheel.bump.to_string()));
     // The cabin's ground: the wheels' mean share of loose stone and of snow, the fastest slide, and the wheels off it.
     let wheels = commands.iter().find_map(|c| if let Command::Cabin(step) = c { Some(step.wheels) } else { None });
     let wheels = wheels.unwrap_or_default();
     let mean = |of: fn(&Wheel) -> f32| wheels.iter().map(of).sum::<f32>() / 4.0;
     let slide = wheels.iter().fold(0.0, |most: f32, w| most.max(w.slide));
-    let air = inputs.sound.tyres.iter().filter(|wheel| wheel[0x17] == 0).count() as f32;
+    let air = sound.wheels.iter().filter(|wheel| wheel.contact.is_none()).count() as f32;
     cells.extend([mean(|w| w.loose), mean(|w| w.snow), slide, air].map(|v| v.to_string()));
     cells.join(",")
 }
@@ -629,7 +624,6 @@ fn render(args: &Args, data: &Data, drive: Drive) -> Result<(), String> {
     let mut models = Models::new(&bank, sky, spheres);
     models.codriver.muted = !args.codriver;
     models.cabin = !args.retail;
-    models.set_context(Context { body: args.damage, ..Context::default() });
     models.car.synchro = args.pack_car.spec.as_deref().is_some_and(rbr_sound::car::synchro);
     models.engine =
         args.pack_car.spec.as_deref().and_then(|spec| rbr_sound::default_bank::EngineParams::for_spec_file(spec).ok());
@@ -822,7 +816,7 @@ fn render(args: &Args, data: &Data, drive: Drive) -> Result<(), String> {
         for period in 0..periods {
             if let Some(inputs) = if period == 0 { &inputs } else { &again } {
                 if answered == 0 {
-                    eprintln!("rbr-sound: NGP's sound words {:?}", inputs.ngp);
+                    eprintln!("rbr-sound: the engine {:?}", inputs.sound.engine);
                 }
                 if let Some(verge) = &verge {
                     let mut touches = [None; rbr_sound::verge::TOUCHES];

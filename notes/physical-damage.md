@@ -392,7 +392,7 @@ spec rim size) runs as before (bit for bit) until it is cut:
 State: the puncture is the tyre part's eight floats (`0x3D04 + 0x20 w`) as the share of the pressure lost (`DamageState::tyre_deflation`), so the HUD (the part's level counts thresholds
 0.2 to 1.0 of the mean, 4 = lost), `--damage-out` and the end page see it; a service repair zeroes
 them. `--damage-in`: a carried deflation starts that tyre low and leaking on at 20 s; a restart gives the stage's start state back (carried or whole); level Off leaves the words and
-the tyres whole. The sound reads the lost air from TYR1 and the rims' loads from PEV1 (`notes/sound.md`, "A flat tyre").
+the tyres whole. The sound's record carries each wheel's lost air and rim load (`notes/sound.md`, "A flat tyre").
 
 **Rim sparks** (`Car::rim_reads` -> `RimRead { load, point, velocity }`, `payload.rs` `rim_grinds`, PEV1 kind 7 `RimGrind`, `rbr-render` `particles/car.rs` `CarEffects::rim`). The wheel's rim load is the crushed layer's mean force over the step's
 hub substeps (`Tyre::rim_force`, summed only while the layer is squeezed, so a whole tyre costs nothing; capped at the wheel's normal load), 0 for a whole tyre and a wheel in the air; the contact point and its velocity over the ground
