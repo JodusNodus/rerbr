@@ -73,7 +73,8 @@ and gives rivals the same pace on either set, making Classic more demanding.
 
 In NGP the pedal scales the torque curve immediately. In Physical the throttle opens, the engine fills
 with air and a turbo takes time to spin up. Anti-lag, where fitted, helps keep it spinning off throttle.
-At steady full throttle the model targets the car's specified torque curve.
+At steady full throttle at sea level and 20 °C the model targets the car's specified torque curve.
+Higher stages cost power. Cold air generally adds power, but warms up on its way into the cylinders.
 
 ![After a sudden full-throttle input, the non-turbo sample responds almost immediately. The turbo sample starts near half torque and builds over about a second.](images/engine-model/tip-in.png)
 
@@ -138,6 +139,12 @@ If you have measurements, [tell us about them](https://github.com/JodusNodus/rer
 Knowing the tyre, load, surface, temperature and speed makes a comparison much more useful.
 
 ## Recent changes
+
+### Physical 0.1.62
+
+Cars without a simulated turbo gain less power in cold weather and lose less in the heat.
+Expect a little less wheelspin when you get on the throttle on a cold stage. Power at 20 °C
+and the behaviour of turbo engines stay the same. [Intake temperature](../notes/engine-model.md#intake-temperature)
 
 ### Physical 0.1.61
 

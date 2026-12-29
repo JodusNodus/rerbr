@@ -387,7 +387,9 @@ locked, torque-biasing with preload and power and coast shares, viscous, mapped 
 
 **Engine** (`rbr-engine`, `realistic` by default): a mean-value engine with an air path, throttle, friction and
 pumping, an ECU with cuts and anti-lag, and a turbo, calibrated per car on the car's full-throttle torque curve. Its
-own note is `notes/engine-model.md`. Fiesta Rally2 bench: 4 of 12 rows in band. The misses are against road engines:
+[intake heating estimate](engine-model.md#intake-temperature) for engines without a simulated turbo agrees with
+the standard full-load temperature correction near 20 °C. Response in extreme cold is uncertain.
+The Fiesta Rally2 bench puts 4 of 12 rows in band. The misses are against road engines:
 closed-throttle braking slightly strong (−1.62 against −1.48 to −1.08 bar at 2000 rpm) and part-load torque high
 (14.0 against 7.6-9.3 bar at 100 kPa manifold pressure, 2500 rpm, a rally engine against road turbo engines). No rally
 engine's part-load map is published except one WRC pedal map, which gives more torque at 15 % pedal than ours.

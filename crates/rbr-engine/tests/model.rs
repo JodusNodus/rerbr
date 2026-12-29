@@ -61,6 +61,32 @@ fn table(p: &Params, n: f64) -> f64 {
     rbr_engine::curve::Curve(knots).at(n)
 }
 
+/// At constant pressure, the positive-ignition dyno correction (80/1269/EEC §6.4.1) implies about 3% more
+/// brake power at 15 °C than at 30 °C. Allow for different pumping and friction losses at the two speeds.
+#[test]
+fn cold_air_does_not_give_a_naturally_aspirated_engine_the_full_density_gain() {
+    for car in [samples::old(), samples::na()] {
+        let engine = Realistic::new(&car);
+        for rpm in [4500., 7000.] {
+            let torque = |temperature, pressure| {
+                let mut m = engine.clone();
+                let mut input = inputs(rpm / RPM, 1., [15.; 4], 15.);
+                input.temperature = temperature;
+                input.pressure = pressure;
+                for _ in 0..720 {
+                    m.torque(&input);
+                }
+                m.torque(&input)
+            };
+            let cold = torque(288.15, 101325.);
+            let warm = torque(303.15, 101325.);
+            let gain = cold / warm - 1.;
+            assert!((0.02..0.045).contains(&gain), "{rpm} rpm, gain {gain}");
+            assert!(torque(288.15, 90000.) < warm, "lower pressure still costs more than the cold adds");
+        }
+    }
+}
+
 /// The table is an upper bound everywhere (every 250 rpm and at the knots) and met at every knot except a turbo's
 /// held ones, where the turbo cannot make the boost the table asks for. The rev limiter cuts from 200 rpm below
 /// RPMLimit, so there the engine without it (the calibration's) meets the table.
