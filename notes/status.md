@@ -149,6 +149,9 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
 What still holds, roughly newest first. Replaced or finished ones, whole: [decisions-archive.md](decisions-archive.md).
 A decision that replaces another moves the old one there in the same change.
 
+- 2026-12-29 (user): the checks are split by cost. Every merge runs `rust-check.sh`, never skipped; the driving gate and every
+  crate's tests run once a day on main and before a release (`daily-check.sh`). A driving regression can stand on main for up
+  to a day; a failed daily check is mended before anything else merges.
 - 2026-12-28 (user): `car.json` is read at version 5 only, what 0.1.0-alpha.12 and later release: a car of another version
   is refused with the reason and installed or converted again ([car-model.md](car-model.md)).
 - 2026-12-28 (user): the crash and contact tests of Physical drive the engine players drive (`Profile::PHYSICAL.engine`,
