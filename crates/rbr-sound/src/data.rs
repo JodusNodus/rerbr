@@ -101,8 +101,6 @@ const EXHAUST_POPS: [&[u8]; 11] = set!("epop"; 1 2 3 4 5 6 7 8 9 10 11);
 const POPS: [&[u8]; 11] = set!("pop"; 1 2 3 4 5 6 7 8 9 10 11);
 const BANGS: [&[u8]; 6] = set!("bang"; 1 2 3 4 5 6);
 const FIRE: &[u8] = set!("fire");
-/// Ours: the driver's shouts on a hard hit (`crate::impact`): three effort grunts.
-const SCREAMS: [&[u8]; 3] = set!("scream"; 1 2 3);
 const COOLER: &[u8] = set!("cooler");
 const SQUEAKS: [&[u8]; 18] = set!("squeak"; 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18);
 
@@ -344,11 +342,10 @@ pub struct CarBank {
     pub wiper: [Wave; 3],
     /// Ours: the windscreen's recordings.
     pub glass: GlassBank,
-    /// `IMPACT::RANGED` and `IMPACT::SPEECH`.
+    /// `IMPACT::RANGED`.
     pub ranged: Vec<Wave>,
     /// Ours: a crash's layers, by [`crate::voice::Crash`]; empty in the pure 1.02 bank, whose hits play `ranged`.
     pub crash: [Vec<Wave>; 4],
-    pub screams: Vec<Wave>,
     pub codriver: CoDriverBank,
     /// `Ambient/europe.ini`'s `AMBIENTFX` wind and birds (`CAmbientSounds::LoadBirds` 0x4aae10), and the siren.
     pub wind: Wave,
@@ -494,7 +491,6 @@ impl CarBank {
             wetness: ours.wetness,
             offroad: ours.offroad,
             crash: ours.crash,
-            screams: ours.screams,
             wind: ours.wind,
             birds: ours.birds,
             bird_hit: ours.bird_hit,
@@ -549,7 +545,6 @@ impl CarBank {
             glass: GlassBank::embedded()?,
             ranged: all(&RANGED)?,
             crash: [all(CRASH[0])?, all(CRASH[1])?, all(CRASH[2])?, all(CRASH[3])?],
-            screams: all(&SCREAMS)?,
             codriver: CoDriverBank::builtin()?,
             wind: embedded(WIND)?,
             birds: all(&BIRDS)?,
@@ -623,7 +618,6 @@ impl CarBank {
             tyre: volume("TIRE") * a.gravel_particles,
             offroad: a.offtrack,
             ranged: volume("RANGED") * a.impacts,
-            scream: a.impact_screams,
             squeak: a.squeeks,
             suspension: a.suspension,
             drive_shaft: a.drive_shaft_broken,
@@ -678,7 +672,6 @@ impl CarBank {
             glass: GlassBank::embedded()?,
             ranged: numbered("IMPACT::RANGED")?,
             crash: Default::default(),
-            screams: numbered("IMPACT::SPEECH")?,
             codriver: CoDriverBank::builtin()?,
             wind: ambient_wave("wind")?,
             birds: (1..=crate::world::BIRDS).map(|k| ambient_wave(&format!("bird{k}"))).collect::<Result<_, _>>()?,
@@ -809,7 +802,7 @@ mod tests {
             (&ours.gear_changes, &ours.drive_shafts, &ours.dog_rings)
         );
         assert_eq!((&played.ignition, &played.cooler, &played.wetness), (&ours.ignition, &ours.cooler, &ours.wetness));
-        assert_eq!((&played.offroad, &played.screams, &played.birds), (&ours.offroad, &ours.screams, &ours.birds));
+        assert_eq!((&played.offroad, &played.birds), (&ours.offroad, &ours.birds));
         assert_eq!(
             (&played.wind, &played.bird_hit, &played.siren, &played.surfaces[1]),
             (&ours.wind, &ours.bird_hit, &ours.siren, &ours.surfaces[1])

@@ -188,7 +188,6 @@ struct Banks {
     offroad: Vec<Arc<Wave>>,
     ranged: Vec<Arc<Wave>>,
     crash: [Vec<Arc<Wave>>; 4],
-    screams: Vec<Arc<Wave>>,
     birds: Vec<Arc<Wave>>,
     bird_hit: Vec<Arc<Wave>>,
     grus: Vec<Arc<Wave>>,
@@ -438,7 +437,7 @@ fn source(shot: Shot) -> Option<Source> {
         Shot::WiperEngine | Shot::WiperUp | Shot::WiperDown | Shot::WiperWet(_) | Shot::WiperDry(_) => {
             Some(Source::Windscreen)
         }
-        Shot::Scream(_) | Shot::Bird(_) | Shot::BirdHit => None,
+        Shot::Bird(_) | Shot::BirdHit => None,
     }
 }
 
@@ -476,7 +475,6 @@ impl Mixer {
             offroad: shared(&bank.offroad),
             ranged: shared(&bank.ranged),
             crash: std::array::from_fn(|k| shared(&bank.crash[k])),
-            screams: shared(&bank.screams),
             birds: shared(&bank.birds),
             bird_hit: shared(std::slice::from_ref(&bank.bird_hit)),
             grus: shared(&bank.grus),
@@ -913,7 +911,6 @@ impl Mixer {
             Shot::GearChange => (&self.banks.gear_changes, pick, None),
             Shot::Offroad(i) => (&self.banks.offroad, i, Some(Place::Offroad)),
             Shot::Ranged(i) => (&self.banks.ranged, i, Some(Place::Ranged)),
-            Shot::Scream(i) => (&self.banks.screams, i, None),
             Shot::Bird(i) => (&self.banks.birds, i, None),
             Shot::BirdHit => (&self.banks.bird_hit, 0, None),
             // 2D voices (`E31Transmission::M3510`, `Md490`: the master's `+0x50` with no position).

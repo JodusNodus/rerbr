@@ -130,7 +130,7 @@ pub fn shot(shot: Shot) -> Lever {
         }
         Shot::GearChange | Shot::DogRing(_) | Shot::DriveShaft(_) => Lever::Gears,
         Shot::Grus(_) => Lever::Road,
-        Shot::Offroad(_) | Shot::Ranged(_) | Shot::Scream(_) | Shot::Squeak(_) | Shot::Bottoming(_) => Lever::Knocks,
+        Shot::Offroad(_) | Shot::Ranged(_) | Shot::Squeak(_) | Shot::Bottoming(_) => Lever::Knocks,
         Shot::Bird(_)
         | Shot::BirdHit
         | Shot::WiperEngine

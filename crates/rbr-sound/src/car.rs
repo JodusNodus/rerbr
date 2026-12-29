@@ -63,8 +63,6 @@ pub struct Gains {
     pub offroad: f32,
     /// `SOUNDDEF::RANGED` volume times the `Impacts` amp.
     pub ranged: f32,
-    /// The `ImpactScreams` amp.
-    pub scream: f32,
     /// The `Squeeks`, `Suspension` and `DriveShaftBroken` amps.
     pub squeak: f32,
     pub suspension: f32,
@@ -92,7 +90,6 @@ impl Default for Gains {
             tyre: 1.0,
             offroad: 1.0,
             ranged: 1.0,
-            scream: 0.5,
             squeak: 1.0,
             suspension: 1.0,
             drive_shaft: 1.0,

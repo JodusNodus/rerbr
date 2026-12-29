@@ -60,9 +60,7 @@ fn the_discless_bank_plays_the_world_and_effects() {
     assert!(bank.squeaks.iter().all(sounding));
     // The 1.02 wiper timer path reads the bank's array (the glass path has its own).
     assert!(bank.wiper.iter().all(sounding));
-    // Screams grunt; the ranged crashes play, light to heavy.
-    assert_eq!(bank.screams.len(), 3);
-    assert!(bank.screams.iter().all(sounding));
+    // The ranged crashes play, light to heavy.
     assert_eq!(bank.ranged.len(), 20);
     assert!(bank.ranged.iter().all(sounding));
     // Every filled voice sits in a sane level band (retail voices measure -24 to -6 dBFS).
@@ -81,11 +79,10 @@ fn the_discless_bank_plays_the_world_and_effects() {
         .chain(&bank.grus)
         .chain(&bank.grus_inside)
         .chain(&bank.squeaks)
-        .chain(&bank.screams)
         .chain(&bank.ranged)
         .chain(&bank.wiper)
         .collect();
-    assert_eq!(filled.len(), 4 + 7 + 3 + 2 + 3 + 13 + 8 + 11 + 11 + 6 + 3 + 20 + 20 + 18 + 3 + 20 + 3);
+    assert_eq!(filled.len(), 4 + 7 + 3 + 2 + 3 + 13 + 8 + 11 + 11 + 6 + 3 + 20 + 20 + 18 + 20 + 3);
     for w in filled {
         let level = dbfs(w);
         assert!((-30.0..-3.0).contains(&level), "level {level:.1} dBFS");

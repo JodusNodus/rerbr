@@ -158,8 +158,7 @@ impl Models {
             car: Car::new(g),
             tyres: Tyres::new(g.tyre, g.offroad, bank.grus.len()),
             verges: Verges::default(),
-            impacts: Impacts::new(g.ranged, g.scream, bank.ranged.len(), bank.screams.len())
-                .with_crash(std::array::from_fn(|k| bank.crash[k].len())),
+            impacts: Impacts::new(g.ranged, bank.ranged.len()).with_crash(std::array::from_fn(|k| bank.crash[k].len())),
             suspension: Suspension::new(
                 [g.squeak, g.suspension, g.ranged],
                 [bank.squeaks.len(), bank.bottomings.len(), bank.ranged.len()],
@@ -240,7 +239,7 @@ impl Models {
         ));
         let side = |at| world::pan(scene.listener, scene.right, at);
         out.extend(self.verges.step(sound.speed, STEP, side));
-        out.extend(self.impacts.step(&inputs.impacts, sound.speed, inside, self.tyres.slide(), side, || rng.rand()));
+        out.extend(self.impacts.step(&inputs.impacts, sound.speed, self.tyres.slide(), side, || rng.rand()));
         let wheels = std::array::from_fn(|k| tyre::distance(&sound.tyres[k], scene.listener));
         let (suspension, mut calls) = self.suspension.step(sound, inside, wheels, STEP, || rng.rand());
         if frame {
