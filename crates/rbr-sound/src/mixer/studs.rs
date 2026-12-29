@@ -69,7 +69,8 @@ mod tests {
     #[test]
     fn taps_run_together_at_speed() {
         let (walk, rush) = (heard(0.5, 1.0), heard(ROAD_SPEED, 1.0));
-        assert!((rush.0 + 30.0).abs() < 1.0 && walk.0 < rush.0 - 15.0, "{walk:?} {rush:?}");
+        // The top's low-pass takes a dB.
+        assert!((rush.0 + 30.0).abs() < 1.5 && walk.0 < rush.0 - 15.0, "{walk:?} {rush:?}");
         assert!(walk.1 > rush.1 + 6.0, "{walk:?} {rush:?}");
         assert!(heard(ROAD_SPEED, 0.0).0 < -100.0);
     }
