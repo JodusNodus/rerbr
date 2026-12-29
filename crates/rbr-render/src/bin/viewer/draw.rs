@@ -1,6 +1,5 @@
 //! Drawing shared by the window, screenshots and replay videos.
 
-use crate::args::HudOptions;
 use crate::scene::{take_damage, Scene};
 use glam::{Mat4, Vec3};
 use rbr_render::camera::{FreeFly, Lens};
@@ -9,7 +8,7 @@ use rbr_render::characters::scripted::Event;
 use rbr_render::dials;
 use rbr_render::ghost;
 use rbr_render::hud::model::Lamp;
-use rbr_render::hud::{telemetry, Part, Readout};
+use rbr_render::hud::{options, telemetry, Part, Readout};
 use rbr_render::live::Live;
 use rbr_render::playback::{ChaseLook, Playback, CHASE_DISTANCE, CHASE_HEIGHT, CHASE_TARGET_HEIGHT};
 use rbr_render::renderer::Renderer;
@@ -203,7 +202,7 @@ pub fn readout(
     playback: &Playback,
     live: Option<&Live>,
     ghost: Option<f32>,
-    hud: HudOptions,
+    hud: options::Options,
     fps: Option<f32>,
 ) -> Readout {
     let sample = playback.sample();

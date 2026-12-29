@@ -74,11 +74,11 @@ impl StartTime {
         }
     }
 
-    /// The viewer's `--sun` arguments: the moment's, none for the bake's sun.
-    pub fn sun_args(self) -> Vec<String> {
+    /// The viewer's `--sun`: the moment's word, none for the bake's sun.
+    pub fn sun(self) -> Option<&'static str> {
         match self {
-            Self::Moment(moment) => vec!["--sun".into(), moment.word().into()],
-            Self::Baked => Vec::new(),
+            Self::Moment(moment) => Some(moment.word()),
+            Self::Baked => None,
         }
     }
 

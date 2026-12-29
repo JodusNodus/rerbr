@@ -44,6 +44,7 @@ pub mod live;
 pub mod mirrors;
 mod motion_blur;
 pub mod needles;
+pub mod options;
 mod parallel;
 mod particle_target;
 pub mod particles;

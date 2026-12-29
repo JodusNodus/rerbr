@@ -1,33 +1,85 @@
-//! The Drive page's weather choices and the road wetness words.
+//! The Drive page's weather: the stage's and the Custom one.
 
 use rbr_gameplay::weather::{self, Preset};
 use rbr_render::atmosphere::{Clouds, Fog, Rain};
+use rbr_render::options::Args;
 
 use crate::pages::Choice;
+use crate::settings::keys::{choice, text, Keys, Line};
+use crate::time_of_day::StartTime;
 
-/// The Drive page's weather: a game preset, or one season row of the map (its `TrackSettings.ini` section name).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum WeatherChoice {
-    Preset(Preset),
-    Row(String),
+/// Parses the Stage weather: a game preset, or one season row of the map (its `TrackSettings.ini` section name), which
+/// launches like Random with that row.
+pub(super) fn parse_weather(text: &str) -> Option<(Preset, Option<String>)> {
+    match text {
+        "" => None,
+        "good" => Some((Preset::Good, None)),
+        "random" => Some((Preset::Random, None)),
+        "bad" => Some((Preset::Bad, None)),
+        section => Some((Preset::Random, Some(section.to_owned()))),
+    }
 }
 
-impl WeatherChoice {
-    pub(super) fn parse(text: &str) -> Option<WeatherChoice> {
-        match text {
-            "good" => Some(WeatherChoice::Preset(Preset::Good)),
-            "random" => Some(WeatherChoice::Preset(Preset::Random)),
-            "bad" => Some(WeatherChoice::Preset(Preset::Bad)),
-            section if !section.is_empty() => Some(WeatherChoice::Row(section.to_owned())),
-            _ => None,
+pub(super) fn weather_text(preset: Preset, row: Option<&str>) -> Option<String> {
+    text(row.unwrap_or(weather::name(preset)))
+}
+
+/// The Custom weather, over the stage in place of the season's; on once its clouds are chosen.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct CustomWeather {
+    /// The road's wetness (`rbr-standalone --wetness`): 0 dry, 1 damp, 2 wet.
+    pub wetness: Option<u32>,
+    /// Our fog, clouds and rain or snow (`viewer --fog`, `--clouds`, `--precipitation`).
+    pub fog: Option<Fog>,
+    pub clouds: Option<Clouds>,
+    pub precipitation: Option<Rain>,
+    /// The Time of day (`viewer --sun`).
+    pub start_time: StartTime,
+}
+
+impl CustomWeather {
+    pub fn on(&self) -> bool {
+        self.clouds.is_some()
+    }
+
+    pub fn read(&self, keys: &Keys) -> Self {
+        CustomWeather {
+            wetness: keys.parsed("wetness", parse_wetness),
+            fog: keys.choice("fog"),
+            clouds: keys.choice("clouds"),
+            precipitation: keys.choice("precipitation"),
+            start_time: keys.parsed("start_time", StartTime::parse).unwrap_or(self.start_time),
         }
     }
 
-    pub(super) fn to_text(&self) -> String {
-        match self {
-            WeatherChoice::Preset(preset) => weather::name(*preset).to_owned(),
-            WeatherChoice::Row(section) => section.clone(),
-        }
+    /// The viewer's flags for the season row's exact `sky` and, when on, for ours over it. The time of day is given to
+    /// the start board too.
+    pub fn args(&self, sky: Option<String>) -> Args {
+        let on = self.on();
+        Args::default()
+            .value("--sun", self.start_time.sun().filter(|_| on))
+            .value("--sky", sky)
+            .value("--fog", self.fog.filter(|_| on).and_then(choice))
+            .value("--clouds", self.clouds.and_then(choice))
+            .value("--precipitation", self.precipitation.filter(|_| on).and_then(choice))
+    }
+
+    /// `rbr-standalone`'s flags: the wetness over the row's, unless a ghost brings its own.
+    pub fn road_args(&self, ghosted: bool) -> Args {
+        Args::default().value("--wetness", self.wetness.filter(|_| self.on() && !ghosted).map(wetness_name))
+    }
+
+    /// The weather's, then the time's.
+    pub fn lines(&self) -> [Vec<Line>; 2] {
+        [
+            vec![
+                ("wetness", self.wetness.map(wetness_name).and_then(text)),
+                ("fog", self.fog.and_then(choice)),
+                ("clouds", self.clouds.and_then(choice)),
+                ("precipitation", self.precipitation.and_then(choice)),
+            ],
+            vec![("start_time", text(self.start_time.to_text()))],
+        ]
     }
 }
 
@@ -86,11 +138,41 @@ pub fn wetness_name(wetness: u32) -> &'static str {
 }
 
 /// Parses a road wetness word.
-pub fn parse_wetness(text: &str) -> Option<u32> {
+fn parse_wetness(text: &str) -> Option<u32> {
     match text {
         "dry" => Some(0),
         "damp" => Some(1),
         "wet" => Some(2),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The row's exact sky, our fog, clouds and rain for the viewer, and the wetness for `rbr-standalone` (a ghost keeps
+    /// its own, while the others stay); without clouds the Stage weather drives, and the rest is kept for later.
+    #[test]
+    fn the_custom_weather_goes_over_the_row() {
+        let args = |weather: &CustomWeather, sky: Option<&str>, ghosted| {
+            [weather.args(sky.map(str::to_owned)), weather.road_args(ghosted)].map(|args| args.0.join(" "))
+        };
+        let mut weather = CustomWeather {
+            wetness: Some(2),
+            fog: Some(Fog::Heavy),
+            clouds: Some(Clouds::Partly),
+            precipitation: Some(Rain::None),
+            start_time: StartTime::Baked,
+        };
+        let viewer = "--sky 54O_E_heavyfog_heavycloud --fog heavy --clouds partly --precipitation none";
+        let sky = Some("54O_E_heavyfog_heavycloud");
+        assert_eq!(args(&weather, sky, false), [viewer, "--wetness wet"]);
+        assert_eq!(args(&weather, sky, true), [viewer, ""]);
+        weather.start_time = StartTime::default();
+        assert_eq!(args(&weather, None, true)[0], "--sun best --fog heavy --clouds partly --precipitation none");
+        weather.clouds = None;
+        assert_eq!(args(&weather, sky, false), ["--sky 54O_E_heavyfog_heavycloud", ""]);
+        assert_eq!(args(&CustomWeather::default(), None, false), ["", ""]);
     }
 }

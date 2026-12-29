@@ -182,7 +182,7 @@ pub trait Choice: Copy + PartialEq + 'static {
     fn label(self) -> &'static str;
     /// The settings word's value; `None` for anything else (unknown text keeps the default).
     fn parse(text: &str) -> Option<Self> {
-        Self::ALL.iter().copied().find(|choice| choice.name() == text)
+        rbr_render::options::named(Self::ALL, Self::name, text)
     }
 }
 
@@ -363,7 +363,7 @@ impl Form {
         if !park && self.menu_sound.is_none() {
             return;
         }
-        let volume = self.volumes[Lever::Overall];
+        let volume = self.sound.volumes[Lever::Overall];
         if let Some(player) = self.menu_player() {
             player.set_volume(volume);
             player.set_park(park);
@@ -374,7 +374,7 @@ impl Form {
     pub fn menu_player(&mut self) -> Option<&MenuPlayer> {
         self.menu_sound
             .get_or_insert_with(|| {
-                MenuPlayer::start(&self.data, self.volumes[Lever::Overall])
+                MenuPlayer::start(&self.data, self.sound.volumes[Lever::Overall])
                     .map_err(|e| eprintln!("launcher: no menu sound: {e}"))
                     .ok()
             })
@@ -401,7 +401,7 @@ impl Form {
             let live = self.page == Page::Controls && !running;
             ctx.request_repaint_after(if live { Duration::from_millis(30) } else { POLL });
         }
-        let (old_notes, old_pack) = (self.notes_inputs(), self.codriver_pack.clone());
+        let (old_notes, old_pack) = (self.notes_inputs(), self.codriver.pack.clone());
         let old_ngp_physics = self.ngp_physics.clone();
         let (readiness, page) = (self.readiness(), self.page);
         let nav = if self.page.first_start() { None } else { self.nav_ui(ctx) };
@@ -450,7 +450,7 @@ impl Form {
         if self.page != page || self.readiness() != readiness {
             ctx.request_repaint();
         }
-        if old_pack != self.codriver_pack {
+        if old_pack != self.codriver.pack {
             // Another voice pack: its voices, styles and range sets, with the choices aligned to what it offers.
             self.reselect_codriver();
             self.normalize_codriver();

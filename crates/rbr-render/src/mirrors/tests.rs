@@ -28,13 +28,14 @@ fn named(mirror: Option<Mirror>) -> MeshDamage {
 
 #[test]
 fn rates_parse_name_and_take_turns() {
+    let read = |text: &str| crate::options::named(&Rate::ALL, Rate::name, text);
     for rate in Rate::ALL {
-        assert_eq!(Rate::parse(&rate.name()), Some(rate));
+        assert_eq!(read(&rate.name()), Some(rate));
     }
-    assert_eq!(Rate::parse("4"), None);
-    assert!(Rate::parse("off").is_some_and(Rate::off));
+    assert_eq!(read("4"), None);
+    assert!(read("off").is_some_and(Rate::off));
     assert_eq!(Rate::default().every(), 3);
-    let every = |n: u32| Rate::parse(&n.to_string()).unwrap();
+    let every = |n: u32| read(&n.to_string()).unwrap();
     assert!((0..6).all(|frame| every(1).due(1, frame)));
     // Every 2nd frame: two mirrors in turn, one a frame.
     let two: Vec<[bool; 2]> = (0..4).map(|f| [0, 1].map(|k| every(2).due(k, f))).collect();

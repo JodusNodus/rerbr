@@ -10,7 +10,7 @@ use std::path::Path;
 use std::time::UNIX_EPOCH;
 
 use rbr_recording::physics::PhysicsId;
-use rbr_recording::replay;
+use rbr_recording::replay::{self, has, value};
 
 use super::{class_of, Road};
 use crate::catalog::Catalog;
@@ -77,11 +77,6 @@ fn seconds(ms: u32) -> String {
 fn parse_seconds(text: &str) -> Option<u32> {
     let value: f64 = text.parse().ok()?;
     (value.is_finite() && value >= 0.0).then(|| (value * 1000.0).round() as u32)
-}
-
-/// The first value after `flag`.
-fn value<'a>(args: &'a [String], flag: &str) -> Option<&'a str> {
-    args.windows(2).find(|pair| pair[0] == flag).map(|pair| pair[1].as_str())
 }
 
 /// The stage number of a stage path ending `track-<number>_<letter>`.
@@ -154,7 +149,7 @@ impl Run {
             return None;
         }
         let drive = replay::DriveArgs::split(&args);
-        if args.iter().any(|a| a == "--laps" || a == "--school") {
+        if has(&args, "--laps") || has(&args, "--school") {
             return None;
         }
         let command = drive.command?;

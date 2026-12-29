@@ -61,11 +61,6 @@ impl CockpitLighting {
     pub const ALL: [CockpitLighting; 2] = [CockpitLighting::Low, CockpitLighting::High];
 
     /// `low` or `high`.
-    pub fn parse(text: &str) -> Option<CockpitLighting> {
-        CockpitLighting::ALL.into_iter().find(|c| c.name() == text)
-    }
-
-    /// Its [`CockpitLighting::parse`] name.
     pub fn name(self) -> &'static str {
         match self {
             CockpitLighting::Low => "low",
@@ -95,11 +90,6 @@ impl Detail {
     }
 
     /// `low`, `high` or `ultra`.
-    pub fn parse(text: &str) -> Option<Detail> {
-        Detail::ALL.into_iter().find(|d| d.name() == text)
-    }
-
-    /// Its [`Detail::parse`] name.
     pub fn name(self) -> &'static str {
         match self {
             Detail::Low => "low",
@@ -124,11 +114,6 @@ impl ReflectionScale {
         [ReflectionScale::Half, ReflectionScale::ThreeQuarters, ReflectionScale::Full];
 
     /// `50`, `75` or `100`.
-    pub fn parse(text: &str) -> Option<ReflectionScale> {
-        ReflectionScale::ALL.into_iter().find(|s| s.name() == text)
-    }
-
-    /// Its [`ReflectionScale::parse`] name.
     pub fn name(self) -> &'static str {
         match self {
             ReflectionScale::Half => "50",
@@ -164,11 +149,6 @@ impl Reflections {
     pub const ALL: [Reflections; 4] = [Reflections::High, Reflections::Medium, Reflections::Low, Reflections::Off];
 
     /// `high`, `medium`, `low` or `off`.
-    pub fn parse(text: &str) -> Option<Reflections> {
-        Reflections::ALL.into_iter().find(|r| r.name() == text)
-    }
-
-    /// Its [`Reflections::parse`] name.
     pub fn name(self) -> &'static str {
         match self {
             Reflections::High => "high",
@@ -206,11 +186,6 @@ impl AntiAliasing {
     pub const ALL: [AntiAliasing; 2] = [AntiAliasing::Taa, AntiAliasing::Off];
 
     /// `taa` or `off`.
-    pub fn parse(text: &str) -> Option<AntiAliasing> {
-        AntiAliasing::ALL.into_iter().find(|a| a.name() == text)
-    }
-
-    /// Its [`AntiAliasing::parse`] name.
     pub fn name(self) -> &'static str {
         match self {
             AntiAliasing::Taa => "taa",

@@ -226,7 +226,7 @@ fn run() -> Result<(), String> {
         None => given,
     };
     let mut args = args::parse_args(given.into_iter())?;
-    if args.live.as_ref().is_some_and(|command| !command.iter().any(|arg| arg == "--laps"))
+    if args.live.as_ref().is_some_and(|command| !rbr_recording::replay::has(command, "--laps"))
         && args.stage.as_deref().is_some_and(rbr_btb::stage::free_roam)
     {
         use rbr_render::hud::Part;
