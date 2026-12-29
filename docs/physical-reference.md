@@ -72,10 +72,15 @@ explain why the old extrapolation was replaced.
 ### Isolating a tyre change
 
 For the [wetness sweep](../notes/tyre-realism.md#speed-wetness-and-standing-water) the full
-wets' lateral adhesion increases by the fraction 0.075 d(1 + d)/2, with d the shared damp
-weight. It peaks at wetness 0.25 and vanishes at both endpoints. The earlier uncorrected
-comparison in [the rig example](../crates/rerbr-car-physics/examples/tyre_rain.rs) removes
-only that tyre-specific input before applying its diagnostic trials.
+wets' lateral and longitudinal adhesion increase by the fraction 0.075 d(1 + d)/2, with d the
+shared damp weight. It peaks at wetness 0.25 and vanishes at both endpoints. The hard-ground
+brush uses the same longitudinal adhesion for braking and drive. It takes sliding friction on
+both axes from `brake × locked`, so the grip table divides the locked ratio by the adhesion
+factor. The brush still blends in a little adhesion at full slip.
+
+In [the rig example](../crates/rerbr-car-physics/examples/tyre_rain.rs) `uncorrected` removes
+the tyre-specific adjustment, `lateral` keeps the 0.1.60 side correction alone and the `x`
+trials vary longitudinal adhesion while retaining that same side curve.
 
 Start with the same tyre size, load, camber, pressure, tread state, speed and road. Sweep steering
 slip and braking slip separately, then together. Compare initial slope, peak, 15° and 30° falloff,

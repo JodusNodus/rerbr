@@ -80,15 +80,21 @@ fn full_wets_keep_the_saturated_side_peak_as_tarmac_drains() {
 }
 
 #[test]
-fn damp_side_grip_does_not_change_straight_line_braking_or_drive() {
+fn full_wets_brake_near_their_wet_peak_on_damp_tarmac_without_raising_locked_grip() {
     for set in [Set::Pro, Set::Classic] {
         let ty = of(set, 2);
         let mut baseline = ty.clone();
-        baseline.grip.tarmac_damp_side_gain = 0.0;
-        let original = common::rig::fitted(&baseline, 38, None, None);
-        let now = rig(&ty.name, 38);
-        for k in [-1.0, -0.5, -0.15, -0.05, 0.05, 0.15, 0.5] {
-            assert_eq!(now.at(0.0, k)[1], original.at(0.0, k)[1], "{} at slip {k}", ty.name);
+        baseline.grip.tarmac_damp_adhesion_gain = 0.0;
+        // Fresh road treads brake about as well on damp as wet at 50.
+        // At 120 some patterns lose grip on damp (notes/tyre-realism.md).
+        for (speed, low, high) in [(50, 0.97, 1.06), (120, 0.90, 1.02)] {
+            let damp = rig(&ty.name, 38).kmh(speed as f32);
+            let wet = rig(&ty.name, 39).kmh(speed as f32);
+            let ratio = damp.brake() / wet.brake();
+            assert!((low..=high).contains(&ratio), "{} at {speed} km/h, damp/wet {ratio}", ty.name);
+            let original = common::rig::fitted(&baseline, 38, None, None).kmh(speed as f32);
+            // A small adhesion contribution remains even at full slip.
+            assert!((damp.locked() / original.locked() - 1.0).abs() < 0.0001, "{} at {speed} km/h", ty.name);
         }
     }
 }

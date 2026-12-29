@@ -59,8 +59,9 @@ Look at where you brake, turn and put the power down.
 The wet tyre has less cornering grip on dry asphalt and more on saturated asphalt than the
 medium. Between those two, tread temperature, speed and standing water matter. On damp tarmac
 at 60 km/h, the two Pro tyres are within about 1% of each other for cornering on the rig.
-The wet still brakes less effectively on damp than on saturated tarmac. We lack a controlled
-rally tyre test for that transition. The chart doesn't predict the crossover on a particular bend.
+At that speed the full wet also has almost the same peak braking grip on damp and saturated
+tarmac. That transition is an estimate based on road tyres. We lack a controlled rally tyre test.
+The chart doesn't predict the crossover on a particular bend.
 
 ## What the tyre is doing
 

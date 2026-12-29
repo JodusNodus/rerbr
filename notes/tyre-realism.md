@@ -158,7 +158,7 @@ Run `cargo run --release -p rerbr-car-physics --example tyre_use -- --summary "$
 Omit `--summary` for the trace. Substitute a spec or unpacked NGP pack directory and optionally append a setup
 name. The family selects the car variant independently of the tyre and material.
 
-## Searching the lateral grip tables (Physical 0.1.60)
+## Searching the lateral grip tables (Physical 0.1.61)
 
 Run `python3 scripts/tyre-calibrate.py /tmp/rerbr-tyres CAR [CAR ...]` with specs or unpacked NGP pack directories.
 [Search summary](../data/tyre-calibration.csv) uses the 2021 i20 Coupe WRC, 2018 Yaris WRC and 2019 Fiesta WRC
@@ -190,7 +190,7 @@ the ratio of longitudinal to lateral grip (`loose.rs`, `s0x`). Wet gravel gave 0
 0.877 by heading and 1.008 by circle fit, dry gravel 0.892 g against Monza's 0.74. Neither establishes a correction.
 
 Full wets alone at +1% moved the ideal wet/dry ratio from 0.799 to 0.804 (pad 0.817 to 0.822, Spanish check
-pairs 0.892 by circle, 0.906 by heading). The largest stop change was 17 mm. At 69 km/h the same-rain ratio
+pairs 0.892 by circle, 0.906 by heading). The largest stop change was 2.5 mm. At 69 km/h the same-rain ratio
 of full wet to dry tyre peaks rose from 1.077 to 1.084 against crews at 1.01 (0.99–1.03). Even +0.5% widened
 that miss. Only zero cleared both screens. Keep the dry and saturated rows.
 
@@ -223,20 +223,51 @@ These four stages illustrate the game's rain. We don't know the water on the Spa
   the wet row. Standing water costs under 0.002 of the dry peak on average on each wet map even at 138.
   Locally at 138, 10 mm on saturated tarmac takes the ratio from 0.780 to 0.545. Film speed loss starts at 60.
   Dry tyres in rain over dry still give 0.779 at 49 and 0.748 at 98 km/h, near the GT86's 0.77 and 0.73.
-- Braking stays open. At 50 km/h the dry tyre brakes 10% better damp than saturated, the full wet 7% worse.
-  The shared 9.8% damp loss test uses an earlier grip curve (`brush::damp_level`).
-  [Löwer et al., Fig. 19](https://www.mdpi.com/2624-8921/3/1/6) found a dip for some patterns under braking
-  at 120 km/h. That leaves its sign and size at 50 on a rally wet open.
+- [Speed trials](../data/tyre-film.csv) change the dry tyre's thin-film loss from 0.005 to 0.006 per m/s or
+  the full wet's from 0.0014 to 0.0007 (`film`). Together they raise the wet maps' median advantage to
+  1.082 at 98 and 1.136 at 138. The saturated ratios then exceed both Spanish bands at 1.129 and 1.205.
+  Either change alone widens the miss at 69. Only five bends at 138. Keep both losses.
+
+**Braking on full wets, Physical 0.1.61.** Compare peak braking at wetness 0.25 with 1 on fine clean
+tarmac at 4 kN without extra water. These road tyres give the scale of the effect. The water settings
+and tread patterns differ from ours.
+
+- [SWOV R-73-08, appendix 8](https://swov.nl/system/files/publication-downloads/R-73-08.pdf#page=249),
+  7 mm tread. Divide mean peak braking at 0.3 mm sprayed by that at 0.6 mm, 32 runs per depth and speed
+  across sites, makes, pressures and loads. About 0.99 at 50 and 1.03 at 100 km/h (400 kgf alone 0.98
+  and 1.03). Use the scan for runs 31 and 184, 0.95 and 0.82. At 120 on a drum
+  [Löwer et al., Fig. 19](https://www.mdpi.com/2624-8921/3/1/6) give 0.92–1.00 for damp over 1 mm
+  depending on pattern. Temperature may contribute. No matched full-wet rally test.
+- In [the sweep](../data/tyre-damp.csv) `lateral` holds the 0.1.60 fit. `x4` through `x10` add 4–10%
+  to longitudinal adhesion alone at damp. At 50 the Pro ratio rises from 0.927 to 0.982 with 6% and
+  1.000 with 8%. Using the same 7.5% as lateral gives 0.995 / 1.007 / 1.012 at 50 / 100 / 120.
+  Classic is within 0.001. Keep one estimate for both axes. The small loss at 50 remains below the
+  generic 1.00–1.06 band. The full wet's damp/dry rises from 0.852 to 0.915, above the generic 0.70–0.85.
+  Its saturated/dry is already 0.919. The dry tyre stays at 0.807 damp/dry and 1.100 damp/wet.
+- Compared with 0.1.60 only the two full wets on 38 moved among 340 pairs. At 60 km/h Pro braking
+  rose from 1.054 to 1.130 and drive from 1.053 to 1.129. The largest mixed-force change was 0.071
+  times wheel load. Pure side force, aligning moment and ideal cornering peaks held. The three cars
+  gained about 0.003 g in the steering ramp. Full-pedal stops from 100 km/h shortened by 0.28 m
+  (i20), 0.28 m (Yaris) and 0.24 m (Fiesta). Across the 0.05 wetness steps from damp to saturated,
+  both braking peaks stay within 1% of saturated at 50 km/h. The Pro minimum is at 0.55.
+- Locked force changed by at most 0.006% across the water sweep. Its damp/wet ratio is still 1.12 / 1.17
+  at 50 / 100 km/h against roughly 1.01 / 1.03 in the same SWOV groups (`U-BLOK`). At 100 on saturated
+  tarmac the Pro locked/peak ratio of 0.523 is close to TRL's 0.49–0.52 on a different surface and
+  water depth (`brush::wet_coulomb_loss`). Changing the sliding law would also affect cornering past the
+  peak. Keep it and the shared 9.8% damp loss pending a matched sliding test.
 - `half` and `off` remove half or all that loss. `q60` to `q100` replace it and the intermediate material scaling
   with 60–100% of each tyre's dry-to-wet change by damp (0.25), linear either side. Film and slip keep the actual
   wetness. At 90% both damp/wet braking ratios enter the generic 1.00–1.06 band, but the dry tyre's damp/dry
-  braking falls from 0.807 to 0.760 and wet-tyre forces shift up to 9%. `max_shift` is the maximum absolute
-  fractional change from `uncorrected` across speeds and wetness at 4 kN without standing water.
+  braking falls from 0.807 to 0.760 and wet-tyre forces shift up to 9%. These comparisons start from
+  `uncorrected` (0.1.59). In the CSV the ratios without a speed use 50 km/h. `max_shift` is the maximum
+  absolute fractional change from `uncorrected` across speeds and wetness at 4 kN without standing water.
 
 Reproduce with `cargo build --release -p rerbr-car-physics --example tyre_rain` and the retail maps
 (`source scripts/dev-env.sh`). In one `scripts/heavy.sh` run, save `target/release/examples/tyre_rain` to
 `curves.csv` and the same command with `"$RBR_DATA"/Maps/track-{41_M,42_M,43_N,44_E}.col` to `maps.csv`.
-Run `python3 scripts/tyre-rain.py curves.csv maps.csv OUT` on those files.
+Run `python3 scripts/tyre-rain.py curves.csv maps.csv OUT` on those files. For the before/after car
+checks compare `target/release/examples/tyre_score 0 0 0 0 CAR1 CAR2 CAR3` on the two versions with
+the same three cars and order as the search above.
 
 ### Same driver in Spain
 

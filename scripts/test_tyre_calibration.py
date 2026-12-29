@@ -4,16 +4,29 @@ import runpy
 import unittest
 
 cal = runpy.run_path(str(Path(__file__).with_name("tyre-calibrate.py")))
+rain = runpy.run_path(str(Path(__file__).with_name("tyre-rain.py")))
 
 
 class Rain(unittest.TestCase):
     def test_short_puddle_does_not_count_as_much_as_the_rest_of_the_road(self):
-        rain = runpy.run_path(str(Path(__file__).with_name("tyre-rain.py")))
         bins = [(1, 0, 90), (1, 4, 10)]
         rig = {("wet", 98, 4000, 1, 0, "current"): (1.0,),
                ("wet", 98, 4000, 1, 4, "current"): (.5,)}
         self.assertAlmostEqual(rain["level"](rig, bins, 98, "wet", "current", True), .95)
         self.assertEqual(rain["level"](rig, bins, 98, "wet", "current", False), 1)
+
+    def test_braking_trial_may_change_combined_force_but_must_preserve_the_side_curve_and_slide(self):
+        case = (rain["WET"], 50, 4000, .25, 2)
+        key = (*case, "current")
+        rig = {(*case, "uncorrected"): (.95, .96, .7, .85, .6),
+               (*case, "lateral"): (1.0, .96, .7, .87, .62),
+               key: (1.0, 1.02, .70001, .87, .66)}
+        rain["check_damp"](rig, key)
+        for i in (0, 2, 3):
+            moved = list(rig[key])
+            moved[i] += .01
+            with self.assertRaises(ValueError):
+                rain["check_damp"]({**rig, key: tuple(moved)}, key)
 
 
 class Calibration(unittest.TestCase):

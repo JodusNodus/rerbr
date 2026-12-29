@@ -21,6 +21,8 @@ const DEPTHS: [f32; 10] = [0.0, 0.1, 0.2, 0.5, 1.0, 2.0, 4.0, 6.0, 10.0, 20.0];
 enum Trial {
     Current,
     Uncorrected,
+    Longitudinal(f64),
+    Film(f64),
     Cancel(f64),
     Transition(f64),
     RaiseWet,
@@ -34,12 +36,22 @@ fn road(name: &str, w: f32, mm: f32, trial: Trial) -> rig::Rig {
     // Both axes enter mu_axis linearly and stay above the stiffness knee.
     // Scale a copy of each row to isolate the shared damp correction.
     // Compare the original shared-loss trials on their original basis.
-    if !matches!(trial, Trial::Current | Trial::RaiseWet) {
-        ty.grip.tarmac_damp_side_gain = 0.0;
+    if matches!(trial, Trial::Uncorrected | Trial::Cancel(_) | Trial::Transition(_)) {
+        ty.grip.tarmac_damp_adhesion_gain = 0.0;
+    }
+    if let Trial::Longitudinal(gain) = trial {
+        // Hold lateral adhesion at its catalogue level as we vary only
+        // longitudinal adhesion. Both endpoint rows scale linearly.
+        let side = ty.grip.tarmac_adhesion_factor(wet);
+        ty.grip.tarmac_damp_adhesion_gain = gain;
+        let correction = side / ty.grip.tarmac_adhesion_factor(wet);
+        ty.grip.tarmac.dry.side *= correction;
+        ty.grip.tarmac.wet.side *= correction;
     }
     let rows = &mut ty.grip.tarmac;
     match trial {
-        Trial::Current | Trial::Uncorrected => {}
+        Trial::Current | Trial::Uncorrected | Trial::Longitudinal(_) => {}
+        Trial::Film(loss) => ty.brush.thin_film_loss = loss,
         Trial::RaiseWet => rows.wet.side *= 1.01,
         Trial::Cancel(share) => {
             let scale = 1.0 + share * (1.0 / level - 1.0);
@@ -70,6 +82,12 @@ fn curves(name: &str, kmh: u32) {
             for (label, trial) in [
                 ("current", Current),
                 ("uncorrected", Uncorrected),
+                ("lateral", Longitudinal(0.0)),
+                ("x4", Longitudinal(0.04)),
+                ("x6", Longitudinal(0.06)),
+                ("x8", Longitudinal(0.08)),
+                ("x10", Longitudinal(0.10)),
+                ("film", Film(if name == "rally-tarmac-wet" { 0.0007 } else { 0.006 })),
                 ("half", Cancel(0.5)),
                 ("off", Cancel(1.0)),
                 ("wet+1", RaiseWet),
@@ -82,7 +100,17 @@ fn curves(name: &str, kmh: u32) {
                 if matches!(trial, RaiseWet) && name != "rally-tarmac-wet" {
                     continue;
                 }
-                if mm != 0.0 && !matches!(trial, Current | RaiseWet | Uncorrected) {
+                if matches!(trial, Film(_)) {
+                    if !name.starts_with("rally-") || !matches!(kmh, 69 | 98 | 138) {
+                        continue;
+                    }
+                } else if mm != 0.0 && !matches!(trial, Current | RaiseWet | Uncorrected | Longitudinal(0.0)) {
+                    continue;
+                }
+                if matches!(trial, Longitudinal(_)) && !name.ends_with("-wet") {
+                    continue;
+                }
+                if matches!(kmh, 100 | 120) && mm != 0.0 {
                     continue;
                 }
                 let r = road(name, w, mm, trial).kmh(kmh as f32);
@@ -157,7 +185,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         println!("tyre,kmh,load_n,wetness,extra_mm,trial,side,brake,locked,side_30,side_6_braking_10pct");
         std::thread::scope(|s| {
             for name in ["rally-tarmac-dry", "rally-tarmac-wet", "classic-tarmac", "classic-wet"] {
-                for kmh in [49, 50, 60, 69, 98, 138] {
+                for kmh in [49, 50, 60, 69, 98, 100, 120, 138] {
                     s.spawn(move || curves(name, kmh));
                 }
             }
