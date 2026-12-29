@@ -23,7 +23,7 @@ use std::path::{Path, PathBuf};
 use crate::physics::PhysicsId;
 use crate::realtime::{Logged, LOGGED_BYTES, LOG_MAGIC};
 use crate::splits::{Splits, SPL1};
-use crate::{invalid, word_at};
+use crate::{invalid, live, word_at};
 
 /// The first bytes of a replay.
 pub const MAGIC: [u8; 4] = *b"RRP1";
@@ -35,7 +35,7 @@ pub fn result_path(replay: &Path) -> PathBuf {
 
 /// Saves the existing SPL1 record when a recorded drive closes, including an unfinished drive's last clock.
 pub fn save_result(replay: &Path, result: &Splits) -> std::io::Result<()> {
-    std::fs::write(result_path(replay), result.to_bytes())
+    std::fs::write(result_path(replay), live::record(result))
 }
 
 /// Reads the optional result. Older recordings have none; damaged metadata never supplies a guessed time.
@@ -45,7 +45,7 @@ pub fn read_result(replay: &Path) -> std::io::Result<Splits> {
     if bytes.len() < 8 || bytes[..4] != SPL1 || word_at(&bytes, 4) as usize != bytes.len() - 8 {
         return Err(invalid("invalid replay result"));
     }
-    Splits::from_payload(&bytes[8..])
+    live::from_payload(&bytes[8..]).map_err(invalid)
 }
 
 /// The drive's setup file, kept beside the replay: the header's `--setup` names the launcher's one current setup,

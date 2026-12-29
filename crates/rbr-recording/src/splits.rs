@@ -22,10 +22,7 @@
 //!   the personal best: u32 car, f32 split 1, f32 split 2, f32 finish time (zeros without one)
 //! ```
 
-use std::io;
-
-use crate::invalid;
-use crate::live::{self, flags, put, put_floats, Fields, Record};
+use crate::live::{flags, put, put_floats, Fields, Record};
 
 /// The tag.
 pub const SPL1: [u8; 4] = *b"SPL1";
@@ -176,21 +173,10 @@ fn read_standing(payload: &mut Fields) -> Option<Standing> {
     })
 }
 
-/// The record as the `.rrp.splits` file beside a replay holds it (`crate::replay`).
-impl Splits {
-    pub fn to_bytes(&self) -> Vec<u8> {
-        live::record(self)
-    }
-
-    pub fn from_payload(payload: &[u8]) -> io::Result<Splits> {
-        live::from_payload(payload).map_err(invalid)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::live::tests::round_trip;
+    use crate::live::{from_payload, tests::round_trip};
 
     #[test]
     fn a_record_round_trips_with_missing_values() {
@@ -238,6 +224,6 @@ mod tests {
 
     #[test]
     fn a_bad_length_is_an_error() {
-        assert!(Splits::from_payload(&[0; 7]).is_err());
+        assert!(from_payload::<Splits>(&[0; 7]).is_err());
     }
 }

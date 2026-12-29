@@ -51,6 +51,7 @@ use rbr_recording::clock::StepClock;
 use rbr_recording::live::Answer;
 use rbr_recording::pose::{car_pose, CarPose};
 use rbr_recording::realtime;
+use rbr_recording::replay;
 use rbr_recording::sound::Inputs;
 use rbr_recording::{Frames, CONTROL_BYTES};
 use rbr_sound::custom_codriver::{Choice, CustomCoDriver};
@@ -581,8 +582,8 @@ fn replay_drive(
     pack_car: &mut rbr_formats::car_pack::Flags,
 ) -> Result<Drive, String> {
     let file = std::fs::File::open(replay).map_err(|e| format!("{}: {e}", replay.display()))?;
-    let viewer = rbr_recording::replay::read_args(BufReader::new(file))?;
-    let drive = rbr_recording::replay::DriveArgs::split(&viewer).command.ok_or("the replay has no --live command")?;
+    let viewer = replay::read_args(BufReader::new(file))?;
+    let drive = replay::DriveArgs::split(&viewer).command.ok_or("the replay has no --live command")?;
     let [program, live @ ..] = drive else { return Err("the replay's --live command is empty".into()) };
     let mut car_index = rbr_formats::car_pack::SLOT;
     let asked = pack_car.bank.clone();
@@ -602,7 +603,7 @@ fn replay_drive(
     };
     let mut command = process::Command::new(program);
     command.args(live).arg("--replay").arg(replay).args(["--replay-pace", "free"]);
-    let stage = live.windows(2).find(|p| p[0] == "--stage").map(|p| p[1].clone()).unwrap_or_default();
+    let stage = replay::value(live, "--stage").unwrap_or_default().to_owned();
     // No recording payloads: `--events` indices keep their previous origin.
     Ok(Drive { car_index, sky: Sky::default(), spheres: Vec::new(), payloads: None, settled: 4, command, stage })
 }
