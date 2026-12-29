@@ -426,7 +426,7 @@ impl Form {
         });
         self.get_more_modal(ctx);
         self.pack_view_modal(ctx);
-        self.dirt_modal(ctx);
+        self.game_modal(ctx);
         self.crash.ui(ctx);
         let idle = self.can_add_cars();
         self.update.popup(ctx, idle);

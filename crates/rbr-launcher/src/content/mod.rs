@@ -11,8 +11,8 @@
 //! stage for each layout in `tracks/` (`kind::ac`); classic-format stages (loose, RSF-shaped or from an NSIS
 //! installer) to `tracks/` too, renumbered when their number is taken; a car skin to the car it fits (`car_skins`); a
 //! sound bank on its own to `sounds/<car key>/`, for the car it names or the player picks (`car_sounds`).
-//! DiRT Rally stages are the exception: they come from the player's own install, chosen in the picker (`dirt_page`), and
-//! `dirt` runs them as an Add run.
+//! DiRT Rally's and Assetto Corsa Rally's stages are the exception: they come from the player's own install, chosen in
+//! the picker (`game_page`), and `games` runs them as an Add run.
 //! Installers (other than RBR Czech's), encrypted stages and anything unknown are refused with the reason. A new kind
 //! is one module, one line in [`KINDS`] and one row in [`SUPPORTED`]; a new container is one module and one line in
 //! `source::SOURCES`, and a word in [`ARCHIVES`].
@@ -25,8 +25,8 @@ use crate::pages::Page;
 use kind::{Ctx, Found, Item, Kind, Known};
 use source::Source;
 
-pub mod dirt;
 pub mod drop;
+pub mod games;
 pub mod kind;
 pub mod source;
 mod ui;
@@ -283,6 +283,7 @@ mod tests {
         assert_eq!(why("holiday.zip", false, &["a.txt"]), UNKNOWN);
         assert_eq!(why("readme.pdf", false, &[]), UNKNOWN);
         assert_eq!(why("folder", true, &["a.txt"]), UNKNOWN);
+        assert!(why("hill.zip", false, &["mods/hill_P.utoc"]).contains("Assetto Corsa Rally mod"));
     }
 
     #[test]
