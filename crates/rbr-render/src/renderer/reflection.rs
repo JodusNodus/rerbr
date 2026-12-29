@@ -413,6 +413,7 @@ impl ScreenReflection {
             ("SSR_ITERATIONS", f64::from(steps)),
             ("PAINT_CONTACT", f64::from(u8::from(masked))),
             ("RELIEF", f64::from(u8::from(relief))),
+            crate::surface_trials::TRIALS.wake_override(),
         ];
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("screen-space reflections"),

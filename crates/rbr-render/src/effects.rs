@@ -13,6 +13,8 @@ use crate::sun::Cascades;
 use bytemuck::{bytes_of, Pod, Zeroable};
 use glam::{Mat4, Vec3};
 
+mod impacts;
+
 /// The shared header (`effects.wgsl`), appended to the shaders that bind the effects at group 1.
 pub(crate) const HEADER: &str = concat!(
     include_str!("effects.wgsl"),
@@ -20,7 +22,7 @@ pub(crate) const HEADER: &str = concat!(
     include_str!("froxels.wgsl"),
     include_str!("colour.wgsl")
 );
-const RAIN: &str = include_str!("rain.wgsl");
+const RAIN: &str = concat!(include_str!("rain.wgsl"), include_str!("effects/impacts.wgsl"));
 
 /// The rain's shader.
 fn rain_source() -> String {
@@ -78,6 +80,7 @@ pub(crate) struct Effects {
     /// Group 0 of the rain pipeline, which binds nothing there.
     empty: wgpu::BindGroup,
     rain: wgpu::RenderPipeline,
+    pub(crate) impacts: impacts::Pass,
     /// The rain's mist, a fullscreen draw over the frame's depth (`fs_mist`).
     mist: wgpu::RenderPipeline,
     /// The mist into the particles' reduced target.
@@ -136,7 +139,7 @@ impl Effects {
         let pipeline_layout = gpu_util::pipeline_layout(device, "rain", &[Some(&empty_layout), Some(&layout)]);
         // The rain and the mist keep the analytic fog: only the soft particles sample the volume.
         let constants = [("NEAR_COUNT", f64::from(NEAR_COUNT))];
-        let pipeline = |label, (vertex, fragment), alpha, compare| {
+        let pipeline = |label, (vertex, fragment), alpha, compare, buffers: &[Option<wgpu::VertexBufferLayout<'_>>]| {
             let options = wgpu::PipelineCompilationOptions { constants: &constants, ..Default::default() };
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
@@ -145,7 +148,7 @@ impl Effects {
                     module: &shader,
                     entry_point: Some(vertex),
                     compilation_options: options.clone(),
-                    buffers: &[],
+                    buffers,
                 },
                 fragment: Some(wgpu::FragmentState {
                     module: &shader,
@@ -165,8 +168,12 @@ impl Effects {
             })
         };
         let over = wgpu::BlendComponent::OVER;
-        let rain = pipeline("rain", ("vs_rain", "fs_rain"), over, wgpu::CompareFunction::GreaterEqual);
-        let mist_with = |alpha| pipeline("rain mist", ("vs_mist", "fs_mist"), alpha, wgpu::CompareFunction::Always);
+        let depth = wgpu::CompareFunction::GreaterEqual;
+        let rain = pipeline("rain", ("vs_rain", "fs_rain"), over, depth, &[]);
+        let impacts =
+            impacts::Pass::new(device, |name, entries| pipeline(name, entries, over, depth, &[Some(impacts::LAYOUT)]));
+        let mist_with =
+            |alpha| pipeline("rain mist", ("vs_mist", "fs_mist"), alpha, wgpu::CompareFunction::Always, &[]);
         // Into the particles' reduced target (`crate::particle_target`) the alpha keeps the transmittance.
         let transmitted = wgpu::BlendComponent {
             src_factor: wgpu::BlendFactor::Zero,
@@ -186,6 +193,7 @@ impl Effects {
             group,
             empty,
             rain,
+            impacts,
             mist,
             mist_reduced,
             precipitation: None,
@@ -219,10 +227,9 @@ impl Effects {
         self.precipitation = precipitation;
     }
 
-    /// How hard it rains (0 when it does not, or snows).
-    /// Whether rain or snow falls (the draws [`Effects::draw_rain`] makes).
-    pub(crate) fn precipitating(&self) -> bool {
-        self.precipitation.is_some_and(|p| p.intensity > 0.0)
+    /// What draws at full resolution, even when the soft particles use a reduced target.
+    pub(crate) fn has_drops(&self) -> bool {
+        !self.impacts.is_empty() || self.precipitation.is_some_and(|p| p.intensity > 0.0)
     }
 
     pub(crate) fn rain(&self) -> f32 {
@@ -349,17 +356,19 @@ impl Effects {
         }
     }
 
-    /// Draws the drops or flakes into `pass` (the scene with the depth read only).
+    /// Tyre impacts and falling drops or flakes over the scene with read-only depth.
     pub(crate) fn draw_drops(&self, pass: &mut wgpu::RenderPass<'_>) {
-        let Some(precipitation) = self.precipitation else { return };
-        let count = ((NEAR_COUNT + FAR_COUNT) as f32 * precipitation.shower().clamp(0.0, 1.0)) as u32;
-        if count == 0 {
+        if !self.has_drops() {
             return;
         }
-        pass.set_pipeline(&self.rain);
         pass.set_bind_group(0, &self.empty, &[]);
         pass.set_bind_group(1, &self.group[0], &[]);
-        pass.draw(0..6, 0..count);
+        self.impacts.draw(pass);
+        if let Some(precipitation) = self.precipitation {
+            let count = ((NEAR_COUNT + FAR_COUNT) as f32 * precipitation.shower().clamp(0.0, 1.0)) as u32;
+            pass.set_pipeline(&self.rain);
+            pass.draw(0..6, 0..count);
+        }
     }
 }
 

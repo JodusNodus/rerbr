@@ -503,7 +503,7 @@ impl Renderer {
         let glass = self.glass.as_ref().is_some_and(|g| g.active());
         // The effects' draws over the kept frame, if any this frame.
         let effects = !self.late_effects()
-            && (self.particles.as_ref().is_some_and(|p| !p.is_empty()) || self.effects.precipitating());
+            && (self.particles.as_ref().is_some_and(|p| !p.is_empty()) || self.effects.has_drops());
         let stats = match &self.screen_reflection {
             // The glass reads the resolved frame: resolve into its own, then draw it over the kept frame. The effects
             // read the depth, so they go over the kept frame too.
@@ -874,7 +874,9 @@ impl Renderer {
         // submission, so the marks' view written here is the face's.
         let (light, lamps) = (self.mark_light(), self.air_lamps());
         if let Some(marks) = &self.skid_marks {
-            marks.draw(&mut pass, &self.queue, view_projection, light, lamps);
+            let sun = -self.atmosphere.sun_direction;
+            let share = self.day_light().map_or(0.0, |d| d.sun_share(sun.y));
+            marks.draw(&mut pass, &self.queue, view_projection, light, sun.extend(share).to_array(), lamps);
         }
         if let Some(bulbs) = &self.lamp_bulbs {
             bulbs.draw(&mut pass, &self.queue, view_projection, size.height, self.lamp_glow());

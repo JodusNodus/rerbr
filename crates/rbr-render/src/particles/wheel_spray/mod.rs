@@ -21,6 +21,7 @@
 pub mod dust;
 pub mod front;
 pub mod ground;
+pub(crate) mod impacts;
 pub mod sprites;
 
 use crate::volumetrics::dust::{DustBirth, BIRTH_SHARE};
@@ -185,6 +186,7 @@ pub const NEUTRAL_DUST: [f32; 3] = [0.7, 0.66, 0.6];
 /// The spray's pools in the simulation and each wheel's carried fraction of a particle per pool.
 #[derive(Debug, Clone)]
 pub struct WheelSpray {
+    pub(crate) impacts: impacts::Impacts,
     pools: [usize; POOLS.len()],
     carry: [[f32; POOLS.len()]; 4],
     /// The dry-dust emission since the last drain ([`WheelSpray::take_births`]), for the volumetric fog's dust
@@ -275,6 +277,7 @@ impl WheelSpray {
     pub fn new(sim: &mut Simulation, dust: [f32; 3], map: Option<Arc<Field>>, film: bool) -> WheelSpray {
         let pools = POOLS.map(|pool| sim.put_pool(def(pool, dust)));
         WheelSpray {
+            impacts: impacts::Impacts::default(),
             pools,
             carry: [[0.0; POOLS.len()]; 4],
             births: Vec::new(),
@@ -293,6 +296,7 @@ impl WheelSpray {
 
     /// Back to nothing carried and dry wheels.
     pub fn clear(&mut self) {
+        self.impacts = impacts::Impacts::default();
         self.carry = [[0.0; POOLS.len()]; 4];
         self.births.clear();
         self.air = None;
@@ -315,6 +319,7 @@ impl WheelSpray {
     /// rubber is 0 to 1, so the slip comes from the mass flow ([`super::slip_of_mass`]); playback's rubber is the slip.
     /// Gives the splats of standing water the front tyres threw over the bonnet ([`BOW_SPLATS`]).
     pub fn feed(&mut self, sim: &mut Simulation, payloads: &[TyreParticles], pose: &Pose, dt: f32, game: bool) -> f32 {
+        self.impacts.advance(dt);
         let speed = pose.velocity.length();
         let forward = pose.velocity.try_normalize().unwrap_or(pose.side.cross(pose.up));
         let air = front::wake(self.air, pose.velocity, dt);
@@ -342,6 +347,7 @@ impl WheelSpray {
                     .then(|| front::slide(edges, Vec3::from(p.velocity), pose.up).unwrap_or((out, 0.0))),
             };
             let wheel = p.wheel as usize;
+            self.impacts.contact(&crate::surface_trials::TRIALS, wheel, &w, here, dt);
             let splashing = if here.film { here.standing * FILM_SPLASH } else { here.standing };
             (standing[wheel], water[wheel]) = (splashing, here);
             if standing[wheel] - self.standing[wheel] >= BURST_RISE {
@@ -976,6 +982,42 @@ mod tests {
         assert!((through - BOW_SPLATS * 0.01).abs() < 1e-6, "running through: {through}");
         assert_eq!(feed(0, 0.04), 0.0, "a wet rut's film throws none over the bonnet");
         assert_eq!(feed(2, 0.0) + feed(2, 0.5), 0.0, "a rear tyre's splash stays behind");
+    }
+
+    #[test]
+    fn a_puddle_leaves_a_wake_after_the_sheet_falls_but_a_film_and_a_stopped_car_leave_neither() {
+        let trials = crate::surface_trials::Trials { sheets: true, wakes: true, ..Default::default() };
+        let mut hits = impacts::Impacts::default();
+        let water = Water { ground: ground::by_name("Tarmac_Fine_Clean_Wet"), standing: 0.9, film: false };
+        let mut w = throw(24.0, 0.0);
+        w.edges = [Vec3::new(1.0, 15.0, 2.0), Vec3::new(1.2, 15.0, 2.0)];
+        hits.contact(&trials, 0, &w, Water { film: true, ..water }, 0.01);
+        hits.contact(&trials, 0, &throw(0.0, 0.0), water, 0.01);
+        assert!(hits.sheets.is_empty() && hits.waves[0][3] == 0.0);
+        hits.contact(&trials, 0, &w, water, 0.01);
+        assert!(!hits.sheets.is_empty());
+        hits.advance(0.3);
+        assert!(hits.sheets.is_empty());
+        assert_eq!(&hits.waves[0][..3], &[1.1, 2.0, 15.0], "the ring stays where the wheel struck in stage space");
+        assert!(hits.waves[0][3] > 0.0);
+        hits.advance(1.0);
+        assert_eq!(hits.waves[0][3], 0.0);
+    }
+
+    #[test]
+    fn spinning_on_snow_throws_clumps_even_at_rest_and_clearing_a_seek_drops_them() {
+        let trials = crate::surface_trials::Trials { chunks: true, ..Default::default() };
+        let mut sim = Simulation::empty(1);
+        let mut spray = WheelSpray::new(&mut sim, NEUTRAL_DUST, None, false);
+        let snow = Water { ground: ground::by_name("SnowOnIce_Deep"), ..Default::default() };
+        let loose = Water { ground: ground::by_name("Gravel_Medium_Deep_Dry"), ..Default::default() };
+        spray.impacts.contact(&trials, 2, &throw(0.0, 0.0), snow, 0.1);
+        spray.impacts.contact(&trials, 2, &throw(10.0, 12.0), loose, 0.1);
+        assert!(spray.impacts.chunks.is_empty());
+        spray.impacts.contact(&trials, 2, &throw(0.0, 12.0), snow, 0.1);
+        assert!(!spray.impacts.chunks.is_empty());
+        spray.clear();
+        assert!(spray.impacts.chunks.is_empty());
     }
 
     #[test]

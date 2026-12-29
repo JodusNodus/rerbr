@@ -295,6 +295,8 @@ struct Puddled {
     mapped: f32,
     // How much of a loose road's puddle shows its turbid body (`MUD_TURBID`), 0 elsewhere.
     turbid: f32,
+    // A little white water on the steepest parts of a tyre wake. The amount is a guess.
+    foam: f32,
 }
 
 // The water map's cell `cell` (its index on the ground plane, physics x and y) at the ground's height `height`: x 1
@@ -366,6 +368,26 @@ fn edge_keep(v: VertexOut, bare: f32, fade: f32, fray: f32) -> f32 {
         return 1.0;
     }
     return smoothstep(bare, bare + fade, v.wet.y + EDGE_FRAY * (fray - 0.5));
+}
+
+override TYRE_WAKES: bool = false;
+
+// Experimental. Two outward moving crests per wheel splash. Speed, decay and width are guesses. Leave the road's
+// water depth and the edges of the puddles fixed.
+fn tyre_wake(world: vec3<f32>) -> vec2<f32> {
+    var slope = vec2<f32>(0.0);
+    for (var i = 0u; i < 12u; i++) {
+        let hit = frame.wakes[i];
+        if (hit.w <= 0.0) { break; }
+        let offset = world - hit.xyz;
+        if (dot(offset, offset) > 1.44 || abs(offset.y) > 0.35) { continue; }
+        let d = length(offset.xz);
+        let radius = 0.12 + 0.96 * (0.65 - hit.w);
+        let band = (d - radius) / 0.20;
+        let envelope = 1.0 - smoothstep(0.0, 1.0, abs(band + 0.42) * 0.72);
+        slope += offset.xz / max(d, 0.01) * (0.23 * hit.w * envelope * sin(band * 6.28));
+    }
+    return slope;
 }
 
 // `stones`: the relief the water lies over (`Relief::water`; `RELIEF_DRY` none).
@@ -450,6 +472,12 @@ fn puddled(v: VertexOut, stones: vec4<f32>) -> Puddled {
     // The puddle follows the road as the film does (tilting it level swept the reflections along its rim), rippled by
     // the rain's rings.
     var n = rain_rings(road, v.world, mix(max(puddle, standing(film)), puddle, tarmac));
+    var foam = 0.0;
+    if (TYRE_WAKES && frame.wakes[0].w > 0.0 && puddle > 0.0) {
+        let slope = tyre_wake(v.world) * puddle;
+        n = normalize(n + vec3<f32>(slope.x, 0.0, slope.y));
+        foam = smoothstep(0.03, 0.20, length(slope)) * 0.18;
+    }
     let view = normalize(frame.eye.xyz - v.world);
     var relief = vec4<f32>(1.0, 0.0, 0.0, 0.0);
     if (!drying) {
@@ -514,7 +542,7 @@ fn puddled(v: VertexOut, stones: vec4<f32>) -> Puddled {
     let edge = road_edge(v, fray);
     soaked = mix(ground, soaked, held);
     let turbid = puddle * loose * mapped * MUD_TURBID * smoothstep(PUDDLE_DEPTH.y, MUD_DEEP, depth);
-    return Puddled(n, f * max(edge, puddle) * held, puddle, wet * held, margin, edge * held, soaked, rough, mapped, turbid);
+    return Puddled(n, f * max(edge, puddle) * held, puddle, wet * held, margin, edge * held, soaked, rough, mapped, turbid, foam);
 }
 
 // Rain splashing on a wet road (ours, with the rain, `frame.wind.z`): each drop that lands throws up a crown of water a
@@ -638,6 +666,9 @@ fn wet_plus(colour: vec3<f32>, v: VertexOut, stones: vec4<f32>, light: f32, foot
     let glinted = shine * film.wet * max(film.edge, film.puddle);
     if (any(glinted > vec3<f32>(0.0))) {
         wetted = to_linear(to_display(mirror) + glinted);
+    }
+    if (TYRE_WAKES) {
+        wetted = mix(wetted, vec3<f32>(light * SPLASH_ALBEDO), film.foam);
     }
     // Splashes only where water lies (the full film and puddles), not on a drying road.
     if (frame.wetness.x < 1.0) {

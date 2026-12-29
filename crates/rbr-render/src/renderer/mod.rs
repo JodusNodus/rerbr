@@ -307,6 +307,10 @@ impl Renderer {
             (!lamps.is_empty()).then(|| crate::stage_lamps_pass::BulbPass::new(&self.device, SCENE_FORMAT, lamps));
     }
 
+    pub(crate) fn set_impacts(&mut self, impacts: &particles::wheel_spray::impacts::Impacts) {
+        self.effects.impacts.update(&self.queue, impacts);
+    }
+
     /// Sets our tyre marks to draw from `quads`.
     pub fn set_tyre_marks(&mut self, quads: &[crate::tyre_marks::Quad]) {
         let marks =

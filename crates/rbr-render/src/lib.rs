@@ -79,6 +79,7 @@ pub mod stretch;
 mod sun;
 mod sun_cut;
 pub mod sunlit;
+mod surface_trials;
 mod taa;
 mod terrain_detail;
 pub mod triple;

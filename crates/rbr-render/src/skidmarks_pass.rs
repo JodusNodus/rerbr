@@ -42,6 +42,7 @@ struct ViewUniform {
     light: [f32; 4],
     lamps: [LampUniform; MAX_LAMPS],
     eye: [f32; 4],
+    sun: [f32; 4],
 }
 
 /// The draw state: the pipeline, the view-projection uniform and the vertex buffer for the marks.
@@ -137,6 +138,7 @@ impl SkidPass {
         queue: &wgpu::Queue,
         view_projection: Mat4,
         light: Vec3,
+        sun: [f32; 4],
         lamps: [LampUniform; MAX_LAMPS],
     ) {
         if self.count == 0 {
@@ -144,7 +146,8 @@ impl SkidPass {
         }
         let view = ViewUniform {
             view_projection: view_projection.to_cols_array_2d(),
-            light: light.extend(0.0).to_array(),
+            light: light.extend(f32::from(u8::from(crate::surface_trials::TRIALS.ruts))).to_array(),
+            sun,
             lamps,
             eye: crate::camera::eye(view_projection).extend(1.0).to_array(),
         };
@@ -207,5 +210,5 @@ crate::shader_check::wgsl_layout!(
     the_skidmarks_view_keeps_the_shaders_layout,
     TYRE_SHADER,
     "View",
-    ViewUniform { view_projection, light, lamps, eye }
+    ViewUniform { view_projection, light, lamps, eye, sun }
 );

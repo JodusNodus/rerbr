@@ -137,6 +137,7 @@ struct Frame {
     bounce: array<vec4<f32>, 11>,
     // The car's parts that move on their own, model space to stage space by slot (`renderer::parts`, `placement`).
     parts: array<mat4x4<f32>, 32>,
+    wakes: array<vec4<f32>, 12>,
 }
 
 struct Mode {
@@ -1032,6 +1033,11 @@ fn shade_stage(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
     if (RELIEF && detail_draw() && stage_frame() && mode.cutout == 0u) {
         raised = relief(v, surface);
         surface = surface * raised.colour;
+        if (SNOW_SCATTER && v.wet.x < -0.5) {
+            // Longer paths through snow in hollows absorb more red. The tint is a guess.
+            let hollow = raised.water.w * (1.0 - smoothstep(0.12, 0.62, raised.water.z));
+            surface *= vec3<f32>(1.0) - hollow * vec3<f32>(0.14, 0.06, 0.0);
+        }
     }
     let night = frame.night.x != 0.0;
     // With the computed occlusion the stage's light is ours (`own_light`), its sun shadowed by what hides the sun.
