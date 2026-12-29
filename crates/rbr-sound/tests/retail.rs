@@ -16,13 +16,12 @@ fn every_car_bank_loads_with_the_codriver() {
         let bank = CarBank::load(&data, car).unwrap_or_else(|e| panic!("car {car}: {e}"));
         assert!(bank.surfaces.iter().flatten().all(|w| !w.samples.is_empty()), "car {car}: a surface loop is empty");
         assert_eq!((bank.offroad.len(), bank.ranged.len(), bank.screams.len()), (7, 20, 3));
-        assert!(!bank.go.samples.is_empty());
         let counts =
             [&bank.grus, &bank.squeaks, &bank.bottomings, &bank.exhaust_pops, &bank.pops, &bank.bangs].map(Vec::len);
         assert_eq!(counts, [20, 18, 8, 11, 11, 6], "car {car}: effect banks");
         assert!([&bank.rumble, &bank.wetness, &bank.fire].iter().all(|w| !w.samples.is_empty()));
-        // The built-in co-driver's countdown (one to three), install or not.
-        assert_eq!(bank.codriver.numbers.len(), 3);
+        // The built-in co-driver's countdown (the go, one to three), install or not.
+        assert_eq!(bank.codriver.numbers.len(), 4);
         assert!(bank.codriver.damage[1..].iter().all(|w| w.rate > 0 && !w.samples.is_empty()));
         assert!(!bank.helicopter.samples.is_empty() && !bank.bird_hit.samples.is_empty());
     }
@@ -75,7 +74,7 @@ fn the_speech_queue_drops_nothing_past_ten_entries() {
     };
     let bank = CarBank::load(&data, 0).expect("car 0");
     let mut mixer = Mixer::new(&bank, 44100, rbr_sound::Volumes::default());
-    let one = &bank.codriver.numbers[0];
+    let one = &bank.codriver.numbers[1];
     let seconds = one.samples.len() as f32 / one.rate as f32;
     mixer.apply(&[Command::Speech(Speech::Number(1)); 12]);
     // A little longer than the word: a word resampled to the output rate can end a few frames into the next block,

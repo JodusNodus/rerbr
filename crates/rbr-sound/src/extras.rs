@@ -61,7 +61,7 @@ macro_rules! extras {
                 }
             }
 
-            fn bytes(self) -> &'static [u8] {
+            pub(crate) fn bytes(self) -> &'static [u8] {
                 match self {
                     $(Extra::$name => include_bytes!(concat!("../sounds/extras/", $file, ".wav"))),+
                 }
@@ -85,8 +85,13 @@ extras! {
     Spectators: Loop "spectators", Surroundings, Heard::World { inside: 0.5 };
     /// A wheel on its rim on tarmac (`cues::damage`).
     RimTarmac: Loop "rim_tarmac", Knocks, Heard::Car { range: (3.0, 60.0), shell: Some(2500.0) };
-    /// Damaged panels rattling (`cues::damage`).
-    LooseBodywork: Loop "loose_bodywork", Knocks, Heard::Car { range: (2.0, 30.0), shell: None };
+    /// Knocks of a damaged panel (`cues::damage`).
+    LoosePanel1: Shot "loose_panel1", Knocks, Heard::Car { range: (2.0, 30.0), shell: None };
+    LoosePanel2: Shot "loose_panel2", Knocks, Heard::Car { range: (2.0, 30.0), shell: None };
+    LoosePanel3: Shot "loose_panel3", Knocks, Heard::Car { range: (2.0, 30.0), shell: None };
+    LoosePanel4: Shot "loose_panel4", Knocks, Heard::Car { range: (2.0, 30.0), shell: None };
+    LoosePanel5: Shot "loose_panel5", Knocks, Heard::Car { range: (2.0, 30.0), shell: None };
+    LoosePanel6: Shot "loose_panel6", Knocks, Heard::Car { range: (2.0, 30.0), shell: None };
     /// The radiator fan at a standstill (`cues::car`).
     CoolingFan: Loop "cooling_fan", Engine, Heard::Car { range: (2.0, 20.0), shell: Some(600.0) };
     /// The brakes squealing at low speed (`cues::car`).

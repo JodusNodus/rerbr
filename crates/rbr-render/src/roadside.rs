@@ -24,6 +24,9 @@ use rbr_formats::data::Data;
 use rbr_formats::trk::{self, ChunkPayload, CollisionMesh};
 use rbr_sound::reflections::{Roadside as Heard, Side, NEAR};
 
+use crate::atmosphere::Atmosphere;
+use crate::relight::NIGHT;
+use crate::skylight::snowy;
 use crate::stage_probe::StageProbe;
 
 /// The probe's reach, m.
@@ -94,6 +97,8 @@ pub struct Roadside {
     cells: HashMap<(i32, i32), Vec<u32>>,
     widest: f32,
     ground: Option<Arc<StageProbe>>,
+    /// No bird sings along it ([`Roadside::under`]).
+    pub birdless: bool,
 }
 
 /// How hard a scenery mesh of surface id `material` and object kind `kind` (`.trk` kind `0x16`) reflects, or `None`
@@ -205,7 +210,7 @@ impl Roadside {
             cells.entry(key(post.at)).or_default().push(i as u32);
         }
         let widest = posts.iter().map(|p| p.radius).fold(0.0, f32::max);
-        Roadside { posts, cells, widest, ground }
+        Roadside { posts, cells, widest, ground, birdless: false }
     }
 
     /// The roadside of stage `stage` (a name or folder): its `.trk`'s scenery (none when it is missing or unreadable)
@@ -228,6 +233,13 @@ impl Roadside {
             .flat_map(move |x| (lo.1..=hi.1).map(move |y| (x, y)))
             .flat_map(|cell| self.cells.get(&cell).into_iter().flatten())
             .map(|&i| (i, &self.posts[i as usize]))
+    }
+
+    /// The roadside with no birds where `atmosphere` has the sun below [`NIGHT`] (`Atmosphere::night` begins only at
+    /// the end of astronomical twilight), or land under snow.
+    pub fn under(self, atmosphere: &Atmosphere) -> Roadside {
+        let dark = atmosphere.night || atmosphere.sun_elevation.is_some_and(|up| up < NIGHT);
+        Roadside { birdless: dark || snowy(atmosphere), ..self }
     }
 
     /// How wooded the roadside about `p` is, 0 (open) to 1 (woods).
@@ -444,5 +456,15 @@ mod tests {
         }
         // Map 69 (five weathers) is the one stage without scenery.
         assert!(stages > 40 && bare.iter().all(|s| s.starts_with("track-69_")), "{stages}, without scenery: {bare:?}");
+    }
+
+    #[test]
+    fn birds_sing_by_day_on_bare_ground() {
+        let birdless = |a: Atmosphere| Roadside::default().under(&a).birdless;
+        assert!(!birdless(Atmosphere::default()));
+        assert!(!birdless(Atmosphere { sun_elevation: Some(2.0), ..Atmosphere::default() }));
+        assert!(birdless(Atmosphere { sun_elevation: Some(-12.0), ..Atmosphere::default() }));
+        assert!(birdless(Atmosphere { night: true, ..Atmosphere::default() }));
+        assert!(birdless(Atmosphere { snow_stage: true, ..Atmosphere::default() }));
     }
 }

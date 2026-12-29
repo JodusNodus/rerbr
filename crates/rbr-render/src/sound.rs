@@ -142,6 +142,7 @@ pub fn context(
         controls: sample.map_or_else(Controls::default, |s| Controls { brake: s.control[1], handbrake: s.control[2] }),
         damage: status.map(|s| Damage { body: f32::from(s.systems[BODYWORK]) / 4.0, tyres: s.tyres }),
         woods: roadside.zip(sample).map_or(0.0, |(r, s)| r.woods(Vec3::from(s.car.position).truncate())),
+        birdless: roadside.is_some_and(|r| r.birdless),
         people: people.clone(),
         cheering,
     }

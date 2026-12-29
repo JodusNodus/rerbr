@@ -5,7 +5,7 @@
 
 use rbr_recording::sound::Sound;
 
-use crate::voice::{Command, Shot, Speech};
+use crate::voice::{Command, Speech};
 
 /// `FUN_00572e60`'s distances: a value snaps to the nearer end of the segment it is in (below 10 to 10, above 1000
 /// to 1000).
@@ -26,10 +26,12 @@ pub fn snap(value: f32) -> f32 {
     SNAP[15]
 }
 
-/// The HUD's countdown codes: 8 at 3 s, 7 at 2 s, 6 at 1 s, 9 at 0 (while above -2), once each. A mark the
-/// countdown was already below when first seen is skipped (ours: a drive joined late, as a snapshot's, says nothing).
+/// The HUD's countdown codes: 8 at 3 s, 7 at 2 s, 6 at 1 s, 9 at 0, each said as the countdown passes its mark. Ours:
+/// a mark it was already below when first seen is skipped (a drive joined late, as a snapshot's), and so are those of
+/// a fall of [`JUMP`] in one step: a jump start ends the countdown at once (`rbr_gameplay::race_clock`), and the car
+/// has left by then.
 const COUNTDOWN: [(f32, u32); 4] = [(3.0, 3), (2.0, 2), (1.0, 1), (0.0, 0)];
-const COUNTDOWN_END: f32 = -2.0;
+const JUMP: f32 = 0.5;
 
 /// The damage calls' senders: the battery at or below 6 (0x731b0c) sends 1, no brakes 4, water above 120 (0x731b08)
 /// 5; the broken gearbox (the drivetrain's word 4 times `1 / (2 pi) * 0.5`) sends 8, and each `CSigCarDamageSpeech`
@@ -41,9 +43,8 @@ const INV_TAU: f32 = 0.159_154_94;
 /// The co-driver's state between steps.
 #[derive(Debug, Clone, Default)]
 pub struct CoDriver {
-    /// The countdown codes already sent (HUD `+0x250`), and the highest countdown seen.
-    countdown: [bool; 4],
-    countdown_seen: Option<f32>,
+    /// The countdown at the last step.
+    countdown: Option<f32>,
     /// The damage calls already made (`CCarSound +0x4c`; never reset in a drive).
     latch: u32,
     /// A replay: no damage calls (`E19IsState2`).
@@ -57,20 +58,11 @@ impl CoDriver {
     /// The commands of one step: the countdown and the damage calls.
     pub fn step(&mut self, sound: &Sound, countdown: Option<f32>) -> Vec<Command> {
         let mut out = Vec::new();
-        if let Some(t) = countdown.filter(|&t| t > COUNTDOWN_END) {
-            let seen = *self.countdown_seen.get_or_insert(t);
-            self.countdown_seen = Some(seen.max(t));
-            for (k, &(at, number)) in COUNTDOWN.iter().enumerate() {
-                if t <= at && seen > at && !self.countdown[k] {
-                    self.countdown[k] = true;
-                    out.push(if number == 0 {
-                        Command::Shot { shot: Shot::Go, gain: 1.0 }
-                    } else {
-                        Command::Speech(Speech::Number(number))
-                    });
-                }
-            }
+        if let Some((t, last)) = countdown.zip(self.countdown).filter(|(t, last)| last - t < JUMP) {
+            let passed = COUNTDOWN.iter().filter(|(at, _)| t <= *at && last > *at);
+            out.extend(passed.map(|&(_, number)| Command::Speech(Speech::Number(number))));
         }
+        self.countdown = countdown;
         let mut calls = Vec::new();
         if sound.battery <= BATTERY_FLAT {
             calls.push(1);
@@ -140,13 +132,22 @@ mod tests {
                 Command::Speech(Speech::Number(3)),
                 Command::Speech(Speech::Number(2)),
                 Command::Speech(Speech::Number(1)),
-                Command::Shot { shot: Shot::Go, gain: 1.0 },
+                Command::Speech(Speech::Number(0)),
             ]
         );
         // Joined at 1.5 s: only "one" and the go.
         let mut late = CoDriver::default();
         let said: Vec<_> = (0..300).flat_map(|k| late.step(&sound, Some(1.5 - k as f32 * 0.01))).collect();
-        assert_eq!(said, [Command::Speech(Speech::Number(1)), Command::Shot { shot: Shot::Go, gain: 1.0 }]);
+        assert_eq!(said, [Command::Speech(Speech::Number(1)), Command::Speech(Speech::Number(0))]);
+    }
+
+    #[test]
+    fn a_jump_start_says_no_more_of_the_countdown() {
+        let mut c = CoDriver::default();
+        let sound = Sound { battery: 12.0, brakes: 1, ..Sound::default() };
+        let countdown = (0..450).map(|k| 7.0 - k as f32 * 0.01).chain((0..200).map(|k| k as f32 * -0.01));
+        let said: Vec<_> = countdown.flat_map(|t| c.step(&sound, Some(t))).collect();
+        assert_eq!(said, [Command::Speech(Speech::Number(3))]);
     }
 
     #[test]
@@ -158,7 +159,7 @@ mod tests {
         };
         assert_eq!(drive(&mut c, &sound).len(), 4);
         sound.speech = 1 << 8;
-        assert_eq!(drive(&mut c, &sound), [Command::Speech(Speech::Damage(8))]);
+        assert_eq!(c.step(&sound, Some(-2.0)), [Command::Speech(Speech::Damage(8))]);
         c.restart();
         assert!(c.muted);
         let said = drive(&mut c, &sound);

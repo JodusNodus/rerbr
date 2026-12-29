@@ -23,6 +23,8 @@ pub struct Context {
     pub damage: Option<Damage>,
     /// How wooded the roadside at the car is, 0 to 1 (`cues::weather`).
     pub woods: f32,
+    /// No bird sings: it is night, or the land lies under snow.
+    pub birdless: bool,
     /// The people standing along the stage (`cues::crowd`); shared, as they stay where they are.
     pub people: Arc<[Group]>,
     /// The people cheering at the car they put back on the road, while they do.

@@ -321,7 +321,8 @@ fn load_scene<'scope, 'env>(
             // With a drive: the roadside the helicopter lands clear of, the engine's reflections follow and the body
             // brushes.
             let drive = car_name.is_some() && (args.drive.is_some() || args.live.is_some());
-            let roadside = drive.then(|| rbr_render::roadside::Roadside::load(data, name, probe.clone()));
+            let load = || rbr_render::roadside::Roadside::load(data, name, probe.clone());
+            let roadside = drive.then(|| load().under(&stage.atmosphere));
             let mut actors = load_actors(data, name, &mut stage, probe.clone(), args, roadside.as_ref());
             let people = rbr_render::people::groups(&stage, actors.characters.as_ref());
             // Before the car: the playback keeps the car's mesh indices.
