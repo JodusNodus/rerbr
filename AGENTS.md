@@ -230,7 +230,7 @@ Checks take minutes and queue machine-wide (`scripts/heavy.sh`). Run the cheapes
   updates `crates/rbr-physics/ports.csv`.
 - Every merge into main or an integration branch (whoever merges): `scripts/rust-check.sh`, once on the merged result, or
   once for a batch of merges. It is never skipped: "merge without checks" means without the daily ones.
-- Once a day on main, and on the commit of a release: `scripts/daily-check.sh`, in a worktree at that commit: every
+- Once a day on main, and on the commit of a release: `scripts/daily-check.sh`, in the main checkout: every
   crate's tests and both gates. `rust-check.sh` ends with its last result. When that says it is due, whoever merged runs
   it after the merge; when it says main failed, mending that comes before any other merge.
 - A failing check is diagnosed from the code and targeted tests, then run again once after the fix; never re-run
