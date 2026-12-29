@@ -121,8 +121,8 @@ Model and rules in `rbr_render::hud::model`, sprites in `hud::pace`, layout in `
   --hud-show tyres,trace`, the launcher's HUD parts, kept as `[launcher] hud_show` beside `hud_hide`.
   - `tyres` (live drives): each tyre's 0.6 surface + 0.4 tread temperature, the tyre step's weights, green at full
     grip, towards blue below and red above the tyre's best `RubMyFct` temperature as its temperature grip falls to
-    0.85, with the tread worn under it (the mean of its eight sectors' wear, percent). From TYR1
-    (`rbr_recording::tyre`), which `rbr-standalone` reads from the tyre frames after the step; under `--physics physical` from our tyre (`Physical::tyres`: the tread's temperature in both fields, the grip factor, the middle of the compound's window, the share of the tread worn; `notes/tyre-catalogue.md` "Tyre wear"). Corolla, gravel,
+    0.85, with the tread worn under it (the mean of its eight sectors' wear, percent). From CAR1's wheels
+    (`rbr_recording::car`), which `rbr-standalone` reads from the tyre frames after the step; under `--physics physical` from our tyre (`Car::tread_reports`: the tread's temperature in both fields, the grip factor, the middle of the compound's window, the share of the tread worn; `notes/tyre-catalogue.md` "Tyre wear"). Corolla, gravel,
     track-54_E: 56 °C at the start line, 0.3 % worn by the launch and still 24 s in. Not tried under
     `experimental`.
   - `trace`: the pedals and the steering over the last 10 s, at the bottom left (the car's status moves over it), from
@@ -155,7 +155,7 @@ Model and rules in `rbr_render::hud::model`, sprites in `hud::pace`, layout in `
   about the last one found, then along the whole path). Shown with `splits`, from the go to the finish, within 30 m of
   the ghost's path. Autopilot against `drive-tanner-corolla.bin`'s ghost on track-54_E: +1.87 s at 12.6 s, the ghost
   about 28 m up the road at 53 km/h.
-- The dial's rim flashes amber at 6 Hz and the gear is lit from the upshift point (SHF1's for the gear, else 5500
+- The dial's rim flashes amber at 6 Hz and the gear is lit from the upshift point (CAR1's for the gear, else 5500
   rpm), in place of the lamp dot over the dial (ours, 2026-11-12). It has a mark at each 1000 rpm and no rpm number, the
   speed large under the gear (2026-12-28). The frame rate (`--fps`) is a pill at the top
   right like the distances'. The camera's name is not shown (`Part::View` dropped 2026-11-12, retired like `g`).
@@ -195,8 +195,8 @@ parts, reading, range, pivot, axis and sweep (the readings: [docs/cars.md](../do
 those interior parts each frame (`Playback::set_needle_motion`, model space before the pose), in the drive and the
 screenshot paths, with the same `--no-dials`. Water, oil, oil pressure and volts ease on the RBRHUD needles' default
 spring (`Needles::ease`), the others follow at once. A recording without a live process has no rpm: its tach stays at rest.
-The needles and the RBRHUD gauges read the same values (`dials::Values`): the oil from DSH1's optional last two words, which
-only our car writes (`rbr_recording::dash::Oil`); without them, 95 °C and 4 bar while the engine runs.
+The needles and the RBRHUD gauges read the same values (`dials::Values`): the oil from CAR1's engine, which
+only our car fills; without them, 95 °C and 4 bar while the engine runs.
 
 ## Launcher
 
@@ -862,8 +862,7 @@ Form in `rbr-launcher/src/settings.rs`, folder in `rbr-launcher/src/home.rs`.
 - `[telemetry]` `simhub = ADDR:PORT` (the same page; unset off, 127.0.0.1:6778 when switched on): `rbr-standalone
   --simhub`, SimHub's External Sim packet (`live/simhub.rs`: 734 bytes, layout 1.0, issue 18's definition), about
   100 a second of drive time, 10 while paused, none in a replay. Gear, rpm, shift points, gears, water, oil
-  temperature (our car's; 0 for NGP's) and battery are `live/car_data.rs`'s, the one read per physics the HUD's HUD2,
-  GBX1, SHF1 and DSH1 records are made from; the rest is NGP's packet's (`Packet`), for NGP's car and ours. The live
+  temperature (our car's; 0 for NGP's) and battery are the car's state's (CAR1), as the HUD's; the rest is NGP's packet's (`Packet`), for NGP's car and ours. The live
   telemetry tests compare each packet with the HUD's records of its frame. Not sent (0, or -1 for not available):
   steering wheel angle, oil pressure (the definition gives no unit), damage, slip, lock, lights, wipers, best time; a
   circuit's lap time is the race time. Not tried in SimHub yet. Its

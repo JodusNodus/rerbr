@@ -138,7 +138,7 @@ rerbr-tracks → `publish.py` in rerbr-content → published. Publishing is alwa
 | `crates/rbr-standalone` | The physics program (`--boot`, `--live`) |
 | `crates/rbr-render` | wgpu renderer and the driving window (`viewer`) |
 | `crates/rbr-input` | Live input: bindings, joysticks, the control payload (`controls`), force feedback, wheel rotation and rev lights, H-shifter, menu gamepads; `input_check` |
-| `crates/rbr-sound` | Gameplay sound from the SND1 record |
+| `crates/rbr-sound` | Gameplay sound from the car's state (`rbr_recording::car`) and the race's and step's records |
 | `crates/rbr-launcher` | The launcher (binary `rerbr`) |
 | `crates/rbr-recording` | Harness recording and live record readers |
 | `harness/` | Plugin, recorder, playback runs, drive compare |
