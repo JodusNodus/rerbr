@@ -177,7 +177,8 @@ fn decisions() -> Vec<Row> {
 
 fn measure() -> Vec<Row> {
     let golf = rbr_car_spec::fixture::checks_spec().expect("the checks' car: scripts/checks-car.sh");
-    let made = common::synthetic();
+    let mut made = common::synthetic();
+    made.driveline.efficiency = None;
     // Cars that leave out what a car may, one per layout, for what stands in then; the four-wheel-drive one's loss is an
     // NGP file's, which has a rule of its own.
     let bare = [(Layout::Fwd, "front"), (Layout::Rwd, "rear"), (Layout::Awd, "four")].map(|(layout, wheels)| {
