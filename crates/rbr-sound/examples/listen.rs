@@ -89,9 +89,14 @@ fn voices(retail: &CarBank, ours: &CarBank) -> Vec<Voice> {
     add("World", "siren", "Siren", one(&retail.siren), one(&ours.siren));
     add("World", "helicopter", "Rescue helicopter", one(&retail.helicopter), one(&ours.helicopter));
     add("World", "bird_hit", "Bird hit", one(&retail.bird_hit), one(&ours.bird_hit));
-    add("World", "go", "Start beep", one(&retail.go), one(&ours.go));
 
-    add("Co-driver", "countdown", "Countdown, one to three", &retail.codriver.numbers, &ours.codriver.numbers);
+    add(
+        "Co-driver",
+        "countdown",
+        "Countdown, the go and one to three",
+        &retail.codriver.numbers,
+        &ours.codriver.numbers,
+    );
     add("Co-driver", "damage", "Damage calls", &retail.codriver.damage[1..], &ours.codriver.damage[1..]);
 
     for (extra, wave) in &ours.extras {

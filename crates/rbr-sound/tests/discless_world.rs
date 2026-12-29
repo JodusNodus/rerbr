@@ -31,8 +31,7 @@ fn the_discless_bank_plays_the_world_and_effects() {
     assert!(sounding(&bank.siren));
     assert!(sounding(&bank.helicopter));
     assert!(sounding(&bank.bird_hit));
-    // Effects: go, ignition, gear changes, transmission, turbo, blow-off.
-    assert!(sounding(&bank.go));
+    // Effects: ignition, gear changes, transmission, turbo, blow-off.
     assert!(sounding(&bank.ignition));
     assert_eq!(bank.gear_changes.len(), 3);
     assert!(bank.gear_changes.iter().all(sounding));
@@ -67,7 +66,7 @@ fn the_discless_bank_plays_the_world_and_effects() {
     assert_eq!(bank.ranged.len(), 20);
     assert!(bank.ranged.iter().all(sounding));
     // Every filled voice sits in a sane level band (retail voices measure -24 to -6 dBFS).
-    let filled: Vec<&Wave> = [&bank.wind, &bank.siren, &bank.helicopter, &bank.bird_hit, &bank.go]
+    let filled: Vec<&Wave> = [&bank.wind, &bank.siren, &bank.helicopter, &bank.bird_hit]
         .into_iter()
         .chain(&bank.birds)
         .chain(&bank.gear_changes)

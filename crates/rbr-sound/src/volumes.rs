@@ -125,7 +125,6 @@ impl Volumes {
 /// A one-shot's lever.
 pub fn shot(shot: Shot) -> Lever {
     match shot {
-        Shot::Go => Lever::CoDriver,
         Shot::BlowOff | Shot::ExhaustPop(_) | Shot::Pop(_) | Shot::Bang(_) | Shot::Fire | Shot::Ignition => {
             Lever::Engine
         }

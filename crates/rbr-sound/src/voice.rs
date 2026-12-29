@@ -44,8 +44,6 @@ pub enum Shot {
     Offroad(usize),
     /// `IMPACT::RANGED Snd0-19`, by index.
     Ranged(usize),
-    /// `SFX::INGAME GO` (`Audio\Game\Go.wav`).
-    Go,
     /// `IMPACT::SPEECH` ("ugh"), by index.
     Scream(usize),
     /// `AMBIENTFX bird1-7`, by index.
@@ -121,7 +119,8 @@ pub enum Material {
 /// What the speech voice says (rbr-recomp `notes/sound.md` 10.3): each is one sample, played back to back.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Speech {
-    /// `NUMBER::NUMBERS` sample `n - 1` (the countdown's numbers).
+    /// The countdown's numbers (`NUMBER::NUMBERS` sample `n - 1`), and the go at 0. Ours: the go is the same voice's
+    /// word, where 1.02 plays another person's (`SFX::INGAME GO`).
     Number(u32),
     /// A damage call (`audio\speech\broken\eng\<name>.ogg`), by its code 1-8.
     Damage(u32),

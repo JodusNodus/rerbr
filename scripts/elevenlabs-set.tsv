@@ -15,7 +15,6 @@ turbo.wav	turbo_whistle_01.wav	2	7	loop	rms	-19.3		200			3.33			120	300	-69,-68,
 cooler.wav	steam_01.wav	2	6	loop	rms	-11.3		250		4000:6				150	400	-69,-69,-67,-66,-64,-61,-58,-54,-50,-44,-40,-36,-32,-29,-26,-23,-21,-20,-18,-18,-17,-15,-12,-9,-10,-10,-6,-10,-7,x				Effects cooler.wav (the broken cooler's hiss)
 grass.wav	grass_01.wav	1.5	6.5	loop	rms	-16.5		250						200	500					verge patter, Loop::Grass (ours, -16.5 as the old grass.wav)
 brush.wav	brush_01.wav	6	10	loop	rms	-16.5		60						200						verge brush, Loop::Brush (ours, -16.5 as the old brush.wav)
-go.wav	countdown_01.wav	3.99	4.41	shot	rms	-12.2						5	30							SFX::INGAME GO
 ignition.wav	starter_01.wav	0.19	1.47	shot	rms	-22.5		60				5	200			-25,-24,-22,-19,-15,-8,-10,-4,-7,-12				CAR::IGNITION
 blow_off.wav	blow_off_02.wav	0	1.6	shot	win:0.2	-21.4		300				3	300							CAR::OTHER Valve (2026-12-14 take; loudest 0.2 s at the old cut's RMS)
 bird_hit.wav	bird_hit_01.wav	0.04	0.29	shot	win:0.01	-4.2		50				3	80							IMPACT::VARIOUS birdhit

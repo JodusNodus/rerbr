@@ -55,7 +55,6 @@ tarmac squeal, the splashes, the scrape, the knocks, the in-car rain and the wip
 | `cooler.wav` | `steam_01.wav` | 57: A damaged car radiator venting steam: a steady hot hiss with small spits. |
 | `grass.wav` (every install) | `grass_01.wav` | 63: Car tyres rolling steadily over long dry grass: a constant soft swishing. |
 | `brush.wav` (every install) | `brush_01.wav` | 23: A car body pushing steadily through dense low bushes and grass: continuous swishing and rustling. |
-| `go.wav` | `countdown_01.wav` | 38: Three short electronic beeps one second apart, then one long higher beep, clean pure tones. |
 | `ignition.wav` | `starter_01.wav` | 25: A car starter motor cranking for one second, then stopping. No engine catching. |
 | `blow_off.wav` | `blow_off_02.wav` | the user's own prompt, text not recorded (2026-12-14 take, downloaded as `short_Blow-off_valve_#4-….wav`). |
 | `bird_hit.wav` | `bird_hit_01.wav` | 29: A small bird hitting a car windscreen: one soft feathery thump. |

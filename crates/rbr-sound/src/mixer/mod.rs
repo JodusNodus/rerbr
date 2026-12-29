@@ -189,7 +189,6 @@ struct Banks {
     ranged: Vec<Arc<Wave>>,
     crash: [Vec<Arc<Wave>>; 4],
     screams: Vec<Arc<Wave>>,
-    go: Vec<Arc<Wave>>,
     birds: Vec<Arc<Wave>>,
     bird_hit: Vec<Arc<Wave>>,
     grus: Vec<Arc<Wave>>,
@@ -441,7 +440,7 @@ fn source(shot: Shot) -> Option<Source> {
         Shot::WiperEngine | Shot::WiperUp | Shot::WiperDown | Shot::WiperWet(_) | Shot::WiperDry(_) => {
             Some(Source::Windscreen)
         }
-        Shot::Go | Shot::Scream(_) | Shot::Bird(_) | Shot::BirdHit => None,
+        Shot::Scream(_) | Shot::Bird(_) | Shot::BirdHit => None,
     }
 }
 
@@ -480,7 +479,6 @@ impl Mixer {
             ranged: shared(&bank.ranged),
             crash: std::array::from_fn(|k| shared(&bank.crash[k])),
             screams: shared(&bank.screams),
-            go: shared(std::slice::from_ref(&bank.go)),
             birds: shared(&bank.birds),
             bird_hit: shared(std::slice::from_ref(&bank.bird_hit)),
             grus: shared(&bank.grus),
@@ -815,8 +813,10 @@ impl Mixer {
                     // A draw per entry, as 1.02's word takes had (the mixer's variations keep their numbers).
                     self.rng.rand();
                     let (pri, wave) = match speech {
+                        // The go is said on time, before any note that waits.
                         Speech::Number(n) => {
-                            (NOTE_PRIORITY, self.banks.numbers.get(n.wrapping_sub(1) as usize).cloned())
+                            let pri = if n == 0 { DAMAGE_PRIORITY } else { NOTE_PRIORITY };
+                            (pri, self.banks.numbers.get(n as usize).cloned())
                         }
                         Speech::Damage(code) => (DAMAGE_PRIORITY, self.banks.damage.get(code as usize).cloned()),
                         Speech::Sample(k) => (NOTE_PRIORITY, self.banks.voice.get(k as usize).cloned()),
@@ -909,7 +909,6 @@ impl Mixer {
             Shot::Offroad(i) => (&self.banks.offroad, i, Some(Place::Offroad)),
             Shot::Ranged(i) => (&self.banks.ranged, i, Some(Place::Ranged)),
             Shot::Scream(i) => (&self.banks.screams, i, None),
-            Shot::Go => (&self.banks.go, 0, None),
             Shot::Bird(i) => (&self.banks.birds, i, None),
             Shot::BirdHit => (&self.banks.bird_hit, 0, None),
             // 2D voices (`E31Transmission::M3510`, `Md490`: the master's `+0x50` with no position).
@@ -1011,12 +1010,12 @@ impl Mixer {
     }
 
     /// Whether the original's mixer makes a one-shot now ([`SOUND_LIMIT`]), tallied by kind. A sound it makes takes
-    /// a place even when silent. The ranged impacts and the `GO` (flag 0x400: 0x4b2f5f, 0x4ba5ea) are always made:
+    /// a place even when silent. The ranged impacts (flag 0x400: 0x4b2f5f) are always made:
     /// `Vf48` (0x4cf98f) stops the newest sound without flag 0x80 or 0x10, here the newest one-shot. Ours: the bump
     /// stops' knocks too, which a shower of stones otherwise crowds out (the Hassi replay: 50 of 139 refused).
     fn make(&mut self, shot: Shot) -> bool {
         let full = self.sounds >= SOUND_LIMIT;
-        let steals = matches!(shot, Shot::Ranged(_) | Shot::Go | Shot::Bottoming(_));
+        let steals = matches!(shot, Shot::Ranged(_) | Shot::Bottoming(_));
         if full && steals {
             if let Some(mut stolen) = self.playing.pop() {
                 stolen.stop(self.rate);

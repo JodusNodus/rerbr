@@ -596,7 +596,7 @@ pack layout in `rbr_formats::pacenote`.
   compression, a 300 Hz-3.4 kHz radio band, -16 dBFS RMS. Each clip is transcribed (faster-whisper small.en) and a
   slower take (1.35, 1.25) replaces one not heard as written: 391 of 481 heard as written; the rest are homophones
   or near ("brake"/"break", "bale"/"bail", "at" heard as "and"/"a", "black eyes", "one 30"); not checked by ear.
-  The countdown's one to three and the eight damage calls are the same voice (`EXTRAS`, no ini entry), and
+  The countdown's one to three, its go and the eight damage calls are the same voice (`EXTRAS`, no ini entry), and
   `CoDriverBank::builtin` plays them install or not (2026-12-02, the plan's Direction). Tanner drives 132 calls,
   Bareyo 163; every English plugin id has a call (`tests/builtin_pack.rs`, `RBR_RSF`; plugin 2.0 has `FULL` at 214 and
   `WALK` at 383, not 2048: both ids are in the table). Over the 185 note files
@@ -651,8 +651,13 @@ pack layout in `rbr_formats::pacenote`.
 ## Countdown
 
 Mechanics in `codriver.rs` (HUD codes, `CSoundFX`, late-join skip). No finish sound. A restart (`Player::restart`,
-from the viewer's `restart_live`) clears the said numbers and the damage-call latch, the mod's fired notes and the
-doors (ours: the player outlives the drive).
+from the viewer's `restart_live`) clears the damage-call latch, the mod's fired notes and the doors (ours: the player
+outlives the drive).
+
+- The go is the voice's own word after its three, two, one (2026-12-29); 1.02's `GO` sample is another person's "Go!" at
+  8 kHz, and ours was a beep. It goes before any note that waits.
+- A jump start ends the countdown at once: the marks it jumps are not said (they came as one burst of three, two, one, go
+  with the car already moving; 2 of 4 replays had it).
 
 ## School speech
 
@@ -689,7 +694,7 @@ Superseded by the ElevenLabs set (below) for every voice but the siren (the fire
 `CarBank::without_audio_dat` fills every non-contact, non-engine voice it left silent with our own embedded
 sounds (`sounds/CREDITS.md`, built by `scripts/make-discless-world.py`): Freesound CC0 previews where the voice
 is acoustic (wind, 7 birds, siren, helicopter hover loop, bonfire fire, VW starter cranking, two grunt screams),
-seeded synthesis where it is tonal or mechanical (go beep, 3 gear clunks, transmission whine and turbo whistle
+seeded synthesis where it is tonal or mechanical (3 gear clunks, transmission whine and turbo whistle
 loops, blow-off, 13 driveshaft clunks, 8 dog rings, 11 + 11 exhaust pops, 6 bangs, cooler hum loop, 18 squeak
 chirps, bird-hit thump; the gravel hits are 4b's recorded 14); the wiper array reuses the glass recordings (one stroke of the motor
 whir, the two wet strokes). Counts match retail except the gravel hits (14 of 20); each file sits at its retail voice's measured RMS
@@ -697,14 +702,14 @@ whir, the two wet strokes). Counts match retail except the gravel hits (14 of 20
 co-driver are other phases'. With `audio.dat` present the retail path is untouched (rbr-sound render of 60 s
 of drive-tanner-damage, chase and cockpit, byte-identical base vs branch). Disc-less tanner-damage (no
 `audio.dat`): base renders digital silence both cameras; branch plays wind/whine outside, cabin wind and gear
-clicks inside, plus the go beep (+31 dB in its 880 Hz band at the countdown's end), 16-18 birds and the gravel
+clicks inside, 16-18 birds and the gravel
 pops (`/tmp/discless-world/`). Loops wrap at 0.00xRMS (baked crossfades); renders are bit-reproducible.
 
 ## Disc-less ElevenLabs set (ours, 2026-12-07, branch `sound/elevenlabs-set`)
 
 The user's ElevenLabs takes (64 in two batches, 48 kHz stereo, `~/Projects/rerbr-sound-sources/elevenlabs/`, outside
 the repo; made on a paid plan, `sounds/CREDITS.md`) replace the rejected disc-less fill. `scripts/make-elevenlabs-set.py`
-builds `sounds/elevenlabs/` (165 mono 16-bit 44.1 kHz WAVs, 7.0 MB) from `scripts/elevenlabs-set.tsv`, one row per
+builds `sounds/elevenlabs/` (164 mono 16-bit 44.1 kHz WAVs, 7.0 MB) from `scripts/elevenlabs-set.tsv`, one row per
 file: cut, high/low-pass, shelf, playback rate, fades, loop end searched within 40 ms for the best match and
 crossfaded, level. Deterministic (rebuilt twice, same bytes). `scripts/elevenlabs-candidates.tsv` builds the
 candidates the user has not chosen (not embedded).
@@ -712,8 +717,7 @@ candidates the user has not chosen (not embedded).
 - Mapping (one take per voice set): tyre loops roll gravel/tarmac/snow and skid gravel (skid snow is the snow take
   at 1.15x, +5 dB above 900 Hz); wind (outside take), helicopter, transmission (955 Hz whine moved to retail's
   742 Hz) and turbo (600 Hz whistle moved to retail's 2 kHz: the mixer's pitch is a rate on the sample), cooler
-  (the steam take's hiss, 250 Hz high-pass, +6 dB above 4 kHz: retail's is a hiss, centroid 11 kHz); go (the
-  countdown's long beep), ignition, blow-off, bird hit, 7 birds, 3 grunts; 3 gear changes, 13 driveshafts and 8 dog
+  (the steam take's hiss, 250 Hz high-pass, +6 dB above 4 kHz: retail's is a hiss, centroid 11 kHz); ignition, blow-off, bird hit, 7 birds, 3 grunts; 3 gear changes, 13 driveshafts and 8 dog
   rings (one clunk / clank, pitch and sub-hit variants), 11 + 11 pops and 6 bangs (the 8 pops of the antilag take),
   18 squeaks (slices of two creaks), 20 gravel hits (stone spray: ticks and clusters, retail's count); the ranged
   crashes, silent disc-less before (01-06 light knocks, 07-20 the heavy-impact take: `ranged_index` picks light to
@@ -1101,7 +1105,7 @@ The user's labels on the listening page (37 perfect, 2 ok, 17 bad, 12 not labell
   wind, birds, bird hit; grass, brush, the tarmac squeal, the in-car rain and the countdown and damage calls (ours in both banks
   already); the extras, so their cues run on every install.
 - Still 1.02's from `audio.dat`: transmission whine and underbody rumble (ok); blow-off valve, pops, bangs, engine fire, gravel and
-  snow loops, siren, helicopter, start beep (bad); stones, squeaks and crashes (not labelled); the engine. The gains, distances
+  snow loops, siren, helicopter (bad); stones, squeaks and crashes (not labelled); the engine. The gains, distances
   and the mix come from the install as before.
 - Labelled bad and not in 1.02, removed (2026-12-13, user: "first of the bad ones, that aren't in the original, just remove
   them"): puddle splashes (with the gush that ducked the swish and hiss under them), body scrape (the loop; its impacts and the
