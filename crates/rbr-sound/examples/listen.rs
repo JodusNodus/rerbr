@@ -79,7 +79,6 @@ fn voices(retail: &CarBank, ours: &CarBank) -> Vec<Voice> {
     add("Body and impacts", "squeak", "Suspension squeaks", &retail.squeaks, &ours.squeaks);
     add("Body and impacts", "knock", "Bump-stop knocks", &retail.bottomings, &ours.bottomings);
     add("Body and impacts", "ranged", "Ranged impacts (crashes)", &retail.ranged, &ours.ranged);
-    add("Body and impacts", "scream", "Driver's grunts", &retail.screams, &ours.screams);
 
     add("Windscreen", "wipers", "Wipers (retail: motor, up, down)", &retail.wiper, &glass(ours));
     add("Windscreen", "rain", "Rain inside (light, heavy)", &retail.glass.rain, &ours.glass.rain);

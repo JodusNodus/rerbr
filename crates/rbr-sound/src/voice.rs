@@ -44,8 +44,6 @@ pub enum Shot {
     Offroad(usize),
     /// `IMPACT::RANGED Snd0-19`, by index.
     Ranged(usize),
-    /// `IMPACT::SPEECH` ("ugh"), by index.
-    Scream(usize),
     /// `AMBIENTFX bird1-7`, by index.
     Bird(usize),
     /// `IMPACT::VARIOUS` sample 0, `birdhit` (`CCollisionSnd::Vf68` 0x4b2c50).

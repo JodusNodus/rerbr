@@ -495,7 +495,7 @@ Mechanics in `suspension.rs` (squeaks, knocks, bottoming, damage call 7, frame f
 
 ## Impacts
 
-Mechanics in `impact.rs` (the step's strongest emit, the crash's layers, scream).
+Mechanics in `impact.rs` (the step's strongest emit, the crash's layers).
 
 - Crash (ours, for everyone, install or not, 2026-12-28): a hit is up to three samples (`voice::Crash`,
   `sounds/crash/`): a knock, or from a force of 3000 a blow; the body crumpling after it for 1.5 s (from 2000, full at
@@ -528,14 +528,10 @@ Mechanics in `impact.rs` (the step's strongest emit, the crash's layers, scream)
   replay's contacts are a low front corner for 50 ms at 30 m/s (the nose on a compression) and two longer ones;
   ranged impacts made 261 to 23 (not in code). A loop of metal dragged over concrete (embedded, CC BY) carried the
   contact in between; removed 2026-12-13 (labelled bad, 1.02 has none), so a scrape is silent between its impacts.
-- Scream (ours, 2026-12-17): one grunt per hit, as the ranged impact is one per contact: it plays on a new contact or
-  an emit 1.5 times harder than the last ranged one, and not within 1 s of the last (`SCREAM_GAP_STEPS`; a grunt is
-  0.36 s). 1.02 plays one for each emit over 8000, which in retail are rare; ours is the same unless two come inside a
-  contact or a second. The physical car's emits were 100-1000x NGP's scale (`notes/physical-car.md`, sound words), so
-  every step of a crash screamed, up to 15 grunts stacked in one crash (crash sweep, RSF 504, Fiesta Rally2).
-  It no longer stops the co-driver (user decision, 2026-12-24): 1.02 empties the speech queue for it, which lost the
-  notes already called for the next corners.
-  The sound's steps are 7 ms periods in the live loop whatever the physics step (`GAP_STEPS`, `HOLD_STEPS` count
+- No grunt of the driver on a hard hit (user decision, 2026-12-29: heard as someone calling out in a crash). 1.02 plays one of
+  three (`IMPACT::SPEECH`) for each emit over 8000 in the car and empties the speech queue for it; a crash leaves the
+  co-driver's notes in the queue (user decision, 2026-12-24).
+- The sound's steps are 7 ms periods in the live loop whatever the physics step (`GAP_STEPS`, `HOLD_STEPS` count
   those, not 1/720 s ones). Evidence: `crash_sound` in `crash_runs.rs` (ignored; `CRASH_STAGE`, `CRASH_HIT`,
   `CRASH_CSV`) and `examples/crash.rs` (the emits through `Impacts` and the mixer to a WAV; `--ranged`
   with the samples from before the crash's layers).
@@ -725,7 +721,7 @@ pops (`/tmp/discless-world/`). Loops wrap at 0.00xRMS (baked crossfades); render
 
 The user's ElevenLabs takes (64 in two batches, 48 kHz stereo, `~/Projects/rerbr-sound-sources/elevenlabs/`, outside
 the repo; made on a paid plan, `sounds/CREDITS.md`) replace the rejected disc-less fill. `scripts/make-elevenlabs-set.py`
-builds `sounds/elevenlabs/` (166 mono 16-bit 44.1 kHz WAVs, 7.0 MB) from `scripts/elevenlabs-set.tsv`, one row per
+builds `sounds/elevenlabs/` (167 mono 16-bit 44.1 kHz WAVs, 7.0 MB) from `scripts/elevenlabs-set.tsv`, one row per
 file: cut, high/low-pass, shelf, playback rate, fades, loop end searched within 40 ms for the best match and
 crossfaded, level. Deterministic (rebuilt twice, same bytes). `scripts/elevenlabs-candidates.tsv` builds the
 candidates the user has not chosen (not embedded).
@@ -733,7 +729,7 @@ candidates the user has not chosen (not embedded).
 - Mapping (one take per voice set): tyre loops roll gravel/tarmac/snow and skid gravel (skid snow is the snow take
   at 1.15x, +5 dB above 900 Hz); wind (outside take), helicopter, transmission (955 Hz whine moved to retail's
   742 Hz) and turbo (600 Hz whistle moved to retail's 2 kHz: the mixer's pitch is a rate on the sample), cooler
-  (the steam take's hiss, 250 Hz high-pass, +6 dB above 4 kHz: retail's is a hiss, centroid 11 kHz); ignition, blow-off, bird hit, 7 birds, 3 grunts; 3 gear changes, 13 driveshafts and 8 dog
+  (the steam take's hiss, 250 Hz high-pass, +6 dB above 4 kHz: retail's is a hiss, centroid 11 kHz); ignition, blow-off, bird hit, 7 birds; 3 gear changes, 13 driveshafts and 8 dog
   rings (one clunk / clank, pitch and sub-hit variants), 11 + 11 pops and 6 bangs (the 8 pops of the antilag take),
   18 squeaks (slices of two creaks), 20 gravel hits (stone spray: ticks and clusters, retail's count); the ranged
   crashes, silent disc-less before (01-06 light knocks, 07-20 the heavy-impact take: `ranged_index` picks light to
@@ -1133,7 +1129,7 @@ The user's labels on the listening page (37 perfect, 2 ok, 17 bad, 12 not labell
 `audio.dat` and no switch plays ours in place of 1.02's for the perfect voices, and no fallback to 1.02's sample
 (`CarBank::replace_perfect`; `CarBank::install_only` is the pure install, the listening page's 1.02 column). Test
 `the_install_plays_ours_for_the_perfect_voices_only` lists both sides.
-- Ours now: turbo, gear changes, driveshaft clunks, dog rings, ignition, cooler, tarmac roll, wetness, off-road rattles, grunts,
+- Ours now: turbo, gear changes, driveshaft clunks, dog rings, ignition, cooler, tarmac roll, wetness, off-road rattles,
   wind, birds, bird hit, the siren; grass, brush, the tarmac squeal, the in-car rain and the countdown and damage calls (ours in both banks
   already); the extras, so their cues run on every install.
 - Still 1.02's from `audio.dat`: transmission whine and underbody rumble (ok); pops, bangs, engine fire, gravel and

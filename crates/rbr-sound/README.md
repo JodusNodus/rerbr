@@ -17,7 +17,7 @@ The gameplay sound of RBR 1.02, and community cars' FMOD banks. Behaviour, faith
 | `reflections.rs` | the engine's two reflections |
 | `tyre.rs` | surface loops, rumble, wetness, gravel hits, off-road rattles |
 | `suspension.rs`, `driveshaft.rs` | squeaks, knocks, bottoming; driveshaft clunks |
-| `impact.rs` | ranged impacts, scream |
+| `impact.rs` | crashes: a hit, the body crumpling, pieces landing |
 | `codriver.rs` | pace-note phrases, countdown, damage calls, speech queue |
 | `world.rs` | wind, birds, siren, rain triggers, distance gain |
 | `scripted.rs` | helicopter, bird hit, rally incident |

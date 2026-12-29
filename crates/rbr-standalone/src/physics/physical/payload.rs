@@ -325,10 +325,9 @@ impl Physical {
 /// The emit's force per m/s of speed the hit takes off the car (G). NGP's emit is the penalty force of a contact point
 /// times 0.08 (`car_body::damage::impact_scale` in `rbr-physics`), which grows with the car's speed loss in the step: the
 /// Corolla's live emits in drive-tanner-damage ran 1030 to 1400 per m/s of speed lost in a step
-/// (`rbr_render::particles::car::FORCE_PER_SPEED_DROP`, 1400), and the scream (8000, `rbr_sound::impact`) comes at a
-/// loss of about 6 m/s (21 km/h) in one step. Ours resolves a hit as an impulse in a step or two, so the same
+/// (`rbr_render::particles::car::FORCE_PER_SPEED_DROP`, 1400). Ours resolves a hit as an impulse in a step or two, so the same
 /// measure is the strongest contact's impulse over the mass: independent of the step (the impulse over the step,
-/// times 0.08, was 5 times higher at the live 1/720 s than at 7 ms, and 100 to 1000 times NGP's: any hit screamed, and a
+/// times 0.08, was 5 times higher at the live 1/720 s than at 7 ms, and 100 to 1000 times NGP's: a
 /// body resting on its side emitted every step).
 const EMIT_PER_SPEED_DROP: f32 = 1400.0;
 /// The damage handler's emit threshold (1.02's 500; NGP scales it per car): a lighter hit (under 0.36 m/s of speed
@@ -544,8 +543,8 @@ mod tests {
     fn a_body_hit_is_heard_and_a_harder_one_is_stronger() {
         use rbr_recording::particles::{Event, Events, CAR_DAMAGE};
         use rbr_sound::impact::Impacts;
-        use rbr_sound::voice::{Command, Crash, Shot};
-        // A 1200 kg body stopped at 3 m/s: 3600 N s, an emit of 4200; at 8 m/s 9600 N s, 11200 (a scream).
+        use rbr_sound::voice::{Command, Crash};
+        // A 1200 kg body stopped at 3 m/s: 3600 N s, an emit of 4200; at 8 m/s 9600 N s, 11200.
         let soft = super::car_damage(&contacts(3600.0), 1200.0, None).unwrap();
         let hard = super::car_damage(&contacts(9600.0), 1200.0, None).unwrap();
         assert!((soft.force - 4200.0).abs() < 1.0 && (hard.force - 11200.0).abs() < 1.0, "{soft:?} {hard:?}");
@@ -557,16 +556,8 @@ mod tests {
         // The hit goes through PEV1 into the impact model, which plays a blow.
         let [Event::CarDamage(read)] = Events(vec![(CAR_DAMAGE, soft.payload())]).known()[..] else { panic!() };
         assert_eq!(read, soft);
-        let play = |hit, speed| {
-            let mut impacts = Impacts::new(1.0, 0.5, 20, 2).with_crash([1; 4]);
-            impacts.step(&[hit], speed, true, None, |_| 0.0, || 0)
-        };
-        let out = play(read, 3.0);
+        let out = Impacts::new(1.0, 20).with_crash([1; 4]).step(&[read], 3.0, None, |_| 0.0, || 0);
         assert!(out.iter().any(|c| matches!(c, Command::Crash { layer: Crash::Blow, .. })), "{out:?}");
-        // Only the hard one screams.
-        assert!(!out.iter().any(|c| matches!(c, Command::Shot { shot: Shot::Scream(_), .. })), "{out:?}");
-        let out = play(hard, 8.0);
-        assert!(out.iter().any(|c| matches!(c, Command::Shot { shot: Shot::Scream(_), .. })), "{out:?}");
     }
 
     #[test]

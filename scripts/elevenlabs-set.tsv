@@ -144,9 +144,6 @@ bird4.wav	bird_call_01.wav	1.55	2	shot	rms	-23.8		1500				15	80							AMBIENTFX 
 bird5.wav	bird_call_01.wav	1.95	2.45	shot	rms	-20.1		1500				15	80							AMBIENTFX bird5
 bird6.wav	bird_call_01.wav	2.45	2.95	shot	rms	-23.2		1500				15	80							AMBIENTFX bird6
 bird7.wav	bird_call_01.wav	3.45	4	shot	rms	-18.0		1500				15	80							AMBIENTFX bird7
-scream1.wav	driver_grunt_01.wav	0.84	1.1	shot	rms	-13.3	12	80				5	80							IMPACT::SPEECH (grunt 1)
-scream2.wav	driver_grunt_01.wav	4.143	4.53	shot	rms	-7.6	12	80				5	80							IMPACT::SPEECH (grunt 2)
-scream3.wav	driver_grunt_01.wav	7.937	8.3	shot	rms	-10.5	12	80				5	80							IMPACT::SPEECH (grunt 3)
 grus_inside01.wav	cabin_stones_02.wav	0.245	0.309	shot	rms	-22.4	12	150				1	25.6							IMPACT::GRUS Snd1 in the car (the 2026-12-14 take)
 grus_inside02.wav	cabin_stones_02.wav	0.72	0.752	shot	rms	-19.0	12	150				1	12.8							IMPACT::GRUS Snd2 in the car (the 2026-12-14 take)
 grus_inside03.wav	cabin_stones_02.wav	1.04	1.078	shot	rms	-16.5	12	150				1	15.2							IMPACT::GRUS Snd3 in the car (the 2026-12-14 take)
