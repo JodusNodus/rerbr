@@ -148,7 +148,11 @@ fn common(e: &mut Edit, car: &Car) -> Result<(), String> {
     put_all(
         e,
         &["CAR_ROOT"],
-        &[("ForceFeedbackSensitivity_NGP", 100.0), ("FrontDownforce_NGP", 0.0), ("RearDownforce_NGP", 0.0)],
+        &[
+            ("ForceFeedbackSensitivity_NGP", car.steering.force_sensitivity()),
+            ("FrontDownforce_NGP", 0.0),
+            ("RearDownforce_NGP", 0.0),
+        ],
     )
 }
 

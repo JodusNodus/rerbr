@@ -380,6 +380,7 @@ the patched car still carries it (an unknown key is refused as before).
 | `driveline.shift_time_up`, `shift_time_down` | s, gear out + engage | AC `CHANGE_UP_TIME`/`CHANGE_DN_TIME` (ms; AC's time in neutral) | the phase times |
 | `driveline.clutch_capacity` | N·m | AC `[CLUTCH] MAX_TORQUE` (0 = AC's 450 placeholder: left absent) | 1.6 x peak torque |
 | `steering.road_wheel_lock_rad` | rad, inner wheel | AC `STEER_LOCK / STEER_RATIO` (derived) | 0.08 m steering arm (straight table) |
+| `steering.assist` (2026-12-29) | share of the road's torque the power steering takes off the wheel, 0 to 0.9 | by hand (rerbr-cars' Fabia R5 evo); no importer. Force feedback only: the force curve's sensitivity is `100 / (1 - assist)` on both physics (`Steering::force_sensitivity`) | none: 100 |
 | `tyres[a].vertical_stiffness` | N/m | AC tyres.ini `RATE`; NGP `CarcassStiffnessVertical_NGP` (slot, per axle like the carcass keys; no RSF pack states it) | no use yet |
 | `axle_geometry[0].caster`, `kingpin_inclination` | rad | the front hardpoints' line from the strut top or upper joint to the lower joint | - |
 | `axle_geometry[a].hardpoints_origin` | m | where the hardpoints' frame stands in the car's, set by `rbr_ngp_car::geometry::place_hardpoints` on a double wishbone (the fill, and every car read), by hand for a live axle; absent: the points are not placed and not driven on | - |

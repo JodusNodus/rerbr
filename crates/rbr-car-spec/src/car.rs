@@ -374,6 +374,10 @@ pub struct Steering {
     /// suspension's linkage is known it gives the angle and this is a check; else the steering arm derives from it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub road_wheel_lock_rad: Option<f64>,
+    /// The share of the road's torque the power steering takes off the steering wheel, 0 to under 1. It changes the
+    /// force feedback alone ([`Steering::force_sensitivity`]), never how the car moves.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub assist: Option<f64>,
 }
 
 /// One axle's tyre size (radius included, where a source gives different tyres front and rear): the wheel
@@ -422,6 +426,12 @@ impl Steering {
     /// the steering target's magnitude at full input; the road-wheel angle it gives is the linkage's to solve.
     pub fn rack_travel_at_full_lock(&self) -> Option<f64> {
         Some(self.turns_to_full_lock()? * self.rack_travel_per_turn?)
+    }
+
+    /// The wheel force curve's sensitivity (NGP's `ForceFeedbackSensitivity_NGP`; the force goes with one over it): 100
+    /// without power steering, 200 with one that takes half the torque off.
+    pub fn force_sensitivity(&self) -> f64 {
+        100.0 / (1.0 - self.assist.unwrap_or(0.0).clamp(0.0, 0.9))
     }
 }
 
@@ -952,6 +962,7 @@ mod tests {
             "shift_time_up",
             "clutch_capacity",
             "road_wheel_lock_rad",
+            "assist",
             "vertical_stiffness",
             "tyre_pressure",
         ] {
@@ -963,6 +974,7 @@ mod tests {
         car.driveline.shift_time_down = Some(0.06);
         car.driveline.clutch_capacity = Some(650.0);
         car.steering.road_wheel_lock_rad = Some(0.58);
+        car.steering.assist = Some(0.5);
         car.tyres[1].vertical_stiffness = Some(230_000.0);
         car.corners[2].tyre_pressure = Some(230_000.0);
         car.axle_geometry[0].caster = Some(0.06);
