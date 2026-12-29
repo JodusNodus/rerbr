@@ -201,7 +201,7 @@ const SIDEBAND: f32 = 0.3;
 const RUNOUT: f32 = 0.4;
 /// How far its level wanders, as [`PATCH`].
 const WANDER: f32 = 0.25;
-const GEARS: [f32; 2] = [-36.0, -31.0];
+const GEARS: [f32; 2] = [-31.0, -27.0];
 /// The pitch below which the whine is only a rumble, Hz.
 const WHINE: f32 = 350.0;
 
