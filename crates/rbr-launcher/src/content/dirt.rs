@@ -129,7 +129,9 @@ fn convert(install: &Install, pick: &Pick, tracks: &Path, cancel: &AtomicBool) -
 /// The stage's preview picture, rendered by the viewer in a scratch folder that is removed after.
 fn picture(folder: &Path, previews: &Previews) -> Result<(), String> {
     let scratch = Temp::create(&std::env::temp_dir(), "rerbr-dirt-picture")?;
-    rbr_dirt_rally::preview::render(folder, &previews.viewer, &previews.maps, &scratch.0.join("render"), &previews.env)
+    let reverse = rbr_dirt_rally::stage::is_reverse(folder);
+    let Previews { viewer, maps, env } = previews;
+    rbr_btb_writer::preview::render(folder, reverse, viewer, maps, &scratch.0.join("render"), env)
         .map(|_| ())
 }
 
@@ -230,7 +232,7 @@ mod tests {
         assert!(done[0].ok(), "{}", done[0].line());
         if previews.is_some() {
             assert_eq!(done[0].line(), format!("Added {} ({KIND}): it's in Stages", route.title));
-            assert!(home.join("tracks").join(&route.folder).join(rbr_dirt_rally::preview::FILE).is_file());
+            assert!(home.join("tracks").join(&route.folder).join(rbr_btb_writer::preview::FILE).is_file());
         }
         assert_eq!(done[0].goto, Some(Goto::Stage(route.folder.clone())));
         let tracks = home.join("tracks");

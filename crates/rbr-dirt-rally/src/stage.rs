@@ -15,6 +15,14 @@ use std::path::PathBuf;
 /// The file a conversion leaves in its stage's folder: what it was made from. It marks the stage as one of ours.
 pub const CONVERSION_FILE: &str = "dr-conversion.json";
 
+/// Whether the converted stage in `folder` runs its route's road the other way: an odd route number
+/// (`greece/ghymno_rally_01/route_1`).
+pub fn is_reverse(folder: &std::path::Path) -> bool {
+    rbr_btb_writer::preview::converted_from(folder, CONVERSION_FILE, "route")
+        .and_then(|id| id.rsplit("route_").next()?.parse::<u32>().ok())
+        .is_some_and(|n| n % 2 == 1)
+}
+
 /// What a route brings besides its course and scenery.
 #[derive(Default)]
 pub struct Source {

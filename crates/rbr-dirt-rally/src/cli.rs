@@ -104,24 +104,9 @@ fn import(args: impl Iterator<Item = String>) -> Result<(), String> {
     Ok(())
 }
 
-/// Renders `folder`'s preview with the `viewer` (default: the one beside this program) and the maps (default:
-/// `$RBR_DATA/Maps`).
+/// Makes `folder`'s preview picture ([`rbr_btb_writer::preview::render_here`]).
 fn preview_stage(folder: &Path, viewer: Option<&Path>, maps: Option<&Path>) -> Result<(), String> {
-    let viewer = match viewer {
-        Some(v) => v.to_owned(),
-        None => std::env::current_exe()
-            .map_err(|e| e.to_string())?
-            .with_file_name(format!("viewer{}", std::env::consts::EXE_SUFFIX)),
-    };
-    if !viewer.is_file() {
-        return Err(format!("no viewer at {}", viewer.display()));
-    }
-    let maps = match maps {
-        Some(m) => m.to_owned(),
-        None => std::env::var_os("RBR_DATA").map(|d| Path::new(&d).join("Maps")).ok_or("RBR_DATA is not set")?,
-    };
-    let scratch = std::env::temp_dir().join(format!("rbr-dirt-rally-preview-{}", std::process::id()));
-    let png = crate::preview::render(folder, &viewer, &maps, &scratch, &[])?;
+    let png = rbr_btb_writer::preview::render_here(folder, crate::stage::is_reverse(folder), viewer, maps)?;
     println!("{}", png.display());
     Ok(())
 }
