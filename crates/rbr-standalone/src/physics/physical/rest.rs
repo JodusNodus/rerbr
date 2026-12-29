@@ -15,8 +15,8 @@ const VOLTS_CRANKING: f32 = 10.5;
 /// The engine voice's cylinder flags (`p[8..12]`): every cylinder fires (a flag at 0 misfires). The word NGP's engine
 /// writes is the integer 1.
 pub(super) const CYLINDER_FIRES: u32 = 1;
-/// The sensitivity `S` of NGP's force curve for a car that names none (`ForceFeedbackSensitivity_NGP`, 75 to 130 across
-/// the installed packs): the curve's own scale, 100.
+/// The sensitivity `S` of NGP's force curve for a bare car: the curve's own scale, 100. A pack names its own
+/// (`ForceFeedbackSensitivity_NGP`, 75 to 130 across the installed ones), a car of ours has it from its power steering.
 const DEFAULT_SENSITIVITY: f32 = 100.0;
 /// `rad/s` per rpm (`0.1047..`), as NGP's engine init applies it to the idle speed.
 const RPM: f32 = 0.104_719_76;
@@ -69,8 +69,8 @@ impl Rest {
             "snow" => 2,
             _ => 0,
         };
-        let base =
-            rbr_ngp_car::key_value(spec, "ForceFeedbackSensitivity_NGP").map_or(DEFAULT_SENSITIVITY, |s| s as f32);
+        let base = rbr_ngp_car::key_value(spec, "ForceFeedbackSensitivity_NGP")
+            .unwrap_or(spec.steering.force_sensitivity()) as f32;
         // The caps NGP's engine init sets from the car's torque option (`MaxTorque_NGP`, whole N·m: a pack's peak torque
         // times its reference's ratio; the core's own peak without one) and the engine voice's low rpm from its idle
         // (`IdleRPM_NGP`, whole rpm): 1.3 and 13 times the torque, three quarters of the idle.
@@ -132,5 +132,8 @@ mod tests {
         // The tarmac's percentage scales the sensitivity, snow's index is 2.
         assert_eq!(Rest::of(&car, "tarmac", [100, 80, 100]).sensitivity, 80.0);
         assert_eq!(Rest::of(&car, "snow", [100, 100, 100]).surface, 2);
+        // Power steering that takes half the torque off halves the force: twice the sensitivity.
+        car.steering.assist = Some(0.5);
+        assert_eq!(Rest::of(&car, "tarmac", [100, 80, 100]).sensitivity, 160.0);
     }
 }
