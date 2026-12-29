@@ -1,13 +1,11 @@
 //! Every catalogue tyre on every kind of ground against the friction published for tyres like it
 //! (`data/tyre-ranges.csv`, `notes/tyre-realism.md`): each stays inside its range. The table:
 //! `cargo test -p rerbr-car-physics --test tyre_ranges -- --nocapture`.
-use rerbr_tyre_model::catalogue::{by_name, of, Set};
-use rerbr_tyre_model::grip::Ground;
-use rerbr_tyre_model::rig::settle;
-use rerbr_tyre_model::wheel::{Brush, Input, Surface, Tyre};
+mod common;
 
-const LOAD: f32 = 4000.0;
-const SPEED: f32 = 60.0 / 3.6;
+use common::rig::rig;
+use rerbr_tyre_model::catalogue::{of, Set};
+use rerbr_tyre_model::grip::Ground;
 
 struct Peaks {
     side: f32,
@@ -15,43 +13,10 @@ struct Peaks {
     locked: f32,
 }
 
-/// The steady friction of a warm new tyre of type `name` at its reference size on material `tag`.
+/// The steady friction of a warm new tyre of type `name` at its reference size on material `tag`, 4 kN at 60 km/h.
 fn peaks(name: &str, tag: u32) -> Peaks {
-    let ty = by_name(name).expect("a catalogue tyre");
-    let size = ty.reference_size();
-    let built = ty.build(&size);
-    let tyre = Brush::with_loose(built.compound, built.loose.expect("every type has a loose tyre"));
-    let m = rbr_formats::world::material(tag);
-    let surface = Surface {
-        class: [m.class; 2],
-        friction: [m.friction_static(); 2],
-        wetness: [m.water_factor(); 2],
-        soil_depth: [m.soil_thickness(); 2],
-        ..Surface::default()
-    };
-    let force = |deg: f32, kappa: f32| {
-        let (sin, cos) = deg.to_radians().sin_cos();
-        let radius = size.radius as f32;
-        let x = Input {
-            dt: 1.0 / 720.0,
-            load: LOAD,
-            v_forward: SPEED * cos,
-            v_left: SPEED * sin,
-            spin: (1.0 + kappa) * SPEED * cos / tyre.rolling_radius(radius),
-            radius,
-            width: size.tread_width.unwrap() as f32,
-            surface,
-            ..Input::default()
-        };
-        let f = settle(&mut tyre.clone(), &x, 720);
-        (f.left.abs() / LOAD, f.forward.abs() / LOAD)
-    };
-    // The braking peak short of 0.8 slip, where a locked wheel's own level begins.
-    Peaks {
-        side: (1..=60).map(|i| force(i as f32 * 0.5, 0.0).0).fold(0.0, f32::max),
-        brake: (1..=40).map(|i| force(0.0, i as f32 * -0.02).1).fold(0.0, f32::max),
-        locked: force(0.0, -1.0).1,
-    }
+    let r = rig(name, tag);
+    Peaks { side: r.side(), brake: r.brake(), locked: r.locked() }
 }
 
 #[test]

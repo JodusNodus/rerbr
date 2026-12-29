@@ -113,6 +113,19 @@ no_namespaces() {
     fi
 }
 
+# The locked physics outcomes (notes/verification.md) move only with a new PHYSICAL_VERSION: one that gives another value
+# than at the base, or is gone, needs it; a new outcome or another bound does not.
+physics_version() {
+    local file=data/physics-outcomes.csv list=crates/rbr-recording/src/physics.rs was now moved
+    git cat-file -e "$base:$file" 2>/dev/null || return 0 # none locked at the base
+    was=$(git show "$base:$list" | grep '^const PHYSICAL_VERSION') && now=$(grep '^const PHYSICAL_VERSION' "$list") ||
+        { echo "no PHYSICAL_VERSION in $list"; return 1; }
+    [ "$was" = "$now" ] || return 0
+    moved=$(awk -F, 'NR == FNR { now[$1] = $2; next } now[$1] != $2 { print $1 ": " $2 " -> " now[$1] }' \
+        "$file" <(git show "$base:$file")) || return 1
+    [ -z "$moved" ] || { echo "physics outcomes moved, and it is still $now"; echo "$moved"; return 1; }
+}
+
 if [ -z "${RUST_CHECK_BASE:-}" ]; then
     for ref in main origin/main; do
         git rev-parse -q --verify "$ref^{commit}" >/dev/null && break
@@ -164,6 +177,7 @@ if [ ${#tested[@]} -gt 0 ]; then
 fi
 check no-rbr-physics no_rbr_physics
 check no-namespaces no_namespaces
+check physics-version physics_version
 check no-rbr-physics-in-glue no_rbr_physics_in_glue
 input_sessions() {
     cargo build -j "$jobs" --profile gate -q -p rbr-input --bin input_check || return 1
