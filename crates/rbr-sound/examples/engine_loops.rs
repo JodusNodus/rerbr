@@ -44,10 +44,7 @@ fn render(bank: &CarBank, car: FmodCar, inside: bool, trace: &[[f32; 3]], out: &
         }
         let [_, rpm, throttle] = trace[row];
         let mut inputs = Inputs::default();
-        inputs.sound.battery = 12.0;
-        inputs.sound.engine[0] = (rpm / 9.549_296).to_bits();
-        inputs.sound.engine[1] = throttle.to_bits();
-        inputs.sound.engine[8..12].fill(1.0f32.to_bits());
+        (inputs.sound.engine.speed, inputs.sound.engine.throttle) = (rpm / 9.549_296, throttle);
         mixer.apply(&models.step(&inputs, &scene));
         block.resize(at(k + 1) - at(k), [0.0f32; 2]);
         mixer.render(&mut block);

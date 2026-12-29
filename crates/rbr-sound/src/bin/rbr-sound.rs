@@ -414,7 +414,7 @@ impl Camera {
 
 /// The load and the loops' and one-shots' columns of a `--log` line.
 fn log_line(inputs: &Inputs, commands: &[Command], fmod: Option<&rbr_sound::fmod::FmodCar>) -> String {
-    let load = rbr_sound::engine::EngineNoise::from_payload(&inputs.sound.engine, inputs.ngp.min_rpm).load;
+    let load = rbr_sound::engine::EngineNoise::of(&inputs.sound.engine).load;
     let mut cells = vec![load.to_string()];
     for voice in [Loop::Gearbox, Loop::Diff, Loop::Turbo, Loop::Wind, Loop::Siren] {
         let (gain, pitch) = commands
@@ -444,7 +444,7 @@ fn log_line(inputs: &Inputs, commands: &[Command], fmod: Option<&rbr_sound::fmod
             .sum();
         cells.push(sum.to_string());
     }
-    cells.push(inputs.sound.tyres[0][0x14].to_string());
+    cells.push(inputs.sound.wheels[0].contact.map_or(0, |on| on.surfaces[0]).to_string());
     let shots: Vec<String> = commands
         .iter()
         .filter_map(|c| match c {
@@ -489,17 +489,17 @@ fn log_line(inputs: &Inputs, commands: &[Command], fmod: Option<&rbr_sound::fmod
         }
     }
     cells.extend([wheel.to_string(), trans.to_string(), engine.to_string(), gear.join(" "), backfire.join(" ")]);
-    // SND1's throttle and misfire words, the speed, and the struts' velocities and last bump-stop hits.
+    // The throttle and the misfire, the speed, and the struts' velocities and last bump-stop hits.
     let sound = &inputs.sound;
-    cells.extend([sound.engine_f32(1), sound.engine_f32(4), sound.speed].map(|v| v.to_string()));
-    cells.extend(sound.strut_velocity.map(|v| v.to_string()));
-    cells.extend(sound.dampers.map(|d| f32::from_bits(d[2]).to_string()));
+    cells.extend([sound.engine.throttle, sound.engine.misfire, sound.speed].map(|v| v.to_string()));
+    cells.extend(sound.wheels.map(|wheel| wheel.strut_velocity.to_string()));
+    cells.extend(sound.wheels.map(|wheel| wheel.bump.to_string()));
     // The cabin's ground: the wheels' mean share of loose stone and of snow, the fastest slide, and the wheels off it.
     let wheels = commands.iter().find_map(|c| if let Command::Cabin(step) = c { Some(step.wheels) } else { None });
     let wheels = wheels.unwrap_or_default();
     let mean = |of: fn(&Wheel) -> f32| wheels.iter().map(of).sum::<f32>() / 4.0;
     let slide = wheels.iter().fold(0.0, |most: f32, w| most.max(w.slide));
-    let air = inputs.sound.tyres.iter().filter(|wheel| wheel[0x17] == 0).count() as f32;
+    let air = sound.wheels.iter().filter(|wheel| wheel.contact.is_none()).count() as f32;
     cells.extend([mean(|w| w.loose), mean(|w| w.snow), slide, air].map(|v| v.to_string()));
     cells.join(",")
 }
@@ -822,7 +822,7 @@ fn render(args: &Args, data: &Data, drive: Drive) -> Result<(), String> {
         for period in 0..periods {
             if let Some(inputs) = if period == 0 { &inputs } else { &again } {
                 if answered == 0 {
-                    eprintln!("rbr-sound: NGP's sound words {:?}", inputs.ngp);
+                    eprintln!("rbr-sound: the engine {:?}", inputs.sound.engine);
                 }
                 if let Some(verge) = &verge {
                     let mut touches = [None; rbr_sound::verge::TOUCHES];

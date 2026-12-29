@@ -16,7 +16,7 @@ use std::path::Path;
 
 use rbr_formats::data::Data;
 use rbr_recording::particles::CarDamage;
-use rbr_recording::sound::{Flat, Sound};
+use rbr_recording::sound::{Contact, Sound, Wheel};
 use rbr_sound::context::{Context, Controls, Group, Role};
 use rbr_sound::cues::{Cues, Step};
 use rbr_sound::data::CarBank;
@@ -27,7 +27,8 @@ use rbr_sound::{Scene, Sky};
 const RATE: u32 = 44100;
 const DT: f32 = 0.01;
 
-/// One step of a scene: the car's speed (m/s) and place along x, what the cues read, and the step's impacts and flat tyres.
+/// One step of a scene: the car's speed (m/s) and place along x, what the cues read, the step's impacts, and the front right
+/// tyre's share of air lost and its rim's load.
 #[derive(Default)]
 struct Moment {
     speed: f32,
@@ -37,7 +38,7 @@ struct Moment {
     rough: f32,
     tarmac: bool,
     impacts: Vec<CarDamage>,
-    flat: [Flat; 4],
+    flat: [f32; 2],
 }
 
 /// Renders `seconds` of `scene` (a moment per step, by its time) to `out`, heard `inside` the car or from a camera
@@ -55,15 +56,15 @@ fn render(bank: &CarBank, out: &Path, seconds: f32, inside: bool, scene: impl Fn
     let steps = (seconds / DT) as usize;
     for k in 0..steps {
         let m = scene(k as f32 * DT);
-        let mut sound = Sound { speed: m.speed, strut_velocity: [m.rough; 4], ..Sound::default() };
-        for block in &mut sound.tyres {
-            (block[0x14], block[0x17], block[9]) = (surface(m.tarmac), 1, m.speed.to_bits());
-        }
+        let contact = Some(Contact { surfaces: [surface(m.tarmac), 0], speed: m.speed, ..Contact::default() });
+        let mut wheels = [Wheel { contact, strut_velocity: m.rough, ..Wheel::default() }; 4];
+        [wheels[1].air_lost, wheels[1].rim_load] = m.flat;
+        let sound = Sound { speed: m.speed, wheels, ..Sound::default() };
         let car = [m.x, 0.0, 0.0];
         let listener = if inside { [m.x, 0.0, 1.0] } else { [m.x - 6.0, 0.0, 2.0] };
         let view = Scene { listener, car, inside, velocity: [m.speed, 0.0, 0.0], ..Scene::default() };
-        let (impacts, flat, context) = (&m.impacts[..], &m.flat, &m.context);
-        let at = Step { sound: &sound, impacts, flat, scene: &view, context, sky: m.sky, dt: DT };
+        let (impacts, context) = (&m.impacts[..], &m.context);
+        let at = Step { sound: &sound, impacts, scene: &view, context, sky: m.sky, dt: DT };
         let distance = if inside { 1.0 } else { 6.3 };
         mixer.apply(&[
             Command::Inside(inside),
@@ -117,10 +118,7 @@ fn damage(t: f32) -> Moment {
         Vec::new()
     };
     let body = if (4.0..9.0).contains(&t) { 0.75 } else { 0.0 };
-    let mut flat = [Flat::default(); 4];
-    if t >= 10.0 {
-        flat[1] = Flat { lost: 1.0, rim: 2000.0 };
-    }
+    let flat = if t >= 10.0 { [1.0, 2000.0] } else { [0.0; 2] };
     let speed = if t < 15.0 { 25.0 } else { (25.0 - (t - 15.0) * 6.0).max(0.0) };
     let context = Context { body, ..Context::default() };
     Moment { speed, context, rough: 0.2, tarmac: true, impacts, flat, ..Moment::default() }

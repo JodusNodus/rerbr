@@ -61,10 +61,10 @@ pub struct Physical {
     damage: Option<Damage>,
     /// The side doors, loose once the damage broke their latch.
     doors: Doors,
-    /// Seconds the starter's word stays up after the starter last turned the engine ([`STARTER_WORD_HOLD`]).
-    pub(super) starter_word: f32,
-    /// Seconds the gear-change word stays up after a gear went in or out ([`GEAR_WORD_HOLD`]).
-    pub(super) gear_word: f32,
+    /// Seconds the sound hears the starter for after it last turned the engine ([`STARTER_HOLD`]).
+    pub(super) starter: f32,
+    /// Seconds the sound hears a shift for after a gear went in or out ([`SHIFT_HOLD`]).
+    pub(super) shift: f32,
     /// The driver in the seat, for the picture.
     pub(super) seat: Seat,
     /// The outside assistance (the call for help, the fall rescue) the game's step runs ([`super::game::PhysicalStep`]).
@@ -114,8 +114,8 @@ impl Physical {
             impacts: Vec::new(),
             damage: None,
             doors: Doors::default(),
-            starter_word: 0.0,
-            gear_word: 0.0,
+            starter: 0.0,
+            shift: 0.0,
             seat: Seat::default(),
             rescue: Rescue::default(),
             character_hit: false,
@@ -303,7 +303,7 @@ impl Physical {
         self.hint = self.line.progress(self.pose().position, hint);
         self.control = CarControl::default();
         self.aids.reset();
-        self.gear_word = 0.0;
+        self.shift = 0.0;
         self.seat = Seat::default();
     }
 
@@ -339,9 +339,8 @@ impl Physical {
                 damage.kill_engine();
             }
         }
-        self.starter_word =
-            if self.car.drive().cranking { STARTER_WORD_HOLD } else { (self.starter_word - dt).max(0.0) };
-        self.gear_word = if self.car.drive().gear != gear { GEAR_WORD_HOLD } else { (self.gear_word - dt).max(0.0) };
+        self.starter = if self.car.drive().cranking { STARTER_HOLD } else { (self.starter - dt).max(0.0) };
+        self.shift = if self.car.drive().gear != gear { SHIFT_HOLD } else { (self.shift - dt).max(0.0) };
         if let Some(contacts) = self.contacts.as_mut() {
             let hit = contacts.step(dt, &mut self.car, world);
             self.character_hit |= hit.character_hit;
@@ -421,7 +420,7 @@ impl Physical {
         }
     }
 
-    /// The engine fires and damage speech codes the impacts raised since the last picture (SND1's words).
+    /// The engine fires and damage speech codes the impacts raised since the last picture (SND1's events).
     pub fn take_damage_emits(&mut self) -> (u32, u32) {
         self.damage.as_mut().map_or((0, 0), Damage::take_emits)
     }
@@ -506,14 +505,13 @@ impl Physical {
     }
 }
 
-/// Ours (G, presentation): how long the sound's starter word stays up after the starter last turned the engine, s. The
-/// starter spins the dead engine to cranking speed in about 25 ms, shorter than a live frame can be (a picture reads
-/// the word once), so the word would be missed.
-const STARTER_WORD_HOLD: f32 = 0.1;
+/// Ours (G, presentation): how long the sound hears the starter after it last turned the engine, s. It spins the dead
+/// engine to cranking speed in about 25 ms, shorter than a live frame can be, so a picture would miss it.
+const STARTER_HOLD: f32 = 0.1;
 
-/// Ours (G, presentation): how long the sound's gear-change word stays up after the gear changed, s: long enough for the
-/// next picture to read it (a step is shorter than a picture), gone before the next shift, whose click is its rise.
-const GEAR_WORD_HOLD: f32 = 0.03;
+/// Ours (G, presentation): how long the sound hears a shift after the gear changed, s: long enough for the next picture
+/// to read it (a step is shorter than a picture), gone before the next shift, whose click is its rise.
+const SHIFT_HOLD: f32 = 0.03;
 
 #[cfg(test)]
 mod tests {
@@ -610,8 +608,8 @@ mod tests {
         let mut car = physical(&spec, start);
         car.place(Some((&mut WallPlane::new(None), STEP)));
         let (sound, at) = (car.sound(), car.pose().position);
-        for (k, block) in sound.tyres.iter().enumerate() {
-            let [x, y, z] = std::array::from_fn(|i| f32::from_bits(block[0xc + i]));
+        for (k, wheel) in sound.wheels.iter().enumerate() {
+            let [x, y, z] = wheel.at;
             // Forward is -y, left +x.
             let (left, ahead) = (x - at[0], at[1] - y);
             assert!((0.6..0.9).contains(&(left * if k % 2 == 0 { 1.0 } else { -1.0 })), "{k}: {left}");
@@ -620,8 +618,8 @@ mod tests {
         }
     }
 
-    /// A shift raises the sound's gear-change word for a moment, and braking moves the driver's head forward in the frame's
-    /// seat words; a placement leaves neither.
+    /// A shift is in the sound for a moment, and braking moves the driver's head forward in the frame's seat words; a
+    /// placement leaves neither.
     #[test]
     fn a_shift_clicks_once_and_braking_moves_the_driver() {
         let Some(spec) = checks_spec() else { return };
@@ -630,7 +628,7 @@ mod tests {
         let mut car = physical(&spec, start);
         let mut world = WallPlane::new(None);
         let dt = 1.0 / 720.0;
-        let click = |car: &Physical| f32::from_bits(car.sound().drivetrain[8]);
+        let click = |car: &Physical| car.sound().driveline.shift;
         let head = |car: &Physical| {
             rbr_recording::read_f32(&car.frame_bytes(), super::super::payload::CAR_SEAT_HEAD + 4).unwrap()
         };
@@ -667,7 +665,7 @@ mod tests {
         assert!((1.0..4.7).contains(&oil.pressure), "an idling engine's: {oil:?}");
         let volts = dash.battery * rbr_recording::sound::BATTERY_SCALE;
         assert!((volts - 13.8).abs() < 1e-4 && (car.sound().battery - volts).abs() < 1e-4, "{volts}");
-        car.starter_word = STARTER_WORD_HOLD;
+        car.starter = STARTER_HOLD;
         assert!((car.volts() - 10.5).abs() < 1e-4, "the starter pulls it down");
     }
 

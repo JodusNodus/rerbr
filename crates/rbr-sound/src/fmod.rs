@@ -14,10 +14,10 @@
 //!
 //! The parameters, as NGP's FMOD daemon sets them (`NgpFmodDaemon.exe` 7.4, `FUN_004092f0`, from the block `NGP.dll`
 //! `FUN_100b3470` fills from each `EngineNoise` emit in app states 1 and 8; rbr-recomp `notes/sound.md` 14): `rpms` the engine
-//! rpm, `throttle` the engine's throttle; `exhaustpop` the misfire word `p[4]` from 0.9 up, else 0; `startup` 1
-//! while the engine is stopped (`CCarSound +0x41924`) and the starter word (drivetrain `p[9]`, `+0x418f0`) is above
-//! 0, with `battery` that word (it keeps its last value otherwise); `car_speed` the car's speed in km/h, 0 under 1;
-//! the transmission's `wheel_speed` the drive's speed (FMB1, block +0x30) and each of the four `wheel` events'
+//! rpm, `throttle` the engine's throttle; `exhaustpop` the misfire from 0.9 up, else 0; `startup` 1 while the engine
+//! is stopped (`CCarSound +0x41924`) and the starter turns it (`+0x418f0`), with `battery` how strongly (it keeps its
+//! last value otherwise); `car_speed` the car's speed in km/h, 0 under 1;
+//! the transmission's `wheel_speed` the drive's speed (block +0x30) and each of the four `wheel` events'
 //! `wheel_speed` its wheel's (block +0x38..+0x44), with `brake` the car's +0x860 (block +0x10); `gear` the gear - 1
 //! and `state` a random 0.6-1.0 on the update of a shift up, 0.1-0.5 down, else 0; `fluctuation` on the engine
 //! events and the transmission, 1 on a shift, falling to 0 over the event's `fluctuation_length` (a shift waits,
@@ -53,7 +53,7 @@ use lewton::audio::{read_audio_packet, PreviousWindowRight};
 use lewton::header::{read_header_ident, read_header_setup};
 use rbr_formats::fmod::{self, interpolate, Bank, Bus, Layer, Property, Sample};
 use rbr_formats::fmod_ini::Volumes;
-use rbr_recording::sound::{FmodBlock, Inputs, Sound, MODEL_ANTI_LAG};
+use rbr_recording::sound::{Inputs, Sound};
 
 use crate::car::{blow_off_volume, turbo_level, BLOW_OFF_CAP, BLOW_OFF_RISE};
 use crate::data::{mono, Wave};
@@ -134,7 +134,7 @@ pub const MUTED: f32 = 0.003;
 /// (`0x10173210`, which NGP patches in at 0x4ae62d for 0x795e94's 0.001) and its volume (`0x10173214`, patched in at
 /// 0x4d34e7 for 0.9), turned down with the other muted voices.
 const GEAR_CLICK: (f32, f32) = (1.0, MUTED);
-/// The misfire word's threshold for `exhaustpop` (daemon 0x4098d6).
+/// The misfire's threshold for `exhaustpop` (daemon 0x4098d6).
 const EXHAUST_POP: f32 = 0.9;
 /// `exhaustpop` for an engine model's anti-lag pop ([`FmodCar::model_pop`]): inside the banks' backfire regions
 /// (0.9 to 1).
@@ -303,14 +303,14 @@ pub struct Params {
     pub exhaust_pop: f32,
     pub startup: f32,
     pub battery: f32,
-    /// The gear events' `gear` (`None`: not known, without FMB1) and `state`.
+    /// The gear events' `gear` (`None`: NGP sends the daemon none) and `state`.
     pub gear: Option<f32>,
     pub state: f32,
     /// The wheels' `brake`.
     pub brake: f32,
-    /// The transmission's and each wheel's `wheel_speed`, km/h (`None`: not known, the car's speed instead).
-    pub transmission_kmh: Option<f32>,
-    pub wheels_kmh: Option<[f32; 4]>,
+    /// The transmission's and each wheel's `wheel_speed`, km/h.
+    pub transmission_kmh: f32,
+    pub wheels_kmh: [f32; 4],
     /// The `fluctuation` of [`FLUCTUATING`].
     pub fluctuation: [f32; 3],
 }
@@ -322,12 +322,8 @@ impl Params {
             ("rpms", _) => self.rpm,
             ("throttle", _) => self.throttle,
             ("boost", _) => self.boost,
-            ("wheel_speed" | "drivetrain_speed", Some(Role::Transmission)) => {
-                self.transmission_kmh.unwrap_or(self.speed_kmh)
-            }
-            ("wheel_speed" | "speed", Some(Role::Wheel(k))) => {
-                self.wheels_kmh.map_or(self.speed_kmh, |w| w[usize::from(k)])
-            }
+            ("wheel_speed" | "drivetrain_speed", Some(Role::Transmission)) => self.transmission_kmh,
+            ("wheel_speed" | "speed", Some(Role::Wheel(k))) => self.wheels_kmh[usize::from(k)],
             ("wheel_speed" | "speed" | "car_speed" | "Speed", _) => self.speed_kmh,
             ("Distance", _) => self.distance,
             ("Event Cone Angle", _) => self.cone_angle,
@@ -346,9 +342,9 @@ impl Params {
         })
     }
 
-    /// From one step's sound inputs, NGP's block values (FMB1) and the camera.
-    pub fn new(sound: &Sound, block: Option<&FmodBlock>, scene: &Scene) -> Params {
-        let e = |i: usize| sound.engine_f32(i);
+    /// From one step's sound inputs and the camera.
+    pub fn new(sound: &Sound, scene: &Scene) -> Params {
+        let engine = &sound.engine;
         let to_camera: [f32; 3] = std::array::from_fn(|i| scene.listener[i] - scene.car[i]);
         let distance = to_camera.iter().map(|v| v * v).sum::<f32>().sqrt();
         let speed = scene.velocity.iter().map(|v| v * v).sum::<f32>().sqrt();
@@ -359,16 +355,16 @@ impl Params {
             cos.clamp(-1.0, 1.0).acos().to_degrees()
         };
         Params {
-            rpm: e(0).max(0.0) * RPM_PER_RAD_S,
-            throttle: e(1).clamp(0.0, 1.0),
+            rpm: engine.speed.max(0.0) * RPM_PER_RAD_S,
+            throttle: engine.throttle.clamp(0.0, 1.0),
             boost: turbo_level(sound),
             speed_kmh: kmh(sound.speed),
             distance,
             cone_angle,
-            exhaust_pop: if (EXHAUST_POP..MODEL_ANTI_LAG).contains(&e(4)) { e(4) } else { 0.0 },
-            brake: block.map_or(0.0, |b| b.brake),
-            transmission_kmh: block.map(|b| kmh(b.transmission_speed)),
-            wheels_kmh: block.map(|b| b.wheel_speeds.map(kmh)),
+            exhaust_pop: if engine.misfire >= EXHAUST_POP { engine.misfire } else { 0.0 },
+            brake: sound.brake,
+            transmission_kmh: kmh(sound.driveline.road_speed),
+            wheels_kmh: sound.wheels.map(|wheel| kmh(wheel.rim_speed)),
             ..Params::default()
         }
     }
@@ -777,30 +773,30 @@ impl FmodCar {
         // and `state` 0, and set nothing else (0x408927-0x4089fb); no 3D attributes.
         let orbit = !sent && !held;
         let mut params = if orbit {
-            let rpm = inputs.ngp.idle_rpm;
+            let rpm = sound.engine.idle_rpm;
             Params { rpm, gear: Some(0.0), ..Params::default() }
         } else {
-            Params::new(sound, inputs.block.as_ref(), scene)
+            Params::new(sound, scene)
         };
         if self.model_pop {
             params.exhaust_pop = MODEL_POP;
         }
-        let starter = sound.drivetrain_f32(9);
+        let starter = sound.engine.starter;
         let startup = stopped && starter > 0.0;
         if startup {
             self.battery = starter;
         }
         params.battery = self.battery;
         params.startup = f32::from(u8::from(startup && !orbit));
-        let flow = sound.engine_f32(6);
+        let flow = sound.engine.blow_off;
         // As the 1.02 valve (`crate::car`): a rise past twice the last step's flow.
         let blow_off = self.turbo_flow * BLOW_OFF_RISE < flow;
         self.turbo_flow = if blow_off { flow.min(BLOW_OFF_CAP) } else { flow };
         if !orbit {
             params.valve = blow_off_volume(flow);
         }
-        if let Some(block) = inputs.block.filter(|_| sent) {
-            let (gear, state) = self.shift(block.gear, rbr_recording::STEP_SECONDS);
+        if sent {
+            let (gear, state) = self.shift(sound.driveline.gear, rbr_recording::STEP_SECONDS);
             (params.gear, params.state) = (Some((gear - 1) as f32), state);
         }
         params.fluctuation = self.fluctuation;
@@ -900,7 +896,7 @@ mod tests {
     use super::*;
     use crate::world::Scene;
     use rbr_formats::fmod::{AutoPitch, Automation, Region};
-    use rbr_recording::sound::NgpSound;
+    use rbr_recording::sound::{Driveline, Engine, Sound, Wheel};
 
     #[test]
     fn the_setup_headers_are_the_ones_the_formats_crate_lists() {
@@ -1000,10 +996,8 @@ mod tests {
     }
 
     fn sound(misfire: f32, starter: f32, speed: f32) -> Inputs {
-        let mut s = Sound { speed, ..Sound::default() };
-        s.engine[4] = misfire.to_bits();
-        s.drivetrain[9] = starter.to_bits();
-        Inputs { sound: s, ..Inputs::default() }
+        let engine = Engine { misfire, starter, ..Engine::default() };
+        Inputs { sound: Sound { speed, engine, ..Sound::default() }, ..Inputs::default() }
     }
 
     #[test]
@@ -1038,7 +1032,8 @@ mod tests {
         assert_eq!(shots(&step(&mut car, &pop, true)), 0, "paused while the engine is stopped");
         assert_eq!(shots(&step(&mut car, &pop, false)), 1);
         // An engine model's anti-lag word is no misfire: the backfire plays its pops (`model_pop`) alone.
-        let anti_lag = sound(MODEL_ANTI_LAG, 0.0, 20.0);
+        let mut anti_lag = sound(0.0, 0.0, 20.0);
+        anti_lag.sound.engine.anti_lag = true;
         assert_eq!(shots(&step(&mut car, &anti_lag, false)), 0);
         car.model_pop = true;
         assert_eq!(shots(&step(&mut car, &anti_lag, false)), 1);
@@ -1171,9 +1166,9 @@ mod tests {
         Region { param, start, end }
     }
 
-    /// Inputs whose FMB1 block has the drive state's gear `gear`.
     fn in_gear(gear: i32) -> Inputs {
-        Inputs { block: Some(FmodBlock { gear, ..FmodBlock::default() }), ..Inputs::default() }
+        let driveline = Driveline { gear, ..Driveline::default() };
+        Inputs { sound: Sound { driveline, ..Sound::default() }, ..Inputs::default() }
     }
 
     #[test]
@@ -1260,14 +1255,14 @@ mod tests {
             roles,
             [None, None, Some(Role::Wheel(0)), Some(Role::Wheel(0)), Some(Role::Wheel(1)), Some(Role::Wheel(1))]
         );
-        let block = FmodBlock {
+        let sound = Sound {
+            speed: 20.0,
             brake: 0.5,
-            transmission_speed: -10.0,
-            wheel_speeds: [10.0, 0.2, 0.0, 0.0],
-            ..FmodBlock::default()
+            driveline: Driveline { road_speed: -10.0, ..Driveline::default() },
+            wheels: [10.0, 0.2, 0.0, 0.0].map(|rim_speed| Wheel { rim_speed, ..Wheel::default() }),
+            ..Sound::default()
         };
-        let sound = Sound { speed: 20.0, ..Sound::default() };
-        let params = Params::new(&sound, Some(&block), &Scene::default());
+        let params = Params::new(&sound, &Scene::default());
         let at = |name, role| params.by_name(name, role);
         assert_eq!(at("wheel_speed", Some(Role::Wheel(0))), Some(36.0));
         assert_eq!(at("wheel_speed", Some(Role::Wheel(1))), Some(0.0), "under 1 km/h");
@@ -1282,11 +1277,11 @@ mod tests {
         assert_eq!(car.gear_click(), Some(GEAR_CLICK));
         assert_eq!(self::car(Vec::new(), &[], vec![Role::Gear(true)]).gear_click(), None);
         let mut sound = Sound::default();
-        sound.drivetrain[8] = 0.5f32.to_bits();
+        sound.driveline.shift = 0.5;
         let clicks = |gear_click| {
             let mut car = crate::car::Car::default();
             car.gear_click = gear_click;
-            let out = car.step(&sound, true, &NgpSound::default(), false);
+            let out = car.step(&sound, true, false);
             out.iter().filter(|c| matches!(c, Command::Shot { shot: crate::voice::Shot::GearChange, .. })).count()
         };
         assert_eq!((clicks(None), clicks(Some(GEAR_CLICK))), (1, 0));
@@ -1298,8 +1293,7 @@ mod tests {
         let slots = vec![slot(Role::Engine(false), idle.clone()), slot(Role::Engine(true), idle)];
         let mut car = car(slots, &["rpms"], vec![Role::Engine(false), Role::Engine(true)]);
         let mut inputs = sound(0.0, 0.0, 0.0);
-        inputs.sound.engine[0] = (5000.0 / RPM_PER_RAD_S).to_bits();
-        inputs.ngp = NgpSound { gear_load_cap: 600.0, diff_load_cap: 6000.0, min_rpm: 750.0, idle_rpm: 1000.0 };
+        (inputs.sound.engine.speed, inputs.sound.engine.idle_rpm) = (5000.0 / RPM_PER_RAD_S, 1000.0);
         let mut gains = |sent| -> Vec<f32> {
             car.step(&inputs, &Scene::default(), false, sent)
                 .iter()
@@ -1326,7 +1320,7 @@ mod tests {
             car(vec![bang, never, slot(Role::Engine(false), vec![region(0, 0.0, 9000.0)])], &["rpms"], present);
         let mut at = |rpm: f32| {
             let mut inputs = sound(0.0, 0.0, 0.0);
-            inputs.sound.engine[0] = (rpm / RPM_PER_RAD_S).to_bits();
+            inputs.sound.engine.speed = rpm / RPM_PER_RAD_S;
             car.step(&inputs, &Scene::default(), false, true)
         };
         let out = at(1000.0);
@@ -1352,11 +1346,11 @@ mod tests {
                 _ => None,
             })
         };
-        pop.sound.engine[1] = 0.5f32.to_bits();
+        pop.sound.engine.throttle = 0.5;
         let out = car.step(&pop, &Scene::default(), false, true);
         assert!(matches!(out[..], [Command::FmodShot { slot: Some(0), gain: 0.5, .. }, ..]), "{out:?}");
         assert_eq!(tracked(&car.step(&pop, &Scene::default(), false, true)), None, "unchanged");
-        pop.sound.engine[1] = 0.25f32.to_bits();
+        pop.sound.engine.throttle = 0.25;
         assert_eq!(tracked(&car.step(&pop, &Scene::default(), false, true)), Some(0.25));
     }
 

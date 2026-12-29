@@ -2,8 +2,6 @@
 //! give the physical car's pictures (the wheel force's surface index and sensitivity, the sound's tooth counts and
 //! caps, the sensors' healthy values). Nothing here reads NGP's image.
 
-use rbr_recording::sound::NgpSound;
-
 /// The brake count a healthy car reports, which the dash's brake lamp reads (`Sample9800`): ours has no brake to fail.
 pub(super) const SENSOR_BRAKES: u32 = 1;
 /// The electrical system's voltage while the engine charges it, with the engine stopped and while the starter turns it
@@ -12,9 +10,6 @@ pub(super) const SENSOR_BRAKES: u32 = 1;
 const VOLTS_CHARGING: f32 = 13.8;
 const VOLTS_STOPPED: f32 = 12.4;
 const VOLTS_CRANKING: f32 = 10.5;
-/// The engine voice's cylinder flags (`p[8..12]`): every cylinder fires (a flag at 0 misfires). The word NGP's engine
-/// writes is the integer 1.
-pub(super) const CYLINDER_FIRES: u32 = 1;
 /// The sensitivity `S` of NGP's force curve for a bare car: the curve's own scale, 100. A pack names its own
 /// (`ForceFeedbackSensitivity_NGP`, 75 to 130 across the installed ones), a car of ours has it from its power steering.
 const DEFAULT_SENSITIVITY: f32 = 100.0;
@@ -55,9 +50,12 @@ pub struct Rest {
     pub surface: u32,
     /// The wheel force curve's sensitivity `S` after the player's percentage for the surface.
     pub sensitivity: f32,
-    /// NSD1: the gear and diff whine caps, the engine voice's low rpm and the idle rpm.
-    pub sound: NgpSound,
-    /// SND1 `p[3]` of the drivetrain: the final drive's crown wheel's teeth, from its ratio.
+    /// The speed the engine idles at, and the one under which it does not run, rpm.
+    pub idle_rpm: f32,
+    pub min_rpm: f32,
+    /// The torques the gearbox and the final drive whine loudest at, N m.
+    pub whine: [f32; 2],
+    /// The final drive's crown wheel's teeth, from its ratio.
     pub diff_teeth: u32,
 }
 
@@ -71,7 +69,7 @@ impl Rest {
         };
         let base = rbr_ngp_car::key_value(spec, "ForceFeedbackSensitivity_NGP")
             .unwrap_or(spec.steering.force_sensitivity()) as f32;
-        // The caps NGP's engine init sets from the car's torque option (`MaxTorque_NGP`, whole N·m: a pack's peak torque
+        // The torques NGP's engine init sets from the car's torque option (`MaxTorque_NGP`, whole N·m: a pack's peak torque
         // times its reference's ratio; the core's own peak without one) and the engine voice's low rpm from its idle
         // (`IdleRPM_NGP`, whole rpm): 1.3 and 13 times the torque, three quarters of the idle.
         let peak = || spec.engine.torque.as_ref().and_then(|c| c.peak()).map(|(y, _)| y);
@@ -82,7 +80,9 @@ impl Rest {
         Rest {
             surface: index,
             sensitivity: rbr_world::ffb_curve::sensitivity(base, index, percent),
-            sound: NgpSound { gear_load_cap: cap, diff_load_cap: cap * 10.0, min_rpm: misfire / RPM, idle_rpm: idle },
+            idle_rpm: idle,
+            min_rpm: misfire / RPM,
+            whine: [cap, cap * 10.0],
             diff_teeth: spec.driveline.final_drive.map_or(0, crown_teeth),
         }
     }
@@ -91,7 +91,14 @@ impl Rest {
 impl Default for Rest {
     /// A car on tarmac with the curve's own sensitivity and the sound's exe defaults, for the tests' bare cars.
     fn default() -> Rest {
-        Rest { surface: 1, sensitivity: DEFAULT_SENSITIVITY, sound: NgpSound::default(), diff_teeth: 0 }
+        Rest {
+            surface: 1,
+            sensitivity: DEFAULT_SENSITIVITY,
+            idle_rpm: 0.0,
+            min_rpm: 500.0,
+            whine: [600.0, 6000.0],
+            diff_teeth: 0,
+        }
     }
 }
 
@@ -127,8 +134,8 @@ mod tests {
         car.driveline.final_drive = Some(4.0);
         let rest = Rest::of(&car, "gravel", [100, 100, 100]);
         assert_eq!((rest.surface, rest.sensitivity), (0, 100.0));
-        assert_eq!((rest.sound.gear_load_cap, rest.sound.diff_load_cap), (260.0, 2600.0));
-        assert_eq!((rest.sound.idle_rpm, rest.sound.min_rpm.round()), (1000.0, 750.0));
+        assert_eq!(rest.whine, [260.0, 2600.0]);
+        assert_eq!((rest.idle_rpm, rest.min_rpm.round()), (1000.0, 750.0));
         // The tarmac's percentage scales the sensitivity, snow's index is 2.
         assert_eq!(Rest::of(&car, "tarmac", [100, 80, 100]).sensitivity, 80.0);
         assert_eq!(Rest::of(&car, "snow", [100, 100, 100]).surface, 2);

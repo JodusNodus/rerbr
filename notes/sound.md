@@ -8,8 +8,18 @@ carry formulas and constants. Detail: rbr-recomp `notes/sound.md`, `notes/marks-
 
 Layers in `lib.rs` (models, mixer, `device`, `Player`), the mixer's rules in `mixer/mod.rs` (queue, limit, master
 gain, limiter, ours-divergences), distances in `world.rs`. Ours on top: the frame's `Context` from the host, the
-extras' table and the cues that play them ("Extras, cues and the frame context"). The model is NGP 7.4.778's (`Inputs::ngp`); FMOD banks are
+extras' table and the cues that play them ("Extras, cues and the frame context"). The model is NGP 7.4.778's; FMOD banks are
 modelled only for cars that have one (`fmod`). The pipeline never writes physics or gameplay state.
+
+**One record of the car, whatever drives it** (2026-12-29): SND1 (`rbr_recording::sound::Sound`) carries named values in real units: the
+engine, the driveline (each pair of gears its speed, teeth and load, 1 the loudest it whines), each wheel (its place, its contact with
+the ground, strut, broken parts, lost air, rim load), brake, voltage, coolant. The physical car fills it from its own state
+(`physical/payload.rs` `sound`), NGP's words become it in one place (`rbr_physics::step::read::sound_record`), and `rbr-sound` cannot
+tell which it was. A new thing to hear of the car is a field there and a line in each writer, not a word borrowed from 1.02's payloads
+and not a record of its own (NSD1 and FMB1 were folded in). `Contact::slide` is 0 rolling, 1 at the peak of the grip, 2 sliding: 1.02's
+grip word is `0.75 * slide + 0.5`, and thresholds given in it below are kept in slides in `tyre.rs`. Checked on 14 drives of both cars:
+the same samples as from the raw words, then at most one 16-bit step off (six on one `--retail` drive, 1.02's whole-number level rounding
+the other way) with the thresholds in slides.
 
 - Sound limit evidence: tanner in the car plays 1431 of 1607 gravel hits at 32 against 604 at 16 (not in code).
 - A gain is `SOUNDDEF` volume times amp times a player option (ours: a lever, "Volumes"); volumes are linear amplitude (`SetVol` 0x4d2740).
@@ -249,7 +259,7 @@ Mechanics in `engine.rs` (inputs, bank, slew, crossfade, grains, `MixScale`, out
   transmission lies 6 to 16 dB under its engine. Now 4 to 5 dB under. The physical car's pinion teeth come from pairs of 49 (`physical::rest::pinion_teeth`; the
   median of 118 NGP packs). The nearest fraction to each ratio alone jumped between gears: the A110's whine went from 630 Hz in
   3rd to 1313 Hz in 4th, 7 dB over the engine there; now 973 and 1050 Hz, 6 and 3 dB under it (a replay, in the car).
-- The final drive's tooth word (SND1 `p[3]`) is its crown wheel's: it goes with the driven wheels' spin (`+0x9d4`, the final drive's row's
+- The final drive's teeth are its crown wheel's: they go with the driven wheels' spin (`+0x9d4`, the final drive's row's
   gear; 1.02's 9 to 35). Until 2026-12-28 the physical car sent the pinion's 8 or 9, so every car's final drive whined four to five times too
   low, at 80 to 150 Hz. The level is as it was (0.1 LU).
 - All 8 cars use `subaru.eng`; four of the other `.eng` files cannot load in 1.02 (not in code).
@@ -269,27 +279,22 @@ Mechanics in `engine.rs` (inputs, bank, slew, crossfade, grains, `MixScale`, out
   (35_N, 22_N, 4x up to 1.2 on Mont Blanc's walls), 0.1 on 66_E (80 % open) and 0.4-0.8 elsewhere, against 1.02's 1;
   every retail stage but map 69 has scenery.
 
-- The engine payload's turbo words (1.02 `Sim7D30` 0x517d30): `p[2]` the shaft speed (rad/s), `p[3]` the charge
+- 1.02's engine payload's turbo words (`Sim7D30` 0x517d30): `p[2]` the shaft speed (rad/s), `p[3]` the charge
   over the air, `p[6]` the blow-off flow `(charge - air) * lift * 0.05` and `p[7]` the blow-off valve's lift (state
   `+0x48`, up to def `+0x68` `TurboBlowOffCoefficient_NGP`, from def `+0x48`/`+0x58` the min/max blow-off pressures;
   NGP keys at `+0x3c`/`+0x4c`/`+0x5c`, values `+0xc` on). Nothing reads `p[7]`; rbr-recomp names it the wastegate,
   but the wastegate is def `+0x78`-`+0x98` and does not reach the payload.
-- With an engine model set (ReRBR experimental physics) the live picture writes those words from the model's
-  telemetry (`rbr-standalone` `live/picture.rs` `model_turbo`; the 1.02 sim's turbo runs beside the model unaware of
-  its boost): `p[2]` its shaft speed times 0.78 (the 1.02 sim's over the model's, 0.79 at the median and 0.78 at the
-  99th percentile, Fiesta Rally2 on track-11_O, 90 s of autopilot, both read from the same run), `p[3]` its boost
-  over the air (the two already agree: medians 1.54 and 1.62), `p[7]` its valve opening times 1e-4 (the Fiesta
-  Rally2's lift, its `p[7]` with the valve open) and `p[6]` the 1.02 formula on those; `p[4]`
-  `rbr_recording::sound::MODEL_ANTI_LAG` (2.0) while the model's anti-lag runs, the 1.02 sim's misfire word
-  otherwise. The 1.02 sim's misfire level is `min(rate * 50, 1)` (`misfire_roll`), so above 1 is only ever the model;
-  the NGP drive below gives at most 0.09. The NGP profile's SND1 is unchanged (tested). Same drive, 90 s: blow-offs 16
-  against 7 from the 1.02 sim. The headless trace carries only `p[0]`, so it needs no change.
+- The physical car's come from its engine model's telemetry (`physical/payload.rs` `with_turbo`): the shaft speed times 0.78 (the
+  1.02 sim's over the model's, 0.79 at the median and 0.78 at the 99th percentile, Fiesta Rally2 on track-11_O, 90 s of autopilot, both
+  read from the same run), the boost over the air (the two already agree: medians 1.54 and 1.62), the blow-off flow by the 1.02
+  formula on the valve's opening times 1e-4 (the Fiesta Rally2's lift with the valve open), and whether its anti-lag runs. Same
+  drive, 90 s: blow-offs 16 against 7 from the 1.02 sim.
 - Anti-lag under the model (ours, realism, 2026-11-07; `exhaust::AntiLag`, `fmod::FmodCar::model_pop`): one source of
-  pops. From the first `MODEL_ANTI_LAG` word on, the crackle plays one burst of 0.3-0.7 s (`BURST`) each time
+  pops. From its first run on, the crackle plays one burst of 0.3-0.7 s (`BURST`) each time
   the model's anti-lag starts, and only then (a lift no longer fires it), 0.1-0.35 s apart (`GAP`), at the
   misfire pops' gain (`ALS_GAIN` 1, 1.6 since 2026-12-07; user 2026-11-07: the real rate and level, 0.04-0.25 s for as long as anti-lag
   ran at 2.5 times, were too much to listen to); the
-  word is no misfire (no 1.02 pop, bang or run from it) and ends a misfire's pop run; an FMOD bank's backfire plays
+  anti-lag is no misfire (no 1.02 pop, bang or run from it) and ends a misfire's pop run; an FMOD bank's backfire plays
   each of those pops (`exhaustpop` 0.95 on its step, 0 between). A bank whose backfire event has no instruments
   leaves those pops unmuted on the 1.02 voices (user decision 2026-11-07; NGP's mute stands for everything else),
   unless its off-throttle engine recordings crackle of their own (`fmod::CRACKLE_SPREAD`: 5 ms level at p95 over
@@ -881,7 +886,7 @@ impreza03 chase, 60 s each); now the install's bank has them all ("Ours for ever
   at their loudest and 20 in the car: left.
 - The beds out on the stage (woods, spectators, rain: `LoopVoice::bed`) play in stretches from here and there in their recording, each
   faded into the next over 0.4 s (2026-12-29): the woods' 14 s of birds came round some 20 times a stage in the same order.
-- **A flat tyre** (2026-12-29; the physical car's alone, from TYR1's lost air and PEV1's rim loads. NGP cuts no tyre: its "lost" one is a worn tread,
+- **A flat tyre** (2026-12-29; the physical car's alone, from each wheel's lost air and rim load. NGP cuts no tyre: its "lost" one is a worn tread,
   which burst and ground here before). Onboards with a flat, measured against the same car whole: at racing speed (three) no change on tarmac
   and 1 to 2 dB at 4 kHz on gravel, no beat down to 14 dB under the car; the bang is at the hit itself (one clip). After some 3 km the tyre is
   in rags: slow and off the throttle the car's sound swings with every turn of the wheel, 3 to 4 dB at 40-350 Hz and 4 to 8 dB over 1 kHz, a
@@ -915,8 +920,7 @@ thump 11 dB over its idle, and a gear change or backfire after a silence began a
 - `rbr-sound --replay X --car-bank Y` plays one drive with another car's sound: how those were compared.
 - Checked: gvrc's C2 S1600 bank loads (not in code).
 - Checked: all 63 banks on this machine (57 RSF, 6 gvrc) carry `event:/wheel` with 2-4 layers over `brake`
-  and `wheel_speed` (2026-11-04); its four instances play with per-wheel speeds and brake from FMB1, the car
-  speed when the block is missing. Renders of pack cars with banks (Focus Mk II RS WRC 2006 on drive2/5,
+  and `wheel_speed` (2026-11-04); its four instances play with per-wheel speeds and the brake. Renders of pack cars with banks (Focus Mk II RS WRC 2006 on drive2/5,
   Fiesta rally3 evo and DS3 R1 on the tanner drive, Evo IX on rsf-test1/1; `/tmp/car-pack-sound/`, not kept)
   command the wheel loops every driving step (`--log`'s `fmod_wheel`) and the solo-`fmod` mix matches the full
   mix, engine-dominated as Sound-C measured the original's.

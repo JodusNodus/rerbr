@@ -8,8 +8,8 @@ use rbr_formats::eng;
 
 /// rad/s to rpm (0x7319a4).
 const RPM_PER_RAD_S: f32 = 9.549_296;
-/// The rpm the slew target is clamped to (0x731cd4, 0x731cd8); below the low one the engine voice stops. NGP reads
-/// the low one from NGP.dll (`rbr_recording::sound::NgpSound::min_rpm`; the exe's is 500).
+/// The rpm the slew target is clamped to (0x731cd4, 0x731cd8); below the low one the engine voice stops. The low one is
+/// the car's (`rbr_recording::sound::Engine::min_rpm`; the exe's is 500).
 pub const MAX_RPM: f32 = 9000.0;
 /// The rpm the engine voice follows. Ours: the original clamps at [`MAX_RPM`] (0x731cd4), so a car revving past it
 /// stops rising in pitch. Above the highest bank the voice plays that bank alone ([`crossfade`]) and only the firing
@@ -31,7 +31,7 @@ const FIRINGS_PER_RPM: f32 = 0.033_333_335;
 /// The gain of a misfiring chunk (`M7b0`).
 const MISFIRE_GAIN: f32 = 0.25;
 
-/// What `CCarSound::M6a0` (0x4b06a0) takes from one `EngineNoise` payload for the engine voice.
+/// What `CCarSound::M6a0` (0x4b06a0) takes from the engine for its voice.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct EngineNoise {
     /// The slew target, clamped to the low rpm (NGP's)..[`RPM_CEILING`] and truncated.
@@ -40,24 +40,22 @@ pub struct EngineNoise {
     pub stopped: bool,
     /// `int(throttle * 100)`, `CEngine +0x1018`.
     pub load: u32,
-    /// The cylinder flags `p[8..12]` (`CEngine +0x32cf0`); a cylinder whose flag is 0 misfires.
+    /// Which cylinders fire (`CEngine +0x32cf0`); one that does not misfires.
     pub cylinders: [bool; 4],
-    /// The charge over the air `p[3]` (ours: the retail turbo voice reads it; 1.02's engine voice does not).
+    /// The charge over the air (ours: the retail turbo voice reads it; 1.02's engine voice does not).
     pub boost: f32,
 }
 
 impl EngineNoise {
-    /// From the payload words (`rbr_recording::sound`, the engine state from +0x2c) and the low rpm.
-    pub fn from_payload(p: &[u32; 12], min_rpm: f32) -> EngineNoise {
-        let f = |i: usize| f32::from_bits(p[i]);
-        let rpm = f(0) * RPM_PER_RAD_S;
-        let clamped = rpm.clamp(min_rpm, RPM_CEILING);
+    pub fn of(engine: &rbr_recording::sound::Engine) -> EngineNoise {
+        let rpm = engine.speed * RPM_PER_RAD_S;
+        let clamped = rpm.clamp(engine.min_rpm, RPM_CEILING);
         EngineNoise {
             target_rpm: clamped as u32,
-            stopped: rpm < min_rpm,
-            load: (f(1) * 100.0).max(0.0) as u32,
-            cylinders: std::array::from_fn(|i| f(8 + i) != 0.0),
-            boost: f(3),
+            stopped: rpm < engine.min_rpm,
+            load: (engine.throttle * 100.0).max(0.0) as u32,
+            cylinders: engine.cylinders,
+            boost: engine.boost,
         }
     }
 }
@@ -339,8 +337,7 @@ impl Engine {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    const MIN_RPM: f32 = 500.0;
+    use rbr_recording::sound;
 
     #[test]
     fn slew_moves_at_most_500_and_steps_over_the_table() {
@@ -357,21 +354,16 @@ mod tests {
 
     #[test]
     fn noise_clamps_and_truncates() {
-        let mut p = [0u32; 12];
-        p[0] = 200f32.to_bits();
-        p[1] = 0.555f32.to_bits();
-        p[8] = 1f32.to_bits();
-        let noise = EngineNoise::from_payload(&p, MIN_RPM);
+        let cylinders = [true, false, false, false];
+        let engine = sound::Engine { speed: 200.0, throttle: 0.555, cylinders, ..sound::Engine::default() };
+        let noise = EngineNoise::of(&engine);
         assert_eq!(noise.target_rpm, 1909);
         assert_eq!(noise.load, 55);
-        assert_eq!(noise.cylinders, [true, false, false, false]);
-        assert_eq!(noise.boost, 0.0, "p[3] unset");
+        assert_eq!(noise.cylinders, cylinders);
         assert!(!noise.stopped);
-        p[0] = 10f32.to_bits();
-        let idle = EngineNoise::from_payload(&p, MIN_RPM);
+        let idle = EngineNoise::of(&sound::Engine { speed: 10.0, ..engine });
         assert_eq!((idle.target_rpm, idle.stopped), (500, true));
-        p[0] = 3000f32.to_bits();
-        assert_eq!(EngineNoise::from_payload(&p, MIN_RPM).target_rpm, 20_000);
+        assert_eq!(EngineNoise::of(&sound::Engine { speed: 3000.0, ..engine }).target_rpm, 20_000);
     }
 
     #[test]
@@ -392,12 +384,10 @@ mod tests {
 
     #[test]
     fn the_engine_keeps_rising_past_the_original_clamp() {
-        let mut payload = [0u32; 12];
-        let rad_s = |rpm: f32| (rpm / RPM_PER_RAD_S).to_bits();
-        payload[0] = rad_s(11_000.0);
-        assert_eq!(EngineNoise::from_payload(&payload, 500.0).target_rpm, 11_000);
-        payload[0] = rad_s(40_000.0);
-        assert_eq!(EngineNoise::from_payload(&payload, 500.0).target_rpm, RPM_CEILING as u32);
+        let at = |rpm: f32| {
+            EngineNoise::of(&sound::Engine { speed: rpm / RPM_PER_RAD_S, ..sound::Engine::default() }).target_rpm
+        };
+        assert_eq!((at(11_000.0), at(40_000.0)), (11_000, RPM_CEILING as u32));
         // Above the top bank only the firing period shortens.
         assert_eq!(crossfade(&[1000, 5000, 9000], 11_000).1, 1);
         assert!(chunk_len(44100, 11_000) < chunk_len(44100, 9000));

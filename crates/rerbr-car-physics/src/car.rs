@@ -135,8 +135,8 @@ struct WheelState {
     sound: WheelSound,
 }
 
-/// What the sound model hears of one wheel after a step (ours; the NGP record's words it fills are named in
-/// `rbr-standalone`'s `Physical::sound`). Zero with the wheel in the air.
+/// What the sound model hears of one wheel after a step (ours; `rbr-standalone`'s `Physical::sound` makes the
+/// sound's record of it). Zero with the wheel in the air.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct WheelSound {
     /// The two material tags under the wheel and the blend from the first to the second, 0 to 1.

@@ -647,7 +647,7 @@ before the start with "This car has no NGP data: it drives on ReRBR experimental
 
 What the physical car reads of the namespace: nothing of the core (`rerbr_car_physics::build_with` drops it before the build); the frame's two words
 `Rest::of` (`rbr-standalone` `physics/physical/rest.rs`): `ForceFeedbackSensitivity_NGP` (the wheel force curve's sensitivity; without it the core's `steering.assist`, 100 with neither) and
-`MaxTorque_NGP` (NSD1's gear and diff load caps, 1.3 and 13 times it; the core's peak torque without: 217 against 200 on the RSF-filled Golf). Nothing
+`MaxTorque_NGP` (the torques the gearbox and the final drive whine loudest at, 1.3 and 13 times it; the core's peak torque without: 217 against 200 on the RSF-filled Golf). Nothing
 else on the physical path reads it (`rbr_ngp_car::key_value` has the one caller). Headless (`--physics physical
 --autopilot`, the Golf, the installed model): RSF 504 38102 steps (266.7 s) and retail 54_E 41985 steps (293.9 s), the trace text byte-identical for
 the filled folder, the same folder with its namespace removed and the spec as published. Test: rerbr-cars' `golf_spec::a_namespace_changes_nothing_of_the_built_car`.
@@ -710,30 +710,28 @@ Progress, timing and the race flow come from the 1.02 loop as for NGP (`CarState
   our physics has them.
 - Picture: built only from contract reads (`Picture::with_physical`). It holds the FRM1 car and wheel
   poses (`rbr_recording::pose::put_*`), the track word and the brake lamp, HUD2 (gear+1, engine,
-  speed), the gearbox and shift points from the spec's ratios (up shifts only), and the dash. The sound
-  is the engine and whine words over the parked car's SND1: `p[0]` the engine speed, `p[1]` the gear's pinion teeth
-  (`rest::pinion_teeth`), `p[2]` the driven wheels' spin, `p[6]`/`p[7]` the clutch's torque at the
-  crank/times the total ratio (what NGP's drive fills them with, read on a Fiesta Rally2 drive); `p[3]` the final
-  drive's pinion teeth, from its ratio the same way. Water on the dash and in SND1 is the engine heat model's coolant in °C (`Physical::water`, since
-  2026-12-18; the co-driver's "water temperatures high" over 120 °C comes from it). Boost is the engine model's charge pressure on a turbo car (`realistic`; `curve` has none, so 0), and SND1's turbo words follow the model's turbo telemetry.
-  The tyre blocks, dampers and strut velocities are ours too (`physical::tyre_block`, `damper_words`; `Car::wheel_sounds`):
-  grip word `0.75 psi + 0.5` (the brush's combined slip, 1 sliding whole), normal force, spin slip, ground speed, wheel
-  position, the two surface tags and blend, contact; the dampers' bump is the compression speed on the bump rubber.
-  Word 2 (soil flow x 1000, the gravel hits' rate) is ours: `2.92 |R w - v_fwd| + 4.87 |v_left|`, a fit to NGP's word on
-  gravel (RSF 101, autopilot, corr 0.988; the tyre's force magnitude only 0.35). Word 1 (tyre compression term) stays 0.
+  speed), the gearbox and shift points from the spec's ratios (up shifts only), and the dash. The sound's record is
+  `Physical::sound` (`notes/sound.md` "Architecture"): the gearbox turns with the engine and carries the clutch's torque, the final
+  drive with the driven wheels and that times the total ratio (as NGP's drive has them, read on a Fiesta Rally2 drive), the
+  teeth from the ratios (`rest::pinion_teeth`, `rest::crown_teeth`). Water on the dash and in SND1 is the engine heat model's coolant in °C (`Physical::water`, since
+  2026-12-18; the co-driver's "water temperatures high" over 120 °C comes from it). Boost is the engine model's charge pressure on a turbo car (`realistic`; `curve` has none, so 0), and the sound's turbo follows the model's.
+  The wheels are ours too (`payload.rs` `wheel_sound`; `Car::wheel_sounds`): the slide is the brush's combined slip (1 sliding
+  whole), the bump the compression speed on the bump rubber. The soil thrown (the gravel hits' rate) is ours:
+  `2.92 |R w - v_fwd| + 4.87 |v_left|`, a fit to NGP's soil flow on gravel (RSF 101, autopilot, corr 0.988; the tyre's force
+  magnitude only 0.35). How fast the ground presses the tread in stays 0.
   The body's hits are PEV1 `CSigCarDamage` events (`Physical::take_impacts`, picture): the step's strongest contact
   impulse over the mass (the speed it takes off the car) times `EMIT_PER_SPEED_DROP` 1400 (G; NGP's Corolla emits ran
   1030-1400 per m/s of speed lost in a step), kind 2, above 500. Until 2026-12-17 it was the impulse over dt times
   0.08: step-dependent (5x higher at the live 1/720 s than at 7 ms), 100-1000x NGP's (crash sweep on RSF 504: emits to
   2e6 against the scream's 8000; a body resting on a face emitted every step) and the scream played on each. Still
   empty: damage, particles, fires and the splash (no PTC1).
-  The gear change reaches the sound as SND1's drivetrain `p[8]`, up for 0.03 s as the gear goes in (the 1.02 click; a
+  The gear change reaches the sound as the driveline's `shift`, up for 0.03 s as the gear goes in (the 1.02 click; a
   pack's own gear sound follows the gear itself). The driver moves in the seat (`physical/seat.rs`, 2026-12-24,
   presentation): torso and head on the game's own spring rates under the car's acceleration, in the frame words the
   in-car views and the crew read (`CCar` +0x14e0, +0x14c0); 1 cm forward at 1 g of braking, at most 0.1 m.
-  The starter reaches the sound as SND1's drivetrain `p[9]` (NGP's starter word, which the ignition one-shot reads the
-  rise of): `DriveRead.cranking` (the starter turning the dead engine) held 0.1 s (`STARTER_WORD_HOLD`, G: a picture
-  reads the word once and the starter spins the engine to 250 rpm in 25 ms). That 25 ms is the starter's crank
+  The starter reaches the sound as the engine's `starter` (the ignition one-shot plays on its rise): `DriveRead.cranking` (the
+  starter turning the dead engine) held 0.1 s (`STARTER_HOLD`, G: a picture may be longer than the 25 ms the starter takes
+  to spin the engine to 250 rpm). That 25 ms is the starter's crank
   phase: no audible cranking beyond the one-shot (a fire delay would be a physics decision, not made).
 - Force feedback is only our tyres' (`rbr_ffb::tyre_ffb::physical_torque`, `FFB_SCALE` times the car's `SteerRead`).
   Since 2026-12-16 the car gives the torque about each front wheel's own steering line (`Car::steering`; table's

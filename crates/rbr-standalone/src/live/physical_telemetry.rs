@@ -10,7 +10,7 @@
 //! | steering, throttle, brake, handbrake, clutch | the CTL1 car control the frame's last step took (as NGP's) |
 //! | gear | the drive's gear in the HUD's numbers, 0 reverse, 1 neutral, 2 first |
 //! | foot and handbrake pressure | none: our brake torque is not kept per pedal (0) |
-//! | speed | the driven wheels' mean rim speed ([`Physical::fmod_block`]'s transmission speed) |
+//! | speed | the driven wheels' mean rim speed ([`Physical::road_speed`]) |
 //! | position, roll, pitch, yaw | the pose at the centre of gravity ([`Physical::pose`]); angles as NGP's from the quaternion |
 //! | velocities | the pose's velocity and the body's angular velocity, in the car's axes |
 //! | accelerations | the body's last step ([`rerbr_car_physics::Car::body_acceleration`]; NGP's are `(v - v_prev) / dt` as well), g and degrees/s² |
@@ -61,7 +61,7 @@ pub fn packet(car: &Physical, game: &Game, frame: &Frame, total_steps: u32) -> P
         },
         car: Car {
             index: frame.car as i32,
-            speed: car.fmod_block().transmission_speed * KMH,
+            speed: car.road_speed() * KMH,
             position: pose.position,
             roll: degrees(roll),
             pitch: degrees(pitch),

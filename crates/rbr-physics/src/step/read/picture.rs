@@ -1,8 +1,11 @@
 pub use rbr_recording::dash::DashState;
 pub use rbr_recording::pose::InteractivePose;
 
+use rbr_recording::sound::{Contact, Driveline, Engine, Gears, Sound, Wheel, BATTERY_SCALE};
+
 use crate::car_body::store::CarStore;
 use crate::engine_driveline::store::EngineTables;
+use crate::spring_damper::DamperSignal;
 
 use super::state;
 use crate::step::runner::Runner;
@@ -198,65 +201,32 @@ pub fn surface_index(runner: &Runner) -> u32 {
     })
 }
 
-/// The FMB1 record after the step.
-pub fn fmod_block(runner: &Runner) -> rbr_recording::sound::FmodBlock {
-    use crate::car_body::layout::scratch_at;
+/// The engine state's `+0x2c` on, the 1.02 `EngineNoise` payload: 0 the speed (rad/s), 1 the throttle, 2 the turbo's
+/// speed, 3 its boost, 4 the misfire, 5 the cooler's flow, 6 the blow-off valve's flow, 7 its lift, 8 to 11 the
+/// cylinders' flags.
+const STATE_NOISE: u32 = 0x2c;
+const ENGINE_WORDS: usize = 12;
+
+/// The car as the sound hears it after the step, but for the frame's emits (`Sound::fires`, `Sound::speech`,
+/// [`TyreMax`](rbr_recording::sound::TyreMax)): where NGP's words become [`Sound`]'s values. `dampers` is the frame's
+/// plain payload.
+///
+/// The words are those of 1.02's payloads (`EngineNoise`, `DrivetrainState` as `CDrive::M8480` 0x508480 builds it,
+/// `CSigTyreNoise`, `CDamperSignal`), those NGP's sound patches read from NGP.dll (the whine's load caps of
+/// `CCarSound::Me510` 0x4ae510, the engine voice's low rpm of `CCarSound::M6a0` 0x4b06a0) and those `NGP.dll`'s
+/// `FUN_100b3470` copies into its FMOD daemon's block (the brake, the gear, the transmission's and the wheels' speeds).
+pub fn sound_record(runner: &Runner, dampers: [(f32, DamperSignal); 4]) -> Sound {
+    use crate::car_body::layout::{drive_at, scratch_at, sensor_brakes_and_battery};
+    use crate::engine_driveline::layout::{coolant_temperature, DriveTyped};
+    use crate::tyre::layout::sig;
     use crate::vcu::layout::ScratchObj;
     use crate::wheel::layout::{slot as wheel_slot, WheelStore};
-    state(runner, |s| {
-        let drive = s.drive();
-        let scratch = scratch_at(s.car);
-        let brake = match s.held.filter(|t| t.car.vcu.is(scratch)) {
-            Some(t) => t.car.vcu.unit.get().scratch.pedals.brake,
-            None => ScratchObj::brake.load(&s.consts, scratch),
-        };
-        let eff_wheel_radius = s.car(|view, car| view.eff_wheel_radius(car));
-        let wheels = s.wheels();
-        let view = s.wheel_view();
-        let wheel_speeds = wheels.map(|wheel| {
-            if wheel == 0 {
-                0.0
-            } else {
-                view.get(wheel, wheel_slot::speed_scale) * view.get(wheel, wheel_slot::spin_rate)
-            }
-        });
-        rbr_recording::sound::FmodBlock {
-            gear: drive.gear,
-            brake,
-            transmission_speed: drive.drive_speed_key * eff_wheel_radius,
-            wheel_speeds,
-        }
-    })
-}
-
-/// The NSD1 record under NGP after the step.
-pub fn ngp_sound_record(runner: &Runner) -> Vec<u8> {
-    use rbr_recording::sound::{self, NgpSound};
-    let ngp = runner.with_held(|held| {
-        let t = held.expect("the NGP words and the setup options are read from the held state");
-        let [gear_load_cap, diff_load_cap, min_rpm] = t.defs.ngp().sound;
-        NgpSound { gear_load_cap, diff_load_cap, min_rpm, idle_rpm: t.setup_options.engine.idle_rpm as i32 as f32 }
-    });
-    let mut out = Vec::new();
-    rbr_recording::live::write_record(&mut out, sound::NSD1, &ngp.to_bytes());
-    out
-}
-
-/// The SND1 record after the step, before the model's turbo words and the
-/// frame's emits (both pure, in the standalone). `dampers` is the frame's
-/// plain payload.
-pub fn sound_record(
-    runner: &Runner,
-    dampers: ([[u32; rbr_recording::sound::DAMPER_WORDS]; 4], [f32; 4]),
-) -> rbr_recording::sound::Sound {
-    use crate::car_body::layout::{drive_at, sensor_brakes_and_battery};
-    use crate::engine_driveline::layout::{coolant_temperature, DriveTyped};
-    use rbr_recording::sound::{BATTERY_SCALE, DRIVETRAIN_WORDS, ENGINE_WORDS, STATE_NOISE, TYRE_WORDS};
     // Every word here exists after the handover (a held block or a constant block): a miss panics.
     let word = |mem: &crate::mem::Mem, at: u32| mem.u32(at);
     state(runner, |s| {
         let water = s.engine(coolant_temperature, coolant_temperature) as f32;
         let speed = s.car(|view, car| view.speed(car));
+        let eff_wheel_radius = s.car(|view, car| view.eff_wheel_radius(car));
         // The engine state words from the held engine's store where held (the noise words are typed
         // state, retired from the image), else the image's.
         let engine = s.engine(
@@ -272,71 +242,104 @@ pub fn sound_record(
                 std::array::from_fn::<u32, ENGINE_WORDS, _>(|i| word(mem, state + STATE_NOISE + 4 * i as u32))
             },
         );
+        let engine = engine.map(f32::from_bits);
         let drive_addr = drive_at(s.car);
         let objects = s.drive_objects();
-        let mut drivetrain = [0u32; DRIVETRAIN_WORDS];
-        // The drive's damage block is the held damage options' (retired from the image), else the image's.
-        let damage =
-            |at: u32| s.held.and_then(|t| t.damage_options.borrow().word(at)).unwrap_or_else(|| word(&s.consts, at));
-        // The drive definition's words (the gear's word past its ratio and the `+0x9d4` word) from the held
-        // definitions' tables, where held; the image's otherwise.
-        let def_word =
-            |gear: u32, at: u32, held: fn(&crate::engine_driveline::layout::DriveTables, u32) -> u32| match s.held {
-                Some(t) => held(&t.defs.drive.as_ref().expect("the drive definition is held").def.tables, gear),
-                None => word(&s.consts, at),
-            };
-        let mut read_drive = |d: &DriveTyped| {
-            let gear = d.state.gear;
-            // Every word but the wheels' speeds is the typed drive's or its definition's: the image words
-            // between the drive's fields that a plain read of the drive would give (indices 1..=3) are
-            // overwritten below, so they are not read from the (unlowered) image at all.
-            drivetrain[0] = d.own.speed_copy;
-            drivetrain[4] = d.own.shift_speed.to_bits();
-            drivetrain[5] = d.own.shift_trim;
-            drivetrain[6] = d.own.clutch_magnitude.to_bits();
-            drivetrain[8] = d.own.gear_level.to_bits();
-            drivetrain[9] = d.own.speed_factor.to_bits();
-            drivetrain[1] =
-                def_word(gear, objects.def.wrapping_add(gear.wrapping_mul(0x50)).wrapping_add(0x6a4), |t, g| {
-                    t.gear_words[g as usize]
-                });
-            drivetrain[2] = d.state.drive_speed_key.to_bits();
-            drivetrain[3] = def_word(gear, objects.def + 0x9d4, |t, _| t.word_9d4);
-            drivetrain[7] = d.state.drive_gain.to_bits() & 0x7fff_ffff;
-            for k in 0..4 {
-                if damage(objects.damage.wrapping_add(0x18 + 0xc * k as u32)) == 0 {
-                    drivetrain[10 + k] = d.wheels[k].force.value.to_bits();
-                } else {
-                    // The word stays as it was: the image's, past the drive object's fields (`+0x1cc` on).
-                    drivetrain[10 + k] = word(&s.consts, drive_addr + 0x1cc + 4 * k as u32);
-                }
-            }
-        };
         let held = s.held.filter(|t| t.car.drive.is(drive_addr)).expect("the car's drive is read from the held state");
-        read_drive(&held.car.drive.typed.borrow());
-        let tyres = s.wheels().map(|wheel| {
-            if wheel == 0 {
-                [0u32; TYRE_WORDS]
-            } else if s.tyre_built(wheel) {
-                s.tyre(wheel).scratch.signal
-            } else {
-                std::array::from_fn(|i| word(&s.consts, wheel + rbr_recording::sound::WHEEL_TYRE_NOISE + 4 * i as u32))
+        let [gear_load_cap, diff_load_cap, min_rpm] = held.defs.ngp().sound;
+        // The drive's damage block is the held damage options' (retired from the image), else the image's.
+        let damage = |at: u32| held.damage_options.borrow().word(at).unwrap_or_else(|| word(&s.consts, at));
+        let read_drive = |d: &DriveTyped| {
+            // The gear's teeth are the drive definition's words past its ratio, the final drive's its `+0x9d4` word.
+            let teeth = &held.defs.drive.as_ref().expect("the drive definition is held").def.tables;
+            let state = &d.state;
+            let driveline = Driveline {
+                gear: state.gear as i32,
+                gearbox: Gears::new(
+                    f32::from_bits(d.own.speed_copy),
+                    teeth.gear_words[state.gear as usize],
+                    d.own.clutch_magnitude,
+                    gear_load_cap,
+                ),
+                final_drive: Gears::new(state.drive_speed_key, teeth.word_9d4, state.drive_gain.abs(), diff_load_cap),
+                shift: d.own.gear_level,
+                grind_speed: d.own.shift_speed,
+                grind: f32::from_bits(d.own.shift_trim),
+                road_speed: state.drive_speed_key * eff_wheel_radius,
+            };
+            // M8480 copies a wheel's speed only while its driveshaft is broken.
+            let broken = |k: usize| damage(objects.damage.wrapping_add(0x18 + 0xc * k as u32)) == 0;
+            let shafts = std::array::from_fn::<f32, 4, _>(|k| if broken(k) { d.wheels[k].force.value } else { 0.0 });
+            (driveline, d.own.speed_factor, shafts)
+        };
+        let (driveline, starter, shafts) = read_drive(&held.car.drive.typed.borrow());
+        let engine = Engine {
+            speed: engine[0],
+            throttle: engine[1],
+            idle_rpm: held.setup_options.engine.idle_rpm as i32 as f32,
+            min_rpm,
+            starter,
+            misfire: engine[4],
+            cylinders: std::array::from_fn(|k| engine[8 + k] != 0.0),
+            turbo_speed: engine[2],
+            boost: engine[3],
+            blow_off: engine[6],
+            anti_lag: false,
+            steam: engine[5],
+        };
+        let (brakes, battery_scale) = sensor_brakes_and_battery(held.damage_options.borrow().drive_base(), damage);
+        let slots = s.wheels();
+        let wheels = std::array::from_fn(|k| {
+            let (strut_velocity, damper) = dampers[k];
+            let wheel = slots[k];
+            if wheel == 0 || !s.tyre_built(wheel) {
+                return Wheel { strut_velocity, ..Wheel::default() };
+            }
+            let tyre = s.tyre(wheel).scratch;
+            let f = |i: usize| f32::from_bits(tyre.signal[i]);
+            // The larger slip phase, as the signal's scaled one takes it.
+            let [across, along] = [tyre.lateral_phase, tyre.longitudinal_phase];
+            let slide = if across > along { across } else { along };
+            let contact = (tyre.signal[sig::FLAG] != 0).then(|| Contact {
+                surfaces: [tyre.signal[sig::DEBUG_WORDS], tyre.signal[sig::DEBUG_WORDS + 1]],
+                share: f(sig::DEBUG_WORDS + 2),
+                speed: f(sig::SPEED),
+                slide,
+                spin_slip: f(sig::SPIN_SLIP),
+                load: f(sig::NORMAL_FORCE),
+                soil: f(sig::FORCE_SUM),
+                press: f(sig::MAX),
+            });
+            let view = s.wheel_view();
+            Wheel {
+                at: std::array::from_fn(|i| f(sig::CONTACT_POINT + i)),
+                contact,
+                rim_speed: view.get(wheel, wheel_slot::speed_scale) * view.get(wheel, wheel_slot::spin_rate),
+                strut_velocity,
+                bump: damper.bump_velocity,
+                damper_broken: damper.valid == 0,
+                broken_shaft: shafts[k],
+                // NGP cuts no tyre.
+                air_lost: 0.0,
+                rim_load: 0.0,
             }
         });
-        let (brakes, battery_scale) = sensor_brakes_and_battery(held.damage_options.borrow().drive_base(), damage);
-        let (dampers, strut_velocity) = dampers;
-        rbr_recording::sound::Sound {
-            engine,
-            drivetrain,
+        let scratch = scratch_at(s.car);
+        let brake = match s.held.filter(|t| t.car.vcu.is(scratch)) {
+            Some(t) => t.car.vcu.unit.get().scratch.pedals.brake,
+            None => ScratchObj::brake.load(&s.consts, scratch),
+        };
+        Sound {
             speed,
-            tyres,
-            speech: 0,
+            engine,
+            driveline,
+            wheels,
+            brake,
             battery: battery_scale * BATTERY_SCALE,
-            brakes,
+            brakes_gone: brakes == 0,
             water,
-            dampers,
-            strut_velocity,
             fires: 0,
+            speech: 0,
         }
     })
 }
