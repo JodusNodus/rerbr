@@ -8,38 +8,46 @@ use glam::{IVec2, Vec2, Vec3, Vec3Swizzles};
 use std::sync::Arc;
 
 // Guessed spacing and reach: the shader fades to zero before the outermost cells turn over.
-const SIDE: i32 = 56;
-const CELL: f32 = 1.0;
+const SIDE: i32 = 44;
+const CELL: f32 = 1.45;
 const COUNT: usize = (SIDE * SIDE) as usize;
 
-// Each end in stage space, with the phase and the size in their spare words.
-type Path = [[f32; 4]; 2];
+// Stage centre and seed, the four other heights along the wind, then reach, width, cross slope and grain phase.
+type Path = [[f32; 4]; 3];
 
 pub(super) const LAYOUT: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout {
     array_stride: size_of::<Path>() as u64,
     step_mode: wgpu::VertexStepMode::Instance,
-    attributes: &wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4],
+    attributes: &wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4],
 };
 
-/// Check both ends and the middle for snow. Skip banks and drop-offs where a straight strip would hover in mid-air.
+/// Follow the crown of the road and the foot of a bank, without bridging bare patches or cliffs.
 fn path(cell: IVec2, height: impl Fn(Vec2) -> Option<f32>) -> Option<Path> {
     let seed = (cell.x as u32).wrapping_mul(0x9e3779b9) ^ (cell.y as u32).wrapping_mul(0x85ebca6b);
     let mut rng = Rng::new(seed);
     let p = (cell.as_vec2() + Vec2::new(rng.unit(), rng.unit())) * CELL;
     let h = height(p)?;
-    let size = rng.unit();
     let phase = rng.unit();
-    // A shorter path often fits between the banks of a narrow road.
-    let fit = |size: f32| {
-        let wind = super::WIND * (1.1 + size * 0.9);
-        let (a, b) = (p - wind, p + wind);
-        let (lo, hi) = (height(a)?, height(b)?);
-        if (lo - hi).abs() > wind.length() || ((lo + hi) * 0.5 - h).abs() > 0.09 {
+    let width = 0.26 + 0.34 * rng.unit();
+    let grain = rng.unit();
+    let side = super::WIND.perp() * width;
+    let cross = (height(p + side)? - height(p - side)?) * 0.5;
+    if cross.abs() > width * 0.50 {
+        return None;
+    }
+    // At a snow edge a short fetch may still fit. A change of slope within a segment must be small enough
+    // for the tangents to follow the road. Both the limits and the length of loose patches are guesses.
+    let fit = |reach: f32| {
+        let step = super::WIND * (0.5 * reach);
+        let profile = [height(p - 2.0 * step)?, height(p - step)?, h, height(p + step)?, height(p + 2.0 * step)?];
+        if profile.windows(2).any(|s| (s[1] - s[0]).abs() > 0.26 * reach)
+            || profile.windows(3).any(|s| ((s[2] + s[0]) * 0.5 - s[1]).abs() > 0.16)
+        {
             return None;
         }
-        Some([[a.x, lo, a.y, phase], [b.x, hi, b.y, size]])
+        Some([[p.x, h, p.y, phase], [profile[0], profile[1], profile[3], profile[4]], [reach, width, cross, grain]])
     };
-    fit(size).or_else(|| fit(0.0))
+    fit(2.2 + 1.25 * rng.unit()).or_else(|| fit(1.35))
 }
 
 /// The square of cells about the eye, addressed modulo its side so moving by a cell only replaces one strip.
@@ -114,7 +122,8 @@ impl Field {
 
     pub(super) fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
         pass.set_vertex_buffer(0, self.buffer.slice(..));
-        pass.draw(0..6, 0..self.paths.len() as u32);
+        // Four spans of low and lifted powder, then three grains lifting out of the same gust.
+        pass.draw(0..(4 * 2 + 3) * 6, 0..self.paths.len() as u32);
     }
 }
 
@@ -127,11 +136,15 @@ mod tests {
     fn drifting_snow_follows_a_grade_but_does_not_span_a_bare_patch_or_a_hollow() {
         let hill = |p: Vec2| p.x * 0.19 + p.y * 0.04;
         let cell = IVec2::new(-8, 34);
-        let [a, b] = path(cell, |p| Some(hill(p))).unwrap();
-        let middle = (a[0] + b[0]) * 0.5;
-        assert!(b[1] > a[1]);
+        let [centre, heights, shape] = path(cell, |p| Some(hill(p))).unwrap();
+        let middle = centre[0];
+        assert!(heights.windows(2).all(|s| s[0] < s[1]));
+        assert!(shape[2] < 0.0, "the wind's left edge is downhill on this grade");
         assert!(path(cell, |p| (p.x < middle).then(|| hill(p))).is_none());
         assert!(path(cell, |p| Some(hill(p) + (p.x - middle).abs())).is_none());
+        let ridge = |p: Vec2| hill(p) - 0.035 * (p.x - middle).powi(2);
+        let [mid, ends, _] = path(cell, |p| Some(ridge(p))).unwrap();
+        assert!(mid[1] > (ends[0] + ends[3]) * 0.5, "the drift must ride over the crown");
     }
 
     #[test]
