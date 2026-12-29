@@ -146,9 +146,10 @@ Model and rules in `rbr_render::hud::model`, sprites in `hud::pace`, layout in `
 - The progress bar (`top::progress`): the distance driven, the bar in the accent with the car on it, the stage's length;
   each split's mark takes its difference's colour once passed. A stage without a start key counts from the driveline's
   start, as its odometer does: until 2026-12-28 it had no bar at all (Joukkovaara, track-21_O).
-- The result (`stock::splits::result`), from the finish line on: the time with its penalties and the difference to its
-  reference, over one table of the splits and the time for this run, its differences, and with `--saves` the stage
-  record and the personal best. A retired race says after what time.
+- The result (`stock::splits::result`), once the race is over (the end marker, a stop in the finish zone, or 20 s past
+  the finish line; user request 2026-12-29), so the road is clear from the finish line on: the time with its penalties
+  and the difference to its reference, over one table of the splits and the time for this run, its differences, and with
+  `--saves` the stage record and the personal best. A retired race says after what time.
 - Ghost gap (ours, 2026-11-12; `ghost::passed`, `Session::gap`): with a ghost, a row under the clock has the drive's
   race time less the time the ghost was where the car is, on the nearest segment of the ghost's samples (looked for
   about the last one found, then along the whole path). Shown with `splits`, from the go to the finish, within 30 m of
