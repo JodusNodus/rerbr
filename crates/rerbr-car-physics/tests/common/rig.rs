@@ -15,6 +15,14 @@ pub fn rig(name: &str, tag: u32) -> Rig {
     rig_at(name, tag, None, None)
 }
 
+/// Fine clean tarmac as the stage water map blends its dry, damp and wet materials.
+pub fn tarmac(w: f32, mm: f32) -> Surface {
+    use rbr_formats::world::material;
+    let mix = rerbr_water::family(37).unwrap().at(w);
+    let friction = mix.into_iter().map(|(id, weight)| material(id).friction_static() * weight).sum();
+    Surface { wetness: [w; 2], water_depth: Some(mm * 0.001), ..Surface::hard(material(37).class, friction) }
+}
+
 /// [`rig`] at a running pressure, kPa, and a tread started at a temperature, °C, with a share of it worn.
 pub fn rig_at(name: &str, tag: u32, pressure: Option<f64>, tread: Option<(f64, f64)>) -> Rig {
     fitted(by_name(name).expect("a catalogue tyre"), tag, pressure, tread)
@@ -161,9 +169,10 @@ pub fn decisions(types: &[Type]) -> Vec<(&'static str, f32)> {
 }
 
 // (kind, material, share): dry tarmac, wet tarmac, gravel from thin to deep and wet, packed snow, bare ice.
-pub const CLASSIC: [(u32, u32, f32); 9] = [
+pub const CLASSIC: [(u32, u32, f32); 10] = [
     (0, 37, 0.85),
     (0, 39, 0.85),
+    (2, 38, 0.90),
     (2, 39, 0.90),
     (3, 21, 0.90),
     (3, 33, 0.90),

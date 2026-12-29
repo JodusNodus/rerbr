@@ -37,11 +37,14 @@ def load(curves, maps):
     return rig, groups
 
 
-def level(rig, bins, speed, tyre, trial, standing):
+def level(rig, bins, speed, tyre, trial, standing, minimum=0.0):
     # Average forces at equal load over distance, then divide. A mean of
     # ratios would attach more weight to points with a small denominator.
-    return sum(length * rig[tyre, speed, 4000, w, h if standing else 0, trial][0]
-               for w, h, length in bins) / sum(length for _, _, length in bins)
+    def peak(w, h):
+        side = rig[tyre, speed, 4000, w, h if standing else 0, trial][0]
+        return max(side, minimum) if h == 0 else side
+
+    return sum(length * peak(w, h) for w, h, length in bins) / sum(length for _, _, length in bins)
 
 
 def stage_rows(rig, groups):
@@ -49,9 +52,14 @@ def stage_rows(rig, groups):
         for v in SPEEDS:
             ref = rig[DRY, v, 4000, 0, 0, "current"][0]
             dry, wet = [level(rig, bins, v, t, "current", True) for t in (DRY, WET)]
+            original = level(rig, bins, v, WET, "uncorrected", True)
+            # Smallest uplift if only dips below saturation with no extra water are filled.
+            saturated = rig[WET, v, 4000, 1, 0, "uncorrected"][0]
+            floor = level(rig, bins, v, WET, "uncorrected", True, minimum=saturated)
             raised = level(rig, bins, v, WET, "wet+1", True)
             film = level(rig, bins, v, WET, "current", False)
-            yield (stage, weather, v, dry/ref, wet/ref, wet/dry, (wet-film)/ref, raised/ref, raised/dry)
+            yield (stage, weather, v, dry/ref, wet/ref, wet/dry, (wet-film)/ref, raised/ref, raised/dry,
+                   original/ref, original/dry, floor/dry)
 
 
 def damp_rows(rig, groups):
@@ -62,11 +70,15 @@ def damp_rows(rig, groups):
             d, m, w = [rig[ty, 50, 4000, x, 0, trial] for x in (0, .25, 1)]
             changes = [0.0] * len(METRICS)
             for key, values in rig.items():
-                if key[0] != ty or key[-1] != trial or key[2] != 4000 or key[4] != 0:
+                if key[0] != ty or key[-1] != trial:
                     continue
-                before = rig[(*key[:-1], "current")]
+                before = rig[(*key[:-1], "uncorrected")]
                 if trial != "wet+1" and key[3] in (0, 1) and before != values:
                     raise ValueError(f"damp trial moved an endpoint {key}")
+                if trial == "current" and values[1:3] != before[1:3]:
+                    raise ValueError(f"side correction moved braking or locked grip {key}")
+                if key[2] != 4000 or key[4] != 0:
+                    continue
                 for i, value in enumerate(values):
                     changes[i] = max(changes[i], abs(value / before[i] - 1))
             ref = rig[DRY if ty.startswith("rally") else "classic-tarmac", 69, 4000, 0, 0, "current"][0]
@@ -84,7 +96,8 @@ def main():
     rig, groups = load(args.curves, args.maps)
     args.out.mkdir(exist_ok=True, parents=True)
     write(args.out / "tyre-rain.csv", ("stage", "weather", "kmh", "dry_over_dry", "wet_over_dry", "wet_over_other",
-          "extra_water_delta", "raised_over_dry", "raised_over_other"), stage_rows(rig, groups))
+          "extra_water_delta", "raised_over_dry", "raised_over_other", "uncorrected_over_dry", "uncorrected_over_other",
+          "floor_over_other"), stage_rows(rig, groups))
     write(args.out / "tyre-damp.csv", ("tyre", "trial", "side_damp_dry", "side_damp_wet", "brake_damp_dry",
           "brake_damp_wet", "wet_maps_over_dry_69", *("max_shift_" + k for k in METRICS)), damp_rows(rig, groups))
 

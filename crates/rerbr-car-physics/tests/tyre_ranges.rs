@@ -50,6 +50,49 @@ fn every_tyre_on_every_ground_is_inside_its_published_range() {
     assert!(out.is_empty(), "{}", out.join("\n"));
 }
 
+/// With no standing water, a full wet should not corner worse as saturated tarmac drains.
+/// The low-speed comparison is a proxy from road tyres (notes/tyre-realism.md).
+#[test]
+fn full_wets_keep_the_saturated_side_peak_as_tarmac_drains() {
+    for set in [Set::Pro, Set::Classic] {
+        let name = &of(set, 2).name;
+        for (speed, load) in [(50, 4000), (69, 2000), (69, 6000)] {
+            let mut r = rig(name, 37).kmh(speed as f32).load(load as f32);
+            r.x.surface = common::rig::tarmac(1.0, 0.0);
+            let wet = r.side();
+            let mut previous = wet;
+            for step in (0..20).rev() {
+                let w = step as f32 / 20.0;
+                r.x.surface = common::rig::tarmac(w, 0.0);
+                let peak = r.side();
+                let case = || format!("{name} at {speed} km/h, {load} N, wetness {w}");
+                assert!(peak >= wet, "{} fell below saturated grip ({peak} < {wet})", case());
+                if load == 4000 {
+                    assert!(peak >= previous, "{} lost grip as it dried ({peak} < {previous})", case());
+                    if step == 5 {
+                        assert!(peak / wet <= 1.06, "{} gained too much over saturated grip", case());
+                    }
+                }
+                previous = peak;
+            }
+        }
+    }
+}
+
+#[test]
+fn damp_side_grip_does_not_change_straight_line_braking_or_drive() {
+    for set in [Set::Pro, Set::Classic] {
+        let ty = of(set, 2);
+        let mut baseline = ty.clone();
+        baseline.grip.tarmac_damp_side_gain = 0.0;
+        let original = common::rig::fitted(&baseline, 38, None, None);
+        let now = rig(&ty.name, 38);
+        for k in [-1.0, -0.5, -0.15, -0.05, 0.05, 0.15, 0.5] {
+            assert_eq!(now.at(0.0, k)[1], original.at(0.0, k)[1], "{} at slip {k}", ty.name);
+        }
+    }
+}
+
 /// The Classic set's grip over the Pro tyre's of the same kind (`notes/tyre-catalogue.md` "The Classic set"): on its own
 /// ground, side and brake.
 #[test]

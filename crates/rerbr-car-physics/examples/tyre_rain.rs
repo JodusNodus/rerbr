@@ -5,9 +5,9 @@
 #[path = "../tests/common/rig.rs"]
 mod rig;
 
-use rbr_formats::{col, mat, trk, world::material};
+use rbr_formats::{col, mat, trk};
 use rerbr_tyre_model::brush;
-use rerbr_water::{family, Setting};
+use rerbr_water::Setting;
 use std::collections::BTreeMap;
 use std::error::Error;
 use std::path::Path;
@@ -20,22 +20,26 @@ const DEPTHS: [f32; 10] = [0.0, 0.1, 0.2, 0.5, 1.0, 2.0, 4.0, 6.0, 10.0, 20.0];
 #[derive(Clone, Copy)]
 enum Trial {
     Current,
+    Uncorrected,
     Cancel(f64),
     Transition(f64),
     RaiseWet,
 }
 
 fn road(name: &str, w: f32, mm: f32, trial: Trial) -> rig::Rig {
-    let mix = family(37).unwrap().at(w);
-    let friction: f32 = mix.into_iter().map(|(id, weight)| material(id).friction_static() * weight).sum();
+    let surface = rig::tarmac(w, mm);
     let mut ty = rerbr_tyre_model::catalogue::by_name(name).unwrap().clone();
     let wet = f64::from(w);
     let level = brush::damp_level(wet);
     // Both axes enter mu_axis linearly and stay above the stiffness knee.
     // Scale a copy of each row to isolate the shared damp correction.
+    // Compare the original shared-loss trials on their original basis.
+    if !matches!(trial, Trial::Current | Trial::RaiseWet) {
+        ty.grip.tarmac_damp_side_gain = 0.0;
+    }
     let rows = &mut ty.grip.tarmac;
     match trial {
-        Trial::Current => {}
+        Trial::Current | Trial::Uncorrected => {}
         Trial::RaiseWet => rows.wet.side *= 1.01,
         Trial::Cancel(share) => {
             let scale = 1.0 + share * (1.0 / level - 1.0);
@@ -47,16 +51,14 @@ fn road(name: &str, w: f32, mm: f32, trial: Trial) -> rig::Rig {
             let target = rows.dry.towards(rows.wet, q);
             // Undo the material normalisation on this reference family only.
             let [dry, rain] = rerbr_tyre_model::grip::Ground::Tarmac.reference();
-            let scale = f64::from(friction) * level;
+            let scale = f64::from(surface.friction[0]) * level;
             rows.dry = target.times(dry.friction / scale);
             rows.wet = target.times(rain.friction / scale);
         }
         Trial::Transition(_) => {}
     }
     let mut r = rig::fitted(&ty, 37, None, None);
-    r.x.surface.friction = [friction; 2];
-    r.x.surface.wetness = [w; 2];
-    r.x.surface.water_depth = Some(mm * 0.001);
+    r.x.surface = surface;
     r
 }
 
@@ -67,6 +69,7 @@ fn curves(name: &str, kmh: u32) {
         for &mm in &DEPTHS {
             for (label, trial) in [
                 ("current", Current),
+                ("uncorrected", Uncorrected),
                 ("half", Cancel(0.5)),
                 ("off", Cancel(1.0)),
                 ("wet+1", RaiseWet),
@@ -79,7 +82,7 @@ fn curves(name: &str, kmh: u32) {
                 if matches!(trial, RaiseWet) && name != "rally-tarmac-wet" {
                     continue;
                 }
-                if mm != 0.0 && !matches!(trial, Current | RaiseWet) {
+                if mm != 0.0 && !matches!(trial, Current | RaiseWet | Uncorrected) {
                     continue;
                 }
                 let r = road(name, w, mm, trial).kmh(kmh as f32);

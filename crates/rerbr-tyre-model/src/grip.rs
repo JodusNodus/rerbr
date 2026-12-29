@@ -70,6 +70,10 @@ pub struct Weather {
 #[serde(deny_unknown_fields)]
 pub struct Table {
     pub tarmac: Weather,
+    /// Fraction added to lateral adhesion on damp tarmac. Estimated from
+    /// the rolling side peak, separately from braking and sliding friction.
+    #[serde(default)]
+    pub tarmac_damp_side_gain: f64,
     pub gravel: Weather,
     pub dirt: Weather,
     pub grass: Weather,
@@ -198,7 +202,14 @@ impl Table {
         let [on_dry, on_wet] = ground.reference();
         let level = friction * ground.layer(depth, wetness);
         let here = |row: Grip, r: Reference, w: f64| row.times(level / (r.friction * ground.layer(r.depth, w)));
-        let grip = here(dry, on_dry, 0.0).towards(here(wet, on_wet, 1.0), wetness);
+        let mut grip = here(dry, on_dry, 0.0).towards(here(wet, on_wet, 1.0), wetness);
+        if ground == Ground::Tarmac && self.tarmac_damp_side_gain != 0.0 {
+            // The common damp loss can put a wet tread below its saturated
+            // peak. A blend of linear and quadratic falloff is a guess that
+            // follows the measured dip without moving either endpoint.
+            let d = brush::damp_weight(wetness);
+            grip.side *= 1.0 + self.tarmac_damp_side_gain * (0.5 * d * (1.0 + d));
+        }
         let heap = if ground == Ground::Gravel { depth.clamp(0.0, HEAP_DEPTH) / on_dry.depth } else { 1.0 };
         Grip { locked: 1.0 + (grip.locked - 1.0) * heap, ..grip }
     }
@@ -212,6 +223,7 @@ impl Table {
         };
         Table {
             tarmac: rows(Ground::Tarmac, locked),
+            tarmac_damp_side_gain: 0.0,
             gravel: rows(Ground::Gravel, 1.0),
             dirt: rows(Ground::Dirt, 1.0),
             grass: rows(Ground::Grass, 1.0),

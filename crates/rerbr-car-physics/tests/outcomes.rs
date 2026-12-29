@@ -30,10 +30,16 @@ fn grip(name: &str) -> Vec<Row> {
     use Ground::*;
     let mut rows = Vec::new();
     for ground in [Tarmac, Gravel, Dirt, Grass, Rough, OtherHard, Snow, Ice] {
-        let mut tags = ground.reference().map(|r| r.id).to_vec();
-        tags.dedup();
-        for (tag, weather) in tags.iter().zip(if tags.len() > 1 { [" dry", " wet"] } else { [""; 2] }) {
-            let r = rig(name, *tag);
+        let [dry, wet] = ground.reference().map(|r| r.id);
+        let samples: &[_] = if dry == wet {
+            &[(dry, "")]
+        } else if ground == Tarmac {
+            &[(dry, " dry"), (38, " damp"), (wet, " wet")]
+        } else {
+            &[(dry, " dry"), (wet, " wet")]
+        };
+        for &(tag, weather) in samples {
+            let r = rig(name, tag);
             let what = format!("{name} on {ground:?}{weather}: side; braking; driving; locked");
             rows.push(row(what, [r.side(), r.brake(), r.drive(), r.locked()]));
         }

@@ -155,7 +155,7 @@ Run `cargo run --release -p rerbr-car-physics --example tyre_use -- --summary "$
 Omit `--summary` for the trace. Substitute a spec or unpacked NGP pack directory and optionally append a setup
 name. The family selects the car variant independently of the tyre and material.
 
-## Searching the lateral grip tables (Physical 0.1.59)
+## Searching the lateral grip tables (Physical 0.1.60)
 
 Run `python3 scripts/tyre-calibrate.py /tmp/rerbr-tyres CAR [CAR ...]` with specs or unpacked NGP pack directories.
 [Search summary](../data/tyre-calibration.csv) uses the 2021 i20 Coupe WRC, 2018 Yaris WRC and 2019 Fiesta WRC
@@ -187,10 +187,9 @@ the ratio of longitudinal to lateral grip (`loose.rs`, `s0x`). Wet gravel gave 0
 0.877 by heading and 1.008 by circle fit, dry gravel 0.892 g against Monza's 0.74. Neither establishes a correction.
 
 Full wets alone at +1% moved the ideal wet/dry ratio from 0.799 to 0.804 (pad 0.817 to 0.822, Spanish check
-pairs 0.892 by circle, 0.906 by heading). The largest stop change was 3 mm. At 69 km/h the same-rain ratio
+pairs 0.892 by circle, 0.906 by heading). The largest stop change was 17 mm. At 69 km/h the same-rain ratio
 of full wet to dry tyre peaks rose from 1.077 to 1.084 against crews at 1.01 (0.99–1.03). Even +0.5% widened
-that miss. Only zero cleared both screens. Keep the tables and investigate water depth and speed before
-raising the full wet across all speeds.
+that miss. Only zero cleared both screens. Keep the dry and saturated rows.
 
 ### Speed, wetness and standing water
 
@@ -200,23 +199,36 @@ raising the full wet across all speeds.
 the dry tyre on dry (`over_dry`) or the dry tyre in the same conditions (`over_other`). No wake or car dynamics.
 These four stages illustrate the game's rain. We don't know the water on the Spanish bends.
 
-- At 69 km/h the full wet over the other tyre is 1.008–1.039 on wet maps, against 1.077 on 39 alone. The extra 1%
-  above gives 1.013–1.045. The low-speed Spanish check is sensitive to which road we assume. At 98 km/h the
-  maps give 1.027–1.066 against 1.109 on 39. The dry tyre in rain over dry on wet maps is 0.779 at 49 and 0.748
-  at 98 km/h (medians), near the GT86's 0.77 and 0.73. The GT86 was on other tyres and roads.
-- Full wet over dry on dry at 69 km/h is 0.794 (median), 0.798 with the extra 1%. Standing water costs under
-  0.002 of the dry peak on average on each wet map even at 138. Locally at 138, 10 mm on saturated tarmac
-  takes the ratio from 0.780 to 0.545. The film speed loss starts at 60 and cannot fix slower bends.
-- [Damp trials](../data/tyre-damp.csv). At 50 km/h the dry tyre brakes 10% better damp than saturated,
-  the full wet 7% worse. The latter also corners 4% worse. The dip persists at 69 from 2 to 6 kN.
-  The shared 9.8% damp loss test still uses an earlier grip curve (`brush::damp_level`).
+- [Full wets on damp tarmac](../data/tyre-damp.csv), Physical 0.1.60. At 50 km/h on 38 the Pro and Classic
+  side peaks were both 0.962 of saturated (`uncorrected`), now 1.015 and 1.019. At 60 the Pro peak went from
+  1.051 to 1.108 against an inferred 1.10. Road tests in [tyre-targets](../data/tyre-targets.csv) put lateral
+  damp/wet near 1.00–1.01 at 50–60. No equivalent rally-tyre measurement.
+- **Guess** for both full wets. Add 7.5% to lateral adhesion at wetness 0.25, fading as the mean of the shared
+  damp weight and its square. Smallest half-point step tried with this shape that kept the reference peak
+  falling in 0.05 wetness steps at 4 kN, 49–138 km/h without standing water. At 69 km/h and 2 or 6 kN neither
+  tyre dipped below saturated. At 6 kN the Pro regained up to 0.031% in a step. No change to dry or saturated
+  curves, other tyres or other grounds.
+- Of the 340 tyre/material pairs only these two on 38 moved. At 60 km/h the Pro's side force as a fraction
+  of peak moved up to 0.040, mixed friction by 0.058 and aligning torque by 6.3 N m. On the three cars above
+  the median ideal peak went from 1.089 to 1.148 g and the steering ramp from 0.922 to 0.967 g. Straight rig
+  forces held. The largest stop change was 28 mm.
+- Full wet over the dry tyre in the same rain on wet maps, medians at 49 / 69 / 98 / 138 km/h, went from
+  1.022 / 1.029 / 1.053 / 1.088 to 1.035 / 1.042 / 1.067 / 1.103. Closer to Spain except at 69 (crews
+  0.99–1.03). Raising only peaks below saturated in bins without extra water already gives 1.036 at 69
+  (`floor_over_other`). The crews' tyres are partly unknown. The saturated comparison above is unchanged.
+- At 69 the full wet over the dry tyre on dry went from 0.794 to 0.805 (median), 0.809 with a further 1% on
+  the wet row. Standing water costs under 0.002 of the dry peak on average on each wet map even at 138.
+  Locally at 138, 10 mm on saturated tarmac takes the ratio from 0.780 to 0.545. Film speed loss starts at 60.
+  Dry tyres in rain over dry still give 0.779 at 49 and 0.748 at 98 km/h, near the GT86's 0.77 and 0.73.
+- Braking stays open. At 50 km/h the dry tyre brakes 10% better damp than saturated, the full wet 7% worse.
+  The shared 9.8% damp loss test uses an earlier grip curve (`brush::damp_level`).
   [Löwer et al., Fig. 19](https://www.mdpi.com/2624-8921/3/1/6) found a dip for some patterns under braking
   at 120 km/h. That leaves its sign and size at 50 on a rally wet open.
 - `half` and `off` remove half or all that loss. `q60` to `q100` replace it and the intermediate material scaling
   with 60–100% of each tyre's dry-to-wet change by damp (0.25), linear either side. Film and slip keep the actual
   wetness. At 90% both damp/wet braking ratios enter the generic 1.00–1.06 band, but the dry tyre's damp/dry
   braking falls from 0.807 to 0.760 and wet-tyre forces shift up to 9%. `max_shift` is the maximum absolute
-  fractional change across speeds and wetness at 4 kN without standing water. No trial justifies a shared change.
+  fractional change from `uncorrected` across speeds and wetness at 4 kN without standing water.
 
 Reproduce with `cargo build --release -p rerbr-car-physics --example tyre_rain` and the retail maps
 (`source scripts/dev-env.sh`). In one `scripts/heavy.sh` run, save `target/release/examples/tyre_rain` to
@@ -289,7 +301,6 @@ Fiesta Rally2 on flat pads, before → after:
 - Gravel braking 0.81 against a likely 0.90: the owner's fit to Finland's braking.
 - Deepest gravel: dry cornering 0.96 against a likely 0.89, wet braking 0.61 against 0.75. One depth law serves both.
 - Loose dirt's and deep snow's fall against packed is a ratio from road tyres; a blocky rally tyre may lose less.
-- Rain tyre on a damp road 1.03 against a likely 1.10 (inferred, one same-car test).
 - Damp over wet on the dry type is 1.10; the rig scorecard's band is 1.00-1.06. That band is new road tyres; a tyre
   with little tread loses more to standing water, so the wet level stays by the semi-slick stops.
 - A dry tyre on a wet road corners at 0.75 of its dry peak at 60 km/h and 0.71 at 100 (0.1.57; 0.73 and 0.69 before),
