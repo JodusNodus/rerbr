@@ -49,12 +49,6 @@ pub fn hud_gear(runner: &Runner) -> u32 {
     state(runner, |s| s.drive().gear as u32)
 }
 
-/// The HUD's engine speed after the step: the engine state's speed.
-pub fn hud_engine_speed(runner: &Runner) -> f32 {
-    use crate::engine_driveline::layout::engine_state_speed;
-    state(runner, |s| s.engine(engine_state_speed, engine_state_speed))
-}
-
 /// The gears after the step: the drive state's `+0x384` times the definition's `+0xa54`, the term `CDrive::M5A10`
 /// (0x505a10) compares the engine speed over the gear's ratio with, and the definition's gear count and bands.
 pub fn gearbox(runner: &Runner) -> Ratios {

@@ -5,14 +5,20 @@ FRM1 layout: `src/lib.rs`; context: [notes/verification.md](../../notes/verifica
 
 ## Record tags
 
-FRM1 frames are the recordings (`drive-*.bin`). A live process answers each control payload with an FRM1 frame,
-then HUD1 or HUD2 and DMG1, then the tagged records, and last SCN1, which ends them (`live::Answer`).
+FRM1 frames are the recordings (`drive-*.bin`). A live process answers each control payload with ANS1, then the
+tagged records, and last SCN1, which ends them (`live::Answer`).
+
+What is known of the car goes in one record, CAR1 (`car::CarState`), in named values and real units, whichever physics
+drives it: the HUD, the sound, the picture, the telemetry and the wheel's lights all read it.
 
 | Tag | Module | Payload |
 | --- | --- | --- |
 | `FRM1` | `lib` | one physics step: counters, substeps, control, `CCar`, four `CWheel` blocks |
-| `HUD1`, `HUD2` | `hud` | gear, engine speed, car speed; HUD2 adds the race clock |
-| `DMG1` | `damage` | damage zones |
+| `ANS1` | `live` | an answer's start: step counter, steps, the control payload answered |
+| `CAR1` | `car` | the car: body, engine, driveline, four wheels |
+| `RAC1` | `race` | the race: its clock and state |
+| `CRS1` | `course` | the course: the way driven and left, wrong way |
+| `SIG1` | `signals` | what the step's signals said |
 | `SCN1` | `live` | awake scenery poses (a count, 32 bytes each); always last |
 | `STP1` | `realtime` | one step's force and control, between the answers |
 | `INP2` | `input` | the viewer's device input, sent to the process |

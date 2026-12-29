@@ -11,15 +11,12 @@ gain, limiter, ours-divergences), distances in `world.rs`. Ours on top: the fram
 extras' table and the cues that play them ("Extras, cues and the frame context"). The model is NGP 7.4.778's; FMOD banks are
 modelled only for cars that have one (`fmod`). The pipeline never writes physics or gameplay state.
 
-**One record of the car, whatever drives it** (2026-12-29): SND1 (`rbr_recording::sound::Sound`) carries named values in real units: the
-engine, the driveline (each pair of gears its speed, teeth and load, 1 the loudest it whines), each wheel (its place, its contact with
-the ground, strut, broken parts, lost air, rim load), brakes, bodywork's damage, voltage, coolant. The physical car fills it from its own state
-(`physical/payload.rs` `sound`), NGP's words become it in one place (`rbr_physics::step::read::sound_record`), and `rbr-sound` cannot
-tell which it was. A new thing to hear of the car is a field there and a line in each writer, not a word borrowed from 1.02's payloads
-and not a record of its own (NSD1 and FMB1 were folded in). `Contact::slide` is 0 rolling, 1 at the peak of the grip, 2 sliding: 1.02's
-grip word is `0.75 * slide + 0.5`, and thresholds given in it below are kept in slides in `tyre.rs`. Checked on 14 drives of both cars:
-the same samples as from the raw words, then at most one 16-bit step off (six on one `--retail` drive, 1.02's whole-number level rounding
-the other way) with the thresholds in slides.
+**One state of the car, whatever drives it**: the sound reads CAR1 (`rbr_recording::car::CarState`), the same record the HUD, the
+picture, the telemetry and the wheel's lights read, in named values and real units. The physical car fills it from its own state
+(`physical/state.rs`), NGP's words become it in one place (`rbr_physics::step::read::car_record`), and `rbr-sound` cannot tell which it
+was. A new thing to hear of the car is a field there and a line in each writer, not a record of its own. The step's fires and
+co-driver calls are SIG1's, the race's clock RAC1's. `Contact::slide` is 0 rolling, 1 at the peak of the grip, 2 sliding: 1.02's grip
+word is `0.75 * slide + 0.5`, and thresholds given in it below are kept in slides in `tyre.rs`.
 
 - Sound limit evidence: tanner in the car plays 1431 of 1607 gravel hits at 32 against 604 at 16 (not in code).
 - A gain is `SOUNDDEF` volume times amp times a player option (ours: a lever, "Volumes"); volumes are linear amplitude (`SetVol` 0x4d2740).
@@ -284,7 +281,7 @@ Mechanics in `engine.rs` (inputs, bank, slew, crossfade, grains, `MixScale`, out
   `+0x48`, up to def `+0x68` `TurboBlowOffCoefficient_NGP`, from def `+0x48`/`+0x58` the min/max blow-off pressures;
   NGP keys at `+0x3c`/`+0x4c`/`+0x5c`, values `+0xc` on). Nothing reads `p[7]`; rbr-recomp names it the wastegate,
   but the wastegate is def `+0x78`-`+0x98` and does not reach the payload.
-- The physical car's come from its engine model's telemetry (`physical/payload.rs` `with_turbo`): the shaft speed times 0.78 (the
+- The physical car's come from its engine model's telemetry (`physical/state.rs`): the shaft speed times 0.78 (the
   1.02 sim's over the model's, 0.79 at the median and 0.78 at the 99th percentile, Fiesta Rally2 on track-11_O, 90 s of autopilot, both
   read from the same run), the boost over the air (the two already agree: medians 1.54 and 1.62), the blow-off flow by the 1.02
   formula on the valve's opening times 1e-4 (the Fiesta Rally2's lift with the valve open), and whether its anti-lag runs. Same
@@ -470,10 +467,10 @@ the player's NGP.dll, a retail install without it had no sound and a disc-less o
   now the ElevenLabs set's; in git history), credits in `sounds/CREDITS.md`. Sources match retail `audio.dat` RMS within ~3 dB (gravel -11.6, tarmac
   -14.9, snow -12.6, skid tarmac -7.9, rumble -9.5, wetness -9.1, offroad -14.2, grus -17.9 dBFS). With `audio.dat`
   present the retail voices play: renders byte-identical (3 drives, SHA256). In-game (disc-less BTB autopilot
-  drives, 14-20 m/s SND1 speed): tyres solo -13.6 (tarmac) to -15.5 dB (gravel, snow), rumble inside -19 to -23 dB
+  drives, 14-20 m/s): tyres solo -13.6 (tarmac) to -15.5 dB (gravel, snow), rumble inside -19 to -23 dB
   (silent on tarmac and in dry by design), grus firing (~600 hits/run), off-road on surface 49; full chase mixes
   -11.6 to -13.6 dB, engine fundamental 135-145 Hz, contact solos peak under 1.0 (no clipping). The model's speed
-  law is linear to 20 m/s then capped (synthetic SND1 sweep), skid/squeal engage with grip/slip as retail.
+  law is linear to 20 m/s then capped (synthetic speed sweep), skid/squeal engage with grip/slip as retail.
   `rbr-sound --recording` re-steps pace each 7 ms frame over the live step (CLK1, 5.04 NGP periods by cumulative
   rounding; the countdown is ~379 answers again): poses track the recording (map 54 launches within 10 frames of it,
   163 vs 171 m over the first 17 s of drive; map 44 the same shape). Residual NGP-against-1.02 physics drift (metres
@@ -507,7 +504,8 @@ Mechanics in `impact.rs` (the step's strongest emit, the crash's layers).
   8000, again only after 0.5 s or for a harder hit); plastic and glass landing (from 4000, full at 15000). Louder with
   the root of the force to 15000 (11 m/s lost in a step), lower the harder, a little to the side it hits. 1.02's ranged
   sample plays for a hit only in the pure 1.02 bank (`CarBank::install_only`), and still joins the hard bumps
-  (`suspension.rs`). `scripts/make-crash-set.py` builds the set from free recordings (`CREDITS.md`).
+  (`suspension.rs`). `scripts/make-crash-set.py` builds the set from free recordings (`CREDITS.md`). One of them
+  opens with its maker announcing the take: `SPOKEN` in the script refuses a cut from there.
   Fitted to 31 onboard crash clips (about 450 hits; measured only, kept outside the repo in
   `~/rerbr-dev/references/crashes`, scripts there), against 41 crash runs over the game's driving: dB under the hit at
   0-15, 20-40, 40-70, 70-120, 120-200, 200-350, 350-550, 550-900 ms, real 0 -4 -8 -8 -9 -12 -10 -10, now
@@ -560,7 +558,7 @@ Mechanics in `codriver.rs` (damage calls, countdown), in the built-in voice; the
   and 24 (distance key, start, split, end) have none, and 1.02 said nothing for them either. Every 1.02 range word
   (30-1000) has a built-in call (scratch check, 2026-12-03, not in code).
 
-- Damage call 8 (`gearbox_broke`) comes from the step's `CSigCarDamageSpeech` emits (SND1 `speech`, a bit per code,
+- Damage call 8 (`gearbox_broke`) comes from the step's `CSigCarDamageSpeech` emits (SIG1 `speech`, a bit per code,
   counted by the pure watch at 0x4ae0d0), not the handler's speech ring: about 24 damage functors step the ring
   (`E35Ring`, rbr-recomp `RBR_E35_DamageB.cpp`), only `RingStore` (the gear actuator, `+0x3a90` cleared) emits.
   Before 2026-11-13 any first damage said "gearbox broke" while the HUD showed the gearbox fine.
@@ -840,7 +838,7 @@ impreza03 chase, 60 s each); now the install's bank has them all ("Ours for ever
   `inside` of the level. Loops live in their own map, one-shots in their own list (8 at once, a ninth is skipped), so
   the retail one-shots' count under the sound limit is untouched.
 - `cues/`: pure rules, one module per part of the drive, stepped by `Cues` after the retail models. They read
-  `cues::Step` (the SND1 record, the step's impacts, the scene, the frame's context, the sky) and keep only their own
+  `cues::Step` (the car's state, the step's impacts, the scene, the frame's context, the sky) and keep only their own
   state. The ones that pick have their own seeded numbers, so the shared `rng` and every retail command stay as they
   were (test `the_cues_add_the_extras_and_change_nothing_else`). A loop is sent when it changes; `restart` clears the
   passes, timers and damage seen.

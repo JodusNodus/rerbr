@@ -232,7 +232,7 @@ rbr-recomp `rust/rbr-render/README.md`, `notes/visual-enhancements.md`.
   ground triangle edges differ by up to 35/255 (33_N at 2000, ~half the runs) while uploads, draw lists and matrices
   are bit-identical; from the fourth frame on, 24 of 24 runs match, so captures comparing frames render a few frames
   first (`--frames 3`).
-- Inputs: the recording frame and the live records (`rbr_recording` documents the FRM1/PTC1/PEV1/DMG1/DET1/CLK1
+- Inputs: the recording frame and the live records (`rbr_recording` documents the CAR1/PTC1/PEV1/DET1/CLK1
   layouts); playback's `PTC1`/`PEV1` from `RBR_PARTICLE_EVENTS` (`particles/sidecar.rs`), else none.
 - Presentation clocks step 7 ms per payload period; a live answer of several periods is one game frame.
 
@@ -1075,7 +1075,7 @@ probably fit the wrong hour.
   +39/+53 mm, Clio Rally3 +51/+49, 306 Maxi +47/+38 (out of the arches), Escort Mk II -143/-110, Golf II -83/-70, 911 SC
   Grp4 -84/-60 (under the body); wheelbase up to 11 cm apart (Impreza N14).
 - Ride height (2026-12-22, #26): the body is drawn at the physics' own height, the model's origin at
-  `-vecCenterOfGravity` as the original draws it (`CCar::Vf28x`, the golden ghost save; HUB1's `root`), and each wheel at
+  `-vecCenterOfGravity` as the original draws it (`CCar::Vf28x`, the golden ghost save; CAR1's body `root`), and each wheel at
   its tyre centre's height. Fitted to the models' tarmac nodes before, 8 of 9 RSF cars sampled on gravel sat 12-57 mm too
   low over their wheels (Fiesta WRC 2014 57, Impreza N14 46, Escort Mk II 31); the models' gravel nodes are mostly at the
   tarmac height, so they do not give it. Our own cars too (2026-12-28, #42): their physics' origin is on the ground at the
@@ -1425,7 +1425,7 @@ swaps the `Predicate = on/off` parts and restarts the flare fade.
 
 ## Damage visuals
 
-`damage.rs`, `damage_parts.rs`, `dirt.rs`, `crack_decal.rs`. Inputs: `DMG1`'s zones and PEV1's `CSigCarDamage` emits (the cracks) live, `--damage`/`--crack` by hand.
+`damage.rs`, `damage_parts.rs`, `dirt.rs`, `crack_decal.rs`. Inputs: CAR1's damage zones and PEV1's `CSigCarDamage` emits (the cracks) live, `--damage`/`--crack` by hand.
 
 - Deformation (`damage.rs`, bit for bit with the original, `tests/damage_data.rs`): per subtype-3 panel over the 64
   zone lists; normals kept; vertex alpha is the scrape amount. Interior panels without a morph follow their twin

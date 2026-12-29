@@ -459,16 +459,13 @@ and on a hot day all of it: 2, 6 and 10 % of its grip (estimated from both table
 - **Not counting twice**: the catalogue's levels and stiffnesses stand for a new tread (`SOURCES.md`: "wear: none, a new
   tread"), so the tyre starts at depth 1 and a new tyre (a service, a quick rally) is exactly
   the catalogue's.
-- **HUD** (TYR1, `Physical::tyres`, `tyre_views`): the HUD's tyres part read the parked NGP car's record, so it never changed.
-  It now reads ours. NGP's displayed temperature is the one its grip follows (0.6 of the contact sector's surface and 0.4 of
+- **HUD** (CAR1's `car::Tyre`, from `Car::tread_reports`): NGP's displayed temperature is the one its grip follows (0.6 of the contact sector's surface and 0.4 of
   the tread, its tyre step's weights; its sector surface ends within 2 K of its tread on RSF 345 and 504, above).
   Ours follows the tread node alone (`Tread::grip_temperature`, the makers' windows are tread probe readings), so both
   record temperatures carry the tread's: the HUD shows what the grip reads. The skin would swing 30 to 150 °C in
   a stage and sit at 32 °C at a finish after a braking zone. The record's grip is our factor, its optimum the middle of the
-  compound's window (the HUD's cold / hot side), its wear the share worn. Options for the feed: (a) fill NGP's tyre layout
-  in the memory image (nothing of ours there, `layout.rs` is NGP's), (b) a new record, (c) fill the existing TYR1 record from
-  our tyre: (c) chosen, as the physical car already replaces the other records (`Picture::with_physical`); no HUD, record or
-  viewer change.
+  compound's window (the HUD's cold / hot side), its wear the share worn. It is filled in
+  `physical/state.rs`.
 
 ## Sliding level (2026-12-20)
 
