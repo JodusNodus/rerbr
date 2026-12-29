@@ -80,14 +80,16 @@ pub struct Step {
 
 /// Off the throttle the gears' other flanks still press this hard at speed.
 const COAST: f32 = 0.35;
-/// A synchromesh box's helical gears against a dog box's straight ones.
+/// A synchromesh box's helical gears against a dog box's straight ones, which its reverse has too: it turns the final
+/// drive backwards faster than this, rad/s.
 const SYNCHRO: f32 = 0.3;
+const REVERSE: f32 = -1.0;
 
 impl Step {
     /// From a car with synchromesh or without, whose `engine` plays our loops (`None`: another's sound).
     pub fn new(sound: &Sound, ngp: &NgpSound, synchro: bool, engine: Option<&EngineParams>) -> Step {
         let d = |i: usize| sound.drivetrain_f32(i);
-        let gears = if synchro { SYNCHRO } else { 1.0 };
+        let gears = if synchro && d(2) > REVERSE { SYNCHRO } else { 1.0 };
         let coast = COAST * (1.0 - sound.engine_f32(1).clamp(0.0, 1.0));
         let mesh = |speed: f32, teeth: u32, load: f32, cap: f32| {
             let shaft_hz = speed.abs() / std::f32::consts::TAU;
@@ -123,7 +125,7 @@ pub(crate) fn mute(command: &mut Command) {
         | Command::Extra { extra: Extra::CabinWind, gain, .. }
         | Command::Hit { shot: Shot::Grus(_), gain, .. } => *gain = 0.0,
         Command::Tyre { material: Material::Tarmac, skid: true, gain, .. } => *gain *= SQUEAL,
-        Command::Loop { voice: Loop::Turbo, gain, .. } | Command::Effect { shot: Shot::BlowOff, gain, .. } => {
+        Command::Loop { voice: Loop::Turbo, gain, .. } | Command::Effect { shot: Shot::BlowOff(_), gain, .. } => {
             *gain *= TURBO;
         }
         Command::Tyre { gain, .. } => *gain = 0.0,
@@ -148,6 +150,9 @@ mod tests {
         assert!((gears.teeth_hz - 2000.0).abs() < 0.1 && (gears.shaft_hz - 100.0).abs() < 0.01);
         assert_eq!((gears.load, diff.load), (0.5, 0.0));
         assert_eq!(Step::new(&sound, &ngp, true, None).meshes[0].load, 0.5 * SYNCHRO);
+        let mut backwards = sound;
+        backwards.drivetrain[2] = (-20f32).to_bits();
+        assert_eq!(Step::new(&backwards, &ngp, true, None).meshes[0].load, 0.5);
         // Off the throttle the teeth's other side.
         sound.engine[1] = 0f32.to_bits();
         sound.drivetrain[6] = 0f32.to_bits();

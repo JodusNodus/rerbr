@@ -15,7 +15,7 @@ pub enum Loop {
     Turbo,
     /// `AMBIENTFX wind` (`CAmbientSounds::Vf48` 0x4ab310).
     Wind,
-    /// `Audio\Ambient\siren.wav` (`E31_5bf0` 0x4d5bf0).
+    /// `Audio\Ambient\siren.wav` (`E31_5bf0` 0x4d5bf0): a fan's air horn, whatever its name.
     Siren,
     /// `Audio\Ambient\heli_g.wav` (`E31_5a30` 0x4d5a30).
     Helicopter,
@@ -38,14 +38,12 @@ pub enum Loop {
 pub enum Shot {
     /// `CAR::TRANSMISSION GearChange1-3`, one at random.
     GearChange,
-    /// `CAR::OTHER Valve`.
-    BlowOff,
+    /// `CAR::OTHER Valve`; ours has several, by index.
+    BlowOff(usize),
     /// `CAR::OTHER Offroad1-7`, by index.
     Offroad(usize),
     /// `IMPACT::RANGED Snd0-19`, by index.
     Ranged(usize),
-    /// `SFX::INGAME GO` (`Audio\Game\Go.wav`).
-    Go,
     /// `IMPACT::SPEECH` ("ugh"), by index.
     Scream(usize),
     /// `AMBIENTFX bird1-7`, by index.
@@ -121,7 +119,8 @@ pub enum Material {
 /// What the speech voice says (rbr-recomp `notes/sound.md` 10.3): each is one sample, played back to back.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Speech {
-    /// `NUMBER::NUMBERS` sample `n - 1` (the countdown's numbers).
+    /// The countdown's numbers (`NUMBER::NUMBERS` sample `n - 1`), and the go at 0. Ours: the go is the same voice's
+    /// word, where 1.02 plays another person's (`SFX::INGAME GO`).
     Number(u32),
     /// A damage call (`audio\speech\broken\eng\<name>.ogg`), by its code 1-8.
     Damage(u32),

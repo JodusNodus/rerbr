@@ -248,6 +248,8 @@ pub struct World {
     /// Seconds to the next bird, and the next bird.
     bird_timer: f32,
     next_bird: usize,
+    /// No bird sings here ([`crate::Context::birdless`]).
+    pub birdless: bool,
     /// The last camera id, the siren's played flag, and where the siren plays.
     camera: Option<u32>,
     played: bool,
@@ -266,6 +268,7 @@ impl World {
             spheres,
             bird_timer: BIRD_FIRST,
             next_bird: 0,
+            birdless: false,
             camera: None,
             played: false,
             siren: None,
@@ -307,8 +310,10 @@ impl World {
         // The birds, in a replay with the car far from the camera. Ours: the original keeps the timer in an int
         // seeded with 5.0's bit pattern, so no bird ever plays (rbr-recomp notes/marks-sound-ghost.md 2.2); this is the timer
         // as meant, 5 s and then 2 to 5 s. Ours: while driving they sing from cameras outside the car (the original's
-        // are a replay's only), without the 50 m rule, which a chase camera never meets.
-        if scene.replay || !scene.inside {
+        // are a replay's only), without the 50 m rule, which a chase camera never meets; none by night, in winter or
+        // in the rain.
+        let sing = !self.birdless && self.sky.precipitation == 0.0;
+        if sing && (scene.replay || !scene.inside) {
             self.bird_timer -= dt;
             if self.bird_timer < 0.0 {
                 self.bird_timer = (rand() & 3) as f32 + BIRD_BASE;
@@ -475,6 +480,17 @@ mod tests {
         let mut world = World::new(WorldGains::default(), Sky { cloud: 1, ..Sky::default() }, Vec::new());
         assert_eq!(find(&world.step(&cockpit, 0.01, || 0), Loop::Wind), None);
         assert_eq!(birds(world.step(&cockpit, 5.1, || 0)), 0);
+    }
+
+    #[test]
+    fn no_bird_sings_by_night_in_winter_or_in_the_rain() {
+        let sung = |birdless: bool, sky: Sky| {
+            let mut world = World::new(WorldGains::default(), sky, Vec::new());
+            world.birdless = birdless;
+            birds(world.step(&scene(80.0), 5.1, || 0))
+        };
+        let rain = Sky { rain: 30.0, precipitation: 30.0, ..Sky::default() };
+        assert_eq!([sung(false, Sky::default()), sung(true, Sky::default()), sung(false, rain)], [1, 0, 0]);
     }
 
     #[test]

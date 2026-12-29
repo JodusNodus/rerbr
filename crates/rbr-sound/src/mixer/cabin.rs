@@ -14,20 +14,25 @@ use crate::volumes::{Lever, Volumes};
 const FOLLOW: f32 = 0.03;
 
 /// A road's or the air's bands: where each sits, Hz, and its width.
-const BANDS: [(f32, f32); 4] = [(45.0, 0.6), (220.0, 0.7), (700.0, 0.7), (2100.0, 0.8)];
+const BANDS: [(f32, f32); 5] = [(45.0, 0.6), (220.0, 0.7), (700.0, 0.7), (2100.0, 0.8), (220.0, 0.7)];
 /// The first band's skirt falls off faster from here, Hz, to leave the engine's notes alone.
 const RUMBLE: f32 = 110.0;
+/// The last band is gravel's alone, the second cut off here, Hz: gravel rumbles far louder at 250 Hz than any other ground,
+/// and the wide skirt of so loud a band would be the loudest thing in the car up to 4 kHz.
+const GRAVEL: f32 = 300.0;
+/// A band a ground does not have.
+const NONE: f32 = f32::NEG_INFINITY;
 /// The top falls off through the shell and the helmet.
 const TOP: f32 = 4200.0;
 /// The four wheels together at [`ROAD_SPEED`], by ground: dB in the mix per band.
-const TARMAC: [f32; 4] = [-17.0, -35.0, -37.0, -47.0];
-const LOOSE: [f32; 4] = [-14.5, -18.5, -25.0, -28.0];
-const SNOW: [f32; 4] = [-20.0, -23.0, -33.0, -40.0];
+const TARMAC: [f32; 5] = [-17.0, -35.0, -37.0, -47.0, NONE];
+const LOOSE: [f32; 5] = [-14.5, NONE, -32.0, -38.5, -17.5];
+const SNOW: [f32; 5] = [-20.0, -23.0, -33.0, -40.0, NONE];
 const ROAD_SPEED: f32 = 28.0;
 /// Each band rises with this power of the speed.
-const ROAD_POWER: [f32; 4] = [1.0, 1.3, 1.5, 1.8];
+const ROAD_POWER: [f32; 5] = [1.0, 1.3, 1.5, 1.8, 1.3];
 /// A slide adds this much of a rolling road's level for each m/s, on tarmac and on loose ground.
-const SCRUB: [f32; 2] = [0.05, 0.12];
+const SCRUB: [f32; 2] = [0.05, 0.04];
 /// The most a slide makes of it: a locked wheel at speed drowned the engine, where the loudest hundredth of 31 gravel cabins
 /// is 3 to 5 dB over their middle.
 const SCRUB_MOST: f32 = 2.0;
@@ -36,7 +41,7 @@ const SCRUB_MOST: f32 = 2.0;
 const PATCH_HZ: f32 = 9.0;
 const PATCH: f32 = 0.45;
 /// The air round the car at [`AIR_SPEED`], as [`TARMAC`].
-const AIR: [f32; 4] = [-44.0, -41.0, -43.0, -49.0];
+const AIR: [f32; 5] = [-44.0, -41.0, -43.0, -49.0, NONE];
 const AIR_SPEED: f32 = 40.0;
 const AIR_POWER: f32 = 2.2;
 
@@ -44,12 +49,13 @@ const AIR_POWER: f32 = 2.2;
 #[derive(Debug, Clone)]
 struct Hiss {
     noise: Noise,
-    bands: [Biquad; 4],
+    bands: [Biquad; 5],
     rumble: Biquad,
+    gravel: Biquad,
     top: Biquad,
-    gains: [Gain; 4],
+    gains: [Gain; 5],
     /// Each band's own wander.
-    patches: [f32; 4],
+    patches: [f32; 5],
 }
 
 impl Hiss {
@@ -58,9 +64,10 @@ impl Hiss {
             noise: Noise(seed),
             bands: BANDS.map(|(hz, q)| Biquad::noise_band(rate, hz, q)),
             rumble: Biquad::low_pass(rate, RUMBLE, 0.7),
+            gravel: Biquad::low_pass(rate, GRAVEL, 0.7),
             top: Biquad::low_pass(rate, TOP, 0.7),
             gains: Default::default(),
-            patches: [0.0; 4],
+            patches: [0.0; 5],
         }
     }
 
@@ -68,13 +75,18 @@ impl Hiss {
         let x = self.noise.next();
         // A one-pole low-pass leaves noise at sqrt(k / 2) of its level.
         let wander = (6.0 / patch_k).sqrt();
-        let mut out = [0.0; 4];
+        let mut out = [0.0; 5];
         let bands = self.bands.iter_mut().zip(&mut self.gains).zip(&mut self.patches);
         for (out, ((band, gain), patch)) in out.iter_mut().zip(bands) {
+            // Most grounds leave a band silent.
+            if gain.target == 0.0 && gain.now < 1e-5 {
+                gain.now = 0.0;
+                continue;
+            }
             *patch += (self.noise.next() * wander - *patch) * patch_k;
             *out = band.run(x) * gain.next(k) * (PATCH * *patch).exp();
         }
-        self.rumble.run(out[0]) + self.top.run(out[1] + out[2] + out[3])
+        self.rumble.run(out[0]) + self.gravel.run(out[4]) + self.top.run(out[1] + out[2] + out[3])
     }
 }
 
@@ -146,16 +158,22 @@ const GEAR: f32 = -17.0;
 /// A gear's shunt through the body, as a strut's change, m/s.
 const SHUNT: f32 = 0.08;
 
-/// Hits a second at one wheel on loose ground at [`ROAD_SPEED`], from the smallest that count up; a slide throws more
-/// ([`THROWN`] for each m/s), snow a few of its ice.
+/// Hits a second at one wheel on loose ground with its [`tread`] at [`ROAD_SPEED`], from the smallest that count up; a slide
+/// throws more ([`THROWN`] for each m/s), snow a few of its ice.
 const STONES: f32 = 55.0;
-const THROWN: f32 = 0.09;
+const THROWN: f32 = 0.045;
 const ICE: f32 = 0.3;
+
+/// How fast a wheel works the ground, m/s: loose ground flies at its tread's speed, not the car's, so wheels that spin on the
+/// start line throw stones at once.
+fn tread(wheel: &Wheel) -> f32 {
+    wheel.speed + wheel.slide * (wheel.loose + wheel.snow)
+}
 
 /// The stones a wheel throws in a second.
 pub(super) fn thrown(wheel: &Wheel) -> f32 {
-    let Wheel { speed, slide, loose, snow, .. } = *wheel;
-    STONES * ((speed / ROAD_SPEED) * (1.0 + THROWN * slide)).min(3.0) * (loose + ICE * snow)
+    let Wheel { slide, loose, snow, .. } = *wheel;
+    STONES * ((tread(wheel) / ROAD_SPEED) * (1.0 + THROWN * slide)).min(3.0) * (loose + ICE * snow)
 }
 
 /// How much bigger than the smallest a stone is ([`THINNING`]).
@@ -188,7 +206,7 @@ const SIDEBAND: f32 = 0.3;
 const RUNOUT: f32 = 0.4;
 /// How far its level wanders, as [`PATCH`].
 const WANDER: f32 = 0.25;
-const GEARS: [f32; 2] = [-36.0, -31.0];
+const GEARS: [f32; 2] = [-31.0, -27.0];
 /// The pitch below which the whine is only a rumble, Hz.
 const WHINE: f32 = 350.0;
 
@@ -388,12 +406,13 @@ impl Corner {
     fn aim(&mut self, wheel: &Wheel, rate: f32) {
         let Wheel { speed, slide, loose, snow, strut } = *wheel;
         let tarmac = (1.0 - loose - snow).max(0.0);
-        let scrub = (1.0 + slide * (SCRUB[0] * tarmac + SCRUB[1] * (loose + snow))).min(SCRUB_MOST);
+        let scrub = 1.0 + slide * (SCRUB[0] * tarmac + SCRUB[1] * (loose + snow));
         for (band, gain) in self.road.gains.iter_mut().enumerate() {
             let power = [(tarmac, TARMAC), (loose, LOOSE), (snow, SNOW)].map(|(s, l)| s * level(l[band]).powi(2));
             let ground = power.iter().sum::<f32>().sqrt() / 2.0;
             // The four wheels are apart, so each has half the level.
-            gain.target = ground * (speed / ROAD_SPEED).min(1.8).powf(ROAD_POWER[band]) * scrub;
+            let rolling = |speed: f32| (speed / ROAD_SPEED).min(1.8).powf(ROAD_POWER[band]);
+            gain.target = ground * (rolling(tread(wheel)) * scrub).min(rolling(speed).max(1.0) * SCRUB_MOST);
         }
         self.rate = thrown(wheel);
         let jolt = (strut - self.strut).clamp(-THUMP_MOST, THUMP_MOST);
@@ -467,13 +486,33 @@ mod tests {
     fn gravel_is_louder_than_tarmac_and_only_it_throws_stones() {
         let road = [false, true, false, false];
         let stones = [false, false, false, true];
-        assert!(db(&second(on(1.0), road)) > db(&second(on(0.0), road)) + 4.0);
+        let [gravel, tarmac] = [1.0, 0.0].map(|loose| second(on(loose), road));
+        assert!(db(&gravel) > db(&tarmac) + 1.5, "{} {}", db(&gravel), db(&tarmac));
+        // It rumbles: over 700 Hz the stones are what is heard, not a hiss that hides them.
+        let mut high = Biquad::high_pass(RATE as f32, 700.0, 0.7);
+        let hiss: Vec<f32> = gravel.iter().map(|&s| high.run(s)).collect();
+        assert!(db(&hiss) < db(&gravel) - 10.0, "{} {}", db(&hiss), db(&gravel));
         let thrown = second(on(1.0), stones);
         assert!(db(&second(on(0.0), stones)) < -100.0 && (-30.0..-15.0).contains(&db(&thrown)), "{}", db(&thrown));
         // Single hits: the peaks stand far over the mean.
         let peak = thrown.iter().fold(0.0f32, |m, s| m.max(s.abs())) / level(0.0);
         assert!(20.0 * peak.log10() > db(&thrown) + 15.0);
         assert!(thrown.iter().all(|s| s.is_finite()));
+    }
+
+    #[test]
+    fn wheels_that_spin_on_the_line_throw_stones() {
+        let wheel = |speed, slide, loose| Wheel { speed, slide, loose, ..Wheel::default() };
+        assert!(thrown(&wheel(2.0, 13.0, 1.0)) > 0.7 * thrown(&wheel(ROAD_SPEED, 0.0, 1.0)));
+        assert!(thrown(&wheel(2.0, 0.0, 1.0)) < 0.1 * thrown(&wheel(ROAD_SPEED, 0.0, 1.0)));
+        assert_eq!(thrown(&wheel(2.0, 13.0, 0.0)), 0.0);
+        // The road under them roars too, and a locked wheel at speed does not drown the engine.
+        let road = |speed, slide| {
+            let step = Step { wheels: [wheel(speed, slide, 1.0); 4], ..Step::default() };
+            db(&second(step, [false, true, false, false]))
+        };
+        assert!(road(2.0, 13.0) > road(2.0, 0.0) + 10.0);
+        assert!(road(ROAD_SPEED, ROAD_SPEED) < road(ROAD_SPEED, 0.0) + 20.0 * SCRUB_MOST.log10() + 0.5);
     }
 
     #[test]

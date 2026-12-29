@@ -56,10 +56,11 @@ pub(super) struct Open {
     wait: f32,
     noise: Noise,
     ground: [Struck; 2],
-    /// The air's filter for the tyres and for the engine.
-    air: [[f32; 2]; 2],
-    /// The engine under [`BARE_FROM`].
-    bare: [f32; 2],
+    /// The air's filter for the tyres and for the engine, `None` before their first sample: the camera cuts to
+    /// the outside in the middle of a sound, and a filter that starts at nothing there clicks.
+    air: [Option<[f32; 2]>; 2],
+    /// The engine under [`BARE_FROM`], likewise.
+    bare: Option<[f32; 2]>,
 }
 
 impl Open {
@@ -74,7 +75,7 @@ impl Open {
             noise: Noise(0x4d2a_91c3),
             ground: [0x1b56_c4e9, 0x68e3_1da4].map(|seed| Struck::new(rate, &GROUND, seed)),
             air: Default::default(),
-            bare: [0.0; 2],
+            bare: None,
         }
     }
 
@@ -92,8 +93,10 @@ impl Open {
     /// Gives the engine's `layer` the top a cabin keeps from it.
     pub(super) fn bare(&mut self, layer: &mut [[f32; 2]]) {
         let k = 1.0 - (-std::f32::consts::TAU * BARE_FROM / self.rate).exp();
+        let Some(&first) = layer.first() else { return };
+        let bare = self.bare.get_or_insert(first);
         for frame in layer {
-            for (low, s) in self.bare.iter_mut().zip(frame) {
+            for (low, s) in bare.iter_mut().zip(frame) {
                 *low += (*s - *low) * k;
                 *s += (*s - *low) * BARE;
             }
@@ -103,7 +106,8 @@ impl Open {
     /// Takes the top off a layer of the car (0 the tyres, 1 the engine).
     pub(super) fn air(&mut self, of: usize, layer: &mut [[f32; 2]]) {
         let k = 1.0 - (-std::f32::consts::TAU * AIR / self.distance.max(1.0) / self.rate).exp();
-        let low = &mut self.air[of];
+        let Some(&first) = layer.first() else { return };
+        let low = self.air[of].get_or_insert(first);
         for frame in layer {
             for (low, s) in low.iter_mut().zip(frame) {
                 *low += (*s - *low) * k;
@@ -150,6 +154,16 @@ mod tests {
         assert_eq!((gain(2.0), gain(NEAR)), (1.0, 1.0));
         let db = |d: f32| 20.0 * gain(d).log10();
         assert!((-17.5..-15.5).contains(&db(75.0)), "{}", db(75.0));
+    }
+
+    /// A cut to an outside camera in the middle of a loud wave leaves its first sample where it was.
+    #[test]
+    fn a_cut_outside_does_not_click() {
+        let mut open = Open::new(RATE);
+        let mut layer = vec![[0.5; 2]; 64];
+        open.bare(&mut layer);
+        open.air(1, &mut layer);
+        assert!(layer.iter().all(|frame| frame.iter().all(|s| (s - 0.5).abs() < 1e-3)), "{:?}", &layer[..4]);
     }
 
     /// Stones thrown beside the camera land after the car has left; those thrown far off are not heard.

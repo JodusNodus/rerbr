@@ -46,7 +46,7 @@ fn voices(retail: &CarBank, ours: &CarBank) -> Vec<Voice> {
 
     add("Drivetrain", "transmission", "Transmission whine", one(&retail.transmission), one(&ours.transmission));
     add("Drivetrain", "turbo", "Turbo whistle", one(&retail.turbo), one(&ours.turbo));
-    add("Drivetrain", "blow_off", "Blow-off valve", one(&retail.blow_off), one(&ours.blow_off));
+    add("Drivetrain", "blow_off", "Blow-off valve", &retail.blow_off, &ours.blow_off);
     add("Drivetrain", "gear", "Gear changes", &retail.gear_changes, &ours.gear_changes);
     add("Drivetrain", "driveshaft", "Driveshaft clunks", &retail.drive_shafts, &ours.drive_shafts);
     add("Drivetrain", "dogring", "Dog rings", &retail.dog_rings, &ours.dog_rings);
@@ -89,9 +89,14 @@ fn voices(retail: &CarBank, ours: &CarBank) -> Vec<Voice> {
     add("World", "siren", "Siren", one(&retail.siren), one(&ours.siren));
     add("World", "helicopter", "Rescue helicopter", one(&retail.helicopter), one(&ours.helicopter));
     add("World", "bird_hit", "Bird hit", one(&retail.bird_hit), one(&ours.bird_hit));
-    add("World", "go", "Start beep", one(&retail.go), one(&ours.go));
 
-    add("Co-driver", "countdown", "Countdown, one to three", &retail.codriver.numbers, &ours.codriver.numbers);
+    add(
+        "Co-driver",
+        "countdown",
+        "Countdown, the go and one to three",
+        &retail.codriver.numbers,
+        &ours.codriver.numbers,
+    );
     add("Co-driver", "damage", "Damage calls", &retail.codriver.damage[1..], &ours.codriver.damage[1..]);
 
     for (extra, wave) in &ours.extras {

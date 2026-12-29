@@ -2,7 +2,7 @@
 //! the plain balance, the band-limited interpolation, the loop seams and the one-shots' edges (ours) and the one-pole
 //! low-pass of `E32Flt`.
 
-use std::f32::consts::PI;
+use std::f32::consts::{FRAC_PI_2, PI};
 use std::sync::Arc;
 
 use crate::data::Wave;
@@ -148,7 +148,22 @@ pub(crate) struct LoopVoice {
     /// The engine cycles in the loop, for one that starts where the others' crank stands ([`in_step`]; `None`: at its
     /// own place).
     pub cycles: Option<f32>,
+    /// A bed of the place it is heard at ([`LoopVoice::bed`]).
+    pub wander: Option<Wander>,
 }
+
+/// A bed's stretches: the samples left of this one, and while it fades in the last one's place and how far the fade is.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Wander {
+    left: f64,
+    last: Option<(f64, f32)>,
+}
+
+/// How long a bed plays on from one place, and how far on the next is, in lengths of its loop: far enough that the two
+/// are different sounds. The seconds one fades into the other.
+const STRETCH: [f64; 2] = [0.25, 0.6];
+const LEAP: [f64; 2] = [0.2, 0.8];
+const LEAP_FADE: f32 = 0.4;
 
 /// Puts each of `loops` that starts sounding where the crank stands in the loudest one that sounds already (ours): loops
 /// of whole engine cycles that begin at the same crank angle and play at the same engine speed then cross over in step,
@@ -176,17 +191,54 @@ impl LoopVoice {
         LoopVoice { wave, pitch: 1.0, playlist, pick: seed.wrapping_mul(0x9e37_79b9) | 1, ..LoopVoice::default() }
     }
 
+    /// A loop of birds or people (ours): it plays in stretches from here and there in the recording, each faded into the
+    /// next, as a song or a shout that comes back in the same order every few seconds is soon known by heart.
+    pub(crate) fn bed(wave: Arc<Wave>, seed: u32) -> LoopVoice {
+        let left = wave.samples.len() as f64 * STRETCH[1];
+        LoopVoice { wander: Some(Wander { left, last: None }), ..LoopVoice::playlist(vec![wave], seed) }
+    }
+
+    /// The next pick (xorshift).
+    fn roll(&mut self) -> u32 {
+        self.pick ^= self.pick << 13;
+        self.pick ^= self.pick >> 17;
+        self.pick ^= self.pick << 5;
+        self.pick
+    }
+
     /// The playlist's next entry, at a wrap.
     fn next_entry(&mut self) {
         let n = self.playlist.len();
         if n < 2 {
             return;
         }
-        self.pick ^= self.pick << 13;
-        self.pick ^= self.pick >> 17;
-        self.pick ^= self.pick << 5;
-        self.entry = (self.entry + 1 + self.pick as usize % (n - 1)) % n;
+        self.entry = (self.entry + 1 + self.roll() as usize % (n - 1)) % n;
         self.wave = self.playlist[self.entry].clone();
+    }
+
+    /// A bed's sample `s` with what is left of its last stretch, `step` samples on; at a stretch's end, the leap to the
+    /// next. The two are different sounds, so they cross over by equal power.
+    fn wander(&mut self, s: f32, step: f64, rate: u32) -> f32 {
+        let Some(mut w) = self.wander else { return s };
+        let n = self.wave.samples.len() as f64;
+        let s = match w.last {
+            Some((at, x)) => {
+                let (new, old) = (x * FRAC_PI_2).sin_cos();
+                let x = x + 1.0 / (LEAP_FADE * rate as f32);
+                w.last = (x < 1.0).then_some(((at + step) % n, x));
+                s * new + interpolate(&self.wave.samples, true, at, step) * old
+            }
+            None => s,
+        };
+        w.left -= step;
+        if w.left <= 0.0 && w.last.is_none() {
+            let [stretch, leap] =
+                [STRETCH, LEAP].map(|[a, b]| (a + (b - a) * f64::from(self.roll()) / f64::from(u32::MAX)) * n);
+            (w.left, w.last) = (stretch, Some((self.pos, 0.0)));
+            self.pos = (self.pos + leap) % n;
+        }
+        self.wander = Some(w);
+        s
     }
 
     /// Whether it sounds (or is fading in or out).
@@ -219,6 +271,7 @@ impl LoopVoice {
         let mut step = f64::from(self.pitch) * f64::from(self.wave.rate) / f64::from(rate);
         for i in 0..len {
             let s = interpolate(&self.wave.samples, true, self.pos, step);
+            let s = self.wander(s, step, rate);
             let s = self.low_pass.as_mut().map_or(s, |f| f.run(s));
             f(i, s * self.gain.next(k));
             self.pos += step;
@@ -525,6 +578,33 @@ mod tests {
         voice.add(&mut out, 100, 1.0);
         assert_eq!(out[..3], [[0.0, 0.0], [0.5, 1.0], [1.0, 2.0]]);
         assert_eq!(out[100], [0.0, 0.0]);
+    }
+
+    #[test]
+    fn a_bed_never_plays_in_the_same_order() {
+        // A loop of noise ten seconds long, played for a minute: it keeps its level through every leap, and the second
+        // ten seconds are not the first again.
+        let mut seed = 1u32;
+        let mut noise = || {
+            seed = seed.wrapping_mul(0x0019_660d).wrapping_add(0x3c6e_f35f);
+            (seed >> 16) as f32 / 32768.0 - 1.0
+        };
+        let wave = Arc::new(Wave { rate: 1000, samples: (0..10_000).map(|_| noise()).collect() });
+        let play = |mut voice: LoopVoice| {
+            voice.gain = Gain { now: 1.0, target: 1.0 };
+            let mut out = vec![0.0; 60_000];
+            voice.add_mono(&mut out, 1000, 1.0, 1.0);
+            out
+        };
+        let power = |x: &[f32]| x.iter().map(|s| s * s).sum::<f32>() / x.len() as f32;
+        let again = |x: &[f32]| (0..10_000).map(|i| x[i] * x[10_000 + i]).sum::<f32>() / 10_000.0 / power(x);
+        let looped = play(LoopVoice { wave: wave.clone(), pitch: 1.0, ..LoopVoice::default() });
+        let bed = play(LoopVoice::bed(wave.clone(), 3));
+        assert!(again(&looped) > 0.99, "{}", again(&looped));
+        assert!(again(&bed) < 0.5, "{}", again(&bed));
+        let whole = power(&bed);
+        assert!(bed.chunks(200).all(|x| (0.6..1.6).contains(&(power(x) / whole))));
+        assert_eq!(bed, play(LoopVoice::bed(wave, 3)), "the same every drive");
     }
 
     #[test]

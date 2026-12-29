@@ -22,7 +22,8 @@
 //! - `PROP` an automated property: u32 property (0 volume, 1 pitch, 4 instrument volume), u32, the id of the `MAP`
 //!   its curves' values go through, and the list of its automations;
 //! - `CTRL` an automation: id, target object, curve id, u32 property; `CURV` its curve: id, id, list of points
-//!   {f32 x, f32 y, f32 shape, u32}; `MAP` a value map: id, list of {f32 from, f32 to};
+//!   {f32 x, f32 y, f32 shape, u32 S-curve or not}, the shape of the way to the next ([`bent`]), y on the property's own
+//!   scale (a volume's fader); `MAP` a value map: id, list of {f32 from, f32 to}, from that scale to dB, Hz...;
 //! - `LIST PMLO` a parameter sheet: `PMLB` (id, parameter id, list of {instrument id, f32 start, f32 end, u8}) and
 //!   `CTRO` (the list of the automations on its parameter);
 //! - `LIST BEFF` an effect: `BEFB` (id, u32 FMOD DSP type), `PMEF` (u32 count, then per parameter a u32 type and a
@@ -383,7 +384,7 @@ struct Objects<'a> {
     sends: HashMap<Id, (Id, f32)>,
     /// Automation id: (target id, curve id).
     automations: HashMap<Id, (Id, Id)>,
-    curves: HashMap<Id, Vec<[f32; 2]>>,
+    curves: HashMap<Id, Vec<Knot>>,
     maps: HashMap<Id, Vec<[f32; 2]>>,
     /// Automation id: (property, map id).
     automated: HashMap<Id, (u32, Id)>,
@@ -511,9 +512,12 @@ impl<'a> Objects<'a> {
                 self.automations.insert(id_at(b, 0)?, (id_at(b, 16)?, id_at(b, if self.old { 48 } else { 32 })?));
             }
             b"CURV" => {
-                let points: Option<Vec<_>> =
-                    list_at(b, 32)?.0.iter().map(|p| Some([f32_at(p, 0)?, f32_at(p, 4)?])).collect();
-                self.curves.insert(id_at(b, 0)?, points?);
+                let knot = |p: &&[u8]| {
+                    let at = [f32_at(p, 0)?, f32_at(p, 4)?];
+                    Some(Knot { at, shape: f32_at(p, 8)?, s_curve: u32_at(p, 12)? != 0 })
+                };
+                let knots: Option<Vec<_>> = list_at(b, 32)?.0.iter().map(knot).collect();
+                self.curves.insert(id_at(b, 0)?, knots?);
             }
             b"MAP " => {
                 let pairs: Option<Vec<_>> =
@@ -851,6 +855,51 @@ fn user_property(body: &[u8], name: &str) -> Option<f32> {
     f32_at(body, at + key.len())
 }
 
+/// A point of an automation's curve, and the shape of the way to the next.
+#[derive(Debug, Clone, Copy)]
+struct Knot {
+    at: [f32; 2],
+    shape: f32,
+    s_curve: bool,
+}
+
+/// How far a shape of 1 bends ([`bent`]). FMOD's manual gives its sign alone (over 0 it starts slowly); this is the value at
+/// which the fades its editor lays where two recordings overlap, bent by 0.2547 in every bank, have equal power.
+const BEND: f32 = 6.92;
+/// The straight pieces a bent way between two knots, or one through a map, is drawn in.
+const PIECES: usize = 24;
+
+/// How much of the way from one knot's value to the next is done at `t` of the way across.
+fn bent(t: f32, shape: f32, s_curve: bool) -> f32 {
+    if s_curve {
+        let half = |t: f32| 0.5 * bent(2.0 * t, shape, false);
+        return if t < 0.5 { half(t) } else { 1.0 - half(1.0 - t) };
+    }
+    let k = BEND * shape;
+    if k.abs() < 1e-3 {
+        t
+    } else {
+        (k * t).exp_m1() / k.exp_m1()
+    }
+}
+
+/// The curve through `knots` as points to go straight between ([`interpolate`]), their values through `map`. The way goes
+/// along the property's own scale, a fader's, and only then through the map: straight between two volumes in dB, a
+/// crossfade leaves a hole in its middle.
+fn trace(knots: &[Knot], map: &[[f32; 2]]) -> Vec<[f32; 2]> {
+    let mapped = |x: f32, y: f32| [x, if map.is_empty() { y } else { interpolate(map, y) }];
+    let mut points: Vec<_> = knots.first().map(|k| mapped(k.at[0], k.at[1])).into_iter().collect();
+    for pair in knots.windows(2) {
+        let (Knot { at: [x0, y0], shape, s_curve }, [x1, y1]) = (pair[0], pair[1].at);
+        let pieces = if y0 == y1 { 1 } else { PIECES };
+        points.extend((1..=pieces).map(|k| {
+            let t = k as f32 / pieces as f32;
+            mapped(x0 + (x1 - x0) * t, y0 + (y1 - y0) * bent(t, shape, s_curve))
+        }));
+    }
+    points
+}
+
 /// Each automation of an event's sheets, by its target.
 fn automations(o: &Objects, param_index: &HashMap<Id, usize>, sheets: &[&Sheet]) -> HashMap<Id, Vec<Automation>> {
     let mut out: HashMap<Id, Vec<Automation>> = HashMap::new();
@@ -867,11 +916,8 @@ fn automations(o: &Objects, param_index: &HashMap<Id, usize>, sheets: &[&Sheet])
                 p if p >= EFFECT_PARAM => Property::Effect(p - EFFECT_PARAM),
                 _ => continue,
             };
-            let map = o.maps.get(map);
-            let points = o
-                .curves
-                .get(curve)
-                .map_or(Vec::new(), |c| c.iter().map(|&[x, y]| [x, map.map_or(y, |m| interpolate(m, y))]).collect());
+            let map = o.maps.get(map).map_or(&[][..], Vec::as_slice);
+            let points = o.curves.get(curve).map_or(Vec::new(), |knots| trace(knots, map));
             out.entry(*target).or_default().push(Automation { param, property, points });
         }
     }
@@ -954,6 +1000,34 @@ mod tests {
         let points = [[1000.0, 0.0], [2000.0, 1.0]];
         assert_eq!([0.0, 1000.0, 1500.0, 2000.0, 9000.0].map(|x| interpolate(&points, x)), [0.0, 0.0, 0.5, 1.0, 1.0]);
         assert_eq!(interpolate(&[], 1.0), 0.0);
+    }
+
+    #[test]
+    fn a_crossfade_keeps_its_power_and_a_bend_starts_slowly_or_fast() {
+        let (out, into) = (|t| 1.0 - bent(t, 0.254_718_93, false), |t| bent(t, -0.254_718_93, false));
+        assert!((out(0.5) - 0.5f32.sqrt()).abs() < 2e-3 && (into(0.5) - 0.5f32.sqrt()).abs() < 2e-3);
+        for t in [0.1, 0.3, 0.7, 0.9] {
+            let power: f32 = out(t) * out(t) + into(t) * into(t);
+            assert!((power - 1.0).abs() < 0.06, "at {t}: {power}");
+        }
+        assert!(bent(0.5, 1.0, false) < 0.05 && bent(0.5, -1.0, false) > 0.95 && bent(0.3, 0.0, false) == 0.3);
+        for shape in [-1.0, 0.0, 0.5] {
+            for s_curve in [false, true] {
+                assert_eq!([0.0, 1.0].map(|t| bent(t, shape, s_curve)), [0.0, 1.0]);
+            }
+        }
+        assert!((bent(0.5, 0.5, true) - 0.5).abs() < 1e-6 && bent(0.25, 0.5, true) < 0.25);
+    }
+
+    #[test]
+    fn a_volume_curve_goes_along_the_fader() {
+        let fader = [[-42.0, -80.0], [-32.0, -40.0], [-20.0, -20.0], [-10.0, -10.0], [10.0, 10.0]];
+        let knot = |x, y| Knot { at: [x, y], shape: 0.0, s_curve: false };
+        let points = trace(&[knot(0.0, 0.0), knot(1.0, -42.0), knot(2.0, -42.0)], &fader);
+        assert!((interpolate(&points, 0.5) + 21.0).abs() < 1.0, "half way down the fader is -21, not -40 dB");
+        assert_eq!([0.0, 1.0, 1.5, 3.0].map(|x| interpolate(&points, x)), [0.0, -80.0, -80.0, -80.0]);
+        assert!(trace(&[], &fader).is_empty());
+        assert_eq!(trace(&[knot(0.0, 0.25)], &[]), [[0.0, 0.25]]);
     }
 
     /// A minimal valid FSB5: version 1, one PCM sample `"s"` of 16 bytes.

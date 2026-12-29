@@ -87,9 +87,13 @@ impl Tree {
         Some(&mut n.buf)
     }
 
+    /// Bus `bus`'s fader. A silent bus has it at once: sliding there from full, the first moment of a drive was a thump.
     pub(crate) fn set_gain(&mut self, bus: usize, gain: f32) {
         if let Some(n) = self.nodes.get_mut(bus) {
             n.gain.target = gain;
+            if n.idle > self.tail {
+                n.gain.now = gain;
+            }
         }
     }
 
@@ -307,5 +311,19 @@ mod tests {
         // The track at -6 dB, plus what it sent (after its fader stage) through the return at 0.5 (k = 1: no glide).
         let track = 10f32.powf(-6.0 / 20.0);
         assert!((out[3][0] - track * 1.5).abs() < 1e-5, "{:?}", out);
+    }
+
+    #[test]
+    fn a_silent_bus_has_its_level_at_once_and_a_sounding_one_slides_there() {
+        let mut tree = Tree::new(&[bus("bus:/", None, 0.0, Vec::new())], 48000);
+        let mut first = |gain: f32| {
+            tree.set_gain(0, gain);
+            tree.input(0, 1).unwrap().fill(1.0);
+            let mut out = [[0.0; 2]];
+            tree.render(&mut out, 0.01, 1.0);
+            out[0][0]
+        };
+        assert_eq!(first(0.25), 0.25);
+        assert!((0.25..0.27).contains(&first(1.0)));
     }
 }

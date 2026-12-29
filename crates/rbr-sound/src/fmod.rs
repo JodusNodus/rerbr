@@ -721,8 +721,10 @@ impl FmodCar {
             Command::Effect { shot: Shot::ExhaustPop(_) | Shot::Pop(_), gain, .. } if muted(false) => gain,
             Command::Effect { shot: Shot::Bang(_), gain, .. } if muted(true) => gain,
             Command::Effect { shot: Shot::Ignition, gain, .. } if has(Role::Ignition) => gain,
-            Command::Effect { shot: Shot::BlowOff, gain, .. } if has(Role::BlowOff(false)) => gain,
+            Command::Effect { shot: Shot::BlowOff(_), gain, .. } if has(Role::BlowOff(false)) => gain,
             Command::Loop { voice: Loop::Gearbox | Loop::Diff, gain, .. } if has(Role::Transmission) => gain,
+            // Ours: the rally cabin's gears go with them.
+            Command::Cabin(step) if has(Role::Transmission) => return step.meshes = Default::default(),
             Command::Gain { voice: Loop::Wind, gain } | Command::Loop { voice: Loop::Wind, gain, .. }
                 if has(Role::Wind) =>
             {
@@ -1114,12 +1116,12 @@ mod tests {
         assert_eq!(gain(effect(Shot::Ignition)), 1.0);
         assert_eq!(gain(Command::Loop { voice: Loop::Wind, gain: 1.0, pitch: 1.0 }), MUTED);
         // An event with no instruments (Fiesta_Rally2's blowoff_int) still turns its voice down, and stays a voice.
-        let valve = effect(Shot::BlowOff);
+        let valve = effect(Shot::BlowOff(0));
         assert!(!car.replaces(&valve));
         assert_eq!(gain(valve), MUTED);
         assert_eq!(gain(Command::Loop { voice: Loop::Gearbox, gain: 1.0, pitch: 1.0 }), 1.0, "no transmission");
         let car = self::car(Vec::new(), &[], vec![Role::BlowOff(true), Role::Transmission]);
-        let mut valve = effect(Shot::BlowOff);
+        let mut valve = effect(Shot::BlowOff(0));
         car.mute(&mut valve);
         assert!(matches!(valve, Command::Effect { gain: 1.0, .. }), "blowoff_ext alone leaves the valve");
         for voice in [Loop::Gearbox, Loop::Diff] {
@@ -1128,6 +1130,11 @@ mod tests {
             car.mute(&mut whine);
             assert!(matches!(whine, Command::Loop { gain: MUTED, .. }));
         }
+        use crate::cabin::{Mesh, Step};
+        let meshes = [Mesh { teeth_hz: 900.0, shaft_hz: 30.0, load: 1.0 }; 2];
+        let mut cabin = Command::Cabin(Step { speed: 20.0, meshes, ..Step::default() });
+        car.mute(&mut cabin);
+        assert_eq!(cabin, Command::Cabin(Step { speed: 20.0, ..Step::default() }));
     }
 
     #[test]

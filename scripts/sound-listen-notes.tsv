@@ -7,7 +7,7 @@
 @Co-driver	unjudged		1.02's own co-driver voice is not loaded (decision 2026-12-03: it cannot say all the pacenotes), so there is nothing of 1.02's to set against these.
 transmission	unjudged	Gearbox and diff whine, a loop pitched by the gear's speed.	Our take's 955 Hz whine is moved to 742 Hz, the pitch of 1.02's loop, because the mixer's pitch is a rate on the sample. Level, brightness and the octave bands are within a dB or two. Not judged by ear.
 turbo	kept	Turbo whistle, pitched by the shaft speed.	Your label: perfect (2026-12-13). Ours plays for everyone; 1.02's sample is not used. Our 600 Hz whistle is moved to 2 kHz for the same reason (1.02's dominant tone is 2007 Hz, ours 1962). Level and brightness match. Not judged by ear.
-blow_off	unjudged	The hiss when the throttle closes on boost.	Replaced 2026-12-14 by your new take (notes/sound.md "Replaced takes"); not heard yet. Ours plays only in our set: 1.02's with the install.
+blow_off	unjudged	The hiss when the throttle closes on boost.	Three new takes, 2026-12-29, at the tone and length of nine real valves (notes/sound.md "Ours for everyone"); not heard yet. Ours plays for everyone; 1.02's sample is not used.
 gear	kept	A gear change's clunk.	Your label: perfect (2026-12-13). Ours plays for everyone; 1.02's sample is not used.
 driveshaft	kept	Only with a broken driveshaft: a clunk as each wheel turns.	Your label: perfect (2026-12-13). Ours plays for everyone; 1.02's sample is not used.
 dogring	kept	Dog-box rings engaging on a gear change, in the car.	Your label: perfect (2026-12-13). Ours plays for everyone; 1.02's sample is not used.
@@ -38,19 +38,23 @@ wipers	unjudged	1.02: motor, then up and down strokes on a 0.4 s timer. Ours: th
 rain	kept	Rain heard inside the car: light, then heavy.	Your label: perfect (2026-12-13). Ours plays for everyone; 1.02's sample is not used. Recordings from inside parked cars replace 1.02's synthesised stream in the car. No verdict yet (notes).
 wind	kept	Wind, by speed in the car, by cloud outside.	Your label: perfect (2026-12-13). Ours plays for everyone; 1.02's sample is not used. Before the tone match it was 34 dB brighter than 1.02's (notes); now 271 Hz centroid against 276. Not judged by ear.
 bird	kept	Birdsong from cameras outside the car.	Your label: perfect (2026-12-13). Ours plays for everyone; 1.02's sample is not used.
-siren	off	The siren, trackside camera only.	Not right. The take's wail is only 1 to 2 dB over its own noise (notes); its tone is 587 Hz where 1.02's dominant tones are 1204 and 903 Hz, and it peaks 7 dB lower. The old Freesound fill, kept.
-helicopter	unjudged	The rescue helicopter's hover loop.	Replaced 2026-12-14 by your new take (notes/sound.md "Replaced takes"); not heard yet. Ours plays only in our set: 1.02's with the install.
+siren	unjudged	The siren, trackside camera only.	1.02's file is a fan's air horn, whatever its name, so ours is the crowd's air horn since 2026-12-29. Ours plays for everyone; 1.02's sample is not used.
+helicopter	unjudged	The rescue helicopter's hover loop.	Your take of 2026-12-14; not heard yet. Measured closer to real helicopters over rallies than 1.02's (notes/sound.md), so ours plays for everyone since 2026-12-29.
 bird_hit	kept	The scripted bird strike.	Your label: perfect (2026-12-13). Ours plays for everyone; 1.02's sample is not used.
-go	off	The beep at the end of the countdown.	Pitch differs: ours is 993 Hz, 1.02's is 653 Hz (the whine and turbo takes were retuned to 1.02's; this one was not), and it is 4.8 dB under by the loudest 50 ms. No note says the pitch was chosen.
-countdown	kept	Three, two, one at the start.	Your label: perfect (2026-12-13). Ours plays for everyone; 1.02's sample is not used. Both columns are the built-in voice (Kokoro bm_daniel, levelled to -12 dBFS RMS). Transcribed with Whisper, not checked by ear.
+countdown	kept	The go, then one, two, three.	Your label: perfect (2026-12-13). Ours plays for everyone; 1.02's sample is not used. Both columns are the built-in voice (Kokoro bm_daniel, levelled to -12 dBFS RMS). Transcribed with Whisper, not checked by ear.
 damage	kept	The damage calls: battery, steering, engine, brakes, water temperature, suspension, fire, gearbox.	Your label: perfect (2026-12-13). Ours plays for everyone; 1.02's sample is not used. Both columns are the built-in voice, as the countdown. Transcribed with Whisper, not checked by ear.
 cabin_rattle	kept	Cockpit rattle on a rough road, 2 to 20 m/s, in the car only.	Your label: perfect (2026-12-13). Ours plays for everyone; 1.02's sample is not used.
 cabin_wind	kept	Air round the cabin, 30 to 160 km/h, in the car only, over 1.02's wind.	Your label: perfect (2026-12-13). Ours plays for everyone; 1.02's sample is not used.
 outside_rain	kept	Rain on the stage, from cameras outside the car, by the amount of rain.	Your label: perfect (2026-12-13). Ours plays for everyone; 1.02's sample is not used.
-forest	kept	Woods and their birds where the roadside is wooded; silent in rain or snow.	Your label: perfect (2026-12-13). Ours plays for everyone; 1.02's sample is not used.
-spectators	kept	Each group of spectators, by size and distance.	Your label: perfect (2026-12-13). Ours plays for everyone; 1.02's sample is not used.
+forest	kept	Woods and their birds where the roadside is wooded; silent in rain or snow, by night and in winter. Hushed by 12 dB beside a car at speed, and never twice in the same order (2026-12-29).	Your label: perfect (2026-12-13). Ours plays for everyone; 1.02's sample is not used.
+spectators	kept	Each group of spectators, by size and distance. Never twice in the same order (2026-12-29).	Your label: perfect (2026-12-13). Ours plays for everyone; 1.02's sample is not used.
 rim_tarmac	kept	A lost wheel's rim on tarmac, by wheel speed.	Your label: perfect (2026-12-13). Ours plays for everyone; 1.02's sample is not used.
-loose_bodywork	kept	Damaged panels rattling, by damage, speed and road roughness.	Your label: perfect (2026-12-13). Ours plays for everyone; 1.02's sample is not used.
+loose_panel1	unjudged	A knock of a damaged panel, as the wheels jolt the car.	Cut from the take you labelled perfect (2026-12-13), whose loop repeated every 5 s; not heard since.
+loose_panel2	unjudged	A knock of a damaged panel, as the wheels jolt the car.	Cut from the take you labelled perfect (2026-12-13), whose loop repeated every 5 s; not heard since.
+loose_panel3	unjudged	A knock of a damaged panel, as the wheels jolt the car.	Cut from the take you labelled perfect (2026-12-13), whose loop repeated every 5 s; not heard since.
+loose_panel4	unjudged	A knock of a damaged panel, as the wheels jolt the car.	Cut from the take you labelled perfect (2026-12-13), whose loop repeated every 5 s; not heard since.
+loose_panel5	unjudged	A knock of a damaged panel, as the wheels jolt the car.	Cut from the take you labelled perfect (2026-12-13), whose loop repeated every 5 s; not heard since.
+loose_panel6	unjudged	A knock of a damaged panel, as the wheels jolt the car.	Cut from the take you labelled perfect (2026-12-13), whose loop repeated every 5 s; not heard since.
 cooling_fan	kept	The radiator fan, 3 s into a standstill after driving.	Your label: perfect (2026-12-13). Ours plays for everyone; 1.02's sample is not used.
 brake_squeal	kept	Brake squeal on the way to a stop, 0.3 to 1.5 m/s.	Your label: perfect (2026-12-13). Ours plays for everyone; 1.02's sample is not used.
 handbrake	kept	The handbrake lever, once per pull, in the car.	Your label: perfect (2026-12-13). Ours plays for everyone; 1.02's sample is not used.

@@ -82,21 +82,19 @@ const WIPER_DRY: [&[u8]; 2] = [include_bytes!("../sounds/wiper_dry1.wav"), inclu
 const CABIN_RAIN: [&[u8]; 2] = [include_bytes!("../sounds/rain_light.wav"), include_bytes!("../sounds/rain_heavy.wav")];
 /// Ours: the world's and the car's smaller voices (`sounds/CREDITS.md`): wind and ambience (`crate::world`:
 /// [`CarBank::wind`], [`CarBank::birds`], [`CarBank::siren`]), the scripted events' ([`CarBank::helicopter`],
-/// [`CarBank::bird_hit`]), the countdown's [`CarBank::go`], and the car's effects (`crate::car`, `crate::exhaust`,
+/// [`CarBank::bird_hit`]), and the car's effects (`crate::car`, `crate::exhaust`,
 /// `crate::suspension`, `crate::driveshafts`: transmission, turbo, blow-off, gear changes, driveshaft clunks, dog
 /// rings, exhaust pops, bangs, fire, ignition, cooler, squeaks; the gravel hits are the contact voices' [`GRUS`]).
-/// The ElevenLabs set, but the siren (Freesound CC0, `scripts/make-discless-world.py`).
+/// The ElevenLabs set.
 const WIND: &[u8] = set!("wind");
 const BIRDS: [&[u8]; 7] = set!("bird"; 1 2 3 4 5 6 7);
-const SIREN: &[u8] = include_bytes!("../sounds/siren.wav");
 const HELICOPTER: &[u8] = set!("helicopter");
 const BIRD_HIT: &[u8] = set!("bird_hit");
-const GO: &[u8] = set!("go");
 const IGNITION: &[u8] = set!("ignition");
 const GEAR_CHANGES: [&[u8]; 3] = set!("gear"; 1 2 3);
 const TRANSMISSION: &[u8] = set!("transmission");
 const TURBO: &[u8] = set!("turbo");
-const BLOW_OFF: &[u8] = set!("blow_off");
+const BLOW_OFFS: [&[u8]; 3] = set!("blow_off"; 1 2 3);
 const DRIVE_SHAFTS: [&[u8]; 13] = set!("driveshaft"; 1 2 3 4 5 6 7 8 9 10 11 12 13);
 const DOG_RINGS: [&[u8]; 8] = set!("dogring"; 1 2 3 4 5 6 7 8);
 const EXHAUST_POPS: [&[u8]; 11] = set!("epop"; 1 2 3 4 5 6 7 8 9 10 11);
@@ -237,15 +235,15 @@ pub const DAMAGE_CALLS: [&str; 9] = [
 /// says the notes, `crate::custom_codriver`).
 #[derive(Debug, Clone, Default)]
 pub struct CoDriverBank {
-    /// `NUMBER::NUMBERS`.
+    /// The countdown by number, the go at 0.
     pub numbers: Vec<Wave>,
     /// The damage calls by code (index 0 empty).
     pub damage: Vec<Wave>,
 }
 
-/// The built-in co-driver's countdown numbers (one to three) and damage calls by code (`DAMAGE_CALLS`' order), from
+/// The built-in co-driver's countdown (the go, one to three) and damage calls by code (`DAMAGE_CALLS`' order), from
 /// the pack's voice (`scripts/codriver-tts/build_pack.py` `EXTRAS`).
-const BUILTIN_NUMBERS: [&[u8]; 3] = [daniel!("one"), daniel!("two"), daniel!("three")];
+const BUILTIN_NUMBERS: [&[u8]; 4] = [daniel!("go"), daniel!("one"), daniel!("two"), daniel!("three")];
 const BUILTIN_DAMAGE: [&[u8]; 8] = [
     daniel!("the_batterys_flat"),
     daniel!("steerings_broken"),
@@ -307,7 +305,7 @@ pub struct CarBank {
     pub engine: Arc<eng::Engine>,
     pub transmission: Wave,
     pub turbo: Wave,
-    pub blow_off: Wave,
+    pub blow_off: Vec<Wave>,
     pub gear_changes: Vec<Wave>,
     /// The tyre loops by material (gravel, tarmac, snow), normal then skid (`TIRE::SURFACES`; tarmac's skid ours,
     /// [`SKID_TARMAC`]); disc-less, our embedded rolling/skid loops ([`ROLL_GRAVEL`] et al.).
@@ -351,8 +349,6 @@ pub struct CarBank {
     /// Ours: a crash's layers, by [`crate::voice::Crash`]; empty in the pure 1.02 bank, whose hits play `ranged`.
     pub crash: [Vec<Wave>; 4],
     pub screams: Vec<Wave>,
-    /// `SFX::INGAME GO`.
-    pub go: Wave,
     pub codriver: CoDriverBank,
     /// `Ambient/europe.ini`'s `AMBIENTFX` wind and birds (`CAmbientSounds::LoadBirds` 0x4aae10), and the siren.
     pub wind: Wave,
@@ -477,11 +473,14 @@ impl CarBank {
 
     /// The install's bank with the voices labelled perfect on the listening page (`scripts/sound-listen.sh`,
     /// `notes/sound.md` "Listening page") ours in place of 1.02's, for everyone: no sample of the install's plays for
-    /// them. Every other voice stays as it was: the ones labelled ok or bad, the unlabelled, and the engine.
+    /// them, nor for those where ours measures closer to recordings of the real thing (the valve, the helicopter, the
+    /// siren). Every other voice stays as it was: the ones labelled ok or bad, the unlabelled, and the engine.
     fn replace_perfect(self, ours: CarBank) -> CarBank {
         CarBank {
             extras: ours.extras,
             turbo: ours.turbo,
+            blow_off: ours.blow_off,
+            helicopter: ours.helicopter,
             gear_changes: ours.gear_changes,
             drive_shafts: ours.drive_shafts,
             dog_rings: ours.dog_rings,
@@ -499,12 +498,13 @@ impl CarBank {
             wind: ours.wind,
             birds: ours.birds,
             bird_hit: ours.bird_hit,
+            siren: ours.siren,
             ..self
         }
     }
 
     /// The bank of our embedded sounds (see [`load`]).
-    fn without_audio_dat() -> Result<CarBank, String> {
+    pub(crate) fn without_audio_dat() -> Result<CarBank, String> {
         let embedded = |bytes: &[u8]| Wave::decode(bytes);
         let all = |files: &[&[u8]]| files.iter().map(|b| Wave::decode(b)).collect::<Result<Vec<_>, _>>();
         // The 1.02 wiper timer path (`effects::Effects` without a glass model) reads the bank's wiper
@@ -521,7 +521,7 @@ impl CarBank {
             }),
             transmission: embedded(TRANSMISSION)?,
             turbo: embedded(TURBO)?,
-            blow_off: embedded(BLOW_OFF)?,
+            blow_off: all(&BLOW_OFFS)?,
             gear_changes: all(&GEAR_CHANGES)?,
             surfaces: [
                 [embedded(ROLL_GRAVEL)?, embedded(SKID_GRAVEL)?],
@@ -550,11 +550,10 @@ impl CarBank {
             ranged: all(&RANGED)?,
             crash: [all(CRASH[0])?, all(CRASH[1])?, all(CRASH[2])?, all(CRASH[3])?],
             screams: all(&SCREAMS)?,
-            go: embedded(GO)?,
             codriver: CoDriverBank::builtin()?,
             wind: embedded(WIND)?,
             birds: all(&BIRDS)?,
-            siren: embedded(SIREN)?,
+            siren: embedded(crate::extras::Extra::AirHorn.bytes())?,
             helicopter: embedded(HELICOPTER)?,
             bird_hit: embedded(BIRD_HIT)?,
             car: CarSound {
@@ -613,7 +612,6 @@ impl CarBank {
             Ok([wave("TIRE::SURFACES", &format!("Normal{name}"))?, wave("TIRE::SURFACES", &format!("Skid{name}"))?])
         };
         let [tarmac, _] = surface("Tarmac")?;
-        let frontend = dat.ini("Audio\\Frontend.ini")?;
         let ingame = dat.ini("Audio\\Ingame.ini")?;
         let volume = |name| sound_def(&ingame, name).volume;
         let gains = Gains {
@@ -650,7 +648,7 @@ impl CarBank {
             engine,
             transmission: wave("CAR::TRANSMISSION", "Transmission")?,
             turbo: wave("CAR::OTHER", "Turbo")?,
-            blow_off: wave("CAR::OTHER", "Valve")?,
+            blow_off: vec![wave("CAR::OTHER", "Valve")?],
             gear_changes: (1..=3)
                 .map(|k| wave("CAR::TRANSMISSION", &format!("GearChange{k}")))
                 .collect::<Result<_, _>>()?,
@@ -681,7 +679,6 @@ impl CarBank {
             ranged: numbered("IMPACT::RANGED")?,
             crash: Default::default(),
             screams: numbered("IMPACT::SPEECH")?,
-            go: sample(&frontend, "SFX::INGAME", "GO")?,
             codriver: CoDriverBank::builtin()?,
             wind: ambient_wave("wind")?,
             birds: (1..=crate::world::BIRDS).map(|k| ambient_wave(&format!("bird{k}"))).collect::<Result<_, _>>()?,
@@ -803,7 +800,10 @@ mod tests {
             CarBank::load_with(&data, 0, true).unwrap(),
         );
         // Ours, whatever the install has (`replace_perfect`).
-        assert_eq!(played.turbo, ours.turbo);
+        assert_eq!(
+            (&played.turbo, &played.blow_off, &played.helicopter),
+            (&ours.turbo, &ours.blow_off, &ours.helicopter)
+        );
         assert_eq!(
             (&played.gear_changes, &played.drive_shafts, &played.dog_rings),
             (&ours.gear_changes, &ours.drive_shafts, &ours.dog_rings)
@@ -811,8 +811,8 @@ mod tests {
         assert_eq!((&played.ignition, &played.cooler, &played.wetness), (&ours.ignition, &ours.cooler, &ours.wetness));
         assert_eq!((&played.offroad, &played.screams, &played.birds), (&ours.offroad, &ours.screams, &ours.birds));
         assert_eq!(
-            (&played.wind, &played.bird_hit, &played.surfaces[1]),
-            (&ours.wind, &ours.bird_hit, &ours.surfaces[1])
+            (&played.wind, &played.bird_hit, &played.siren, &played.surfaces[1]),
+            (&ours.wind, &ours.bird_hit, &ours.siren, &ours.surfaces[1])
         );
         assert_ne!(played.turbo, install.turbo);
         // The extras: all of them.
@@ -820,29 +820,23 @@ mod tests {
         assert!(names(&install).is_empty());
         assert_eq!(names(&played), crate::extras::Extra::ALL);
         // 1.02's, as before: the ones labelled ok or bad and the unlabelled.
-        assert_eq!(
-            (&played.transmission, &played.blow_off, &played.rumble),
-            (&install.transmission, &install.blow_off, &install.rumble)
-        );
+        assert_eq!((&played.transmission, &played.rumble), (&install.transmission, &install.rumble));
         assert_eq!(
             (&played.exhaust_pops, &played.pops, &played.bangs, &played.fire),
             (&install.exhaust_pops, &install.pops, &install.bangs, &install.fire)
         );
-        assert_eq!(
-            (&played.surfaces[0], &played.surfaces[2], &played.siren),
-            (&install.surfaces[0], &install.surfaces[2], &install.siren)
-        );
-        assert_eq!((&played.helicopter, &played.go, &played.wiper), (&install.helicopter, &install.go, &install.wiper));
+        assert_eq!((&played.surfaces[0], &played.surfaces[2]), (&install.surfaces[0], &install.surfaces[2]));
+        assert_eq!(&played.wiper, &install.wiper);
         assert_eq!((&played.grus, &played.squeaks, &played.ranged), (&install.grus, &install.squeaks, &install.ranged));
         assert!(played.grus_inside.is_empty());
         assert_eq!((played.engine.banks.len(), &played.gains), (install.engine.banks.len(), &install.gains));
     }
 
-    /// Disc-less, the built-in co-driver says the countdown's one to three and every damage call.
+    /// Disc-less, the built-in co-driver says the countdown, its go and every damage call.
     #[test]
     fn the_builtin_codriver_bank_has_the_countdown_and_the_damage_calls() {
         let bank = CoDriverBank::builtin().unwrap();
-        assert_eq!(bank.numbers.len(), 3);
+        assert_eq!(bank.numbers.len(), 4);
         assert_eq!(bank.damage.len(), DAMAGE_CALLS.len());
         assert!(bank.damage[0].samples.is_empty(), "code 0 is no call");
         for wave in bank.numbers.iter().chain(&bank.damage[1..]) {

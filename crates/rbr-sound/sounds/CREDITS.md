@@ -5,8 +5,7 @@ rain (`data::GlassBank`), the bump stops' knocks (`suspension.rs`), the crashes 
 on tarmac (`tyre.rs`) and the verge (`verge.rs`, from the ElevenLabs set),
 which play install or not, as do the voices the user labelled perfect (`data.rs` `replace_perfect`, `notes/sound.md`
 "Ours for everyone"); the disc-less fill of the retail voices when `audio.dat` is absent or `RERBR_OUR_SOUNDS=1`
-(`data.rs` `without_audio_dat`): the ElevenLabs set (`sounds/elevenlabs/`, below), plus the siren
-(`scripts/make-discless-world.py`); and the
+(`data.rs` `without_audio_dat`): the ElevenLabs set (`sounds/elevenlabs/`, below); and the
 default engine banks (`default_bank.rs` `sounds/engines/`, OGG Vorbis, built by `scripts/engine-loops`).
 1.02's co-driver comes from the player's own `audio.dat`, the engine from a default bank or an FMOD bank. All WAVs
 are mono 16-bit PCM at 44100 Hz, made from the Freesound HQ previews (128 kbit/s MP3; the originals need a login),
@@ -21,16 +20,15 @@ synthesised (seeded NumPy, no source recording) or cut from the ElevenLabs takes
 | `crash/*.wav` (8 knocks, 8 blows, 6 crumples, 5 debris) | [Junkyard Foley and FX Percs 209](https://freesound.org/people/CVLTIV8R/sounds/805921/); [Scrap metal dropping / crashing](https://freesound.org/people/SamsterBirdies/sounds/587443/); [Bashing, Car Interior, Singles, A.wav](https://freesound.org/people/InspectorJ/sounds/273515/); [Small Plastic Break Sounds SFX.wav](https://freesound.org/people/knoptop/sounds/504585/); [Car Crash (with Glass)](https://freesound.org/people/magnuswaker/sounds/592388/); [ZXAudiocraft - Glass - Break 017.wav](https://freesound.org/people/zxaudiocraft/sounds/521340/); [Car windshield crack](https://freesound.org/people/Sanderboah/sounds/806423/); [Falling scrap metal](https://freesound.org/people/13FPansk%C3%A1_Tolar_David/sounds/378670/) | CVLTIV8R; SamsterBirdies; InspectorJ (www.jshaw.co.uk); knoptop; magnuswaker; zxaudiocraft; Sanderboah; 13FPanská_Tolar_David | InspectorJ's [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), the others' [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | A crash's layers (`impact.rs`), cut, laid over each other, equalised and shaped by `scripts/make-crash-set.py`, whose tables name each cut's source and second. |
 | `skid_tarmac.wav` | [Chrysler LHS tire squeal 04 (04-25-2009).wav](https://freesound.org/people/audible-edge/sounds/71739/) | audible-edge | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | The tyres' skid loop on tarmac (`tyre.rs`): a 1996 Chrysler LHS circling the microphone with its tyres squealing, 3.0-9.0 s, 150 Hz high-pass, the level flattened (250 ms RMS), -12 dBFS RMS, peaks soft-limited (1.8 % of samples); the mixer makes the seam. |
 | Built-in co-driver clips (`crates/rbr-sound/sounds/codriver/sounds/kokoro-daniel/`, OGG, zipped into the launcher by `build.rs` and installed like a downloaded pack on first run) | [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M), voice bm_daniel | hexgrad | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0) | The default co-driver (`notes/sound.md` "Custom co-driver"): text-to-speech rendered offline by `scripts/codriver-tts/build_pack.py` from `scripts/codriver-tts/calls.tsv` (no punctuation, speed 1.45, the end-of-word creak faded, pitch +7 %, 4:1 compression, 300 Hz-3.4 kHz band, -16 dBFS RMS); each clip checked by Whisper transcription, not by ear. The model and tools are dev tools, never shipped. |
-| `siren.wav` | [Electronic Siren "Large Fire" (Alternating)](https://freesound.org/people/El_Has/sounds/723542/) | El_Has | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | The siren loop (`world.rs`): 5.0-6.19 s of the alternating siren, mixed to mono, the level flattened (100 ms RMS), looped with a 100 ms crossfade, -12.4 dBFS RMS. |
 | `hrtf/sadie-ku100.bin` | [SADIE II Database](https://www.york.ac.uk/sadie-project/database.html), subject D1 (Neumann KU 100 dummy head), `D1_48K_24bit_256tap_FIR_SOFA.sofa` ([Zenodo](https://doi.org/10.5281/zenodo.12092466)) | AudioLab, University of York, Copyright 2018 | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0) | The headphone mode's filters (`mixer/stage.rs`): 1195 of its 8802 directions, cut to 128 samples from the first arrival, scaled together, by `scripts/make-hrtf.py`. Paper: Armstrong et al. 2018, [10.3390/app8112029](https://doi.org/10.3390/app8112029). |
 | `engines/<kind>/*.ogg` (11 kinds x 44 loops, the fours without a turbo 48) | [engine-sim-community-ultimate](https://github.com/kadaxo/engine-sim-community-ultimate) @ `86d84c3`, a fork of [engine-sim](https://github.com/ange-yaghi/engine-sim) | kadaxo; Ange Yaghi | MIT | The default engine banks (`default_bank.rs`), made as our cars' engines below, from typical engines of each kind. 10.8 MB in all. |
 | `Engine/*.ogg` of our own cars' packs (64 loops a car, not in this folder) | [engine-sim-community-ultimate](https://github.com/kadaxo/engine-sim-community-ultimate) @ `86d84c3`, a fork of [engine-sim](https://github.com/ange-yaghi/engine-sim) | kadaxo; Ange Yaghi | MIT | Our cars' engines (`loop_bank.rs`): the pressure in the exhaust rendered offline by MIT software from our engine scripts, everything after it ours (`scripts/engine-loops`). None of its impulse responses and no recording is in them. 2.0 MB a car. The generator is a dev tool, never shipped. |
 
 ## ElevenLabs set (`sounds/elevenlabs/`)
 
-ElevenLabs Sound Effects, generated 2026-12-07 by the user from the prompts below (`PROMPTS.md` of the source folder,
-kept outside the repo). Licence: **pending**, the user has not confirmed whether a paid plan was used (paid plans
-include commercial rights; free-plan takes must be regenerated before shipping). Built by
+ElevenLabs Sound Effects, generated 2026-12-07 (later ones by their date) from the prompts below (`PROMPTS.md` of the source folder,
+kept outside the repo). Licence: ElevenLabs' paid plans, commercial use included (all takes were made on one, the user
+confirmed on 2026-12-28; a free plan's could not ship). Built by
 `scripts/make-elevenlabs-set.py` from the 48 kHz stereo takes, mixed to mono, one row per file in
 `scripts/elevenlabs-set.tsv` (cut, filters, playback rate, fades, loop crossfade, level, and the tone balance and
 decay of the 1.02 voice it stands in for, as measured band shares and times); `notes/sound.md` "Disc-less ElevenLabs
@@ -55,9 +53,8 @@ tarmac squeal, the splashes, the scrape, the knocks, the in-car rain and the wip
 | `cooler.wav` | `steam_01.wav` | 57: A damaged car radiator venting steam: a steady hot hiss with small spits. |
 | `grass.wav` (every install) | `grass_01.wav` | 63: Car tyres rolling steadily over long dry grass: a constant soft swishing. |
 | `brush.wav` (every install) | `brush_01.wav` | 23: A car body pushing steadily through dense low bushes and grass: continuous swishing and rustling. |
-| `go.wav` | `countdown_01.wav` | 38: Three short electronic beeps one second apart, then one long higher beep, clean pure tones. |
 | `ignition.wav` | `starter_01.wav` | 25: A car starter motor cranking for one second, then stopping. No engine catching. |
-| `blow_off.wav` | `blow_off_02.wav` | the user's own prompt, text not recorded (2026-12-14 take, downloaded as `short_Blow-off_valve_#4-….wav`). |
+| `blow_off1.wav`, `blow_off2.wav`, `blow_off3.wav` | `blow_off_03.wav`, `blow_off_04.wav`, `blow_off_06.wav` | 2026-12-29: Turbo dump valve of a rally car heard from a few metres outside the car: one short sharp pshh of released air as the throttle snaps shut, an instant hard start, airy and mid-toned rather than thin, dying away within half a second. Dry, close, no engine, no music, no voices. |
 | `bird_hit.wav` | `bird_hit_01.wav` | 29: A small bird hitting a car windscreen: one soft feathery thump. |
 | `gear1.wav`, `gear2.wav`, `gear3.wav` | `gear_shift_01.wav` | 12: A sequential rally gearbox engaging the next gear: one hard short mechanical clack. |
 | `driveshaft1.wav` to `driveshaft13.wav` | `drivetrain_clunk_01.wav` | 13: A car's driveshaft and differential taking up slack under sudden load: one dull heavy metallic clunk. |
@@ -78,7 +75,7 @@ tarmac squeal, the splashes, the scrape, the knocks, the in-car rain and the wip
 ## Extras (`sounds/extras/`)
 
 The sounds 1.02 has no voice for (`extras.rs`, played by the cues, `cues/`), in our set only. ElevenLabs Sound Effects
-takes as the set above (same date, same pending licence), built by `scripts/make-elevenlabs-set.py` from
+takes as the set above (same date, same licence), built by `scripts/make-elevenlabs-set.py` from
 `scripts/elevenlabs-extras.tsv` (cut, high-pass, fades, loop crossfade, level) into mono 16-bit 44.1 kHz.
 
 | File | Take (cut) | Prompt |
@@ -89,7 +86,7 @@ takes as the set above (same date, same pending licence), built by `scripts/make
 | `extras/forest.wav` | `forest_ambience_01.wav` (0.4-14.4 s, loop) | 27: A calm pine forest in the morning: soft distant birdsong, gentle breeze, even level. |
 | `extras/spectators.wav` | `spectators_01.wav` (0.4-7.4 s, loop) | 11: A small group of spectators in a forest by a road, cheering, whooping and clapping. No car, no engine. |
 | `extras/rim_tarmac.wav` | `rim_tarmac_01.wav` (1.0-6.0 s, loop) | 55: A bare metal wheel rim grinding along asphalt at steady speed: a constant harsh metallic grinding. |
-| `extras/loose_bodywork.wav` | `loose_bodywork_01.wav` (1.6-6.6 s, loop) | 56: A loose car bumper and panels rattling and buzzing steadily while driving on a rough road. |
+| `extras/loose_panel1.wav`, `extras/loose_panel2.wav`, `extras/loose_panel3.wav`, `extras/loose_panel4.wav`, `extras/loose_panel5.wav`, `extras/loose_panel6.wav` | `loose_bodywork_01.wav` (six knocks of 0.18-0.31 s, from 0.28, 1.73, 3.33, 4.18, 5.50 and 7.69 s) | 56: A loose car bumper and panels rattling and buzzing steadily while driving on a rough road. |
 | `extras/cooling_fan.wav` | `cooling_fan_01.wav` (5.2-11.2 s, loop) | 26: A car's electric radiator fan running steadily after the engine stops: an even airy whir. |
 | `extras/brake_squeal.wav` | `brake_squeal_01.wav` (5.5-8.5 s, loop) | 18: A car's disc brake squealing as it slows to a stop: a single high squeal that holds briefly and fades. |
 | `extras/handbrake.wav` | `handbrake_01.wav` (0.22-0.8 s, one-shot) | 5: A hydraulic rally handbrake lever pulled hard and let go inside a car: a firm mechanical clack and a short ratchet click. |

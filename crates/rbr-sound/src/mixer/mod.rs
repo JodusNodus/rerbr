@@ -189,7 +189,6 @@ struct Banks {
     ranged: Vec<Arc<Wave>>,
     crash: [Vec<Arc<Wave>>; 4],
     screams: Vec<Arc<Wave>>,
-    go: Vec<Arc<Wave>>,
     birds: Vec<Arc<Wave>>,
     bird_hit: Vec<Arc<Wave>>,
     grus: Vec<Arc<Wave>>,
@@ -252,8 +251,6 @@ enum Place {
     Flat,
 }
 
-/// The blow-off valve's distances (`+0x78` 2, then `+0x74` 40, as called).
-const BLOW_OFF_DISTANCES: (f32, f32) = (2.0, 40.0);
 /// The tyre loops' distances on the software path (`CTireSnd::M6cb0` 0x4d6cb0: `+0x78` 10, then `+0x74` 40 on each
 /// wheel's two surface voices), which `E30MixerBase::Mce250` reads from the voice's own fields (`+0x80` min, `+0x7c`
 /// max), so 1.02 and NGP play them alike. The hardware path (`M69a0` 0x4d69a0, 0x21 or more free hardware channels)
@@ -433,7 +430,7 @@ fn loop_source(voice: Loop) -> Option<Source> {
 /// voices.
 fn source(shot: Shot) -> Option<Source> {
     match shot {
-        Shot::BlowOff | Shot::Ignition | Shot::Fire => Some(Source::Engine),
+        Shot::BlowOff(_) | Shot::Ignition | Shot::Fire => Some(Source::Engine),
         Shot::ExhaustPop(_) | Shot::Pop(_) | Shot::Bang(_) => Some(Source::Exhaust),
         Shot::GearChange | Shot::DogRing(_) | Shot::Offroad(_) => Some(Source::Gearbox),
         Shot::Grus(_) | Shot::Squeak(_) | Shot::Bottoming(_) | Shot::DriveShaft(_) => Some(Source::Floor),
@@ -441,7 +438,7 @@ fn source(shot: Shot) -> Option<Source> {
         Shot::WiperEngine | Shot::WiperUp | Shot::WiperDown | Shot::WiperWet(_) | Shot::WiperDry(_) => {
             Some(Source::Windscreen)
         }
-        Shot::Go | Shot::Scream(_) | Shot::Bird(_) | Shot::BirdHit => None,
+        Shot::Scream(_) | Shot::Bird(_) | Shot::BirdHit => None,
     }
 }
 
@@ -474,13 +471,12 @@ impl Mixer {
         ]);
         let materials = [Material::Gravel, Material::Tarmac, Material::Snow];
         let banks = Banks {
-            blow_off: shared(std::slice::from_ref(&bank.blow_off)),
+            blow_off: shared(&bank.blow_off),
             gear_changes: shared(&bank.gear_changes),
             offroad: shared(&bank.offroad),
             ranged: shared(&bank.ranged),
             crash: std::array::from_fn(|k| shared(&bank.crash[k])),
             screams: shared(&bank.screams),
-            go: shared(std::slice::from_ref(&bank.go)),
             birds: shared(&bank.birds),
             bird_hit: shared(std::slice::from_ref(&bank.bird_hit)),
             grus: shared(&bank.grus),
@@ -533,7 +529,13 @@ impl Mixer {
             rain: Rain::new(rate),
             cabin_rain: bank.glass.rain.each_ref().map(voice),
             banks,
-            extra_loops: (bank.extras.iter().filter(|(e, _)| e.def().looped).map(|(e, w)| (*e, voice(w)))).collect(),
+            extra_loops: (bank.extras.iter().filter(|(e, _)| e.def().looped))
+                .map(|(e, w)| match e.def().heard {
+                    // The woods, the people, the rain.
+                    Heard::World { .. } => (*e, LoopVoice::bed(Arc::new(seamless(w)), *e as u32 + 1)),
+                    _ => (*e, voice(w)),
+                })
+                .collect(),
             extra_shots: (bank.extras.iter())
                 .filter(|(e, _)| !e.def().looped)
                 .map(|(e, w)| (*e, Arc::new(w.clone())))
@@ -652,7 +654,8 @@ impl Mixer {
             Place::Exhaust => d.exhaust,
             Place::Flat => return 1.0,
             Place::Tire => return SOFTWARE_TIRE_SCALE * software_gain(distance, TIRE_DISTANCES),
-            Place::BlowOff => BLOW_OFF_DISTANCES,
+            // Ours: it falls off with the rest of the car. 1.02's 2 to 40 m (as called) leaves it unheard from outside.
+            Place::BlowOff => d.exhaust,
             // `CCollisionSnd::Vf64` (0x4b2ed0) calls `+0x78` with the min (0x4b2f9c), then `+0x74` with the max (0x4b2fa7).
             Place::Ranged => d.ranged,
             Place::Offroad => OFFROAD_DISTANCES,
@@ -815,8 +818,10 @@ impl Mixer {
                     // A draw per entry, as 1.02's word takes had (the mixer's variations keep their numbers).
                     self.rng.rand();
                     let (pri, wave) = match speech {
+                        // The go is said on time, before any note that waits.
                         Speech::Number(n) => {
-                            (NOTE_PRIORITY, self.banks.numbers.get(n.wrapping_sub(1) as usize).cloned())
+                            let pri = if n == 0 { DAMAGE_PRIORITY } else { NOTE_PRIORITY };
+                            (pri, self.banks.numbers.get(n as usize).cloned())
                         }
                         Speech::Damage(code) => (DAMAGE_PRIORITY, self.banks.damage.get(code as usize).cloned()),
                         Speech::Sample(k) => (NOTE_PRIORITY, self.banks.voice.get(k as usize).cloned()),
@@ -909,7 +914,6 @@ impl Mixer {
             Shot::Offroad(i) => (&self.banks.offroad, i, Some(Place::Offroad)),
             Shot::Ranged(i) => (&self.banks.ranged, i, Some(Place::Ranged)),
             Shot::Scream(i) => (&self.banks.screams, i, None),
-            Shot::Go => (&self.banks.go, 0, None),
             Shot::Bird(i) => (&self.banks.birds, i, None),
             Shot::BirdHit => (&self.banks.bird_hit, 0, None),
             // 2D voices (`E31Transmission::M3510`, `Md490`: the master's `+0x50` with no position).
@@ -919,7 +923,7 @@ impl Mixer {
             Shot::WiperDown => (&self.banks.wiper, 2, None),
             Shot::WiperWet(i) => (&self.banks.wiper_wet, i, None),
             Shot::WiperDry(i) => (&self.banks.wiper_dry, i, None),
-            Shot::BlowOff
+            Shot::BlowOff(_)
             | Shot::Grus(_)
             | Shot::Squeak(_)
             | Shot::Bottoming(_)
@@ -966,7 +970,7 @@ impl Mixer {
             Shot::Pop(i) => (&self.banks.pops, i, Place::ExhaustPop, Some(Family::Pop)),
             Shot::Bang(i) => (&self.banks.bangs, i, Place::ExhaustPop, Some(Family::Bang)),
             Shot::Fire => (&self.banks.fire, 0, Place::Fire, Some(Family::Fire)),
-            Shot::BlowOff => (&self.banks.blow_off, 0, Place::BlowOff, Some(Family::BlowOff)),
+            Shot::BlowOff(i) => (&self.banks.blow_off, i, Place::BlowOff, Some(Family::BlowOff)),
             Shot::Ignition => (&self.banks.ignition, 0, Place::Ignition, Some(Family::Ignition)),
             _ => return None,
         })
@@ -1011,12 +1015,12 @@ impl Mixer {
     }
 
     /// Whether the original's mixer makes a one-shot now ([`SOUND_LIMIT`]), tallied by kind. A sound it makes takes
-    /// a place even when silent. The ranged impacts and the `GO` (flag 0x400: 0x4b2f5f, 0x4ba5ea) are always made:
+    /// a place even when silent. The ranged impacts (flag 0x400: 0x4b2f5f) are always made:
     /// `Vf48` (0x4cf98f) stops the newest sound without flag 0x80 or 0x10, here the newest one-shot. Ours: the bump
     /// stops' knocks too, which a shower of stones otherwise crowds out (the Hassi replay: 50 of 139 refused).
     fn make(&mut self, shot: Shot) -> bool {
         let full = self.sounds >= SOUND_LIMIT;
-        let steals = matches!(shot, Shot::Ranged(_) | Shot::Go | Shot::Bottoming(_));
+        let steals = matches!(shot, Shot::Ranged(_) | Shot::Bottoming(_));
         if full && steals {
             if let Some(mut stolen) = self.playing.pop() {
                 stolen.stop(self.rate);
@@ -1453,7 +1457,8 @@ mod tests {
         let [engine, _] = heard(layer("fmod"), true, 1.0);
         let [left, right] = heard(layer("reflections"), true, 1.0);
         let down = 20.0 * (left / engine).log10();
-        assert!((-13.0..-10.0).contains(&down) && right == 0.0, "{down} {right}");
+        // The right ear has the echoes the cabin makes of it.
+        assert!((-13.0..-10.0).contains(&down) && right < 0.3 * left, "{down} {left} {right}");
         assert_eq!(heard(layer("reflections"), true, 0.0), [0.0; 2]);
         assert_eq!(heard(layer("reflections"), false, 1.0), [0.0; 2]);
     }
