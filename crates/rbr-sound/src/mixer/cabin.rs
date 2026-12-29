@@ -43,8 +43,8 @@ const RAGS_SPEED: f32 = 8.0;
 /// A wheel's rolling radius, m.
 const RADIUS: f32 = 0.315;
 /// A rim ploughing loose ground raises its wheel's road by this, dB per band, and throws this many times the stones.
-const PLOUGH: [f32; 5] = [9.0, 9.0, 9.0, 14.0, 9.0];
-const PLOUGHED: f32 = 4.0;
+const PLOUGH: [f32; 5] = [8.0, 9.0, 15.0, 20.0, 13.0];
+const PLOUGHED: f32 = 6.0;
 /// The road's patches: how fast each band's level wanders, Hz, and how far (as an exponent). Each on its own, as in the
 /// recordings: one wander for all of them pumps.
 const PATCH_HZ: f32 = 9.0;

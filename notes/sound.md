@@ -887,7 +887,7 @@ impreza03 chase, 60 s each); now the install's bank has them all ("Ours for ever
   in rags: slow and off the throttle the car's sound swings with every turn of the wheel, 3 to 4 dB at 40-350 Hz and 4 to 8 dB over 1 kHz, a
   swish for half the turn and no slap (one clip, tarmac; none in five others). On the bare rim on gravel +3 to +6 dB, the most at 4 kHz (one car).
   Ours: the burst at the cut; whole to the ear for 1 km without air, in rags at 3 (`flat.rs`, G between those clips); the rags (`RAGS`)
-  swing 1 to 6 dB under 350 Hz and 5 over 1 kHz on tarmac; a rim at full load on gravel (`PLOUGH`) gives +3, +4 and +6 dB at 1, 2 and 4 kHz,
+  swing 1 to 6 dB under 350 Hz and 5 over 1 kHz on tarmac; a rim at full load on gravel (`PLOUGH`) gives +3, +4 and +6 dB at 1, 2 and 4 kHz racing,
   and nothing at 125-250 Hz, where our engine is louder. In the car only; not judged by ear.
 - A 1.02 stage's `.lbs` has no spectator item, so its crowd cues are whistles and shutters only.
 
