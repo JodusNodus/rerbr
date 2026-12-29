@@ -22,6 +22,22 @@ carry formulas and constants. Detail: rbr-recomp `notes/sound.md`, `notes/marks-
   180–350 Hz (Hann window, power summed by band). This guides the tone only. The cabin and engine are in the recording
   and a rally dog box may differ. No audio from it is used.
 
+## Missed shifts on real cars
+
+The cabin microphone hears the engine, lever and case together. These gaps separate audible bursts during a shift.
+The tooth rate remains unknown. The drive uses one grind for both boxes. `~/rerbr-dev/references/grinds/` holds the
+measurements and offline listening sketches. Their levels, decay and variation are guesses.
+
+- Dog box, [Audi S2 missing fourth](https://www.youtube.com/watch?v=mp9V3aImHKg&t=13s). A low knock then a lighter tap,
+  with 3–7.1 kHz peaks at 14.036 and 14.106 s. Use the short pair for the attack. The rev flare belongs to the engine.
+- Synchromesh, [WRX STI into fourth](https://www.youtube.com/watch?v=sc0S5hUcDkg&t=44s). A sharp crunch with 2.5–7.9 kHz
+  peaks at 45.548 and 45.602 s. The owner reports a fourth gear and synchro replacement cured it.
+- Synchromesh, [TKO-600 missing third](https://www.youtube.com/watch?v=ppGTVLpDTk4&t=54s). Two longer scrapes with
+  1.5–7.1 kHz peaks at 55.924 and 56.149 s. The peaks are 225 ms apart in this attempt.
+- Timing checks only. The [Jerico H-pattern](https://www.youtube.com/watch?v=m8kd947Xi-Q&t=39s) recording clips heavily
+  and the engine masks much of the [PPG dog box](https://www.youtube.com/watch?v=q5fV9VbeR10&t=25s). A sustained
+  dog-box grind in a rally car is still unverified.
+
 ## Architecture
 
 Layers in `lib.rs` (models, mixer, `device`, `Player`), the mixer's rules in `mixer/mod.rs` (queue, limit, master
