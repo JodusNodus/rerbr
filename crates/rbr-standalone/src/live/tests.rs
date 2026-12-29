@@ -3,8 +3,9 @@ use std::path::PathBuf;
 use rbr_car_spec::fixture::{checks_model, checks_spec};
 use rbr_formats::{car_pack, rsf};
 use rbr_gameplay::weather::{self, Draws, Preset, Season};
-use rbr_recording::damage::DMG1_BYTES;
-use rbr_recording::hud::{Hud, HUD2_BYTES};
+use rbr_recording::hud::Hud;
+use rbr_recording::live::{Record, Sent};
+use rbr_recording::sound::Sound;
 use rbr_recording::{CONTROL_BYTES, HEADER_BYTES, WHEELS, WHEEL_BYTES};
 
 use super::*;
@@ -22,8 +23,19 @@ mod launch;
 mod reverse;
 mod world_tables;
 
-/// One answer without its HUD and damage records: the header, the payload and the car and wheels.
-const FRAME_BYTES: usize = HEADER_BYTES + CONTROL_BYTES + CAR_BYTES + WHEELS * WHEEL_BYTES;
+/// An answer as the viewer reads it.
+fn read(answer: &[u8]) -> Answer {
+    Answer::read(&mut &answer[..]).unwrap().unwrap()
+}
+
+fn car_pose(answer: &[u8]) -> pose::CarPose {
+    pose::car_pose(read(answer).frame().car).unwrap()
+}
+
+/// The record of a type that an answer has.
+fn record<R: Record>(answer: &[u8]) -> R {
+    read(answer).records.get().unwrap().unwrap_or_else(|| panic!("no {} record", String::from_utf8_lossy(&R::TAG)))
+}
 
 /// The boot most live tests drive: track-11_O, car 5, good weather. Runs `check` on the big stack with the data,
 /// the stage and the quick race, which the test adjusts (`.in_championship`, the aids, the sensitivities) and boots.
@@ -141,7 +153,7 @@ fn a_paced_ngp_live_boot_runs_frames_of_several_steps_at_real_speed() {
         live.pace(f64::from(rbr_recording::STEP_SECONDS));
         let ngp = StepClock { step: f32::from_bits(0x3ab6_0b61), settle: 1520 };
         assert_eq!(live.clock, ngp);
-        let substeps = |answer: &[u8]| u32::from_le_bytes(answer[12..16].try_into().unwrap());
+        let substeps = |answer: &[u8]| read(answer).frame().substeps;
         for _ in 0..376 {
             assert_eq!(substeps(&live.answer(&[0; CONTROL_BYTES]).unwrap()), 0, "a countdown frame");
         }
@@ -152,10 +164,7 @@ fn a_paced_ngp_live_boot_runs_frames_of_several_steps_at_real_speed() {
             let n = substeps(&answer);
             assert!(n == 5 || n == 6, "{n} steps in a frame");
             steps += n;
-            let (_, rest) = answer.split_at(FRAME_BYTES + HUD2_BYTES + DMG1_BYTES);
-            let records = records::read_records(&mut &rest[..]).unwrap();
-            let clock = records.iter().find(|(tag, _)| *tag == rbr_recording::clock::CLK1).unwrap();
-            assert_eq!(StepClock::read_body(&clock.1).unwrap(), ngp);
+            assert_eq!(record::<StepClock>(&answer), ngp);
         }
         assert_eq!(live.next_step(), 1520 + steps);
         // The race clock's 7 s start countdown.
@@ -196,13 +205,9 @@ fn ngp_ffb_sensitivity_reshapes_the_force_and_nothing_else() {
             while out.len() < 3000 || live.game.race_clock().counting_down() {
                 let payload = pilot.payload(&live, last.as_deref()).unwrap();
                 let answer = live.answer(&payload).unwrap();
-                let (_, rest) = answer.split_at(FRAME_BYTES + HUD2_BYTES + DMG1_BYTES);
-                let records = records::read_records(&mut &rest[..]).unwrap();
-                let (_, force) = records.iter().find(|(tag, _)| *tag == rbr_recording::ffb::FFB1).unwrap();
-                let steering = rbr_recording::ffb::Steering::from_payload(force).unwrap();
+                let steering: rbr_recording::ffb::Steering = record(&answer);
                 assert_eq!(steering.surface, Some(2), "snow");
-                let force = steering.force;
-                out.push((answer[..FRAME_BYTES].to_vec(), force));
+                out.push((read(&answer).frame, steering.force));
                 last = Some(answer);
             }
             out
@@ -234,7 +239,7 @@ fn an_ngp_engine_stalled_in_gear_restarts_on_the_held_ignition() {
         let mut engine = |input: Input| {
             let answer = live.answer(&input.to_bytes()).unwrap();
             assert!(!live.stopped, "the NGP live boot stopped");
-            Hud::read(&mut &answer[FRAME_BYTES..]).unwrap().engine_speed
+            read(&answer).hud.engine_speed
         };
         let idle = Input::default();
         for _ in 0..376 + 300 {
@@ -308,12 +313,7 @@ fn the_pause_menu_s_retire_ends_the_race_without_a_step() {
     quick_race(|data, stage, race| {
         let mut live = Live::boot(data, "track-11_O", &race, stage, MarkerSettings::default(), true).unwrap();
         live.pace(f64::from(rbr_recording::STEP_SECONDS));
-        let menu = |answer: &[u8]| {
-            let (_, rest) = answer.split_at(FRAME_BYTES + HUD2_BYTES + DMG1_BYTES);
-            let records = records::read_records(&mut &rest[..]).unwrap();
-            let (_, body) = records.iter().find(|(tag, _)| *tag == rbr_recording::menu::MNU1).unwrap();
-            Menu::read_body(body).unwrap()
-        };
+        let menu = record::<Menu>;
         let input = |flags| Input { flags, ..Input::default() }.to_bytes();
         let first = menu(&live.answer(&input(0)).unwrap());
         assert_eq!(first, Menu { mode: 1, driving: false, help: false, over: false }, "the start orbit");
@@ -391,17 +391,8 @@ fn the_school_record_stands_where_the_lesson_does() {
         let lesson = Ready::lesson(&data, &ngp, 2);
         let mut live = lesson.live(true);
         live.pace(f64::from(rbr_recording::STEP_SECONDS));
-        let school_of = |answer: &[u8]| {
-            let (_, rest) = answer.split_at(FRAME_BYTES + HUD2_BYTES + DMG1_BYTES);
-            let records = records::read_records(&mut &rest[..]).unwrap();
-            let (_, body) = records.iter().find(|(tag, _)| *tag == school::SCH1).expect("SCH1");
-            School::read_body(body).unwrap()
-        };
-        let has_school = |answer: &[u8]| {
-            let (_, rest) = answer.split_at(FRAME_BYTES + HUD2_BYTES + DMG1_BYTES);
-            let records = records::read_records(&mut &rest[..]).unwrap();
-            records.iter().any(|(tag, _)| *tag == school::SCH1)
-        };
+        let school_of = record::<School>;
+        let has_school = |answer: &[u8]| read(answer).records.get::<School>().unwrap().is_some();
         let input = |flags| Input { flags, ..Input::default() }.to_bytes();
         let brief = school_of(&live.answer(&input(0)).unwrap());
         assert_eq!((brief.lesson, brief.state), (2, school::STATE_BRIEF));
@@ -454,12 +445,7 @@ fn the_ride_ends_on_the_brief_s_confirm() {
         let lesson = Ready::lesson(&data, &ngp, 5);
         let mut live = lesson.live(true);
         live.pace(f64::from(rbr_recording::STEP_SECONDS));
-        let school_of = |answer: &[u8]| {
-            let (_, rest) = answer.split_at(FRAME_BYTES + HUD2_BYTES + DMG1_BYTES);
-            let records = records::read_records(&mut &rest[..]).unwrap();
-            let (_, body) = records.iter().find(|(tag, _)| *tag == school::SCH1).expect("SCH1");
-            School::read_body(body).unwrap()
-        };
+        let school_of = record::<School>;
         let input = |flags| Input { flags, ..Input::default() }.to_bytes();
         let brief = school_of(&live.answer(&input(0)).unwrap());
         assert_eq!((brief.lesson, brief.state), (5, school::STATE_BRIEF));
@@ -521,7 +507,7 @@ fn a_payload_of_three_periods_is_one_frame_of_three_steps() {
         periods.pace(step);
         frame.pace(3.0 * step);
         let throttle = |frames| Input { throttle: 1.0, frames, ..Input::default() }.to_bytes();
-        let substeps = |answer: &[u8]| u32::from_le_bytes(answer[12..16].try_into().unwrap());
+        let substeps = |answer: &[u8]| read(answer).frame().substeps;
         let mut long = 0;
         for k in 0..200 {
             let (a, b) = (periods.answer(&throttle(3)).unwrap(), frame.answer(&throttle(1)).unwrap());
@@ -580,10 +566,7 @@ fn live_damper_words_reset_each_frame() {
             for (k, peak) in rbr_physics::step::read::damper_peaks(&live.playback.runner).into_iter().enumerate() {
                 assert_eq!(peak, 0.0, "wheel {k}: the damper peak was not reset");
             }
-            let (_, rest) = answer.split_at(FRAME_BYTES + HUD2_BYTES + DMG1_BYTES);
-            let records = records::read_records(&mut &rest[..]).unwrap();
-            let (_, snd) = records.iter().find(|(tag, _)| *tag == rbr_recording::sound::SND1).unwrap();
-            let sound = rbr_recording::sound::Sound::from_bytes(snd).unwrap();
+            let sound: Sound = record(&answer);
             max_peak = max_peak.max(sound.dampers.iter().map(|w| f32::from_bits(w[1]).abs()).fold(0.0, f32::max));
         }
         assert!(stepped == 600, "only {stepped} stepped frames");
@@ -715,7 +698,7 @@ fn an_rsf_car_boots_and_drives_under_ngp() {
                 _ => payload(&go.car_control(), 0),
             };
             let answer = live.answer(&control).unwrap();
-            let pose = pose::car_pose(&answer[HEADER_BYTES + CONTROL_BYTES..]).unwrap();
+            let pose = car_pose(&answer);
             let words = pose.position.iter().chain(&pose.orientation).chain(&pose.velocity);
             assert!(words.clone().all(|w| w.is_finite()), "step {k}: {pose:?}");
             match k {
@@ -773,7 +756,7 @@ impl Write for StepCounter<'_> {
 /// record after each and an answer per 7 ms, and its logged frames replay bit for bit through `--frames`.
 #[test]
 fn a_realtime_ngp_drive_steps_once_a_frame_and_replays_through_frames() {
-    use rbr_recording::realtime::{Message, Step, INPUT, RESUME, STEP_BYTES, STP1};
+    use rbr_recording::realtime::{Message, INPUT, RESUME};
     quick_race(|data, stage, race| {
         let boot = || Live::boot(data, "track-11_O", &race, stage, MarkerSettings::default(), false).unwrap();
         let live = boot();
@@ -813,19 +796,15 @@ fn a_realtime_ngp_drive_steps_once_a_frame_and_replays_through_frames() {
         let (live, long) = serve_realtime(live, reader, sink, None, Some(file), None).unwrap();
         feeder.join().unwrap();
         // The first answer, then step records and answers.
-        let (mut rest, mut steps, mut answers, mut answered) = (&out[..], Vec::new(), 0, 0);
-        while !rest.is_empty() {
-            if rest[..4] == STP1 {
-                steps.push(Step::from_body(rest[4..4 + STEP_BYTES].try_into().unwrap()));
-                rest = &rest[4 + STEP_BYTES..];
-                continue;
+        let (mut stream, mut steps, mut answers, mut answered) = (&out[..], Vec::new(), 0, 0);
+        while let Some(sent) = Sent::read(&mut stream).unwrap() {
+            match sent {
+                Sent::Step(step) => steps.push(step),
+                Sent::Answer(answer) => {
+                    answered += answer.frame().substeps;
+                    answers += 1;
+                }
             }
-            answered += u32::from_le_bytes(rest[12..16].try_into().unwrap());
-            rest = &rest[FRAME_BYTES + HUD2_BYTES + DMG1_BYTES..];
-            records::read_records(&mut rest).unwrap();
-            let poses = u32::from_le_bytes(rest[..4].try_into().unwrap()) as usize;
-            rest = &rest[4 + 32 * poses..];
-            answers += 1;
         }
         // 432 frames in 0.6 s, fewer on a loaded machine: a frame that wakes late takes the steps it missed, and
         // only such a frame takes more than one.
@@ -865,12 +844,7 @@ fn a_call_for_help_while_moving_asks_to_stop_and_the_drive_goes_on() {
         }
         let speed = crate::autopilot::NgpSense::of(&live).pose.speed();
         assert!(speed > 1.5 && live.menu().help, "{speed:.1} m/s, the call for help offered: {}", live.menu().help);
-        let problem = |answer: &[u8]| {
-            let (_, rest) = answer.split_at(FRAME_BYTES + HUD2_BYTES + DMG1_BYTES);
-            let records = records::read_records(&mut &rest[..]).unwrap();
-            let (_, body) = records.iter().find(|(tag, _)| *tag == DSH1).unwrap();
-            rbr_recording::dash::Dash::from_bytes(body).unwrap().problem
-        };
+        let problem = |answer: &[u8]| record::<rbr_recording::dash::Dash>(answer).problem;
         last = Some(live.answer(&Input { flags: CALL_FOR_HELP, ..Input::default() }.to_bytes()).unwrap());
         assert_eq!(problem(last.as_ref().unwrap()), Some(4), "MSG_CARSTOP");
         for _ in 0..100 {
@@ -1156,7 +1130,8 @@ fn the_physical_car_driven_into_a_script_character_s_box_is_assisted_once() {
 fn the_physical_car_s_call_for_help_raises_the_flip_spectators_words() {
     with_physical_live(None, None, |live| {
         let car_words = |answer: &[u8]| {
-            let car = &answer[HEADER_BYTES + CONTROL_BYTES..];
+            let answer = read(answer);
+            let car = answer.frame().car;
             let word = |at| rbr_recording::read_f32(car, at).unwrap();
             (word(0x15e4), rbr_recording::read_u32(car, 0x9f0).unwrap(), word(0x1670))
         };
@@ -1204,17 +1179,14 @@ fn snd1_engine_words_are_the_engine_state_s() {
             let control = if k < 2000 { [0; CONTROL_BYTES] } else { payload(&throttle.car_control(), 0) };
             let answer = live.answer(&control).unwrap();
             assert!(!live.stopped, "the boot stopped at step {k}");
-            if u32::from_le_bytes(answer[12..16].try_into().unwrap()) == 0 {
+            if read(&answer).frame().substeps == 0 {
                 continue;
             }
-            let (_, rest) = answer.split_at(FRAME_BYTES + HUD2_BYTES + DMG1_BYTES);
-            let records = records::read_records(&mut &rest[..]).unwrap();
-            let (_, snd) = records.iter().find(|(tag, _)| *tag == rbr_recording::sound::SND1).unwrap();
             let state = rbr_physics::step::read::sound_record(
                 &live.playback.runner,
                 ([[0; rbr_recording::sound::DAMPER_WORDS]; 4], [0.0; 4]),
             );
-            assert_eq!(Sound::from_bytes(snd).unwrap().engine, state.engine);
+            assert_eq!(record::<Sound>(&answer).engine, state.engine);
         }
     });
 }
@@ -1230,17 +1202,11 @@ fn simhub_socket(live: &mut Live) -> std::net::UdpSocket {
 /// The SimHub packet of the last frame, when it sent one, against the records the HUD draws and `ngp`, NGP's packet of
 /// the same frame: whether there was one.
 fn simhub_shows_the_hud_s_values(socket: &std::net::UdpSocket, live: &Live, ngp: &[u8]) -> bool {
-    use rbr_recording::{gearbox::Gearbox, hud::Hud, shift::ShiftPoints};
     let mut bytes = [0; 1024];
     let Ok(n) = socket.recv(&mut bytes) else { return false };
     assert_eq!(n, 734, "the packet's length");
     let f32_at = |b: &[u8], at: usize| f32::from_le_bytes(b[at..at + 4].try_into().unwrap());
-    let hud = Hud::read(&mut &live.last.hud[..]).unwrap();
-    let dash = &live.last.dash;
-    let records = [live.last.gearbox.as_slice(), b"SCN1"].concat();
-    let records = rbr_recording::live::read_records(&mut &records[..]).unwrap();
-    let gears = Gearbox::from_payload(&records[0].1).unwrap();
-    let shift = ShiftPoints::from_payload(&records[1].1).unwrap();
+    let Picture { hud, dash, gearbox: gears, shift, .. } = &live.last;
     assert_eq!(f32_at(&bytes, 55), hud.engine_speed * telemetry::RPM, "the rpm");
     assert_eq!(f32_at(&bytes, 59), shift.limit, "the rev limit");
     assert!(f32_at(&bytes, 63) > 0.0 && f32_at(&bytes, 59) > 0.0, "the shift lights' rpm");
@@ -1265,7 +1231,6 @@ fn simhub_shows_the_hud_s_values(socket: &std::net::UdpSocket, live: &Live, ngp:
 /// km/h: with the autopilot's wheelspin it runs above the car's, and at the median near it.
 #[test]
 fn telemetry_packets_follow_the_frames_they_are_sent_after() {
-    use rbr_recording::hud::Hud;
     quick_race(|data, stage, race| {
         let mut live = Live::boot(data, "track-11_O", &race, stage, MarkerSettings::default(), false).unwrap();
         let socket = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
@@ -1287,8 +1252,7 @@ fn telemetry_packets_follow_the_frames_they_are_sent_after() {
             let packet = &bytes[..n];
             assert_eq!(u32_at(packet, 0), frame + 1, "frame {frame}: the step count");
             simhub_packets += u32::from(simhub_shows_the_hud_s_values(&simhub, &live, packet));
-            let car = pose::car_pose(&answer[HEADER_BYTES + CONTROL_BYTES..][..CAR_BYTES]).unwrap();
-            let hud = Hud::read(&mut &answer[FRAME_BYTES..]).unwrap();
+            let (car, hud) = (car_pose(&answer), read(&answer).hud);
             assert_eq!([64, 68, 72].map(|at| f32_at(packet, at)), car.position, "frame {frame}: the position");
             assert_eq!(u32_at(packet, 44), hud.gear, "frame {frame}: the gear");
             assert_eq!(f32_at(packet, 136), hud.engine_speed * telemetry::RPM, "frame {frame}: the rpm");
@@ -1327,7 +1291,7 @@ fn typed_pose_reads_match_the_frame_bytes_parse_at_every_frame() {
             let answer = live.answer(&control).unwrap();
             assert!(!live.stopped(), "the drive stopped");
             let runner = live.runner();
-            let body = &answer[HEADER_BYTES + CONTROL_BYTES..FRAME_BYTES];
+            let body = &answer[HEADER_BYTES + CONTROL_BYTES..];
             let parsed = pose::car_pose(&body[..CAR_BYTES]).unwrap();
             let typed = rbr_physics::step::read::car_pose(runner);
             let bits = |p: &rbr_recording::pose::CarPose| {
@@ -1857,10 +1821,7 @@ fn the_physical_car_s_force_takes_the_wheel_settings() {
         }
         // The force record keeps NGP's surface: the viewer's sensitivity (its pause menu page) is per surface.
         let answer = live.answer(&payload(&QuantizedControl::default().car_control(), 0)).unwrap();
-        let (_, rest) = answer.split_at(FRAME_BYTES + HUD2_BYTES + DMG1_BYTES);
-        let records = records::read_records(&mut &rest[..]).unwrap();
-        let (_, force) = records.iter().find(|(tag, _)| *tag == rbr_recording::ffb::FFB1).unwrap();
-        assert!(rbr_recording::ffb::Steering::from_payload(force).unwrap().surface.is_some());
+        assert!(record::<rbr_recording::ffb::Steering>(&answer).surface.is_some());
         live.answer(&payload(&first_gear.car_control(), 0)).unwrap();
         drive(&mut live, &go, 2200);
         // The menu's FORCE changes nothing on it.
@@ -1917,7 +1878,7 @@ fn physical_telemetry_packets_carry_the_cars_own_state() {
             assert_eq!(n, 664, "step {k}: the packet's length");
             let packet = &bytes[..n];
             let car = live.physical().unwrap();
-            let hud = Hud::read(&mut &live.last.hud[..]).unwrap();
+            let hud = live.last.hud;
             assert_eq!(u32_at(packet, 0), k as u32 + 1, "step {k}: the step count");
             simhub_packets += u32::from(simhub_shows_the_hud_s_values(&simhub, live, packet));
             assert_eq!(u32_at(packet, 44), hud.gear, "step {k}: the gear");
@@ -2029,7 +1990,7 @@ fn the_physical_car_drives_live_in_place_of_ngp_s() {
         let off = (0..3).map(|i| (ngp_pose.position[i] - ours_pose.position[i]).powi(2)).sum::<f32>().sqrt();
         assert!(off < 0.05, "our settled car stands {off} m from NGP's");
         // The countdown's frame and the settled start: the frame carries our pose.
-        let car_of = |answer: &[u8]| pose::car_pose(&answer[HEADER_BYTES + CONTROL_BYTES..]).unwrap();
+        let car_of = car_pose;
         let first = live.answer(&[0; CONTROL_BYTES]).unwrap();
         let start = car_of(&first);
         // The drive: idle, first gear, full throttle along the start, then a steady left turn on part throttle.
@@ -2057,7 +2018,7 @@ fn the_physical_car_drives_live_in_place_of_ngp_s() {
                 // (NGP's starter cranks once per hold, 0.5 s to 2.5 s into it). A running engine ignores it.
                 let q = QuantizedControl { aux: u8::from(k >= 701 && (k - 701) % 1800 < 1700), ..q };
                 let answer = live.answer(&payload(&q.car_control(), 0)).unwrap();
-                end = pose::car_pose(&answer[HEADER_BYTES + CONTROL_BYTES..]).unwrap();
+                end = car_pose(&answer);
                 let words = end.position.iter().chain(&end.orientation).chain(&end.velocity);
                 assert!(words.clone().all(|w| w.is_finite()), "step {k}: {end:?}");
                 if k >= STEPS - 480 {
@@ -2072,7 +2033,7 @@ fn the_physical_car_drives_live_in_place_of_ngp_s() {
         let begun = std::time::Instant::now();
         let ours = drive(&mut live, start.position, |live| live.physical().unwrap().car.body().angular_velocity[2]);
         let per_step = begun.elapsed().as_secs_f64() / STEPS as f64 * 1e6;
-        let hud = Hud::read(&mut &live.last.hud[..]).unwrap();
+        let hud = live.last.hud;
         eprintln!(
             "ours: moved {:.1} m, {:.1} m/s, HUD gear {} speed {:.1} engine {:.0}; left turn: force {:.3} at {:.2} m/s2; {per_step:.1} us/answer",
             ours.0, ours.1, hud.gear, hud.speed, hud.engine_speed, ours.2, ours.3
@@ -2090,7 +2051,7 @@ fn the_physical_car_drives_live_in_place_of_ngp_s() {
         // The sound's gear whine words are ours: in gear under load the gearbox's load (the clutch's torque over
         // NGP's cap) is over the sound's quiet level, and the dash's water is the placeholder.
         let sound = live.last.sound;
-        let caps = rbr_recording::sound::NgpSound::from_bytes(&live.last.ngp_sound[8..]).unwrap();
+        let caps = live.last.ngp_sound;
         let dash = &live.last.dash;
         let word = |i: usize| sound.drivetrain_f32(i);
         eprintln!(
@@ -2130,7 +2091,7 @@ fn the_physical_car_drives_live_in_place_of_ngp_s() {
         for _ in 0..2880 {
             live.answer(&payload(&brake.car_control(), 0)).unwrap();
         }
-        let hud = Hud::read(&mut &live.last.hud[..]).unwrap();
+        let hud = live.last.hud;
         let rpm = hud.engine_speed * 30.0 / std::f32::consts::PI;
         eprintln!("braked: gear {} engine {rpm:.3} rpm, speed {:.4} km/h", hud.gear, hud.speed * 3.6);
         // The dead engine stands at the creep of its wheels times the ratio, far from the idle it would hold. The car
@@ -2167,7 +2128,7 @@ fn the_physical_car_drives_live_in_place_of_ngp_s() {
         for _ in 0..1440 {
             live.answer(&payload(&cranking.car_control(), 0)).unwrap();
             let sound = live.last.sound;
-            let min_rpm = rbr_recording::sound::NgpSound::from_bytes(&live.last.ngp_sound[8..]).unwrap().min_rpm;
+            let min_rpm = live.last.ngp_sound.min_rpm;
             let stopped = rbr_sound::engine::EngineNoise::from_payload(&sound.engine, min_rpm).stopped;
             let out = effects.step(&sound, stopped, true, 0.0, 0.007, || 0);
             ignitions += out
@@ -2293,9 +2254,7 @@ fn drive_on(live: &mut Live, from: u32, to: u32, mut done: impl FnMut(&Live) -> 
 
 /// The dents the answer's DMG1 record carries and the carried words of its CDM1 record.
 fn damage_records(live: &Live) -> ([f32; 64], rbr_gameplay::car_damage::CarriedDamage) {
-    let dents = rbr_recording::damage::Damage::read(&mut live.last.damage.as_slice()).unwrap().zones;
-    let body = &live.last.carried[8..];
-    (dents, rbr_gameplay::car_damage::CarriedDamage::from_bytes(body).expect("the CDM1 record's words"))
+    (live.last.damage.zones, live.last.carried.clone())
 }
 
 /// The physical car driven straight on from the start of RSF 504 leaves the road and hits the roadside: its damage state
@@ -2346,13 +2305,9 @@ struct Happened {
 }
 
 fn happened(answer: &[u8]) -> Happened {
-    use rbr_recording::particles::{Event, PEV1};
-    let (_, rest) = answer.split_at(FRAME_BYTES + HUD2_BYTES + DMG1_BYTES);
-    let records = records::read_records(&mut &rest[..]).unwrap();
-    let body = |tag| &records.iter().find(|(t, _)| *t == tag).unwrap().1[..];
-    let events = particles::read_events(body(PEV1)).unwrap();
-    let sound = rbr_recording::sound::Sound::from_bytes(body(SND1)).unwrap();
-    let flow = Flow::from_payload(body(rbr_recording::flow::FLW1)).unwrap();
+    use rbr_recording::particles::Event;
+    let events = record::<Events>(answer).known();
+    let (sound, flow) = (record::<Sound>(answer), record::<Flow>(answer));
     Happened {
         impacts: events.iter().filter(|e| matches!(e, Event::CarDamage(_))).count(),
         rims: events.iter().filter(|e| matches!(e, Event::Rim(_))).count(),
@@ -2468,7 +2423,7 @@ fn the_crash_table_of_both_cars() {
                 // NGP's strongest impact is its strongest `CSigCarDamage` emit's (+0x10); ours the rules' peak.
                 let mut peak = 0.0f32;
                 let mut watch = |live: &Live| {
-                    for (kind, body) in &live.last.events {
+                    for (kind, body) in &live.last.events.0 {
                         if let Some(particles::Event::CarDamage(d)) = particles::Event::from_payload(*kind, body) {
                             peak = peak.max(d.force);
                         }
@@ -2511,7 +2466,7 @@ fn ngp_s_damage_at_each_level() {
             let mut first = None;
             for n in 0..9000 {
                 drive_on(live, n, n + 1, |_| false);
-                emits += live.last.events.iter().filter(|(kind, _)| *kind == particles::CAR_DAMAGE).count();
+                emits += live.last.events.0.iter().filter(|(kind, _)| *kind == particles::CAR_DAMAGE).count();
                 if emits > 0 && first.is_none() {
                     first = Some(n);
                 }

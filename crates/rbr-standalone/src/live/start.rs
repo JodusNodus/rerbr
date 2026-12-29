@@ -1,7 +1,7 @@
 //! Starting a live run: the boot ([`Live::boot`], [`Live::boot_physical`]), the load settle, and restarting it; and what
 //! follows a championship stage ([`RallyNext`]).
 
-use super::picture::{damper_frame, dash, race_hud, split_record, Picture};
+use super::picture::{dash, race_hud, split_record, Picture};
 use super::{Live, Pending};
 use crate::boot;
 use crate::physics::physical::Standing;
@@ -166,13 +166,13 @@ impl<'a> Live<'a> {
     fn first_picture(playback: &Playback, game: &Game, stage: &StageData, detach: &[(u32, u32)]) -> Picture {
         let splits = split_record(game, stage, None);
         // Before any frame ran no reset has: the memory words stand as the step left them.
-        let dampers = damper_frame(&playback.runner, &[]);
+        let dampers = rbr_physics::step::read::damper_frame(&playback.runner, &[]);
         let mut last = Picture::of(
             &playback.runner,
             race_hud(game.race_clock(), 0.0),
-            &splits,
+            splits,
             stage.interactive_handle_end,
-            &[],
+            Vec::new(),
             detach,
             dampers,
         );

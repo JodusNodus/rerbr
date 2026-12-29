@@ -36,7 +36,8 @@ use glam::{Mat4, Vec3};
 use rbr_formats::data::Data;
 use rbr_formats::{col, mat, stage_files};
 use rbr_recording::clock::StepClock;
-use rbr_recording::particles::{self as records, CarDamage, Event, TyreParticles};
+use rbr_recording::live::{Records, SCN1};
+use rbr_recording::particles::{CarDamage, Event, Events, TyreParticles, TyrePayloads};
 
 use crate::dirt::{self, Spray, Thrown};
 use crate::live::Live;
@@ -692,17 +693,10 @@ fn load_events(path: &Path) -> Result<HashMap<u32, Step>, String> {
     let word = |at: usize| rbr_formats::le::u32_at(&bytes, at);
     while let (Some(step), Some(length)) = (word(at), word(at + 4)) {
         let body = bytes.get(at + 8..at + 8 + length as usize).ok_or("a truncated step")?;
-        let records = rbr_recording::live::read_records(&mut [body, &rbr_recording::live::SCN1].concat().as_slice())
-            .map_err(|e| format!("{}: {e}", path.display()))?;
-        let mut step_data: Step = (Vec::new(), Vec::new());
-        for (tag, payload) in records {
-            match tag {
-                records::PTC1 => step_data.0 = records::read_body(&payload).map_err(|e| e.to_string())?,
-                records::PEV1 => step_data.1 = records::read_events(&payload).map_err(|e| e.to_string())?,
-                _ => {}
-            }
-        }
-        out.insert(step, step_data);
+        let records =
+            Records::read(&mut &[body, &SCN1].concat()[..]).map_err(|e| format!("{}: {e}", path.display()))?;
+        let tyres = records.get::<TyrePayloads>()?.unwrap_or_default().tyres();
+        out.insert(step, (tyres, records.get::<Events>()?.unwrap_or_default().known()));
         at += 8 + length as usize;
     }
     Ok(out)

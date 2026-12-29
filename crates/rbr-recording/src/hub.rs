@@ -13,19 +13,12 @@
 //!
 //! The root is where the original draws the model (`-vecCenterOfGravity`, which `CCar::Vf28x`, 0x4ea020, sends;
 //! `rbr_render::ghost`).
-//!
-//! It is one of the tagged records (`crate::live`), so a reader that does not know it skips it by its length.
 
-use std::io;
-
-use crate::{sized, word, WHEELS};
-
-/// The tag.
-pub const HUB1: [u8; 4] = *b"HUB1";
-const PAYLOAD_BYTES: usize = 4 * (WHEELS + 3);
+use crate::live::{put_floats, Fields, Record};
+use crate::WHEELS;
 
 /// Where a car's tyres and model sit on its physics.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Hub {
     /// Each wheel's tyre `HubOffset`, m.
     pub offsets: [f32; WHEELS],
@@ -33,32 +26,26 @@ pub struct Hub {
     pub root: [f32; 3],
 }
 
-/// The tagged record of `hub`.
-pub fn record(hub: Hub) -> Vec<u8> {
-    let payload: Vec<u8> = hub.offsets.iter().chain(&hub.root).flat_map(|o| o.to_le_bytes()).collect();
-    crate::live::record(HUB1, &payload)
-}
+impl Record for Hub {
+    const TAG: [u8; 4] = *b"HUB1";
 
-/// Reads the record's payload (the bytes after its tag and length, `crate::live::read_records`).
-pub fn from_payload(payload: &[u8]) -> io::Result<Hub> {
-    let payload: &[u8; PAYLOAD_BYTES] = sized(payload, format!("a hub record of {} bytes", payload.len()))?;
-    let at = |k| f32::from_bits(word(payload, k));
-    Ok(Hub { offsets: std::array::from_fn(at), root: std::array::from_fn(|i| at(WHEELS + i)) })
+    fn write(&self, out: &mut Vec<u8>) {
+        put_floats(out, self.offsets.into_iter().chain(self.root));
+    }
+
+    fn read(payload: &mut Fields) -> Option<Self> {
+        Some(Hub { offsets: payload.f32s()?, root: payload.f32s()? })
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::live::tests::round_trip;
 
     #[test]
     fn a_record_round_trips() {
         let hub = Hub { offsets: [-0.045, -0.045, -0.04, 0.0], root: [0.0, 1.24, -0.31] };
-        let mut out = record(hub);
-        out.extend_from_slice(b"SCN1");
-        let records = crate::live::read_records(&mut &out[..]).unwrap();
-        assert_eq!(records.len(), 1);
-        assert_eq!(records[0].0, HUB1);
-        assert_eq!(from_payload(&records[0].1).unwrap(), hub);
-        assert!(from_payload(&[0; 4]).is_err());
+        assert_eq!(round_trip(&hub).len(), 28);
     }
 }

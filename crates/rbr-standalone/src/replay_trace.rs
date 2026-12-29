@@ -83,7 +83,12 @@ impl ReplayTrace {
                 let wheel_poses = rbr_physics::step::read::wheel_poses(runner);
                 let wheels: String = scratches.iter().zip(&wheel_poses).map(|(s, w)| wheel(s, w.axle)).collect();
                 let parameter = rbr_physics::step::read::car_state(runner).driveline_parameter;
-                (rbr_physics::step::read::car_pose(runner), crate::live::hud_gear(runner), parameter, wheels)
+                (
+                    rbr_physics::step::read::car_pose(runner),
+                    rbr_physics::step::read::hud_gear(runner),
+                    parameter,
+                    wheels,
+                )
             }
         };
         let step = live.next_step() - 1;

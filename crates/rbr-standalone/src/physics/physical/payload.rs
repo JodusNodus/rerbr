@@ -2,10 +2,11 @@
 //! points, FMOD block, sound words, dash and poll reads, made from the contract's reads. Nothing is written into
 //! NGP's image.
 
+use rbr_recording::ffb::Steering;
 use rbr_recording::gearbox::{self, Gearbox};
 use rbr_recording::particles::{CarDamage, RimGrind};
 use rbr_recording::shift::{self, ShiftPoints};
-use rbr_recording::sound::{FmodBlock, Sound};
+use rbr_recording::sound::{FmodBlock, NgpSound, Sound};
 use rbr_recording::CAR_BYTES;
 use rbr_recording::{pose, WHEELS, WHEEL_BYTES};
 use rerbr_car_contract::{CarPhysics, WheelRead};
@@ -300,16 +301,14 @@ impl Physical {
         }
     }
 
-    /// The NSD1 record's payload ([`Rest`]: the whine caps, the engine voice's low rpm and the idle).
-    pub fn ngp_sound(&self) -> Vec<u8> {
-        let mut out = Vec::new();
-        rbr_recording::live::write_record(&mut out, rbr_recording::sound::NSD1, &self.rest.sound.to_bytes());
-        out
+    /// The NSD1 record ([`Rest`]: the whine caps, the engine voice's low rpm and the idle).
+    pub fn ngp_sound(&self) -> NgpSound {
+        self.rest.sound
     }
 
     /// The FFB1 record: the wheel force and the race's surface index.
-    pub fn steering(&self) -> Vec<u8> {
-        rbr_recording::ffb::Steering { force: self.wheel_force(), surface: Some(self.rest.surface) }.to_bytes()
+    pub fn steering(&self) -> Steering {
+        Steering { force: self.wheel_force(), surface: Some(self.rest.surface) }
     }
 
     /// The input poll's car words: the gear in use in NGP's numbers (2 first); the automatic gearbox the player's
@@ -543,7 +542,7 @@ mod tests {
 
     #[test]
     fn a_body_hit_is_heard_and_a_harder_one_is_stronger() {
-        use rbr_recording::particles::{read_events, Event};
+        use rbr_recording::particles::{Event, Events, CAR_DAMAGE};
         use rbr_sound::impact::Impacts;
         use rbr_sound::voice::{Command, Crash, Shot};
         // A 1200 kg body stopped at 3 m/s: 3600 N s, an emit of 4200; at 8 m/s 9600 N s, 11200 (a scream).
@@ -555,9 +554,8 @@ mod tests {
         assert!(super::car_damage(&contacts(16.0), 1200.0, None).is_none());
         assert!(super::car_damage(&contacts(300.0), 1200.0, None).is_none());
         assert!(super::car_damage(&Default::default(), 1200.0, None).is_none());
-        // The record round-trips through PEV1 into the impact model, which plays a blow.
-        let record = rbr_recording::particles::events_record(&[(rbr_recording::particles::CAR_DAMAGE, soft.payload())]);
-        let [Event::CarDamage(read)] = read_events(&record[8..]).unwrap()[..] else { panic!() };
+        // The hit goes through PEV1 into the impact model, which plays a blow.
+        let [Event::CarDamage(read)] = Events(vec![(CAR_DAMAGE, soft.payload())]).known()[..] else { panic!() };
         assert_eq!(read, soft);
         let play = |hit, speed| {
             let mut impacts = Impacts::new(1.0, 0.5, 20, 2).with_crash([1; 4]);

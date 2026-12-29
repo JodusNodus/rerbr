@@ -50,9 +50,4 @@ impl CarData {
     pub fn hud(&self, race: RaceHud) -> Hud {
         Hud { gear: self.gear, engine_speed: self.engine_speed, speed: self.speed, race: Some(race) }
     }
-
-    /// The GBX1 and SHF1 records.
-    pub fn gearbox_records(&self) -> Vec<u8> {
-        [self.gearbox.to_bytes(), self.shift.to_bytes()].concat()
-    }
 }

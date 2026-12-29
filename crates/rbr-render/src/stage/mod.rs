@@ -393,15 +393,6 @@ pub struct InteractiveInstance {
     pub cell: Option<Bounds>,
 }
 
-/// One pose from the awake physics list. The live channel serializes these as three position and four
-/// quaternion floats after the `handle`.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct InteractivePose {
-    pub handle: u32,
-    pub position: [f32; 3],
-    pub orientation: [f32; 4],
-}
-
 /// The original assigns each `.lbs` visibility record a runtime handle in file order.
 pub fn interactive_handle(index: u32) -> u32 {
     INTERACTIVE_HANDLE_BASE + index

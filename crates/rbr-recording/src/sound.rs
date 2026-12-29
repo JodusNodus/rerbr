@@ -32,10 +32,13 @@
 //! maximum since the start, the bump the last hit. The tyre block's word 1 is the frame's own: the writer folds each
 //! step's `FillOutputs` term ([`TyreMax`]) from the finish's 0, as the frame the game emits it after has it.
 
-use crate::word;
+use crate::dash::Dash;
+use crate::detach::PartPose;
+use crate::hud::Hud;
+use crate::live::{put, put_floats, Fields, Record, Records};
+use crate::pacenote::Callout;
+use crate::particles::{CarDamage, Event, Events, TyrePayloads};
 
-/// The tag.
-pub const SND1: [u8; 4] = *b"SND1";
 /// Engine payload words.
 pub const ENGINE_WORDS: usize = 12;
 /// The misfire word `engine[4]` while an engine model's anti-lag runs (ReRBR experimental physics; `rbr-standalone`
@@ -48,8 +51,6 @@ pub const DRIVETRAIN_WORDS: usize = 14;
 pub const TYRE_WORDS: usize = 24;
 /// Damper payload words.
 pub const DAMPER_WORDS: usize = 5;
-/// The payload's size.
-pub const SND1_BYTES: usize = 4 * (ENGINE_WORDS + DRIVETRAIN_WORDS + 1 + 4 * TYRE_WORDS + 4 + 4 * DAMPER_WORDS + 4 + 1);
 
 /// `CCar` +0x690: the engine; its +8 the state, whose +0x2c is the EngineNoise payload.
 pub const CAR_ENGINE: u32 = 0x690;
@@ -176,54 +177,45 @@ impl Sound {
         }
     }
 
-    fn words(&self) -> impl Iterator<Item = u32> + '_ {
-        self.engine
-            .iter()
-            .chain(&self.drivetrain)
-            .copied()
-            .chain([self.speed.to_bits()])
-            .chain(self.tyres.iter().flatten().copied())
-            .chain([self.speech, self.battery.to_bits(), self.brakes, self.water.to_bits()])
-            .chain(self.dampers.iter().flatten().copied())
-            .chain(self.strut_velocity.map(f32::to_bits))
-            .chain([self.fires])
-    }
-
-    pub fn to_bytes(&self) -> Vec<u8> {
-        self.words().flat_map(u32::to_le_bytes).collect()
-    }
-
-    /// The record from its payload, or `None` when the payload has another size.
-    pub fn from_bytes(bytes: &[u8]) -> Option<Sound> {
-        if bytes.len() != SND1_BYTES {
-            return None;
-        }
-        let word = |i: usize| word(bytes, i);
-        let tyres = ENGINE_WORDS + DRIVETRAIN_WORDS + 1;
-        let tail = tyres + 4 * TYRE_WORDS;
-        let dampers = tail + 4;
-        let end = dampers + 4 * DAMPER_WORDS;
-        Some(Sound {
-            engine: std::array::from_fn(word),
-            drivetrain: std::array::from_fn(|i| word(ENGINE_WORDS + i)),
-            speed: f32::from_bits(word(ENGINE_WORDS + DRIVETRAIN_WORDS)),
-            tyres: std::array::from_fn(|k| std::array::from_fn(|i| word(tyres + TYRE_WORDS * k + i))),
-            speech: word(tail),
-            battery: f32::from_bits(word(tail + 1)),
-            brakes: word(tail + 2),
-            water: f32::from_bits(word(tail + 3)),
-            dampers: std::array::from_fn(|k| std::array::from_fn(|i| word(dampers + DAMPER_WORDS * k + i))),
-            strut_velocity: std::array::from_fn(|k| f32::from_bits(word(end + k))),
-            fires: word(end + 4),
-        })
-    }
-
     pub fn engine_f32(&self, i: usize) -> f32 {
         f32::from_bits(self.engine[i])
     }
 
     pub fn drivetrain_f32(&self, i: usize) -> f32 {
         f32::from_bits(self.drivetrain[i])
+    }
+}
+
+impl Record for Sound {
+    const TAG: [u8; 4] = *b"SND1";
+
+    fn write(&self, out: &mut Vec<u8>) {
+        put(out, self.engine);
+        put(out, self.drivetrain);
+        put_floats(out, [self.speed]);
+        put(out, self.tyres.into_iter().flatten());
+        put(out, [self.speech, self.battery.to_bits(), self.brakes, self.water.to_bits()]);
+        put(out, self.dampers.into_iter().flatten());
+        put_floats(out, self.strut_velocity);
+        put(out, [self.fires]);
+    }
+
+    fn read(payload: &mut Fields) -> Option<Self> {
+        let mut sound =
+            Sound { engine: payload.u32s()?, drivetrain: payload.u32s()?, speed: payload.f32()?, ..Sound::default() };
+        for tyre in &mut sound.tyres {
+            *tyre = payload.u32s()?;
+        }
+        sound.speech = payload.u32()?;
+        sound.battery = payload.f32()?;
+        sound.brakes = payload.u32()?;
+        sound.water = payload.f32()?;
+        for damper in &mut sound.dampers {
+            *damper = payload.u32s()?;
+        }
+        sound.strut_velocity = payload.f32s()?;
+        sound.fires = payload.u32()?;
+        Some(sound)
     }
 }
 
@@ -258,28 +250,25 @@ impl Default for NgpSound {
 
 impl NgpSound {
     pub fn to_bytes(&self) -> Vec<u8> {
-        [self.gear_load_cap, self.diff_load_cap, self.min_rpm, self.idle_rpm]
-            .into_iter()
-            .flat_map(f32::to_le_bytes)
-            .collect()
-    }
-
-    /// The record from its payload, or `None` when the payload has another size.
-    pub fn from_bytes(bytes: &[u8]) -> Option<NgpSound> {
-        if bytes.len() != 16 {
-            return None;
-        }
-        Some(NgpSound {
-            gear_load_cap: f32::from_bits(word(bytes, 0)),
-            diff_load_cap: f32::from_bits(word(bytes, 1)),
-            min_rpm: f32::from_bits(word(bytes, 2)),
-            idle_rpm: f32::from_bits(word(bytes, 3)),
-        })
+        let mut out = Vec::new();
+        self.write(&mut out);
+        out
     }
 }
 
-/// The FMOD block record's tag (`FMB1`).
-pub const FMB1: [u8; 4] = *b"FMB1";
+impl Record for NgpSound {
+    const TAG: [u8; 4] = NSD1;
+
+    fn write(&self, out: &mut Vec<u8>) {
+        put_floats(out, [self.gear_load_cap, self.diff_load_cap, self.min_rpm, self.idle_rpm]);
+    }
+
+    fn read(payload: &mut Fields) -> Option<Self> {
+        let [gear_load_cap, diff_load_cap, min_rpm, idle_rpm] = payload.f32s()?;
+        Some(NgpSound { gear_load_cap, diff_load_cap, min_rpm, idle_rpm })
+    }
+}
+
 /// `CCar` +0x860: what `NGP.dll` sends its FMOD daemon as `brake` (block +0x10).
 pub const CAR_BRAKE: u32 = 0x860;
 /// `CCar` +0x34: the car definition, whose +0x24c scales the drive state's +0x384 into the transmission's speed.
@@ -324,23 +313,23 @@ impl FmodBlock {
             wheel_speeds,
         }
     }
+}
 
-    pub fn to_bytes(&self) -> Vec<u8> {
-        let words = [self.gear as u32, self.brake.to_bits(), self.transmission_speed.to_bits()];
-        words.into_iter().chain(self.wheel_speeds.map(f32::to_bits)).flat_map(u32::to_le_bytes).collect()
+impl Record for FmodBlock {
+    const TAG: [u8; 4] = *b"FMB1";
+
+    fn write(&self, out: &mut Vec<u8>) {
+        put(out, [self.gear as u32]);
+        put_floats(out, [self.brake, self.transmission_speed]);
+        put_floats(out, self.wheel_speeds);
     }
 
-    /// The record from its payload, or `None` when the payload has another size.
-    pub fn from_bytes(bytes: &[u8]) -> Option<FmodBlock> {
-        if bytes.len() != 28 {
-            return None;
-        }
-        let word = |i: usize| word(bytes, i);
+    fn read(payload: &mut Fields) -> Option<Self> {
         Some(FmodBlock {
-            gear: word(0) as i32,
-            brake: f32::from_bits(word(1)),
-            transmission_speed: f32::from_bits(word(2)),
-            wheel_speeds: std::array::from_fn(|k| f32::from_bits(word(3 + k))),
+            gear: payload.u32()? as i32,
+            brake: payload.f32()?,
+            transmission_speed: payload.f32()?,
+            wheel_speeds: payload.f32s()?,
         })
     }
 }
@@ -352,7 +341,7 @@ impl FmodBlock {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Inputs {
     pub sound: Sound,
-    pub callouts: Vec<crate::pacenote::Callout>,
+    pub callouts: Vec<Callout>,
     /// The HUD's start countdown (HUD +0x244, `RaceHud::countdown`), when the record has the race clock.
     pub countdown: Option<f32>,
     /// The race clock (HUD +0x140, `RaceHud::time`), when the record has it.
@@ -361,7 +350,7 @@ pub struct Inputs {
     /// keeps), when the step emitted one.
     pub splash: [Option<f32>; 4],
     /// The `CSigCarDamage` emits of the answer's steps, in order.
-    pub impacts: Vec<crate::particles::CarDamage>,
+    pub impacts: Vec<CarDamage>,
     /// The left and right door are in the DET1 record: detached and awake. `CHingedRigidBody::SimFB40` (0x51fb40)
     /// emits each step whether its body is still on the car (`+0x650`, cleared on the detach), which the sound
     /// keeps (`CCarSound::SetPair` 0x4ac220); DET1 leaves out a part once it sleeps, so the sound latches it.
@@ -376,43 +365,44 @@ pub struct Inputs {
 }
 
 impl Inputs {
-    /// The inputs from an answer's tagged records (`crate::live::read_records`) and HUD record; `None` without SND1 or NSD1.
-    pub fn from_records(records: &[([u8; 4], Vec<u8>)], hud: &crate::hud::Hud) -> Option<Inputs> {
-        let payload = |tag: [u8; 4]| records.iter().find(|(t, _)| *t == tag).map(|(_, p)| p.as_slice());
+    /// The inputs from an answer's tagged records and HUD record; `None` without SND1 or NSD1. A record that does not
+    /// read counts as none.
+    pub fn of(records: &Records, hud: &Hud) -> Option<Inputs> {
+        fn find<R: Record>(records: &Records) -> Option<R> {
+            records.get().ok().flatten()
+        }
         let mut splash = [None; 4];
-        for tyre in
-            payload(crate::particles::PTC1).and_then(|p| crate::particles::read_body(p).ok()).unwrap_or_default()
-        {
+        for tyre in find::<TyrePayloads>(records).unwrap_or_default().tyres() {
             if let Some(s) = splash.get_mut(tyre.wheel as usize) {
                 *s = Some(tyre.splash);
             }
         }
-        let impacts = payload(crate::particles::PEV1)
-            .and_then(|p| crate::particles::read_events(p).ok())
+        let impacts = find::<Events>(records)
             .unwrap_or_default()
+            .known()
             .into_iter()
             .filter_map(|event| match event {
-                crate::particles::Event::CarDamage(hit) => Some(hit),
+                Event::CarDamage(hit) => Some(hit),
                 _ => None,
             })
             .collect();
         let mut doors_off = [false; 2];
-        for part in payload(crate::detach::DET1).and_then(|p| crate::detach::parse(p).ok()).unwrap_or_default() {
+        for part in find::<Vec<PartPose>>(records).unwrap_or_default() {
             if let Some(door) = doors_off.get_mut(part.part as usize) {
                 *door = true;
             }
         }
         Some(Inputs {
-            sound: Sound::from_bytes(payload(SND1)?)?,
-            callouts: payload(crate::pacenote::PCN1).and_then(crate::pacenote::from_bytes).unwrap_or_default(),
+            sound: find(records)?,
+            callouts: find(records).unwrap_or_default(),
             countdown: hud.race.map(|race| race.countdown),
             race_time: hud.race.map(|race| race.time),
             splash,
             impacts,
             doors_off,
-            ngp: payload(NSD1).and_then(NgpSound::from_bytes)?,
-            block: payload(FMB1).and_then(FmodBlock::from_bytes),
-            driveline: payload(crate::dash::DSH1).and_then(crate::dash::Dash::from_bytes).and_then(|d| d.distance),
+            ngp: find(records)?,
+            block: find(records),
+            driveline: find::<Dash>(records).and_then(|dash| dash.distance),
         })
     }
 
@@ -431,6 +421,8 @@ impl Inputs {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::live::tests::round_trip;
+    use crate::particles::CAR_DAMAGE;
 
     #[test]
     fn the_tyre_max_keeps_the_frame_s_largest_term_and_a_lift_clears_it() {
@@ -446,16 +438,14 @@ mod tests {
 
     #[test]
     fn an_answer_s_impacts_are_its_damage_emits_and_another_period_has_no_events() {
-        let mut hit = [0u8; crate::particles::EVENT_PAYLOAD_BYTES];
-        hit[0x10..0x14].copy_from_slice(&900f32.to_le_bytes());
-        let pev1 = crate::particles::events_record(&[(crate::particles::CAR_DAMAGE, hit)]);
+        let hit = CarDamage { code: 0, kind: 1, index: 0, force: 900.0, at: [0.0; 3] };
         let sound = Sound { fires: 1, speech: 1 << 8, ..Sound::default() };
-        let records = vec![
-            (SND1, sound.to_bytes()),
-            (NSD1, NgpSound::default().to_bytes()),
-            (crate::particles::PEV1, pev1[8..].to_vec()),
-        ];
-        let inputs = Inputs::from_records(&records, &crate::hud::Hud::default()).unwrap();
+        let mut records = Records::default();
+        records.push(&sound);
+        assert_eq!(Inputs::of(&records, &Hud::default()), None, "no NSD1");
+        records.push(&NgpSound::default());
+        records.push(&Events(vec![(CAR_DAMAGE, hit.payload())]));
+        let inputs = Inputs::of(&records, &Hud::default()).unwrap();
         assert_eq!(inputs.impacts.iter().map(|h| h.force).collect::<Vec<_>>(), [900.0]);
         let again = inputs.again();
         assert!(again.impacts.is_empty() && again.callouts.is_empty());
@@ -473,16 +463,9 @@ mod tests {
         sound.strut_velocity[1] = -0.25;
         sound.fires = 1;
         sound.speech = 1 << 8;
-        let bytes = sound.to_bytes();
-        assert_eq!(bytes.len(), SND1_BYTES);
-        assert_eq!(Sound::from_bytes(&bytes), Some(sound));
-        assert_eq!(Sound::from_bytes(&bytes[4..]), None);
-        let ngp = NgpSound { gear_load_cap: 520.0, diff_load_cap: 5200.0, min_rpm: 750.0, idle_rpm: 1000.0 };
-        assert_eq!(NgpSound::from_bytes(&ngp.to_bytes()), Some(ngp));
-        assert_eq!(NgpSound::from_bytes(&ngp.to_bytes()[4..]), None);
-        let block = FmodBlock { gear: -1, brake: 0.5, transmission_speed: -3.0, wheel_speeds: [1.0, 2.0, 3.0, 4.0] };
-        assert_eq!(FmodBlock::from_bytes(&block.to_bytes()), Some(block));
-        assert_eq!(FmodBlock::from_bytes(&block.to_bytes()[4..]), None);
+        assert_eq!(round_trip(&sound).len(), 4 * (12 + 14 + 1 + 4 * 24 + 4 + 4 * 5 + 4 + 1));
+        round_trip(&NgpSound { gear_load_cap: 520.0, diff_load_cap: 5200.0, min_rpm: 750.0, idle_rpm: 1000.0 });
+        round_trip(&FmodBlock { gear: -1, brake: 0.5, transmission_speed: -3.0, wheel_speeds: [1.0, 2.0, 3.0, 4.0] });
     }
 
     #[test]

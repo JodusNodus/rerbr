@@ -41,20 +41,18 @@
 //! (default the stage's `.dls` keys), at the profile's default callout distance. `RBR_DATA` and `RBR_PATCH` are
 //! passed on.
 
-use std::io::{BufReader, Read, Write};
+use std::io::{BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{self, Stdio};
 
 use rbr_formats::data::Data;
 use rbr_gameplay::weather::{self, Draws, Preset, Season};
-use rbr_recording::clock::{StepClock, CLK1};
-use rbr_recording::damage::Damage;
-use rbr_recording::hud::Hud;
-use rbr_recording::live::read_records;
+use rbr_recording::clock::StepClock;
+use rbr_recording::live::Answer;
 use rbr_recording::pose::{car_pose, CarPose};
 use rbr_recording::realtime;
 use rbr_recording::sound::Inputs;
-use rbr_recording::{Frames, CONTROL_BYTES, HEADER_BYTES, WHEELS, WHEEL_BYTES};
+use rbr_recording::{Frames, CONTROL_BYTES};
 use rbr_sound::custom_codriver::{Choice, CustomCoDriver};
 use rbr_sound::data::CarBank;
 use rbr_sound::mixer::{Listening, Mixer};
@@ -405,44 +403,6 @@ impl Camera {
             }
         }
     }
-}
-
-/// One answer's sound inputs, car pose, physics substeps (0 for a frame of the countdown), payload periods and
-/// step clock (CLK1: the image's step and the load settle's steps).
-type Answer = (Option<Inputs>, Option<CarPose>, u32, u32, Option<StepClock>);
-
-/// Reads one answer of the live process and returns its sound inputs, the car's pose and its substeps, or `None` at
-/// the end of the stream.
-fn read_answer(reader: &mut impl Read) -> Result<Option<Answer>, String> {
-    let mut header = [0u8; HEADER_BYTES];
-    // A replay's real-time stream has a step record (STP1) for each step between its answers: skipped.
-    loop {
-        match reader.read_exact(&mut header[..4]) {
-            Ok(()) => {}
-            Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => return Ok(None),
-            Err(e) => return Err(e.to_string()),
-        }
-        if header[..4] != realtime::STP1 {
-            break;
-        }
-        reader.read_exact(&mut [0; realtime::STEP_BYTES]).map_err(|e| e.to_string())?;
-    }
-    reader.read_exact(&mut header[4..]).map_err(|e| e.to_string())?;
-    let substeps = u32::from_le_bytes(header[12..16].try_into().unwrap());
-    let car_bytes = u32::from_le_bytes(header[16..20].try_into().unwrap()) as usize;
-    let mut frame = vec![0u8; CONTROL_BYTES + car_bytes + WHEELS * WHEEL_BYTES];
-    reader.read_exact(&mut frame).map_err(|e| e.to_string())?;
-    let car = &frame[CONTROL_BYTES..CONTROL_BYTES + car_bytes];
-    let hud = Hud::read(reader).map_err(|e| format!("HUD record: {e}"))?;
-    Damage::read(reader).map_err(|e| format!("damage record: {e}"))?;
-    let records = read_records(reader).map_err(|e| format!("records: {e}"))?;
-    let mut count = [0u8; 4];
-    reader.read_exact(&mut count).map_err(|e| e.to_string())?;
-    let count = u32::from_le_bytes(count) as usize;
-    std::io::copy(&mut reader.by_ref().take(32 * count as u64), &mut std::io::sink()).map_err(|e| e.to_string())?;
-    let periods = frame[..CONTROL_BYTES].try_into().ok().and_then(|p| rbr_recording::input::Payload::read(p).ok());
-    let clock = records.iter().find(|(tag, _)| *tag == CLK1).and_then(|(_, body)| StepClock::read_body(body).ok());
-    Ok(Some((Inputs::from_records(&records, &hud), car_pose(car), substeps, periods.map_or(1, |p| p.periods()), clock)))
 }
 
 /// The load and the loops' and one-shots' columns of a `--log` line.
@@ -809,11 +769,16 @@ fn render(args: &Args, data: &Data, drive: Drive) -> Result<(), String> {
                 .and_then(|()| stdin.flush())
                 .map_err(|e| e.to_string())?;
         }
-        let Some((inputs, pose, substeps, periods, clock)) = read_answer(&mut reader)? else { break };
+        let Some(answer) = Answer::read(&mut reader)? else { break };
+        let inputs = Inputs::of(&answer.records, &answer.hud);
         // A replay paces itself; only a recording's frames need their period count. The clock is the same in
         // every answer, so the first one decides.
         if payloads.is_some() && answered == 0 {
-            ratio = clock
+            ratio = answer
+                .records
+                .get::<StepClock>()
+                .ok()
+                .flatten()
                 .map(|clock| f64::from(rbr_recording::STEP_SECONDS) / f64::from(clock.step))
                 .filter(|ratio| ratio.is_finite());
             if let Some(ratio) = ratio {
@@ -823,12 +788,12 @@ fn render(args: &Args, data: &Data, drive: Drive) -> Result<(), String> {
             }
         }
         // A replay's frame stands for its periods: its records again for each, as the viewer steps the models.
-        let periods = if payloads.is_some() { 1 } else { periods };
+        let periods = if payloads.is_some() { 1 } else { answer.periods() };
         let frame = driven + settled;
-        if substeps > 0 {
+        if answer.frame().substeps > 0 {
             driven += 1;
         }
-        if let Some(pose) = pose {
+        if let Some(pose) = car_pose(answer.frame().car) {
             scene = camera.scene(&pose);
             let ([x, y, z], [fx, fy, fz]) = (pose.position, pose.forward());
             if let Some(file) = &mut poses {
