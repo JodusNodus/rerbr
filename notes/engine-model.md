@@ -433,7 +433,7 @@ engine (`notes/physical-car.md`, "Alignment after slice 2").
 - Blow-off: opens at 0.3 bar over the manifold, full at 0.4 bar, empties the pipe in about 0.1 s (guess).
 - Telemetry for the sound (`Telemetry`, never read back): the blow-off valve's opening (0 in anti-lag, stays open
   while the manifold is under vacuum, as a real one does; tested on a lift at 5000 rpm) and the step's air pressure.
-  `rbr-standalone` `physical/payload.rs` `with_turbo` puts it in the sound's record (`notes/sound.md` "Engine").
+  `rbr-standalone` `physical/state.rs` puts it in the car's state (`notes/sound.md` "Engine").
 - Spool, the [Chalmers] case (GT-Power): at a fixed speed from the steady pedal for 5 bar BMEP to 90 % of the steady
   WOT torque, at 1000 rpm Volvo's 2.0 L four (its turbo not given) takes 0.54 s, their 1.5 L three with a T45
   (1.157e-5 kg·m²) 1.00 s, and 0.68 s at 0.050 kg·cm² (Table 17); 0.87–1.60 s at 1500–1800 rpm and 0.62–1.02 s at

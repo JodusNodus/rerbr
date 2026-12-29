@@ -107,8 +107,8 @@ pub struct Drove {
     pub out: Option<crate::rally::StageOut>,
 }
 
-/// `--aim`'s coast: `steps` frames after `step` (the one the step stopped at), each `frame` (the last good step's,
-/// with its steps and the control `q` without gear pulses. Returns the frames written.
+/// `--aim`'s coast: `steps` frames from `step` on (the one that stopped), each `frame` (the last good step's) with its
+/// own step counters and the control `q` without gear pulses. Returns the frames written.
 fn coast(
     file: &mut impl Write,
     frame: &[u8],
