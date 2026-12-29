@@ -128,6 +128,7 @@ pub fn import(install: &Install, id: &str, options: &Options) -> Result<Report, 
         layer,
         instanced,
         collision,
+        people: Vec::new(),
     };
     let out = match &options.out {
         Some(out) => out.clone(),

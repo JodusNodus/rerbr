@@ -425,6 +425,14 @@ pub(super) fn load(maps: &Path, name: &str, selection: Selection) -> Result<Stag
         driveline,
         roads: Some(roads),
         people,
+        figures: scene
+            .figures
+            .iter()
+            .map(|f| {
+                let ([x, y, h], [u, v]) = (f.position, f.facing);
+                (f.role, Vec3::new(x as f32, h as f32, y as f32), Vec3::new(u as f32, 0.0, v as f32))
+            })
+            .collect(),
         report: {
             report.missing_textures = Vec::new();
             report

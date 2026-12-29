@@ -278,6 +278,8 @@ pub struct Scene {
     pub materials: Vec<Material>,
     pub meshes: Vec<Mesh>,
     pub objects: Vec<Object>,
+    /// The people our own figures stand in for ([`crate::people::FILE`]), as the file has them: height last.
+    pub figures: Vec<crate::people::Figure>,
     pub textures: TextureFiles,
 }
 
@@ -337,7 +339,7 @@ impl Scene {
 
         let m = spawn.matrix;
         Ok(Scene {
-            name: track.name,
+            name: track.name.clone(),
             spawn: Spawn { position: [m[12] as f32, m[13] as f32, m[14] as f32], yaw: spawn.angles[2] as f32 },
             driveline: driveline
                 .points
@@ -350,6 +352,7 @@ impl Scene {
             materials,
             meshes,
             objects: placed,
+            figures: track.figures()?,
             textures: files,
         })
     }

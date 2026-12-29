@@ -175,6 +175,7 @@ mod tests {
             layer: Vec::new(),
             instanced: Instanced::default(),
             collision,
+            people: Vec::new(),
         };
         let options = Options {
             out: out.clone(),
@@ -230,6 +231,7 @@ mod tests {
             layer: Vec::new(),
             instanced: Instanced::default(),
             collision,
+            people: Vec::new(),
         };
         let options = Options {
             out: out.clone(),

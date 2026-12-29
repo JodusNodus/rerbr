@@ -177,6 +177,21 @@ impl Loaded {
             people: Vec::new(),
         }
     }
+
+    /// Adds the people a converted stage lists (`Stage::figures`) to the ones our figures stand in for.
+    pub(super) fn stand_in(&mut self, figures: &[(rbr_btb::people::Role, Vec3, Vec3)]) {
+        use rbr_btb::people::Role;
+        for (n, (role, position, facing)) in figures.iter().enumerate() {
+            let kind = match role {
+                Role::Spectator => Kind::Spectator,
+                Role::Marshal => Kind::Marshal,
+                Role::Photographer => Kind::Media,
+            };
+            let degrees = Vec3::new(0.0, super::crowd::yaw(*facing) / 0.01745, 0.0);
+            self.people.push(Person { id: n as u32, kind, position: *position, degrees, face_road: false });
+        }
+        self.report.people += figures.len();
+    }
 }
 
 /// Load options (ours, for checks and captures).

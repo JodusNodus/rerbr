@@ -12,6 +12,7 @@ use crate::pacenotes::{self, Note};
 use crate::road::Line;
 use crate::stage::{publish, Destination};
 use crate::{ini, surfaces, textures};
+use rbr_btb::people::{self, Figure};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -178,6 +179,8 @@ pub struct Input {
     pub instanced: Instanced,
     /// Collision triangles, `material` the RBR surface id.
     pub collision: Vec<Triangle>,
+    /// The people along it, drawn as ReRBR's own figures.
+    pub people: Vec<Figure>,
 }
 
 pub struct Options {
@@ -442,6 +445,13 @@ fn build(input: &Input, game: &dyn Game, options: &Options, folder: &Path) -> Re
     let splits = input.splits.iter().map(|s| if input.circuit { *s } else { s - from });
     write("pacenotes.ini", ini::stage_notes(input.circuit, (start, finish, line.length()), splits, &called))?;
     write("spawn.ini", ini::spawn_ini(spawn, heading, origin))?;
+    if !input.people.is_empty() {
+        let here = |p: &Figure| Figure {
+            position: [p.position[0] - origin[0], p.position[1] - origin[1], p.position[2]],
+            ..*p
+        };
+        write(rbr_btb::people::FILE, people::figures_ini(&input.people.iter().map(here).collect::<Vec<_>>()))?;
+    }
     let mut provenance = serde_json::json!({
         "origin": origin, "physics": physics,
         "length_m": input.length, "line_length_m": input.finish - input.start, "start_m": start, "finish_m": finish,

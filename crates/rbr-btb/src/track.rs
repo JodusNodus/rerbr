@@ -158,6 +158,12 @@ impl Track {
         Ok(crate::circuit::close(&line.points, &notes.notes, [m[12], m[14], m[13]]))
     }
 
+    /// The people our own figures stand in for ([`crate::people::FILE`]); none without the file.
+    pub fn figures(&self) -> Result<Vec<crate::people::Figure>, String> {
+        let Some(file) = stage_files::in_dir(&self.folder, crate::people::FILE) else { return Ok(Vec::new()) };
+        crate::people::figures(&ini::read(&file)?)
+    }
+
     /// The parsed `settings.ini`.
     pub fn settings(&self) -> Result<Settings, String> {
         Settings::parse(&read_ini(&self.folder, "settings.ini")?)
