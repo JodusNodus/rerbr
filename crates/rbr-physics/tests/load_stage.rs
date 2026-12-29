@@ -44,7 +44,7 @@ use rbr_physics::stage::layout::{self as stage, StageHost};
 use rbr_physics::stage::Placement;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 
-mod common;
+use crate::common;
 
 use common::hex;
 

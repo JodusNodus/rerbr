@@ -11,9 +11,9 @@
 //! the carriers (so the travels and the rack), and the rack feels the road's force at the patch as on a wheel held to its
 //! carrier, where a shaft or a wheel gathering speed holds some of it.
 
-mod common;
-mod joints;
-mod validation_support;
+use crate::common;
+use crate::joints;
+use crate::validation_support;
 
 use glam::{DMat3, DQuat, DVec3};
 use joints::{accelerations, Frame, Hub, Joint, Moving, Part, Twist};

@@ -1,6 +1,6 @@
 //! The catalogue tyre against its running pressure (`notes/tyre-catalogue.md`, "Pressure"): the reference pressure
 //! changes nothing, the factors go the published way and size, the input is safe. `lab_sweep` prints the sweep
-//! (`cargo test -p rerbr-tyre-model --test pressure -- --ignored --nocapture`).
+//! (`cargo test -p rerbr-tyre-model --test all pressure -- --ignored --nocapture`).
 
 use rerbr_tyre_model::catalogue::{self, Size, Type, CX_OVER_CY, PATCH_FILL, SIGMA_OVER_RADIUS};
 use rerbr_tyre_model::rig::settle;

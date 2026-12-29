@@ -5,7 +5,7 @@ use rerbr_car_contract::{CarControl, CarPhysics};
 use rerbr_car_physics::support::{placed_pose, FlatPlane, STEP};
 use rerbr_car_physics::{Car, WheelSound};
 
-mod common;
+use crate::common;
 
 /// The car placed at `speed` m/s along its forward axis (body -Y) and stepped `seconds` under `control`.
 fn run(car: &mut Car, world: &mut FlatPlane, seconds: f32, control: &CarControl) {

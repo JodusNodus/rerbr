@@ -7,7 +7,7 @@ use rbr_formats::markers::{self, MAX_SPLITS};
 use rbr_formats::trk::{self, ChunkPayload};
 use std::path::Path;
 
-mod common;
+use crate::common;
 
 /// First and last driveline `value` of a stage's `.trk` kind-`0x14` chunk.
 fn driveline_range(trk_path: &Path) -> (f32, f32) {

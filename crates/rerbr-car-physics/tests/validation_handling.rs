@@ -10,7 +10,7 @@
 //! (the load transfer's effect on the axle's stiffness is part of the textbook understeer gradient), so the only
 //! thing under test is the car's body, suspension and steering around the tyre.
 
-mod validation_support;
+use crate::validation_support;
 use validation_support::*;
 
 use rerbr_car_contract::{CarControl, CarPhysics};

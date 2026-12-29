@@ -5,7 +5,7 @@
 use rerbr_car_contract::{CarControl, CarPhysics};
 use rerbr_car_physics::support::FlatPlane;
 
-mod common;
+use crate::common;
 
 /// Seconds from idle to 90 % of the rev limit at full throttle, and from there (the throttle shut at the limit) to
 /// 1.2 times idle.

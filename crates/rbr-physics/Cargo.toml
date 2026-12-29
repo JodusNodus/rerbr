@@ -1,5 +1,6 @@
 [package]
 name = "rbr-physics"
+autotests = false
 version = "0.1.0"
 edition = "2021"
 description = "Bit-exact Rust ports of Richard Burns Rally 1.02 physics functions"
@@ -24,3 +25,10 @@ rbr-math = { path = "../rbr-math" }
 rbr-recording = { path = "../rbr-recording" }
 rerbr-car-contract = { path = "../rerbr-car-contract" }
 rerbr-water = { path = "../rerbr-water" }
+
+[[test]]
+name = "all"
+
+# Sets an environment variable, so it has a process of its own.
+[[test]]
+name = "world_walk"

@@ -361,11 +361,17 @@ mod tests {
         d
     }
 
+    /// The turbo sample's calibration, run once for these tests: it takes most of their time.
+    fn turbo() -> &'static (Spec, Calibration) {
+        static TURBO: std::sync::OnceLock<(Spec, Calibration)> = std::sync::OnceLock::new();
+        TURBO.get_or_init(|| crate::calibrate::calibrate(&samples::turbo()))
+    }
+
     /// A change to `calibrate`, its constants or what it produces changes these and must raise
     /// `CALIBRATION_VERSION` (then repin them here); a cached file of the old version is read as a miss.
     #[test]
     fn the_calibration_is_pinned() {
-        let turbo = result_hash(&crate::calibrate::calibrate(&samples::turbo()));
+        let turbo = result_hash(turbo());
         let na = result_hash(&crate::calibrate::calibrate(&samples::na()));
         assert_eq!((CALIBRATION_VERSION, turbo, na), (2, 13_783_915_452_470_233_042, 2_762_026_201_531_758_774));
     }
@@ -379,10 +385,10 @@ mod tests {
 
     #[test]
     fn a_file_reads_back_bit_for_bit() {
-        for (name, params) in [("turbo", samples::turbo()), ("na", samples::na())] {
-            let fresh = crate::calibrate::calibrate(&params);
+        let na = crate::calibrate::calibrate(&samples::na());
+        for (name, params, fresh) in [("turbo", samples::turbo(), turbo()), ("na", samples::na(), &na)] {
             let d = dir(name);
-            store_to(&d, &params, &fresh).unwrap();
+            store_to(&d, &params, fresh).unwrap();
             let read = load_from(&d, &params).expect("a hit");
             assert_eq!(encoded(&read.0), encoded(&fresh.0), "{name} spec");
             assert_eq!(encoded(&read.1), encoded(&fresh.1), "{name} calibration");
@@ -395,7 +401,7 @@ mod tests {
     #[test]
     fn an_engine_from_a_cached_calibration_steps_as_a_fresh_one() {
         let params = samples::turbo();
-        let fresh = crate::calibrate::calibrate(&params);
+        let fresh = turbo().clone();
         let d = dir("steps");
         store_to(&d, &params, &fresh).unwrap();
         let cached = load_from(&d, &params).unwrap();
