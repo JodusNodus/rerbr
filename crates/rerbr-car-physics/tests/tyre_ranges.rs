@@ -54,24 +54,15 @@ fn every_tyre_on_every_ground_is_inside_its_published_range() {
 /// ground, side and brake.
 #[test]
 fn the_classic_tyres_hold_their_share_of_the_pro_ones() {
-    // (kind, material, share): dry tarmac, wet tarmac, gravel from thin to deep and wet, packed snow, bare ice.
-    let grounds = [
-        (0, 37, 0.85),
-        (0, 39, 0.85),
-        (2, 39, 0.90),
-        (3, 21, 0.90),
-        (3, 33, 0.90),
-        (3, 23, 0.90),
-        (6, 101, 0.95),
-        (6, 103, 0.95),
-        (6, 116, 0.95),
-    ];
-    for (kind, tag, share) in grounds {
+    for (kind, tag, share) in common::rig::CLASSIC {
         let [pro, classic] = [Set::Pro, Set::Classic].map(|set| peaks(&of(set, kind).name, tag));
         let name = rbr_formats::world::material(tag).name;
         let ratio = [classic.side / pro.side, classic.brake / pro.brake, classic.locked / pro.locked];
         println!("{kind} {name:28} side {:.3} -> {:.3}  side/brake/locked {ratio:.3?}", pro.side, classic.side);
-        assert!(ratio[..2].iter().all(|r| (r - share).abs() < 0.015), "{name}: {ratio:?}, not {share}");
+        assert!(
+            ratio[..2].iter().all(|r| (r - share).abs() < common::rig::SHARE_TOLERANCE),
+            "{name}: {ratio:?}, not {share}"
+        );
     }
 }
 
