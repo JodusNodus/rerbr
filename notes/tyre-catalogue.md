@@ -12,7 +12,7 @@ Sources are in `~/rerbr-dev/references/sources/` (not in git); `tn:` marks one g
 (`physics/physical/build.rs` `build`, `car_tests::catalogue_tyres`), `--ct-tyre catalogue` for the closeness runs
 (`catalogue` is the closeness default; `brush-ngp` was removed 2026-12-22). "Built" below the decisions list; the sections after are the design.
 
-## Today: the brush ignores size (2026-12-16)
+## Before the catalogue — the brush ignored size (2026-12-16)
 
 `crates/rerbr-tyre-model/tests/size_response.rs` (ignored, print-only; `cargo test -p rerbr-tyre-model --test all size_response -- --ignored --nocapture`):
 default compound, 15 m/s, dry tarmac, widths 0.16/0.20/0.25 m, radii 0.28/0.31 m. Every column but trail is identical
@@ -496,6 +496,9 @@ and on a hot day all of it: 2, 6 and 10 % of its grip (estimated from both table
   [the car comparison](physical-car-validation.md#dry-tyre-force-direction-under-braking-0116).
 
 ## The Classic set (2026-12-26)
+
+The table records the initial comparison, before the snow change in 0.1.49.
+See [locked outcomes](../data/physics-outcomes.csv) for the current peaks.
 
 A second set of tyres beside today's (Pro), like the rally tyres of the 1970s and 80s, for any car (`Type::set`, `catalogue::of`).
 Each is its Pro tyre with less grip, softer and gentler past the peak; one compound a surface, so kinds 0 and 1, and 3 to 5, run one tyre.

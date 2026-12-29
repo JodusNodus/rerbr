@@ -1,8 +1,9 @@
 # Physical car setups (ours, design)
 
-Design for discussion (2026-12-17). What reaches the physical car today: `physical-car.md` "Setups" (the launcher's
-Physical page edits the car spec's own values by core path and saves a spec setup, JSON; NGP
-setup files are NGP's alone). Values follow the value rule: D cited, G labelled guess, S setup.
+Design review from 2026-12-17, with later updates. See the [player setup guide](../docs/experimental-physics.md#setting-up-a-car)
+and [setup resolution](physical-car.md#setups-phys-setups-spec-format-phys-spec-setup-files).
+The launcher edits the car's core fields and saves JSON for Physical. NGP uses its own files.
+D denotes a cited value, G a guess and S a setup choice.
 
 ## What a setup should do
 
@@ -19,7 +20,7 @@ physical car:
 
 | Item | Real effect (source) | Physical car today | Missing |
 | --- | --- | --- | --- |
-| Springs, helpers | Ride frequency and platform; softer keeps the tyre loads steadier on rough ground, costs pitch, roll and travel; the axle's share of roll stiffness sets the balance. Golf II 16V coilovers 90/70 N/mm tarmac, 60/40 gravel (rallye-magazin forum, weak) | Read (`SpringStiffness`, helper rate and span, spring length); ride modes match the textbook (`physical-car-validation.md` R rows) | The compliance side depends on road roughness under the tyre: open whether the stages have any below the mesh |
+| Springs, helpers | Ride frequency and platform; softer keeps the tyre loads steadier on rough ground, costs pitch, roll and travel; the axle's share of roll stiffness sets the balance. Golf II 16V coilovers 90/70 N/mm tarmac, 60/40 gravel (rallye-magazin forum, weak) | Read (`SpringStiffness`, helper rate and span, spring length); ride modes match the textbook (`physical-car-validation.md` R rows) | Physical adds [roughness below the mesh](physics-decisions.md#road-and-water) since 0.1.52. Its size on individual stages is uncertain |
 | Dampers: bump, rebound, high-speed bump and its knee | Body control against tyre load swing; rebound holds the wheel down; high-speed bump for landings and holes; front against rear bump changes turn-in. ζ about 0.8 bump, 1.1 rebound (kth-2011-wrc-damper-model-ohlins-tpx); i20 R5 damper bulletin | Read, fast rebound too (the core has it, NGP's page has no key); our Golf and A110 state a knee at 0.1 m/s and a fast rate per setup | Damper heat and fade: none (low) |
 | Anti-roll bars | Roll stiffness distribution: a stiffer front understeers more; softer or disconnected on gravel. Rally4 8-47 kN m/rad (evidence note) | Read; the Golf's twist beam is its rear bar (fixed). The front bar 17 -> 24 kN/m cut lift rotation 4.5 -> 3.0 deg/s (`car.json` sources) | None |
 | Ride height (`StrutPlatformHeight`) | CG height: load transfer and roll-over margin; travel left before the stops; roll centre. Tarmac under gravel: 25-30 mm on an Escort (ford-rs-escort-rally-preparation-manual), 50 on the 205 T16, 45-88 on DS3 R3T, i20 R5, Fabia and Polo R5 (makers' setup sheets, `notes/data-hunt.md`) | The page's rows are the corners' spring free length (+ raises the car: Golf +10 mm gives CG +10.7 mm, Fiesta +10.2 mm; the core's `platform_height` alone lowers it, see `cameras-hud-launcher.md`); the CG is a body point, so it moves with the body. `platform_height` is a strut-geometry reference in our build (part of the strut's rest length, with the init pose re-derived by the import), not a ride setting: a core path edit of it alone sinks the car, so the page does not list it. | The stop gaps against the ride height; a real platform step (NGP's, with the pose re-derived) is not a core path edit |
