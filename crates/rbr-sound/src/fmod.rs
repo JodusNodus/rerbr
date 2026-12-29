@@ -1,5 +1,5 @@
 //! A community car's own sound from its FMOD Studio bank (`rbr_formats::fmod`; ours, rbr-recomp `notes/sound.md` section 14): the
-//! car's recordings, laid out as the bank's events lay them out, in place of the 1.02 engine, turbo, blow-off and
+//! car's recordings, laid out as the bank's events lay them out, in place of our turbo, blow-off and
 //! transmission voices, with the bank's gear, backfire, ignition, wind and wheel events on top. NGP plays these
 //! banks through FMOD (`NgpFmodDaemon.exe`); FMOD is not used here: the bank's mixing tree (tracks, the mixer's
 //! groups, returns and sends, their faders, effects and automations) runs in the mixer (`mixer::fmod_mix`,
@@ -28,9 +28,8 @@
 //! their `front` ones near 180).
 //!
 //! The daemon pauses the events (`FUN_00408ef0`): the `_int` ones outside the car and the `_ext` ones in it, the wind
-//! outside the car, and the engine, turbo, blow-off and backfire while the engine is stopped; all of them 0.2 s after
-//! NGP last sent its block (the start orbit). The orbit's first 0.2 s plays every event unpaused with `rpms` the
-//! car's `IdleRPM_NGP` and nothing else set (command 2). A gear, backfire or ignition instrument, or one of another
+//! outside the car, and the engine, turbo, blow-off and backfire while the engine is stopped. Its silence in the start orbit,
+//! 0.2 s after NGP last sent its block, is not ours: a rally car idles there (`crate::cabin`). A gear, backfire or ignition instrument, or one of another
 //! event that does not loop for ever (its loop count, [`Slot::shot`]), is a one-shot that starts, at its trigger
 //! chance, as its parameters enter its regions (FMOD's parameter sheets; a `gear` region holds its start, not its
 //! end) and plays to its end (ours: the instrument's async flag is not read), following its automations while it
@@ -56,9 +55,9 @@ use rbr_formats::fmod_ini::Volumes;
 use rbr_recording::car::CarState;
 use rbr_recording::sound::Inputs;
 
-use crate::car::{blow_off_volume, turbo_level, BLOW_OFF_CAP, BLOW_OFF_RISE};
+use crate::car::{blow_off_volume, turbo_level, BLOW_OFF_CAP, BLOW_OFF_RISE, RPM_PER_RAD_S};
 use crate::data::{mono, Wave};
-use crate::engine::Rng;
+use crate::rng::Rng;
 use crate::voice::Command;
 use crate::world::Scene;
 
@@ -72,8 +71,6 @@ pub const MIX: f32 = 1.0;
 /// drive (tanner under NGP); by the ear's weighting those lay 10 dB apart in the car (`notes/sound.md`).
 const LOUDNESS: [f32; 2] = [0.151, 0.216];
 const MAX_TRIM: f32 = 32.0;
-/// rad/s to rpm.
-const RPM_PER_RAD_S: f32 = 9.549_296;
 const KMH_PER_MS: f32 = 3.6;
 /// Below this speed (m/s) the camera is taken as behind the car (`Event Cone Angle` 0).
 const STILL: f32 = 1.0;
@@ -147,10 +144,6 @@ const MODEL_POP: f32 = 0.95;
 const CRACKLE_SPREAD: f32 = 6.0;
 /// NGP's speeds under this (km/h) are 0 (`0x10147118`).
 const STILL_KMH: f32 = 1.0;
-/// The daemon pauses every event when no command has come for this long (s): its loop waits 200 ms
-/// (`WaitForMultipleObjects` at 0x40888d and 0x408e8b) and on the timeout calls `FUN_00408ef0` with the pause set
-/// (0x408e46-0x408e6a).
-const WATCHDOG: f32 = 0.2;
 /// The events whose `fluctuation` the daemon drives (`+0x2c`, `+0x58`, `+0x1b8`), in that order.
 const FLUCTUATING: [Role; 3] = [Role::Engine(false), Role::Engine(true), Role::Transmission];
 /// A shift's `state`: `rand() % 100 / 100 * 0.4` above 0.6 up or 0.1 down (0x409547).
@@ -446,8 +439,6 @@ pub struct FmodCar {
     fluctuation_length: [f32; 3],
     /// The daemon's last gear (`+0x2cc`).
     last_gear: i32,
-    /// Seconds since NGP last sent the daemon its block.
-    quiet: f32,
     /// The gains that bring the bank's engine to [`LOUDNESS`], in the car and outside (ours).
     trims: [f32; 2],
     /// The player's `AudioFMOD.ini` volumes ([`FmodCar::set_volumes`]).
@@ -542,7 +533,6 @@ impl FmodCar {
             fluctuation: [0.0; 3],
             fluctuation_length: FLUCTUATING.map(|r| event(r).and_then(|e| e.fluctuation_length).unwrap_or(0.0)),
             last_gear: START_GEAR,
-            quiet: 0.0,
             params: bank.params.iter().map(|p| p.name.clone()).collect(),
             buses,
             bus_roles,
@@ -690,15 +680,10 @@ impl FmodCar {
         self.samples.iter().zip(&self.slots).map(of).collect()
     }
 
-    /// Whether `command`, a 1.02 car voice, is one the bank plays instead (the engine always; the turbo when the bank
-    /// has its instruments; the voices NGP turns down are left to [`FmodCar::mute`] and [`FmodCar::gear_click`]).
+    /// Whether `command` is one the bank plays instead: the turbo when it has its instruments (the voices NGP turns down are left to [`FmodCar::mute`] and [`FmodCar::gear_click`]).
     pub fn replaces(&self, command: &Command) -> bool {
         use crate::voice::Loop;
-        match command {
-            Command::Gain { voice: Loop::Engine, .. } | Command::Reflections { .. } => true,
-            Command::Loop { voice: Loop::Turbo, .. } => self.slots.iter().any(|s| s.role == Role::Turbo),
-            _ => false,
-        }
+        matches!(command, Command::Loop { voice: Loop::Turbo, .. }) && self.slots.iter().any(|s| s.role == Role::Turbo)
     }
 
     /// The 1.02 gear-change click's threshold and volume NGP gives it, when the bank has `gear_int` ([`GEAR_CLICK`]).
@@ -722,11 +707,7 @@ impl FmodCar {
             Command::Loop { voice: Loop::Gearbox | Loop::Diff, gain, .. } if has(Role::Transmission) => gain,
             // Ours: the rally cabin's gears go with them.
             Command::Cabin(step) if has(Role::Transmission) => return step.meshes = Default::default(),
-            Command::Gain { voice: Loop::Wind, gain } | Command::Loop { voice: Loop::Wind, gain, .. }
-                if has(Role::Wind) =>
-            {
-                gain
-            }
+            Command::Loop { voice: Loop::Wind, gain, .. } if has(Role::Wind) => gain,
             // Ours: the cabin's air over the wind voice goes with it.
             Command::Extra { extra: crate::extras::Extra::CabinWind, gain, .. } if has(Role::Wind) => gain,
             _ => return,
@@ -763,22 +744,11 @@ impl FmodCar {
         out
     }
 
-    /// The commands for one step's inputs, the engine stopped (`CCarSound +0x41924`) or not, NGP sending the daemon
-    /// its block this step (`sent`: app states 1 and 8) or not: every loop slot's gain and pitch, the one-shots that
-    /// start and those that follow their parameters.
-    pub fn step(&mut self, inputs: &Inputs, scene: &Scene, stopped: bool, sent: bool) -> Vec<Command> {
+    /// The commands for one step's inputs, the engine stopped (`CCarSound +0x41924`) or not: every loop slot's gain and
+    /// pitch, the one-shots that start and those that follow their parameters.
+    pub fn step(&mut self, inputs: &Inputs, scene: &Scene, stopped: bool) -> Vec<Command> {
         let car = &inputs.car;
-        self.quiet = if sent { 0.0 } else { self.quiet + rbr_recording::STEP_SECONDS };
-        let held = self.quiet > WATCHDOG;
-        // The start orbit's first 0.2 s: command 2 started every event unpaused with `rpms` the car's idle, `gear`
-        // and `state` 0, and set nothing else (0x408927-0x4089fb); no 3D attributes.
-        let orbit = !sent && !held;
-        let mut params = if orbit {
-            let rpm = car.engine.idle_rpm;
-            Params { rpm, gear: Some(0.0), ..Params::default() }
-        } else {
-            Params::new(car, scene)
-        };
+        let mut params = Params::new(car, scene);
         if self.model_pop {
             params.exhaust_pop = MODEL_POP;
         }
@@ -788,31 +758,23 @@ impl FmodCar {
             self.battery = starter;
         }
         params.battery = self.battery;
-        params.startup = f32::from(u8::from(startup && !orbit));
+        params.startup = f32::from(u8::from(startup));
         let flow = car.engine.blow_off;
         // As the 1.02 valve (`crate::car`): a rise past twice the last step's flow.
         let blow_off = self.turbo_flow * BLOW_OFF_RISE < flow;
         self.turbo_flow = if blow_off { flow.min(BLOW_OFF_CAP) } else { flow };
-        if !orbit {
-            params.valve = blow_off_volume(flow);
-        }
-        if sent {
-            let (gear, state) = self.shift(car.driveline.gear, rbr_recording::STEP_SECONDS);
-            (params.gear, params.state) = (Some((gear - 1) as f32), state);
-        }
+        params.valve = blow_off_volume(flow);
+        let (gear, state) = self.shift(car.driveline.gear, rbr_recording::STEP_SECONDS);
+        (params.gear, params.state) = (Some((gear - 1) as f32), state);
         params.fluctuation = self.fluctuation;
-        let outside = !orbit && !scene.inside;
+        let outside = !scene.inside;
         // The daemon's pauses (`FUN_00408ef0`).
-        let paused = |role| {
-            !orbit
-                && (held
-                    || match role {
-                        Role::Engine(o) | Role::BlowOff(o) | Role::Backfire(o) => stopped || o != outside,
-                        Role::Turbo => stopped,
-                        Role::Gear(o) => o != outside,
-                        Role::Wind => outside,
-                        Role::Transmission | Role::Ignition | Role::Wheel(_) => false,
-                    })
+        let paused = |role| match role {
+            Role::Engine(o) | Role::BlowOff(o) | Role::Backfire(o) => stopped || o != outside,
+            Role::Turbo => stopped,
+            Role::Gear(o) => o != outside,
+            Role::Wind => outside,
+            Role::Transmission | Role::Ignition | Role::Wheel(_) => false,
         };
         let names = &self.params;
         let value = |k: usize, role: Option<Role>| names.get(k).and_then(|n| params.by_name(n, role));
@@ -978,7 +940,6 @@ mod tests {
             fluctuation: [0.0; 3],
             fluctuation_length: [0.0; 3],
             last_gear: START_GEAR,
-            quiet: 0.0,
             trims: [1.0; 2],
             volumes: Volumes::default(),
             rng: Rng::new(1),
@@ -1007,12 +968,12 @@ mod tests {
         let mut car = car(vec![slot(Role::Ignition, regions)], &["startup", "battery"], vec![Role::Ignition]);
         let scene = Scene::default();
         let crank = state(0.0, 0.9, 0.0);
-        assert_eq!(shots(&car.step(&crank, &scene, true, true)), 1);
-        assert_eq!(shots(&car.step(&crank, &scene, true, true)), 0, "once per crank");
+        assert_eq!(shots(&car.step(&crank, &scene, true)), 1);
+        assert_eq!(shots(&car.step(&crank, &scene, true)), 0, "once per crank");
         // Running: `startup` 0 leaves the region; a stall and a new crank play it again.
-        assert_eq!(shots(&car.step(&crank, &scene, false, true)), 0);
-        assert_eq!(shots(&car.step(&state(0.0, 0.0, 0.0), &scene, true, true)), 0, "no starter, no ignition");
-        assert_eq!(shots(&car.step(&crank, &scene, true, true)), 1);
+        assert_eq!(shots(&car.step(&crank, &scene, false)), 0);
+        assert_eq!(shots(&car.step(&state(0.0, 0.0, 0.0), &scene, true)), 0, "no starter, no ignition");
+        assert_eq!(shots(&car.step(&crank, &scene, true)), 1);
     }
 
     #[test]
@@ -1022,7 +983,7 @@ mod tests {
         let mut car = car(slots, &["exhaustpop"], vec![Role::Backfire(false), Role::Backfire(true)]);
         let inside = Scene::default();
         let (pop, calm) = (state(0.95, 0.0, 20.0), state(0.85, 0.0, 20.0));
-        let step = |car: &mut FmodCar, s: &Inputs, stopped| car.step(s, &inside, stopped, true);
+        let step = |car: &mut FmodCar, s: &Inputs, stopped| car.step(s, &inside, stopped);
         let played = step(&mut car, &pop, false);
         assert!(matches!(played[..], [Command::FmodShot { wave: 0, outside: false, .. }, ..]), "{played:?}");
         assert_eq!(shots(&played), 1, "only the in-car event");
@@ -1053,8 +1014,8 @@ mod tests {
             _ => panic!("{commands:?}"),
         };
         let fast = state(0.0, 0.0, 30.0);
-        assert!(gain(car.step(&fast, &Scene::default(), false, true)) > 0.0);
-        assert_eq!(gain(car.step(&fast, &Scene { inside: false, ..Scene::default() }, false, true)), 0.0);
+        assert!(gain(car.step(&fast, &Scene::default(), false)) > 0.0);
+        assert_eq!(gain(car.step(&fast, &Scene { inside: false, ..Scene::default() }, false)), 0.0);
     }
 
     #[test]
@@ -1064,7 +1025,7 @@ mod tests {
         let mut car = car(slots, &["car_speed"], vec![Role::Wind, Role::Transmission]);
         let fast = state(0.0, 0.0, 30.0);
         let gains = |car: &mut FmodCar| -> Vec<f32> {
-            car.step(&fast, &Scene::default(), false, true)
+            car.step(&fast, &Scene::default(), false)
                 .iter()
                 .map(|c| match c {
                     Command::FmodLoop { gain, .. } => *gain,
@@ -1078,20 +1039,6 @@ mod tests {
         let scaled = gains(&mut car);
         assert!((scaled[0] - plain[0] * 0.1).abs() < 1e-6, "wind: master and its own");
         assert!((scaled[1] - plain[1] * 0.5).abs() < 1e-6, "transmission: master only");
-    }
-
-    #[test]
-    fn the_daemon_pauses_every_event_after_200_ms_without_ngp_s_block() {
-        let slots = vec![slot(Role::Transmission, vec![Region { param: 0, start: 0.0, end: 400.0 }])];
-        let mut car = car(slots, &["wheel_speed"], vec![Role::Transmission]);
-        let mut gain = |sent| match car.step(&state(0.0, 0.0, 30.0), &Scene::default(), false, sent)[..] {
-            [Command::FmodLoop { gain, .. }] => gain,
-            ref other => panic!("{other:?}"),
-        };
-        // 7 ms steps: 28 are 196 ms.
-        assert!((0..28).all(|_| gain(false) > 0.0));
-        assert_eq!(gain(false), 0.0);
-        assert!(gain(true) > 0.0);
     }
 
     #[test]
@@ -1191,13 +1138,13 @@ mod tests {
                 .collect()
         };
         let scene = Scene::default();
-        assert_eq!(started(&car.step(&in_gear(1), &scene, false, true)), [] as [u16; 0], "neutral: no shift");
-        assert_eq!(started(&car.step(&in_gear(2), &scene, false, true)), [0]);
-        assert_eq!(started(&car.step(&in_gear(2), &scene, false, true)), [] as [u16; 0], "state is 0 again");
-        assert_eq!(started(&car.step(&in_gear(1), &scene, false, true)), [2]);
+        assert_eq!(started(&car.step(&in_gear(1), &scene, false)), [] as [u16; 0], "neutral: no shift");
+        assert_eq!(started(&car.step(&in_gear(2), &scene, false)), [0]);
+        assert_eq!(started(&car.step(&in_gear(2), &scene, false)), [] as [u16; 0], "state is 0 again");
+        assert_eq!(started(&car.step(&in_gear(1), &scene, false)), [2]);
         // Outside the car the in-car event is paused.
         let outside = Scene { inside: false, ..Scene::default() };
-        assert_eq!(started(&car.step(&in_gear(2), &outside, false, true)), [] as [u16; 0]);
+        assert_eq!(started(&car.step(&in_gear(2), &outside, false)), [] as [u16; 0]);
     }
 
     #[test]
@@ -1210,7 +1157,7 @@ mod tests {
         car.fluctuation_length = [0.5, 0.0, 0.8];
         let scene = Scene::default();
         let mut step = |gear| {
-            let out = car.step(&in_gear(gear), &scene, false, true);
+            let out = car.step(&in_gear(gear), &scene, false);
             let engine = out.iter().find_map(|c| match *c {
                 Command::FmodLoop { slot: 0, gain, .. } => Some(gain),
                 _ => None,
@@ -1289,27 +1236,6 @@ mod tests {
     }
 
     #[test]
-    fn the_orbit_s_first_200_ms_play_every_event_at_the_idle_rpm() {
-        let idle = vec![region(0, 900.0, 1100.0)];
-        let slots = vec![slot(Role::Engine(false), idle.clone()), slot(Role::Engine(true), idle)];
-        let mut car = car(slots, &["rpms"], vec![Role::Engine(false), Role::Engine(true)]);
-        let mut inputs = state(0.0, 0.0, 0.0);
-        (inputs.car.engine.speed, inputs.car.engine.idle_rpm) = (5000.0 / RPM_PER_RAD_S, 1000.0);
-        let mut gains = |sent| -> Vec<f32> {
-            car.step(&inputs, &Scene::default(), false, sent)
-                .iter()
-                .filter_map(|c| match *c {
-                    Command::FmodLoop { gain, .. } => Some(gain),
-                    _ => None,
-                })
-                .collect()
-        };
-        assert!(gains(false).iter().all(|&g| g > 0.0), "both, at the idle");
-        assert!((0..40).any(|_| gains(false).iter().all(|&g| g == 0.0)), "then paused");
-        assert!(gains(true).iter().all(|&g| g == 0.0), "the block's 5000 rpm");
-    }
-
-    #[test]
     fn an_engine_instrument_that_does_not_loop_plays_once_as_its_regions_are_entered() {
         // The GC8 555's bang: on the engine event, loop count 0, over rpm.
         let mut bang = slot(Role::Engine(false), vec![region(0, 2000.0, 8000.0)]);
@@ -1322,7 +1248,7 @@ mod tests {
         let mut at = |rpm: f32| {
             let mut inputs = state(0.0, 0.0, 0.0);
             inputs.car.engine.speed = rpm / RPM_PER_RAD_S;
-            car.step(&inputs, &Scene::default(), false, true)
+            car.step(&inputs, &Scene::default(), false)
         };
         let out = at(1000.0);
         let loops: Vec<_> = out.iter().filter(|c| matches!(c, Command::FmodLoop { .. })).collect();
@@ -1348,11 +1274,11 @@ mod tests {
             })
         };
         pop.car.engine.throttle = 0.5;
-        let out = car.step(&pop, &Scene::default(), false, true);
+        let out = car.step(&pop, &Scene::default(), false);
         assert!(matches!(out[..], [Command::FmodShot { slot: Some(0), gain: 0.5, .. }, ..]), "{out:?}");
-        assert_eq!(tracked(&car.step(&pop, &Scene::default(), false, true)), None, "unchanged");
+        assert_eq!(tracked(&car.step(&pop, &Scene::default(), false)), None, "unchanged");
         pop.car.engine.throttle = 0.25;
-        assert_eq!(tracked(&car.step(&pop, &Scene::default(), false, true)), Some(0.25));
+        assert_eq!(tracked(&car.step(&pop, &Scene::default(), false)), Some(0.25));
     }
 
     /// A bank of `RBR_RSF` decodes, and its engine plays something at idle and at 6000 rpm on and off throttle.

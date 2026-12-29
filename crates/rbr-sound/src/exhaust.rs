@@ -14,7 +14,8 @@
 
 use rbr_recording::car::CarState;
 
-use crate::engine::Rng;
+use crate::car::RPM_PER_RAD_S;
+use crate::rng::Rng;
 use crate::voice::{Command, Repeat, Shot};
 
 /// The anti-lag (ours), on a car whose turbo turns: armed once the throttle is past [`ARM`], it fires when the throttle
@@ -66,10 +67,9 @@ impl AntiLag {
     }
 
     /// The step's shots at `throttle` (0-1) and `rpm` over `dt` seconds, from banks of `counts` (`CAR::EXHAUST`,
-    /// `CARn::EXHAUSTNEW`, `CAR::BANGS`) at `gains` (exhaust pop, pop, bang). `turbo` is whether the car's turbo
+    /// `CARn::EXHAUSTNEW`, `CAR::BANGS`). `turbo` is whether the car's turbo
     /// turns: without one a lift is quiet. `model` is whether an engine model's anti-lag runs, once one has run: then
     /// it alone starts and ends the pops.
-    #[allow(clippy::too_many_arguments)]
     fn step(
         &mut self,
         throttle: f32,
@@ -78,7 +78,6 @@ impl AntiLag {
         dt: f32,
         model: Option<bool>,
         counts: [usize; 3],
-        gains: [f32; 3],
     ) -> Vec<Command> {
         // A start pops at once, for one burst.
         let start = match model {
@@ -119,17 +118,17 @@ impl AntiLag {
         self.wait = self.uniform(GAP);
         let [exhaust, new, bangs] = counts;
         let pick = self.rng.rand();
-        let (shot, gain) = if pick.is_multiple_of(BANG_ONE_IN) && bangs > 0 {
-            (Shot::Bang(self.rng.rand() as usize % bangs), gains[2])
+        let shot = if pick.is_multiple_of(BANG_ONE_IN) && bangs > 0 {
+            Shot::Bang(self.rng.rand() as usize % bangs)
         } else if pick.is_multiple_of(EXHAUST_ONE_IN) && exhaust > 0 {
-            (Shot::ExhaustPop(self.rng.rand() as usize % exhaust), gains[0])
+            Shot::ExhaustPop(self.rng.rand() as usize % exhaust)
         } else if new > 0 {
-            (Shot::Pop(self.rng.rand() as usize % new), gains[1])
+            Shot::Pop(self.rng.rand() as usize % new)
         } else {
             return out;
         };
         let pitch = self.uniform(ALS_PITCH);
-        out.push(Command::Effect { shot, gain: gain * ALS_GAIN, pitch, repeat: Repeat::Overlap });
+        out.push(Command::Effect { shot, gain: POP_GAIN * ALS_GAIN, pitch, repeat: Repeat::Overlap });
         out
     }
 }
@@ -140,9 +139,10 @@ const POP_HIGH: f32 = 0.8;
 const POP_HIGH_FROM: usize = 4;
 const BANG: f32 = 0.9;
 const RUN: f32 = 0.75;
-/// rpm per rad/s (0x7319a4); the clamp is the engine voice's (`crate::engine::MAX_RPM`, and the low rpm
-/// NGP reads from NGP.dll: the same instructions).
-const RPM_PER_RAD: f32 = 9.549_296;
+/// The most of the engine's rpm the run sees (0x731cd4, 0x731cd8; the least is the car's low rpm).
+const MAX_RPM: f32 = 9000.0;
+/// The pops' and the bangs' level (1.02's `ExhaustPop`, `Pop` and `Bang` amps).
+const POP_GAIN: f32 = 0.5;
 /// The run's clock: samples per second (0x731cdc, negated) at a speed of 1 (`+0x4194c`).
 const RUN_RATE: f32 = 44100.0;
 /// The four runs (0x7318e4, 0x731914, 0x731944, 0x731974): each entry the pop's sample and the gap after it; the
@@ -219,11 +219,6 @@ struct Run {
 /// The exhaust's state between steps.
 #[derive(Debug, Clone, Default)]
 pub struct Exhaust {
-    /// `SOUNDDEF::EXHAUSTPOP` volume times the `ExhaustPop`, `Pop` and `Bang` amps; the `Enginefire` amp.
-    pub exhaust_pop_gain: f32,
-    pub pop_gain: f32,
-    pub bang_gain: f32,
-    pub fire_gain: f32,
     /// The banks' sizes: `CAR::EXHAUST`, `CARn::EXHAUSTNEW`, `CAR::BANGS`.
     pub counts: [usize; 3],
     run: Option<Run>,
@@ -237,9 +232,8 @@ pub struct Exhaust {
 }
 
 impl Exhaust {
-    pub fn new(gains: [f32; 4], counts: [usize; 3]) -> Exhaust {
-        let [exhaust_pop_gain, pop_gain, bang_gain, fire_gain] = gains;
-        Exhaust { exhaust_pop_gain, pop_gain, bang_gain, fire_gain, counts, ..Exhaust::default() }
+    pub fn new(counts: [usize; 3]) -> Exhaust {
+        Exhaust { counts, ..Exhaust::default() }
     }
 
     /// The commands and damage-call codes of one step of `dt` seconds; `rand` stands for the original's `rand()`.
@@ -266,27 +260,26 @@ impl Exhaust {
             };
             out.push(Command::Effect {
                 shot: Shot::ExhaustPop(index),
-                gain: self.exhaust_pop_gain,
+                gain: POP_GAIN,
                 pitch: misfire * 0.5 + RUN,
                 repeat: Repeat::Restart,
             });
         }
         if misfire > BANG && bangs > 0 {
             let shot = Shot::Bang(rand() as usize % bangs);
-            out.push(Command::Effect { shot, gain: self.bang_gain, pitch: 1.0, repeat: Repeat::Restart });
+            out.push(Command::Effect { shot, gain: POP_GAIN, pitch: 1.0, repeat: Repeat::Restart });
         }
         if misfire > RUN && self.run.is_none() {
             self.run = Some(Run { table: (rand() & 3) as usize, next: 0, wait: 0 });
         }
-        let rpm = (engine.speed * RPM_PER_RAD).clamp(engine.min_rpm, crate::engine::MAX_RPM);
+        let rpm = (engine.speed * RPM_PER_RAD_S).clamp(engine.min_rpm, MAX_RPM);
         if rpm > self.rpm as f32 {
             self.run = None;
         }
         self.rpm = rpm as i32;
-        let gains = [self.exhaust_pop_gain, self.pop_gain, self.bang_gain];
         let model = self.model.then_some(engine.anti_lag);
         let turbo = engine.turbo_speed > 0.0;
-        let anti_lag = self.anti_lag.step(engine.throttle, rpm, turbo, dt, model, self.counts, gains);
+        let anti_lag = self.anti_lag.step(engine.throttle, rpm, turbo, dt, model, self.counts);
         self.model_pop = engine.anti_lag && !anti_lag.is_empty();
         out.extend(anti_lag);
         // The frame update (0x4b0940): at most one pop a frame.
@@ -297,7 +290,7 @@ impl Exhaust {
                 run.wait = i32::from(gap);
                 if new > 0 {
                     let shot = Shot::Pop(usize::from(kind) % new);
-                    out.push(Command::Effect { shot, gain: self.pop_gain, pitch: 1.0, repeat: Repeat::Restart });
+                    out.push(Command::Effect { shot, gain: POP_GAIN, pitch: 1.0, repeat: Repeat::Restart });
                 }
                 run.next += 1;
                 if RUNS[run.table][run.next].1 == 0 {
@@ -308,7 +301,7 @@ impl Exhaust {
         let mut calls = Vec::new();
         if fires > 0 {
             calls.push(FIRE_CALL);
-            out.push(Command::Effect { shot: Shot::Fire, gain: self.fire_gain, pitch: 1.0, repeat: Repeat::IfIdle });
+            out.push(Command::Effect { shot: Shot::Fire, gain: 1.0, pitch: 1.0, repeat: Repeat::IfIdle });
         }
         (out, calls)
     }
@@ -334,7 +327,7 @@ mod tests {
 
     #[test]
     fn the_misfire_pops_bangs_and_starts_a_run_that_plays_on_a_falling_engine() {
-        let mut e = Exhaust::new([1.0; 4], [11, 11, 6]);
+        let mut e = Exhaust::new([11, 11, 6]);
         // A run started while the engine speeds up ends at once.
         assert_eq!(shots(&e.step(&car(500.0, 0.8), 0, 0.01, || 1).0).len(), 1);
         // 0.95 with the engine slowing: a pop from the fifth sample up at pitch 1.225, a bang, and run 1 (rand & 3),
@@ -351,9 +344,9 @@ mod tests {
 
     #[test]
     fn a_lift_at_speed_crackles_until_the_throttle_comes_back() {
-        let mut e = Exhaust::new([1.0; 4], [11, 11, 6]);
+        let mut e = Exhaust::new([11, 11, 6]);
         let at = |throttle: f32, rpm: f32| {
-            let mut s = car(rpm / RPM_PER_RAD, 0.0);
+            let mut s = car(rpm / RPM_PER_RAD_S, 0.0);
             (s.engine.throttle, s.engine.turbo_speed) = (throttle, 1.0);
             s
         };
@@ -382,9 +375,9 @@ mod tests {
 
     #[test]
     fn an_engine_model_s_anti_lag_alone_pops_once_it_has_run() {
-        let mut e = Exhaust::new([1.0; 4], [11, 11, 6]);
+        let mut e = Exhaust::new([11, 11, 6]);
         let at = |throttle: f32, anti_lag: bool| {
-            let mut s = car(6000.0 / RPM_PER_RAD, 0.0);
+            let mut s = car(6000.0 / RPM_PER_RAD_S, 0.0);
             (s.engine.throttle, s.engine.anti_lag) = (throttle, anti_lag);
             s
         };
@@ -406,12 +399,12 @@ mod tests {
         run(&mut e, &at(1.0, false), 10);
         assert_eq!(run(&mut e, &at(0.0, false), 200), (0, 0));
         // A misfire still pops as before.
-        assert_eq!(run(&mut e, &car(6000.0 / RPM_PER_RAD, 0.5), 1), (1, 0));
+        assert_eq!(run(&mut e, &car(6000.0 / RPM_PER_RAD_S, 0.5), 1), (1, 0));
     }
 
     #[test]
     fn a_fire_calls_6_and_burns() {
-        let mut e = Exhaust::new([1.0; 4], [11, 11, 6]);
+        let mut e = Exhaust::new([11, 11, 6]);
         let (out, calls) = e.step(&CarState::default(), 1, 0.01, || 0);
         assert_eq!(calls, [FIRE_CALL]);
         assert_eq!(shots(&out), [(Shot::Fire, 1.0)]);

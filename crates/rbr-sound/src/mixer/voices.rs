@@ -73,7 +73,7 @@ pub(crate) fn interpolate(samples: &[f32], looping: bool, pos: f64, step: f64) -
     row.iter().enumerate().map(|(k, h)| at(first + k as i64) * h).sum()
 }
 
-/// The fade over a one-shot's first and last samples, and over a stopped one-shot's rest, seconds (ours: many retail
+/// The fade over a one-shot's first and last samples, and over a stopped one-shot's rest, seconds (ours: many
 /// samples start or end far from zero, and a stopped voice would end mid-wave; either clicks).
 const EDGE_IN: f32 = 0.001;
 const EDGE_OUT: f32 = 0.004;

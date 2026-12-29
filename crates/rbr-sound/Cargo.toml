@@ -3,7 +3,7 @@ name = "rbr-sound"
 autotests = false
 version = "0.1.0"
 edition = "2021"
-description = "Richard Burns Rally 1.02 gameplay sound: the granular engine, the drivetrain, turbo, tyre and impact voices, the co-driver, and their audio output"
+description = "ReRBR's gameplay sound: the engine banks, the rally cabin, the drivetrain, turbo, tyre and impact voices, the co-driver, and their audio output"
 license = "GPL-3.0-or-later"
 
 [[bin]]

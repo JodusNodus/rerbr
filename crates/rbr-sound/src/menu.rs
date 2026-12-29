@@ -8,12 +8,12 @@ use std::sync::{Arc, Mutex};
 
 use crate::data::{self, Wave};
 use crate::device::{Output, Render};
-use crate::engine::Rng;
 use crate::extras::Extra;
 use crate::mechanical::{overlay, strikes};
 use crate::mixer::voices::{at_rms, LoopVoice, Playing};
 use crate::mixer::{soft_clip, FULL_SCALE, GAIN_TIME};
 use crate::preview::Preview;
+use crate::rng::Rng;
 use crate::world::{distance_gain, DEFAULT_MAX_DISTANCE};
 
 /// The menus' headroom (ours): the drive's until Sound-5 lowered that one.

@@ -25,7 +25,7 @@ const CABIN_WIND_QUIET: f32 = 10.0;
 const CABIN_WIND_TOP: f32 = 160.0;
 const CABIN_WIND_FULL: f32 = 2.0;
 
-/// The in-car wind's gain (before the `Wind` amp) and pitch at `speed` m/s; the pitch is held at its value at
+/// The in-car wind's gain (before [`WIND_GAIN`]) and pitch at `speed` m/s; the pitch is held at its value at
 /// [`CABIN_WIND_QUIET`] below it, so a voice fading out on a stop keeps moving.
 fn cabin_wind(speed: f32) -> (f32, f32) {
     let kmh = speed * 3.6;
@@ -57,7 +57,7 @@ const CABIN_RAIN_MOST: f32 = 3.0;
 const CABIN_RAIN_HARDER: f32 = 0.12;
 const CABIN_RAIN_TOP: f32 = 30.0;
 
-/// The in-car rain's light and heavy gains (before the `Rain` amp) and pitch at rain `amount` (50 light, 100 heavy)
+/// The in-car rain's light and heavy gains and pitch at rain `amount` (50 light, 100 heavy)
 /// and the car's `speed`, m/s.
 pub fn cabin_rain(amount: f32, speed: f32) -> ([f32; 2], f32) {
     let speed = speed.max(0.0);
@@ -198,22 +198,10 @@ pub struct Sphere {
     pub radius: f32,
 }
 
-/// The `audio.ini` amps of the world's sounds.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct WorldGains {
-    pub wind: f32,
-    pub bird: f32,
-    /// The `Horn` amp (`g_8d5338[0x41cb]`), which the siren takes.
-    pub horn: f32,
-    pub rain: f32,
-}
-
-impl Default for WorldGains {
-    /// The retail values.
-    fn default() -> WorldGains {
-        WorldGains { wind: 0.5, bird: 0.25, horn: 0.5, rain: 1.0 }
-    }
-}
+/// The wind's, the birds' and the siren's level (1.02's `Wind`, `Bird` and `Horn` amps).
+const WIND_GAIN: f32 = 0.5;
+const BIRD_GAIN: f32 = 0.25;
+const SIREN_GAIN: f32 = 0.5;
 
 /// The stage's weather as the sounds read it.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -242,7 +230,6 @@ impl Sky {
 /// The world sounds' state between steps.
 #[derive(Debug, Clone)]
 pub struct World {
-    pub gains: WorldGains,
     pub sky: Sky,
     pub spheres: Vec<Sphere>,
     /// Seconds to the next bird, and the next bird.
@@ -261,9 +248,8 @@ pub struct World {
 }
 
 impl World {
-    pub fn new(gains: WorldGains, sky: Sky, spheres: Vec<Sphere>) -> World {
+    pub fn new(sky: Sky, spheres: Vec<Sphere>) -> World {
         World {
-            gains,
             sky,
             spheres,
             bird_timer: BIRD_FIRST,
@@ -298,9 +284,9 @@ impl World {
         // cloud, and in the car by the speed ([`cabin_wind`]).
         let (gain, pitch) = if scene.inside {
             let (gain, pitch) = cabin_wind(speed);
-            (self.gains.wind * gain, pitch)
+            (WIND_GAIN * gain, pitch)
         } else {
-            (self.gains.wind * ambient, (self.sky.cloud + 1) as f32 * WIND_PITCH)
+            (WIND_GAIN * ambient, (self.sky.cloud + 1) as f32 * WIND_PITCH)
         };
         if gain > 0.0 || self.wind {
             out.push(Command::Loop { voice: Loop::Wind, gain, pitch });
@@ -318,7 +304,7 @@ impl World {
             if self.bird_timer < 0.0 {
                 self.bird_timer = (rand() & 3) as f32 + BIRD_BASE;
                 if !scene.replay || d > BIRD_DISTANCE {
-                    out.push(Command::Shot { shot: Shot::Bird(self.next_bird), gain: self.gains.bird * ambient });
+                    out.push(Command::Shot { shot: Shot::Bird(self.next_bird), gain: BIRD_GAIN * ambient });
                     self.next_bird = (self.next_bird + 1) % BIRDS;
                 }
             }
@@ -343,7 +329,7 @@ impl World {
             }
         }
         if let Some(at) = self.siren {
-            let gain = self.gains.horn * distance_gain(length(sub(at, scene.listener)), SIREN_DISTANCES);
+            let gain = SIREN_GAIN * distance_gain(length(sub(at, scene.listener)), SIREN_DISTANCES);
             let pitch = doppler(scene.listener, scene.listener_velocity, at, [0.0; 3]);
             out.push(Command::Loop { voice: Loop::Siren, gain, pitch });
             out.push(Command::Pan { voice: Loop::Siren, pan: pan(scene.listener, scene.right, at) });
@@ -353,9 +339,9 @@ impl World {
         // ([`cabin_rain`]).
         if self.sky.rain > 0.0 {
             let (gains, pitch) = if scene.inside { cabin_rain(self.sky.rain, speed) } else { ([0.0; 2], 1.0) };
-            let gain = if scene.inside { 0.0 } else { self.gains.rain * RAIN_OUTSIDE };
+            let gain = if scene.inside { 0.0 } else { RAIN_OUTSIDE };
             out.push(Command::Rain { gain, amount: self.sky.rain });
-            out.push(Command::CabinRain { gains: gains.map(|g| g * self.gains.rain), pitch });
+            out.push(Command::CabinRain { gains, pitch });
         }
         out
     }
@@ -414,7 +400,7 @@ mod tests {
 
     #[test]
     fn the_car_shifts_outside_and_never_inside() {
-        let mut world = World::new(WorldGains::default(), Sky::default(), Vec::new());
+        let mut world = World::new(Sky::default(), Vec::new());
         let coming =
             Scene { listener: [0.0, -50.0, 0.0], velocity: [0.0, -40.0, 0.0], inside: false, ..Scene::default() };
         let mut heard = 1.0;
@@ -438,14 +424,14 @@ mod tests {
 
     #[test]
     fn the_wind_plays_outside_the_car_by_the_cloud() {
-        let mut world = World::new(WorldGains::default(), Sky { cloud: 1, ..Sky::default() }, Vec::new());
+        let mut world = World::new(Sky { cloud: 1, ..Sky::default() }, Vec::new());
         let (gain, pitch) = find(&world.step(&scene(40.0), 0.01, || 0), Loop::Wind).unwrap();
         assert!((gain - 0.2).abs() < 1e-6 && pitch == 0.5);
     }
 
     #[test]
     fn in_the_car_the_wind_rises_with_the_speed_and_stops_at_rest() {
-        let mut world = World::new(WorldGains::default(), Sky { cloud: 1, ..Sky::default() }, Vec::new());
+        let mut world = World::new(Sky { cloud: 1, ..Sky::default() }, Vec::new());
         let mut at = |kmh: f32| {
             let car = Scene { velocity: [0.0, kmh / 3.6, 0.0], ..Scene::default() };
             find(&world.step(&car, 0.01, || 0), Loop::Wind)
@@ -454,7 +440,7 @@ mod tests {
         assert_eq!(at(8.0), None, "and at a crawl");
         let heard = [60.0, 100.0, 150.0].map(|kmh| at(kmh).unwrap());
         assert!(heard.windows(2).all(|w| w[1].0 > w[0].0 && w[1].1 > w[0].1), "{heard:?}");
-        // 1.02's pitch, a quarter of a tenth of the speed in m/s; the gain full (twice the `Wind` amp) from 160 km/h.
+        // 1.02's pitch, a quarter of a tenth of the speed in m/s; the gain full (twice [`WIND_GAIN`]) from 160 km/h.
         assert!((heard[2].1 - 150.0 / 3.6 * 0.025).abs() < 1e-6);
         assert_eq!(at(200.0).map(|(gain, _)| gain), Some(1.0));
         // Stopping fades the running voice out.
@@ -469,7 +455,7 @@ mod tests {
     #[test]
     fn while_driving_the_wind_and_birds_play_outside_the_car_at_any_distance() {
         let chase = Scene { listener: [0.0, -8.0, 0.0], inside: false, replay: false, ..Scene::default() };
-        let mut world = World::new(WorldGains::default(), Sky { cloud: 1, ..Sky::default() }, Vec::new());
+        let mut world = World::new(Sky { cloud: 1, ..Sky::default() }, Vec::new());
         assert!(
             find(&world.step(&chase, 0.01, || 0), Loop::Wind).is_some_and(|(gain, pitch)| gain > 0.0 && pitch == 0.5)
         );
@@ -477,7 +463,7 @@ mod tests {
         assert_eq!(birds(world.step(&chase, 0.02, || 0)), 1, "8 m from the car");
         // In the car at rest: neither.
         let cockpit = Scene { inside: true, ..chase };
-        let mut world = World::new(WorldGains::default(), Sky { cloud: 1, ..Sky::default() }, Vec::new());
+        let mut world = World::new(Sky { cloud: 1, ..Sky::default() }, Vec::new());
         assert_eq!(find(&world.step(&cockpit, 0.01, || 0), Loop::Wind), None);
         assert_eq!(birds(world.step(&cockpit, 5.1, || 0)), 0);
     }
@@ -485,7 +471,7 @@ mod tests {
     #[test]
     fn no_bird_sings_by_night_in_winter_or_in_the_rain() {
         let sung = |birdless: bool, sky: Sky| {
-            let mut world = World::new(WorldGains::default(), sky, Vec::new());
+            let mut world = World::new(sky, Vec::new());
             world.birdless = birdless;
             birds(world.step(&scene(80.0), 5.1, || 0))
         };
@@ -496,13 +482,13 @@ mod tests {
     #[test]
     fn in_a_replay_the_birds_keep_the_50_m_rule() {
         let near = Scene { replay: true, ..scene(40.0) };
-        let mut world = World::new(WorldGains::default(), Sky::default(), Vec::new());
+        let mut world = World::new(Sky::default(), Vec::new());
         assert_eq!(birds(world.step(&near, 5.1, || 0)), 0);
     }
 
     #[test]
     fn birds_play_in_turn_with_the_car_far_away() {
-        let mut world = World::new(WorldGains::default(), Sky::default(), Vec::new());
+        let mut world = World::new(Sky::default(), Vec::new());
         let birds = |out: Vec<Command>| -> Vec<Shot> {
             out.into_iter()
                 .filter_map(|c| match c {
@@ -522,7 +508,7 @@ mod tests {
     #[test]
     fn the_siren_plays_on_a_camera_change_into_a_sphere_at_speed() {
         let sphere = Sphere { center: [0.0, 0.0, 0.0], radius: 100.0 };
-        let mut world = World::new(WorldGains::default(), Sky::default(), vec![sphere]);
+        let mut world = World::new(Sky::default(), vec![sphere]);
         let at = |camera: u32, speed: f32| Scene {
             listener: [10.0, 0.0, 0.0],
             car: [0.0, 50.0, 0.0],
@@ -546,14 +532,14 @@ mod tests {
     fn rain_falls_for_the_rain_weathers_only() {
         assert_eq!(Sky::from_weather(3, 2).rain, 50.0);
         assert_eq!(Sky::from_weather(7, 3).rain, 0.0);
-        let mut world = World::new(WorldGains::default(), Sky::from_weather(4, 3), Vec::new());
+        let mut world = World::new(Sky::from_weather(4, 3), Vec::new());
         let inside = world.step(&Scene { inside: true, ..Scene::default() }, 0.01, || 0);
         assert!(inside.contains(&Command::Rain { gain: 0.0, amount: 100.0 }));
         assert!(inside.contains(&Command::CabinRain { gains: [0.0, 1.6], pitch: 1.0 }));
         let outside = world.step(&Scene { inside: false, ..Scene::default() }, 0.01, || 0);
         assert!(outside.contains(&Command::Rain { gain: 2.0, amount: 100.0 }));
         assert!(outside.contains(&Command::CabinRain { gains: [0.0; 2], pitch: 1.0 }));
-        let mut dry = World::new(WorldGains::default(), Sky::from_weather(0, 0), Vec::new());
+        let mut dry = World::new(Sky::from_weather(0, 0), Vec::new());
         let dry = dry.step(&Scene { inside: true, ..Scene::default() }, 0.01, || 0);
         assert!(!dry.iter().any(|c| matches!(c, Command::Rain { .. } | Command::CabinRain { .. })));
     }

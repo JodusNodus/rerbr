@@ -1,17 +1,9 @@
-//! Embedded driving sounds, the rally school voice and the optional 1.02 reference bank for offline comparison.
+//! The embedded driving sounds and the rally school's voice.
 
 use std::collections::HashMap;
 use std::io::Cursor;
-use std::sync::Arc;
 
-use rbr_formats::audio::{self, Amps, AudioDat, CarSound, SoundDef};
-use rbr_formats::data::Data;
-use rbr_formats::eng;
-
-use crate::car::Gains;
-use crate::effects::EffectGains;
-use crate::scripted::ScriptedGains;
-use crate::world::WorldGains;
+use rbr_formats::audio::AudioDat;
 
 /// Ours: the bump stops' knocks, soft to hard, embedded from `sounds/` (`sounds/CREDITS.md`)
 /// ([`CarBank::bottomings`], `crate::suspension`).
@@ -49,11 +41,10 @@ const WETNESS: &[u8] = set!("wetness");
 const OFFROAD: [&[u8]; 7] = set!("offroad"; 1 2 3 4 5 6 7);
 const GRUS: [&[u8]; 20] = set!("grus"; 01 02 03 04 05 06 07 08 09 10 11 12 13 14 15 16 17 18 19 20);
 /// The ElevenLabs set: the ranged crashes (`IMPACT::RANGED`, light knocks to heavy), and the
-/// gravel hits heard in the car (`cabin_stones`, the [`GRUS`] lengths and levels; [`CarBank::grus_inside`]), which
-/// the retail bank does not have.
+/// gravel hits heard in the car (`cabin_stones`, the [`GRUS`] lengths and levels; [`CarBank::grus_inside`]).
 const RANGED: [&[u8]; 20] = set!("ranged"; 01 02 03 04 05 06 07 08 09 10 11 12 13 14 15 16 17 18 19 20);
 const GRUS_INSIDE: [&[u8]; 20] = set!("grus_inside"; 01 02 03 04 05 06 07 08 09 10 11 12 13 14 15 16 17 18 19 20);
-/// Ours, for every install: the layers of a crash (`scripts/make-crash-set.py`, [`CarBank::crash`]).
+/// The layers of a crash (`scripts/make-crash-set.py`, [`CarBank::crash`]).
 macro_rules! crash {
     ($kind:literal; $($k:literal)+) => { &[$(include_bytes!(concat!("../sounds/crash/", $kind, $k, ".wav"))),+] };
 }
@@ -63,7 +54,7 @@ const CRASH: [&[&[u8]]; 4] = [
     crash!("crumple"; 1 2 3 4 5 6),
     crash!("debris"; 1 2 3 4 5),
 ];
-/// Ours, for every install (the ElevenLabs set, `crate::verge`): long grass swishing along the body and the leaves
+/// The ElevenLabs set (`crate::verge`): long grass swishing along the body and the leaves
 /// brushing it, loops ([`CarBank::grass`], [`CarBank::brush`]).
 const GRASS: &[u8] = set!("grass");
 const BRUSH: &[u8] = set!("brush");
@@ -123,7 +114,7 @@ impl GlassBank {
     }
 }
 
-/// One frame's mean over its channels: stereo is mixed down (every retail wave is mono).
+/// One frame's mean over its channels: stereo is mixed down.
 pub(crate) fn mono(channels: usize, frame: impl Iterator<Item = f32>) -> f32 {
     frame.sum::<f32>() / channels as f32
 }
@@ -140,7 +131,7 @@ pub(crate) fn waves(files: &[&[u8]]) -> Result<Vec<Wave>, String> {
 }
 
 impl Wave {
-    /// A 16-bit PCM WAV (every retail one is mono; a stereo one is mixed down).
+    /// A 16-bit PCM WAV; a stereo one is mixed down.
     pub fn decode(bytes: &[u8]) -> Result<Wave, String> {
         let mut reader = hound::WavReader::new(Cursor::new(bytes)).map_err(|e| e.to_string())?;
         let spec = reader.spec();
@@ -290,145 +281,63 @@ impl SchoolBank {
     }
 }
 
-/// Everything one car's sound plays.
+/// Everything a drive's sound plays but the engine, which is the car's own or the default bank's (`crate::fmod`). The
+/// original's own names for a sound are in its [`crate::voice`].
 #[derive(Debug, Clone)]
 pub struct CarBank {
-    /// The cues' recordings. The 1.02 comparison bank leaves the cues off.
+    /// The cues' recordings.
     pub extras: Vec<(crate::extras::Extra, Wave)>,
-    pub engine: Arc<eng::Engine>,
     pub transmission: Wave,
     pub turbo: Wave,
     pub blow_off: Vec<Wave>,
     pub gear_changes: Vec<Wave>,
-    /// The tyre loops by material (gravel, tarmac, snow), normal then skid (`TIRE::SURFACES`; tarmac's skid ours,
-    /// [`SKID_TARMAC`]); in game, our embedded rolling/skid loops ([`ROLL_GRAVEL`] et al.).
+    /// The tyre loops by material (gravel, tarmac, snow), rolling then skidding.
     pub surfaces: [[Wave; 2]; 3],
-    /// `CAR::OTHER Offroad1-7`; in game, our embedded rattles ([`OFFROAD`]).
+    /// The rattles off the road.
     pub offroad: Vec<Wave>,
-    /// `CAR::RUMBLE Rumble` and `TIRE::SURFACES SkidWater` (the wetness), each wheel's third and fourth voice;
-    /// in game, our embedded rumble and wetness loops ([`RUMBLE`], [`WETNESS`]).
+    /// Each wheel's third and fourth voice.
     pub rumble: Wave,
     pub wetness: Wave,
-    /// Ours (`crate::verge`): the embedded grass and brush loops ([`GRASS`], [`BRUSH`]).
+    /// The verge's loops (`crate::verge`).
     pub grass: Wave,
     pub brush: Wave,
-    /// `IMPACT::GRUS Snd1-20` (the gravel hits; `LoadWaves` starts at 1, so `Snd0` is unused; in game, our
-    /// embedded hits, [`GRUS`]), `CAR::SQUEEKS Sqe1-18`,
-    /// the bump stops' knocks (ours, the embedded [`THUDS`] soft to hard; 1.02's are `CAR::SUSPENSION Sus1-4`, two
-    /// samples twice) and `CAR::DRIVESHAFT DS1-13`.
+    /// The gravel hits, and those heard in the car (`crate::mixer`).
     pub grus: Vec<Wave>,
-    /// Ours, our set only (empty in the retail bank): the gravel hits heard in the car, in place of [`CarBank::grus`]
-    /// there ([`GRUS_INSIDE`], `crate::mixer`).
     pub grus_inside: Vec<Wave>,
     pub squeaks: Vec<Wave>,
+    /// The bump stops' knocks, soft to hard.
     pub bottomings: Vec<Wave>,
     pub drive_shafts: Vec<Wave>,
-    /// `CAR::EXHAUST Pop1-11` (the misfire's pops), `CARn::EXHAUSTNEW Pop1-11` (the runs) and `CAR::BANGS bang1-6`.
+    /// The misfire's pops, the runs' and the bangs.
     pub exhaust_pops: Vec<Wave>,
     pub pops: Vec<Wave>,
     pub bangs: Vec<Wave>,
-    /// `Audio\Cars\Effects\fire.wav`.
     pub fire: Wave,
-    /// `CAR::IGNITION Ignition1`, `CAR::DOGRINGS DR1-8`, `Audio\Cars\Effects\cooler.wav` and `CAR::WIPER`
-    /// `WiperEngine`, `WiperUp`, `WiperDown` (`crate::effects`).
+    /// `crate::effects`; the wiper's motor and its two strokes are for a car without a glass model.
     pub ignition: Wave,
     pub dog_rings: Vec<Wave>,
     pub cooler: Wave,
     pub wiper: [Wave; 3],
-    /// Ours: the windscreen's recordings.
     pub glass: GlassBank,
-    /// `IMPACT::RANGED`.
+    /// The knocks a hard bump adds, light to heavy (`crate::suspension`).
     pub ranged: Vec<Wave>,
-    /// Ours: a crash's layers, by [`crate::voice::Crash`]; empty in the pure 1.02 bank, whose hits play `ranged`.
+    /// A crash's layers, by [`crate::voice::Crash`].
     pub crash: [Vec<Wave>; 4],
     pub codriver: CoDriverBank,
-    /// `Ambient/europe.ini`'s `AMBIENTFX` wind and birds (`CAmbientSounds::LoadBirds` 0x4aae10), and the siren.
     pub wind: Wave,
     pub birds: Vec<Wave>,
     pub siren: Wave,
-    /// The rescue helicopter's loop (`Audio\Ambient\heli_g.wav`) and the bird hit (`IMPACT::VARIOUS` Snd0).
     pub helicopter: Wave,
     pub bird_hit: Wave,
-    pub car: CarSound,
-    pub gains: Gains,
-    pub world_gains: WorldGains,
-    pub scripted_gains: ScriptedGains,
-    pub effect_gains: EffectGains,
-    pub distances: Distances,
-}
-
-/// The `SOUNDDEF` min and max distances the car voices read, metres (rbr-recomp `notes/sound.md` 2.2: the tyre, whine, turbo and
-/// blow-off voices set their own or none).
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Distances {
-    pub exhaust: (f32, f32),
-    pub ranged: (f32, f32),
-    pub exhaust_pop: (f32, f32),
-}
-
-impl Distances {
-    fn read(ingame: &[rbr_formats::ini::Section]) -> Distances {
-        let def = |name| {
-            let d = sound_def(ingame, name);
-            (d.min_distance, d.max_distance)
-        };
-        Distances { exhaust: def("EXHAUST"), ranged: def("RANGED"), exhaust_pop: def("EXHAUSTPOP") }
-    }
-}
-
-/// The retail `Audio/Ingame.ini` sets the car voices read: volume, min and max distance.
-const RETAIL_SOUND_DEFS: [(&str, [f32; 3]); 6] = [
-    ("EXHAUST", [1.0, 40.0, 100.0]),
-    ("EXHAUSTPOP", [1.0, 20.0, 50.0]),
-    ("TRANSMISSION", [1.0, 5.0, 20.0]),
-    ("TIRE", [1.0, 10.0, 40.0]),
-    ("BLOWOFFVALVE", [1.0, 10.0, 50.0]),
-    ("RANGED", [1.0, 3.0, 50.0]),
-];
-
-/// `SOUNDDEF::<name>`, or with no such section the retail set (ours: the game reads a missing key as 0, which mutes
-/// the voice).
-fn sound_def(ingame: &[rbr_formats::ini::Section], name: &str) -> SoundDef {
-    let section = format!("SOUNDDEF::{name}");
-    match RETAIL_SOUND_DEFS.iter().find(|(n, _)| *n == name) {
-        Some((_, [volume, min_distance, max_distance]))
-            if !ingame.iter().any(|s| s.name.eq_ignore_ascii_case(&section)) =>
-        {
-            SoundDef { volume: *volume, outside_volume: 0.0, min_distance: *min_distance, max_distance: *max_distance }
-        }
-        _ => SoundDef::read(ingame, name),
-    }
-}
-
-/// The game's `audio.ini` amps, else the 1.02 patch's (the retail disc has no `audio.ini`).
-fn amps(data: &Data) -> Result<Amps, String> {
-    let Some(ini) = data.resolve("audio.ini") else { return Ok(Amps::PATCH_1_02) };
-    let bytes = std::fs::read(&ini).map_err(|e| format!("{}: {e}", ini.display()))?;
-    Ok(Amps::read(&audio::parse_ini(&bytes)))
 }
 
 impl CarBank {
-    /// Offline comparison only. The game uses the embedded bank for every car.
-    pub fn install_only(data: &Data, car: u32) -> Result<CarBank, String> {
-        let path = data.audio_dat().ok_or("no Root/audio.dat")?;
-        let dat = AudioDat::open(&path)?;
-        CarBank::from_dat(&dat, car, amps(data)?)
-    }
-
-    /// The game's effects and voices. The engine is supplied separately by the car or the default bank.
     pub fn embedded() -> Result<CarBank, String> {
-        // The 1.02 wiper timer path (`effects::Effects` without a glass model) reads the bank's wiper
-        // array; the motor loop would pile up as a one-shot, so it takes one stroke's worth of the whir.
+        // The motor plays as a one-shot at each stroke, where the whole loop would pile up: one stroke's worth of it.
         let mut motor = Wave::decode(WIPER_MOTOR)?;
         motor.samples.truncate(motor.rate as usize * 2 / 5);
         Ok(CarBank {
             extras: crate::extras::bank()?,
-            engine: Arc::new(eng::Engine {
-                version: 0x100,
-                banks: Vec::new(),
-                table_a: Vec::new(),
-                table_b: Vec::new(),
-            }),
             transmission: Wave::decode(TRANSMISSION)?,
             turbo: Wave::decode(TURBO)?,
             blow_off: waves(&BLOW_OFFS)?,
@@ -465,139 +374,6 @@ impl CarBank {
             siren: Wave::decode(crate::extras::Extra::AirHorn.bytes())?,
             helicopter: Wave::decode(HELICOPTER)?,
             bird_hit: Wave::decode(BIRD_HIT)?,
-            car: CarSound {
-                engine: "silent".to_owned(),
-                inside_cut_frequency: 300.0,
-                low_shelf_amp: 1.0,
-                low_shelf_frequency: 300.0,
-            },
-            gains: Gains::default(),
-            world_gains: WorldGains::default(),
-            scripted_gains: ScriptedGains::default(),
-            effect_gains: EffectGains::default(),
-            distances: Distances::read(&[]),
-        })
-    }
-
-    fn from_dat(dat: &AudioDat, car: u32, a: Amps) -> Result<CarBank, String> {
-        let cars = dat.ini("Audio\\Cars\\Cars.ini")?;
-        // A car slot the audio `Cars.ini` does not list (a modded `Cars/Cars.ini` with more than eight) takes car 0's
-        // sound (ours).
-        let car = if CarSound::read(&cars, car).is_some() { car } else { 0 };
-        let sound = CarSound::read(&cars, car).ok_or_else(|| format!("Cars.ini has no Car{car}"))?;
-        let name = format!("Audio\\Cars\\{}.eng", sound.engine);
-        let bytes = dat.file(&name).ok_or_else(|| format!("audio.dat has no {name}"))?;
-        let engine = Arc::new(eng::parse(bytes).map_err(|e| format!("{name}: {e}"))?);
-        let effects = dat.ini("Audio\\Cars\\Effects.ini")?;
-        let wave = |section: &str, key: &str| -> Result<Wave, String> {
-            let path =
-                audio::text(&effects, section, key).ok_or_else(|| format!("Effects.ini has no {section} {key}"))?;
-            let file = format!("{}.wav", path.trim());
-            Wave::decode(dat.file(&file).ok_or_else(|| format!("audio.dat has no {file}"))?)
-                .map_err(|e| format!("{file}: {e}"))
-        };
-        let impacts = dat.ini("Audio\\Impact\\Sound.ini")?;
-        let sample = |sections: &[rbr_formats::ini::Section], section: &str, key: &str| -> Result<Wave, String> {
-            let path = audio::text(sections, section, key).ok_or_else(|| format!("no {section} {key}"))?;
-            let file = format!("{}.wav", path.trim());
-            Wave::decode(dat.file(&file).ok_or_else(|| format!("audio.dat has no {file}"))?)
-                .map_err(|e| format!("{file}: {e}"))
-        };
-        let numbered = |section: &str| -> Result<Vec<Wave>, String> {
-            (0..)
-                .map_while(|k| audio::text(&impacts, section, &format!("Snd{k}")).map(|_| k))
-                .map(|k| sample(&impacts, section, &format!("Snd{k}")))
-                .collect()
-        };
-        // E31Wave::LoadWaves (0x4d83e0) and its like: `<prefix>1`, `<prefix>2`, ... while the key is there.
-        let from_one =
-            |sections: &[rbr_formats::ini::Section], section: &str, prefix: &str| -> Result<Vec<Wave>, String> {
-                (1..)
-                    .map_while(|k| audio::text(sections, section, &format!("{prefix}{k}")).map(|_| k))
-                    .map(|k| sample(sections, section, &format!("{prefix}{k}")))
-                    .collect()
-            };
-        let surface = |name: &str| -> Result<[Wave; 2], String> {
-            Ok([wave("TIRE::SURFACES", &format!("Normal{name}"))?, wave("TIRE::SURFACES", &format!("Skid{name}"))?])
-        };
-        let [tarmac, _] = surface("Tarmac")?;
-        let ingame = dat.ini("Audio\\Ingame.ini")?;
-        let volume = |name| sound_def(&ingame, name).volume;
-        let gains = Gains {
-            engine: volume("EXHAUST") * a.engine,
-            gearbox: volume("TRANSMISSION") * a.engine_transmission,
-            diff: volume("TRANSMISSION") * a.transmission_diff,
-            turbo: volume("BLOWOFFVALVE") * a.turbo,
-            blow_off: volume("BLOWOFFVALVE") * a.blow_off_valve,
-            tyre: volume("TIRE") * a.gravel_particles,
-            offroad: a.offtrack,
-            ranged: volume("RANGED") * a.impacts,
-            squeak: a.squeeks,
-            suspension: a.suspension,
-            drive_shaft: a.drive_shaft_broken,
-            pop: volume("EXHAUSTPOP") * a.pop,
-            exhaust_pop: volume("EXHAUSTPOP") * a.exhaust_pop,
-            bang: volume("EXHAUSTPOP") * a.bang,
-            fire: a.enginefire,
-            reflections: volume("EXHAUST") * a.engine * a.enviormental_reflections,
-        };
-        let world_gains = WorldGains { wind: a.wind, bird: a.bird, horn: a.horn, rain: a.rain };
-        let scripted_gains = ScriptedGains { helicopter: a.helicopter, bird_hit: a.impacts };
-        let effect_gains =
-            EffectGains { ignition: a.ignition, cooler: a.broken_cooler, wiper_engine: a.wiper_engine, wiper: a.wiper };
-        let ambient = dat.ini("Audio\\Ambient\\europe.ini")?;
-        let ambient_wave = |key: &str| sample(&ambient, "AMBIENTFX", key);
-        let named = |file: &str| -> Result<Wave, String> {
-            Wave::decode(dat.file(file).ok_or_else(|| format!("audio.dat has no {file}"))?)
-                .map_err(|e| format!("{file}: {e}"))
-        };
-        Ok(CarBank {
-            extras: Vec::new(),
-            engine,
-            transmission: wave("CAR::TRANSMISSION", "Transmission")?,
-            turbo: wave("CAR::OTHER", "Turbo")?,
-            blow_off: vec![wave("CAR::OTHER", "Valve")?],
-            gear_changes: (1..=3)
-                .map(|k| wave("CAR::TRANSMISSION", &format!("GearChange{k}")))
-                .collect::<Result<_, _>>()?,
-            surfaces: [surface("Gravel")?, [tarmac, Wave::decode(SKID_TARMAC)?], surface("Snow")?],
-            offroad: (1..=7).map(|k| wave("CAR::OTHER", &format!("Offroad{k}"))).collect::<Result<_, _>>()?,
-            rumble: wave("CAR::RUMBLE", "Rumble")?,
-            wetness: wave("TIRE::SURFACES", "SkidWater")?,
-            grass: Wave::decode(GRASS)?,
-            brush: Wave::decode(BRUSH)?,
-            grus: from_one(&impacts, "IMPACT::GRUS", "Snd")?,
-            grus_inside: Vec::new(),
-            squeaks: from_one(&effects, "CAR::SQUEEKS", "Sqe")?,
-            bottomings: THUDS.iter().map(|b| Wave::decode(b)).collect::<Result<_, _>>()?,
-            drive_shafts: from_one(&effects, "CAR::DRIVESHAFT", "DS")?,
-            exhaust_pops: from_one(&effects, "CAR::EXHAUST", "Pop")?,
-            pops: from_one(&effects, &format!("CAR{car}::EXHAUSTNEW"), "Pop")?,
-            bangs: from_one(&effects, "CAR::BANGS", "bang")?,
-            fire: named("Audio\\Cars\\Effects\\fire.wav")?,
-            ignition: wave("CAR::IGNITION", "Ignition1")?,
-            dog_rings: from_one(&effects, "CAR::DOGRINGS", "DR")?,
-            cooler: named("Audio\\Cars\\Effects\\cooler.wav")?,
-            wiper: [
-                wave("CAR::WIPER", "WiperEngine")?,
-                wave("CAR::WIPER", "WiperUp")?,
-                wave("CAR::WIPER", "WiperDown")?,
-            ],
-            glass: GlassBank::embedded()?,
-            ranged: numbered("IMPACT::RANGED")?,
-            crash: Default::default(),
-            codriver: CoDriverBank::builtin()?,
-            wind: ambient_wave("wind")?,
-            birds: (1..=crate::world::BIRDS).map(|k| ambient_wave(&format!("bird{k}"))).collect::<Result<_, _>>()?,
-            siren: named("Audio\\Ambient\\siren.wav")?,
-            helicopter: named("Audio\\Ambient\\heli_g.wav")?,
-            bird_hit: sample(&impacts, "IMPACT::VARIOUS", "Snd0")?,
-            car: sound,
-            gains,
-            world_gains,
-            scripted_gains,
-            effect_gains,
-            distances: Distances::read(&ingame),
         })
     }
 }

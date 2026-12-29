@@ -39,34 +39,17 @@ pub struct Events {
     pub rescue_called: bool,
 }
 
-/// The `audio.ini` amps the scripted sounds take.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct ScriptedGains {
-    pub helicopter: f32,
-    /// The `Impacts` amp (the bird hit).
-    pub bird_hit: f32,
-}
-
-impl Default for ScriptedGains {
-    /// The retail values.
-    fn default() -> ScriptedGains {
-        ScriptedGains { helicopter: 0.3, bird_hit: 1.0 }
-    }
-}
+/// The helicopter's level (1.02's `Helicopter` amp).
+const HELICOPTER_GAIN: f32 = 0.3;
 
 /// The scripted sounds' state between steps.
 #[derive(Debug, Clone, Default)]
 pub struct Scripted {
-    pub gains: ScriptedGains,
     /// The helicopter voice runs.
     helicopter: bool,
 }
 
 impl Scripted {
-    pub fn new(gains: ScriptedGains) -> Scripted {
-        Scripted { gains, helicopter: false }
-    }
-
     /// The commands for one step's events, heard from `scene`'s camera.
     pub fn step(&mut self, scene: &Scene, events: &Events) -> Vec<Command> {
         let mut out = Vec::new();
@@ -77,7 +60,7 @@ impl Scripted {
         let distance = |at: [f32; 3]| (0..3).map(|i| (at[i] - from[i]).powi(2)).sum::<f32>().sqrt();
         match events.helicopter {
             Some(at) => {
-                let gain = self.gains.helicopter * distance_gain(distance(at), HELICOPTER_DISTANCES);
+                let gain = HELICOPTER_GAIN * distance_gain(distance(at), HELICOPTER_DISTANCES);
                 // Ours: 1.02 zeroes its velocity. The body is taken at rest, so only the camera's motion shifts it.
                 let pitch = doppler(from, scene.listener_velocity, at, [0.0; 3]);
                 out.push(Command::Loop { voice: Loop::Helicopter, gain, pitch });
@@ -91,7 +74,7 @@ impl Scripted {
             None => {}
         }
         for &at in &events.birdstrikes {
-            let gain = self.gains.bird_hit * distance_gain(distance(at), BIRD_HIT_DISTANCES);
+            let gain = distance_gain(distance(at), BIRD_HIT_DISTANCES);
             out.push(Command::ShotAt { shot: Shot::BirdHit, gain, pan: pan(from, scene.right, at) });
         }
         if let Some(at) = events.landed {
@@ -117,7 +100,7 @@ mod tests {
 
     #[test]
     fn the_helicopter_is_full_within_50_m_and_stops_when_retired() {
-        let mut scripted = Scripted::new(ScriptedGains::default());
+        let mut scripted = Scripted::default();
         let scene = Scene::default();
         let near = Events { helicopter: Some([0.0, 40.0, 30.0]), ..Events::default() };
         assert_eq!(heli(&scripted.step(&scene, &near)), Some(0.3));
@@ -129,7 +112,7 @@ mod tests {
 
     #[test]
     fn a_bird_strike_hits_at_its_point_and_the_call_stops_the_speech() {
-        let mut scripted = Scripted::new(ScriptedGains::default());
+        let mut scripted = Scripted::default();
         let events = Events { birdstrikes: vec![[6.0, 0.0, 0.0]], rescue_called: true, ..Events::default() };
         let out = scripted.step(&Scene::default(), &events);
         assert_eq!(out[0], Command::StopSpeech);
@@ -139,7 +122,7 @@ mod tests {
     #[test]
     fn a_righted_car_lands_with_the_springs_thud() {
         let events = Events { landed: Some([0.0, 5.0, 0.0]), ..Events::default() };
-        let out = Scripted::new(ScriptedGains::default()).step(&Scene::default(), &events);
+        let out = Scripted::default().step(&Scene::default(), &events);
         assert!(matches!(out[0], Command::ShotAt { shot: Shot::Bottoming(_), gain, .. } if gain == 1.6), "{out:?}");
         assert_eq!(out.len(), 2);
     }

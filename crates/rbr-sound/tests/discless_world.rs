@@ -44,12 +44,12 @@ fn the_discless_bank_plays_the_world_and_effects() {
     assert!(sounding(&bank.cooler));
     assert_eq!(bank.grus.len(), 20);
     assert!(bank.grus.iter().all(sounding));
-    // Our set's in-car stones and cockpit rattle (the retail bank has neither).
+    // The stones as heard in the car.
     assert_eq!(bank.grus_inside.len(), 20);
     assert!(bank.grus_inside.iter().all(sounding));
     assert_eq!(bank.squeaks.len(), 18);
     assert!(bank.squeaks.iter().all(sounding));
-    // The 1.02 wiper timer path reads the bank's array (the glass path has its own).
+    // The wiper without a rain-on-glass renderer reads the bank's array (the glass path has its own).
     assert!(bank.wiper.iter().all(sounding));
     // The ranged crashes play, light to heavy.
     assert_eq!(bank.ranged.len(), 20);
@@ -78,6 +78,4 @@ fn the_discless_bank_plays_the_world_and_effects() {
         let level = dbfs(w);
         assert!((-30.0..-3.0).contains(&level), "level {level:.1} dBFS");
     }
-    // The engine is the synthesised voice's or an FMOD bank's (4a); the contact voices (4b) are `data.rs`'s own test.
-    assert!(bank.engine.banks.is_empty());
 }

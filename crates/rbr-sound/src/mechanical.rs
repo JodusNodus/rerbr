@@ -2,7 +2,7 @@
 //! The strike rates, variation and mix levels are guesses.
 
 use crate::data::Wave;
-use crate::engine::Rng;
+use crate::rng::Rng;
 
 /// Lay a strike over any tails still ringing. All the source takes in a set share a sample rate.
 pub(crate) fn overlay(track: &mut Wave, at: usize, hit: &Wave, gain: f32) {

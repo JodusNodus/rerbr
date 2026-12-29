@@ -4,7 +4,7 @@
 //! A loop is `<view>_<load>_<rpm>.ogg`: `ext` outside or `int` in the car, `on` or `off` the throttle, mono at
 //! 44.1 kHz, whole engine cycles from the crank angle its neighbours start at. Each plays between its neighbours' rpm
 //! at the engine's pitch and in step with them ([`crate::fmod::FmodCar::of_loops`]), and the two loads crossfade over
-//! the throttle. The level comes from `fmod`'s trims like any bank's. No turbo event: the 1.02 turbo voices play.
+//! the throttle. The level comes from `fmod`'s trims like any bank's. No turbo event: the turbo's own voices play.
 
 use std::path::Path;
 

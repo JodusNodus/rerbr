@@ -10,14 +10,13 @@ See [Gameplay sound](../../notes/sound.md) for the sources and mix.
 | --- | --- |
 | `lib.rs` | `Models` (one step's `Inputs` and `Scene` to commands), `Player` (live drive) |
 | `voice.rs` | voice commands |
-| `data.rs` | embedded driving sounds, rally school speech, optional 1.02 comparison bank |
+| `data.rs` | embedded driving sounds, rally school speech |
 | `default_bank.rs` | engine selection for the viewer and offline renderer |
 | `mechanical.rs` | gear grind and impact wrench |
-| `engine.rs` | granular `CEngine`, `mix_scale`, `Rng` |
 | `car.rs` | whine, gear click, turbo, blow-off |
 | `exhaust.rs` | pops, bangs, pop runs, engine fire |
 | `effects.rs` | ignition, dog rings, cooler, wipers |
-| `reflections.rs` | the engine's two reflections |
+| `reflections.rs` | the engine off the roadside |
 | `tyre.rs` | surface loops, rumble, wetness, gravel hits, off-road rattles |
 | `suspension.rs`, `driveshaft.rs` | squeaks, knocks, bottoming; driveshaft clunks |
 | `impact.rs` | crashes: a hit, the body crumpling, pieces landing |
@@ -37,13 +36,11 @@ See [Gameplay sound](../../notes/sound.md) for the sources and mix.
 ## Tools
 
 - `rbr-sound --recording X --out WAV [--stage NAME] [--seconds S] [--from S] [--camera inside|chase|trackside]
-  [--no-codriver] [--retail] [--volumes O,C,E,G,R,K,S] [--log CSV] [--events CSV] [--solo LAYER] [--car N]
-  [--ngp-physics FILE [--rsf-car PACK|ID [--no-fmod]] [--default-bank]]`: renders a drive through `rbr-standalone --live --boot --frames -`
+  [--no-codriver] [--volumes O,C,E,G,R,K,S] [--log CSV] [--events CSV] [--solo LAYER] [--car N]
+  [--ngp-physics FILE [--rsf-car PACK|ID] [--default-bank]]`: renders a drive through `rbr-standalone --live --boot --frames -`
   to a stereo WAV and prints each one-shot's made and refused counts. Options are in the binary's doc comment.
 - `cargo run --release -p rbr-sound --example menu -- OUT [SECONDS] [VOLUME]`: service park ambience to a WAV.
 - `cargo run --release -p rbr-sound --example sweep [SECONDS]`: an rpm sweep on the audio device.
-- `cargo run --release -p rbr-sound --example listen -- DIR`: 1.02's sounds and ours as WAVs, for `scripts/sound-listen.sh` (the listening page).
 
 The menu and sweep examples need no game data. Drive renders still need their stage and car data.
-Only the listening page and the explicit `--retail` or `--no-fmod` comparisons read the original sound bank
-from `RBR_DATA` and mix settings from `RBR_PATCH`. Direct RSF car selection uses `RBR_RSF`.
+Direct RSF car selection uses `RBR_RSF`.

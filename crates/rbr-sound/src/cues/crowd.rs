@@ -15,8 +15,8 @@
 //! The picks are the cue's own seeded numbers, one per pass, so a drive sounds the same every time.
 
 use crate::context::{Group, Role};
-use crate::engine::Rng;
 use crate::extras::Extra;
+use crate::rng::Rng;
 use crate::voice::Command;
 use crate::world::{distance_gain, pan};
 

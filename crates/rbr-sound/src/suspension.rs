@@ -56,10 +56,7 @@ const FRAME_RATE: f32 = 60.0;
 /// The suspension's state between steps.
 #[derive(Debug, Clone, Default)]
 pub struct Suspension {
-    /// The `Squeeks` and `Suspension` amps (times the effects volume); the ranged gain.
-    pub squeak_gain: f32,
-    pub bottoming_gain: f32,
-    pub ranged_gain: f32,
+    /// The banks' sizes.
     pub squeaks: usize,
     pub bottomings: usize,
     pub ranged: usize,
@@ -76,10 +73,9 @@ pub struct Suspension {
 }
 
 impl Suspension {
-    pub fn new(gains: [f32; 3], counts: [usize; 3]) -> Suspension {
-        let [squeak_gain, bottoming_gain, ranged_gain] = gains;
+    pub fn new(counts: [usize; 3]) -> Suspension {
         let [squeaks, bottomings, ranged] = counts;
-        Suspension { squeak_gain, bottoming_gain, ranged_gain, squeaks, bottomings, ranged, ..Suspension::default() }
+        Suspension { squeaks, bottomings, ranged, ..Suspension::default() }
     }
 
     /// The commands and damage-call codes of a step of `dt` seconds, `inside` with the camera in the car, each
@@ -125,13 +121,7 @@ impl Suspension {
             // Vf5c: in the car only.
             if inside && change >= SQUEAK_CHANGE && rand().is_multiple_of(SQUEAK_ODDS) && self.squeaks > 0 {
                 let shot = Shot::Squeak(rand() as usize % self.squeaks);
-                out.push(Command::Hit {
-                    shot,
-                    gain: self.squeak_gain,
-                    pitch: SQUEAK_PITCH,
-                    distance: wheels[k],
-                    wheel: k as u8,
-                });
+                out.push(Command::Hit { shot, gain: 1.0, pitch: SQUEAK_PITCH, distance: wheels[k], wheel: k as u8 });
             }
             // App state 1 (the race; the standalone's drive is always in it).
             if wheel.damper_broken {
@@ -143,13 +133,13 @@ impl Suspension {
                 if self.bottomings > 0 {
                     let level = (bump / BOTTOMING).min(1.0);
                     let shot = Shot::Bottoming(thud(level, self.bottomings, rand() as usize));
-                    let gain = self.bottoming_gain * THUD_GAIN * level;
+                    let gain = THUD_GAIN * level;
                     out.push(Command::Hit { shot, gain, pitch: 1.0, distance: wheels[k], wheel: k as u8 });
                 }
                 if bump > BOTTOMING {
                     if let Some(index) = ranged_index((bump + 1.0) * KNOCK_POWER, self.ranged, &mut rand) {
                         let (shot, wheel) = (Shot::Ranged(index), k as u8);
-                        out.push(Command::WheelShot { shot, gain: self.ranged_gain, wheel });
+                        out.push(Command::WheelShot { shot, gain: 1.0, wheel });
                     }
                 }
             }
@@ -171,7 +161,7 @@ mod tests {
 
     #[test]
     fn a_new_bump_knocks_in_the_car_by_its_speed_and_bottoms_above_08() {
-        let mut s = Suspension::new([1.0; 3], [18, 8, 20]);
+        let mut s = Suspension::new([18, 8, 20]);
         assert_eq!(s.step(&car(0.0, 0.0), true, [0.0; 4], FRAME, || 0), (vec![], vec![]));
         let shots = |out: Vec<Command>| -> Vec<(Shot, f32)> {
             out.iter()
@@ -205,7 +195,7 @@ mod tests {
 
     #[test]
     fn a_strut_riding_its_stop_knocks_a_gap_apart() {
-        let mut s = Suspension::new([1.0; 3], [18, 4, 20]);
+        let mut s = Suspension::new([18, 4, 20]);
         s.step(&car(0.0, 0.0), true, [0.0; 4], FRAME, || 0);
         // A new word every frame for 30 frames, none harder: a knock every 9 frames.
         let knocked: Vec<usize> = (0..30)
@@ -216,7 +206,7 @@ mod tests {
 
     #[test]
     fn a_fast_peak_change_squeaks_one_time_in_ten_and_a_broken_damper_calls_7() {
-        let mut s = Suspension::new([1.0; 3], [18, 4, 20]);
+        let mut s = Suspension::new([18, 4, 20]);
         s.step(&car(0.0, 0.0), true, [0.0; 4], FRAME, || 0);
         let mut broken = car(0.0, 1.5);
         broken.wheels.iter_mut().for_each(|w| w.damper_broken = true);
@@ -228,7 +218,7 @@ mod tests {
 
     #[test]
     fn a_frame_takes_the_largest_velocity_and_the_hardest_bump_of_its_steps() {
-        let mut s = Suspension::new([1.0; 3], [18, 4, 20]);
+        let mut s = Suspension::new([18, 4, 20]);
         s.step(&car(0.0, 0.0), true, [0.0; 4], 0.007, || 0);
         // Three steps of 7 ms: the first ends the frame (nothing changed), the next two make the following one.
         assert!(s.step(&car(0.0, 0.0), true, [0.0; 4], 0.007, || 0).0.is_empty());

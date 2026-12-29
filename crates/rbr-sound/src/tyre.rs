@@ -98,8 +98,8 @@ const WET_DECAY: f32 = 0.95;
 const QUIET: f32 = 0.001;
 
 /// Ours: each wheel's water as the renderer sees it ([`Tyres::set_water`]; its wheel spray's), in place of 1.02's
-/// splash, 0 in every drive: in a puddle, a swish on the wetness voice (`TIRE::SURFACES SkidWater`, the retail
-/// `water.wav`) by its depth and the speed ([`SWISH_GAIN`]), darker on loose ground ([`LOOSE_PITCH`]), brighter with
+/// splash, 0 in every drive: in a puddle, a swish on the wetness voice (`TIRE::SURFACES SkidWater`)
+/// by its depth and the speed ([`SWISH_GAIN`]), darker on loose ground ([`LOOSE_PITCH`]), brighter with
 /// speed ([`WATER_PITCH`]); it plays at the tyres' distance and, in the car, through the cabin low-pass
 /// (`crate::mixer`). A wet road has no loop of its own (user, 2026-12-14); its wetness only stops the squeal.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -291,10 +291,6 @@ pub fn wheel(on: &Contact) -> WheelSound {
 /// The tyres' state between steps.
 #[derive(Debug, Clone, Default)]
 pub struct Tyres {
-    /// `GravelParticles` amp times `SOUNDDEF::TIRE` volume.
-    pub gain: f32,
-    /// `Offtrack` amp times the effects volume.
-    pub offroad_gain: f32,
     /// The off-road timer (`+0x41944`).
     timer: f32,
     /// Per wheel: the contact flag, the tarmac flag and the hit period as the last contact left them (`+0x40`,
@@ -324,8 +320,8 @@ impl Tyres {
         (!self.contact.contains(&true)).then(|| self.tarmac.iter().filter(|&&t| t).count() < 2)
     }
 
-    pub fn new(gain: f32, offroad_gain: f32, grus_samples: usize) -> Tyres {
-        Tyres { gain, offroad_gain, grus_count_samples: grus_samples, ..Tyres::default() }
+    pub fn new(grus_samples: usize) -> Tyres {
+        Tyres { grus_count_samples: grus_samples, ..Tyres::default() }
     }
 
     /// Each wheel's water as the renderer saw it at its last frame (ours, [`Water`]); `None` leaves 1.02's splash
@@ -402,11 +398,18 @@ impl Tyres {
                         } else {
                             (volume * (1.0 - s.skid), s.skid * s.skid_level[slot], s.pitch)
                         };
-                        let (slot, gain) = (slot as u8, roll * self.gain);
-                        out.push(Command::Tyre { wheel, slot, material, skid: false, gain, pitch: s.pitch * rolling });
+                        let slot = slot as u8;
+                        out.push(Command::Tyre {
+                            wheel,
+                            slot,
+                            material,
+                            skid: false,
+                            gain: roll,
+                            pitch: s.pitch * rolling,
+                        });
                         if skid > 0.0 {
-                            let (slot, gain) = (slot + 2, skid * self.gain);
-                            out.push(Command::Tyre { wheel, slot, material, skid: true, gain, pitch });
+                            let slot = slot + 2;
+                            out.push(Command::Tyre { wheel, slot, material, skid: true, gain: skid, pitch });
                         }
                     }
                 }
@@ -431,7 +434,7 @@ impl Tyres {
                     self.grus_count[k] = 0;
                     let shot = Shot::Grus(pick() as usize % self.grus_count_samples);
                     let distance = crate::cues::distance(wheel.at, listener);
-                    let gain = self.gain * (n.min(GRUS_DENSE) as f32 / GRUS_DENSE as f32).sqrt();
+                    let gain = (n.min(GRUS_DENSE) as f32 / GRUS_DENSE as f32).sqrt();
                     out.push(Command::Hit { shot, gain, pitch, distance, wheel: k as u8 });
                 }
             }
@@ -442,10 +445,7 @@ impl Tyres {
             self.timer -= dt;
             if self.timer <= 0.0 {
                 self.timer = OFFROAD_PERIOD / kmh;
-                out.push(Command::Shot {
-                    shot: Shot::Offroad(pick() as usize % OFFROAD_SAMPLES),
-                    gain: self.offroad_gain,
-                });
+                out.push(Command::Shot { shot: Shot::Offroad(pick() as usize % OFFROAD_SAMPLES), gain: 1.0 });
             }
         } else if !all_off {
             self.timer = 0.0;
@@ -582,7 +582,7 @@ mod tests {
         // The tarmac rolling loops play on at their level below the threshold.
         assert_eq!(s.materials, wheel(&contact(tarmac(), 0.4, 6000.0, 0.0, 30.0)).materials);
         let step = |water: Option<f32>| {
-            let mut tyres = Tyres::new(1.0, 1.0, 0);
+            let mut tyres = Tyres::new(0);
             tyres.set_water(water.map(|wet| [Water { wet, ..Water::default() }; 4]));
             wheel_tyres(&tyres.step(
                 &wheels(contact(tarmac(), 1.0, 6000.0, 0.0, 30.0)),
@@ -605,7 +605,7 @@ mod tests {
     #[test]
     fn loose_rolling_loops_give_way_to_the_skid_loops() {
         let s = wheel(&contact(1, 0.75, 2500.0, 4.0, 30.0));
-        let mut tyres = Tyres::new(1.0, 1.0, 0);
+        let mut tyres = Tyres::new(0);
         let out = tyres.step(
             &wheels(contact(1, 0.75, 2500.0, 4.0, 30.0)),
             &[None; 4],
@@ -652,7 +652,7 @@ mod tests {
         assert!((roll_pitch(35.0) - 1.1).abs() < 1e-6);
         assert_eq!([50.0, 80.0].map(roll_pitch), [1.2; 2]);
         let tyre = |speed: f32, slide: f32, inside: bool, slot: u8| {
-            let mut tyres = Tyres::new(1.0, 1.0, 0);
+            let mut tyres = Tyres::new(0);
             let out = tyres.step(
                 &wheels(contact(1, slide, 2500.0, 4.0, speed)),
                 &[None; 4],
@@ -680,7 +680,7 @@ mod tests {
 
     #[test]
     fn each_surface_voice_plays_at_its_own_share() {
-        let mut tyres = Tyres::new(1.0, 1.0, 0);
+        let mut tyres = Tyres::new(0);
         let on = contact(101, 0.4, 2500.0, 0.0, 20.0);
         let [(_, first), (_, second)] = wheel(&on).materials;
         assert!(first > 0.0 && (second / (first + second) - surface_row(101)[4] as f32 * FIXED).abs() < 1e-6);
@@ -713,7 +713,7 @@ mod tests {
 
     #[test]
     fn a_wheel_that_leaves_the_ground_falls_silent() {
-        let mut tyres = Tyres::new(1.0, 1.0, 21);
+        let mut tyres = Tyres::new(21);
         let mut on = contact(1, 3.0, 9000.0, 80.0, 50.0);
         on.soil = 49.99;
         let mut step = |wheels| tyres.step(&wheels, &[None; 4], 50.0, 0.05, true, (0.0, [0.0; 3]), || 0);
@@ -727,7 +727,7 @@ mod tests {
 
     #[test]
     fn gravel_hits_come_at_the_force_rate_off_tarmac() {
-        let mut tyres = Tyres::new(1.0, 1.0, 21);
+        let mut tyres = Tyres::new(21);
         // Surface 1 is gravel first: 4.99 litres of soil a second give a hit every trunc(50 / 5) = 10 frames.
         let mut on = contact(1, 0.0, 0.0, 0.0, 10.0);
         on.soil = 4.99;
@@ -753,7 +753,7 @@ mod tests {
 
     #[test]
     fn dense_gravel_hits_are_capped_and_quieter() {
-        let mut tyres = Tyres::new(1.0, 1.0, 21);
+        let mut tyres = Tyres::new(21);
         // 49.99 litres a second are due every frame: one every 3 frames instead, at sqrt(3 / 6).
         let mut on = contact(1, 0.0, 0.0, 0.0, 10.0);
         on.soil = 49.99;
@@ -770,7 +770,7 @@ mod tests {
 
     #[test]
     fn the_rumble_plays_in_the_car_off_tarmac_and_the_wetness_follows_the_splash() {
-        let mut tyres = Tyres::new(1.0, 1.0, 0);
+        let mut tyres = Tyres::new(0);
         let on = contact(1, 0.0, 0.0, 0.0, 20.0);
         let loops = |c: &[Command], want: WheelLoop| -> Vec<(f32, f32)> {
             c.iter()
@@ -797,7 +797,7 @@ mod tests {
     #[test]
     fn a_wheel_pressed_in_raises_the_rumble_below_full_speed() {
         let rumble = |press: f32| {
-            let mut tyres = Tyres::new(1.0, 1.0, 0);
+            let mut tyres = Tyres::new(0);
             let mut on = contact(1, 0.0, 0.0, 0.0, 2.0);
             on.press = press;
             let out = tyres.step(&wheels(on), &[None; 4], 2.0, 1.0 / 60.0, true, (0.0, [0.0; 3]), || 0);
@@ -815,7 +815,7 @@ mod tests {
 
     #[test]
     fn off_road_rattles_follow_the_speed() {
-        let mut tyres = Tyres::new(1.0, 1.0, 0);
+        let mut tyres = Tyres::new(0);
         let grass = wheels(contact(0, 0.0, 0.0, 0.0, 10.0));
         let shots = |c: &[Command]| c.iter().filter(|c| matches!(c, Command::Shot { .. })).count();
         // 36 km/h: one rattle at once, then one each 10 / 36 s.
@@ -844,7 +844,7 @@ mod tests {
     }
 
     fn wet_tyres() -> Tyres {
-        Tyres::new(1.0, 1.0, 0)
+        Tyres::new(0)
     }
 
     #[test]

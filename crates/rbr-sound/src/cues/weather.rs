@@ -11,8 +11,8 @@
 //!   not sing on beside a rally car at speed: with it within [`HUSH_NEAR`] of the camera and over [`HUSH_SPEED`] the
 //!   bed falls to [`HUSHED`].
 
-use crate::engine::Rng;
 use crate::extras::Extra;
+use crate::rng::Rng;
 use crate::voice::Command;
 
 use super::{distance, follow, play, ramp, Step};

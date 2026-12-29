@@ -1,8 +1,8 @@
 //! The cues (ours): the rules that play the extras (`crate::extras`), one module per part of the drive. A cue is
 //! pure: it reads a step ([`Step`]: the car, the step's impacts, the camera's scene, the frame's
 //! [`Context`] and the weather) and gives commands, keeping only its own state between steps. None of them takes a
-//! number from the models' shared random numbers (the ones that pick have their own, seeded), so the retail voices'
-//! picks and timing stay as they were with the cues running.
+//! number from the models' shared random numbers (the ones that pick have their own, seeded), so the other voices'
+//! picks do not depend on them.
 //!
 //! [`Cues`] runs them all, and sends a loop's command only when it changes.
 

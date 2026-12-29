@@ -3,7 +3,6 @@
 
 use crate::car::CarState;
 use crate::course::Course;
-use crate::detach::PartPose;
 use crate::live::{Record, Records};
 use crate::pacenote::Callout;
 use crate::particles::{CarDamage, Event, Events, TyrePayloads};
@@ -26,10 +25,6 @@ pub struct Inputs {
     pub splash: [Option<f32>; 4],
     /// The `CSigCarDamage` emits of the answer's steps, in order.
     pub impacts: Vec<CarDamage>,
-    /// The left and right door are in the DET1 record: detached and awake. `CHingedRigidBody::SimFB40` (0x51fb40)
-    /// emits each step whether its body is still on the car (`+0x650`, cleared on the detach), which the sound
-    /// keeps (`CCarSound::SetPair` 0x4ac220); DET1 leaves out a part once it sleeps, so the sound latches it.
-    pub doors_off: [bool; 2],
     /// The car's driveline distance, for a co-driver mod's notes, when the answer has it and the car is on
     /// the driveline.
     pub driveline: Option<f32>,
@@ -49,12 +44,6 @@ impl Inputs {
         }
         let hit = |event| if let Event::CarDamage(hit) = event { Some(hit) } else { None };
         let impacts = find::<Events>(records).unwrap_or_default().known().into_iter().filter_map(hit).collect();
-        let mut doors_off = [false; 2];
-        for part in find::<Vec<PartPose>>(records).unwrap_or_default() {
-            if let Some(door) = doors_off.get_mut(part.part as usize) {
-                *door = true;
-            }
-        }
         let race = find::<RaceHud>(records);
         Some(Inputs {
             car: find(records)?,
@@ -64,7 +53,6 @@ impl Inputs {
             race_time: race.map(|race| race.time),
             splash,
             impacts,
-            doors_off,
             driveline: find::<Course>(records).and_then(|course| course.distance),
         })
     }

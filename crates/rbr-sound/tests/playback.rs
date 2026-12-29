@@ -1,28 +1,7 @@
-//! Sound playback checks. Only the 1.02 comparison banks and school speech need installed data.
+//! Sound playback checks. Only the school's speech needs installed data.
 
 use rbr_formats::data::Data;
 use rbr_sound::data::CarBank;
-
-#[test]
-fn every_car_bank_loads_with_the_codriver() {
-    let Some(data) = Data::from_env() else {
-        eprintln!("RBR_DATA is not set; skipped");
-        return;
-    };
-    for car in 0..8 {
-        let bank = CarBank::install_only(&data, car).unwrap_or_else(|e| panic!("car {car}: {e}"));
-        assert!(bank.surfaces.iter().flatten().all(|w| !w.samples.is_empty()), "car {car}: a surface loop is empty");
-        assert_eq!((bank.offroad.len(), bank.ranged.len()), (7, 20));
-        let counts =
-            [&bank.grus, &bank.squeaks, &bank.bottomings, &bank.exhaust_pops, &bank.pops, &bank.bangs].map(Vec::len);
-        assert_eq!(counts, [20, 18, 8, 11, 11, 6], "car {car}: effect banks");
-        assert!([&bank.rumble, &bank.wetness, &bank.fire].iter().all(|w| !w.samples.is_empty()));
-        // The built-in co-driver's countdown (the go, one to three), install or not.
-        assert_eq!(bank.codriver.numbers.len(), 4);
-        assert!(bank.codriver.damage[1..].iter().all(|w| w.rate > 0 && !w.samples.is_empty()));
-        assert!(!bank.helicopter.samples.is_empty() && !bank.bird_hit.samples.is_empty());
-    }
-}
 
 #[test]
 fn one_shots_are_refused_at_the_sound_limit_and_ranged_impacts_steal() {
@@ -88,40 +67,6 @@ fn the_school_voice_plays_the_briefing_and_a_trigger() {
     player.render(&mut out);
     let rms = (out.iter().map(|f| f[0] * f[0]).sum::<f32>() / out.len() as f32).sqrt();
     assert!(rms > 0.01, "rms {rms}");
-}
-
-/// The engine's firing period in samples at `rpm`, from the autocorrelation of its render about the expected lag.
-fn firing_period(mixer: &mut rbr_sound::mixer::Mixer, rpm: u32) -> usize {
-    use rbr_sound::engine::EngineNoise;
-    use rbr_sound::voice::Command;
-    let noise = EngineNoise { target_rpm: rpm, stopped: false, load: 50, cylinders: [true; 4], boost: 1.0 };
-    // The slew moves 500 rpm per input.
-    for _ in 0..40 {
-        mixer.apply(&[Command::Engine(noise)]);
-        mixer.render(&mut [[0.0; 2]; 2048]);
-    }
-    assert_eq!(mixer.rpm(), rpm);
-    let mut out = vec![[0.0f32; 2]; 16384];
-    mixer.apply(&[Command::Engine(noise)]);
-    mixer.render(&mut out);
-    let x: Vec<f32> = out.iter().map(|s| s[0] + s[1]).collect();
-    let expected = (44100.0 / (rpm as f32 * 0.033_333_335)) as usize;
-    let score = |lag: usize| x.iter().zip(&x[lag..]).map(|(a, b)| a * b).sum::<f32>();
-    (expected * 4 / 5..expected * 6 / 5).max_by(|&a, &b| score(a).total_cmp(&score(b))).unwrap()
-}
-
-#[test]
-fn the_engine_pitch_keeps_rising_past_9000_rpm() {
-    use rbr_sound::mixer::Mixer;
-    let Some(data) = Data::from_env() else {
-        eprintln!("RBR_DATA is not set; skipped");
-        return;
-    };
-    let bank = CarBank::install_only(&data, 0).expect("car 0");
-    let mut mixer = Mixer::new(&bank, 44100, rbr_sound::Volumes::default());
-    let (at_9000, at_12000) = (firing_period(&mut mixer, 9000), firing_period(&mut mixer, 12000));
-    eprintln!("firing period: {at_9000} samples at 9000 rpm, {at_12000} at 12000");
-    assert!(at_12000 * 5 < at_9000 * 4, "the pitch stopped rising: {at_9000} then {at_12000}");
 }
 
 #[test]

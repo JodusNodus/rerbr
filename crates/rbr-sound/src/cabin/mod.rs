@@ -121,7 +121,6 @@ const TURBO: f32 = 0.35;
 pub(crate) fn mute(command: &mut Command) {
     match command {
         Command::Loop { voice: Loop::Gearbox | Loop::Diff | Loop::Wind, gain, .. }
-        | Command::Gain { voice: Loop::Wind, gain }
         | Command::WheelLoop { voice: WheelLoop::Rumble, gain, .. }
         | Command::Extra { extra: Extra::CabinWind, gain, .. }
         | Command::Hit { shot: Shot::Grus(_), gain, .. } => *gain = 0.0,

@@ -434,7 +434,7 @@ mod tests {
     #[test]
     fn a_strut_riding_its_bump_rubber_knocks() {
         let frame = 1.0 / 60.0;
-        let mut s = rbr_sound::suspension::Suspension::new([1.0; 3], [18, 8, 20]);
+        let mut s = rbr_sound::suspension::Suspension::new([18, 8, 20]);
         let car = |bump: f32| {
             let h = WheelSound { strut_velocity: -bump, bump, ..Default::default() };
             CarState { wheels: [super::rolling(&read(4000.0, true), &h); 4], ..CarState::default() }
