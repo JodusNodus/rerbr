@@ -50,6 +50,7 @@ mod tests {
         file.extend(b"a.bin\0xyz");
         assert_eq!(entries(&file).unwrap(), [Entry { name: "a.bin".into(), data: 0x46..0x49 }]);
         assert_eq!(&file[0x46..0x49], b"xyz");
+        rbr_formats::damage::never_panics(&file, &[0, 0x7f, 0xff], |b| drop(entries(b)));
         file.truncate(0x47);
         assert!(entries(&file).is_err());
         assert!(entries(b"PKZP").is_err());

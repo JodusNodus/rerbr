@@ -10,6 +10,10 @@
 //! - `jpak`, `collision`, `surface`: the driven surface and its RBR ids;
 //! - `frame`: DiRT Rally's axes to the stage's;
 //! - `stage`, `import`, `listing`, `cli`: the conversion and its interfaces.
+#[cfg(test)]
+#[global_allocator]
+static ALLOCATOR: rbr_formats::damage::Capped = rbr_formats::damage::Capped;
+
 pub mod binxml;
 pub mod cli;
 pub mod collision;
