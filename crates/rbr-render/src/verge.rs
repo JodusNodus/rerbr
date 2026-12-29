@@ -4,14 +4,15 @@
 //! written (physics frame, z up).
 //!
 //! The body is taken as a box about the car's centre ([`HALF_LENGTH`], [`HALF_WIDTH`], [`BODY`]) turned to the car's
-//! heading; a placement's upright cylinder, widened by its foliage ([`FOLIAGE`]), touches it where it reaches past the
-//! box's outline, by as much (its depth), and the box's height band meets the cylinder's.
+//! heading; a placement's footprint (`Post::along`, `Post::thick`), widened by its foliage ([`FOLIAGE`]), touches it
+//! where it reaches past the box's outline, by as much (its depth), and the box's height band meets the placement's.
 
 use glam::{Vec2, Vec3};
 use rbr_recording::particles::TyreParticles;
 use rbr_recording::pose::CarPose;
 use rbr_sound::verge::{Touch, Verge, TOUCHES};
 
+use crate::glass::closest;
 use crate::roadside::{Growth, Roadside};
 
 /// The body's half length and half width, m (a rally car's 4 m by 1.8 m), and its band about the car's centre, m below
@@ -44,12 +45,22 @@ fn shares(payloads: &[TyreParticles], share: impl Fn(u32) -> f32) -> [f32; 4] {
     out
 }
 
-/// How far a post of `radius` at `at` (in the car's frame: ahead, right) reaches into the body's outline, m; 0 or less
-/// when it does not touch.
-fn depth(at: Vec2, radius: f32) -> f32 {
-    let out = Vec2::new(at.x.abs() - HALF_LENGTH, at.y.abs() - HALF_WIDTH);
-    let gap = if out.x > 0.0 || out.y > 0.0 { out.max(Vec2::ZERO).length() } else { out.x.max(out.y) };
-    radius - gap
+/// How far what stands within `reach` of the line `a b` (in the car's frame: ahead, right) reaches into the body's
+/// outline, m; 0 or less when it does not touch. The line comes nearest the outline at its point nearest a corner, and
+/// across the body at one nearest a corner or the middle.
+fn depth(a: Vec2, b: Vec2, reach: f32) -> f32 {
+    let gap = |from: Vec2| {
+        let at = closest(from, a, b);
+        let out = Vec2::new(at.x.abs() - HALF_LENGTH, at.y.abs() - HALF_WIDTH);
+        if out.x > 0.0 || out.y > 0.0 {
+            out.max(Vec2::ZERO).length()
+        } else {
+            out.x.max(out.y)
+        }
+    };
+    let (l, w) = (HALF_LENGTH, HALF_WIDTH);
+    let points = [[0.0, 0.0], [l, w], [l, -w], [-l, w], [-l, -w]];
+    reach - points.map(|p| gap(p.into())).into_iter().fold(f32::INFINITY, f32::min)
 }
 
 /// The vegetation of `roadside` the body of the car at `position` facing `forward` is in, the deepest
@@ -70,8 +81,9 @@ pub fn touches(roadside: &Roadside, position: Vec3, forward: Vec3) -> [Option<To
         if post.top < band[0] || post.bottom > band[1] {
             continue;
         }
-        let to = post.at - p;
-        let depth = depth(Vec2::new(to.dot(ahead), to.dot(right)), post.radius + FOLIAGE);
+        let (a, b) = (post.at - post.along, post.at + post.along);
+        let seen = |q: Vec2| Vec2::new((q - p).dot(ahead), (q - p).dot(right));
+        let depth = depth(seen(a), seen(b), post.thick + FOLIAGE);
         if depth <= 0.0 {
             continue;
         }
@@ -79,7 +91,8 @@ pub fn touches(roadside: &Roadside, position: Vec3, forward: Vec3) -> [Option<To
             Growth::Bush(density) => (density, false),
             Growth::Branches => (1.0, true),
         };
-        found.push(Touch { id, at: [post.at.x, post.at.y, position.z], depth, density, branches });
+        let at = closest(p, a, b).extend(position.z).to_array();
+        found.push(Touch { id, at, depth, density, branches });
     }
     found.sort_by(|a, b| b.depth.total_cmp(&a.depth));
     for (slot, touch) in out.iter_mut().zip(found) {
@@ -101,7 +114,7 @@ mod tests {
     use crate::roadside::Post;
 
     fn post(x: f32, y: f32, radius: f32, growth: Option<Growth>) -> Post {
-        Post { at: Vec2::new(x, y), radius, bottom: -1.0, top: 3.0, hardness: 0.0, growth }
+        Post { at: Vec2::new(x, y), radius, thick: radius, bottom: -1.0, top: 3.0, growth, ..Post::default() }
     }
 
     /// The car at the origin facing +y: its right is +x.
@@ -130,6 +143,25 @@ mod tests {
         assert!(at(&Roadside::default()).is_empty());
         // Turned round, the bush is on the left and still touches.
         assert_eq!(touches(&roadside, Vec3::ZERO, Vec3::NEG_Y).iter().flatten().count(), 2);
+    }
+
+    #[test]
+    fn a_long_hedge_touches_along_its_line_and_not_over_the_road_beside_it() {
+        // 50 m of hedge 0.2 m thick, its middle 20 m ahead: `x` m to the right of the car and along its way.
+        let hedge = |x: f32, along: Vec2| {
+            let growth = Some(Growth::Branches);
+            let post = Post { radius: 25.0, along, thick: 0.1, ..post(x, 20.0, 0.0, growth) };
+            at(&Roadside::new(vec![post], None))
+        };
+        let beside = Vec2::new(0.0, 25.0);
+        assert!(hedge(3.0, beside).is_empty());
+        // 0.3 m off the right side: its leaves reach 0.3 m in, heard beside the car and not from its middle.
+        let found = hedge(1.2, beside);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!((found[0].depth - 0.3).abs() < 1e-4, "{found:?}");
+        assert!(Vec3::from(found[0].at).distance(Vec3::new(1.2, 0.0, 0.0)) < 1e-4, "{found:?}");
+        // Across the road 20 m ahead it is clear of the car.
+        assert!(hedge(0.0, Vec2::new(25.0, 0.0)).is_empty());
     }
 
     #[test]
