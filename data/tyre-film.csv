@@ -1,0 +1,13 @@
+kmh,dry_trial,wet_trial,wet_over_other_saturated,wet_over_other_wet_maps,dry_over_dry_wet_maps
+69,current,current,1.077173,1.042311,0.77224
+69,film,current,1.079862,1.044326,0.770751
+69,current,film,1.079034,1.0437,0.77224
+69,film,film,1.081727,1.045718,0.770751
+98,current,current,1.10935,1.066592,0.748167
+98,film,current,1.121436,1.075643,0.741877
+98,current,film,1.11728,1.072604,0.748167
+98,film,film,1.129453,1.081707,0.741877
+138,current,current,1.15905,1.102794,0.714649
+138,film,current,1.187004,1.123196,0.701684
+138,current,film,1.176444,1.115789,0.714649
+138,film,film,1.204818,1.136433,0.701684

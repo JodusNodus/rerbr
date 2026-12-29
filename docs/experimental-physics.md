@@ -138,13 +138,16 @@ Knowing the tyre, load, surface, temperature and speed makes a comparison much m
 
 ## Recent changes
 
-### Physical 0.1.59
+### Physical 0.1.61
 
-A lightly loaded wheel on hard ground now contributes less cornering grip. The difference matters
-most when weight comes off the inside wheels. [How we checked it](../notes/gt86-replay.md#held-on-the-real-motion)
+Pro and Classic full wets can brake harder and put more power down on damp tarmac.
+The effect fades as the road dries out or becomes saturated. Cornering grip at steady
+throttle is much the same. [How we checked the transition](../notes/tyre-realism.md#speed-wetness-and-standing-water)
 
 | Earlier version | What changed for the driver |
 | --- | --- |
+| 0.1.60 | Pro and Classic full wets gained cornering grip on partially wet tarmac. |
+| 0.1.59 | A [lightly loaded wheel](../notes/gt86-replay.md#held-on-the-real-motion) on hard ground contributes less cornering grip. |
 | 0.1.58 | Dry tarmac tyres hold on longer just past the cornering peak. |
 | 0.1.57 | Dry tarmac tyres gained cornering grip on wet roads. |
 | 0.1.56 | The underside of our cars sits at the height of the visible model. |

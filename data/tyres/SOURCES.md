@@ -68,6 +68,7 @@ One row a ground, dry and wet where the ground is both, and every number is the 
 | `snow` | 101 | studded: WRC Sweden 2022-23 and the Arctic 2021, the upper half (user, 2026-12-27); others: truck tyres on packed snow. `drive` 0.85 of braking (the crews' starts). Locked as braking: 0.93-1.00 on hard packed snow (VTI, Hjort et al.) | inferred, proxy |
 | `ice` | 116 | road tyres without studs 0.09-0.12; studs 0.77: 90-100 N a road stud (VTI 966) times 20-25, one car's lap times, and a WRC engineer who puts it over a gravel tyre's on gravel | inferred |
 
+- `tarmac_damp_adhesion_gain` (G) adds to adhesion on both axes on partially wet tarmac. Both full wets take 0.075 at damp, a guess from the cornering dip and near-equal damp and wet braking peaks on road tyres. Sliding friction stays fixed (see [the rig and map checks](../../notes/tyre-realism.md#speed-wetness-and-standing-water)).
 - `studded`: the ice row is the studs' for the most part, so an ice of another friction adds only what it gives the rubber.
 - Where two materials meet, each has its own row and friction for its share of the load (`notes/tyre-realism.md` "Where two grounds meet").
 - On hard ground a row is where the friction law starts; the peak a sweep reads is a few per cent under it (`tests/tyre_ranges.rs` prints the peaks).

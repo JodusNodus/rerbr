@@ -50,28 +50,68 @@ fn every_tyre_on_every_ground_is_inside_its_published_range() {
     assert!(out.is_empty(), "{}", out.join("\n"));
 }
 
+/// With no standing water, a full wet should not corner worse as saturated tarmac drains.
+/// The low-speed comparison is a proxy from road tyres (notes/tyre-realism.md).
+#[test]
+fn full_wets_keep_the_saturated_side_peak_as_tarmac_drains() {
+    for set in [Set::Pro, Set::Classic] {
+        let name = &of(set, 2).name;
+        for (speed, load) in [(50, 4000), (69, 2000), (69, 6000)] {
+            let mut r = rig(name, 37).kmh(speed as f32).load(load as f32);
+            r.x.surface = common::rig::tarmac(1.0, 0.0);
+            let wet = r.side();
+            let mut previous = wet;
+            for step in (0..20).rev() {
+                let w = step as f32 / 20.0;
+                r.x.surface = common::rig::tarmac(w, 0.0);
+                let peak = r.side();
+                let case = || format!("{name} at {speed} km/h, {load} N, wetness {w}");
+                assert!(peak >= wet, "{} fell below saturated grip ({peak} < {wet})", case());
+                if load == 4000 {
+                    assert!(peak >= previous, "{} lost grip as it dried ({peak} < {previous})", case());
+                    if step == 5 {
+                        assert!(peak / wet <= 1.06, "{} gained too much over saturated grip", case());
+                    }
+                }
+                previous = peak;
+            }
+        }
+    }
+}
+
+#[test]
+fn full_wets_brake_near_their_wet_peak_on_damp_tarmac_without_raising_locked_grip() {
+    for set in [Set::Pro, Set::Classic] {
+        let ty = of(set, 2);
+        let mut baseline = ty.clone();
+        baseline.grip.tarmac_damp_adhesion_gain = 0.0;
+        // Fresh road treads brake about as well on damp as wet at 50.
+        // At 120 some patterns lose grip on damp (notes/tyre-realism.md).
+        for (speed, low, high) in [(50, 0.97, 1.06), (120, 0.90, 1.02)] {
+            let damp = rig(&ty.name, 38).kmh(speed as f32);
+            let wet = rig(&ty.name, 39).kmh(speed as f32);
+            let ratio = damp.brake() / wet.brake();
+            assert!((low..=high).contains(&ratio), "{} at {speed} km/h, damp/wet {ratio}", ty.name);
+            let original = common::rig::fitted(&baseline, 38, None, None).kmh(speed as f32);
+            // A small adhesion contribution remains even at full slip.
+            assert!((damp.locked() / original.locked() - 1.0).abs() < 0.0001, "{} at {speed} km/h", ty.name);
+        }
+    }
+}
+
 /// The Classic set's grip over the Pro tyre's of the same kind (`notes/tyre-catalogue.md` "The Classic set"): on its own
 /// ground, side and brake.
 #[test]
 fn the_classic_tyres_hold_their_share_of_the_pro_ones() {
-    // (kind, material, share): dry tarmac, wet tarmac, gravel from thin to deep and wet, packed snow, bare ice.
-    let grounds = [
-        (0, 37, 0.85),
-        (0, 39, 0.85),
-        (2, 39, 0.90),
-        (3, 21, 0.90),
-        (3, 33, 0.90),
-        (3, 23, 0.90),
-        (6, 101, 0.95),
-        (6, 103, 0.95),
-        (6, 116, 0.95),
-    ];
-    for (kind, tag, share) in grounds {
+    for (kind, tag, share) in common::rig::CLASSIC {
         let [pro, classic] = [Set::Pro, Set::Classic].map(|set| peaks(&of(set, kind).name, tag));
         let name = rbr_formats::world::material(tag).name;
         let ratio = [classic.side / pro.side, classic.brake / pro.brake, classic.locked / pro.locked];
         println!("{kind} {name:28} side {:.3} -> {:.3}  side/brake/locked {ratio:.3?}", pro.side, classic.side);
-        assert!(ratio[..2].iter().all(|r| (r - share).abs() < 0.015), "{name}: {ratio:?}, not {share}");
+        assert!(
+            ratio[..2].iter().all(|r| (r - share).abs() < common::rig::SHARE_TOLERANCE),
+            "{name}: {ratio:?}, not {share}"
+        );
     }
 }
 

@@ -55,22 +55,23 @@ fn pack_rim(spec: &Car, axle: usize, radius: f64, rim_ratio: f64) -> Option<f64>
     (rim > 0.0 && rim < radius).then_some(rim)
 }
 
-/// The four wheels' tyres from [`sized`]: the brush on the compound, with the loose tyre where the type has one and
-/// the thermal model where it has one.
+/// The four wheels' tyres from [`sized`].
 pub fn boxes(built: &[Built; 4]) -> [Box<dyn Tyre>; 4] {
-    std::array::from_fn(|i| {
-        let t = &built[i];
-        let brush = match &t.loose {
-            Some(loose) => Brush::with_loose(t.compound, loose.clone()),
-            None => Brush::new(t.compound),
-        }
-        .with_pressure(t.pressure_kpa)
-        .with_flat(t.rim_radius, t.reference_kpa);
-        Box::new(match t.thermal {
-            Some(params) => brush.with_thermal(params),
-            None => brush,
-        }) as Box<dyn Tyre>
-    })
+    std::array::from_fn(|i| Box::new(brush(&built[i])) as Box<dyn Tyre>)
+}
+
+/// A fitted tyre with the same pressure, rim, soil and tread models for driving and for the rig.
+pub fn brush(t: &Built) -> Brush {
+    let brush = match &t.loose {
+        Some(loose) => Brush::with_loose(t.compound, loose.clone()),
+        None => Brush::new(t.compound),
+    }
+    .with_pressure(t.pressure_kpa)
+    .with_flat(t.rim_radius, t.reference_kpa);
+    match t.thermal {
+        Some(params) => brush.with_thermal(params),
+        None => brush,
+    }
 }
 
 #[cfg(test)]
