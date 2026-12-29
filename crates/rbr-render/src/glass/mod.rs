@@ -268,7 +268,7 @@ const OUTLINE_PROBE: f32 = 0.001;
 const NEAR_SLACK: f32 = 0.01;
 
 /// The point of the segment `a b` nearest `p`.
-fn closest(p: Vec2, a: Vec2, b: Vec2) -> Vec2 {
+pub(crate) fn closest(p: Vec2, a: Vec2, b: Vec2) -> Vec2 {
     let ab = b - a;
     a + ab * ((p - a).dot(ab) / ab.length_squared().max(1e-12)).clamp(0.0, 1.0)
 }
