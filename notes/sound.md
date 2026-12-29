@@ -4,6 +4,19 @@ How 1.02 makes its in-race sound and how `crates/rbr-sound` reproduces it. Addre
 1.02. File layouts (`audio.dat`, audio inis, `.eng`, FMOD banks): [formats.md](formats.md). The code's doc comments
 carry formulas and constants. Detail: rbr-recomp `notes/sound.md`, `notes/marks-sound-ghost.md` section 2.
 
+## Sound sources in play (2026-12-29)
+
+- `CarBank::embedded` supplies every drive, replay and video, including the mix defaults. The old partial replacements and
+  development switch are gone. Six seconds of the gravel Impreza 03 drive render byte-identically with `audio.dat` and
+  `audio.ini` present, missing or broken. Earlier comparisons below describe the banks at the time.
+- `default_bank::for_car` tries the car's loops or optional FMOD bank, then the engine family from its spec or pack.
+  Without that data the stock `Cars.ini` slots pick the MG ZR's race four (2), the Imprezas' flat four (5 and 7) or a
+  two-litre turbo four. This is a guess for a replaced slot. Co-driver packs remain selectable.
+- `Player::load_school` reads the English rally school speech from `audio.dat` on a lesson only. Outside the game,
+  `CarBank::install_only` serves the listening page and explicit `rbr-sound --retail` or `--no-fmod` comparisons.
+- `mechanical.rs` builds the H-shifter grind from dog ring hits at a guessed 65 strikes/s, pitched by the shifter's
+  speed error and mixed under Gears. Old replay headers can still name an external WAV. The viewer ignores that path.
+
 ## Architecture
 
 Layers in `lib.rs` (models, mixer, `device`, `Player`), the mixer's rules in `mixer/mod.rs` (queue, limit, master
@@ -719,7 +732,12 @@ trackside` (the binary has no replay cameras); the wind in every camera, the bir
 
 ## Scripted and service park
 
-Mechanics in `scripted.rs` (helicopter, bird hit, incident) and `menu.rs` (service park, music).
+`scripted.rs` handles the helicopter, bird hit and incident. In the launcher the park plays on Championship and
+Setup while a repair stop is open and the viewer is closed (`pages.rs`, `championship_page/launch.rs`). Service is
+20 minutes halfway through a leg, rounded up, and 45 between legs, never at the finish or on a Super Rally rejoin
+(`rbr-season/src/event/build.rs`). `menu.rs` plays the fan and wind under metal hits and an impact wrench made from
+dog ring strikes and a valve hiss. The wrench rate and mix levels are guesses. Co-driver previews share that output.
+The `menu` example renders it without an install.
 
 ## Disc-less world and effects (ours, phase 4c, 2026-12-02)
 
@@ -786,9 +804,6 @@ candidates the user has not chosen (not embedded).
   (whole-file RMS lower again).
 - Loops: every seam's sample step is 0.1-2.5x the steps around it, its level step and spectral flux rank under the
   97th percentile of the loop's own (`--report`); doubled loops show no seam in a spectrogram.
-- `RERBR_OUR_SOUNDS=1` (`data::our_sounds`, read once): our set plays with `audio.dat` present; the install's
-  `.eng` engine, the car's filter, the amps and `Ingame.ini` distances stay, and the school's voice and the service
-  park still come from `audio.dat` (no replacement). The launcher's children inherit it.
 - Until 2026-12-13 ("Ours for everyone", below), with `audio.dat` and no switch the retail path was unchanged away from the verge: SHA256-identical renders main
   against the branch (60 s each: tanner-damage chase and cockpit, gravel impreza03 chase, wet corolla cockpit; no
   verge contacts). With nine scripted contacts (tanner-corolla, `--verge`) the renders match main up to the first
@@ -839,13 +854,11 @@ domenicodr's CC0; the dry scrape stays). Rows built alone (the 2026-12-07 takes 
 - `grus_inside`: the take's seven clean hits at 1, 0.9 and 1.1, at most 0.2 s; 16 and 18 stay 2.4 and 3.7 dB under
   (single hits against retail's multi-stone files).
 - Blow-off: 1.6 s of the hiss; replaced on 2026-12-29 ("Ours for everyone").
-- Still 1.02's with the install (`replace_perfect` unchanged): all of these but the wipers. Not judged by ear.
+- At the time only the wipers of this batch played with an install. Not judged by ear.
 
 ## Extras, cues and the frame context (ours, 2026-12-07, branch `sound/architecture`)
 
-Sounds 1.02 has no voice for, on one path. Until 2026-12-13 our set only (a bank from the install's `audio.dat` had no extras, ran no
-cue and played as before: SHA256-identical renders main against the branch, tanner-damage in the car and gravel
-impreza03 chase, 60 s each); now the install's bank has them all ("Ours for everyone").
+The cues play in every drive. Only the offline comparison bank leaves them out.
 
 - `extras.rs`: one table, a row per sound (file under `sounds/extras/`, loop or one-shot, where it is heard from, the
   volume lever). The files are embedded, so a row without its file does not build; a test holds every file to a
@@ -915,8 +928,8 @@ impreza03 chase, 60 s each); now the install's bank has them all ("Ours for ever
 ## FMOD cars (ours)
 
 Mechanics in `fmod.rs` (block, parameters, pauses, bank levels, `LOUDNESS`), `mixer/fmod_mix.rs`, `mixer/dsp.rs`; bank
-layout in `rbr_formats::fmod`. Cars without a bank use slot 5's retail sound (Impreza 2003); the rest of the sounds
-come from the retail `audio.dat` (`audio.dat.disabled` in RSF installs).
+layout in `rbr_formats::fmod`. The car's bank can replace the voices it supplies. The game fills the rest from its
+embedded set and uses a default engine if the bank is missing or unreadable.
 A bus with nothing in it takes its level at once (`Tree::set_gain`): sliding there from full, a drive with the Fiesta Rally2's bank began with a
 thump 11 dB over its idle, and a gear change or backfire after a silence began at an old level.
 
@@ -1057,8 +1070,7 @@ flag of `rbr_engine::class`, the car's turbo (a spec car's from its core: `Engin
 
 The rest: turbo three, turbo flat four, turbo five, race six, crossplane V8. They are built, fitted and played as our cars' loops are
 (below), from typical engines of each kind, all guessed: 1000 to 8000 rpm (the fours without a turbo 9000), every 500 to 4000 and every 1000
-above, 1.92 s, OGG q5, 10.8 MB in all. No turbo event, so 1.02's turbo loop and blow-off valve keep playing: the one turbo source; the
-simulated compressor's whistle is filtered out. Retail cars keep their own sounds (content of the install). `--default-bank` forces the
+above, 1.92 s, OGG q5, 10.8 MB in all. The embedded turbo loop and valve supply the turbo sound. The simulated compressor's whistle is filtered out. `--default-bank` forces the
 default bank on a bank car and `rbr-sound --no-fmod` plays slot 5's retail sound, both for A/B renders.
 - Measured against 140 clips from in the car and outside (never shipped, in `~/rerbr-dev/references/engines`), read as our cars' are: the
   strong orders' mean gap to the clips' median over 3000 to 8000 rpm, dB, the banks of 2026-12-23 (fitted in the car only, by third
@@ -1133,7 +1145,7 @@ the viewer and `rbr-sound --car-bank` need nothing else. No turbo event: the Sie
 ## Listening page (ours, 2026-12-13, branch `sound/listening-page`)
 
 `scripts/sound-listen.sh` dumps 1.02's `audio.dat` voices and ours to `$RBR_DEV/sound-listen` (`rbr-sound` example `listen`:
-`CarBank::load_with` without and with our set; WAVs, not in git) and serves a page on 127.0.0.1:8765 (`--port`; `--host ADDR` for another PC, no login): each voice's
+`CarBank::install_only` and `CarBank::embedded`; WAVs, not in git) and serves a page on 127.0.0.1:8765 (`--port`; `--host ADDR` for another PC, no login): each voice's
 samples to play from both sets, measured level (RMS, loudest 50 ms, peak), length, centroid, dominant pitch and octave bands, a
 flag where ours is far from 1.02's, and a comment from `scripts/sound-listen-notes.tsv` with a status (not right yet, weak,
 kept by ear, not judged). The statuses are this note's verdicts and the measurements, nobody's ears beyond the dated ones. A voice
@@ -1151,16 +1163,9 @@ or tyres). `--redump` after a sound changes.
 
 ## Ours for everyone: the voices labelled perfect (2026-12-13)
 
-The user's labels on the listening page (37 perfect, 2 ok, 17 bad, 12 not labelled yet; four of the bad are removed, below). `CarBank::load` with the install's
-`audio.dat` and no switch plays ours in place of 1.02's for the perfect voices, and no fallback to 1.02's sample
-(`CarBank::replace_perfect`; `CarBank::install_only` is the pure install, the listening page's 1.02 column). Test
-`the_install_plays_ours_for_the_perfect_voices_only` lists both sides.
-- Ours now: turbo, gear changes, driveshaft clunks, dog rings, ignition, cooler, tarmac roll, wetness, off-road rattles,
-  wind, birds, bird hit, the siren; grass, brush, the tarmac squeal, the in-car rain and the countdown and damage calls (ours in both banks
-  already); the extras, so their cues run on every install.
-- Still 1.02's from `audio.dat`: transmission whine and underbody rumble (ok); pops, bangs, engine fire, gravel and
-  snow loops (bad); stones, squeaks and crashes (not labelled); the engine. The gains, distances
-  and the mix come from the install as before.
+The user's labels on the listening page (37 perfect, 2 ok, 17 bad, 12 not labelled yet) once selected which
+voices replaced 1.02's in play. All surviving embedded effects play since 2026-12-29. The labels still record the
+listening verdicts.
 - Ours too since 2026-12-29, measured against recordings (`references/world`: `heli.py`, `bov.py`; nothing of them ships):
   - Helicopter: five over rallies beat at 17-22 Hz, 0.1-0.4 deep, most of the energy at 250 Hz to 1 kHz. Ours beats at 17.8 Hz
     with that balance; 1.02's at 13 Hz with silence between the blows (1.1 deep).
@@ -1174,7 +1179,7 @@ The user's labels on the listening page (37 perfect, 2 ok, 17 bad, 12 not labell
   them"): puddle splashes (with the gush that ducked the swish and hiss under them), body scrape (the loop; its impacts and the
   body slide's gravel loop stay), windscreen splats (with the glass model's `splatted` queue) and the `Mud` extra (with
   `cues::ground`, `Context::mud` and `rbr_render::sound::mud`). Their files, rows and listening-page entries went too, so no
-  bank plays them, `RERBR_OUR_SOUNDS=1` and disc-less included. The wipers' glass strokes stay: 1.02 has wipers.
+  bank plays them. The wipers' glass strokes stay: 1.02 has wipers.
 
 ## Open
 

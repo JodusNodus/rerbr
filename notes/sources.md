@@ -11,9 +11,9 @@ Decisions (user, 2026-12-03), answering the **Q**s below: Q1 an ISO is imported 
 into the player folder; the image is not needed after), while an RBR or RSF folder is read in place; Q2 `sources.ini`;
 Q3 the player's list order decides duplicates; Q4 the full disc setup (`--install-from-disc`) is retired for the
 importer; Q5 several RBR-family sources may be listed together; Q6 the DVD image first. The import brings stages,
-car models, the school's data and, until our sound replaces it, `audio.dat`; the disc is read unpatched. Decision
+car models and the school's data including `audio.dat`. The disc is read unpatched. Decision
 (user, 2026-12-03): the retail co-driver voice is dropped (it cannot say every pace note): no pack is imported and the
-Sources list offers no retail voice; `audio.dat` stays for the other sounds.
+Sources list offers no retail voice. Only school speech uses `audio.dat` in the game.
 
 ## Official content packs
 
@@ -99,7 +99,7 @@ Steps:
   disc (a needed `data<N>.cab` not on it) and copies `Root` (but `.exe`/`.dll` and the retail `physics.rbz`) and the
   groups `Maps`, `Cars`, `Generic`, `SGA`, `SGS`, `Textures`, `PixelShaders`, `VertexShaders`, `sescenes` into
   `<player>/sources/<image name>/` through a temp folder (cancel or failure: the earlier copy stays), then lists it.
-  The retail co-driver voice is not imported as a pack (dropped, decision above); `audio.dat` comes for the other sounds.
+  The retail co-driver voice is not imported as a pack (dropped, decision above); `audio.dat` comes for school speech.
   `rerbr --import-disc ISO` does the same from the command line. `--extract-test-data` keeps the same reader.
   `docs/import-disc.md` is the player's doc.
 - Verified: unit tests (list round trip and migration; RSF + imported source with a duplicate map, layers,
@@ -174,8 +174,7 @@ text.
   no school (decision 2026-12-01).
 - Retail stages and cars: RBR ISO, RBR install or RSF install.
 - RSF stages: an RSF install; encrypted stages (`01 a0` headers, `Key` in `[Map]`) are unsupported and listed as such.
-- FMOD car sounds: the car's own banks (pack or RSF). Retail sounds: `audio.dat` from an RBR-family source (not its
-  co-driver voice, dropped); without one our fill plays (rejected by ear, to be redone; standalone-plan Direction).
+- Car sounds come from the embedded set and optional car banks (pack or RSF). See [Gameplay sound](sound.md).
 - Nothing: BTB/classic/AC/DR stages, packed cars with models, co-driver packs, NGP.
 
 ## Today and the change

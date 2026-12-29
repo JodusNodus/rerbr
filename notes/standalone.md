@@ -178,10 +178,8 @@ The A list (tolerated, skipped with a log line, no error):
   are our vector icons (`hud::stock::pace_vector`; text calls still words). The stage picture stays `None` disc-less: the loading screen shows the title and bar without one
   and the launcher falls back to the driveline outline, so nothing visible is wrong and no placeholder was added.
 - `Strings/bstrings.eng` (`rbr-formats/src/strings.rs:english`): always the embedded table; nothing to miss.
-- `Root/audio.dat` (`rbr-sound/src/data.rs:CarBank::load`): the retail voices are silent (`sound: no Root/audio.dat:
-  retail voices silent, FMOD and embedded sounds still play`); the bank keeps our embedded sounds (splashes,
-  wet road, grass, brush, branches, thuds, scrape, tarmac skid, glass) with default gains/distances and an empty
-  engine, the co-driver empty; the FMOD bank plays the engine. `SchoolBank` is untouched (disc-less has no school).
+- `Root/audio.dat` supplies only the rally school voice in the game. Driving and menu sounds are embedded
+  ([sound sources](sound.md#sound-sources-in-play-2026-12-29)).
 - The car shadow texture (`Textures/car_dpshad2.tga`): not read (its decal removed 2026-12-03; our contact shadow
   always). The cloud faces (`Maps/Clouds.lbs`, `Maps/Clouds.ini`, `Maps/Clouds_textures.rbz`) and the stages'
   baked shadow light maps (`ShadowTexture`, `track-*_textures/shadow_*.dat`): not read (the retail look removed
