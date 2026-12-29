@@ -85,10 +85,9 @@ const CABIN_RAIN: [&[u8]; 2] = [include_bytes!("../sounds/rain_light.wav"), incl
 /// [`CarBank::bird_hit`]), and the car's effects (`crate::car`, `crate::exhaust`,
 /// `crate::suspension`, `crate::driveshafts`: transmission, turbo, blow-off, gear changes, driveshaft clunks, dog
 /// rings, exhaust pops, bangs, fire, ignition, cooler, squeaks; the gravel hits are the contact voices' [`GRUS`]).
-/// The ElevenLabs set, but the siren (Freesound CC0, `scripts/make-discless-world.py`).
+/// The ElevenLabs set.
 const WIND: &[u8] = set!("wind");
 const BIRDS: [&[u8]; 7] = set!("bird"; 1 2 3 4 5 6 7);
-const SIREN: &[u8] = include_bytes!("../sounds/siren.wav");
 const HELICOPTER: &[u8] = set!("helicopter");
 const BIRD_HIT: &[u8] = set!("bird_hit");
 const IGNITION: &[u8] = set!("ignition");
@@ -496,6 +495,7 @@ impl CarBank {
             wind: ours.wind,
             birds: ours.birds,
             bird_hit: ours.bird_hit,
+            siren: ours.siren,
             ..self
         }
     }
@@ -550,7 +550,7 @@ impl CarBank {
             codriver: CoDriverBank::builtin()?,
             wind: embedded(WIND)?,
             birds: all(&BIRDS)?,
-            siren: embedded(SIREN)?,
+            siren: embedded(crate::extras::Extra::AirHorn.bytes())?,
             helicopter: embedded(HELICOPTER)?,
             bird_hit: embedded(BIRD_HIT)?,
             car: CarSound {
@@ -805,8 +805,8 @@ mod tests {
         assert_eq!((&played.ignition, &played.cooler, &played.wetness), (&ours.ignition, &ours.cooler, &ours.wetness));
         assert_eq!((&played.offroad, &played.screams, &played.birds), (&ours.offroad, &ours.screams, &ours.birds));
         assert_eq!(
-            (&played.wind, &played.bird_hit, &played.surfaces[1]),
-            (&ours.wind, &ours.bird_hit, &ours.surfaces[1])
+            (&played.wind, &played.bird_hit, &played.siren, &played.surfaces[1]),
+            (&ours.wind, &ours.bird_hit, &ours.siren, &ours.surfaces[1])
         );
         assert_ne!(played.turbo, install.turbo);
         // The extras: all of them.
@@ -822,10 +822,7 @@ mod tests {
             (&played.exhaust_pops, &played.pops, &played.bangs, &played.fire),
             (&install.exhaust_pops, &install.pops, &install.bangs, &install.fire)
         );
-        assert_eq!(
-            (&played.surfaces[0], &played.surfaces[2], &played.siren),
-            (&install.surfaces[0], &install.surfaces[2], &install.siren)
-        );
+        assert_eq!((&played.surfaces[0], &played.surfaces[2]), (&install.surfaces[0], &install.surfaces[2]));
         assert_eq!((&played.helicopter, &played.wiper), (&install.helicopter, &install.wiper));
         assert_eq!((&played.grus, &played.squeaks, &played.ranged), (&install.grus, &install.squeaks, &install.ranged));
         assert!(played.grus_inside.is_empty());

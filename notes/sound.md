@@ -689,7 +689,7 @@ Mechanics in `scripted.rs` (helicopter, bird hit, incident) and `menu.rs` (servi
 
 ## Disc-less world and effects (ours, phase 4c, 2026-12-02)
 
-Superseded by the ElevenLabs set (below) for every voice but the siren (the fire since 2026-12-14); kept as the record of 4c.
+Superseded by the ElevenLabs set (below); kept as the record of 4c (its script went on 2026-12-29).
 
 `CarBank::without_audio_dat` fills every non-contact, non-engine voice it left silent with our own embedded
 sounds (`sounds/CREDITS.md`, built by `scripts/make-discless-world.py`): Freesound CC0 previews where the voice
@@ -742,8 +742,8 @@ candidates the user has not chosen (not embedded).
   wooden bridge and cattle grid (no such surface or placement), stone hit and underbody hit (the gravel hits and the
   knocks play), and by verdict wet road, skid tarmac, water splash, body scrape, cabin rain, wipers (candidates). The
   rest of the unused takes play as extras (next section).
-- Old fill kept: siren (the take's wail is 1-2 dB over its own noise) and the shared voices above. The engine fire
-  is a take since 2026-12-14 (below).
+- Old fill kept: the shared voices above. The engine fire is a take since 2026-12-14 (below). 1.02's `siren.wav` is a
+  fan's air horn (a steady stack on 300 Hz), so ours is the crowd's (`Extra::AirHorn`), for every install (2026-12-29).
 - Levels: loops and longer one-shots at retail's file RMS, our shared voices at the file they stand in for, all
   within 1 dB, through a look-ahead limiter (at most 8 dB by default). Retail's short effects are clipped dense
   bursts the takes cannot reach: gear changes, pops, bangs, dog rings and driveshafts are matched by the loudest
@@ -1102,10 +1102,10 @@ The user's labels on the listening page (37 perfect, 2 ok, 17 bad, 12 not labell
 (`CarBank::replace_perfect`; `CarBank::install_only` is the pure install, the listening page's 1.02 column). Test
 `the_install_plays_ours_for_the_perfect_voices_only` lists both sides.
 - Ours now: turbo, gear changes, driveshaft clunks, dog rings, ignition, cooler, tarmac roll, wetness, off-road rattles, grunts,
-  wind, birds, bird hit; grass, brush, the tarmac squeal, the in-car rain and the countdown and damage calls (ours in both banks
+  wind, birds, bird hit, the siren; grass, brush, the tarmac squeal, the in-car rain and the countdown and damage calls (ours in both banks
   already); the extras, so their cues run on every install.
 - Still 1.02's from `audio.dat`: transmission whine and underbody rumble (ok); blow-off valve, pops, bangs, engine fire, gravel and
-  snow loops, siren, helicopter (bad); stones, squeaks and crashes (not labelled); the engine. The gains, distances
+  snow loops, helicopter (bad); stones, squeaks and crashes (not labelled); the engine. The gains, distances
   and the mix come from the install as before.
 - Labelled bad and not in 1.02, removed (2026-12-13, user: "first of the bad ones, that aren't in the original, just remove
   them"): puddle splashes (with the gush that ducked the swish and hiss under them), body scrape (the loop; its impacts and the

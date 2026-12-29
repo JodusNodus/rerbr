@@ -61,7 +61,7 @@ macro_rules! extras {
                 }
             }
 
-            fn bytes(self) -> &'static [u8] {
+            pub(crate) fn bytes(self) -> &'static [u8] {
                 match self {
                     $(Extra::$name => include_bytes!(concat!("../sounds/extras/", $file, ".wav"))),+
                 }

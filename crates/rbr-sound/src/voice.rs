@@ -15,7 +15,7 @@ pub enum Loop {
     Turbo,
     /// `AMBIENTFX wind` (`CAmbientSounds::Vf48` 0x4ab310).
     Wind,
-    /// `Audio\Ambient\siren.wav` (`E31_5bf0` 0x4d5bf0).
+    /// `Audio\Ambient\siren.wav` (`E31_5bf0` 0x4d5bf0): a fan's air horn, whatever its name.
     Siren,
     /// `Audio\Ambient\heli_g.wav` (`E31_5a30` 0x4d5a30).
     Helicopter,
