@@ -212,7 +212,6 @@ fn terrain_keep(world: vec3<f32>, bank_share: f32) -> f32 {
 const RELIEF_GRAVEL: i32 = 0;
 const RELIEF_TARMAC: i32 = 1;
 const RELIEF_SNOW: i32 = 2;
-override SNOW_SCATTER: bool = false;
 const RELIEF_TILE: vec3<f32> = vec3<f32>(1.0, 2.0, 2.0);
 const RELIEF_DEPTH: vec3<f32> = vec3<f32>(0.0075, 0.006, 0.025);
 // Under a sun lower than `RELIEF_LOW.y` its light takes less of the lean and the shade, `RELIEF_LOW.z` of them from
@@ -379,19 +378,6 @@ fn relief(v: VertexOut, surface: vec3<f32>) -> Relief {
         out.normal = normalize(n - share * vec3<f32>(tile.x, 0.0, tile.y));
         out.sunward = normalize(n - share * high * vec3<f32>(tile.x, 0.0, tile.y));
         out.colour = 1.0 + share * (RELIEF_CAVITY + RELIEF_DEEP.w * deep) * (tile.z - 0.5);
-        if (SNOW_SCATTER && layer == RELIEF_SNOW) {
-            // Guess the light diffusing through a shallow crust from the local height and tilt. Fill the narrow
-            // self-shadows, keeping the stage's cast shadows. Only a crest between us and the sun transmits light.
-            let crest = smoothstep(0.42, 0.84, tile.z);
-            let wrap = 0.44 * share;
-            out.sunward = normalize(mix(out.sunward, n, wrap));
-            out.sun = mix(out.sun, 1.0, wrap);
-            let back = max(dot(normalize(v.world - frame.eye.xyz), to_sun), 0.0);
-            let low = 1.0 - smoothstep(0.15, 0.72, to_sun.y);
-            let through = crest * back * back * low * frame.sun.w * smoothstep(0.0, 0.08, to_sun.y);
-            out.sun += share * 0.65 * through;
-            out.colour += share * 0.08 * (tile.z - 0.5);
-        }
         // Gravel holds more moisture between stones. Reuse the filtered relief height.
         if (layer == RELIEF_GRAVEL) {
             let pocket = 1.0 - smoothstep(0.18, 0.58, tile.z);

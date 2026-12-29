@@ -874,9 +874,7 @@ impl Renderer {
         // submission, so the marks' view written here is the face's.
         let (light, lamps) = (self.mark_light(), self.air_lamps());
         if let Some(marks) = &self.skid_marks {
-            let sun = -self.atmosphere.sun_direction;
-            let share = self.day_light().map_or(0.0, |d| d.sun_share(sun.y));
-            marks.draw(&mut pass, &self.queue, view_projection, light, sun.extend(share).to_array(), lamps);
+            marks.draw(&mut pass, &self.queue, view_projection, light, lamps);
         }
         if let Some(bulbs) = &self.lamp_bulbs {
             bulbs.draw(&mut pass, &self.queue, view_projection, size.height, self.lamp_glow());

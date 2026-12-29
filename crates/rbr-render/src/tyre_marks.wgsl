@@ -56,12 +56,6 @@ fn fs_tyre(v: VertexOut) -> @location(0) vec4<f32> {
     let along = v.uv.y;
     let across = v.uv.x * width * 0.5;
     let ground = v.world.xz;
-    // Direction across the actual swept strip, including its bank. The determinant keeps left and right when
-    // looking back down the trail. Take derivatives before any lanes discard.
-    let du = dpdx(v.uv);
-    let dv = dpdy(v.uv);
-    let span = dpdx(v.world) * dv.y - dpdy(v.world) * du.y;
-    let axis = span * (sign(du.x * dv.y - dv.x * du.y) / max(length(span), 1e-10));
     let far = 1.0 - smoothstep(TYRE_FAR.x, TYRE_FAR.y, distance(view.eye.xyz, v.world));
     let fade = v.rgba.y * far;
     if fade <= 0.001 {
@@ -123,24 +117,6 @@ fn fs_tyre(v: VertexOut) -> @location(0) vec4<f32> {
     let pooled = smoothstep(0.45, 0.85, tyre_noise(vec2<f32>(across * 25.0, along * 0.8) + 7.0));
     let sheen = wet * inside * pooled * pow(1.0 - view_down, 4.0) * 0.06 * f32(kind == 0u || kind == 3u);
     add += vec3<f32>(0.8, 0.85, 0.9) * sheen * strength;
-    let light = lit(v.world, axis);
-    if (view.light.w > 0.0 && (kind == 0u || kind == 2u)) {
-        // Guessed cross-section: each inner wall faces into the rut and the far side of the lip faces out.
-        // Fade before both faces collapse into the same pixel.
-        let resolved = 1.0 - smoothstep(0.16, 0.52, abs(du.x) + abs(dv.x));
-        let wall = smoothstep(0.50, 0.88, x) * (1.0 - smoothstep(0.88, 1.15, x));
-        let lip = smoothstep(1.04, 1.22, x) * (1.0 - smoothstep(1.22, 1.5, x));
-        let lean = sign(v.uv.x) * light.w * (lip - wall) * resolved * strength;
-        if (kind == 2u) {
-            keep += lean * mix(0.38, 0.65, loose);
-            add += vec3<f32>(0.21) * max(lean, 0.0);
-        } else {
-            // Gravel takes the colour of the underlying ground. Reuse the displaced stones' own light so a wet
-            // strip cannot paint bright gravel over a puddle. Water softens the profile.
-            let tilt = lean * (1.0 - 0.85 * wet);
-            keep += tilt * mix(0.22, 0.40, loose);
-            add *= 1.0 + tilt;
-        }
-    }
-    return vec4<f32>(brighter(add) * light.rgb * fade, mix(1.0, clamp(keep, 0.0, 1.0), fade));
+    let light = lit(v.world);
+    return vec4<f32>(brighter(add) * light * fade, mix(1.0, clamp(keep, 0.0, 1.0), fade));
 }

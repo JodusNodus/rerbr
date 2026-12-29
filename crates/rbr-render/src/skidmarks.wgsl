@@ -8,8 +8,6 @@ struct View {
     lamps: array<Lamp, 8>,
     // The eye, stage space (the tyre marks', `tyre_marks.wgsl`).
     eye: vec4<f32>,
-    // Direction to the sun and its share of daylight. light.w enables the experimental rut profile.
-    sun: vec4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> view: View;
@@ -35,17 +33,11 @@ fn vs_skid(v: VertexIn) -> VertexOut {
 }
 
 // The light on the ground at `world` (facing up; the lamps without their shadow, the marks lying by the car).
-fn lit(world: vec3<f32>, across: vec3<f32>) -> vec4<f32> {
+fn lit(world: vec3<f32>) -> vec3<f32> {
     var sum = vec3<f32>(0.0);
-    var side = 0.0;
     for (var i = 0; i < 8; i++) {
         let lamp = view.lamps[i];
-        let toward = normalize(lamp.position.xyz - world);
-        let light = lamp_toward(lamp, world) * lamp_facing(vec3<f32>(0.0, 1.0, 0.0), toward, false);
-        sum += light;
-        side += dot(across, toward) * light.g;
+        sum += lamp_toward(lamp, world) * lamp_facing(vec3<f32>(0.0, 1.0, 0.0), normalize(lamp.position.xyz - world), false);
     }
-    let sun = dot(across, view.sun.xyz) * view.sun.w;
-    let directional = (sun * view.light.g + side) / max(view.light.g + sum.g, 0.001);
-    return vec4<f32>(view.light.rgb + lamp_knee(sum), directional);
+    return view.light.rgb + lamp_knee(sum);
 }

@@ -13,7 +13,7 @@ use crate::sun::Cascades;
 use bytemuck::{bytes_of, Pod, Zeroable};
 use glam::{Mat4, Vec3};
 
-mod impacts;
+mod clumps;
 
 /// The shared header (`effects.wgsl`), appended to the shaders that bind the effects at group 1.
 pub(crate) const HEADER: &str = concat!(
@@ -22,7 +22,7 @@ pub(crate) const HEADER: &str = concat!(
     include_str!("froxels.wgsl"),
     include_str!("colour.wgsl")
 );
-const RAIN: &str = concat!(include_str!("rain.wgsl"), include_str!("effects/impacts.wgsl"));
+const RAIN: &str = concat!(include_str!("rain.wgsl"), include_str!("effects/clumps.wgsl"));
 
 /// The rain's shader.
 fn rain_source() -> String {
@@ -80,7 +80,7 @@ pub(crate) struct Effects {
     /// Group 0 of the rain pipeline, which binds nothing there.
     empty: wgpu::BindGroup,
     rain: wgpu::RenderPipeline,
-    pub(crate) impacts: impacts::Pass,
+    pub(crate) clumps: clumps::Pass,
     /// The rain's mist, a fullscreen draw over the frame's depth (`fs_mist`).
     mist: wgpu::RenderPipeline,
     /// The mist into the particles' reduced target.
@@ -170,8 +170,10 @@ impl Effects {
         let over = wgpu::BlendComponent::OVER;
         let depth = wgpu::CompareFunction::GreaterEqual;
         let rain = pipeline("rain", ("vs_rain", "fs_rain"), over, depth, &[]);
-        let impacts =
-            impacts::Pass::new(device, |name, entries| pipeline(name, entries, over, depth, &[Some(impacts::LAYOUT)]));
+        let clumps = clumps::Pass::new(
+            device,
+            pipeline("snow clumps", ("vs_chunk", "fs_chunk"), over, depth, &[Some(clumps::LAYOUT)]),
+        );
         let mist_with =
             |alpha| pipeline("rain mist", ("vs_mist", "fs_mist"), alpha, wgpu::CompareFunction::Always, &[]);
         // Into the particles' reduced target (`crate::particle_target`) the alpha keeps the transmittance.
@@ -193,7 +195,7 @@ impl Effects {
             group,
             empty,
             rain,
-            impacts,
+            clumps,
             mist,
             mist_reduced,
             precipitation: None,
@@ -229,7 +231,7 @@ impl Effects {
 
     /// What draws at full resolution, even when the soft particles use a reduced target.
     pub(crate) fn has_drops(&self) -> bool {
-        !self.impacts.is_empty() || self.precipitation.is_some_and(|p| p.intensity > 0.0)
+        !self.clumps.is_empty() || self.precipitation.is_some_and(|p| p.intensity > 0.0)
     }
 
     pub(crate) fn rain(&self) -> f32 {
@@ -356,14 +358,14 @@ impl Effects {
         }
     }
 
-    /// Tyre impacts and falling drops or flakes over the scene with read-only depth.
+    /// Snow clumps and falling drops or flakes over the scene with read-only depth.
     pub(crate) fn draw_drops(&self, pass: &mut wgpu::RenderPass<'_>) {
         if !self.has_drops() {
             return;
         }
         pass.set_bind_group(0, &self.empty, &[]);
         pass.set_bind_group(1, &self.group[0], &[]);
-        self.impacts.draw(pass);
+        self.clumps.draw(pass);
         if let Some(precipitation) = self.precipitation {
             let count = ((NEAR_COUNT + FAR_COUNT) as f32 * precipitation.shower().clamp(0.0, 1.0)) as u32;
             pass.set_pipeline(&self.rain);

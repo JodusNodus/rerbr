@@ -219,7 +219,6 @@ pub(super) struct FrameUniform {
     bounce: crate::lamp_bounce::Uniform,
     /// The car's parts that move on their own, model space to stage space by slot ([`Renderer::set_part_matrix`]).
     parts: [[[f32; 4]; 4]; super::parts::PARTS],
-    wakes: [[f32; 4]; crate::particles::wheel_spray::impacts::WAVES],
 }
 
 /// The most stage lamps that light a frame, the nearest the eye ([`Renderer::street_lamps`]).
@@ -525,7 +524,6 @@ impl Renderer {
                 }),
                 bounce,
                 parts,
-                wakes: self.effects.impacts.waves,
             };
             *slot = uniform;
         }
@@ -554,7 +552,7 @@ crate::shader_check::wgsl_layout!(
         lamp_matrix, lamps, relight, relight_light, dusk, clouds, skylight, height_fog, car_body, car_probes,
         car_blend, moon,
         occlusion, ground_grid, day_sun, day_sky, moon_disc, cloud_shadow, car_dirt, car_wheels, car_soil, cabin, cabin_seen,
-        street_light, street, grass, bounce, parts, wakes
+        street_light, street, grass, bounce, parts
     }
 );
 

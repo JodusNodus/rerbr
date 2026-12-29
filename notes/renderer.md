@@ -1462,14 +1462,10 @@ swaps the `Predicate = on/off` parts and restarts the flare fade.
 
 ## Particles
 
-Experimental surface trials (ours, renderer only, 2026-12-29). `RERBR_SURFACE_TRIALS` takes `all` (default on the trial
-branch), `none` or comma-separated names. From the existing tyre contacts, `sheets` throws breaking fans of standing
-water, `wakes` bends both reflections in the puddle and `chunks` throws tumbling snow. Up to 16 fans, 12 wakes and
-192 clumps. `ruts` lights the sides of the gravel and snow marks, `scatter` shades the crests and hollows of the snow
-relief. Shapes, rates, timing and light response are guesses. RX 9060 XT, 1080p Ultra TAA, high reflections, GPU pass
-medians over 35 frames against 8324f4f58. Komarov Snow (Golf) and Sipirkakim (GC8) within 0.01 ms in each affected
-pass. In a Falstone puddle (GC8, live frame 6658) wakes moved opaque from 0.85 to 0.88 ms and reflections from 1.36
-to 1.40 ms. These are isolated samples, with the largest visible ripples in the larger puddle.
+Snow clumps (ours, `wheel_spray/clumps`, `effects/clumps`). On loose snow the tyres throw up to 192 tumbling
+clumps among the existing powder. Their speed follows the car and wheelspin, with gravity after launch. Rates,
+launch speeds, sizes, spin and appearance are guesses. Komarov Snow, Golf rear three-quarter, 1080p Ultra TAA,
+RX 9060 XT, 35-frame GPU medians for particles and rain 0.24 to 0.25 ms.
 
 `particles/` throws our built-in pools (`builtin.rs`), sprites drawn in code. `--no-particles`.
 

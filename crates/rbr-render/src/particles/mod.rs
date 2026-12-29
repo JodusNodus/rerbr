@@ -629,7 +629,7 @@ impl Drawn {
         let started = std::time::Instant::now();
         let from = self.particles.last.map_or(0, |(last, _)| last);
         self.particles.follow(playback, crate::camera::eye(view_projection));
-        renderer.set_impacts(&self.particles.wheel_spray.impacts);
+        renderer.set_clumps(&self.particles.wheel_spray.clumps);
         renderer.set_tyre_marks(&self.particles.tyre_marks.quads());
         let followed = started.elapsed();
         let work = self.particles.sim.take(|id| self.sprites.layer(id));

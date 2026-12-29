@@ -413,8 +413,6 @@ impl Context {
                         ("MIRRORS", f64::from(u8::from(key.mirror))),
                         ("LAMPS", f64::from(u8::from(key.lamps))),
                         ("LIT", f64::from(key.lit)),
-                        ("SNOW_SCATTER", f64::from(u8::from(crate::surface_trials::TRIALS.scatter))),
-                        crate::surface_trials::TRIALS.wake_override(),
                         ("INSIDE", key.inside.map_or(2.0, |inside| f64::from(u8::from(inside)))),
                         ("CABIN_SET", key.cabin_set.map_or(2.0, |set| f64::from(u8::from(set)))),
                         ("FRAME_KIND", key.frame.map_or(3.0, |frame| frame as f64)),
