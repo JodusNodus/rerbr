@@ -1460,6 +1460,15 @@ swaps the `Predicate = on/off` parts and restarts the flare fade.
 - Wheel and mud flap spatter (ours, `dirt::spatter`): parts named `e_wheel*` and `e_mudflap*` take the dirt colour as
   a film plus spots by the level. No brake dust: the rim is in the wheel's mesh.
 
+## Flowing water
+
+The river and pool (`stage::water`, `water.wgsl`) use a generated slope map at three scales. Averaging the
+stage's scroll in metres per second across coincident vertices and limiting drift between blends removes the
+triangle seams visible in the Playground ford. Wave spectrum, speed cap, drift, shelter and colours are guesses.
+High reflections with TAA alternate pairs of water rays (`ssr.wgsl`). Playground Golf chase in the ford,
+RX 9060 XT, 1080p Ultra, 45-frame GPU medians with the entry trial, blended draws 0.21 to 0.19 ms,
+high screen reflections 1.88 to 1.28 ms with TAA and 1.89 to 2.12 ms without it.
+
 ## Particles
 
 Water entry (trial, `wheel_spray/rivers`, `wheel_spray/sheets`, `effects/sheets.wgsl`). The front tyres throw

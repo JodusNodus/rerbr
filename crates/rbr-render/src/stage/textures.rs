@@ -2,9 +2,7 @@
 //! archives and loose folders, RSF fallbacks and texture packs.
 
 use super::mesh::{Image, Layer, Mesh, StageTexture};
-use super::{
-    read, Error, InteractiveInstance, Stage, TextureName, TextureRef, TextureSet, Wear, Weather, WATER_STAND_IN,
-};
+use super::{read, Error, InteractiveInstance, Stage, TextureName, TextureRef, TextureSet, Wear, Weather};
 use crate::parallel::in_parallel_with;
 use rbr_formats::rbz::{self, ZipArchive};
 use rbr_formats::{cars, dds, ini, rsf, stage_files, stage_textures};
@@ -224,12 +222,12 @@ impl Stage {
     }
 }
 
-/// The flowing water's stand-in texture, where one of `meshes` draws it.
+/// Only stages that draw flowing water need the ripple map.
 pub(super) fn fill_water(meshes: &[Mesh], textures: &mut BTreeMap<TextureRef, StageTexture>) {
     let water = TextureRef::water_stand_in();
     if meshes.iter().flat_map(|mesh| &mesh.draws).any(|draw| draw.state.textures.contains(&Some(water))) {
-        let request = "WATER_STAND_IN (stand-in; not the game's texture)".to_owned();
-        textures.insert(water, StageTexture { request, image: Some(Image::Solid(WATER_STAND_IN)), glow: None });
+        let request = "Water ripples (generated)".to_owned();
+        textures.insert(water, StageTexture { request, image: Some(Image::Dds(super::water::ripples())), glow: None });
     }
 }
 

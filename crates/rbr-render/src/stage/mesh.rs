@@ -772,11 +772,11 @@ pub(super) fn water_state() -> DrawState {
 }
 
 /// Water vertex declarations 29/30 (`ShaderManager.cpp`, `g_vsDecls[35]` / `[89]`) put position at
-/// byte 0, D3DCOLOR at 24, and TEXCOORD0 at 28. The flat texture supplies the stand-in colour and alpha.
-/// The declaration strides are 48 and 56 bytes. Only the flowing water reads the rest (`water_flowing` in
-/// `shader.wgsl`; the default water shader uses the position only): the normal at 12 (up in retail), the colour
+/// byte 0, D3DCOLOR at 24, and TEXCOORD0 at 28. The declaration strides are 48 and 56 bytes. Flowing water
+/// (`water_flowing` in `water.wgsl`) also takes the normal at 12 (up in retail), the colour
 /// (grey shade, alpha 0 at the banks in retail), the second layer's coordinates at 36 in `uv1`, and each layer's
-/// scroll (texture coordinates per second) in `uv2` and `specular`. The game scrolls the first layer by `key10`'s
+/// scroll in `uv2` and `specular` (`water::currents` converts texture coordinates per second to metres per second).
+/// The game scrolls the first layer by `key10`'s
 /// float pair and, in the 56-byte `WaterDoubleTexture.vso` only, the second by `key20`'s (`HH_KWaterRenderItems`
 /// 0x10030170 uploads the object's +0x48 and +0x50 pairs as `c85.yz` and `c86.yz`, the shaders add `c8x.x * c8x.yz`
 /// to `TEXCOORD0` and `TEXCOORD1`); `key40`'s pair (+0x58) is never uploaded.
