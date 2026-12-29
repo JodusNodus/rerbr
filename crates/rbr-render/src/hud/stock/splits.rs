@@ -1,5 +1,5 @@
 //! The split panels (`crate::hud::splits`): under the clock a row for the gap to the ghost (ours) and one for a passed
-//! split's time and difference; once the finish is passed the stage's result, its time with the penalties and the
+//! split's time and difference; once the race is over the stage's result, its time with the penalties and the
 //! difference to its reference over a table of the splits and the time: this run's, with `--saves` the stage record's
 //! and the personal best's (`CQRResultUI::Vf40` 0x5c3b10), and the differences; and a retired race's end page. The
 //! layout is ours.
@@ -20,10 +20,10 @@ const ROW: f32 = 24.0;
 const NAMES: f32 = 210.0;
 const COLUMN: f32 = 86.0;
 
-/// Whether `record` has an end page to show ([`page`]); a school drive has none: the lesson ends on its verdict
-/// panel (`super::school`).
+/// Whether `record` has an end page to show ([`page`]): once the race is over, as the car still drives from the finish
+/// line to the stage's end. A school drive has none: the lesson ends on its verdict panel (`super::school`).
 pub fn has_page(record: &Splits, school: bool) -> bool {
-    !school && (record.retired || record.finished || (record.over && record.standing.is_some()))
+    record.over && !school
 }
 
 /// Draws `record`'s result or end page over the top of `screen` ([`has_page`]); `page` is the race's end page once it
@@ -78,7 +78,7 @@ struct Line {
     cells: Vec<(String, Color32)>,
 }
 
-/// The stage's result, from the finish line on.
+/// The stage's result.
 fn result(painter: &Painter, screen: Rect, record: &Splits) {
     let n = record.splits.len();
     let line = |name, of: &str, splits: &dyn Fn(usize) -> Option<f32>, total: f32, colour: Color32| {
@@ -113,8 +113,7 @@ fn result(painter: &Painter, screen: Rect, record: &Splits) {
         .collect();
     let noted: f32 = notes.iter().map(|note| note.size().y + 5.0).sum();
     let height = 80.0 + 48.0 + noted + 12.0 + ROW * (lines.len() + 1) as f32 + 2.0;
-    let title = if record.over { "Stage result" } else { "Finish" };
-    let inner = panel(painter, screen, Vec2::new(width, height), title, ACCENT);
+    let inner = panel(painter, screen, Vec2::new(width, height), "Stage result", ACCENT);
 
     // The time, and at its right the difference to what it is measured against.
     let text = |at: Pos2, align: Align2, text: &str, font: FontId, colour: Color32| {
@@ -165,4 +164,16 @@ fn retired(painter: &Painter, screen: Rect, record: &Splits, page: Option<u32>) 
     let inner = panel(painter, screen, Vec2::new(380.0, 100.0), end_page_title(page), LAMP_ON);
     let line = format!("After {}. The stage has no time.", time_label(f64::from(record.race_time)));
     painter.text(inner.min, Align2::LEFT_TOP, line, FontId::new(15.0, regular()), DIM);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_result_waits_for_the_end_of_the_stage_past_the_finish_line() {
+        let finished = Splits { finished: true, ..Splits::default() };
+        assert!(!has_page(&finished, false), "over the road while the car drives on");
+        assert!(has_page(&Splits { over: true, ..finished }, false));
+    }
 }
