@@ -2,7 +2,7 @@
 //! (Gillespie ch. 4, Wong ch. 3: `m dv/dt = -(C_rr m g + 1/2 rho C_d A v^2)`, closed form), all-wheels-locked braking
 //! (`z = mu_k`, Gillespie ch. 3, Limpert) and the ideal brake distribution against the car's bias.
 
-mod validation_support;
+use crate::validation_support;
 use validation_support::*;
 
 use rerbr_car_contract::{CarControl, CarPhysics, GroundHit, SurfaceRead, WorldQuery};

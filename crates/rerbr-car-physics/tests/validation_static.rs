@@ -8,8 +8,8 @@
 //! equilibrium by the tyres: for the longitudinal case the wheels are locked by the brake (a static force on the
 //! tyre), for the lateral case the tyres' own lateral force.
 
-mod common;
-mod validation_support;
+use crate::common;
+use crate::validation_support;
 use validation_support::*;
 
 use rerbr_car_contract::{CarControl, CarPhysics};

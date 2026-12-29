@@ -1,5 +1,6 @@
 [package]
 name = "rerbr-car-physics"
+autotests = false
 version = "0.1.0"
 edition = "2021"
 description = "Our physical car (experimental): built from the car spec's core only, driving on the world through the car contract"
@@ -27,3 +28,6 @@ rerbr-contacts = { path = "../rerbr-contacts" }
 [lib]
 name = "rerbr_car_physics"
 path = "src/lib.rs"
+
+[[test]]
+name = "all"

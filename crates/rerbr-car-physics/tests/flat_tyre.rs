@@ -6,7 +6,7 @@ use rerbr_car_contract::{CarControl, CarPhysics};
 use rerbr_car_physics::support::FlatPlane;
 use rerbr_car_physics::Car;
 
-mod common;
+use crate::common;
 
 const DT: f32 = 1.0 / 720.0;
 const FREE: CarControl =

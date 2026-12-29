@@ -116,7 +116,7 @@ no_namespaces() {
 physics_outcomes() {
     local file=data/physics-outcomes.csv list=crates/rbr-recording/src/physics.rs was now moved
     scripts/checks-car.sh || { echo "they need the checks' car"; return 1; }
-    cargo test -j "$jobs" -q -p rerbr-car-physics --test outcomes || return 1
+    cargo test -j "$jobs" -q -p rerbr-car-physics --test all outcomes || return 1
     git cat-file -e "$base:$file" 2>/dev/null || return 0 # none locked at the base
     was=$(git show "$base:$list" | grep '^const PHYSICAL_VERSION') && now=$(grep '^const PHYSICAL_VERSION' "$list") ||
         { echo "no PHYSICAL_VERSION in $list"; return 1; }

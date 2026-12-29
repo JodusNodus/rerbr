@@ -4,7 +4,7 @@ Does our physical car (`crates/rerbr-car-physics`, with the tyre of `rerbr-tyre-
 mechanics? Each experiment drives the Golf II GTI 16V Group A spec (rerbr-cars' `cars/vw-golf-ii-gti-16v-gra`, tarmac
 variant, default tyres) on the flat plane and compares a result with a closed form from the literature, computed
 from the spec and the tyre's own curves, never from NGP. Tests: `crates/rerbr-car-physics/tests/validation_*.rs`
-(shared inputs in `tests/validation_support`); run `cargo test -p rerbr-car-physics --test validation_static` etc.
+(shared inputs in `tests/validation_support`); run `cargo test -p rerbr-car-physics --test all validation_static` etc.
 Findings are `#[ignore]` with the reason on the test (`--include-ignored` runs them).
 
 Each experiment has two expectations where they differ: **A**, the theory with the model's own geometry (does the

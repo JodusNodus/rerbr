@@ -2,7 +2,7 @@
 //! solver the importer measures its strut fits with (`rbr_ngp_car::linkage`, Newton's method on the upright's six
 //! freedoms), and the car built on it at rest, steered and damaged.
 
-mod common;
+use crate::common;
 
 use glam::{DVec3, Vec3};
 use rbr_car_spec::car::Car as SpecCar;

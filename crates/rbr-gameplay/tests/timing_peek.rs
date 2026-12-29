@@ -19,7 +19,7 @@ use rbr_recording::{read_f32, Frame, Frames};
 use std::fmt::Debug;
 use std::path::{Path, PathBuf};
 
-mod common;
+use crate::common;
 use common::{peeked_f32, peeked_u32, read};
 
 /// `PhysicsEngine.MaxTimeStep` (`physics.lsp`, 0.0070), as `CDef` +0x1608c holds it.

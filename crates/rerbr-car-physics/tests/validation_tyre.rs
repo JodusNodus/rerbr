@@ -4,7 +4,7 @@
 //! library's default compound, steady state, on the flat plane's dry tarmac. The theory takes only the tyre's own
 //! small-slip stiffness and peak from the run (the brush model's two free parameters), nothing else.
 
-mod validation_support;
+use crate::validation_support;
 use validation_support::*;
 
 const V: f32 = 20.0;

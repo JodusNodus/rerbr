@@ -6,7 +6,7 @@
 
 use rbr_formats::{lsp, prime_lsp, rbz};
 
-mod common;
+use crate::common;
 
 #[test]
 fn builtin_matches_retail() {

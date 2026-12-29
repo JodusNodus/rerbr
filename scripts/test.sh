@@ -15,6 +15,7 @@ most=
 if [ "${1:-}" = --compat ]; then
     shift
     most=6
+    export RUST_TEST_THREADS=${RUST_TEST_THREADS:-$most} # a program holds all of a crate's data tests
     source scripts/dev-env.sh
 else
     source scripts/test-data-env.sh

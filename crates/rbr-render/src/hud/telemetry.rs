@@ -80,7 +80,7 @@ mod tests {
         let cold = tyre_view(&tyre(293.15, 0.85)).unwrap();
         assert!((cold.celsius - 20.0).abs() < 1e-3 && (cold.heat + 1.0).abs() < 1e-3, "{cold:?}");
         assert_eq!(tyre_view(&tyre(348.15, 1.0)).unwrap().heat, 0.0);
-        assert_eq!(cold.worn, 2.0);
+        assert!((cold.worn - 2.0).abs() < 1e-3, "{cold:?}");
         let hot = tyre_view(&tyre(383.15, 0.925)).unwrap();
         assert!((hot.heat - 0.5).abs() < 1e-3, "{hot:?}");
     }

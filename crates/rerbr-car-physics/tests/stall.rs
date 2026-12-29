@@ -7,7 +7,7 @@ use rerbr_car_contract::{CarControl, CarPhysics};
 use rerbr_car_physics::support::{placed_pose, FlatPlane};
 use rerbr_car_physics::Car;
 
-mod common;
+use crate::common;
 
 /// The live game's step, 1/720 s.
 const DT: f32 = 1.0 / 720.0;

@@ -1,0 +1,20 @@
+//! This crate's integration tests in one program: every program links the whole crate again. A test file is a module here.
+mod car_body_state;
+mod clutch_relock;
+mod collision_body_slots;
+mod collision_frontier;
+mod collision_solver;
+mod common;
+mod contact;
+mod detectors;
+mod drive_line_progress;
+mod entities_slots;
+mod exact_batch;
+mod ftol;
+mod load_car_grids;
+mod load_defs;
+mod load_spring_def;
+mod load_stage;
+mod ports_manifest;
+mod pure_car_support;
+mod pure_solid_support;
