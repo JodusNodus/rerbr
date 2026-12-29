@@ -882,7 +882,7 @@ impreza03 chase, 60 s each); now the install's bank has them all ("Ours for ever
 - The beds out on the stage (woods, spectators, rain: `LoopVoice::bed`) play in stretches from here and there in their recording, each
   faded into the next over 0.4 s (2026-12-29): the woods' 14 s of birds came round some 20 times a stage in the same order.
 - **A flat tyre** (2026-12-29; the physical car's alone, from TYR1's lost air and PEV1's rim loads. NGP cuts no tyre: its "lost" one is a worn tread,
-  which burst and ground here before). Six onboards with a flat, measured against the same car whole: at racing speed no change on tarmac
+  which burst and ground here before). Onboards with a flat, measured against the same car whole: at racing speed (three) no change on tarmac
   and 1 to 2 dB at 4 kHz on gravel, no beat down to 14 dB under the car; the bang is at the hit itself (one clip). After some 3 km the tyre is
   in rags: slow and off the throttle the car's sound swings with every turn of the wheel, 3 to 4 dB at 40-350 Hz and 4 to 8 dB over 1 kHz, a
   swish for half the turn and no slap (one clip, tarmac; none in five others). On the bare rim on gravel +3 to +6 dB, the most at 4 kHz (one car).
