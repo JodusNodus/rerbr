@@ -93,7 +93,7 @@
 //! `enabled = 0`, through the first SDL haptic device with a constant force). With `shifting = realistic` in
 //! the `[controls]` section the car is shifted as its gearbox is (`rbr_input::shifter`): `--car-gearbox
 //! synchro|dog|sequential` (synchro without it), an H-pattern by the direct gears, with the clutch or matched revs, a
-//! sequential one by the gear up and down actions, and `--grind-sound WAV` is the grind it plays (RBRControls' `Shifter_Error.wav`; silent without).
+//! sequential one by the gear up and down actions. The grind is built in.
 //! With `--screenshot`, the first frame (the image's step) is drawn, or with `--at N` the frame N payloads later (no keys
 //! pressed). From the stage start (`rbr-standalone --live --boot`), the game's start orbit replaces the view until the
 //! go (`rbr_render::views::start_orbit`). The live drive plays the car's sound
@@ -356,9 +356,7 @@ fn run() -> Result<(), String> {
     result
 }
 
-/// The live drive's sound (`--no-sound` turns it off): the car's FMOD bank when the community car has one, and the
-/// `--grind-sound`; the rain or snow the scene's (`Scene::precipitation`). With `offline`'s sample rate no device
-/// plays it (`--video`).
+/// The live drive's sound with the scene's precipitation. Offline video renders use the same mix.
 fn start_sound(
     args: &args::Args,
     data: &Data,
@@ -394,12 +392,6 @@ fn start_sound(
                 player.use_fmod(car);
             } else if let (Some(player), Some(path)) = (&mut player, fmod_bank) {
                 rbr_render::sound::use_fmod(player, path, volumes);
-            }
-            if let (Some(player), Some(path)) = (&mut player, &args.grind_sound) {
-                match std::fs::read(path).map_err(|e| e.to_string()).and_then(|b| rbr_render::sound::Wave::decode(&b)) {
-                    Ok(wave) => player.set_grind(wave),
-                    Err(e) => eprintln!("viewer: {}: {e}", path.display()),
-                }
             }
             player
         }

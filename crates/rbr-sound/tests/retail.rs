@@ -1,10 +1,9 @@
 //! The retail sound data every model plays (`RBR_DATA`, and `RBR_PATCH` for the 1.02 `audio.ini`): each car's bank
 //! loads, with the tyre, rumble, wetness, gravel-hit, off-road, impact, suspension, exhaust, fire and countdown samples and the co-driver's numbers and damage calls (the built-in
-//! voice's) decoded; the scripted events' samples; the service park's banks.
+//! voice's) decoded; the scripted events' samples.
 
 use rbr_formats::data::Data;
 use rbr_sound::data::CarBank;
-use rbr_sound::menu::{MenuBank, MenuMixer};
 
 #[test]
 fn every_car_bank_loads_with_the_codriver() {
@@ -25,22 +24,6 @@ fn every_car_bank_loads_with_the_codriver() {
         assert!(bank.codriver.damage[1..].iter().all(|w| w.rate > 0 && !w.samples.is_empty()));
         assert!(!bank.helicopter.samples.is_empty() && !bank.bird_hit.samples.is_empty());
     }
-}
-
-#[test]
-fn the_service_park_plays() {
-    let Some(data) = Data::from_env() else {
-        eprintln!("RBR_DATA is not set; skipped");
-        return;
-    };
-    let bank = MenuBank::load(&data).expect("menu bank");
-    assert_eq!(bank.park.iter().map(Vec::len).collect::<Vec<_>>(), [1; 6]);
-    let mut mixer = MenuMixer::new(bank, 44100, 1.0);
-    mixer.set_park(true);
-    let mut out = vec![[0.0; 2]; 44100 * 2];
-    mixer.render(&mut out);
-    let rms = (out[44100..].iter().map(|f| f[0] * f[0]).sum::<f32>() / 44100.0).sqrt();
-    assert!(rms > 0.01, "rms {rms}");
 }
 
 #[test]

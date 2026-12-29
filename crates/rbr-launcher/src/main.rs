@@ -110,8 +110,7 @@
 //! viewer, not the launcher, reads the inputs while driving. How the player shifts (`rbr_input::shifter::Shifting`)
 //! is set there too. Simplified: any gear at once with the game's clutch help, the automatic gears a switch. Realistic:
 //! the gearbox the car's spec states, else the one the Drive page's Gearbox row picks (sequential until picked;
-//! `[gearbox]` in the settings file), with no driver aids; the launcher passes it and the grind sample from
-//! RBRControls' folder in the game folder (`command::shifter_args`).
+//! `[gearbox]` in the settings file), with no driver aids. The viewer plays its built-in grind at the shifter's pitch.
 //!
 //! The menu's race options (`rbr_gameplay::race_options`): the Drive page's damage level, which also sets the
 //! outside-assistance penalty, and the driver aids the Controls page's shifting gives, passed as `rbr-standalone --damage`,

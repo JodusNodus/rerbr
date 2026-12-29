@@ -458,6 +458,7 @@ impl Mixer {
         let voice = |wave: &Wave| LoopVoice { wave: Arc::new(seamless(wave)), pitch: 1.0, ..LoopVoice::default() };
         let loops = BTreeMap::from([
             (Loop::Gearbox, voice(&bank.transmission)),
+            (Loop::Grind, voice(&crate::mechanical::grind(&bank.dog_rings))),
             (Loop::Diff, voice(&bank.transmission)),
             (Loop::Turbo, voice(&bank.turbo)),
             (Loop::Wind, voice(&bank.wind)),
@@ -1093,11 +1094,6 @@ impl Mixer {
             let pitch = pitch * vary_pitch * self.doppler;
             self.playing.push(Playing { pan, source, pitch, low_pass, ..Playing::new(wave, gain) });
         }
-    }
-
-    /// Swaps in the grind loop's prepared sample, returning what it replaces to drop after releasing the lock.
-    pub(crate) fn swap_grind(&mut self, prepared: Arc<Wave>) -> Option<LoopVoice> {
-        self.loops.insert(Loop::Grind, LoopVoice { wave: prepared, pitch: 1.0, ..LoopVoice::default() })
     }
 
     /// A loop's gain and pitch; the car's loops take their distance gain and side.

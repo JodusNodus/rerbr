@@ -235,9 +235,8 @@ pub struct Args {
     /// `--replay FILE`: the replay watched (`replay::expand`), its frames in place of the live drive.
     pub replay: Option<PathBuf>,
     pub ghost_weather: rbr_formats::ghost::Weather,
-    /// `--car-gearbox`: the car's gearbox for realistic shifting; `--grind-sound`: its grind.
+    /// `--car-gearbox`: the car's gearbox for realistic shifting.
     pub car_gearbox: Option<CarBox>,
-    pub grind_sound: Option<PathBuf>,
     /// `--car-lock DEG`: the car's lock-to-lock rotation (`rbr_input::wheel_rotation::car_degrees` of its setup), the
     /// wheel's when the rotation is per car.
     pub car_lock: Option<u16>,
@@ -365,7 +364,6 @@ impl Default for Args {
             replay: None,
             ghost_weather: Default::default(),
             car_gearbox: None,
-            grind_sound: None,
             car_lock: None,
         }
     }
@@ -379,7 +377,7 @@ pub const USAGE: &str = "usage: RBR_DATA=<install> [RBR_PATCH=<patch>] viewer [S
               --damage ZONE:VALUE,...  --crack CODE:INDEX,...
   drive:      --drive RECORDING  --at STEP  --at-periods N  --at-drive RECORDING  --live COMMAND... (the rest of the line)
               --bindings INI  --ghost FILE  --save-ghost FILE  --best-ghost FILE  --ghost-weather WORDS
-              --car-gearbox synchro|dog|sequential  --grind-sound WAV  --car-lock DEG
+              --car-gearbox synchro|dog|sequential  --car-lock DEG
               --save-replay FILE (with --live)  --replay FILE [ARGS...] (watches a replay, extras override)
   edit:       --edit FILE  (with --serve: a track-maker stage folder's track-1_M; the socket's `edit` command changes and
               saves the edits in FILE, the edits `rbr-track-maker build --edits` applies)
@@ -559,7 +557,10 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
             }
             "--car-gearbox" => a.car_gearbox = Some(flag.parsed("synchro, dog or sequential", CarBox::parse_arg)?),
             "--car-lock" => a.car_lock = Some(flag.number("degrees")?),
-            "--grind-sound" => a.grind_sound = Some(flag.path("a WAV")?),
+            // Old replay headers name the external grind sample. Always play the embedded one.
+            "--grind-sound" => {
+                flag.path("a WAV")?;
+            }
             "--debug-view" => {
                 debug_view = flag.parsed(&format!("a mode: {}", DebugView::MODES.join(", ")), DebugView::parse)?;
             }
@@ -876,6 +877,12 @@ mod tests {
             }
         }
         assert!(parse("--debug-view").is_err());
+    }
+
+    #[test]
+    fn old_grind_paths_in_replay_headers_leave_the_next_option_intact() {
+        let args = parse("track-54_E --grind-sound gone.wav --no-sound").unwrap();
+        assert!(!args.sound);
     }
 
     #[test]

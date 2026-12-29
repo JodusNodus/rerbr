@@ -8,7 +8,6 @@ use rbr_recording::pose::CarPose;
 pub use rbr_sound::context::{Group, Role};
 pub use rbr_sound::custom_codriver::Choice;
 use rbr_sound::custom_codriver::CustomCoDriver;
-pub use rbr_sound::data::Wave;
 use rbr_sound::places::Points;
 pub use rbr_sound::{Context, Events, Player, Scene, Sky, Volumes};
 

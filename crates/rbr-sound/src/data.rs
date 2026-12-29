@@ -86,7 +86,7 @@ const CABIN_RAIN: [&[u8]; 2] = [include_bytes!("../sounds/rain_light.wav"), incl
 /// `crate::suspension`, `crate::driveshafts`: transmission, turbo, blow-off, gear changes, driveshaft clunks, dog
 /// rings, exhaust pops, bangs, fire, ignition, cooler, squeaks; the gravel hits are the contact voices' [`GRUS`]).
 /// The ElevenLabs set.
-const WIND: &[u8] = set!("wind");
+pub(crate) const WIND: &[u8] = set!("wind");
 const BIRDS: [&[u8]; 7] = set!("bird"; 1 2 3 4 5 6 7);
 const HELICOPTER: &[u8] = set!("helicopter");
 const BIRD_HIT: &[u8] = set!("bird_hit");
@@ -94,9 +94,9 @@ const IGNITION: &[u8] = set!("ignition");
 const GEAR_CHANGES: [&[u8]; 3] = set!("gear"; 1 2 3);
 const TRANSMISSION: &[u8] = set!("transmission");
 const TURBO: &[u8] = set!("turbo");
-const BLOW_OFFS: [&[u8]; 3] = set!("blow_off"; 1 2 3);
-const DRIVE_SHAFTS: [&[u8]; 13] = set!("driveshaft"; 1 2 3 4 5 6 7 8 9 10 11 12 13);
-const DOG_RINGS: [&[u8]; 8] = set!("dogring"; 1 2 3 4 5 6 7 8);
+pub(crate) const BLOW_OFFS: [&[u8]; 3] = set!("blow_off"; 1 2 3);
+pub(crate) const DRIVE_SHAFTS: [&[u8]; 13] = set!("driveshaft"; 1 2 3 4 5 6 7 8 9 10 11 12 13);
+pub(crate) const DOG_RINGS: [&[u8]; 8] = set!("dogring"; 1 2 3 4 5 6 7 8);
 const EXHAUST_POPS: [&[u8]; 11] = set!("epop"; 1 2 3 4 5 6 7 8 9 10 11);
 const POPS: [&[u8]; 11] = set!("pop"; 1 2 3 4 5 6 7 8 9 10 11);
 const BANGS: [&[u8]; 6] = set!("bang"; 1 2 3 4 5 6);
@@ -120,12 +120,11 @@ pub struct GlassBank {
 
 impl GlassBank {
     pub fn embedded() -> Result<GlassBank, String> {
-        let all = |files: &[&[u8]]| files.iter().map(|b| Wave::decode(b)).collect::<Result<Vec<_>, _>>();
         let [light, heavy] = CABIN_RAIN.map(Wave::decode);
         Ok(GlassBank {
             motor: Wave::decode(WIPER_MOTOR)?,
-            wet: all(&WIPER_WET)?,
-            dry: all(&WIPER_DRY)?,
+            wet: waves(&WIPER_WET)?,
+            dry: waves(&WIPER_DRY)?,
             rain: [light?, heavy?],
         })
     }
@@ -141,6 +140,10 @@ pub(crate) fn mono(channels: usize, frame: impl Iterator<Item = f32>) -> f32 {
 pub struct Wave {
     pub rate: u32,
     pub samples: Vec<f32>,
+}
+
+pub(crate) fn waves(files: &[&[u8]]) -> Result<Vec<Wave>, String> {
+    files.iter().map(|b| Wave::decode(b)).collect()
 }
 
 impl Wave {
@@ -406,7 +409,7 @@ fn sound_def(ingame: &[rbr_formats::ini::Section], name: &str) -> SoundDef {
 }
 
 /// The game's `audio.ini` amps, else the 1.02 patch's (the retail disc has no `audio.ini`).
-pub(crate) fn amps(data: &Data) -> Result<Amps, String> {
+fn amps(data: &Data) -> Result<Amps, String> {
     let Some(ini) = data.resolve("audio.ini") else { return Ok(Amps::PATCH_1_02) };
     let bytes = std::fs::read(&ini).map_err(|e| format!("{}: {e}", ini.display()))?;
     Ok(Amps::read(&audio::parse_ini(&bytes)))
@@ -502,7 +505,6 @@ impl CarBank {
     /// The bank of our embedded sounds (see [`load`]).
     pub(crate) fn without_audio_dat() -> Result<CarBank, String> {
         let embedded = |bytes: &[u8]| Wave::decode(bytes);
-        let all = |files: &[&[u8]]| files.iter().map(|b| Wave::decode(b)).collect::<Result<Vec<_>, _>>();
         // The 1.02 wiper timer path (`effects::Effects` without a glass model) reads the bank's wiper
         // array; the motor loop would pile up as a one-shot, so it takes one stroke's worth of the whir.
         let mut motor = Wave::decode(WIPER_MOTOR)?;
@@ -517,37 +519,37 @@ impl CarBank {
             }),
             transmission: embedded(TRANSMISSION)?,
             turbo: embedded(TURBO)?,
-            blow_off: all(&BLOW_OFFS)?,
-            gear_changes: all(&GEAR_CHANGES)?,
+            blow_off: waves(&BLOW_OFFS)?,
+            gear_changes: waves(&GEAR_CHANGES)?,
             surfaces: [
                 [embedded(ROLL_GRAVEL)?, embedded(SKID_GRAVEL)?],
                 [embedded(ROLL_TARMAC)?, embedded(SKID_TARMAC)?],
                 [embedded(ROLL_SNOW)?, embedded(SKID_SNOW)?],
             ],
-            offroad: all(&OFFROAD)?,
+            offroad: waves(&OFFROAD)?,
             rumble: embedded(RUMBLE)?,
             wetness: embedded(WETNESS)?,
             grass: embedded(GRASS)?,
             brush: embedded(BRUSH)?,
-            grus: all(&GRUS)?,
-            grus_inside: all(&GRUS_INSIDE)?,
-            squeaks: all(&SQUEAKS)?,
-            bottomings: all(&THUDS)?,
-            drive_shafts: all(&DRIVE_SHAFTS)?,
-            exhaust_pops: all(&EXHAUST_POPS)?,
-            pops: all(&POPS)?,
-            bangs: all(&BANGS)?,
+            grus: waves(&GRUS)?,
+            grus_inside: waves(&GRUS_INSIDE)?,
+            squeaks: waves(&SQUEAKS)?,
+            bottomings: waves(&THUDS)?,
+            drive_shafts: waves(&DRIVE_SHAFTS)?,
+            exhaust_pops: waves(&EXHAUST_POPS)?,
+            pops: waves(&POPS)?,
+            bangs: waves(&BANGS)?,
             fire: embedded(FIRE)?,
             ignition: embedded(IGNITION)?,
-            dog_rings: all(&DOG_RINGS)?,
+            dog_rings: waves(&DOG_RINGS)?,
             cooler: embedded(COOLER)?,
             wiper: [motor, embedded(WIPER_WET[0])?, embedded(WIPER_WET[1])?],
             glass: GlassBank::embedded()?,
-            ranged: all(&RANGED)?,
-            crash: [all(CRASH[0])?, all(CRASH[1])?, all(CRASH[2])?, all(CRASH[3])?],
+            ranged: waves(&RANGED)?,
+            crash: [waves(CRASH[0])?, waves(CRASH[1])?, waves(CRASH[2])?, waves(CRASH[3])?],
             codriver: CoDriverBank::builtin()?,
             wind: embedded(WIND)?,
-            birds: all(&BIRDS)?,
+            birds: waves(&BIRDS)?,
             siren: embedded(crate::extras::Extra::AirHorn.bytes())?,
             helicopter: embedded(HELICOPTER)?,
             bird_hit: embedded(BIRD_HIT)?,

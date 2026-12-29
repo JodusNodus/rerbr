@@ -13,7 +13,7 @@ use rbr_gameplay::crt::CrtRand;
 use rbr_gameplay::markers::MarkerSettings;
 use rbr_gameplay::race_options::{DriverAids, RaceOptions};
 use rbr_gameplay::weather::{self, Draws, Preset, Weather};
-use rbr_input::shifter::{CarBox, Shifting};
+use rbr_input::shifter::Shifting;
 use rbr_recording::replay;
 use rbr_render::car::LightPod;
 use rbr_render::hud;
@@ -285,23 +285,6 @@ pub fn replay_args(home: &Path, stage: &str) -> Vec<String> {
     let stage: String = name.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
     let path = home.join("replays").join(format!("{stamp}-{stage}.rrp"));
     vec!["--save-replay".to_owned(), path.display().to_string()]
-}
-
-/// The viewer's arguments for realistic shifting: the car's gearbox (`--car-gearbox`) and the grind from
-/// RBRControls' folder in the game folder `root`, `Shifter_Error.wav` (or the `.wav.sample` RBRControls ships it
-/// as; `--grind-sound`).
-pub fn shifter_args(gearbox: CarBox, root: &Path) -> Vec<String> {
-    let mut args = vec!["--car-gearbox".into(), gearbox.arg().into()];
-    if root.as_os_str().is_empty() {
-        return args;
-    }
-    let dir = root.join("Plugins").join("RBRControls");
-    let grind =
-        ["Shifter_Error.wav", "Shifter_Error.wav.sample"].map(|n| dir.join(n)).into_iter().find(|p| p.is_file());
-    if let Some(wav) = grind {
-        args.extend(["--grind-sound".into(), wav.display().to_string()]);
-    }
-    args
 }
 
 /// What a launch drives: the car, its tyre and setup (`None` leaves `--tyre` and `--setup` out), and the rally
@@ -639,7 +622,7 @@ impl Form {
         if self.bindings.shifting == Shifting::Realistic {
             // The driver's own clutch and gears.
             options.aids = DriverAids { auto_gears: false, gear_guard: false, neutral_lock: false, clutch_help: false };
-            viewer_extra.extend(shifter_args(self.gearboxes.for_car(car), Path::new(&self.game_root())));
+            viewer_extra.extend(["--car-gearbox".to_owned(), self.gearboxes.for_car(car).arg().to_owned()]);
         }
         // A circuit session has no pace notes unless the Circuit page asks for them: no voice, no symbols, no stack.
         let notes = !self.catalog.map(stage.map).is_some_and(catalog::Map::free_roam)
@@ -886,12 +869,11 @@ mod tests {
     use crate::graphics_page::Quality;
     use crate::pages::Choice;
     use crate::physics::PhysicsProfile;
-    use crate::settings::{load, read_settings, Fog, Rain, Settings, TyreSet, SEQUENTIAL};
+    use crate::settings::{load, read_settings, Fog, Rain, Settings, TyreSet};
     use crate::sound_page::Sound;
     use crate::{test_start as start, Start, SETTINGS_FILE};
     use rbr_gameplay::race_options::{DamageLevel, DriverAids};
     use rbr_gameplay::weather::Season;
-    use rbr_input::shifter::Engagement;
     use rbr_render::glass::model::Switch;
     use rbr_render::hud::layout::Layout;
     use rbr_render::hud::pace::{CardMode, PaceCard};
@@ -1616,21 +1598,6 @@ mod tests {
         std::fs::remove_dir_all(&tmp).unwrap();
     }
 
-    /// Realistic shifting takes the car's gearbox and the grind from RBRControls' folder.
-    #[test]
-    fn shifter_args_read_the_grind() {
-        let root = crate::test_dir("command-shifter");
-        let dir = root.join("Plugins").join("RBRControls");
-        std::fs::create_dir_all(&dir).unwrap();
-        let dog = CarBox { engagement: Engagement::Dog, sequential: false };
-        assert_eq!(shifter_args(dog, &root), ["--car-gearbox", "dog"]);
-        assert_eq!(shifter_args(SEQUENTIAL, Path::new("")), ["--car-gearbox", "sequential"]);
-        std::fs::write(dir.join("Shifter_Error.wav.sample"), []).unwrap();
-        let grind = dir.join("Shifter_Error.wav.sample").display().to_string();
-        assert_eq!(shifter_args(dog, &root), ["--car-gearbox".to_owned(), "dog".into(), "--grind-sound".into(), grind]);
-        std::fs::remove_dir_all(&root).unwrap();
-    }
-
     /// The soft tyre where the road and the start are cool, the medium or hard where they are hot; what the standalone is
     /// told follows the start, never under the air's.
     #[test]
@@ -2001,8 +1968,8 @@ mod tests {
             for (path, tag) in [(&data, "<data>"), (&patch, "<patch>"), (&ngp, "<ngp>"), (&rsf, "<rsf>")] {
                 case = case.replace(path.as_str(), tag);
             }
-            // What the install ships: a pack is its folder or its zip, the grind sound a `.wav` or a `.wav.sample`.
-            case = case.replace(".zip\n", "\n").replace(".wav.sample", ".wav");
+            // A pack is installed as a folder or a zip.
+            case = case.replace(".zip\n", "\n");
             // The replay's name carries the start's nanoseconds: keep the stage, drop the time.
             if let Some(at) = case.find("--save-replay\n") {
                 let start = at + "--save-replay\n".len();

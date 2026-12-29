@@ -355,8 +355,6 @@ grass,relief,wet,windscreen
 10O_N_lightsnow_heavycloud
 --car-gearbox
 sequential
---grind-sound
-<rsf>/Plugins/RBRControls/Shifter_Error.wav
 --codriver-mod
 <here>/codrivers/Built-in
 --codriver-voice

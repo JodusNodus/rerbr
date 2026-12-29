@@ -1,7 +1,6 @@
 //! Renders the service park's ambience (`rbr_sound::menu`) to a stereo WAV, offline: `menu OUT [SECONDS] [VOLUME]`
-//! (defaults 30 s and 1). `RBR_DATA` (and `RBR_PATCH` for `audio.ini`).
+//! (defaults 30 s and 1).
 
-use rbr_formats::data::Data;
 use rbr_sound::menu::{MenuBank, MenuMixer};
 
 fn main() -> Result<(), String> {
@@ -10,9 +9,8 @@ fn main() -> Result<(), String> {
     let number =
         |i: usize, default: f32| rest.get(i).map_or(Ok(default), |s| s.parse::<f32>().map_err(|e| e.to_string()));
     let (seconds, volume) = (number(0, 30.0)?, number(1, 1.0)?);
-    let data = Data::from_env().ok_or("RBR_DATA is not set")?;
     let rate = 44100;
-    let mut mixer = MenuMixer::new(MenuBank::load(&data)?, rate, volume);
+    let mut mixer = MenuMixer::new(MenuBank::embedded()?, rate, volume);
     mixer.set_park(true);
     let spec =
         hound::WavSpec { channels: 2, sample_rate: rate, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };

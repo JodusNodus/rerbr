@@ -46,6 +46,7 @@ mod flat;
 pub mod fmod;
 pub mod impact;
 pub mod loop_bank;
+mod mechanical;
 pub mod menu;
 pub mod mixer;
 pub mod places;
@@ -584,14 +585,6 @@ impl Player {
         self.swap(prepared, Mixer::swap_voice);
         custom.muted = self.models.codriver.muted;
         self.models.custom = Some(custom);
-    }
-
-    /// Gives the H-shifter's grind its sample (`Loop::Grind`). The seamless loop is built before taking the mixer
-    /// lock; only the swap runs under it.
-    pub fn set_grind(&mut self, wave: data::Wave) {
-        let prepared = Arc::new(crate::mixer::voices::seamless(&wave));
-        drop(wave);
-        self.swap(prepared, Mixer::swap_grind);
     }
 
     /// The H-shifter's grind at `pitch` (1 = the sample's rate), or silent.
