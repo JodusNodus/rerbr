@@ -111,7 +111,7 @@ impl Ground {
 }
 
 /// The barycentric weights of `(x, y)` in the triangle's projection on the ground plane, or `None` outside it.
-fn barycentric(c: [[f32; 3]; 3], x: f32, y: f32) -> Option<[f32; 3]> {
+pub(super) fn barycentric(c: [[f32; 3]; 3], x: f32, y: f32) -> Option<[f32; 3]> {
     let d = (c[1][1] - c[2][1]) * (c[0][0] - c[2][0]) + (c[2][0] - c[1][0]) * (c[0][1] - c[2][1]);
     if d.abs() < 1e-9 {
         return None;

@@ -27,6 +27,7 @@ pub mod placed;
 #[cfg(test)]
 pub(crate) mod testing;
 mod textures;
+mod water;
 
 use mesh::{block_mesh, cell_bounds, face_mesh, interactive_mesh, object_mesh, start_pose, water_mesh};
 use textures::{texture_name, texture_names};
@@ -36,10 +37,6 @@ pub use mesh::{
     Sheen, StageTexture, Surface, Vertex, CLOSE_DISTANCE, LOD_BAND, LOD_DISTANCE, MIP_MAP_BIAS,
 };
 pub use placed::Placed;
-
-/// Flat RGBA fill for water while its retail texture keys remain unresolved. This is a viewer stand-in,
-/// not the game's water texture.
-pub const WATER_STAND_IN: [u8; 4] = [64, 150, 184, 112];
 
 /// The stage `viewer` opens when none is named.
 pub const DEFAULT_STAGE: &str = "track-10_O";
@@ -182,7 +179,7 @@ impl Sky {
 pub enum TextureSet {
     Stage,
     Car,
-    /// The renderer's flat water fill; not a retail texture.
+    /// The renderer's ripple map in place of the retail water textures.
     WaterStandIn,
     /// A stage specular map (`SpecularTexture<N>`), for slots 6 and 8.
     Specular,
@@ -532,9 +529,10 @@ pub fn load(maps: &Path, name: &str, selection: Selection) -> Result<Stage, Erro
     // The water map builds beside the stage (up to 2 s on the largest).
     std::thread::scope(|s| {
         let water = s.spawn(|| water_map(maps, name, selection));
-        let stage =
-            if btb::is_btb(name) { btb::load(maps, name, selection) } else { load_stage(maps, name, selection) };
-        Ok(Stage { water: water.join().ok().flatten(), ..stage? })
+        let mut stage =
+            if btb::is_btb(name) { btb::load(maps, name, selection) } else { load_stage(maps, name, selection) }?;
+        water::currents(&mut stage.meshes);
+        Ok(Stage { water: water.join().ok().flatten(), ..stage })
     })
 }
 

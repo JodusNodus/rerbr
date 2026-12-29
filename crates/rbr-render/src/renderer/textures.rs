@@ -4,9 +4,7 @@ use super::pipelines::cutout;
 use super::uniforms::ModeUniform;
 use super::DEPTH_FORMAT;
 use crate::gpu_util;
-use crate::stage::{
-    Address, DrawState, FaceRole, Highlight, Layers, Shade, Sheen, TextureRef, TextureSet, MIP_MAP_BIAS,
-};
+use crate::stage::{Address, DrawState, FaceRole, Highlight, Layers, Shade, Sheen, TextureRef, MIP_MAP_BIAS};
 use bytemuck::bytes_of;
 use rbr_formats::dds::{self, Format};
 use std::collections::BTreeMap;
@@ -157,7 +155,7 @@ pub(super) fn bind_key(state: &DrawState, views: &Views) -> BindKey {
         ground: state.ground,
         cutout: cutout(state),
         shade: state.shade,
-        water: state.textures[0].is_some_and(|t| t.set == TextureSet::WaterStandIn),
+        water: state.flowing_water(),
         specular: match state.specular.or(highlight.and_then(|h| h.map)) {
             Some(texture) if loaded.contains_key(&texture) => Source::Texture(texture),
             _ => Source::White,

@@ -218,3 +218,20 @@ fn fs_mist(@builtin(position) clip: vec4<f32>) -> @location(0) vec4<f32> {
     let near_cover = (1.0 - exp(-density * near)) * MIST_COVER;
     return vec4<f32>(to_linear(colour) * cover + (to_linear(lit) - to_linear(colour)) * near_cover, cover);
 }
+
+// Snow clumps and breaking water sheets share the launch record and lighting.
+struct Hit {
+    @location(0) origin: vec4<f32>,
+    @location(1) velocity: vec4<f32>,
+    @location(2) side: vec4<f32>,
+    @location(3) up: vec4<f32>,
+}
+
+fn spray_light(world: vec3<f32>, sun: f32, sky: f32) -> vec3<f32> {
+    let lamps = lamp_glow(lamps_at(world));
+    let direct = sun * sun_reach(world);
+    if (effects.day_sky.w > 0.0) {
+        return particle_daylight(sky, direct, lamps);
+    }
+    return to_linear(effects.ambient.rgb * sky + effects.sun_colour.rgb * direct + lamps);
+}
