@@ -54,8 +54,8 @@ pub const KX_OVER_KY: f64 = 1.4;
 /// 1.3-1.4 at Kx/Fz 39-46. The braking peak's slip bounds it: 1.1 puts it at κ 0.08, the band's floor; 1.2 gives
 /// 0.07 (and Kx/Fz 29.5, Kx/Ky 1.29).
 pub const HARD_KX_OVER_KY: f64 = 1.1 * KX_OVER_KY;
-/// Load exponent of the lateral peak force, Fy ~ Fz^N_MU_Y: ~0.87 from the
-/// Goodyear load sweep.
+/// Load exponent of the lateral peak force from the reference load up, Fy ~ Fz^N_MU_Y: ~0.87 from the
+/// Goodyear load sweep. Below it [`load_factor`] holds.
 pub const N_MU_Y: f64 = 0.87;
 /// Load exponent of the longitudinal peak force: the sets' longitudinal
 /// friction falls with load at 0.72 and 0.39 of the lateral rate (mean 0.55),
@@ -467,9 +467,21 @@ pub fn damp_weight(w: f64) -> f64 {
 /// NGP's tarmac surface class (a material's `+0x148`).
 pub const TARMAC_CLASS: u32 = 2;
 
+/// How much of its friction a tyre has at `over` times its reference load, for the peak force's load exponent `n`:
+/// `over^(n-1)` from the reference load up, and below it straight on along the slope there. The power alone runs away
+/// as a wheel gets light (1.20 of the 4 kN level at 1 kN and 1.31 at 0.5 across); four published road sets, linear in
+/// load, give 1.06-1.14 and 1.06-1.17 (`notes/gt86-replay.md`), this 1.10 and 1.11.
+pub fn load_factor(over: f64, n: f64) -> f64 {
+    if over < 1.0 {
+        1.0 + (1.0 - n) * (1.0 - over)
+    } else {
+        libm::pow(over, n - 1.0)
+    }
+}
+
 /// Friction magnitude of one axis at sliding speed `vs`: mu_k + (mu_s - mu_k)
 /// times the axis's `static_share`, at the sliding speed ([`friction_at`]), times the load sensitivity
-/// (Fz/Fz0)^(n-1) (`N_MU_Y` or `N_MU_X`), the tread's factor `temp_grip`, the damp level ([`damp_level`]) and the
+/// ([`load_factor`] of `N_MU_Y` or `N_MU_X`), the tread's factor `temp_grip`, the damp level ([`damp_level`]) and the
 /// `wet` loss; the wetness `w` lowers mu_k by its loss at the sliding speed and the wheel's `locked` share
 /// ([`wet_coulomb_loss`]). mu_s sets the adhesion ceiling and mu_k the sliding floor.
 #[allow(clippy::too_many_arguments)]
@@ -488,7 +500,7 @@ pub fn mu_axis(
 ) -> f64 {
     let sliding = mu_k * (1.0 - wet_coulomb_loss(vs, locked) * w);
     let base = friction_at(mu_s, sliding, static_share, vs);
-    base * libm::pow(fz / cal.fz0, n - 1.0) * temp_grip * damp_level(w) * wet
+    base * load_factor(fz / cal.fz0, n) * temp_grip * damp_level(w) * wet
 }
 
 /// What one steady-state evaluation reads.
@@ -809,6 +821,17 @@ mod tests {
         assert!(ice > 0.09 && ice < 0.23, "{ice}");
         assert!((low_mu_stiffness_factor(0.275) - 0.5).abs() < 1e-12);
         assert!(low_mu_stiffness_factor(0.5) < 1.0 && low_mu_stiffness_factor(0.5) > low_mu_stiffness_factor(0.1));
+    }
+
+    #[test]
+    fn a_light_wheel_grips_as_the_published_road_sets_and_a_loaded_one_by_the_power() {
+        let over_4_kn = |fz: f64| load_factor(fz / 4000.0, N_MU_Y);
+        assert!((1.06..=1.14).contains(&over_4_kn(1000.0)), "{}", over_4_kn(1000.0));
+        assert!((1.06..=1.17).contains(&over_4_kn(500.0)), "{}", over_4_kn(500.0));
+        assert_eq!(over_4_kn(8000.0), 2f64.powf(N_MU_Y - 1.0));
+        // No kink where the two meet.
+        let slope = |fz: f64| over_4_kn(fz + 1.0) - over_4_kn(fz);
+        assert!((slope(3999.0) - slope(4000.0)).abs() < 1e-7);
     }
 
     #[test]
