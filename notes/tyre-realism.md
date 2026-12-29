@@ -65,6 +65,64 @@ Ice: studs 0.77 static (inferred 0.45-0.95, likely 0.65); unstudded tyres near 0
   all four settings held it with about 6° of body sideslip, at 0.800 three did with about 10°. The speed and line
   alone cannot establish the peak of one tyre.
 
+## Cornering across the catalogue (Physical 0.1.59)
+
+[Tyre and car results](../data/tyre-corners.csv) cover the ten Pro and Classic types on 34 materials, including
+every reference in `Ground::reference` and every material in the range table. At 4 kN and 60 km/h, all 238 bounds
+on 119 pairs held. A blank in `metrics_in_range_table` means no published range here. Even the ten rows called
+measured are summer tyres on ice. None measures a WRC tyre directly.
+
+The car columns give the highest lateral g found with a 2021 i20 Coupe WRC over 140° at 28 m. The car took the
+tyre family's default setup, new tyres and a flat pad of that material. Two steering controllers used radial error
+and yaw rate, one also correcting sideslip. A speed search to 1 km/h required the car to hold within 0.8 km/h and
+0.7 m for the arc after settling for at least 2.5 s. Low grip needed longer settling and slower steering. Slides count.
+On 49, the 0.80 g run with dry tarmac tyres took 33° of body sideslip. These are speeds a driver held in the model.
+
+[WRC comparisons](../data/tyre-wrc-corners.csv) cover all six Pro types. The GPS logs in `~/rerbr-dev/wrc-telemetry`
+and `~/rerbr-dev/references/datasets/wrc-*-rally1-telemetry` carry no tyre, water depth or road material channel.
+Event reports below identify the tyre family and conditions. Individual compounds, depth and the game's material
+remain assumptions. Alternative rows reuse the same bends. Classic tyres, bare ice, grass and specific earth or
+stone depths lack an identified WRC comparison. Monza's winter tyres were [unstudded](https://press.pirelli.com/wrc-champions-to-be-crowned-on-home-ground-for-pirelli/).
+
+- Around local peaks of heading change over 1.6 s, fit 140° and 90° arcs separately within 6% of the angle,
+  at 35–100 km/h and 15–100 m radius. Reject GPS gaps over 0.61 s, radial scatter over 0.46 m, speed deviations
+  over 22.5% in fifths of the arc, and disagreement over 20% between v²/R and v times mean heading rate.
+  Group by event, conditions, turn direction and centres of the time windows within 25 m. Take one pass per
+  drive and the median per bend. The 119 long arcs and 944 shorter arcs overlap.
+- For each bend the pass nearest median g supplies the speed and radius. The i20, 2018 Yaris and 2019 Fiesta WRC
+  are proxies, including for Rally1. Apply the same pad tolerances as above. The second test changes speed to
+  give the heading estimate at that radius. The body channel is the absolute mean of accx/100 taken 0.2 s earlier.
+  The median maximum speed difference from the mean in fifths was 7.3 km/h over 140° and 6.5 over 90°. None of
+  the representative passes held both pad tolerances. The counts measure how hard a steady circle is for the model.
+  Real drivers change speed and line, and the flat pad lacks camber, cuts and crests.
+- [Spain, wet against dry](../data/tyre-spain-wet-dry.csv). Pair [Toyota's full wets in 2018](https://toyotagazooracing.com/release/2018/wrc/rd12-day3/)
+  with [2019 asphalt](https://toyotagazooracing.com/release/2019/wrc/rd13-day2/) by turn direction and nearest
+  midpoint within 25 m, once per bend. Compare the Yaris on 39 with wets and 37 with dry tyres at the wet pass's
+  radius. Median wet/dry g was 0.89 vs 0.80 in the model over 40 bends of 90°, 0.89 vs 0.81 over ten of 140°.
+  Tightening the match to 10 m gave 0.89 for the crews (35 bends). Latvala alone gave 0.90 (30 within 15 m).
+  Two dry years, 2019 and [2022](https://press.pirelli.com/rally-catalunya-domination-of-ogier-and-hard-tyres/),
+  gave 1.00 over 48 bends. Water depth and how near the limit each pass was remain unknown.
+- Spain 2019, gravel tyres on [La Fatarella's paved sections](https://www.rallyracc.com/2019/en/ss_la-fatarella.html).
+  The 25 bends of 90° gave 0.86 of the dry asphalt stages' median g by circle, 0.84 by heading and 0.82 by body
+  channel. The Yaris gave 0.79 over the same 25 radii. Roads differ between the crews' two sets. The surface split
+  uses [OpenStreetMap](https://www.openstreetmap.org/copyright) in `wrc-espana-2018-2019-mixed-asphalt/osm.json`
+  in the source library, requiring 95% agreement along the arc and 60 m beyond each end.
+- On the same assumed wet gravel (51), soft tyres held 2 of 43 [New Zealand](https://press.pirelli.com/new-zealand-rally-rovanpera-becomes-world-champion-on-scorpion-soft-tyres/),
+  1 of 13 [Estonia](https://press.pirelli.com/terenzio-testoni-the-versatility-of-the-soft-gravel-tyres-confirmed-on-the-first-day-of-rally-estonia/)
+  and 17 of 47 [Sardinia](https://press.pirelli.com/soft-scorpions-tame-the-mud-and-unexpected-water-splashes-at-the-sardinia-rally/)
+  90° targets. The heading test gave 6, 4 and 32. A single wet-gravel correction cannot be inferred.
+- [Sweden](https://press.pirelli.com/sweden-rally-studded-tyres-unique-choice-for-the-northernmost-race-of-the-season/)
+  gave 0.83 g by circle and 0.70 by heading across 52 bends of 90°. The i20 held 0.77 g on 101 and 0.81 on 117
+  at 28 m. The faster turns and braking below give a separate check.
+
+Other stage and tyre reports used in the table include [Finland](https://press.pirelli.com/scorpion-kx-soft-stars-on-opening-day-of-rally-finland/),
+[Sardinia 2022](https://press.pirelli.com/terenzio-testoni-the-tyre-strategy-aligns-with-the-days-expectations-excellent-reliability-proven-for-both-the-hard-and-soft-scorpions/),
+[Estonia on Saturday](https://press.pirelli.com/pirelli-imposes-the-soft-five-rule-on-rally-estonia/),
+[Ypres](https://press.pirelli.com/ypres-rally-belgium-saturday-under-the-banner-of-the-hard/),
+[Japan](https://press.pirelli.com/testoni-satisfactory-2022-season-for-pirelli-we-are-already-working-on-the-next-championship/),
+[Monte Carlo](https://press.pirelli.com/rallye-monte-carlo-ogier-and-soft-tyres-dominate-an-unprecedented-race/)
+and [Spain 2018](https://news.motorsport.michelin.com/en/articles/Loeb-Citroen-and-Michelin-return-to-their-winning-ways).
+
 ## Studded tyres on snow
 
 Rally1 cars in Sweden 2022 and 2023 (`~/rerbr-dev/hunt-analysis/scripts/snow_places.py`), with the drivers' and the
