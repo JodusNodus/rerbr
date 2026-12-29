@@ -22,8 +22,8 @@ name = "rbr_formats"
 path = "src/lib.rs"
 
 [features]
-# Builders of small disc images and cabinets for tests (`iso9660::fixture`, `installshield::fixture`): this crate's
-# tests and the launcher's.
+# For tests, here and in the crates above: builders of small disc images and cabinets (`iso9660::fixture`,
+# `installshield::fixture`) and the damaged-input loop (`damage`).
 fixture = []
 
 [dependencies]

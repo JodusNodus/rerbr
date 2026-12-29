@@ -12,6 +12,10 @@ pub use zip::read::ZipFile;
 pub use zip::result::ZipError as Error;
 pub use zip::ZipArchive;
 
+/// The most bytes deflate packs into one (a match of 258 bytes in two bits). A file that states more than its own size
+/// times this is damaged.
+pub const DEFLATE_MOST: usize = 1032;
+
 /// Opens an `.rbz` archive. Reading an entry to the end verifies its CRC-32.
 pub fn open(path: &Path) -> Result<ZipArchive<BufReader<File>>, Error> {
     ZipArchive::new(BufReader::new(File::open(path)?))

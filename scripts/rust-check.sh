@@ -1,6 +1,7 @@
 #!/bin/bash
-# The Rust checks a report or merge needs, in one run: the guide's rules (guide-check.sh), fmt --check, then clippy
-# -D warnings and the tests for the crates this change touches and the crates that depend on them. Niced,
+# The checks of every merge, in one run: the guide's rules (guide-check.sh), fmt --check, clippy -D warnings for the
+# crates this change touches and the crates that depend on them, and the touched crates' tests. The dependents' tests
+# and the driving gate are the daily check's (daily-check.sh), whose last result on main ends this one's output. Niced,
 # RUST_CHECK_JOBS cargo jobs (default three quarters of the CPUs, at least 4; memory, not the CPUs, bounds it: the run's
 # scope is capped, scripts/heavy.sh). The
 # test step builds the test targets (--tests: the lib, bins and tests, no examples, which clippy --all-targets checks;
@@ -10,25 +11,21 @@
 # The change is HEAD against its merge base with main (on main itself: against HEAD^1, the merge's first parent), or
 # against RUST_CHECK_BASE. A change to Cargo.toml or Cargo.lock checks every crate.
 # A base, diff or cargo tree that fails is a FAIL, not an empty change.
-# RUST_CHECK_ALL=1 checks every crate (the daily full run).
+# RUST_CHECK_ALL=1 checks and tests every crate (daily-check.sh).
 # Default checks use repository data. --compat loads dev.env for compatibility tests and input-session replays.
-# Usage: scripts/rust-check.sh [--direct | --batch] [--compat]
-# With --direct, checks only the crates directly touched by the diff (skipping reverse dependents). With --batch (a
-# merger's run per batch of merges into a long-lived branch): clippy over the touched crates and their dependents, the
-# tests of the touched crates only. Without flags (before merging to main): clippy and tests over both.
+# Usage: scripts/rust-check.sh [--direct] [--compat]
+# With --direct, clippy skips the dependents too.
 set -uo pipefail
 # One heavy run at a time, in its own memory-capped scope (scripts/heavy.sh).
 [ -n "${RBR_HEAVY:-}" ] || exec "$(dirname "$0")/heavy.sh" "$0" "$@"
 cd "$(dirname "$0")/.."
 compat=()
 direct=0
-batch=0
 while [ $# -gt 0 ]; do
     case $1 in
     --direct) direct=1 ;;
     --compat) compat=(--compat) ;;
-    --batch) batch=1 ;;
-    *) echo "usage: scripts/rust-check.sh [--direct | --batch] [--compat]" >&2; exit 2 ;;
+    *) echo "usage: scripts/rust-check.sh [--direct] [--compat]" >&2; exit 2 ;;
     esac
     shift
 done
@@ -163,17 +160,15 @@ else
     for crate in $(cut -d' ' -f1 <<<"$dependents" | grep -E '^(rbr|rerbr)-' | sort -u); do crates+=(-p "$crate"); done
 fi
 
-tested=(${crates[@]+"${crates[@]}"})
-[ "$batch" = 1 ] && tested=(${touched[@]+"${touched[@]}"})
 echo "scope: ${crates[*]:-no crates} against $(git rev-parse --short "$base")"
-[ "$batch" = 1 ] && echo "tests: ${tested[*]:-no crates}"
+echo "tests: ${touched[*]:-no crates}"
 check guide scripts/guide-check.sh "$base"
 check fmt cargo fmt --all --check
 if [ ${#crates[@]} -gt 0 ]; then
     check clippy cargo clippy -j "$jobs" "${crates[@]}" --all-targets -q -- -D warnings
 fi
-if [ ${#tested[@]} -gt 0 ]; then
-    check test env RBR_TEST_JOBS="$jobs" scripts/test.sh ${compat[@]+"${compat[@]}"} --tests "${tested[@]}" -- -q
+if [ ${#touched[@]} -gt 0 ]; then
+    check test env RBR_TEST_JOBS="$jobs" scripts/test.sh ${compat[@]+"${compat[@]}"} --tests "${touched[@]}" -- -q
 fi
 check no-rbr-physics no_rbr_physics
 check no-namespaces no_namespaces
@@ -204,5 +199,6 @@ if [ ${#compat[@]} -gt 0 ] && [ -n "${RBR_RECORDINGS:-}" ] && [ -d "$RBR_RECORDI
     check input_check bash -c input_sessions
 fi
 
+[ "${RUST_CHECK_ALL:-0}" = 1 ] || scripts/daily-check.sh --status
 [ $fail = 0 ] && echo "rust-check: PASS" || echo "rust-check: FAIL"
 exit $fail

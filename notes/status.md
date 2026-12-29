@@ -77,7 +77,7 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
 | Engine, transmission, turbo, pops | done | harness hook for `CEngine +0x101c` |
 | Tyres, suspension, impacts | done | run the frame finish read-only |
 | Wind, rain, ambient, scripted sounds | done | trace `E25Rain::Render90`; listen live |
-| Extras (ours, our set only: handbrake, brake squeal, fan, windows, loose bodywork, burst tyre and rim, mud, cabin air, rain outside, thunder, woods, crowd) | wired (`notes/sound.md` "Extras, cues and the frame context") | not judged by ear; whether NGP's status 4 is a flat tyre |
+| Extras (ours, our set only: handbrake, brake squeal, fan, windows, loose bodywork, burst tyre and rim, mud, cabin air, rain outside, thunder, woods, crowd) | wired (`notes/sound.md` "Extras, cues and the frame context") | not judged by ear |
 | Music | out | - |
 | Stage, sky, car rendering (our lighting only; the retail look removed 2026-12-03) | done | - |
 | HUD, messages, dash lamps, pace-note symbols, units | done | result page from a real finish |
@@ -149,6 +149,9 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
 What still holds, roughly newest first. Replaced or finished ones, whole: [decisions-archive.md](decisions-archive.md).
 A decision that replaces another moves the old one there in the same change.
 
+- 2026-12-29 (user): the checks are split by cost. Every merge runs `rust-check.sh`, never skipped; the driving gate and every
+  crate's tests run once a day on main and before a release (`daily-check.sh`). A driving regression can stand on main for up
+  to a day; a failed daily check is mended before anything else merges.
 - 2026-12-28 (user): `car.json` is read at version 5 only, what 0.1.0-alpha.12 and later release: a car of another version
   is refused with the reason and installed or converted again ([car-model.md](car-model.md)).
 - 2026-12-28 (user): the crash and contact tests of Physical drive the engine players drive (`Profile::PHYSICAL.engine`,

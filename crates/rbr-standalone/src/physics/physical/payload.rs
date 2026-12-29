@@ -126,6 +126,7 @@ pub(super) fn tyre_views(reports: &[Option<rerbr_tyre_model::tread::Report>; 4])
             grip: r.grip as f32,
             optimum: kelvin(r.optimum),
             wear: r.worn as f32,
+            lost: 0.0,
         })
     })
 }
@@ -164,9 +165,13 @@ impl Physical {
         rbr_recording::realtime::digest(&bytes)
     }
 
-    /// The TYR1 record's tyres (the HUD's temperatures and tread worn): see [`tyre_views`].
+    /// The TYR1 record's tyres: the HUD's temperatures and tread worn ([`tyre_views`]) and the air a cut let out.
     pub fn tyres(&self) -> [rbr_recording::tyre::Tyre; 4] {
-        tyre_views(&self.car.tread_reports())
+        let mut tyres = tyre_views(&self.car.tread_reports());
+        for (tyre, lost) in tyres.iter_mut().zip(self.car.tyre_deflation()) {
+            tyre.lost = lost;
+        }
+        tyres
     }
 
     /// The GBX1 record ([`Gearing::gearbox`] at the wheels now).

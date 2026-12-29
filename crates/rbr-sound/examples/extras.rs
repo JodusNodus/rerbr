@@ -16,8 +16,8 @@ use std::path::Path;
 
 use rbr_formats::data::Data;
 use rbr_recording::particles::CarDamage;
-use rbr_recording::sound::Sound;
-use rbr_sound::context::{Context, Controls, Damage, Group, Role};
+use rbr_recording::sound::{Flat, Sound};
+use rbr_sound::context::{Context, Controls, Group, Role};
 use rbr_sound::cues::{Cues, Step};
 use rbr_sound::data::CarBank;
 use rbr_sound::mixer::Mixer;
@@ -27,7 +27,7 @@ use rbr_sound::{Scene, Sky};
 const RATE: u32 = 44100;
 const DT: f32 = 0.01;
 
-/// One step of a scene: the car's speed (m/s) and place along x, what the cues read, and the step's impacts.
+/// One step of a scene: the car's speed (m/s) and place along x, what the cues read, and the step's impacts and flat tyres.
 #[derive(Default)]
 struct Moment {
     speed: f32,
@@ -37,6 +37,7 @@ struct Moment {
     rough: f32,
     tarmac: bool,
     impacts: Vec<CarDamage>,
+    flat: [Flat; 4],
 }
 
 /// Renders `seconds` of `scene` (a moment per step, by its time) to `out`, heard `inside` the car or from a camera
@@ -61,7 +62,8 @@ fn render(bank: &CarBank, out: &Path, seconds: f32, inside: bool, scene: impl Fn
         let car = [m.x, 0.0, 0.0];
         let listener = if inside { [m.x, 0.0, 1.0] } else { [m.x - 6.0, 0.0, 2.0] };
         let view = Scene { listener, car, inside, velocity: [m.speed, 0.0, 0.0], ..Scene::default() };
-        let at = Step { sound: &sound, impacts: &m.impacts, scene: &view, context: &m.context, sky: m.sky, dt: DT };
+        let (impacts, flat, context) = (&m.impacts[..], &m.flat, &m.context);
+        let at = Step { sound: &sound, impacts, flat, scene: &view, context, sky: m.sky, dt: DT };
         let distance = if inside { 1.0 } else { 6.3 };
         mixer.apply(&[
             Command::Inside(inside),
@@ -115,10 +117,13 @@ fn damage(t: f32) -> Moment {
         Vec::new()
     };
     let body = if (4.0..9.0).contains(&t) { 0.75 } else { 0.0 };
-    let tyres = [0, if t >= 10.0 { 4 } else { 0 }, 0, 0];
+    let mut flat = [Flat::default(); 4];
+    if t >= 10.0 {
+        flat[1] = Flat { lost: 1.0, rim: 2000.0 };
+    }
     let speed = if t < 15.0 { 25.0 } else { (25.0 - (t - 15.0) * 6.0).max(0.0) };
-    let context = Context { damage: Some(Damage { body, tyres }), ..Context::default() };
-    Moment { speed, context, rough: 0.2, tarmac: true, impacts, ..Moment::default() }
+    let context = Context { body, ..Context::default() };
+    Moment { speed, context, rough: 0.2, tarmac: true, impacts, flat, ..Moment::default() }
 }
 
 fn weather(t: f32) -> Moment {

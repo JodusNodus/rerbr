@@ -42,6 +42,7 @@ pub mod effects;
 pub mod engine;
 pub mod exhaust;
 pub mod extras;
+mod flat;
 pub mod fmod;
 pub mod impact;
 pub mod loop_bank;
@@ -75,6 +76,7 @@ use crate::driveshaft::DriveShafts;
 use crate::effects::Effects;
 use crate::engine::{EngineNoise, Rng};
 use crate::exhaust::Exhaust;
+use crate::flat::Flats;
 use crate::fmod::FmodCar;
 use crate::impact::Impacts;
 use crate::mixer::stage::Stage;
@@ -135,6 +137,7 @@ pub struct Models {
     /// The car sounds as a rally car recorded (ours, [`cabin`]): always in the game, off for 1.02's own sound to compare it with.
     pub cabin: bool,
     idle: cabin::idle::Idle,
+    flats: Flats,
     /// The car's engine by its spec, whose limiter the rally cabin's sound has; `None` without one.
     pub engine: Option<default_bank::EngineParams>,
     /// The frame's context ([`Models::set_context`]).
@@ -176,6 +179,7 @@ impl Models {
             fmod: None,
             cues: (!bank.extras.is_empty()).then(Cues::default),
             cabin: false,
+            flats: Flats::default(),
             idle: cabin::idle::Idle::default(),
             engine: None,
             context: Context::default(),
@@ -253,7 +257,7 @@ impl Models {
         out.extend(self.effects.step(sound, stopped, inside, precipitation, STEP, || rng.rand()));
         if let Some(cues) = &mut self.cues {
             let (impacts, context, sky) = (&inputs.impacts[..], &self.context, self.world.sky);
-            out.extend(cues.step(&cues::Step { sound, impacts, scene, context, sky, dt: STEP }));
+            out.extend(cues.step(&cues::Step { sound, impacts, flat: &inputs.flat, scene, context, sky, dt: STEP }));
         }
         calls.extend(fire);
         calls.iter_mut().for_each(|c| *c = ngp_call(*c));
@@ -285,7 +289,9 @@ impl Models {
             }
             // Our loops alone: another's bank has its own limiter.
             let engine = self.engine.as_ref().filter(|_| self.fmod.as_ref().is_some_and(|f| f.in_step));
-            let mut cabin = Command::Cabin(cabin::Step::new(sound, ngp, self.car.synchro, engine));
+            let mut step = cabin::Step::new(sound, ngp, self.car.synchro, engine);
+            self.flats.step(&inputs.flat, &mut step.wheels, STEP);
+            let mut cabin = Command::Cabin(step);
             self.fmod.iter().for_each(|f| f.mute(&mut cabin));
             out.push(cabin);
         }
@@ -300,6 +306,7 @@ impl Models {
             custom.reset();
         }
         self.car.doors_off = [false; 2];
+        self.flats = Flats::default();
         self.listener = None;
         if let Some(cues) = &mut self.cues {
             cues.restart();
@@ -790,16 +797,14 @@ mod tests {
                             (1, 1, inputs.sound.speed.to_bits(), 2f32.to_bits());
                     }
                     inputs.sound.strut_velocity = [0.2; 4];
+                    inputs.flat[2].lost = if step > 1000 { 1.0 } else { 0.0 };
                     if step % 4 == 0 {
                         models.set_context(Context {
                             controls: context::Controls {
                                 brake: 0.0,
                                 handbrake: f32::from(u8::from(step % 800 > 400)),
                             },
-                            damage: Some(context::Damage {
-                                body: 0.75,
-                                tyres: [0, 0, if step > 1000 { 4 } else { 0 }, 0],
-                            }),
+                            body: 0.75,
                             people: people.as_slice().into(),
                             ..Context::default()
                         });

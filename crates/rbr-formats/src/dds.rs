@@ -24,7 +24,7 @@ const PF_RGB: u32 = 0x40;
 
 /// Largest width or height accepted, in texels: the D3D9 maximum. Retail files are at most 2048 wide. Larger
 /// dimensions are corruption, and their block counts would overflow `usize` arithmetic below.
-const MAX_DIMENSION: u32 = 16384;
+pub const MAX_DIMENSION: u32 = 16384;
 
 /// Byte offsets within the header (from the start of the file).
 const OFFSET_HEIGHT: usize = 12;

@@ -151,29 +151,26 @@ and gitignored.
 
 ## Checks
 
-When the checks run and who runs them: `AGENTS.md`, "Checks: when and who". In short, `cargo check` and the touched
-tests while working. Run `scripts/gate.sh` on a finished worker branch that changes driving or its verification,
-and run `rust-check.sh --batch` and the gate once per integration batch. Before merging to main, run the full
-checks below.
-
-Before a merge, from the repository root:
+When the checks run and who runs them: `AGENTS.md`, "Checks: when and who". They are split by cost, from the repository
+root:
 
 ```sh
-scripts/rust-check.sh
-scripts/gate.sh
+scripts/rust-check.sh    # every merge
+scripts/daily-check.sh   # once a day on main, and on a release's commit
 ```
 
-It runs `cargo fmt --check`, clippy with `-D warnings` and the tests for the crates the change touches and the crates
-that depend on them, then prints PASS or FAIL. `--direct` checks only the directly touched crates for fast inner-loop
-iteration; `RUST_CHECK_ALL=1` checks every crate. It uses three quarters of the CPUs (`RUST_CHECK_JOBS` sets the
+`rust-check.sh` runs the guide's rules over the added lines (`scripts/guide-check.sh`), `cargo fmt --check`, clippy with
+`-D warnings` for the crates the change touches and the crates that depend on them, and the touched crates' tests, then
+prints PASS or FAIL and how main did in its last daily check. `--direct` leaves the dependents out of clippy too.
+`daily-check.sh` runs every crate's clippy and tests, the NGP gate and the driving gate, keeps the result for every
+worktree and, on a failure, lists the merges since the last pass. `rust-check.sh` uses three quarters of the CPUs (`RUST_CHECK_JOBS` sets the
 cargo jobs) and runs the test binaries side by side through `scripts/test.sh`, which also runs one crate's tests that
 way. Pass `scripts/test.sh -p <crate> [-- <filter>]` for core tests or add `--compat` before the crate arguments
 to load installed data. `scripts/compat-check.sh` runs the whole workspace with the configured data and checks
-published RSF input sessions when present. Use `scripts/rust-check.sh --compat` for the changed crates and their
-dependents. When the change touches `rbr-physics` or a crate it builds on, `rust-check.sh` also runs the NGP gate,
+published RSF input sessions when present. Use `scripts/rust-check.sh --compat` for the changed crates. When the change touches `rbr-physics` or a crate it builds on, `rust-check.sh` also runs the NGP gate,
 or says it skipped it when `dev.env` sets no `RBR_NGP_PHYSICS` or `RBR_RSF`.
 
-`rust-check.sh`, `gate.sh` and `test.sh` queue machine-wide on `scripts/heavy.sh`'s lock, one run at a time in a
+`rust-check.sh`, `daily-check.sh`, `gate.sh` and `test.sh` queue machine-wide on `scripts/heavy.sh`'s lock, one run at a time in a
 memory-capped scope; `scripts/heavy.sh --status` shows the run holding it and the runs waiting. Link it as `heavy` on
 your PATH to queue other projects' heavy runs on the same lock.
 
@@ -195,7 +192,7 @@ Some changes need more:
 | renderer, HUD, cameras, launcher | before and after captures (`viewer --screenshot`, `rerbr --screenshot DIR`); for the renderer the [reference shots](#reference-shots) |
 | sound | a short audio render |
 | a file format | a test that parses every retail file it covers |
-| Driving and stage changes | `scripts/gate.sh` checks the checks' car, a Golf, on Playground with the limits in `data/playground-gate.csv` and checks two mixed-loop traces for equality. It prints each metric that moved from its baseline in the same file; `--rebaseline` writes the measured values there after a deliberate change. |
+| A change meant to alter how the car drives, or the gate | `scripts/gate.sh` checks the checks' car, a Golf, on Playground with the limits in `data/playground-gate.csv` and checks two mixed-loop traces for equality. It prints each metric that moved from its baseline in the same file; `--rebaseline` writes the measured values there after a deliberate change. |
 | NGP port, its world or its step | `./dev ngp-gate [PACK]` replays the fixed Golf controls and compares the state with the Playground baseline. |
 
 ## Physics changes

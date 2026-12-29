@@ -741,6 +741,27 @@ mod tests {
     use std::io::Write;
 
     #[test]
+    fn damaged_files_never_panic() {
+        let mesh = crate::xwrite::write(&crate::xwrite::XMesh {
+            positions: &[[0., 0., 0.], [1., 0., 0.], [0., 0., 1.]],
+            normals: &[[0., 1., 0.]; 3],
+            uvs: &[[0., 1.]; 3],
+            triangles: &[[0, 2, 1]],
+            material: "road",
+        });
+        let materials = HashMap::from([("road".to_owned(), 0)]);
+        assert_eq!(mesh_of_x("road", &mesh, &materials).unwrap().indices.len(), 3);
+        rbr_formats::damage::never_panics(&mesh, &[0, 0x7f, 0xff], |b| drop(mesh_of_x("road", b, &materials)));
+        for encode in [rbr_image::encode, rbr_image::encode_bc7] {
+            let texture = encode(true, 4, 4, [200, 100, 50, 128].repeat(16));
+            rbr_formats::damage::never_panics(&texture, &[0, 0x7f, 0xff], |b| {
+                alpha(b);
+            });
+        }
+        rbr_formats::damage::never_panics(&[0; 128], &[0x7f, 0xff], |b| drop(crate::xform::parse(b)));
+    }
+
+    #[test]
     fn a_bc7_texture_is_classed_by_its_decoded_alpha() {
         let image = |texel_alpha: fn(usize) -> u8| {
             let rgba = (0..64 * 64).flat_map(|i| [90, 120, 60, texel_alpha(i)]).collect();

@@ -211,8 +211,8 @@ playback's controls, not the wheel's (CTL1 word 4, steering, differs: e2e2 19183
 
 ## Rust checks
 
-`scripts/rust-check.sh` runs fmt, clippy and tests for crates changed since the merge base with `main`, plus
-dependents. `--batch` tests the touched crates only. `RUST_CHECK_ALL=1` checks everything. The default tests
+`scripts/rust-check.sh` runs fmt, clippy and tests for crates changed since the merge base with `main`, clippy for their
+dependents too. `scripts/daily-check.sh` checks everything and runs both gates. The default tests
 run with repository data. `scripts/compat-check.sh` checks the whole workspace with data from `dev.env`,
 including the tests for retail and RSF content.
 

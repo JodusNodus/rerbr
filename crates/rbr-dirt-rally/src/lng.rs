@@ -91,6 +91,7 @@ mod tests {
         let lng = Lng::parse(&file).unwrap();
         assert_eq!((lng.get("lng_a"), lng.get("lng_b"), lng.get("lng_c")), (Some("Alpha"), Some("Beta"), None));
         assert!(Lng::parse(b"nope").is_err());
+        rbr_formats::damage::never_panics(&file, &[0, 0x7f, 0xff], |b| drop(Lng::parse(b)));
     }
 
     /// Over the DiRT Rally 2.0 install (`RBR_DIRT_RALLY_2`; skipped when unset): the English table's stage names.

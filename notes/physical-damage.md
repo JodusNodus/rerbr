@@ -390,9 +390,9 @@ spec rim size) runs as before (bit for bit) until it is cut:
 | Rim friction | by NGP's material class: 0.5 fallback, 0.45 gravel, 0.55 tarmac, 0.25 snow, 0.5 rock, 0.08 ice, 0.4 grass, times (1 - 0.3 wet); Coulomb smoothed below 0.3 m/s | G: aluminium and steel on dry asphalt 0.4-0.6, loose gravel a little less, snow and ice little |
 
 State: the puncture is the tyre part's eight floats (`0x3D04 + 0x20 w`) as the share of the pressure lost (`DamageState::tyre_deflation`), so the HUD (the part's level counts thresholds
-0.2 to 1.0 of the mean, 4 = lost), the sound's burst (when the level reaches lost) and the rim sound on tarmac, `--damage-out` and the end page see it; a service repair zeroes
+0.2 to 1.0 of the mean, 4 = lost), `--damage-out` and the end page see it; a service repair zeroes
 them. `--damage-in`: a carried deflation starts that tyre low and leaking on at 20 s; a restart gives the stage's start state back (carried or whole); level Off leaves the words and
-the tyres whole. Sparks (built, below) and the rim's sound beyond the burst cue are presentation.
+the tyres whole. The sound reads the lost air from TYR1 and the rims' loads from PEV1 (`notes/sound.md`, "A flat tyre").
 
 **Rim sparks** (`Car::rim_reads` -> `RimRead { load, point, velocity }`, `payload.rs` `rim_grinds`, PEV1 kind 7 `RimGrind`, `rbr-render` `particles/car.rs` `CarEffects::rim`). The wheel's rim load is the crushed layer's mean force over the step's
 hub substeps (`Tyre::rim_force`, summed only while the layer is squeezed, so a whole tyre costs nothing; capped at the wheel's normal load), 0 for a whole tyre and a wheel in the air; the contact point and its velocity over the ground
@@ -452,8 +452,7 @@ RSF's Chirdonhead (`track-22_N`), Realistic, 720 Hz, peaks as shares of the limi
 Measure these loads at the live step (`RERBR_DRIVE_HZ=720`): the headless 7 ms averages a landing's spike away. The table above is of the old input at 7 ms.
 Not compared: our car at NGP's race pace (`--race` does not take it).
 
-**Open (phase 4)**: the load rules are on (above); the hub's and rod's signs against an NGP drive; the `dt / GAME_STEP` repeat is exact for a load held, not for a spike one step long; the sound's puncture burst plays when the part's level reaches lost (a few seconds after the cut at
-tau 20 s), not at the cut; the loose tyre takes the flat factors (G); no random cuts (decision).
+**Open (phase 4)**: the load rules are on (above); the hub's and rod's signs against an NGP drive; the `dt / GAME_STEP` repeat is exact for a load held, not for a spike one step long; the loose tyre takes the flat factors (G); no random cuts (decision).
 
 ## Phase 5: tyre wear on grip (audit 2026-12-18; built 2026-12-24, 0.1.33)
 
