@@ -544,12 +544,13 @@ fn log_line(inputs: &Inputs, commands: &[Command], fmod: Option<&rbr_sound::fmod
     cells.extend([sound.engine_f32(1), sound.engine_f32(4), sound.speed].map(|v| v.to_string()));
     cells.extend(sound.strut_velocity.map(|v| v.to_string()));
     cells.extend(sound.dampers.map(|d| f32::from_bits(d[2]).to_string()));
-    // The cabin's ground: the wheels' mean share of loose stone and of snow, and the fastest slide.
+    // The cabin's ground: the wheels' mean share of loose stone and of snow, the fastest slide, and the wheels off it.
     let wheels = commands.iter().find_map(|c| if let Command::Cabin(step) = c { Some(step.wheels) } else { None });
     let wheels = wheels.unwrap_or_default();
     let mean = |of: fn(&Wheel) -> f32| wheels.iter().map(of).sum::<f32>() / 4.0;
     let slide = wheels.iter().fold(0.0, |most: f32, w| most.max(w.slide));
-    cells.extend([mean(|w| w.loose), mean(|w| w.snow), slide].map(|v| v.to_string()));
+    let air = inputs.sound.tyres.iter().filter(|wheel| wheel[0x17] == 0).count() as f32;
+    cells.extend([mean(|w| w.loose), mean(|w| w.snow), slide, air].map(|v| v.to_string()));
     cells.join(",")
 }
 
@@ -783,7 +784,7 @@ fn render(args: &Args, data: &Data, drive: Drive) -> Result<(), String> {
                 file,
                 "step,rpm,load,gearbox_gain,gearbox_pitch,diff_gain,diff_pitch,turbo_gain,turbo_pitch,wind_gain,wind_pitch,\
                  siren_gain,siren_pitch,tyres,rumble,wetness,surface,shots,fmod_wheel,fmod_trans,fmod_engine,fmod_gear,fmod_backfire,throttle,misfire,\
-                 speed,strut_0,strut_1,strut_2,strut_3,bump_0,bump_1,bump_2,bump_3,loose,snow,slide"
+                 speed,strut_0,strut_1,strut_2,strut_3,bump_0,bump_1,bump_2,bump_3,loose,snow,slide,air"
             )
             .map_err(|e| e.to_string())?;
             Some(std::io::BufWriter::new(file))
