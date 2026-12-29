@@ -311,7 +311,7 @@ const ECHO: f32 = 0.28;
 const ECHO_FROM: f32 = 8.0;
 
 /// The mixer's layers, for [`Mixer::solo`]: the engine stream, its reflections, the named loops (whine, turbo,
-/// wind, siren, helicopter, cooler, grind), the tyre surface loops, the rumble and wetness, an FMOD bank's mix, the
+/// wind, siren, helicopter, cooler), the tyre surface loops, the rumble and wetness, an FMOD bank's mix, the
 /// rain, the one-shots and the speech.
 pub const LAYERS: [&str; 9] = ["engine", "reflections", "loops", "tyres", "wheel", "fmod", "rain", "shots", "speech"];
 
@@ -422,7 +422,7 @@ fn loop_source(voice: Loop) -> Option<Source> {
         Loop::Diff => Some(Source::RearAxle),
         Loop::WiperMotor => Some(Source::Windscreen),
         Loop::Slide => Some(Source::Impact),
-        Loop::Engine | Loop::Wind | Loop::Siren | Loop::Helicopter | Loop::Grind | Loop::Grass | Loop::Brush => None,
+        Loop::Engine | Loop::Wind | Loop::Siren | Loop::Helicopter | Loop::Grass | Loop::Brush => None,
     }
 }
 
@@ -447,6 +447,16 @@ fn extra_source(extra: Extra) -> Option<Source> {
     match extra {
         _ if !matches!(extra.def().heard, Heard::Car { .. }) => None,
         Extra::CoolingFan => Some(Source::Engine),
+        Extra::GrindDog
+        | Extra::GrindSynchro
+        | Extra::BiteDog1
+        | Extra::BiteDog2
+        | Extra::BiteSynchro1
+        | Extra::BiteSynchro2
+        | Extra::BiteSynchro3
+        | Extra::BiteSynchro4
+        | Extra::EaseDog
+        | Extra::EaseSynchro => Some(Source::Gearbox),
         Extra::GlassHit | Extra::GlassCrack => Some(Source::Windscreen),
         // Which wheel or panel is not told.
         _ => Some(Source::Floor),
@@ -458,7 +468,6 @@ impl Mixer {
         let voice = |wave: &Wave| LoopVoice { wave: Arc::new(seamless(wave)), pitch: 1.0, ..LoopVoice::default() };
         let loops = BTreeMap::from([
             (Loop::Gearbox, voice(&bank.transmission)),
-            (Loop::Grind, voice(&crate::mechanical::grind(&bank.dog_rings))),
             (Loop::Diff, voice(&bank.transmission)),
             (Loop::Turbo, voice(&bank.turbo)),
             (Loop::Wind, voice(&bank.wind)),
@@ -1108,7 +1117,7 @@ impl Mixer {
             Loop::Grass | Loop::Brush => Some(Place::Tire),
             // Ours (`crate::impact`): at the car, as the impacts.
             Loop::Slide => Some(Place::Ranged),
-            Loop::Engine | Loop::Wind | Loop::Siren | Loop::Helicopter | Loop::Grind | Loop::WiperMotor => None,
+            Loop::Engine | Loop::Wind | Loop::Siren | Loop::Helicopter | Loop::WiperMotor => None,
         };
         let placed = place.map(|p| (self.placed(p), self.car_pan));
         // The wind heard in the car comes through the cabin, as the tyres' roar (ours); the body sliding rings the shell

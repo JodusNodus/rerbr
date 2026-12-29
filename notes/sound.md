@@ -14,8 +14,33 @@ carry formulas and constants. Detail: rbr-recomp `notes/sound.md`, `notes/marks-
   two-litre turbo four. This is a guess for a replaced slot. Co-driver packs remain selectable.
 - `Player::load_school` reads the English rally school speech from `audio.dat` on a lesson only. Outside the game,
   `CarBank::install_only` serves the listening page and explicit `rbr-sound --retail` or `--no-fmod` comparisons.
-- `mechanical.rs` builds the H-shifter grind from dog ring hits at a guessed 65 strikes/s, pitched by the shifter's
-  speed error and mixed under Gears. Old replay headers can still name an external WAV. The viewer ignores that path.
+- `grind.rs` plays the H-shifter's missed shift under Gears: a bite as the lever meets the gear, a loop while it is held
+  and the last strikes as it lets go. All are cut from six recordings of a real gearbox spun by hand and jammed into gear
+  (Freesound, CC0), as runs of tooth strikes in their recorded order and spacing (`scripts/make-grind-set.py`). A synth and
+  ElevenLabs loops, also one moved to the tone of RSF's `Shifter_Error.wav`, sounded made (user, 2026-12-29): no equaliser
+  or limiter on these. The strikes 26 ms apart and played at 0.82 for a dog box, 13.5 ms for a synchro, the contact rate
+  moving the playback rate by its 0.4th power, the 5 kHz shell in the car and the levels are guesses.
+  Old replay headers can still name an external WAV. The viewer ignores that path.
+- [HondaPro Kevin’s Civic Type R](https://www.youtube.com/watch?v=N_L3ClZraQQ) grinding into second at 6.7 and 16.4 s
+  has peaks near 250 and 320 Hz. In the two 260 ms windows from 6.73 and 16.35 s, 700–1400 Hz sits 23 and 22 dB below
+  180–350 Hz (Hann window, power summed by band). This guides the tone only. The cabin and engine are in the recording
+  and a rally dog box may differ. No audio from it is used.
+
+## Missed shifts on real cars
+
+The cabin microphone hears the engine, lever and case together. These gaps separate audible bursts during a shift.
+The tooth rate remains unknown. `~/rerbr-dev/references/grinds/` holds the
+measurements and offline listening sketches. Their levels, decay and variation are guesses.
+
+- Dog box, [Audi S2 missing fourth](https://www.youtube.com/watch?v=mp9V3aImHKg&t=13s). A low knock then a lighter tap,
+  with 3–7.1 kHz peaks at 14.036 and 14.106 s. Use the short pair for the attack. The rev flare belongs to the engine.
+- Synchromesh, [WRX STI into fourth](https://www.youtube.com/watch?v=sc0S5hUcDkg&t=44s). A sharp crunch with 2.5–7.9 kHz
+  peaks at 45.548 and 45.602 s. The owner reports a fourth gear and synchro replacement cured it.
+- Synchromesh, [TKO-600 missing third](https://www.youtube.com/watch?v=ppGTVLpDTk4&t=54s). Two longer scrapes with
+  1.5–7.1 kHz peaks at 55.924 and 56.149 s. The peaks are 225 ms apart in this attempt.
+- Timing checks only. The [Jerico H-pattern](https://www.youtube.com/watch?v=m8kd947Xi-Q&t=39s) recording clips heavily
+  and the engine masks much of the [PPG dog box](https://www.youtube.com/watch?v=q5fV9VbeR10&t=25s). A sustained
+  dog-box grind in a rally car is still unverified.
 
 ## Architecture
 
@@ -260,7 +285,7 @@ Every source is faithful except the divergences documented as ours in each modul
 - Realism (rally car): hotter in-car engine EQ, dog-box whine with coast whine, anti-lag crackle, sound limit 32.
 - Engine grains, whine smoothing, blow-off once per arming, software tyre path, gear-click edge, wipers per blade
   change, impact spacing, hard reflections, late-join countdown skip, retail fallbacks, own bird timer, siren at the
-  sphere, H-shifter grind: the source's module.
+  sphere: the source's module. H-shifter grind: `grind.rs`.
 - No music (user decision).
 - Limits of 1.02 lifted (user decision 2026-11-04): the engine follows the rpm to 20 000 (`engine::RPM_CEILING`; 1.02
   clamps at 9000, 0x731cd4), above the top bank only the firing period shortens; the co-driver speech queue is

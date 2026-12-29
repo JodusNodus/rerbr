@@ -217,7 +217,10 @@ impl App {
                     select_gear(&mut self.controls, gear);
                 }
                 if let Some(sound) = &mut self.sound {
-                    sound.grind(shifter.grind());
+                    sound.grind(shifter.grind().map(|pitch| match shifter.gearbox.engagement {
+                        shifter::Engagement::Dog => rbr_sound::Grind::Dog(pitch),
+                        shifter::Engagement::Synchro => rbr_sound::Grind::Synchro(pitch),
+                    }));
                 }
             }
             if let Some(feed) = &self.feed {
