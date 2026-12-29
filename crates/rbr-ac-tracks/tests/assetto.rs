@@ -64,11 +64,11 @@ fn complete_stage_preserves_axes_geometry_surface_and_timing() {
     let col = rbr_formats::col::parse(&rbr_btb::col::build(&track).unwrap()).unwrap();
     assert!(!col.cells.is_empty());
     assert!(report.max_cell_vertices <= 65536);
-    assert!(String::from(stage::convert(&input, &options).unwrap_err()).contains("exists"));
+    assert!(stage::convert(&input, &options).unwrap_err().contains("exists"));
     options.replace = true;
     stage::convert(&input, &options).unwrap();
     options.name = ".".into();
-    assert!(String::from(stage::convert(&input, &options).unwrap_err()).contains("folder name"));
+    assert!(stage::convert(&input, &options).unwrap_err().contains("folder name"));
     std::fs::remove_dir_all(root).unwrap();
 }
 

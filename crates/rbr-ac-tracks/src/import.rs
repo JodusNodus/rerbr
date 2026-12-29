@@ -4,7 +4,7 @@
 //! choosing the options a person would otherwise pick after a failure, and reports through a `Control`.
 //! Nothing here prints, reads the environment or exits the process.
 use crate::assetto::stage::{self, source_path, Input, Options, Report};
-use rbr_btb_writer::{control::Control, control::CANCELLED, stage::Error as Unwritten};
+use rbr_btb_writer::control::{Control, CANCELLED};
 use std::fmt;
 use std::path::{Path, PathBuf};
 
@@ -89,21 +89,12 @@ pub struct Request {
     pub replace: bool,
 }
 
-/// The options the import settled on, for the player to see.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Applied {
-    /// A closed AI loop without timing gates became a ReRBR circuit.
-    pub circuit: bool,
-    /// The road collision was smoothed because it overflowed a collision cell.
-    pub remesh: bool,
-    pub collision_corridor: f64,
-}
-
 #[derive(Debug)]
 pub struct Imported {
     pub folder: PathBuf,
     pub report: Report,
-    pub applied: Applied,
+    /// A closed AI loop without timing gates became a ReRBR circuit.
+    pub circuit: bool,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -138,8 +129,6 @@ impl From<String> for Error {
 const DRAW_CORRIDOR: f64 = 300.;
 const LOD: f64 = 1000.;
 const COLLISION_CORRIDOR: f64 = 75.;
-/// Smoothed road collision with a narrower corridor, which brings an oversized collision cell within the limit.
-const NARROW_COLLISION_CORRIDOR: f64 = 25.;
 
 /// Converts one layout into `request.out`. The stage appears whole or not at all.
 pub fn import(request: &Request, control: &Control) -> Result<Imported, Error> {
@@ -161,30 +150,17 @@ pub fn import(request: &Request, control: &Control) -> Result<Imported, Error> {
         Err(other) => return Err(Error::Unsupported(other)),
     };
     let name = request.name.clone().unwrap_or_else(|| request.layout.default_name());
-    let attempt = |remesh: bool| {
-        let collision_corridor = if remesh { NARROW_COLLISION_CORRIDOR } else { COLLISION_CORRIDOR };
-        let options = Options {
-            out: request.out.clone(),
-            name: name.clone(),
-            draw_corridor: DRAW_CORRIDOR,
-            collision_corridor,
-            lod: LOD,
-            replace: request.replace,
-            remesh,
-            surface_overrides: Default::default(),
-            control: control.clone(),
-        };
-        stage::convert(&input, &options).map(|report| Imported {
-            folder: report.folder.clone(),
-            report,
-            applied: Applied { circuit, remesh, collision_corridor },
-        })
+    let options = Options {
+        out: request.out.clone(),
+        name,
+        draw_corridor: DRAW_CORRIDOR,
+        collision_corridor: COLLISION_CORRIDOR,
+        lod: LOD,
+        replace: request.replace,
+        remesh: false,
+        surface_overrides: Default::default(),
+        control: control.clone(),
     };
-    match attempt(false) {
-        Err(Unwritten::CellLimit(_)) => {
-            control.say("a collision cell is over the limit; smoothing the road and narrowing collision");
-            Ok(attempt(true).map_err(String::from)?)
-        }
-        done => Ok(done.map_err(String::from)?),
-    }
+    let report = stage::convert(&input, &options)?;
+    Ok(Imported { folder: report.folder.clone(), report, circuit })
 }

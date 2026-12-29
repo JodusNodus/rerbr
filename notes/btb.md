@@ -158,6 +158,9 @@ stage, Sagen Sweden 2012 the slowest). `rbr_rx.dll` addresses are RVAs from the 
 - A converted stage (any `CollisionOnly` object) writes a cell that would wrap with each distinct (position, UV) once,
   in first-occurrence order, up to 65536 (about six times the faces of a shared mesh); the loader uses only the
   vertices' address. `col.rs` unit test; the 19 caches stay byte-identical.
+- A converted stage's region whose child holds more distinct corners than that is split further instead (`Node::settle`);
+  where one half of such a region is a leaf (stray triangles far off) the node becomes its other half, since no cell
+  holds a leaf's faces. Other stages keep the plugin's regions. Thizy converts whole at 637 cells, largest 45,978.
 - Map index (0x10021fa0): the mesh's first material name -> its `materials.ini` section -> the base name of `diffuseTexture`
   -> the first `mat.ini` `[MAP<i>]` whose `texture=` base name matches (case-insensitive). The material has no texture
   when `Textures.zip` lacks the file (Kuri Bush 1 `OBJ_RALLY`, Mattila `Blank_255_255_2555`) or it is a `.png` (Olocau

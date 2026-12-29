@@ -54,7 +54,7 @@ fn imports_a_layout_and_reports_progress() {
     let mut request = request(&tracks, &root.join("out"));
     let imported = import::import(&request, &control).unwrap();
     assert_eq!(imported.folder, root.join("out/AC_test"));
-    assert!(!imported.applied.circuit && !imported.applied.remesh);
+    assert!(!imported.circuit);
     assert!(imported.report.drawn_triangles > 0);
     let track = rbr_btb::track::Track::open(&imported.folder).unwrap();
     // The layout's menu picture is the stage's splash screen.

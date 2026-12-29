@@ -617,7 +617,7 @@ pub const CONVERSION_FILE: &str = "ac-conversion.json";
 
 /// Writes `input` to `options.out/options.name`, through a staging folder: a failed or cancelled conversion leaves
 /// nothing, a replaced one is swapped in whole.
-pub fn convert(input: &Input, options: &Options) -> Result<Report, stage::Error> {
+pub fn convert(input: &Input, options: &Options) -> Result<Report, String> {
     if options.name.is_empty() {
         return Err("--name must be one folder name".into());
     }
@@ -701,7 +701,7 @@ fn finish_runoff(line: &mut Line, finish: f64, ground: &Grid<'_>) -> Result<f64,
     Ok(line.length() - original)
 }
 
-fn build(input: &Input, options: &Options, folder: &Path) -> Result<Report, stage::Error> {
+fn build(input: &Input, options: &Options, folder: &Path) -> Result<Report, String> {
     // A circuit is the lap from its line, wrapped; a stage keeps 50 m before the start and 40 m past the finish.
     let from = if input.circuit { input.start } else { (input.start - 50.).max(0.) };
     let to = if input.circuit { input.finish } else { (input.finish + 40.).min(input.line.length()) };
@@ -988,7 +988,7 @@ fn build(input: &Input, options: &Options, folder: &Path) -> Result<Report, stag
     let (missing, along) = assembly::snap_to_ground(&mut line, &ground);
     let physics = rbr_btb_writer::surfaces::physics(along);
     if missing > line.points.len() / 100 {
-        return Err(format!("{missing}/{} driveline points have no collision within 3 m", line.points.len()).into());
+        return Err(format!("{missing}/{} driveline points have no collision within 3 m", line.points.len()));
     }
     // Keep the course's original arc distances: timing gates were projected onto that same polyline.
     options.control.say(&format!("collision heights set; {missing}/{} points without ground", line.points.len()));

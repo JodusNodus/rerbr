@@ -209,8 +209,8 @@ the line (`notes/btb.md` "Generated pacenotes"). Rallycross has none.
 
 - All 72 rally routes convert (before props and shading, 9 to 34 s each). Physics by the codes under the course:
   Finland, Greece, UK gravel; Germany and Col de Turini 01 routes 0 to 3 and 02 tarmac; Sweden and Turini 01 routes
-  4 and 5 snow. Panzerplatte 01 route_0 passes a cell's vertex limit (65538) at a 75 m collision corridor: the import
-  retries once at half.
+  4 and 5 snow. Panzerplatte 01 route_0 passes a cell's vertex limit (65538) at a 75 m collision corridor: such a cell
+  is split further (`notes/btb.md`, "Collision").
 - Driven headless (btb-autopilot): Ghymno 1 long ran 5.75 of 9.75 km through both splits, off at a gravel bank (GBK).
 
 ## Cross-checks

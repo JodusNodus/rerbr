@@ -3,35 +3,6 @@ use std::path::{Path, PathBuf};
 
 pub const MAX_CELL_VERTICES: usize = 65_536;
 
-/// Why a stage could not be written.
-#[derive(Debug)]
-pub enum Error {
-    /// A collision cell holds this many vertices, over [`MAX_CELL_VERTICES`]: a caller can retry with narrower collision.
-    CellLimit(usize),
-    Other(String),
-}
-
-impl From<String> for Error {
-    fn from(e: String) -> Error {
-        Error::Other(e)
-    }
-}
-
-impl From<&str> for Error {
-    fn from(e: &str) -> Error {
-        Error::Other(e.into())
-    }
-}
-
-impl From<Error> for String {
-    fn from(e: Error) -> String {
-        match e {
-            Error::CellLimit(n) => format!("collision cell has {n} vertices; narrow --collision-corridor"),
-            Error::Other(e) => e,
-        }
-    }
-}
-
 #[derive(Debug)]
 pub struct CellStats {
     pub cells: usize,
@@ -39,7 +10,7 @@ pub struct CellStats {
 }
 
 /// Validate the exact collision cells ReRBR builds, before a stage is used.
-pub fn check_cells(folder: &Path) -> Result<CellStats, Error> {
+pub fn check_cells(folder: &Path) -> Result<CellStats, String> {
     let track = rbr_btb::track::Track::open(folder)?;
     let col = rbr_formats::col::parse(&rbr_btb::col::build(&track)?).map_err(|e| format!("col: {e}"))?;
     let stats = CellStats {
@@ -50,7 +21,7 @@ pub fn check_cells(folder: &Path) -> Result<CellStats, Error> {
         return Err("BTB collision has no cells".into());
     }
     if stats.max_vertices > MAX_CELL_VERTICES {
-        return Err(Error::CellLimit(stats.max_vertices));
+        return Err(format!("collision cell has {} vertices", stats.max_vertices));
     }
     Ok(stats)
 }
@@ -91,11 +62,11 @@ pub struct Destination<'a> {
 
 /// Writes a stage into `<out>/<name>` through a staging folder: `build` fills the staging folder, a failed or
 /// cancelled conversion leaves nothing, a replaced stage is swapped in whole. Its result and the final folder.
-pub fn publish<T>(to: &Destination, build: impl FnOnce(&Path) -> Result<T, Error>) -> Result<(T, PathBuf), Error> {
+pub fn publish<T>(to: &Destination, build: impl FnOnce(&Path) -> Result<T, String>) -> Result<(T, PathBuf), String> {
     std::fs::create_dir_all(to.out).map_err(|e| e.to_string())?;
     let destination = to.out.join(to.name);
     if destination.exists() && (!to.replace || !destination.join(to.marker).is_file()) {
-        return Err(format!("{} exists; --replace only replaces stages {}", destination.display(), to.replaces).into());
+        return Err(format!("{} exists; --replace only replaces stages {}", destination.display(), to.replaces));
     }
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
     let staging = to.out.join(format!(".{}-stage-{}-{stamp}", to.prefix, std::process::id()));
@@ -112,7 +83,7 @@ pub fn publish<T>(to: &Destination, build: impl FnOnce(&Path) -> Result<T, Error
         std::fs::rename(&destination, &backup).map_err(|e| e.to_string())?;
         if let Err(e) = std::fs::rename(&staging, &destination) {
             let _ = std::fs::rename(&backup, &destination);
-            return Err(e.to_string().into());
+            return Err(e.to_string());
         }
         std::fs::remove_dir_all(backup).map_err(|e| e.to_string())?;
     } else {

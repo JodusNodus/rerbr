@@ -10,7 +10,7 @@ use crate::materials::{self, Extras};
 use crate::objects::Objects;
 use crate::pacenotes::{self, Note};
 use crate::road::Line;
-use crate::stage::{publish, Destination, Error};
+use crate::stage::{publish, Destination};
 use crate::{ini, surfaces, textures};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -220,16 +220,7 @@ pub fn convert(input: &Input, game: &dyn Game, options: &Options) -> Result<Repo
         prefix: game.prefix(),
         replaces: "this converter made",
     };
-    let write = |corridor: f64| publish(&to, |staging| build(input, game, options, corridor, staging));
-    let (report, folder) = match write(options.collision_corridor) {
-        // Dense collision (kerbs and walls) can pass a cell's vertex limit: once more, narrower.
-        Err(e @ Error::CellLimit(_)) => {
-            let narrow = options.collision_corridor * 0.5;
-            options.control.say(&format!("{}; collision narrowed to {narrow:.0} m", String::from(e)));
-            write(narrow)
-        }
-        done => done,
-    }?;
+    let (report, folder) = publish(&to, |staging| build(input, game, options, staging))?;
     Ok(Report { folder, ..report })
 }
 
@@ -239,12 +230,12 @@ pub const GRID_BEHIND: f64 = 3.7;
 /// come out just behind it, and the next step would count a lap.
 pub const SEAM_BEHIND: f64 = 1.;
 
-fn build(input: &Input, game: &dyn Game, options: &Options, corridor: f64, folder: &Path) -> Result<Report, Error> {
+fn build(input: &Input, game: &dyn Game, options: &Options, folder: &Path) -> Result<Report, String> {
     let control = &options.control;
     let Course { mut line, start, finish, from, origin } =
         Course::new(&input.line, input.start, input.finish, input.circuit);
     let draw = Corridor::new(&line, options.draw_corridor, 100.);
-    let collide = Corridor::new(&line, corridor, 25.);
+    let collide = Corridor::new(&line, options.collision_corridor, 25.);
 
     // Collision first: the driveline's heights, the stage's physics and the spawn come from it.
     let collision: Vec<&Triangle> = input.collision.iter().filter(|t| collide.contains(&t.pos)).collect();
@@ -254,7 +245,7 @@ fn build(input: &Input, game: &dyn Game, options: &Options, corridor: f64, folde
     let ground = Grid::new(collision.clone(), 4.);
     let (missing, along) = snap_to_ground(&mut line, &ground);
     if missing > line.points.len() / 100 {
-        return Err(format!("{missing}/{} driveline points have no collision within 3 m", line.points.len()).into());
+        return Err(format!("{missing}/{} driveline points have no collision within 3 m", line.points.len()));
     }
     let physics = game.physics(along);
     control.say(&format!("physics={physics}; {missing}/{} driveline points without ground", line.points.len()));
