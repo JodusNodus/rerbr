@@ -4,11 +4,12 @@
 //! for a new `PHYSICAL_VERSION` with it. A row with bounds is a decision: outside them nothing is written.
 use crate::common;
 
+use common::pad::Pad;
 use common::rig::{rig, rig_at};
 use rbr_car_spec::car::{Car as SpecCar, Driveline, Source};
 use rbr_car_spec::Layout;
-use rerbr_car_contract::{CarControl, CarPhysics, CarPose, GroundHit, SurfaceRead, WorldQuery};
-use rerbr_car_physics::support::{accelerate, brake_from_100, placed_pose, FlatPlane, STEP};
+use rerbr_car_contract::{CarControl, CarPhysics, CarPose};
+use rerbr_car_physics::support::{accelerate, brake_from_100, placed_pose, STEP};
 use rerbr_car_physics::{build_with, catalogue, defaults, BuildOptions, Car};
 use rerbr_tyre_model::catalogue::{by_name, of, types, Set};
 use rerbr_tyre_model::grip::Ground;
@@ -71,29 +72,6 @@ fn shape(name: &str, tag: u32) -> Vec<Row> {
         ]);
     }
     rows.into_iter().map(|(what, v)| row(format!("{name}: {what}"), v)).collect()
-}
-
-/// A flat road of one of the world's materials.
-struct Pad(u32);
-
-impl WorldQuery for Pad {
-    fn ground(&self, from: [f32; 3], dir: [f32; 3], len: f32) -> Option<GroundHit> {
-        let m = rbr_formats::world::material(self.0);
-        let hit = FlatPlane.ground(from, dir, len)?;
-        Some(GroundHit { surface_tags: [self.0; 2], wetness: m.water_factor(), soil_depth: m.soil_thickness(), ..hit })
-    }
-
-    fn surface(&self, tag: u32) -> SurfaceRead {
-        let m = rbr_formats::world::material(tag);
-        SurfaceRead {
-            class: m.class,
-            friction_static: m.friction_static(),
-            friction_kinetic: m.friction_kinetic(),
-            wetness: m.water_factor(),
-            soil_depth: m.soil_thickness(),
-            resistance: 0.0,
-        }
-    }
 }
 
 /// A car on the Pro tyres of `kind` on a pad: what it does at its limits.
