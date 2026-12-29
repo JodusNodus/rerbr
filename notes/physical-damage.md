@@ -14,10 +14,10 @@ physics to fit.
   over-rev health, the head gasket roll, hub and top-mount loads, gear wear per shift. Levels Off/Safe/Reduced/
   Realistic (thresholds 0/0.2/0.7/1.0). No punctures (NGP's "lost" tyre is tread wear).
 - Gameplay reads the handler's carried words (`rbr_gameplay::car_damage`: 64 zones, the part words, severities 0-5
-  by part id, wheel parts `101 + 20 w + part`): the HUD's car status (CDM1), the dents (DMG1), the damage sounds, the
+  by part id, wheel parts `101 + 20 w + part`): the HUD's car status (CDM1), the dents (CAR1's damage zones), the damage sounds, the
   service park's repairs (`repair.ini` times), `--damage-in/out`, the season save, the drivable gate.
-- Physical car, before phase 1: none. Hits became sound and particle emits only (`physical/payload.rs`, 1400 per m/s of
-  speed drop); CDM1 and DMG1 read the parked NGP car (always healthy). The Drive page's damage level reached the run but
+- Physical car, before phase 1: none. Hits became sound and particle emits only (1400 per m/s of
+  speed drop); CDM1 and the zones read the parked NGP car (always healthy). The Drive page's damage level reached the run but
   changed only the call-for-help penalty.
 
 ## Design
@@ -46,7 +46,7 @@ physics to fit.
 6. Punctures (ours, new physics): a tyre cut by a wheel impact over its carcass's limit (the rim load spike or a
    sharp-edge hit), deflating over seconds: radius, vertical stiffness and cornering stiffness fall, the rim touches
    at full deflation (rim on the road: its own friction, sparks, sound). The severity words are the wheel's tyre part.
-7. Outputs: CDM1 and DMG1 from this state, the drivable gate, the end page, `--damage-out`; the co-driver's damage
+7. Outputs: CDM1 and CAR1's damage zones from this state, the drivable gate, the end page, `--damage-out`; the co-driver's damage
    calls from the same emits as NGP's.
 
 ## Phases
@@ -186,13 +186,13 @@ at every level, 24000 impacts at two car factors with the unscaled hook too, `dr
 - **Zones: the car model's maps** (below), `ModelBody.zones` from `car_model_body` (the collision body `c_e_body`'s faces, its
   vertex samples and the two byte maps); the point goes to the model's frame by the hull fit's offset
   (`HullFit::offset`). The hull fit is the physical car's body already.
-- **Outputs**: DMG1 (the 64 zone floats) and CDM1 (the carried words) in `Picture::with_physical` from `Damage`; the end page,
+- **Outputs**: CAR1's 64 damage zones and CDM1 (the carried words) from `Damage` (`physical/state.rs`, `Picture::physical`); the end page,
   the school's verdict, `--damage-out` (live, and the headless physical autopilot) read `Live::carried_damage`/`drivable`
   (`Physical`'s damage where it has one, else NGP's handler); `--damage-in` is `Race::damage` into `Damage::new`; a restart
   restores the stage's start (`Physical::place`). `--damage-out` and (live) `--result-out` are taken by `--physics physical`
   (`args.rs`), `--damage-in` was; the launcher passes `--damage` for a physical drive (`command.rs`), and the service park
   and `--damage-in` are the championship's, which the physical car runs since 2026-12-18 (`physical-car.md`, "Championship"). The engine fire and the damage speech (code 8, the co-driver's call) reach
-  SND1's `fires` and `speech` from the same outcome as NGP's; the PEV1 `CSigCarDamage` emit keeps its proxy force (the
+  SIG1's `fires` and `speech` from the same outcome as NGP's; the PEV1 `CSigCarDamage` emit keeps its proxy force (the
   sound is tuned to it) and takes the best part's code and tag from the rules, so the glass cracks, and a hit that cracked
   or chipped a window emits below the sound's threshold too.
 - **Not carried**: the wheels' (+0x3c18) wear words in `CarriedDamage` stay as they came in, and (until phase 4) the tyres' (+0x3d04; they
@@ -293,8 +293,8 @@ the engine through the damage state after one.
 - **Not modelled**: the engine seizing (it stops as a dead engine does; with the `curve` engine a dead engine in neutral
   has no braking at all, a property of that model's stalled torque, not of this); intake temperature (the engine's input
   air stays its curve's, 293 K); the heat to the cabin, the turbo's oil and water cooling. The dash's and the sound's water read the
-  coolant (°C, `Physical::water`), so the gauge rises and the co-driver calls the heat over 120 °C as under NGP.
-- **Gauges**: the oil's temperature and its pressure (`EngineHeat::oil_pressure`) go to the dash (`Physical::oil`, DSH1).
+  coolant (`EngineHeat::coolant`), so the gauge rises and the co-driver calls the heat over 120 °C as under NGP.
+- **Gauges**: the oil's temperature and its pressure (`EngineHeat::oil_pressure`) go to the dash (CAR1's engine).
   The pressure is a read only: the bearings follow the supply, not it. The voltage is three states (`rest::volts`: 13.8
   charging, 12.4 stopped, 10.5 cranking), all over the battery lamp's 10 V.
 

@@ -27,7 +27,7 @@ $RBR_RECORDINGS/rsf/drive2 --attempt 5 --sections physics` (84084/84084). The 1.
 - `original/ngp/7.4.778/`: the package (`NGP.dll` sha256 `95b6dbf5...edaaa4`, `physics.rbz` `831cf121...0c4b27`).
   Its `physics.rbz` differs from retail only in `physics.lsp` (stock cars); NGP's own cars are in
   `ngp-data/physics.rbz`. NGP refuses non-NGP cars (reverse and first gear only).
-- Reverse is a negative gear row (`GearList01Gear -32`, GBX1 ratio -3.2): the NGP fill writes it negative from the core's
+- Reverse is a negative gear row (`GearList01Gear -32`, CAR1 ratio -3.2): the NGP fill writes it negative from the core's
   magnitude (`fill::write_gear_rows`). Spec cars filled before that (installed `car.json` namespaces: the Golf, AC cars)
   hold a positive row and drive forward in reverse under NGP until filled again (`live::tests::reverse`).
 - `original/ngp/cars-rsf/`: the 42 community NGP cars, one slot folder each (`common.lsp`, surface and `r_*` files,
@@ -305,7 +305,7 @@ NGP keeps the torque and gate and changes the curve and output (`car_body::ffb_c
 - After a hitch the stored force stays until the burst's last step (drive2/4: 0.4 s, ~300 steps); ours sends each
   step's own. EFF1's QPC is taken after the call returns (e2e2 step 9466, 16 ms: sends the `x` of step 826 = ours
   at 9456); sessions from the plugin of 2026-10-21 on hold the call's QPC (`qpc_call`).
-- Steering force travels in FFB1 (`rbr_recording::ffb`), not HUD2.
+- Steering force travels in FFB1 (`rbr_recording::ffb`), not CAR1.
 - Ours: the viewer's pause menu and end page hold the wheel at 0 (`Wheel::set_paused`): a step record already on its
   way when the process pauses would otherwise set the last driving force again.
 - Per car (ours, 2026-11-03): each car's own sensitivities live in the launcher settings' `[ffb_cars]`
@@ -553,7 +553,7 @@ force, paused or not. R at or above W (1050 car, 900 wheel): full lock at the wh
 `range` path only.
 
 `rev_lights` (ours, 2026-11-21, `rbr_input::wheel_lights`, `[ffb] rev_lights`, on by default; launcher Controls
-"Rev lights"): the wheel's five LEDs fill over the last 1500 rpm before SHF1's upshift point for the gear (the rev
+"Rev lights"): the wheel's five LEDs fill over the last 1500 rpm before CAR1's upshift point for the gear (the rev
 limit without one) and flash at 4 Hz past it; dark while paused, at the stage result and after the drive; every
 30 ms, written on a change. Linux: the wheel driver's LED class (`leds/*::RPM1`-`RPM5`, hid-lg4ff and new-lg4ff;
 new-lg4ff's G923 PS: `max_brightness` 1, reads back 255 when on). Live autopilot drive on the G923 PS (Fiesta

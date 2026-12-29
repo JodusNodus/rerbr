@@ -388,7 +388,7 @@ What exists (2026-12-10):
 | Controls | `rbr_gameplay::control::CarControl` (the `CSigCarControl` payload decoded: pedals, steering -1..1, flags, gear); the step takes the 32-byte payload (`Playback::step(Option<&[u8; CONTROL_BYTES]>, substeps)`) | yes (the typed form) |
 | Step | `Playback::step` runs the whole `StepForward` on the image: the car is slots of the world's walk (`notes/physics.md` "Step"); no `World` type yet (`notes/decisions-archive.md` 2026-12-09 names `World::step` as the target) | no |
 | Pose | `rbr_physics::step::read::frame_bytes` -> `rbr_recording::pose::{car_pose, wheel_pose}` (`CarPose` position, quaternion, velocity; `WheelPose` anchor, orientation, axle, hub offset, roll, strut travel): image bytes parsed; the renderer, cameras and the autopilot's `Sense` read it | types yes, source no |
-| Reads | `rbr_physics::step::read`: `car_state`, `car_speed`, `wheel_speeds`, `gearbox`, `drive_gear`, `drive_engine_speed`, `rev_limit`, `hud_gear`, `steer_state`, `ffb_inputs`/`ffb_force`, `telemetry_state`, `dash_state`, `sound_record`, `tyre_temperatures`, `damper_payloads`, `carried_damage`, `door_angles`: plain values out, but many are NGP's words (`TelemetryState` "in the image's units", `sound_record` the FMOD block) | partly |
+| Reads | `rbr_physics::step::read`: `car_state`, `car_speed`, `wheel_speeds`, `gearbox`, `drive_gear`, `drive_engine_speed`, `rev_limit`, `hud_gear`, `steer_state`, `ffb_inputs`/`ffb_force`, `damper_payloads`, `carried_damage`, `door_angles`: plain values; `car_record` the whole car in SI units | partly |
 | Ground | the wheel's probe `E51Wheel::M3D520` (`wheel/layout/probe.rs`) casts its rays through `collision::mesh::mesh_ray_query` (generic over `CollisionStore`, by address); the hit is a `SurfaceRecord` (point, normal, two surface tags and their blend); materials and wetness from the stage's `.mat` table (`wheel::tag_blend`, `notes/physics.md` "Scenery") | geometry yes, entry no |
 | Stage progress | the car's drive-line parameter (`CCar` +0x17c, `drive_line_position_at`), computed inside the car; timing, splits and the autopilot read it | no (the car owns a world fact) |
 | Objects | the car is a `CSolid` in `CollideWork`/the solver (`notes/physics.md` "Collision and contacts", "Entity world"), its boxes in the car's files | no |
@@ -706,16 +706,15 @@ Progress, timing and the race flow come from the 1.02 loop as for NGP (`CarState
   (Fiesta). Wheel centres in the cg frame match NGP's within 2 mm fore-aft and 6 mm in height. They sit
   36-40 mm wider per side before the hub offset; with it and the strut's kinematics, within 7 mm on every axis
   (Fiesta Rally2 settled at the start). The start's settle lets the tyres go twice (`Car::relax_tyres`): dropped
-  from the init pose the wheels scrub across and the side force held the car 26 mm high. HUB1 is sent as zeros, so the wheels are drawn where
+  from the init pose the wheels scrub across and the side force held the car 26 mm high. The hub offsets are sent as 0, so the wheels are drawn where
   our physics has them.
-- Picture: built only from contract reads (`Picture::with_physical`). It holds the FRM1 car and wheel
-  poses (`rbr_recording::pose::put_*`), the track word and the brake lamp, HUD2 (gear+1, engine,
-  speed), the gearbox and shift points from the spec's ratios (up shifts only), and the dash. The sound's record is
-  `Physical::sound` (`notes/sound.md` "Architecture"): the gearbox turns with the engine and carries the clutch's torque, the final
+- Picture: the car's state, CAR1 (`rbr_recording::car::CarState`), filled in `physical/state.rs` (`Physical::state`) from
+  contract reads alone and read by the HUD, the sound, the picture and the telemetry alike: the poses, the track word, the
+  brake lamp, the ratios and shift points from the spec's (up shifts only). The gearbox turns with the engine and carries the clutch's torque, the final
   drive with the driven wheels and that times the total ratio (as NGP's drive has them, read on a Fiesta Rally2 drive), the
-  teeth from the ratios (`rest::pinion_teeth`, `rest::crown_teeth`). Water on the dash and in SND1 is the engine heat model's coolant in °C (`Physical::water`, since
+  teeth from the ratios (`rest::pinion_teeth`, `rest::crown_teeth`). The water is the engine heat model's coolant (`EngineHeat::coolant`, since
   2026-12-18; the co-driver's "water temperatures high" over 120 °C comes from it). Boost is the engine model's charge pressure on a turbo car (`realistic`; `curve` has none, so 0), and the sound's turbo follows the model's.
-  The wheels are ours too (`payload.rs` `wheel_sound`; `Car::wheel_sounds`): the slide is the brush's combined slip (1 sliding
+  The wheels are ours too (`state.rs`; `Car::wheel_sounds`): the slide is the brush's combined slip (1 sliding
   whole), the bump the compression speed on the bump rubber. The soil thrown (the gravel hits' rate) is ours:
   `2.92 |R w - v_fwd| + 4.87 |v_left|`, a fit to NGP's soil flow on gravel (RSF 101, autopilot, corr 0.988; the tyre's force
   magnitude only 0.35). How fast the ground presses the tread in stays 0.
@@ -1251,7 +1250,7 @@ Fixes, each with its tests:
   `STARTER_TORQUE_FRACTION` 0.4 of peak torque (the speed from a starter's 150-250 rpm, the torque a guess), on the
   player's ignition ("Crashes and the outside assistance", Starter). The stall rule, the aids and the starter are the driveline's and are tested on
   both models (`tests/stall.rs`, `tests/aids.rs`, `tests/engine_response.rs` run each under `curve` and `realistic`).
-  Turbo cars show boost on the dash and in SND1 (`picture::with_physical` reads `engine_telemetry()`;
+  Turbo cars show boost on the dash and in the sound (`Physical::state`;
   `the_players_aids_reach_the_physical_car_live` asserts both over 1.2 bar).
 - The headless autopilot has no restart for a dead engine, so `drive_physical` runs with the clutch help: without it the
   C2 on RSF 345 stalled under the new rule and got stuck at 2571 m. With it, on `realistic`: RSF 504 finishes in
@@ -1581,7 +1580,7 @@ The clutch input is the game's action as for NGP: unbound it rests at 0 (up), an
   The viewer's recovery scene (then the car-flip spectators) sees an assistance in the frame's car block, not in the race clock's events
   (`rbr_render::characters::scripted::Assist::emitted`: the countdown +0x15e4 armed with 0.5 s, the flag +0x9f0, the
   held control +0x1670): the physical frame wrote none of them, so no spectators came (the penalty did). Now
-  `Physical::frame_bytes` writes them from the rescue (`Rescue::car_words`), as `Assist8DF0` and the countdown do.
+  `Physical::body` writes them from the rescue (`Rescue::assistance`), as `Assist8DF0` and the countdown do.
   Test `the_physical_car_s_call_for_help_raises_the_flip_spectators_words`. Not captured on screen.
 - Script characters' boxes (2026-12-17): the original retires and assists a car that reaches the sphere of a
   `CreateCollisionMesh() == 1` item (`notes/gameplay.md` "Scripted events"). The physical car meets them in
@@ -2399,8 +2398,7 @@ printed by the physical autopilot with the discs. The tyres start at 35 °C (0.1
 grip 1, in 20 °C of air). Closeness 280/512 with it on and off, no flip
 (`notes/tyre-catalogue.md` "Tyre temperature").
 
-- **HUD and wear** (`physics/tyre-wear`, 2026-12-17): the HUD's tyre part (TYR1) read the parked NGP car's tyres, so its
-  temperatures never moved; `Picture::with_physical` now fills TYR1 from `Physical::tyres` (`tyre_views`: our tread's
+- **HUD and wear** (`physics/tyre-wear`, 2026-12-17): the HUD's tyre part reads the car's state, filled from `Car::tread_reports` (our tread's
   temperature as both the surface and the tread value, because NGP's displayed value is the temperature its grip follows
   and ours follows the tread; the grip factor; the middle of the window as the optimum; the worn share as the wear). The tyre
   has a wear (`tread::Tread::worn`, abrasion from the patch's frictional work, coefficient set to match Hankook's 13-14 %
