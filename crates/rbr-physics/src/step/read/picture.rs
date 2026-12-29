@@ -209,7 +209,7 @@ const ENGINE_WORDS: usize = 12;
 
 /// The car as the sound hears it after the step, but for the frame's emits (`Sound::fires`, `Sound::speech`,
 /// [`TyreMax`](rbr_recording::sound::TyreMax)): where NGP's words become [`Sound`]'s values. `dampers` is the frame's
-/// plain payload.
+/// ([`super::tyre::damper_payloads`]).
 ///
 /// The words are those of 1.02's payloads (`EngineNoise`, `DrivetrainState` as `CDrive::M8480` 0x508480 builds it,
 /// `CSigTyreNoise`, `CDamperSignal`), those NGP's sound patches read from NGP.dll (the whine's load caps of
@@ -217,7 +217,7 @@ const ENGINE_WORDS: usize = 12;
 /// `FUN_100b3470` copies into its FMOD daemon's block (the brake, the gear, the transmission's and the wheels' speeds).
 pub fn sound_record(runner: &Runner, dampers: [(f32, DamperSignal); 4]) -> Sound {
     use crate::car_body::layout::{drive_at, scratch_at, sensor_brakes_and_battery};
-    use crate::engine_driveline::layout::{coolant_temperature, DriveTyped};
+    use crate::engine_driveline::layout::coolant_temperature;
     use crate::tyre::layout::sig;
     use crate::vcu::layout::ScratchObj;
     use crate::wheel::layout::{slot as wheel_slot, WheelStore};
@@ -249,36 +249,33 @@ pub fn sound_record(runner: &Runner, dampers: [(f32, DamperSignal); 4]) -> Sound
         let [gear_load_cap, diff_load_cap, min_rpm] = held.defs.ngp().sound;
         // The drive's damage block is the held damage options' (retired from the image), else the image's.
         let damage = |at: u32| held.damage_options.borrow().word(at).unwrap_or_else(|| word(&s.consts, at));
-        let read_drive = |d: &DriveTyped| {
-            // The gear's teeth are the drive definition's words past its ratio, the final drive's its `+0x9d4` word.
-            let teeth = &held.defs.drive.as_ref().expect("the drive definition is held").def.tables;
-            let state = &d.state;
-            let driveline = Driveline {
-                gear: state.gear as i32,
-                gearbox: Gears::new(
-                    f32::from_bits(d.own.speed_copy),
-                    teeth.gear_words[state.gear as usize],
-                    d.own.clutch_magnitude,
-                    gear_load_cap,
-                ),
-                final_drive: Gears::new(state.drive_speed_key, teeth.word_9d4, state.drive_gain.abs(), diff_load_cap),
-                shift: d.own.gear_level,
-                grind_speed: d.own.shift_speed,
-                grind: f32::from_bits(d.own.shift_trim),
-                road_speed: state.drive_speed_key * eff_wheel_radius,
-            };
-            // M8480 copies a wheel's speed only while its driveshaft is broken.
-            let broken = |k: usize| damage(objects.damage.wrapping_add(0x18 + 0xc * k as u32)) == 0;
-            let shafts = std::array::from_fn::<f32, 4, _>(|k| if broken(k) { d.wheels[k].force.value } else { 0.0 });
-            (driveline, d.own.speed_factor, shafts)
+        let d = held.car.drive.typed.borrow();
+        // The gear's teeth are the drive definition's words past its ratio, the final drive's its `+0x9d4` word.
+        let teeth = &held.defs.drive.as_ref().expect("the drive definition is held").def.tables;
+        let state = &d.state;
+        let driveline = Driveline {
+            gear: state.gear as i32,
+            gearbox: Gears::new(
+                f32::from_bits(d.own.speed_copy),
+                teeth.gear_words[state.gear as usize],
+                d.own.clutch_magnitude,
+                gear_load_cap,
+            ),
+            final_drive: Gears::new(state.drive_speed_key, teeth.word_9d4, state.drive_gain.abs(), diff_load_cap),
+            shift: d.own.gear_level,
+            grind_speed: d.own.shift_speed,
+            grind: f32::from_bits(d.own.shift_trim),
+            road_speed: state.drive_speed_key * eff_wheel_radius,
         };
-        let (driveline, starter, shafts) = read_drive(&held.car.drive.typed.borrow());
+        // M8480 copies a wheel's speed only while its driveshaft is broken.
+        let broken = |k: usize| damage(objects.damage.wrapping_add(0x18 + 0xc * k as u32)) == 0;
+        let shafts = std::array::from_fn::<f32, 4, _>(|k| if broken(k) { d.wheels[k].force.value } else { 0.0 });
         let engine = Engine {
             speed: engine[0],
             throttle: engine[1],
             idle_rpm: held.setup_options.engine.idle_rpm as i32 as f32,
             min_rpm,
-            starter,
+            starter: d.own.speed_factor,
             misfire: engine[4],
             cylinders: std::array::from_fn(|k| engine[8 + k] != 0.0),
             turbo_speed: engine[2],

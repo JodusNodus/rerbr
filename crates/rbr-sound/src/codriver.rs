@@ -34,11 +34,10 @@ const COUNTDOWN: [(f32, u32); 4] = [(3.0, 3), (2.0, 2), (1.0, 1), (0.0, 0)];
 const JUMP: f32 = 0.5;
 
 /// The damage calls' senders: the battery at or below 6 (0x731b0c) sends 1, no brakes 4, water above 120 (0x731b08)
-/// 5; the broken gearbox (the drivetrain's word 4 times `1 / (2 pi) * 0.5`) sends 8, and each `CSigCarDamageSpeech`
+/// 5; the broken gearbox (its dogs grind) sends 8, and each `CSigCarDamageSpeech`
 /// of the step sends its code (`RingStore`'s 8, the broken gear actuator; the ring's other steps send nothing).
 const BATTERY_FLAT: f32 = 6.0;
 const WATER_HOT: f32 = 120.0;
-const INV_TAU: f32 = 0.159_154_94;
 
 /// The co-driver's state between steps.
 #[derive(Debug, Clone, Default)]
@@ -73,7 +72,7 @@ impl CoDriver {
         if sound.water > WATER_HOT {
             calls.push(5);
         }
-        if sound.driveline.grind_speed * INV_TAU * 0.5 != 0.0 {
+        if sound.driveline.grind_speed != 0.0 {
             calls.push(8);
         }
         calls.extend((0..32).filter(|code| sound.speech & 1 << code != 0));
