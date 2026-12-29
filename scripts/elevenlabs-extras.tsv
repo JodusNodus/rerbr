@@ -1,6 +1,6 @@
 # The extras: sounds the retail game has no voice for (crates/rbr-sound/sounds/extras/, scripts/make-elevenlabs-set.py --table this --out that folder).
 # Columns as scripts/elevenlabs-set.tsv; `voice` names the Extra (crates/rbr-sound/src/extras.rs).
-out	source	start	end	kind	level	target	limit	hp	lp	shelf	pitch	fade_in	fade_out	xfade	flatten	voice
+out	source	start	end	kind	level	target	limit	hp	lp	shelf	pitch	fade_in	fade_out	xfade	flatten	voice	tone
 cabin_rattle.wav	cabin_rattle_01.wav	6	12	loop	rms	-20.0		150						200	500	Extra: the cockpit rattling
 cabin_wind.wav	cabin_wind_01.wav	1.4	6.4	loop	rms	-20		60						300	500	Extra: in-car wind
 outside_rain.wav	outside_rain_01.wav	0.4	8.4	loop	rms	-24		80						300	500	Extra: rain outside the car
@@ -24,8 +24,8 @@ shutter.wav	camera_shutter_01.wav	0.19	0.6	shot	rms	-22	12	200				2	40			Extra: 
 puncture.wav	puncture_01.wav	4.08	7.0	shot	peak	-3		60				2	800			Extra: a tyre bursting
 air_horn.wav	air_horn_01.wav	4.18	6.9	shot	rms	-16	12	150				3	200			Extra: a fan's air horn
 cowbells.wav	cowbells_01.wav	3.8	7.8	shot	rms	-20	12	200				100	300			Extra: spectators' cowbells
-grind_dog.wav	dog_grind_06.wav	0	2.7	loop	rms	-17	12	90						120	400	Extra: a dog box refusing a gear
-grind_synchro.wav	synchro_grind_05.wav	0	2.7	loop	rms	-17	12	90						120	400	Extra: a synchro box refusing a gear
+grind_dog.wav	dog_grind_01.wav	0	3.7	loop	rms	-13	12	90						120	400	Extra: a dog box refusing a gear	-33.0,-20.5,-14.2,-14.8,-11.5,-5.8,-4.4,-13.6,-21.6,-29.8
+grind_synchro.wav	synchro_grind_05.wav	0	2.7	loop	rms	-13	12	90						120	400	Extra: a synchro box refusing a gear	-28.9,-18.1,-13.2,-11.3,-7.7,-6.7,-6.3,-14.2,-22.5,-31.8
 bite_dog1.wav	dog_bite_02.wav	0.0	0.28	shot	peak	-2		60				1	80			Extra: the dogs' first hit
 bite_dog2.wav	dog_bite_03.wav	0.052	0.36	shot	peak	-2		60				1	80			Extra: the dogs' first hit
 bite_synchro1.wav	synchro_bite_01.wav	0.225	0.36	shot	peak	-2		60				2	40			Extra: the synchro's first crunch

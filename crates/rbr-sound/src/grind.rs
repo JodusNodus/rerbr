@@ -1,5 +1,5 @@
 //! The H-shifter's missed shift (ours): a bite as the teeth first meet, then a grind for as long as the lever is held
-//! against the gear. A dog box clatters, a synchro box rasps. The levels and [`PITCH`] are guesses.
+//! against the gear. A dog box grinds bright and hard, a synchro box rasps lower. The levels and [`PITCH`] are guesses.
 
 use crate::cues::play;
 use crate::extras::Extra;
@@ -13,7 +13,7 @@ pub enum Grind {
 }
 
 const BITE_GAIN: f32 = 1.5;
-const GRIND_GAIN: f32 = 1.6;
+const GRIND_GAIN: f32 = 1.4;
 /// The recording plays at the contact rate to this power: the hits come faster, while the case they ring in, which is
 /// the same at any speed, moves little (0.84 to 1.28 over the shifter's range).
 const PITCH: f32 = 0.4;

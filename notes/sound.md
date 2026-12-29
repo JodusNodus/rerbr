@@ -15,8 +15,9 @@ carry formulas and constants. Detail: rbr-recomp `notes/sound.md`, `notes/marks-
 - `Player::load_school` reads the English rally school speech from `audio.dat` on a lesson only. Outside the game,
   `CarBank::install_only` serves the listening page and explicit `rbr-sound --retail` or `--no-fmod` comparisons.
 - `grind.rs` plays the H-shifter's missed shift under Gears from ElevenLabs takes: a bite as the lever meets the gear,
-  then a loop while it is held, a clatter for a dog box and a rasp for a synchro box. Between RSF's `Shifter_Error.wav`
-  (a harsh grind, mostly 700-2800 Hz) and the short crunches of real cars (user, 2026-12-29). The contact rate moves the
+  then a loop while it is held, bright and hard for a dog box and a lower rasp for a synchro box. Between RSF's
+  `Shifter_Error.wav` (a harsh grind, mostly 700-2800 Hz) and the short crunches of real cars, nearer RSF's (user,
+  2026-12-29): the loops' tone goes 65 % of the way to its band shares (`tone`). The contact rate moves the
   playback rate by its 0.4th power. That, the levels and the held dog-box grind are guesses.
   Old replay headers can still name an external WAV. The viewer ignores that path.
 - [HondaPro Kevin’s Civic Type R](https://www.youtube.com/watch?v=N_L3ClZraQQ) grinding into second at 6.7 and 16.4 s
