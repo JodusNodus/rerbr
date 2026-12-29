@@ -21,6 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DRY, SOFT, WET, GRAVEL = "rally-tarmac-dry", "rally-tarmac-soft", "rally-tarmac-wet", "rally-gravel-soft"
 CARS = ("i20", "yaris", "fiesta")
 WINDOWS = (5, 8)  # 1.0 and 1.6 s at 10 Hz
+NZ_ORIGIN = (174.5, -36.5)
 
 
 def cases(row):
@@ -93,11 +94,16 @@ def comparisons():
     yield ("Ogier", (2019, 8, "Sordo"), (2018, 9), (2019, 8),
            [f"{SOFT}:39", f"{SOFT}:38:0.75", f"{SOFT}:38:0.5", f"{SOFT}:38"], f"{DRY}:37")
     yield ("Ogier", (2019, 8, "Sordo"), (2019, 11), (2019, 8), [f"{DRY}:37"], f"{DRY}:37")
+    for driver, ref, a, b in nz_pairs():
+        for tag in (51, 50):
+            road = f"{GRAVEL}:{tag}"
+            yield driver, ref, a, b, [road], road
+
+
+def nz_pairs():
     for ref in ("Breen", "OSolberg", "Bertelli"):
         for ss, driver in [(8, "Rovanpera"), (9, "Rovanpera"), (9, "Neuville")]:
-            for tag in (51, 50):
-                road = f"{GRAVEL}:{tag}"
-                yield driver, (2022, ss+3, ref), (2022, ss), (2022, ss+3), [road], road
+            yield driver, (2022, ss+3, ref), (2022, ss), (2022, ss+3)
 
 
 def above_both(run, limits):
@@ -115,7 +121,7 @@ def margin(run, cars):
 def repeats(spain, zealand, tables):
     def load(year, ss, driver):
         if year == 2022:
-            return track(zealand, ss, driver, (174.5, -36.5))
+            return track(zealand, ss, driver, NZ_ORIGIN)
         return trajectory(spain, year, ss, driver)
 
     def centre(values):
@@ -153,6 +159,15 @@ def repeats(spain, zealand, tables):
                            strongest_max_scatter_m=round(pairs[strongest, :, :, 3].max(), 4))
 
 
+def sweep(cars, queries):
+    if not os.environ.get("RBR_HEAVY"):
+        os.execv(ROOT / "scripts/heavy.sh", ["heavy.sh", sys.executable, "-B", *sys.argv])
+    subprocess.run(["cargo", "build", "--release", "-p", "rerbr-car-physics", "--example", "tyre_score"],
+                   check=True, cwd=ROOT)
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        return list(pool.map(lambda car: curves(car, sorted(queries)), cars))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("out", type=Path)
@@ -160,17 +175,12 @@ def main():
     parser.add_argument("zealand", type=Path)
     parser.add_argument("cars", nargs=3, type=Path)
     args = parser.parse_args()
-    if not os.environ.get("RBR_HEAVY"):
-        os.execv(ROOT / "scripts/heavy.sh", ["heavy.sh", sys.executable, "-B", *sys.argv])
     with (ROOT / "data/tyre-wrc-corners.csv").open(newline="") as f:
         rows = list(csv.DictReader(f))
     queries = {case for r in rows for _, case in cases(r)}
     for _, _, _, _, trials, control in comparisons():
         queries.update(trials, [control])
-    subprocess.run(["cargo", "build", "--release", "-p", "rerbr-car-physics", "--example", "tyre_score"],
-                   check=True, cwd=ROOT)
-    with ThreadPoolExecutor(max_workers=3) as pool:
-        tables = list(pool.map(lambda car: curves(car, sorted(queries)), args.cars))
+    tables = sweep(args.cars, queries)
     results = [("tyre-wrc-ideal.csv", list(matrix(rows, tables))),
                ("tyre-wrc-repeats.csv", list(repeats(args.spain, args.zealand, tables)))]
     args.out.mkdir(exist_ok=True, parents=True)

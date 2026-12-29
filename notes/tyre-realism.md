@@ -335,11 +335,67 @@ shows sensitivity to a margin, with no claim about GPS accuracy.
   Selecting bends on Solberg or Bertelli instead gives 9/21 and 3/10 above the median. These sets overlap.
   On SS9/12, both Rovanperä and Neuville exceed every car by at least 0.12 g at Breen sample 5329, also
   seen with Solberg sample 5566. At that bend the damp-gravel row 50 covers the smaller estimates.
-  The local banking, line and surface are unknown. Check these before attributing the gap to row 51.
+  The [terrain check](#banking-at-puhoi) below tests the flat-road assumption.
 
 Run `python3 -B harness/tyre_conditions.py OUT ~/rerbr-dev/wrc-telemetry ~/rerbr-dev/references/datasets/wrc-2022-rally1-telemetry/Zealand I20_DIR YARIS_DIR FIESTA_DIR`.
 The harness queues the sweep, using the unpacked packs in the search order. The `both2`, `both4` and
 `both6` rows use the separate water-map command above.
+
+### Banking at Puhoi
+
+**Keep wet gravel at 0.1.61.** At Breen sample 5329, the road falls toward the inside of the
+right turn in surveys on either side of the 2022 rally. A constant inward slope of 6.4% would
+erase the smallest of the repeat discrepancies. The centred 3 m profiles give 10–14% across
+the four passes, two windows and two surveys. The [per-bend results](../data/tyre-wrc-bank.csv)
+give the following margins over the strongest car at each measured speed. A positive margin
+means **every** estimate exceeded that car. A negative margin means at least one did not.
+
+| SS9/12, Breen 5329 | Flat wet | 2016–18 profile | 2024 profile | Largest individual excess with banking |
+| --- | ---: | ---: | ---: | ---: |
+| Rovanperä | +0.122 g | −0.120 g | −0.076 g | +0.077 g |
+| Neuville | +0.122 g | −0.114 g | −0.114 g | +0.064 g |
+
+The three reference selections give 59 bend comparisons with overlap. Only 13 have usable
+centred profiles. Of the 11 comparisons over +0.05 g on flat wet gravel, four pass that check,
+all at this same bend (Breen 5329 and Solberg 5566). Both surveys remove the repeatable excess
+on the centred lines. Shifting and widening the strips leaves at most +0.039 g there.
+The other seven remain open. On Kaipara Hills at Breen 2965, for instance, the ground rises
+by 1.06 m in one metre beside the GPS line. Counting the roadside as adverse camber would
+exaggerate the shortfall.
+
+**Method.** Keep the same GPS measurements and the same three speed-dependent ideals. Convert
+the smoothed positions to NZTM2000, sample each survey bilinearly across the heading chord
+every 0.1 s and average the outside-to-inside drop divided by width over each GPS window.
+For flat ideal `f` in g and inward slope `b`, rotating the normal and lateral forces gives
+`(f + b) / (1 − f b)` in g at a constant effective force ratio. The slope needed for a reading
+`a` is `(a − f) / (1 + a f)`. Take the minimum over passes, windows and methods for
+`break_even_pct` (signed, so a negative value means spare capacity on the flat). This
+sensitivity calculation holds the flat ratio fixed, ignoring changes
+in tyre load sensitivity, downforce direction, grade and vertical acceleration. Neither survey
+gives the 2022 surface, water depth, exact wheel paths or a tyre force.
+
+The centred results use a 3 m strip about each pass. Screen out a strip if any 1 m lateral
+step exceeds 0.25 m in either survey or pass. This is a guessed verge check. Keep `max_step_m`
+even for rejected strips. Blank estimates mean insufficient coverage. Try widths of 2, 3 and
+4 m at offsets of 0, ±1 and ±2 m, holding the choice across passes and surveys. The last three
+columns count passing strips out of 15 and give the smallest and largest repeat margins across
+those strips and surveys. At least one strip passes in 44 comparisons. These ranges show how
+much the result depends on placement. They do not measure statistical confidence.
+
+Derived from the 1 m terrain models distributed by Toitū Te Whenua Land Information New Zealand
+under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). [Auckland North 2016–18](https://data.linz.govt.nz/layer/106410-auckland-north-lidar-1m-dem-2016-2018/)
+by Aerial Surveys for Auckland Council, [Auckland 2024 Part 1](https://data.linz.govt.nz/layer/121990-auckland-part-1-lidar-1m-dem-2024/)
+and [Part 2](https://data.linz.govt.nz/layer/122580-auckland-part-2-lidar-1m-dem-2024/) by Woolpert,
+Regional Software Holdings Limited and Auckland Council. Both vintages specify ±0.2 m vertical
+accuracy at 95%. This is an absolute specification, so it gives no direct bound on local crossfall.
+
+To reproduce, use the [LINZ public bucket](https://registry.opendata.aws/nz-elevation/) under
+`s3://nz-elevation/auckland/COLLECTION/dem_1m/2193/`. Put the GeoTIFFs in `DEM/COLLECTION/`
+for `auckland-north_2016-2018`, `auckland-part-1_2024` and `auckland-part-2_2024`. Take
+`AZ30_10000_0305` and `AZ31_10000_` with suffixes `0202 0301 0302 0402 0403 0404 0501 0503`
+where present. With NumPy, SciPy, Rasterio and affine 3, run
+`python3 -B harness/tyre_bank.py OUT ZEALAND DEM I20_DIR YARIS_DIR FIESTA_DIR`
+using the same telemetry and unpacked cars as above.
 
 ## Studded tyres on snow
 

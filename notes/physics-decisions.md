@@ -139,6 +139,8 @@ and [map comparisons](../data/tyre-rain.csv).
 
 Keep the dry-pattern tarmac and gravel tables at 0.1.61. In [matched WRC runs](tyre-realism.md#checking-the-road-assumption)
 the 4% dry-pattern trial removed one of eleven damp cornering discrepancies and widened the
-braking discrepancy. Two crews repeatedly exceeded the wet-gravel estimate on the same bend.
-The result depends on the assumed ground. Establish the surface, banking and line there before
-changing the catalogue, since even a small gravel side adjustment moves straight-line force.
+braking discrepancy. Two crews exceeded the flat wet-gravel estimate at Puhoi. [Both terrain
+surveys](tyre-realism.md#banking-at-puhoi) show enough inward slope on the matched lines to
+remove the repeatable excess in a steady-turn check. Other lines run too close to steep verges
+to tell. Seek measured crossfall and surface condition on the driven line before changing the
+catalogue, since even a small gravel side adjustment moves straight-line force.

@@ -94,6 +94,8 @@ conditions. A stage can have different normal loads, camber, slope, banking, sur
 An apparent excess in GPS acceleration warrants checking those inputs before changing grip.
 The [WRC comparisons](../notes/tyre-realism.md#checking-the-road-assumption) vary the road
 with the same tyres, then look for excess on two passes of the same bend with two GPS methods.
+At [Puhoi](../notes/tyre-realism.md#banking-at-puhoi), compare the inward slope needed to
+remove that excess with independent terrain surveys. Check for verges before using a cross-section.
 An apparent shortfall in a steering ramp may come from the front axle saturating first. Compare
 front and rear use, steering, speed, slip and wheel loads before changing the tyre.
 
