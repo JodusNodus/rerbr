@@ -986,8 +986,8 @@ fn shade_stage(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
         surface = surface * backdrop_detail(v.world);
     }
     // The near ground gets the fine structure its thinly spread texture lacks (`terrain_detail`).
-    // (Not on layers at their own coordinates: the layered colour holds the steep ground's look and its own fine detail.)
-    if (detail_draw() && stage_frame() && mode.cutout == 0u && mode.detail.z != 0.0 && !(layers_draw() && layer_uv())) {
+    // (Not on layers: they have a detail of their own, and texture 0 is only the picture that stands for them.)
+    if (detail_draw() && stage_frame() && mode.cutout == 0u && mode.detail.z != 0.0 && !layers_draw()) {
         let steep = terrain_steep(v.world);
         // How far the textures' steep faces are banks (`mode.bank`: not a facade's, a wall's or a fence's), and the
         // share of the detail this face keeps: a wall's upright face none (`terrain_keep`), every other face all.

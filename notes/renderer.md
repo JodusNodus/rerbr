@@ -966,7 +966,10 @@ probably fit the wrong hour.
   Sa Calobra scene pass (1600x900, `--profile`, 3 runs): road and rock view 1.89 ms before (and 1.91 ms for the new viewer on a stage without the keys,
   whose picture is byte-identical to the old viewer's, as is retail `track-10_O`) to 2.00 ms; road view 1.55 to 1.63 ms.
 - `layered` with `ReRbrLayerUv` (`mode.layer.x` 3, `layer_uv()`): details at `uv1 * scale` on the gradients of `uv1`, weights from the vertex (`specular` xyz,
-  chain mix), no mask sample; `shade_stage` skips `terrain_detail`, `terrain_even` and `terrain_bank` for them (they read texture 0, which is the first layer there).
+  chain mix), no mask sample.
+- `shade_stage` skips `terrain_detail`, `terrain_even` and `terrain_bank` on every draw with layers: they read texture 0, which is the first layer or the
+  small bake there, and laid it over steep triangles as flat patches (DiRT Rally's banks, then Assetto Corsa Rally's). Assetto Corsa's stages have a BC7 bake,
+  which never took part: 15 views of three stages unchanged.
   Draws without the key are unchanged (reference shots, RMSE 0, `notes/dirt-rally.md`).
 - The clock's ambient share and tint scale the stage's display colours, so its light is them to the 2.2; day frames
   byte-identical (2026-10-20).
