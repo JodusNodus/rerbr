@@ -2,7 +2,7 @@
 
 ReRBR embeds the driving effects and co-driver, along with default engines (`sounds/engines/`, OGG Vorbis,
 built by `scripts/engine-loops`). Cars can also supply engine recordings or an FMOD bank.
-The H-shifter grind uses the ElevenLabs dog ring strikes. The service park reuses them with the driveshaft,
+The H-shifter grind is synthesised. The service park uses the ElevenLabs dog ring strikes with the driveshaft,
 blow-off, wind and cooling fan recordings (`mechanical.rs` and `menu.rs`). Only rally school speech comes
 from the player's `audio.dat` in the game.
 

@@ -201,7 +201,7 @@ impl Shifter {
         Shifter { gearbox, auto_neutral, ..Shifter::default() }
     }
 
-    /// The pitch of the grind (1 = the sample's rate), while the gearbox grinds.
+    /// The tooth contact rate relative to the reference rate while the gearbox grinds.
     pub fn grind(&self) -> Option<f32> {
         self.grind
     }

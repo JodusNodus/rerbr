@@ -95,7 +95,7 @@ pub use crate::volumes::{Lever, Volumes};
 use crate::world::World;
 pub use crate::world::{Scene, Sky, Sphere};
 
-/// The H-shifter's grind gain: the sample at full volume.
+/// The H-shifter's grind at full volume.
 const GRIND_GAIN: f32 = 1.0;
 /// The physics step, seconds.
 const STEP: f32 = rbr_recording::STEP_SECONDS;
@@ -577,7 +577,7 @@ impl Player {
         self.models.custom = Some(custom);
     }
 
-    /// The H-shifter's grind at `pitch` (1 = the sample's rate), or silent.
+    /// The H-shifter's grind at `pitch` times the reference tooth rate, or silent.
     pub fn grind(&mut self, pitch: Option<f32>) {
         let (gain, pitch) = pitch.map_or((0.0, 1.0), |p| (GRIND_GAIN, p));
         self.post(&[Command::Loop { voice: voice::Loop::Grind, gain, pitch }]);

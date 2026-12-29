@@ -14,8 +14,13 @@ carry formulas and constants. Detail: rbr-recomp `notes/sound.md`, `notes/marks-
   two-litre turbo four. This is a guess for a replaced slot. Co-driver packs remain selectable.
 - `Player::load_school` reads the English rally school speech from `audio.dat` on a lesson only. Outside the game,
   `CarBank::install_only` serves the listening page and explicit `rbr-sound --retail` or `--no-fmod` comparisons.
-- `mechanical.rs` builds the H-shifter grind from dog ring hits at a guessed 65 strikes/s, pitched by the shifter's
-  speed error and mixed under Gears. Old replay headers can still name an external WAV. The viewer ignores that path.
+- `mixer/grind.rs` synthesises the H-shifter grind under Gears. Shaft speed error changes how fast the teeth strike
+  and scrape. The case resonances stay put. The reference rate (92 contacts/s), pressure, damping and level are guesses.
+  Old replay headers can still name an external WAV. The viewer ignores that path.
+- [HondaPro Kevin’s Civic Type R](https://www.youtube.com/watch?v=N_L3ClZraQQ) grinding into second at 6.7 and 16.4 s
+  has peaks near 250 and 320 Hz. In the two 260 ms windows from 6.73 and 16.35 s, 700–1400 Hz sits 23 and 22 dB below
+  180–350 Hz (Hann window, power summed by band). This guides the tone only. The cabin and engine are in the recording
+  and a rally dog box may differ. No audio from it is used.
 
 ## Architecture
 

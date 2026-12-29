@@ -40,6 +40,7 @@ mod cabin;
 mod cuts;
 mod dsp;
 mod fmod_mix;
+mod grind;
 mod intercom;
 mod limiter;
 mod open;
@@ -347,6 +348,7 @@ pub struct Mixer {
     inside: bool,
     /// By key, so the mix sums them in the same order on every run.
     loops: BTreeMap<Loop, LoopVoice>,
+    grind: grind::Grind,
     tyres: [WheelTyres; 4],
     /// Each wheel's rumble (0-3) and wetness (4-7) loops.
     wheel_loops: [LoopVoice; 8],
@@ -458,7 +460,6 @@ impl Mixer {
         let voice = |wave: &Wave| LoopVoice { wave: Arc::new(seamless(wave)), pitch: 1.0, ..LoopVoice::default() };
         let loops = BTreeMap::from([
             (Loop::Gearbox, voice(&bank.transmission)),
-            (Loop::Grind, voice(&crate::mechanical::grind(&bank.dog_rings))),
             (Loop::Diff, voice(&bank.transmission)),
             (Loop::Turbo, voice(&bank.turbo)),
             (Loop::Wind, voice(&bank.wind)),
@@ -524,6 +525,7 @@ impl Mixer {
             low_shelf_frequency: bank.car.low_shelf_frequency,
             inside: false,
             loops,
+            grind: grind::Grind::new(rate),
             tyres: Default::default(),
             wheel_loops: std::array::from_fn(|k| voice([&bank.rumble, &bank.wetness][k / 4])),
             rain: Rain::new(rate),
@@ -1098,6 +1100,7 @@ impl Mixer {
 
     /// A loop's gain and pitch; the car's loops take their distance gain and side.
     fn set_loop(&mut self, voice: Loop, gain: f32, pitch: Option<f32>) {
+        let option = self.volumes[volumes::named_loop(voice)];
         let place = match voice {
             // 2D in the car; outside (ours) at the car, as the exhaust.
             Loop::Gearbox | Loop::Diff if self.inside => Some(Place::Flat),
@@ -1108,7 +1111,8 @@ impl Mixer {
             Loop::Grass | Loop::Brush => Some(Place::Tire),
             // Ours (`crate::impact`): at the car, as the impacts.
             Loop::Slide => Some(Place::Ranged),
-            Loop::Engine | Loop::Wind | Loop::Siren | Loop::Helicopter | Loop::Grind | Loop::WiperMotor => None,
+            Loop::Grind => return self.grind.set(gain * option, pitch),
+            Loop::Engine | Loop::Wind | Loop::Siren | Loop::Helicopter | Loop::WiperMotor => None,
         };
         let placed = place.map(|p| (self.placed(p), self.car_pan));
         // The wind heard in the car comes through the cabin, as the tyres' roar (ours); the body sliding rings the shell
@@ -1120,7 +1124,6 @@ impl Mixer {
             _ => None,
         };
         let cabin = cutoff.map(|c| self.inside.then(|| OnePole::new(self.rate, c)));
-        let option = self.volumes[volumes::named_loop(voice)];
         if let Some(v) = self.loops.get_mut(&voice) {
             let verge = if self.inside && matches!(voice, Loop::Grass | Loop::Brush) { VERGE_GAIN } else { 1.0 };
             v.gain.target = gain * placed.map_or(1.0, |(g, _)| g) * option * verge;
@@ -1196,6 +1199,7 @@ impl Mixer {
                 _ => voice.add(&mut layer, rate, self.k),
             }
         }
+        self.grind.add(&mut layer, self.k);
         keep(&mut layer, out, play[2]);
         for (wheel, tyres) in (0..).zip(self.tyres.iter_mut()) {
             match &mut stage {

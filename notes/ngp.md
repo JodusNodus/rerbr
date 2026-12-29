@@ -591,8 +591,8 @@ the automatic gears are a switch. Realistic: the car's own gearbox and none of t
 not take is refused with a notice. A file from before reads the advanced H-shifter, or the clutch help off, as realistic.
 
 The realistic H-shifter is in the same file (model, thresholds and grind pitch in its docs), per-car gearbox by car
-name (`[gearbox]`, `rbr-launcher/src/settings/mod.rs`). The embedded dog ring strikes supply the grind
-(`rbr-sound/src/mechanical.rs`). After real gearboxes and iRacing's two-step model (EdRacing's gear shift guide);
+name (`[gearbox]`, `rbr-launcher/src/settings/mod.rs`). The shifter sets the rate of tooth contacts
+in `rbr-sound/src/mixer/grind.rs`. After real gearboxes and iRacing's two-step model (EdRacing's gear shift guide);
 tolerances and rates are tuned, not measured. Reverse's
 wait in a synchro box (1.5 s from idle) sits in the 1 to 3 s that makers ask for with the clutch in before an unsynchronised
 reverse (GM bulletin PI0735A: 1 to 2 s; Mitsubishi's and Ford's manuals: 3 s, seen second-hand); no source was found for

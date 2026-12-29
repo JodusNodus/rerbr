@@ -21,7 +21,7 @@ pub enum Loop {
     Helicopter,
     /// `Audio\Cars\Effects\cooler.wav` (`CCarSound::Md2b0` 0x4ad2b0).
     Cooler,
-    /// The H-shifter's grind, built from the dog ring strikes.
+    /// The H-shifter's grind, pitched by the rate of tooth contact.
     Grind,
     /// Ours: the wiper motor while the blades move (`effects::Glass`, `data::GlassBank::motor`).
     WiperMotor,
