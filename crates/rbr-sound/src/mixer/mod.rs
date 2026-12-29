@@ -454,7 +454,9 @@ fn extra_source(extra: Extra) -> Option<Source> {
         | Extra::BiteSynchro1
         | Extra::BiteSynchro2
         | Extra::BiteSynchro3
-        | Extra::BiteSynchro4 => Some(Source::Gearbox),
+        | Extra::BiteSynchro4
+        | Extra::EaseDog
+        | Extra::EaseSynchro => Some(Source::Gearbox),
         Extra::GlassHit | Extra::GlassCrack => Some(Source::Windscreen),
         // Which wheel or panel is not told.
         _ => Some(Source::Floor),

@@ -1,7 +1,7 @@
 //! The extras (ours): the sounds 1.02 has no voice for, in one table. A row names the sound, its file under
-//! `sounds/extras/` (built by `scripts/make-elevenlabs-set.py` from `scripts/elevenlabs-extras.tsv`, credited in
-//! `sounds/CREDITS.md`), whether it loops, where it is heard from ([`Heard`]) and which of the player's
-//! levers it is on (`crate::volumes`). The cues (`crate::cues`) command them with [`Command::Extra`](crate::voice::Command::Extra) and the
+//! `sounds/extras/` (built by `scripts/make-elevenlabs-set.py` from `scripts/elevenlabs-extras.tsv`, the gearbox's by
+//! `scripts/make-grind-set.py`, credited in `sounds/CREDITS.md`), whether it loops, where it is heard from ([`Heard`])
+//! and which of the player's levers it is on (`crate::volumes`). The cues (`crate::cues`) command them with [`Command::Extra`](crate::voice::Command::Extra) and the
 //! mixer plays every one the same way (`mixer::Mixer::extra`), so a new sound is a row here and a rule in a cue.
 //!
 //! Only the offline 1.02 comparison bank leaves these cues off.
@@ -109,15 +109,18 @@ extras! {
     Cowbells: Shot "cowbells", Surroundings, Heard::World { inside: 0.4 };
     /// A tyre bursting (`cues::damage`).
     Puncture: Shot "puncture", Knocks, Heard::Car { range: (3.0, 60.0), shell: Some(2500.0) };
-    /// A dog box and a synchro box refusing a gear, and the first hit of each (`crate::grind`).
-    GrindDog: Loop "grind_dog", Gears, Heard::Car { range: (2.0, 30.0), shell: None };
-    GrindSynchro: Loop "grind_synchro", Gears, Heard::Car { range: (2.0, 30.0), shell: None };
-    BiteDog1: Shot "bite_dog1", Gears, Heard::Car { range: (2.0, 30.0), shell: None };
-    BiteDog2: Shot "bite_dog2", Gears, Heard::Car { range: (2.0, 30.0), shell: None };
-    BiteSynchro1: Shot "bite_synchro1", Gears, Heard::Car { range: (2.0, 30.0), shell: None };
-    BiteSynchro2: Shot "bite_synchro2", Gears, Heard::Car { range: (2.0, 30.0), shell: None };
-    BiteSynchro3: Shot "bite_synchro3", Gears, Heard::Car { range: (2.0, 30.0), shell: None };
-    BiteSynchro4: Shot "bite_synchro4", Gears, Heard::Car { range: (2.0, 30.0), shell: None };
+    /// A dog box and a synchro box refusing a gear, the first hit of each and the last ones as the lever lets go
+    /// (`crate::grind`).
+    GrindDog: Loop "grind_dog", Gears, Heard::Car { range: (2.0, 30.0), shell: Some(5000.0) };
+    GrindSynchro: Loop "grind_synchro", Gears, Heard::Car { range: (2.0, 30.0), shell: Some(5000.0) };
+    BiteDog1: Shot "bite_dog1", Gears, Heard::Car { range: (2.0, 30.0), shell: Some(5000.0) };
+    BiteDog2: Shot "bite_dog2", Gears, Heard::Car { range: (2.0, 30.0), shell: Some(5000.0) };
+    BiteSynchro1: Shot "bite_synchro1", Gears, Heard::Car { range: (2.0, 30.0), shell: Some(5000.0) };
+    BiteSynchro2: Shot "bite_synchro2", Gears, Heard::Car { range: (2.0, 30.0), shell: Some(5000.0) };
+    BiteSynchro3: Shot "bite_synchro3", Gears, Heard::Car { range: (2.0, 30.0), shell: Some(5000.0) };
+    BiteSynchro4: Shot "bite_synchro4", Gears, Heard::Car { range: (2.0, 30.0), shell: Some(5000.0) };
+    EaseDog: Shot "ease_dog", Gears, Heard::Car { range: (2.0, 30.0), shell: Some(5000.0) };
+    EaseSynchro: Shot "ease_synchro", Gears, Heard::Car { range: (2.0, 30.0), shell: Some(5000.0) };
 }
 
 /// Every extra's recording, decoded (our set's bank, `data::CarBank::extras`).

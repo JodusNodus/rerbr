@@ -14,11 +14,12 @@ carry formulas and constants. Detail: rbr-recomp `notes/sound.md`, `notes/marks-
   two-litre turbo four. This is a guess for a replaced slot. Co-driver packs remain selectable.
 - `Player::load_school` reads the English rally school speech from `audio.dat` on a lesson only. Outside the game,
   `CarBank::install_only` serves the listening page and explicit `rbr-sound --retail` or `--no-fmod` comparisons.
-- `grind.rs` plays the H-shifter's missed shift under Gears from ElevenLabs takes: a bite as the lever meets the gear,
-  then a loop while it is held, bright and hard for a dog box and a lower rasp for a synchro box. Between RSF's
-  `Shifter_Error.wav` (a harsh grind, mostly 700-2800 Hz) and the short crunches of real cars, nearer RSF's (user,
-  2026-12-29): the loops' tone goes 65 % of the way to its band shares (`tone`). The contact rate moves the
-  playback rate by its 0.4th power. That, the levels and the held dog-box grind are guesses.
+- `grind.rs` plays the H-shifter's missed shift under Gears: a bite as the lever meets the gear, a loop while it is held
+  and the last strikes as it lets go. All are cut from six recordings of a real gearbox spun by hand and jammed into gear
+  (Freesound, CC0), as runs of tooth strikes in their recorded order and spacing (`scripts/make-grind-set.py`). A synth and
+  ElevenLabs loops, also one moved to the tone of RSF's `Shifter_Error.wav`, sounded made (user, 2026-12-29): no equaliser
+  or limiter on these. The strikes 26 ms apart and played at 0.82 for a dog box, 13.5 ms for a synchro, the contact rate
+  moving the playback rate by its 0.4th power, the 5 kHz shell in the car and the levels are guesses.
   Old replay headers can still name an external WAV. The viewer ignores that path.
 - [HondaPro Kevin’s Civic Type R](https://www.youtube.com/watch?v=N_L3ClZraQQ) grinding into second at 6.7 and 16.4 s
   has peaks near 250 and 320 Hz. In the two 260 ms windows from 6.73 and 16.35 s, 700–1400 Hz sits 23 and 22 dB below

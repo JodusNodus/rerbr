@@ -642,15 +642,16 @@ mod tests {
         assert!(out.iter().flatten().any(|s| s.abs() > 0.01), "silent engine");
     }
 
+    /// The grind does not hang once the lever lets go: the last strikes are over within half a second.
     #[test]
     fn the_built_in_grind_ends_on_release_and_obeys_the_gears_volume() {
         let engine = default_bank::for_car(&Default::default(), 0).unwrap();
         let mut player = Player::offline(engine, 44100, Sky::default(), true, Volumes::default()).unwrap();
-        let mut out = vec![[0.0; 2]; 22050];
+        let mut out = vec![[0.0; 2]; 44100];
         let mut peak = |player: &mut Player, contact| {
             player.grind(contact);
             player.render(&mut out);
-            out[11025..].iter().flatten().map(|s| s.abs()).fold(0.0f32, f32::max)
+            out[22050..].iter().flatten().map(|s| s.abs()).fold(0.0f32, f32::max)
         };
         let boxes = [Grind::Dog(1.0), Grind::Synchro(1.5)];
         for contact in boxes {

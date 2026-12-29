@@ -1,5 +1,6 @@
-//! The H-shifter's missed shift (ours): a bite as the teeth first meet, then a grind for as long as the lever is held
-//! against the gear. A dog box grinds bright and hard, a synchro box rasps lower. The levels and [`PITCH`] are guesses.
+//! The H-shifter's missed shift (ours), from recordings of a real gearbox (`scripts/make-grind-set.py`): a bite as the
+//! teeth first meet, a grind for as long as the lever is held against the gear, and the last few strikes as it lets go. A
+//! dog box has fewer and heavier teeth than a synchro box. The levels and [`PITCH`] are guesses.
 
 use crate::cues::play;
 use crate::extras::Extra;
@@ -13,7 +14,8 @@ pub enum Grind {
 }
 
 const BITE_GAIN: f32 = 1.5;
-const GRIND_GAIN: f32 = 1.4;
+const GRIND_GAIN: f32 = 2.2;
+const EASE_GAIN: f32 = 1.2;
 /// The recording plays at the contact rate to this power: the hits come faster, while the case they ring in, which is
 /// the same at any speed, moves little (0.84 to 1.28 over the shifter's range).
 const PITCH: f32 = 0.4;
@@ -40,6 +42,8 @@ impl Shift {
         let mut out = Vec::new();
         if let Some(last) = last.filter(|_| last != self.held) {
             out.push(play(last, 0.0, 1.0));
+            let ease = if last == Extra::GrindDog { Extra::EaseDog } else { Extra::EaseSynchro };
+            out.push(play(ease, EASE_GAIN, 1.0));
         }
         if let Some((grind, rate, bites)) = contact {
             if last != self.held {
@@ -56,7 +60,7 @@ impl Shift {
 mod tests {
     use super::*;
 
-    /// A held lever bites once, not once a frame, and each new push bites with another recording.
+    /// A held lever bites once, not once a frame, each new push bites with another recording, and letting go eases once.
     #[test]
     fn each_push_bites_once() {
         let mut shift = Shift::default();
@@ -70,7 +74,7 @@ mod tests {
         };
         let first = bites(Some(Grind::Dog(1.0)));
         assert_eq!((first.len(), bites(Some(Grind::Dog(1.2)))), (1, vec![]));
-        assert_eq!(bites(None), []);
+        assert_eq!((bites(None), bites(None)), (vec![Extra::EaseDog], vec![]));
         let second = bites(Some(Grind::Dog(1.0)));
         assert_eq!(second.len(), 1);
         assert_ne!(first, second);
