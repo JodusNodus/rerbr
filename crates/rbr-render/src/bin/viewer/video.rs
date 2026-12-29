@@ -38,14 +38,7 @@ const PROGRESS_EVERY: std::time::Duration = std::time::Duration::from_secs(3);
 
 /// Renders the replay the live command runs (`--replay`) to `path` at `args.video_fps` frames a second, with the
 /// game's sound unless `--no-sound`.
-pub fn render(
-    scene: &mut Scene,
-    args: &Args,
-    data: &Data,
-    fmod_bank: Option<&Path>,
-    default_bank: Option<rbr_sound::fmod::FmodCar>,
-    path: &Path,
-) -> Result<(), Box<dyn Error>> {
+pub fn render(scene: &mut Scene, args: &Args, data: &Data, path: &Path) -> Result<(), Box<dyn Error>> {
     if scene.live.is_none() {
         return Err("--video needs --live (it renders a replay)".into());
     }
@@ -59,9 +52,7 @@ pub fn render(
     // The live drive's sound with no device, rendered into a WAV that is muxed in at the end (`Encoder`); a WebP
     // clip and a `--video-span` carry no sound.
     let silent = is_webp(path) || args.video_span.is_some();
-    let player = (!silent)
-        .then(|| crate::start_sound(args, data, fmod_bank, default_bank, scene.precipitation, Some(RATE)))
-        .flatten();
+    let player = (!silent).then(|| crate::start_sound(args, data, scene.precipitation, Some(RATE))).flatten();
     let wav_path =
         player.as_ref().map(|_| std::env::temp_dir().join(format!("rerbr-video-{}.wav", std::process::id())));
     let mut audio = match (player, &wav_path) {

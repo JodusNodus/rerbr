@@ -4,8 +4,7 @@
 //! levers it is on (`crate::volumes`). The cues (`crate::cues`) command them with [`Command::Extra`](crate::voice::Command::Extra) and the
 //! mixer plays every one the same way (`mixer::Mixer::extra`), so a new sound is a row here and a rule in a cue.
 //!
-//! The files are embedded, so a row without its file does not build. The install's bank has them all (replaced for
-//! everyone, `data::CarBank::replace_perfect`); only its pure 1.02 form has none, so no cue runs.
+//! Only the offline 1.02 comparison bank leaves these cues off.
 
 use crate::data::Wave;
 use crate::volumes::Lever;

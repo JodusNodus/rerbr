@@ -1,19 +1,22 @@
 //! Plays the engine on the default audio output: an rpm sweep from idle to 8000 and back at full throttle, one
 //! input per 1/100 s, as a live drive feeds it. A check that the device opens and the player runs.
 //!
-//! Usage: RBR_DATA=<install> RBR_PATCH=<patch> cargo run --release -p rbr-sound --example sweep [SECONDS]
+//! Usage: cargo run --release -p rbr-sound --example sweep [SECONDS]
 
 use std::time::{Duration, Instant};
 
-use rbr_formats::data::Data;
 use rbr_recording::car::{CarState, Engine};
 use rbr_recording::sound::Inputs;
 use rbr_sound::Player;
 
 fn main() -> Result<(), String> {
     let seconds: f32 = std::env::args().nth(1).map_or(Ok(6.0), |s| s.parse()).map_err(|e| format!("{e}"))?;
-    let data = Data::from_env().ok_or("RBR_DATA is not set")?;
-    let mut player = Player::start(&data, 6, rbr_sound::Sky::default(), true, rbr_sound::Volumes::default())?;
+    let mut player = Player::start(
+        rbr_sound::default_bank::for_car(&Default::default(), 6)?,
+        rbr_sound::Sky::default(),
+        true,
+        rbr_sound::Volumes::default(),
+    )?;
     let start = Instant::now();
     let steps = (seconds * 100.0) as u32;
     for step in 0..steps {

@@ -1099,7 +1099,7 @@ fn shifting_ui(rows: &mut Rows, shifting: &mut Shifting, auto_gears: &mut bool) 
 const SHIFTING_HELP: &str = "Realistic: an H-pattern car shifts by the lever, with the clutch or matched revs, a \
      sequential one by gear up and gear down. It needs a clutch pedal to pull away. Without a lever, gear up and gear \
      down shift an H-pattern car too, in the time a driver takes. A car that does not say its gearbox is sequential \
-     until you pick one on the Drive page. The grind plays RBRControls' Shifter_Error.wav from the RSF folder.";
+     until you pick one on the Drive page. The farther the revs are off, the higher the grind sounds.";
 
 /// NGP's `headGasketDurability` with RSF's "Engine head gasket durability fix" on, as its install has it.
 const HEAD_GASKET_FIX: i32 = 10;

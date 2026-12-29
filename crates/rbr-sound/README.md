@@ -1,7 +1,8 @@
 # rbr-sound
 
-The gameplay sound of RBR 1.02, and community cars' FMOD banks. Behaviour, faithful and ours:
-[notes/sound.md](../../notes/sound.md).
+ReRBR includes driving effects, a co-driver, default engines and service park sounds. Cars can supply their own
+engine loops or a community FMOD bank. Only rally school speech uses the player's `audio.dat` in the game.
+See [Gameplay sound](../../notes/sound.md) for the sources and mix.
 
 ## Modules (`src/`)
 
@@ -9,7 +10,9 @@ The gameplay sound of RBR 1.02, and community cars' FMOD banks. Behaviour, faith
 | --- | --- |
 | `lib.rs` | `Models` (one step's `Inputs` and `Scene` to commands), `Player` (live drive) |
 | `voice.rs` | voice commands |
-| `data.rs` | banks from `audio.dat` and the inis |
+| `data.rs` | embedded driving sounds, rally school speech, optional 1.02 comparison bank |
+| `default_bank.rs` | engine selection for the viewer and offline renderer |
+| `mechanical.rs` | gear grind and impact wrench |
 | `engine.rs` | granular `CEngine`, `mix_scale`, `Rng` |
 | `car.rs` | whine, gear click, turbo, blow-off |
 | `exhaust.rs` | pops, bangs, pop runs, engine fire |
@@ -41,4 +44,6 @@ The gameplay sound of RBR 1.02, and community cars' FMOD banks. Behaviour, faith
 - `cargo run --release -p rbr-sound --example sweep [SECONDS]`: an rpm sweep on the audio device.
 - `cargo run --release -p rbr-sound --example listen -- DIR`: 1.02's sounds and ours as WAVs, for `scripts/sound-listen.sh` (the listening page).
 
-They read `RBR_DATA`, `RBR_PATCH` (for `audio.ini`) and, for community cars, `RBR_RSF`.
+The menu and sweep examples need no game data. Drive renders still need their stage and car data.
+Only the listening page and the explicit `--retail` or `--no-fmod` comparisons read the original sound bank
+from `RBR_DATA` and mix settings from `RBR_PATCH`. Direct RSF car selection uses `RBR_RSF`.

@@ -15,7 +15,6 @@ use rbr_render::renderer::{Gpu, Renderer};
 use rbr_render::sound::Player;
 use rbr_render::stage_picture::{self, Pixels};
 use rbr_render::views::Shown;
-use std::path::PathBuf;
 
 use crate::args::Args;
 use crate::draw::update_dials;
@@ -130,17 +129,8 @@ pub fn title(args: &Args) -> String {
 }
 
 impl Loading {
-    /// Starts loading what `args` name (`fmod_bank`: the community car's sound, `default_bank`: the generated
-    /// default bank instead), the renderer on `gpu` for frames of `format` and `size`.
-    pub fn start(
-        args: Arc<Args>,
-        data: Data,
-        fmod_bank: Option<PathBuf>,
-        default_bank: Option<rbr_sound::fmod::FmodCar>,
-        gpu: Gpu,
-        format: wgpu::TextureFormat,
-        size: (u32, u32),
-    ) -> Loading {
+    /// Starts loading the scene and sound, with the renderer on the chosen GPU.
+    pub fn start(args: Arc<Args>, data: Data, gpu: Gpu, format: wgpu::TextureFormat, size: (u32, u32)) -> Loading {
         let title = title(&args);
         let (send, messages) = channel();
         std::thread::Builder::new()
@@ -173,8 +163,7 @@ impl Loading {
                     renderer.bake_probes();
                     send(Message::Step(Step::Sound));
                     span.next("start sound");
-                    let sound =
-                        crate::start_sound(&args, &data, fmod_bank.as_deref(), default_bank, scene.precipitation, None);
+                    let sound = crate::start_sound(&args, &data, scene.precipitation, None);
                     Box::new(Loaded { scene, renderer, sound })
                 });
                 send(Message::Done(loaded));

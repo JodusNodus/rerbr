@@ -1,11 +1,10 @@
 //! The car's places by ear (`rbr_sound::places`, ours): the driver of a car standing upright hears a gravel roll at
 //! each wheel in turn, then stones there, then the body hit on the roof, the floor, the left door, the right one, the
-//! nose and the tail; written as the plain mix, for speakers and for headphones. Usage: `places DIR` (`RBR_DATA` set).
+//! nose and the tail; written as the plain mix, for speakers and for headphones. Usage: `places DIR`.
 
 use std::error::Error;
 use std::path::PathBuf;
 
-use rbr_formats::data::Data;
 use rbr_recording::particles::CarDamage;
 use rbr_sound::data::CarBank;
 use rbr_sound::mixer::{Listening, Mixer};
@@ -23,7 +22,7 @@ const HITS: [[f32; 3]; 6] =
 
 fn main() -> Result<(), Box<dyn Error>> {
     let dir = PathBuf::from(std::env::args().nth(1).ok_or("usage: places DIR")?);
-    let bank = CarBank::load(&Data::from_env().ok_or("RBR_DATA is not set")?, 0)?;
+    let bank = CarBank::embedded()?;
     // The driver's eye: left of the middle, over the centre of mass and a little behind it.
     let scene = Scene { listener: [-0.35, -0.3, 0.55], ..Scene::default() };
     let modes = [("plain", None), ("speakers", Some(Listening::Speakers)), ("headphones", Some(Listening::Headphones))];

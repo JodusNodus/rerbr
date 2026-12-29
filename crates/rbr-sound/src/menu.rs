@@ -1,26 +1,17 @@
-//! The sound outside a stage: the service park's ambience (`CServiceParkSnd`, 0x4b98c0), for the launcher's pages
-//! (rbr-recomp `notes/sound.md` section 13). The game's music (`CMusic`) is not played (user decision).
-//!
-//! - **Service park** (`CSigServicePark` 1 starts, 2 stops): a looping `SFX::BACKGROUND` sample (gain
-//!   `Servicepark_BG` amp times the effects volume) and work hits (`Servicepark_FX` amp, the pneumatic wrench 0.8 of
-//!   it). Every frame whose timer is out, the hit counter drops by one; at 0 a new hit kind is drawn,
-//!   `rand / 65536 * 5`, and `M96b0` draws a place `(rand / 65536 + 0.5) * 32 - 24` in x and y, 1 m behind, a
-//!   count `rand / 65536 * a + 1` and a 0.7 s timer, playing nothing that frame. While the counter is above 0 each
-//!   frame with the timer out plays the kind again (so a count of 2 plays once, the frame after the 0.7 s). With
-//!   the CRT's 15-bit `rand()` the fractions stay below 0.5: only the wrench, the hard and the medium hit play, the
-//!   counts are 1 or 2 and the places lie within 8 m. All of that is faithful (read in the reconstruction,
-//!   `RBR_E26_Park.cpp`, and the decompile); ours: the random numbers, a 60 Hz frame, the place as the listener's
-//!   x (right) and y, and the background at the listener.
+//! The championship service park. A fan in the open air, metal knocks and an impact wrench.
+//! The timing and positions follow CServiceParkSnd (0x4b98c0): at 60 Hz a draw starts a 0.7 s wait,
+//! then a count of two gives one hit and a count of one gives none. Its 15-bit random numbers divided
+//! by 65536 reach only the first three of five kinds, within eight metres on each axis. We choose
+//! among all our takes of that kind. The co-driver preview shares the output device.
 
 use std::sync::{Arc, Mutex};
 
-use rbr_formats::audio::{self, AudioDat};
-use rbr_formats::data::Data;
-
-use crate::data::Wave;
+use crate::data::{self, Wave};
 use crate::device::{Output, Render};
 use crate::engine::Rng;
-use crate::mixer::voices::{Gain, LoopVoice, Playing};
+use crate::extras::Extra;
+use crate::mechanical::{overlay, strikes};
+use crate::mixer::voices::{at_rms, LoopVoice, Playing};
 use crate::mixer::{soft_clip, FULL_SCALE, GAIN_TIME};
 use crate::preview::Preview;
 use crate::world::{distance_gain, DEFAULT_MAX_DISTANCE};
@@ -34,33 +25,22 @@ pub enum Hit {
     Pneumatic,
     Hard,
     Medium,
-    Soft,
-    Tools,
 }
 
-const HITS: [Hit; 5] = [Hit::Pneumatic, Hit::Hard, Hit::Medium, Hit::Soft, Hit::Tools];
+const HITS: [Hit; 3] = [Hit::Pneumatic, Hit::Hard, Hit::Medium];
 
 impl Hit {
-    /// `M96b0`'s count range `a` for the kind.
-    fn count_range(self) -> f32 {
-        if self == Hit::Tools {
-            1.0
-        } else {
-            4.0
-        }
-    }
-
     /// The voice's min distance (`+0x78`, after `+0x74` 17 m: 0x4b9d0e-0x4b9f95). 1.02 keeps it as the min with
     /// DirectSound's default max; NGP's max of 17 m would not change the gain, the hits being within 12 m.
     fn min_distance(self) -> f32 {
         match self {
             Hit::Pneumatic => 1.0,
-            Hit::Hard | Hit::Tools => 5.0,
-            Hit::Medium | Hit::Soft => 3.0,
+            Hit::Hard => 5.0,
+            Hit::Medium => 3.0,
         }
     }
 
-    /// The gain factor on the `Servicepark_FX` amp (`Vf4c`'s 0x72f610 for the wrench).
+    /// The wrench plays a little quieter than the other hits (`Vf4c`, 0x72f610).
     fn factor(self) -> f32 {
         if self == Hit::Pneumatic {
             0.8
@@ -80,20 +60,16 @@ fn fraction(rand: u32) -> f32 {
     (rand & 0xffff) as f32 / 65536.0
 }
 
-/// A sound the service park starts.
+/// A tool at a place relative to the listener (x right, y, z).
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub enum ParkSound {
-    /// The `SFX::BACKGROUND` sample, by index, looping.
-    Background(usize),
-    /// A hit kind's sample, by index, at a place relative to the listener (x right, y, z).
-    Hit { hit: Hit, index: usize, at: [f32; 3] },
+pub struct ParkSound {
+    pub hit: Hit,
+    pub at: [f32; 3],
 }
 
 /// `CServiceParkSnd`'s state: pure, a frame at a time.
 #[derive(Debug, Clone, Default)]
 pub struct Park {
-    /// The samples in each bank: background, then the hits in [`HITS`] order.
-    pub counts: [usize; 6],
     running: bool,
     timer: f32,
     count: i32,
@@ -102,25 +78,10 @@ pub struct Park {
 }
 
 impl Park {
-    pub fn new(counts: [usize; 6]) -> Park {
-        Park { counts, ..Park::default() }
-    }
-
-    /// `M9570`: a sample index of a bank of `n`.
-    fn pick(n: usize, rand: &mut impl FnMut() -> u32) -> usize {
-        (fraction(rand()) * n as f32) as usize
-    }
-
-    /// `CSigServicePark` 1: the ambience starts.
-    pub fn start(&mut self, mut rand: impl FnMut() -> u32) -> Vec<ParkSound> {
+    pub fn start(&mut self) {
         self.running = true;
         self.timer = 0.0;
         self.count = 1;
-        self.state = 0;
-        if self.counts[0] == 0 {
-            return Vec::new();
-        }
-        vec![ParkSound::Background(Park::pick(self.counts[0], &mut rand))]
     }
 
     /// `CSigServicePark` 2: it stops (the caller stops the background).
@@ -129,14 +90,14 @@ impl Park {
     }
 
     /// `M96b0`: true while the counter runs; else a new place, count and timer, and false.
-    fn burst(&mut self, hit: Hit, rand: &mut impl FnMut() -> u32) -> bool {
+    fn burst(&mut self, rand: &mut impl FnMut() -> u32) -> bool {
         if self.count != 0 {
             return true;
         }
         let y = (fraction(rand()) + 0.5) * 32.0;
         let x = (fraction(rand()) + 0.5) * 32.0;
         self.at = [(x as i32 - 24) as f32, (y as i32 - 24) as f32, -1.0];
-        self.count = (fraction(rand()) * hit.count_range()) as i32 + 1;
+        self.count = (fraction(rand()) * 4.0) as i32 + 1;
         self.timer = HIT_TIMER;
         false
     }
@@ -149,14 +110,11 @@ impl Park {
         if self.timer <= 0.0 {
             self.count -= 1;
             if self.count == 0 {
-                self.state = (fraction(rand()) * 5.0) as usize;
+                self.state = (fraction(rand() & 0x7fff) * 5.0) as usize;
             }
-            if let Some(&hit) = HITS.get(self.state) {
-                if self.burst(hit, &mut rand) {
-                    let index = Park::pick(self.counts[1 + self.state], &mut rand);
-                    self.timer -= dt;
-                    return Some(ParkSound::Hit { hit, index, at: self.at });
-                }
+            if self.burst(&mut rand) {
+                self.timer -= dt;
+                return Some(ParkSound { hit: HITS[self.state], at: self.at });
             }
         }
         self.timer -= dt;
@@ -167,44 +125,31 @@ impl Park {
 /// The service park's samples.
 #[derive(Debug, Clone)]
 pub struct MenuBank {
-    /// `Service.ini`'s banks: background, then the hits in [`HITS`] order.
-    pub park: [Vec<Arc<Wave>>; 6],
-    /// The `Servicepark_BG` and `Servicepark_FX` amps.
-    pub background_gain: f32,
-    pub hit_gain: f32,
+    background: Arc<Wave>,
+    hits: [Vec<Arc<Wave>>; 3],
 }
 
 impl MenuBank {
-    /// From `Root/audio.dat` and the amps (`data::amps`).
-    pub fn load(data: &Data) -> Result<MenuBank, String> {
-        let path = data.audio_dat().ok_or("no Root/audio.dat")?;
-        let dat = AudioDat::open(&path)?;
-        let amps = crate::data::amps(data)?;
-        let service = dat.ini("Audio\\Service.ini")?;
-        let bank = |section: &str| -> Result<Vec<Arc<Wave>>, String> {
-            let count = audio::float(&service, section, "Sounds").unwrap_or(0.0) as usize;
-            (0..count)
-                .map(|k| {
-                    let name = audio::text(&service, section, &format!("snd{k}"))
-                        .ok_or_else(|| format!("Service.ini has no {section} snd{k}"))?;
-                    let file = format!("{name}.wav");
-                    let bytes = dat.file(&file).ok_or_else(|| format!("audio.dat has no {file}"))?;
-                    Ok(Arc::new(Wave::decode(bytes).map_err(|e| format!("{file}: {e}"))?))
-                })
-                .collect()
-        };
-        Ok(MenuBank {
-            park: [
-                bank("SFX::BACKGROUND")?,
-                bank("SFX::PNEUMATIC")?,
-                bank("SFX::HARDHIT")?,
-                bank("SFX::MEDIUMHIT")?,
-                bank("SFX::SOFTHIT")?,
-                bank("SFX::TOOLS")?,
-            ],
-            background_gain: amps.servicepark_bg,
-            hit_gain: amps.servicepark_fx,
-        })
+    /// Our fan and wind under the tools. Rates and relative levels are guesses.
+    pub fn embedded() -> Result<MenuBank, String> {
+        let mut fan = Wave::decode(Extra::CoolingFan.bytes())?;
+        let wind = Wave::decode(data::WIND)?;
+        overlay(&mut fan, 0, &wind, 0.24);
+        let dogs = data::waves(&data::DOG_RINGS)?;
+        let hard = data::waves(&data::DRIVE_SHAFTS)?;
+        let wrench = data::waves(&data::BLOW_OFFS)?
+            .into_iter()
+            .enumerate()
+            .map(|(i, air)| {
+                let mut burst = strikes(&dogs, 34.0, 9 + 3 * i, 0x8811 + 2 * i as u32);
+                let release = burst.samples.len().saturating_sub(burst.rate as usize / 20);
+                overlay(&mut burst, release, &air, 0.55);
+                burst
+            })
+            .collect();
+        let hits =
+            [wrench, hard, dogs].map(|takes| takes.iter().map(|w| Arc::new(at_rms(w, 0.16 * FULL_SCALE))).collect());
+        Ok(MenuBank { background: Arc::new(at_rms(&fan, 0.04 * FULL_SCALE)), hits })
     }
 }
 
@@ -227,12 +172,11 @@ pub struct MenuMixer {
 
 impl MenuMixer {
     pub fn new(bank: MenuBank, rate: u32, volume: f32) -> MenuMixer {
-        let counts = std::array::from_fn(|i| bank.park[i].len());
         MenuMixer {
             rate,
             bank,
             volume,
-            park: Park::new(counts),
+            park: Park::default(),
             background: LoopVoice::default(),
             hits: Vec::new(),
             preview: None,
@@ -253,26 +197,18 @@ impl MenuMixer {
             return;
         }
         if on {
-            let rng = &mut self.rng;
-            for sound in self.park.start(|| rng.rand()) {
-                if let ParkSound::Background(i) = sound {
-                    self.background.wave = self.bank.park[0][i].clone();
-                    self.background.pitch = 1.0;
-                    self.background.gain = Gain::default();
-                }
-            }
+            self.park.start();
+            self.background = LoopVoice::bed(self.bank.background.clone(), self.rng.rand());
         } else {
             self.park.stop();
         }
     }
 
-    fn hit(&mut self, hit: Hit, index: usize, [x, y, z]: [f32; 3]) {
-        let Some(wave) = self.bank.park[1 + hit as usize].get(index) else { return };
+    fn hit(&mut self, hit: Hit, [x, y, z]: [f32; 3]) {
+        let takes = &self.bank.hits[hit as usize];
+        let wave = &takes[self.rng.rand() as usize % takes.len()];
         let d = (x * x + y * y + z * z).sqrt();
-        let gain = self.bank.hit_gain
-            * self.volume
-            * hit.factor()
-            * distance_gain(d, (hit.min_distance(), DEFAULT_MAX_DISTANCE));
+        let gain = self.volume * hit.factor() * distance_gain(d, (hit.min_distance(), DEFAULT_MAX_DISTANCE));
         let mut playing = Playing::new(wave.clone(), gain);
         playing.pan = (x / d.max(2.0)).clamp(-1.0, 1.0);
         self.hits.push(playing);
@@ -281,7 +217,7 @@ impl MenuMixer {
     /// Stereo frames, -1 to 1, into `out` (overwritten).
     pub fn render(&mut self, out: &mut [[f32; 2]]) {
         out.fill([0.0; 2]);
-        self.background.gain.target = if self.park.running { self.bank.background_gain * self.volume } else { 0.0 };
+        self.background.gain.target = if self.park.running { self.volume } else { 0.0 };
         let mut done = 0;
         while done < out.len() {
             // The park's frames fall between the blocks.
@@ -298,8 +234,8 @@ impl MenuMixer {
             if self.clock <= 0.0 {
                 self.clock += FRAME;
                 let rng = &mut self.rng;
-                if let Some(ParkSound::Hit { hit, index, at }) = self.park.frame(FRAME, || rng.rand()) {
-                    self.hit(hit, index, at);
+                if let Some(ParkSound { hit, at }) = self.park.frame(FRAME, || rng.rand()) {
+                    self.hit(hit, at);
                 }
             }
         }
@@ -323,8 +259,8 @@ pub struct MenuPlayer {
 }
 
 impl MenuPlayer {
-    pub fn start(data: &Data, volume: f32) -> Result<MenuPlayer, String> {
-        let bank = MenuBank::load(data)?;
+    pub fn start(volume: f32) -> Result<MenuPlayer, String> {
+        let bank = MenuBank::embedded()?;
         let (output, mixer) = Output::start(|rate| MenuMixer::new(bank, rate, volume))?;
         Ok(MenuPlayer { mixer, _output: output })
     }
@@ -355,6 +291,23 @@ impl MenuPlayer {
 mod tests {
     use super::*;
 
+    #[test]
+    fn the_park_plays_tools_over_the_fan_then_leaves_the_preview_on_its_own() {
+        let mut mixer = MenuMixer::new(MenuBank::embedded().unwrap(), 44100, 1.0);
+        let mut out = vec![[0.0; 2]; 44100 * 6];
+        mixer.set_park(true);
+        mixer.render(&mut out);
+        assert!(out[..22050].iter().any(|f| f[0].abs() > 0.01), "missing background");
+        assert!(out.iter().any(|[l, r]| (l - r).abs() > 0.01), "missing panned tools");
+        mixer.set_park(false);
+        mixer.render(&mut out);
+        assert!(out[88200..].iter().flatten().all(|s| s.abs() < 1e-5), "park still playing");
+        let preview = data::CoDriverBank::builtin().unwrap().numbers.remove(1);
+        mixer.play_preview(preview, 1.0);
+        mixer.render(&mut out);
+        assert!(out.iter().flatten().any(|s| s.abs() > 0.01), "silent preview");
+    }
+
     /// A `rand` that returns `values` in turn.
     fn seq(values: &[u32]) -> impl FnMut() -> u32 + '_ {
         let mut i = 0;
@@ -366,8 +319,8 @@ mod tests {
 
     #[test]
     fn the_park_draws_a_burst_then_plays_it_after_the_timer() {
-        let mut park = Park::new([1; 6]);
-        assert_eq!(park.start(seq(&[0])), [ParkSound::Background(0)]);
+        let mut park = Park::default();
+        park.start();
         // The first frame draws: kind 16384 / 65536 * 5 = 1 (hard), place (0.25 + 0.5) * 32 - 24 = 0, count 2.
         assert_eq!(park.frame(FRAME, seq(&[16384])), None);
         // 0.7 s on: the count drops to 1 and the hit plays; the next frame draws again.
@@ -382,13 +335,13 @@ mod tests {
     }
 
     #[test]
-    fn fifteen_bit_rand_never_draws_the_soft_hit_or_the_tools() {
-        let mut park = Park::new([1; 6]);
-        park.start(seq(&[0]));
+    fn the_park_plays_each_tool_within_earshot() {
+        let mut park = Park::default();
+        park.start();
         let mut rng = Rng::new(7);
         let mut kinds = std::collections::HashSet::new();
         for _ in 0..100_000 {
-            if let Some(ParkSound::Hit { hit, at, .. }) = park.frame(FRAME, || rng.rand()) {
+            if let Some(ParkSound { hit, at }) = park.frame(FRAME, || rng.rand()) {
                 kinds.insert(hit);
                 assert!(at[0] >= -8.0 && at[0] < 8.0 && at[1] >= -8.0 && at[1] < 8.0);
             }

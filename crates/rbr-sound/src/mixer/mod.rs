@@ -458,6 +458,7 @@ impl Mixer {
         let voice = |wave: &Wave| LoopVoice { wave: Arc::new(seamless(wave)), pitch: 1.0, ..LoopVoice::default() };
         let loops = BTreeMap::from([
             (Loop::Gearbox, voice(&bank.transmission)),
+            (Loop::Grind, voice(&crate::mechanical::grind(&bank.dog_rings))),
             (Loop::Diff, voice(&bank.transmission)),
             (Loop::Turbo, voice(&bank.turbo)),
             (Loop::Wind, voice(&bank.wind)),
@@ -1095,11 +1096,6 @@ impl Mixer {
         }
     }
 
-    /// Swaps in the grind loop's prepared sample, returning what it replaces to drop after releasing the lock.
-    pub(crate) fn swap_grind(&mut self, prepared: Arc<Wave>) -> Option<LoopVoice> {
-        self.loops.insert(Loop::Grind, LoopVoice { wave: prepared, pitch: 1.0, ..LoopVoice::default() })
-    }
-
     /// A loop's gain and pitch; the car's loops take their distance gain and side.
     fn set_loop(&mut self, voice: Loop, gain: f32, pitch: Option<f32>) {
         let place = match voice {
@@ -1393,8 +1389,7 @@ mod tests {
     /// the cue's side and through the shell in the car, the one-shots under their own budget.
     #[test]
     fn extras_play_in_our_set_as_their_rows_say() {
-        let Some(data) = rbr_formats::data::Data::from_env() else { return };
-        let bank = CarBank::load_with(&data, 0, true).unwrap();
+        let bank = CarBank::embedded().unwrap();
         let mut mixer = Mixer::new(&bank, 44_100, Volumes::default());
         let play = |extra| Command::Extra { extra, gain: 1.0, pitch: 1.0, pan: 0.5 };
         mixer.apply(&[Command::Inside(false), play(Extra::CabinWind), play(Extra::Spectators)]);
@@ -1413,7 +1408,7 @@ mod tests {
         let mut out = vec![[0.0; 2]; 4410];
         mixer.render(&mut out);
         assert!(out.iter().any(|s| s != &[0.0; 2]) && out.iter().flatten().all(|s| s.is_finite()));
-        if data.audio_dat().is_some() {
+        if let Some(data) = rbr_formats::data::Data::from_env().filter(|d| d.audio_dat().is_some()) {
             let mut retail = Mixer::new(&CarBank::install_only(&data, 0).unwrap(), 44_100, Volumes::default());
             retail.apply(&[Command::Inside(true), play(Extra::CabinWind), play(Extra::Thunder)]);
             assert!(retail.extra_loops.is_empty() && retail.extra_playing.is_empty());
@@ -1424,8 +1419,7 @@ mod tests {
     #[test]
     fn a_wall_sends_the_banks_engine_back() {
         use crate::reflections::{Roadside, Side};
-        let Some(data) = rbr_formats::data::Data::from_env() else { return };
-        let bank = CarBank::load_with(&data, 0, true).unwrap();
+        let bank = CarBank::embedded().unwrap();
         let samples = (0..44_100).map(|i| 8000.0 * (i as f32 * std::f32::consts::TAU / 100.0).sin()).collect();
         let engine = LoopWaves { list: vec![Arc::new(Wave { rate: 44_100, samples })], bus: Some(0), cycles: None };
         let (name, automations, pre, post) = <(String, Vec<_>, Vec<_>, Vec<_>)>::default();
@@ -1458,11 +1452,10 @@ mod tests {
         assert_eq!(heard(layer("reflections"), false, 1.0), [0.0; 2]);
     }
 
-    /// Our set's stones play in the car and the retail ones outside; the rattle has a voice in our set only.
+    /// The cabin and exterior have separate stone hits. The embedded set also has a cabin rattle.
     #[test]
     fn our_set_has_its_own_stones_in_the_car_and_the_rattle() {
-        let Some(data) = rbr_formats::data::Data::from_env() else { return };
-        let bank = CarBank::load_with(&data, 0, true).unwrap();
+        let bank = CarBank::embedded().unwrap();
         let mut mixer = Mixer::new(&bank, 44_100, Volumes::default());
         assert!(mixer.extra_loops.contains_key(&Extra::CabinRattle));
         let hit = Command::Hit { shot: Shot::Grus(3), gain: 1.0, pitch: 1.0, distance: 0.0, wheel: 0 };
@@ -1474,7 +1467,7 @@ mod tests {
         assert!(Arc::ptr_eq(&played(&mut mixer), &mixer.banks.grus[3]));
         mixer.apply(&[Command::Inside(true)]);
         assert!(Arc::ptr_eq(&played(&mut mixer), &mixer.banks.grus_inside[3]));
-        if data.audio_dat().is_some() {
+        if let Some(data) = rbr_formats::data::Data::from_env().filter(|d| d.audio_dat().is_some()) {
             let retail = Mixer::new(&CarBank::install_only(&data, 0).unwrap(), 44_100, Volumes::default());
             assert!(retail.extra_loops.is_empty());
             assert!(retail.banks.grus_inside.is_empty());
