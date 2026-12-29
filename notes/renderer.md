@@ -1462,6 +1462,13 @@ swaps the `Predicate = on/off` parts and restarts the flare fade.
 
 ## Particles
 
+Water entry (trial, `wheel_spray/rivers`, `wheel_spray/sheets`, `effects/sheets.wgsl`). The front tyres throw
+curling sections and drops by speed and depth. The depth comes from the puddle map or the flowing water mesh
+above the contact. Playground 0.50's ford gives dry tarmac (37) at the bed despite the source's water (157).
+The trial reads the drawn surface even in dry weather and leaves the physics alone. Lift, breakup, spray share
+and maximum wading depth are guesses. Playground Golf chase in the ford, RX 9060 XT, 1080p Ultra TAA, high
+reflections, 45-frame GPU median for particles and rain 0.02 to 0.49 ms.
+
 Snow clumps (ours, `wheel_spray/clumps`, `effects/clumps`). On loose snow the tyres throw up to 192 tumbling
 clumps among the existing powder. Their speed follows the car and wheelspin, with gravity after launch. Rates,
 launch speeds, sizes, spin and appearance are guesses. Komarov Snow, Golf rear three-quarter, 1080p Ultra TAA,

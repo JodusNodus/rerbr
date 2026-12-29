@@ -211,6 +211,11 @@ impl Default for DrawState {
 }
 
 impl DrawState {
+    /// The flowing surface shared by the water shader and wheels crossing it.
+    pub(crate) fn flowing_water(&self) -> bool {
+        self.textures[0] == Some(TextureRef::water_stand_in())
+    }
+
     /// Whether a multilayer material ([`Layers`]) draws it.
     pub fn layered(&self) -> bool {
         self.surface.is_some_and(|surface| surface.layers.is_some())

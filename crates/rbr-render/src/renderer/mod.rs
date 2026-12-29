@@ -307,8 +307,9 @@ impl Renderer {
             (!lamps.is_empty()).then(|| crate::stage_lamps_pass::BulbPass::new(&self.device, SCENE_FORMAT, lamps));
     }
 
-    pub(crate) fn set_clumps(&mut self, clumps: &particles::wheel_spray::clumps::Clumps) {
-        self.effects.clumps.update(&self.queue, clumps);
+    pub(crate) fn set_throws(&mut self, spray: &particles::wheel_spray::WheelSpray) {
+        self.effects.clumps.update(&self.queue, &spray.clumps.live);
+        self.effects.sheets.update(&self.queue, &spray.sheets.live);
     }
 
     /// Sets our tyre marks to draw from `quads`.

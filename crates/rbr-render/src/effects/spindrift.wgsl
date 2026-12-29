@@ -86,7 +86,7 @@ fn vs_drift(@builtin(vertex_index) corner: u32, @location(0) centre: vec4f,
         across += curl * 0.34;
     }
     world += span * across + offset + vec3f(0.0, lift, 0.0);
-    let light = snow_light(centre.xyz + vec3f(0.0, 0.18, 0.0), 0.82, 0.96);
+    let light = spray_light(centre.xyz + vec3f(0.0, 0.18, 0.0), 0.82, 0.96);
     out.light = vec4f(light * vec3f(0.93, 0.96, 1.0), fade * gust);
     out.grain = f32(grain);
     out.world = world;
