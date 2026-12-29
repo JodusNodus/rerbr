@@ -1,5 +1,6 @@
 [package]
 name = "rbr-render"
+autotests = false
 version = "0.1.0"
 edition = "2021"
 description = "wgpu renderer and driving window for Richard Burns Rally stages"
@@ -73,3 +74,6 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_
 naga = { version = "30.0.1", features = ["wgsl-in", "spv-out"] }
 # The pace-icon contact sheet (`examples/pace_sheet.rs`) rasterizes headless egui output to a PNG.
 image = { version = "0.25", default-features = false, features = ["png"] }
+
+[[test]]
+name = "all"

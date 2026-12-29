@@ -32,5 +32,15 @@ rule "A shared helper has this name (AGENTS.md, Shared helpers): use it, or exte
 rule "Never commit game files:" \
     "$(grep -iE '\.(bnk|cab|col|dll|dls|exe|fnc|iso|kn5|lbs|lsp|mat|rbz|sga|sgc|sgs|trk)$' <<<"$new")"
 
+# The files beside a crate's tests/all.rs that neither it nor the crate's Cargo.toml names.
+unlisted=$(for all in crates/*/tests/all.rs; do
+    for file in "${all%all.rs}"*.rs; do
+        name=$(basename "$file" .rs)
+        [ "$name" = all ] || grep -q "^mod $name;" "$all" || grep -q "^name = \"$name\"" "${all%tests/all.rs}Cargo.toml" ||
+            echo "$file"
+    done
+done)
+rule "A test file that tests/all.rs does not list never runs: add its mod line there:" "$unlisted"
+
 [ $fail = 0 ] && echo "guide-check: PASS" || echo "guide-check: FAIL"
 exit $fail

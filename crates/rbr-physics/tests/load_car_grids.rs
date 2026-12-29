@@ -29,7 +29,7 @@ use rbr_physics::physics_core::layout::PHYSICS_GLOBAL;
 use std::collections::{BTreeMap, VecDeque};
 use std::io::Read;
 
-mod common;
+use crate::common;
 
 use common::hex;
 

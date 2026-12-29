@@ -10,8 +10,8 @@ use rerbr_car_physics::support::{placed_pose, FlatPlane};
 use rerbr_car_physics::{catalogue, suspension, BuildOptions, Car, Effects};
 use rerbr_contacts::slope;
 
-mod common;
-mod validation_support;
+use crate::common;
+use crate::validation_support;
 
 /// The live game's step.
 const DT: f32 = 1.0 / 720.0;

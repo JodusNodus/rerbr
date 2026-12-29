@@ -2,7 +2,7 @@
 //! At 720 Hz even normal driving can move a body by less than a world-coordinate
 //! float's spacing along one axis.
 
-mod validation_support;
+use crate::validation_support;
 
 use glam::Vec3;
 use rerbr_car_contract::{CarControl, CarPhysics, GroundHit, SurfaceRead, WorldQuery};

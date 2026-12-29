@@ -222,6 +222,8 @@ Look here before writing one; extend it when it nearly fits.
 Checks take minutes and queue machine-wide (`scripts/heavy.sh`). Run the cheapest check that answers the question.
 
 - While working: `cargo check -p <crate>` and the unit tests you touch (`cargo test -p <crate> <filter>`).
+- A crate's integration tests are one program: a new file in `tests/` gets its `mod` line in `tests/all.rs` (each program
+  links the whole crate again, and writing them was most of a full test build's time).
 - Before every commit: `scripts/guide-check.sh`, this guide's rules a script can read (under a second, no queue).
 - A worker branch, when its change is complete: `cargo fmt --all`, `cargo clippy -p <crate>` and
   `scripts/test.sh -p <crate>` (every test binary runs even after one fails) on the touched crates, once.

@@ -1,5 +1,6 @@
 [package]
 name = "rbr-sound"
+autotests = false
 version = "0.1.0"
 edition = "2021"
 description = "Richard Burns Rally 1.02 gameplay sound: the granular engine, the drivetrain, turbo, tyre and impact voices, the co-driver, and their audio output"
@@ -32,3 +33,6 @@ libc = "0.2"
 
 [dev-dependencies]
 rbr-car-spec = { path = "../rbr-car-spec", features = ["fixture"] }
+
+[[test]]
+name = "all"

@@ -6,7 +6,7 @@
 use rbr_formats::arp::{Kind, Replay};
 use std::path::Path;
 
-mod common;
+use crate::common;
 
 #[test]
 fn every_retail_arp_parses_round_trips_and_samples() {

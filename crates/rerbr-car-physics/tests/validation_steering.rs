@@ -4,7 +4,7 @@
 //! with no hardpoints is a `Straight` table: a rack turning both wheels by the same steering arm, parallel steer, 0 %)
 //! and a real road car's, which carries 50 to 100 % (the steering arms toed in): the Golf's sourced front.
 
-mod validation_support;
+use crate::validation_support;
 use validation_support::*;
 
 fn angles(car: &rerbr_car_physics::Car, rack: f32) -> (f64, f64) {

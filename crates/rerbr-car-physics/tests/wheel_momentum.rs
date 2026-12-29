@@ -1,5 +1,5 @@
 //! Wheel spin and body rotation in flight, measured through the public car contract.
-mod validation_support;
+use crate::validation_support;
 use glam::Vec3;
 use rerbr_car_contract::worlds::Empty;
 use rerbr_car_contract::{CarControl, CarPhysics};

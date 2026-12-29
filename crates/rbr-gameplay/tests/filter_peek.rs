@@ -16,7 +16,7 @@ use rbr_recording::{read_f32, Frame, Frames};
 use std::fmt::Debug;
 use std::path::{Path, PathBuf};
 
-mod common;
+use crate::common;
 use common::{peeked, peeked_f32, peeked_u32};
 
 const DRIVE: &str = "g5-filter";

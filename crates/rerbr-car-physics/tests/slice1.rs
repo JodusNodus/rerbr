@@ -8,7 +8,7 @@ use rerbr_car_contract::worlds::Flat;
 use rerbr_car_contract::{CarControl, CarPhysics};
 use rerbr_car_physics::support::{accelerate, autoshift_control, brake_from_100, settle, FlatPlane, STEP};
 
-mod common;
+use crate::common;
 use common::{synthetic, value};
 
 #[test]

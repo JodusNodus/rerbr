@@ -7,7 +7,7 @@ Where Physical's grip sits against published data, for every tyre on every groun
 - Ranges: `data/tyre-ranges.csv`, 238 rows over 119 combinations (tyre, material, `side` / `brake` / `locked`, low,
   likely, high, kind, basis). At one wheel: 4 kN, 60 km/h, a new tyre at its working temperature.
 - Check: `crates/rerbr-car-physics/tests/tyre_ranges.rs` runs each row through the real wheel and fails outside its
-  range. The table, in seconds: `cargo test -p rerbr-car-physics --test tyre_ranges -- --nocapture`.
+  range. The table, in seconds: `cargo test -p rerbr-car-physics --test all tyre_ranges -- --nocapture`.
 - Evidence: 381 readings with links in `~/rerbr-dev/references/sources/grip-ranges-2026-12/`, sources in the
   `INDEX-grip-*.md` beside it. WRC telemetry: [tyre-evidence.md](tyre-evidence.md).
 - **No rally tyre has a published rig test on any ground.** Almost every range is inferred from WRC telemetry or

@@ -1,8 +1,8 @@
 //! What the physics gives, locked: every tyre on every ground, how its force builds, and whole cars, measured here and
 //! held to `data/physics-outcomes.csv` (`notes/verification.md` "Locked outcomes"). Any difference fails. One that is
-//! meant is written by `RERBR_OUTCOMES_BLESS=1 cargo test -p rerbr-car-physics --test outcomes`, and `rust-check.sh` asks
+//! meant is written by `RERBR_OUTCOMES_BLESS=1 cargo test -p rerbr-car-physics --test all outcomes`, and `rust-check.sh` asks
 //! for a new `PHYSICAL_VERSION` with it. A row with bounds is a decision: outside them nothing is written.
-mod common;
+use crate::common;
 
 use common::rig::{rig, rig_at};
 use rbr_car_spec::car::{Car as SpecCar, Driveline, Source};
@@ -274,7 +274,7 @@ fn the_physics_gives_what_it_gave() {
     assert!(
         moved.is_empty(),
         "{} of {} physics outcomes moved. If that is meant, raise PHYSICAL_VERSION and write them \
-         (RERBR_OUTCOMES_BLESS=1 cargo test -p rerbr-car-physics --test outcomes); if not, something changed the physics:\n{}",
+         (RERBR_OUTCOMES_BLESS=1 cargo test -p rerbr-car-physics --test all outcomes); if not, something changed the physics:\n{}",
         moved.len(),
         measured.len(),
         moved.join("\n")

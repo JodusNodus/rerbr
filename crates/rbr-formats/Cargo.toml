@@ -1,5 +1,6 @@
 [package]
 name = "rbr-formats"
+autotests = false
 version = "0.1.0"
 edition = "2021"
 description = "Readers for Richard Burns Rally (2004) data file formats"
@@ -31,3 +32,6 @@ flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 iced-x86 = { version = "1.21", default-features = false, features = ["std", "decoder"] }
 sha2 = "0.10"
 zip = { version = "9.0.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
+[[test]]
+name = "all"

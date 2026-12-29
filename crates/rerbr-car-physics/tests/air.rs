@@ -1,6 +1,6 @@
 //! The car in thin and in hot air: the engine breathes it and the body pushes through it (`rerbr_car_physics::air`).
 
-mod common;
+use crate::common;
 
 use rerbr_car_contract::worlds::Flat;
 use rerbr_car_contract::{CarControl, CarPhysics};

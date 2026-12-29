@@ -8,7 +8,7 @@ use rerbr_car_physics::aids::{Aids, Settings};
 use rerbr_car_physics::support::FlatPlane;
 use rerbr_car_physics::Car;
 
-mod common;
+use crate::common;
 
 /// The live game's step, 1/720 s.
 const DT: f32 = 1.0 / 720.0;

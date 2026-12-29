@@ -1,7 +1,7 @@
 //! Every catalogue tyre on every kind of ground against the friction published for tyres like it
 //! (`data/tyre-ranges.csv`, `notes/tyre-realism.md`): each stays inside its range. The table:
-//! `cargo test -p rerbr-car-physics --test tyre_ranges -- --nocapture`.
-mod common;
+//! `cargo test -p rerbr-car-physics --test all tyre_ranges -- --nocapture`.
+use crate::common;
 
 use common::rig::rig;
 use rerbr_tyre_model::catalogue::{of, Set};

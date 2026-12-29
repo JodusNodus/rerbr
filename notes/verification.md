@@ -94,7 +94,7 @@ and new value. `rust-check.sh` runs it at every merge, whatever changed. For a c
 
 1. Raise `PHYSICAL_VERSION` (`crates/rbr-recording/src/physics.rs`): `rust-check.sh` fails when an outcome differs from
    main's under main's version, also when two branches took the same number.
-2. `RERBR_OUTCOMES_BLESS=1 cargo test -p rerbr-car-physics --test outcomes`, and commit the file: its diff is the list
+2. `RERBR_OUTCOMES_BLESS=1 cargo test -p rerbr-car-physics --test all outcomes`, and commit the file: its diff is the list
    of what the change did.
 
 A row with `low`, `high` and `decided` is a decision, the owner's or the evidence's, with its date and reason
