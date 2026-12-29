@@ -57,6 +57,8 @@ pub struct Rest {
     pub diff_teeth: u32,
     /// How high the model's origin is over the car's ([`crate::boot::Race::model_origin`]), m.
     pub model_origin: f32,
+    /// Whether its tyres have studs.
+    pub studded: bool,
 }
 
 impl Rest {
@@ -85,6 +87,7 @@ impl Rest {
             whine: [cap, cap * 10.0],
             diff_teeth: spec.driveline.final_drive.map_or(0, crown_teeth),
             model_origin: 0.0,
+            studded: false,
         }
     }
 }
@@ -100,6 +103,7 @@ impl Default for Rest {
             whine: [600.0, 6000.0],
             diff_teeth: 0,
             model_origin: 0.0,
+            studded: false,
         }
     }
 }

@@ -158,6 +158,13 @@ cars' road and wind too; the tyre loops added it again, as loud as the engine fr
   (its loops' blend), which threw a gravel road's stones on it. On two Arctic drives of the autopilot (205, Sierra) the noise under the
   engine is -14 -12 -13 -16 -22 dB at 250 Hz to 4 kHz, in 11 snow clips -13 -11 -11 -15 -21. Ice hits at 0.3 of the stones' rate: the clips
   have 8.7 hits a second at the median, tarmac 5.7, gravel 9.9.
+  A slide raises it by gravel's rule (`SCRUB`): the loudest 3 % of the 1.4 to 5.6 kHz noise stand 4.9 dB over the middle in the 11 clips, 4.4 on our
+  Fabia's drive (gravel clips 7.7). No clip says when the car slid.
+- Studs (`mixer/studs.rs`, `tyre::ground`; the car state's `Tyre::studded`, tyre 6 on either physics): about 190 taps a metre a tyre on tarmac and ice,
+  apart at a walk, a rush at speed; in snow and gravel they sink in. One clip of a slow studded car has its taps as loud in every octave from 500 Hz to
+  8 kHz. Two studded rally cabins on winter tarmac (Monte 2015, Jänner) have 3.9 4.6 6.7 4.9 dB more noise at 500 Hz to 4 kHz than the tarmac clips;
+  ours on Joux Verte over 58 km/h 1.0 1.9 4.9 5.6. Guesses: how loud from outside, ice at half of tarmac, how each tap grows with the speed.
+  Clips in `~/rerbr-dev/references/studs`.
 - Tarmac has no loose stone, whatever its name (2026-12-28). 1.02's table mixes its gravel loop into every tarmac but the clean fine and coarse
   ones (`Medium_Clean` 37.5 %, `Fine_Covered` 50 %) for a coarser roll, and stages lay those over whole clean roads for their grip (Peyregrosse,
   Duesaigues, Mulholland 65; Mont Ventoux, Joux Verte 45; Cauterets, Erken 53; Bareyo 81): the cabin threw stones and a gravel road's
@@ -211,6 +218,11 @@ cars' road and wind too; the tyre loops added it again, as loud as the engine fr
   -18 -19 -21: the `ext` loops keep less of their recording's noise from 177 Hz to 4 kHz and the tyres get a low-pass at 450 Hz. The notes' own levels fitted,
   and outside the cylinders hardly differ, in the clips and in ours. The thin lines round 4 kHz of three clips are a Rally2's gears (two) and
   a horn: nothing of the engine's is missing there.
+- Snow from outside is our own noise (`open.rs` `SNOW`), and 1.02's loops are silent for a wheel on snow (`cabin::mute_outside`): they are a rumble under 350 Hz that
+  no pass has. In nine snow clips what lies between the engine's notes is -16 -11 -12 -17 -18 -22 -23 -27 dB of the whole in the bands from 177 354 707
+  1414 2000 2828 4000 5657 Hz; three drives had -11 -10 -12 -19 -17 -19 -23 -26, now -14 -11 -12 -18 -16 -18 -22 -27. The engine makes most of that, so the snow lies
+  well under it. Thrown ice falls into the snow without a sound. Measure our passes from 12 s on: the spoken countdown reads as one.
+  Gravel and tarmac still play 1.02's loops outside.
 - Room (2026-12-28; user: it sounds like a microphone at its limit). It was ours, not the recordings': the mixer's limiter held three
   Theux drives down by over 1 dB 33 to 42 % of the time and ducked by over 3 dB 30 to 45 times a minute, half back after 65 ms, which is what a
   camera does. Now 1 to 2 % and 0 to 3 times, back after 10 ms, at 1.5 to 2 LU less. Four causes: a stone's bands varied by up to

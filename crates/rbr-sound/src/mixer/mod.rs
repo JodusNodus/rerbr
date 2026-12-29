@@ -46,6 +46,7 @@ mod open;
 mod rain;
 pub(crate) mod stage;
 mod struck;
+mod studs;
 pub(crate) mod voices;
 
 use around::Around;
@@ -1211,6 +1212,7 @@ impl Mixer {
             }
         }
         if let Some(open) = &mut self.open {
+            open.roll(&mut layer);
             open.air(0, &mut layer);
         }
         keep(&mut layer, out, play[3]);

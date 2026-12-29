@@ -79,6 +79,7 @@ pub struct Brake {
 /// The tyre itself; zeros for one not built.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Tyre {
+    pub studded: bool,
     /// Pa.
     pub pressure: f32,
     /// K: the inner air's, the carcass's and the tread's.
@@ -151,7 +152,7 @@ parts! {
     Contact { surfaces, share, speed, slide, spin_slip, load, soil, press }
     Strut { travel, rollbar, spring, damper, total, piston_velocity, helper, faded }
     Brake { layer, disc, wear }
-    Tyre { pressure, air, carcass, tread, sector, sectors, grip, grip_temperature, optimum }
+    Tyre { studded, pressure, air, carcass, tread, sector, sectors, grip, grip_temperature, optimum }
     Sector { temperature, wear }
 }
 

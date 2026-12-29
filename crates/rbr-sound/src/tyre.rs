@@ -160,6 +160,11 @@ const CABIN_SLIDE: [f32; 2] = [SKID, SKID_FULL];
 const CABIN_SLIDE_SHARE: f32 = 0.3;
 const FEW_STONES: f32 = 0.35;
 
+/// Bare ice, the one surface of its kind (`rbr_formats::world_tables`), and how hard a stud taps it against tarmac, a guess: it
+/// bites into the softer ice.
+const ICE: u32 = 116;
+const ICE_TAPS: f32 = 0.5;
+
 /// The surface [`wheel`] takes of the contact's two.
 fn surface(on: &Contact) -> u32 {
     on.surfaces[usize::from(on.share > 0.5)]
@@ -171,7 +176,7 @@ pub(crate) fn on_tarmac(on: &Contact) -> bool {
 }
 
 /// A wheel on the ground for the cabin's own sound (`crate::cabin`, but for its strut and what a flat tyre left of it).
-pub(crate) fn ground(on: &Contact) -> crate::cabin::Wheel {
+pub(crate) fn ground(on: &Contact, studded: bool) -> crate::cabin::Wheel {
     let sound = wheel(on);
     let share = surface_row(surface(on))[4] as f32 * FIXED;
     let of = |m: Material| {
@@ -192,11 +197,19 @@ pub(crate) fn ground(on: &Contact) -> crate::cabin::Wheel {
     };
     // 1.02 plays its snow roads as an eighth of snow and the rest gravel; this sound has a snow of its own.
     let snowy = sound.materials[0].0 == Material::Snow;
+    let hard = if surface(on) == ICE {
+        ICE_TAPS
+    } else if sound.tarmac {
+        1.0 - of(Material::Snow)
+    } else {
+        0.0
+    };
     crate::cabin::Wheel {
         speed: on.speed.abs(),
         slide,
         loose: if snowy { 0.0 } else { of(Material::Gravel) * few },
         snow: if snowy { 1.0 } else { of(Material::Snow) },
+        studs: if studded { hard } else { 0.0 },
         ..crate::cabin::Wheel::default()
     }
 }
@@ -479,7 +492,7 @@ mod tests {
     /// slides.
     #[test]
     fn a_wheel_s_ground_for_the_cabin() {
-        let on = |surface, slide| ground(&contact(surface, slide, 3000.0, 0.0, 30.0));
+        let on = |surface, slide| ground(&contact(surface, slide, 3000.0, 0.0, 30.0), false);
         let [gravel, verge] = [17, 113].map(|s| on(s, 0.1));
         assert_eq!((gravel.loose, gravel.snow, gravel.speed, gravel.slide), (1.0, 0.0, 30.0, 0.0));
         // Every tarmac, fine to coarse and clean to covered in 1.02's names.
@@ -492,6 +505,14 @@ mod tests {
         // 1.02's Arctic road, seven eighths gravel to its own sound.
         let snow = on(101, 0.0);
         assert_eq!((snow.snow, snow.loose), (1.0, 0.0));
+    }
+
+    /// Studs tap tarmac and ice, and sink into gravel and snow.
+    #[test]
+    fn studs_are_heard_on_hard_ground_alone() {
+        let on = |surface, studded| ground(&contact(surface, 0.1, 3000.0, 0.0, 30.0), studded).studs;
+        assert_eq!([37, 85, ICE, 17, 113, 101].map(|s| on(s, true)), [1.0, 1.0, ICE_TAPS, 0.0, 0.0, 0.0]);
+        assert_eq!([37, ICE].map(|s| on(s, false)), [0.0; 2]);
     }
 
     fn contact(surface: u32, slide: f32, load: f32, spin_slip: f32, speed: f32) -> Contact {

@@ -5,6 +5,7 @@
 use std::f32::consts::TAU;
 
 use super::struck::{level, Biquad, Metal, Noise, Struck, ALIVE, STEADY, VARIED};
+use super::studs::Studs;
 use super::voices::Gain;
 use crate::cabin::{Mesh, Step, Wheel};
 use crate::places::Source;
@@ -21,14 +22,14 @@ const RUMBLE: f32 = 110.0;
 /// and the wide skirt of so loud a band would be the loudest thing in the car up to 4 kHz.
 const GRAVEL: f32 = 300.0;
 /// A band a ground does not have.
-const NONE: f32 = f32::NEG_INFINITY;
+pub(super) const NONE: f32 = f32::NEG_INFINITY;
 /// The top falls off through the shell and the helmet.
 const TOP: f32 = 4200.0;
 /// The four wheels together at [`ROAD_SPEED`], by ground: dB in the mix per band.
 const TARMAC: [f32; 5] = [-17.0, -35.0, -37.0, -47.0, NONE];
 const LOOSE: [f32; 5] = [-14.5, NONE, -32.0, -38.5, -17.5];
 const SNOW: [f32; 5] = [-20.0, -23.0, -33.0, -40.0, NONE];
-const ROAD_SPEED: f32 = 28.0;
+pub(super) const ROAD_SPEED: f32 = 28.0;
 /// Each band rises with this power of the speed.
 const ROAD_POWER: [f32; 5] = [1.0, 1.3, 1.5, 1.8, 1.3];
 /// A slide adds this much of a rolling road's level for each m/s, on tarmac and on loose ground.
@@ -40,6 +41,9 @@ const SCRUB_MOST: f32 = 2.0;
 /// speed from [`RAGS_SPEED`] m/s: the recordings have it slow and off the throttle, and at speed the car covers it.
 const RAGS: [f32; 5] = [-14.0, -24.0, -30.0, -45.0, NONE];
 const RAGS_SPEED: f32 = 8.0;
+/// One wheel's studs on tarmac at [`ROAD_SPEED`], dB: two studded rally cabins on winter tarmac have 4 to 7 dB more noise from 500 Hz
+/// to 4 kHz than the tarmac ones.
+const STUDS: f32 = -32.0;
 /// A wheel's rolling radius, m.
 const RADIUS: f32 = 0.315;
 /// A rim ploughing loose ground raises its wheel's road by this, dB per band, and throws this many times the stones.
@@ -56,19 +60,19 @@ const AIR_POWER: f32 = 2.2;
 
 /// Noise in [`BANDS`], each at its own gain.
 #[derive(Debug, Clone)]
-struct Hiss {
+pub(super) struct Hiss {
     noise: Noise,
     bands: [Biquad; 5],
     rumble: Biquad,
     gravel: Biquad,
     top: Biquad,
-    gains: [Gain; 5],
+    pub(super) gains: [Gain; 5],
     /// Each band's own wander.
     patches: [f32; 5],
 }
 
 impl Hiss {
-    fn new(rate: f32, seed: u32) -> Hiss {
+    pub(super) fn new(rate: f32, seed: u32) -> Hiss {
         Hiss {
             noise: Noise(seed),
             bands: BANDS.map(|(hz, q)| Biquad::noise_band(rate, hz, q)),
@@ -80,7 +84,12 @@ impl Hiss {
         }
     }
 
-    fn next(&mut self, k: f32, patch_k: f32) -> f32 {
+    /// How much of the way its gains and its patches go in a sample.
+    pub(super) fn rates(rate: f32) -> [f32; 2] {
+        [1.0 - (-1.0 / (FOLLOW * rate)).exp(), 1.0 - (-TAU * PATCH_HZ / rate).exp()]
+    }
+
+    pub(super) fn next(&mut self, k: f32, patch_k: f32) -> f32 {
         let x = self.noise.next();
         // A one-pole low-pass leaves noise at sqrt(k / 2) of its level.
         let wander = (6.0 / patch_k).sqrt();
@@ -179,6 +188,15 @@ fn tread(wheel: &Wheel) -> f32 {
     wheel.speed + wheel.slide * (wheel.loose + wheel.snow)
 }
 
+/// A wheel's road in a band against the same road's at [`ROAD_SPEED`]: by its speed, and louder as it slides.
+pub(super) fn rolled(wheel: &Wheel, band: usize) -> f32 {
+    let Wheel { speed, slide, loose, snow, .. } = *wheel;
+    let soft = loose + snow;
+    let scrub = 1.0 + slide * (SCRUB[0] * (1.0 - soft).max(0.0) + SCRUB[1] * soft);
+    let rolling = |speed: f32| (speed / ROAD_SPEED).min(1.8).powf(ROAD_POWER[band]);
+    (rolling(tread(wheel)) * scrub).min(rolling(speed).max(1.0) * SCRUB_MOST)
+}
+
 /// The stones a wheel throws in a second.
 pub(super) fn thrown(wheel: &Wheel) -> f32 {
     let Wheel { slide, loose, snow, .. } = *wheel;
@@ -274,6 +292,7 @@ struct Corner {
     road: Hiss,
     /// What is left of its tyre, the wheel's turns a second and where it is in one.
     rags: Hiss,
+    studs: Studs,
     turns: f32,
     turn: f32,
     plate: Struck,
@@ -329,6 +348,7 @@ impl Cabin {
         let corner = |k: u32| Corner {
             road: Hiss::new(rate, 0x1f2e_3d01 + 7919 * k),
             rags: Hiss::new(rate, 0x4e67_c6a7 + 3571 * k),
+            studs: Studs::new(rate, TOP, 0x5ac3_91d3 + 2711 * k),
             turns: 0.0,
             turn: 0.0,
             plate: Struck::new(rate, &PLATE, 0x51ab_3c01 + 977 * k),
@@ -397,8 +417,7 @@ impl Cabin {
         }
         self.buses.iter_mut().for_each(|b| b.resize(len, 0.0));
         self.air.resize(len, 0.0);
-        let of = |hz: f32| 1.0 - (-TAU * hz / self.rate).exp();
-        let (k, patch) = (1.0 - (-1.0 / (FOLLOW * self.rate)).exp(), of(PATCH_HZ));
+        let [k, patch] = Hiss::rates(self.rate);
         let on = |on: bool| f32::from(u8::from(on));
         let volume = |lever: Lever| self.volumes[lever];
         let (gears_volume, road_volume, body_volume, air_volume) =
@@ -421,20 +440,19 @@ impl Cabin {
 
 impl Corner {
     fn aim(&mut self, wheel: &Wheel, rate: f32) {
-        let Wheel { speed, slide, loose, snow, strut, torn, rim } = *wheel;
+        let Wheel { speed, loose, snow, strut, torn, rim, .. } = *wheel;
         let tarmac = (1.0 - loose - snow).max(0.0);
-        let scrub = 1.0 + slide * (SCRUB[0] * tarmac + SCRUB[1] * (loose + snow));
         for (band, gain) in self.road.gains.iter_mut().enumerate() {
             let power = [(tarmac, TARMAC), (loose, LOOSE), (snow, SNOW)].map(|(s, l)| s * level(l[band]).powi(2));
             let ground = power.iter().sum::<f32>().sqrt() / 2.0;
             // The four wheels are apart, so each has half the level.
-            let rolling = |speed: f32| (speed / ROAD_SPEED).min(1.8).powf(ROAD_POWER[band]);
             let plough = 1.0 + rim * (loose + snow) * (10f32.powf(PLOUGH[band] / 20.0) - 1.0);
-            gain.target = ground * plough * (rolling(tread(wheel)) * scrub).min(rolling(speed).max(1.0) * SCRUB_MOST);
+            gain.target = ground * plough * rolled(wheel, band);
         }
         for (gain, db) in self.rags.gains.iter_mut().zip(RAGS) {
             gain.target = torn * level(db) * (speed / RAGS_SPEED).min(1.0);
         }
+        self.studs.aim(wheel, STUDS);
         self.turns = speed / (TAU * RADIUS);
         self.rate = thrown(wheel);
         let jolt = (strut - self.strut).clamp(-THUMP_MOST, THUMP_MOST);
@@ -448,7 +466,7 @@ impl Corner {
     fn next(&mut self, k: f32, patch: f32, rate: f32) -> [f32; 3] {
         self.turn = (self.turn + self.turns / rate).fract();
         let rags = self.rags.next(k, patch) * (TAU * self.turn).sin().max(0.0);
-        let road = self.road.next(k, patch) + rags;
+        let road = self.road.next(k, patch) + rags + self.studs.next(k);
         self.wait -= self.rate / rate;
         if self.wait <= 0.0 && self.rate > 0.0 {
             // Hits at random have an exponential wait between them.
