@@ -109,6 +109,15 @@ extras! {
     Cowbells: Shot "cowbells", Surroundings, Heard::World { inside: 0.4 };
     /// A tyre bursting (`cues::damage`).
     Puncture: Shot "puncture", Knocks, Heard::Car { range: (3.0, 60.0), shell: Some(2500.0) };
+    /// A dog box and a synchro box refusing a gear, and the first hit of each (`crate::grind`).
+    GrindDog: Loop "grind_dog", Gears, Heard::Car { range: (2.0, 30.0), shell: None };
+    GrindSynchro: Loop "grind_synchro", Gears, Heard::Car { range: (2.0, 30.0), shell: None };
+    BiteDog1: Shot "bite_dog1", Gears, Heard::Car { range: (2.0, 30.0), shell: None };
+    BiteDog2: Shot "bite_dog2", Gears, Heard::Car { range: (2.0, 30.0), shell: None };
+    BiteSynchro1: Shot "bite_synchro1", Gears, Heard::Car { range: (2.0, 30.0), shell: None };
+    BiteSynchro2: Shot "bite_synchro2", Gears, Heard::Car { range: (2.0, 30.0), shell: None };
+    BiteSynchro3: Shot "bite_synchro3", Gears, Heard::Car { range: (2.0, 30.0), shell: None };
+    BiteSynchro4: Shot "bite_synchro4", Gears, Heard::Car { range: (2.0, 30.0), shell: None };
 }
 
 /// Every extra's recording, decoded (our set's bank, `data::CarBank::extras`).

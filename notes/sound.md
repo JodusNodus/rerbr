@@ -14,8 +14,10 @@ carry formulas and constants. Detail: rbr-recomp `notes/sound.md`, `notes/marks-
   two-litre turbo four. This is a guess for a replaced slot. Co-driver packs remain selectable.
 - `Player::load_school` reads the English rally school speech from `audio.dat` on a lesson only. Outside the game,
   `CarBank::install_only` serves the listening page and explicit `rbr-sound --retail` or `--no-fmod` comparisons.
-- `mixer/grind.rs` synthesises the H-shifter grind under Gears. Shaft speed error changes how fast the teeth strike
-  and scrape. The case resonances stay put. The reference rate (92 contacts/s), pressure, damping and level are guesses.
+- `grind.rs` plays the H-shifter's missed shift under Gears from ElevenLabs takes: a bite as the lever meets the gear,
+  then a loop while it is held, a clatter for a dog box and a rasp for a synchro box. Between RSF's `Shifter_Error.wav`
+  (a harsh grind, mostly 700-2800 Hz) and the short crunches of real cars (user, 2026-12-29). The contact rate moves the
+  playback rate by its 0.4th power. That, the levels and the held dog-box grind are guesses.
   Old replay headers can still name an external WAV. The viewer ignores that path.
 - [HondaPro Kevin’s Civic Type R](https://www.youtube.com/watch?v=N_L3ClZraQQ) grinding into second at 6.7 and 16.4 s
   has peaks near 250 and 320 Hz. In the two 260 ms windows from 6.73 and 16.35 s, 700–1400 Hz sits 23 and 22 dB below
@@ -25,7 +27,7 @@ carry formulas and constants. Detail: rbr-recomp `notes/sound.md`, `notes/marks-
 ## Missed shifts on real cars
 
 The cabin microphone hears the engine, lever and case together. These gaps separate audible bursts during a shift.
-The tooth rate remains unknown. The drive uses one grind for both boxes. `~/rerbr-dev/references/grinds/` holds the
+The tooth rate remains unknown. `~/rerbr-dev/references/grinds/` holds the
 measurements and offline listening sketches. Their levels, decay and variation are guesses.
 
 - Dog box, [Audi S2 missing fourth](https://www.youtube.com/watch?v=mp9V3aImHKg&t=13s). A low knock then a lighter tap,
@@ -281,7 +283,7 @@ Every source is faithful except the divergences documented as ours in each modul
 - Realism (rally car): hotter in-car engine EQ, dog-box whine with coast whine, anti-lag crackle, sound limit 32.
 - Engine grains, whine smoothing, blow-off once per arming, software tyre path, gear-click edge, wipers per blade
   change, impact spacing, hard reflections, late-join countdown skip, retail fallbacks, own bird timer, siren at the
-  sphere, H-shifter grind: the source's module.
+  sphere: the source's module. H-shifter grind: `grind.rs`.
 - No music (user decision).
 - Limits of 1.02 lifted (user decision 2026-11-04): the engine follows the rpm to 20 000 (`engine::RPM_CEILING`; 1.02
   clamps at 9000, 0x731cd4), above the top bank only the firing period shortens; the co-driver speech queue is

@@ -40,7 +40,6 @@ mod cabin;
 mod cuts;
 mod dsp;
 mod fmod_mix;
-mod grind;
 mod intercom;
 mod limiter;
 mod open;
@@ -312,7 +311,7 @@ const ECHO: f32 = 0.28;
 const ECHO_FROM: f32 = 8.0;
 
 /// The mixer's layers, for [`Mixer::solo`]: the engine stream, its reflections, the named loops (whine, turbo,
-/// wind, siren, helicopter, cooler, grind), the tyre surface loops, the rumble and wetness, an FMOD bank's mix, the
+/// wind, siren, helicopter, cooler), the tyre surface loops, the rumble and wetness, an FMOD bank's mix, the
 /// rain, the one-shots and the speech.
 pub const LAYERS: [&str; 9] = ["engine", "reflections", "loops", "tyres", "wheel", "fmod", "rain", "shots", "speech"];
 
@@ -348,7 +347,6 @@ pub struct Mixer {
     inside: bool,
     /// By key, so the mix sums them in the same order on every run.
     loops: BTreeMap<Loop, LoopVoice>,
-    grind: grind::Grind,
     tyres: [WheelTyres; 4],
     /// Each wheel's rumble (0-3) and wetness (4-7) loops.
     wheel_loops: [LoopVoice; 8],
@@ -424,7 +422,7 @@ fn loop_source(voice: Loop) -> Option<Source> {
         Loop::Diff => Some(Source::RearAxle),
         Loop::WiperMotor => Some(Source::Windscreen),
         Loop::Slide => Some(Source::Impact),
-        Loop::Engine | Loop::Wind | Loop::Siren | Loop::Helicopter | Loop::Grind | Loop::Grass | Loop::Brush => None,
+        Loop::Engine | Loop::Wind | Loop::Siren | Loop::Helicopter | Loop::Grass | Loop::Brush => None,
     }
 }
 
@@ -449,6 +447,14 @@ fn extra_source(extra: Extra) -> Option<Source> {
     match extra {
         _ if !matches!(extra.def().heard, Heard::Car { .. }) => None,
         Extra::CoolingFan => Some(Source::Engine),
+        Extra::GrindDog
+        | Extra::GrindSynchro
+        | Extra::BiteDog1
+        | Extra::BiteDog2
+        | Extra::BiteSynchro1
+        | Extra::BiteSynchro2
+        | Extra::BiteSynchro3
+        | Extra::BiteSynchro4 => Some(Source::Gearbox),
         Extra::GlassHit | Extra::GlassCrack => Some(Source::Windscreen),
         // Which wheel or panel is not told.
         _ => Some(Source::Floor),
@@ -525,7 +531,6 @@ impl Mixer {
             low_shelf_frequency: bank.car.low_shelf_frequency,
             inside: false,
             loops,
-            grind: grind::Grind::new(rate),
             tyres: Default::default(),
             wheel_loops: std::array::from_fn(|k| voice([&bank.rumble, &bank.wetness][k / 4])),
             rain: Rain::new(rate),
@@ -1111,7 +1116,6 @@ impl Mixer {
             Loop::Grass | Loop::Brush => Some(Place::Tire),
             // Ours (`crate::impact`): at the car, as the impacts.
             Loop::Slide => Some(Place::Ranged),
-            Loop::Grind => return self.grind.set(gain * option, pitch),
             Loop::Engine | Loop::Wind | Loop::Siren | Loop::Helicopter | Loop::WiperMotor => None,
         };
         let placed = place.map(|p| (self.placed(p), self.car_pan));
@@ -1199,7 +1203,6 @@ impl Mixer {
                 _ => voice.add(&mut layer, rate, self.k),
             }
         }
-        self.grind.add(&mut layer, self.k);
         keep(&mut layer, out, play[2]);
         for (wheel, tyres) in (0..).zip(self.tyres.iter_mut()) {
             match &mut stage {

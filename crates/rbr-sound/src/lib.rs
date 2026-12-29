@@ -44,6 +44,7 @@ pub mod exhaust;
 pub mod extras;
 mod flat;
 pub mod fmod;
+mod grind;
 pub mod impact;
 pub mod loop_bank;
 mod mechanical;
@@ -80,6 +81,7 @@ use crate::engine::{EngineNoise, Rng};
 use crate::exhaust::Exhaust;
 use crate::flat::Flats;
 use crate::fmod::FmodCar;
+pub use crate::grind::Grind;
 use crate::impact::Impacts;
 use crate::mixer::stage::Stage;
 use crate::mixer::{Listening, Mixer};
@@ -95,8 +97,6 @@ pub use crate::volumes::{Lever, Volumes};
 use crate::world::World;
 pub use crate::world::{Scene, Sky, Sphere};
 
-/// The H-shifter's grind at full volume.
-const GRIND_GAIN: f32 = 1.0;
 /// The physics step, seconds.
 const STEP: f32 = rbr_recording::STEP_SECONDS;
 /// The pause after each word while the race clock is not running (`E31Speech::Vf08` 0x4d2e30: 0x7354e8 when the
@@ -337,6 +337,8 @@ pub struct Player {
     paused: bool,
     recent: Recent,
     audition: Option<Audition>,
+    /// What the H-shifter is held against ([`grind`]).
+    shift: grind::Shift,
 }
 
 impl Player {
@@ -385,6 +387,7 @@ impl Player {
             paused: false,
             recent: Recent::default(),
             audition: None,
+            shift: grind::Shift::default(),
         };
         player.use_fmod(engine);
         player.listen(Listening::default());
@@ -475,16 +478,18 @@ impl Player {
             return;
         };
         if self.audition.is_none() {
-            let held = self.mixer.lock().map(|mut fed| {
+            let Ok(held) = self.mixer.lock().map(|mut fed| {
                 fed.catch_up();
                 fed.mixer.clone()
-            });
-            let Ok(held) = held else { return };
+            }) else {
+                return;
+            };
             let Models { custom, rng, .. } = &mut self.models;
             let call = custom.as_mut().map(|c| c.example(|| rng.rand())).unwrap_or_default();
             self.audition = Some(Audition::new(held, &self.recent, call));
+            self.post(&[Command::StopSpeech]);
             // What the drive was saying waits with it, and the grind is the hand's, not a step's.
-            self.post(&[Command::StopSpeech, Command::Loop { voice: voice::Loop::Grind, gain: 0.0, pitch: 1.0 }]);
+            self.grind(None);
             self.show_paused();
         }
         if let Some(stage) = self.audition.as_mut().and_then(|a| a.turned(seconds)) {
@@ -577,10 +582,10 @@ impl Player {
         self.models.custom = Some(custom);
     }
 
-    /// The H-shifter's grind at `pitch` times the reference tooth rate, or silent.
-    pub fn grind(&mut self, pitch: Option<f32>) {
-        let (gain, pitch) = pitch.map_or((0.0, 1.0), |p| (GRIND_GAIN, p));
-        self.post(&[Command::Loop { voice: voice::Loop::Grind, gain, pitch }]);
+    /// The H-shifter's missed shift, or None when the lever comes off the gear.
+    pub fn grind(&mut self, contact: Option<Grind>) {
+        let commands = self.shift.step(contact);
+        self.post(&commands);
     }
 
     /// Pauses or resumes the sound (the viewer's pause menu): the device fades out and stops asking the mixer, so every voice and
@@ -642,17 +647,22 @@ mod tests {
         let engine = default_bank::for_car(&Default::default(), 0).unwrap();
         let mut player = Player::offline(engine, 44100, Sky::default(), true, Volumes::default()).unwrap();
         let mut out = vec![[0.0; 2]; 22050];
-        let mut peak = |player: &mut Player, pitch| {
-            player.grind(pitch);
+        let mut peak = |player: &mut Player, contact| {
+            player.grind(contact);
             player.render(&mut out);
             out[11025..].iter().flatten().map(|s| s.abs()).fold(0.0f32, f32::max)
         };
-        assert!(peak(&mut player, Some(1.0)) > 0.01);
-        assert!(peak(&mut player, None) < 1e-5);
+        let boxes = [Grind::Dog(1.0), Grind::Synchro(1.5)];
+        for contact in boxes {
+            assert!(peak(&mut player, Some(contact)) > 0.01);
+            assert!(peak(&mut player, None) < 1e-5);
+        }
         let mut volumes = Volumes::default();
         volumes[volumes::Lever::Gears] = 0.0;
         player.set_volumes(volumes);
-        assert!(peak(&mut player, Some(1.5)) < 1e-5);
+        for contact in boxes {
+            assert!(peak(&mut player, Some(contact)) < 1e-5);
+        }
     }
 
     /// The default engine bank plays the engine voice instead of the retail granular one (the retail turbo loop
@@ -838,16 +848,19 @@ mod tests {
         direct.listen(Some(Listening::default()));
         let mut inputs = Inputs::default();
         let (mut posted, mut applied) = (vec![[0.0; 2]; 300], vec![[0.0; 2]; 300]);
-        let mut heard = false;
+        let (mut heard, mut shift) = (false, grind::Shift::default());
         for step in 0..400 {
             inputs.car.speed = step as f32 * 0.1;
             player.step(&inputs);
             direct.apply(&models.step(&inputs, &Scene::default()));
             if step % 50 == 0 {
-                let pitch = (step % 100 == 0).then_some(1.0 + step as f32 * 0.001);
-                player.grind(pitch);
-                let (gain, pitch) = pitch.map_or((0.0, 1.0), |p| (GRIND_GAIN, p));
-                direct.apply(&[Command::Loop { voice: voice::Loop::Grind, gain, pitch }]);
+                let contact = match step % 200 {
+                    0 => Some(Grind::Dog(1.0)),
+                    100 => Some(Grind::Synchro(1.5)),
+                    _ => None,
+                };
+                player.grind(contact);
+                direct.apply(&shift.step(contact));
             }
             if step % 3 == 0 {
                 player.render(&mut posted);

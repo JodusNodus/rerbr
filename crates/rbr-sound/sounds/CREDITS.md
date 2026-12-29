@@ -2,7 +2,7 @@
 
 ReRBR embeds the driving effects and co-driver, along with default engines (`sounds/engines/`, OGG Vorbis,
 built by `scripts/engine-loops`). Cars can also supply engine recordings or an FMOD bank.
-The H-shifter grind is synthesised. The service park uses the ElevenLabs dog ring strikes with the driveshaft,
+The service park uses the ElevenLabs dog ring strikes with the driveshaft,
 blow-off, wind and cooling fan recordings (`mechanical.rs` and `menu.rs`). Only rally school speech comes
 from the player's `audio.dat` in the game.
 
@@ -96,3 +96,7 @@ takes as the set above (same date, same licence), built by `scripts/make-elevenl
 | `extras/puncture.wav` | `puncture_01.wav` (4.08-7.0 s, one-shot) | 53: A car tyre bursting: one sharp pop followed by a fast hiss of escaping air. |
 | `extras/air_horn.wav` | `air_horn_01.wav` (4.18-6.9 s, one-shot) | 68: A rally fan blowing a handheld gas air horn twice in a forest, at some distance. |
 | `extras/cowbells.wav` | `cowbells_01.wav` (3.8-7.8 s, one-shot) | 69: Spectators ringing a few cowbells by a rally road, outdoors, at some distance. |
+| `extras/grind_dog.wav` | `dog_grind_06.wav` (0.0-2.7 s, loop) | 2026-12-29: Loud steel ratchet teeth skipping fast under heavy load inside a metal gearbox, constant violent clattering growl, no pauses, close-mic |
+| `extras/grind_synchro.wav` | `synchro_grind_05.wav` (0.0-2.7 s, loop) | 2026-12-29: Loud car gears grinding, constant harsh crunching rasp of steel teeth, no pauses, close-mic |
+| `extras/bite_dog1.wav`, `extras/bite_dog2.wav` | `dog_bite_02.wav` (0.0-0.28 s), `dog_bite_03.wav` (0.052-0.36 s) | 2026-12-29: Single heavy steel gear dog clash, hard metallic knock followed at once by a lighter tooth tap, solid cast housing thud, very short, close-mic, dry |
+| `extras/bite_synchro1.wav`, `extras/bite_synchro2.wav`, `extras/bite_synchro3.wav`, `extras/bite_synchro4.wav` | `synchro_bite_01.wav` to `synchro_bite_04.wav` (0.10-0.14 s each) | 2026-12-29: Short sharp gear crunch, steel gear teeth catching and slipping twice, crisp gritty metallic crunch, very short, close-mic, dry |
