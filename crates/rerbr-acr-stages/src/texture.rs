@@ -50,6 +50,8 @@ pub struct Texture {
     pub format: Format,
     /// The largest first, each half the one before.
     pub levels: Vec<Vec<u8>>,
+    /// Its values are the light itself, not stored as a colour's are.
+    pub raw: bool,
 }
 
 /// The texture of the package, its largest level at most `most` texels wide and high, or the smallest where all are
@@ -58,8 +60,9 @@ pub fn read(package: &Package, most: u32) -> Result<Texture, String> {
     let named = |e: String| format!("{}: {e}", package.path);
     let at = package.first("Texture2D").ok_or_else(|| named("no texture in it".into()))?;
     let data = package.data(at)?;
-    let (_, end) = package.props(at, &data)?;
-    levels(package, &data, end, most).map_err(named)
+    let (props, end) = package.props(at, &data)?;
+    let texture = levels(package, &data, end, most).map_err(named)?;
+    Ok(Texture { raw: !props.bool("SRGB", true), ..texture })
 }
 
 fn levels(package: &Package, data: &[u8], end: usize, most: u32) -> Result<Texture, String> {
@@ -79,7 +82,7 @@ fn levels(package: &Package, data: &[u8], end: usize, most: u32) -> Result<Textu
         r.take(8)?;
     }
     let [_, count] = r.words::<2>()?;
-    let mut texture = Texture { width: 0, height: 0, format, levels: Vec::new() };
+    let mut texture = Texture { width: 0, height: 0, format, levels: Vec::new(), raw: false };
     for _ in 0..count {
         let bytes = package.bulk(&mut r)?;
         let [width, height, _] = r.words::<3>()?;
@@ -160,7 +163,7 @@ fn tiled(package: &Package, r: &mut Reader<String>, format: Format, most: u32) -
         r.take(20 + 4 + 4 + 1 + 4)?;
         chunks.push(package.bulk(r)?);
     }
-    let mut texture = Texture { width: 0, height: 0, format, levels: Vec::new() };
+    let mut texture = Texture { width: 0, height: 0, format, levels: Vec::new(), raw: false };
     // The smallest level of whole tiles is read even where it is larger than asked for.
     let whole =
         |level: usize| [width, height].iter().all(|side| side >> level > 0 && (side >> level).is_multiple_of(tile));
@@ -228,6 +231,11 @@ impl Texture {
             out.extend(level.get(..size)?);
         }
         Some(out)
+    }
+
+    /// The light its values stand for.
+    pub fn light(&self) -> [f32; 256] {
+        crate::look::light(self.raw)
     }
 
     /// The largest level as RGBA8; BC4 and BC5 keep their channels in red and green.

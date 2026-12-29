@@ -1,8 +1,8 @@
-//! The layered ground of the game's terrain master: nine materials, the first the base and the others laid over it by
-//! the channels of two masks. The renderer sums four by one mask (`rbr_btb::scene::Layers`): a tile keeps the
+//! The layered ground of the game's terrain master: nine materials, the first the base and the others laid over it in
+//! order by the channels of two masks. The renderer sums four by one mask (`rbr_btb::scene::Layers`): a tile keeps the
 //! four that cover most of it. The parameters and their evidence: `notes/acr.md`, "Materials".
 use crate::content::Content;
-use crate::look::{self, linear, stored, Tone};
+use crate::look::{self, stored, Tone};
 use crate::material::Material;
 use crate::package::Package;
 use crate::texture;
@@ -35,12 +35,34 @@ pub struct Layer {
 impl Layer {
     /// The material number `n`, from 1.
     pub fn of(m: &Material, n: usize) -> Option<Layer> {
+        let tone = Tone::of(m, &format!("Material{n}Tint"), &format!("Material{n}AlbedoControls"));
         Some(Layer {
             colour: m.texture(&format!("Material{n}Color"))?.clone(),
             normal: m.texture(&format!("Material{n}Normal")).cloned(),
             size: m.number(&format!("Material{n}Size"), 1.).max(0.1),
-            tone: Tone::of(m, &format!("Material{n}Tint"), &format!("Material{n}AlbedoControls")),
+            tone: if m.switch(&format!("Material{n}IsGrass"), false) { tone.dried(m) } else { tone },
         })
+    }
+
+    /// The materials of `numbers`, in order. One the game simplifies is the one before it that is not, in a tone of its
+    /// own: its own texture and size are there but not drawn.
+    fn all(m: &Material, numbers: impl Iterator<Item = usize>) -> Vec<(usize, Layer)> {
+        let mut whole: Option<Layer> = None;
+        let mut out = Vec::new();
+        for n in numbers {
+            let Some(own) = Layer::of(m, n) else { continue };
+            let layer = match &whole {
+                Some(whole) if m.switch(&format!("Material{n}SimplifiedLayer"), false) => {
+                    Layer { tone: own.tone, ..whole.clone() }
+                }
+                _ => {
+                    whole = Some(own.clone());
+                    own
+                }
+            };
+            out.push((n, layer));
+        }
+        out
     }
 
     fn key(&self) -> Key {
@@ -49,7 +71,7 @@ impl Layer {
 }
 
 /// A layer's texture and tone.
-type Key = (Arc<str>, [u32; 5]);
+type Key = (Arc<str>, [u32; 7]);
 
 /// A terrain material's layers, the base first, each other with its mask and channel.
 #[derive(Clone, Debug)]
@@ -83,8 +105,8 @@ impl Details {
         let read = crate::parallel(&layers, |(_, layer)| -> Result<Detail, String> {
             let texture = texture::read(&Package::open(content, &layer.colour)?, look::PROP_SIDE)?;
             let mut rgba = texture.rgba();
-            layer.tone.apply(&mut rgba);
-            let mean = look::mean(&rgba).0.map(linear);
+            layer.tone.apply(&texture.light(), &mut rgba);
+            let mean = look::mean(&look::light(false), &rgba);
             let normal = match &layer.normal {
                 Some(normal) => look::bumps(content, normal)?.map(Arc::new),
                 None => None,
@@ -102,12 +124,15 @@ impl Details {
     }
 }
 
-/// How much of each layer shows where the masks hold `over`, in the layers' order: layers painted on the same ground
-/// share it, and the base shows where they leave some. The game breaks them up by a noise we do not draw.
+/// How much of each layer shows where the masks hold `over`, in the layers' order: each covers those before it, and the
+/// base shows where they leave some.
 fn shares(over: &[f32], out: &mut [f32]) {
-    let sum: f32 = over.iter().sum();
-    out[0] = (1. - sum).max(0.);
-    out[1..].iter_mut().zip(over).for_each(|(w, mask)| *w = mask / sum.max(1.));
+    let mut left = 1.;
+    for (w, mask) in out[1..].iter_mut().zip(over).rev() {
+        *w = mask * left;
+        left *= 1. - mask;
+    }
+    out[0] = left;
 }
 
 /// For each layer the one of the `keep` heaviest it is drawn as: itself, or the nearest in colour. Then the kept ones.
@@ -125,13 +150,12 @@ fn fold(totals: &[f64], means: &[[f32; 3]], keep: usize) -> (Vec<usize>, Vec<usi
 impl Ground {
     pub fn of(m: &Material) -> Option<Ground> {
         let masks = MASKS.map(|name| m.texture(name).cloned());
-        let on = |n: usize| m.switch(&format!("EnableMaterial{n}"), true);
-        let over: Vec<_> = (2..=MOST)
-            .filter(|n| on(*n) && masks[(n - 2) / 4].is_some())
-            .filter_map(|n| Some(((n - 2) / 4, (n - 2) % 4, Layer::of(m, n)?)))
-            .collect();
+        let on = |n: &usize| *n == 1 || m.switch(&format!("EnableMaterial{n}"), true) && masks[(n - 2) / 4].is_some();
+        let mut layers = Layer::all(m, (1..=MOST).filter(on)).into_iter();
+        let (_, base) = layers.next().filter(|(n, _)| *n == 1)?;
+        let over: Vec<_> = layers.map(|(n, layer)| ((n - 2) / 4, (n - 2) % 4, layer)).collect();
         (!over.is_empty()).then_some(())?;
-        Some(Ground { size: m.number(SIZE.0, SIZE.1).max(1.), base: Layer::of(m, 1)?, over, masks })
+        Some(Ground { size: m.number(SIZE.0, SIZE.1).max(1.), base, over, masks })
     }
 
     /// The layers, and the picture that stands for them.
@@ -210,12 +234,27 @@ mod tests {
     use super::*;
 
     #[test]
-    fn layers_painted_on_the_same_ground_share_it() {
+    fn a_layer_covers_those_before_it() {
         let mut out = [0.; 4];
         shares(&[1., 0., 1.], &mut out);
-        assert_eq!(out, [0., 0.5, 0., 0.5], "neither hides the other");
+        assert_eq!(out, [0., 0., 0., 1.], "the last hides the first");
         shares(&[0.5, 0., 0.25], &mut out);
-        assert_eq!(out, [0.25, 0.5, 0., 0.25], "the base takes what is left");
+        assert_eq!(out, [0.375, 0.375, 0., 0.25]);
+    }
+
+    #[test]
+    fn a_simplified_layer_is_the_whole_one_before_it_in_its_own_tone() {
+        let mut m = Material::default();
+        for n in 1..=3 {
+            m.textures.insert(format!("Material{n}Color").into(), format!("/Game/{n}").into());
+            m.numbers.insert(format!("Material{n}Size").into(), n as f64);
+            m.colours.insert(format!("Material{n}Tint").into(), [n as f64; 4]);
+        }
+        m.switches.insert("Material3SimplifiedLayer".into(), true);
+        let layers = Layer::all(&m, 1..=3);
+        let (whole, simple) = (&layers[1].1, &layers[2].1);
+        assert_eq!((&*simple.colour, simple.size, simple.tone.gain), ("/Game/2", 2., [3.; 3]));
+        assert_eq!(whole.tone.gain, [2.; 3]);
     }
 
     #[test]

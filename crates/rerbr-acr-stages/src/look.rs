@@ -16,61 +16,92 @@ pub enum Mapping {
     Plan(f32),
 }
 
-/// What a material makes of its colour texture: the masters' colour controls. Of the orders and formulas they could stand
-/// for, this is the one that leaves every layer of the game's stages a colour ground can have.
+/// What a material makes of the light of its colour texture, as the game's shaders work it out (`notes/acr.md`,
+/// "Colours").
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Tone {
-    pub gain: [f32; 3],
+    /// First the light is spread from this much under black to as much over white.
+    pub spread: f32,
     pub saturation: f32,
-    /// The power the light is raised to, before the gain.
+    /// Its brightness and tint, before the power `contrast`.
+    pub gain: [f32; 3],
     pub contrast: f32,
+    /// What it is multiplied by last.
+    pub intensity: f32,
+}
+
+/// Which of a material's colour controls lies where: the ground's and the roads' are brightness, saturation and
+/// contrast, the props' saturation, brightness and contrast.
+#[derive(Clone, Copy, PartialEq)]
+enum Controls {
+    Ground,
+    Props,
 }
 
 impl Tone {
-    const PLAIN: Tone = Tone { gain: [1.; 3], saturation: 1., contrast: 1. };
+    const PLAIN: Tone = Tone { spread: 0., saturation: 1., gain: [1.; 3], contrast: 1., intensity: 1. };
 
-    /// By the names of a material's tint and of its controls: brightness, saturation and contrast.
+    /// By the names of a ground's tint and of its controls.
     pub fn of(m: &Material, tint: &str, controls: &str) -> Tone {
-        Tone::under(m, tint, controls, INTENSITY)
+        Tone::under(m, tint, controls, Controls::Ground, INTENSITY)
     }
 
-    fn under(m: &Material, tint: &str, controls: &str, (name, or): (&str, f64)) -> Tone {
+    fn under(m: &Material, tint: &str, controls: &str, order: Controls, (name, or): (&str, f64)) -> Tone {
         let tint = m.colours.get(tint).copied().unwrap_or([1.; 4]);
-        let [bright, saturation, contrast, _] = m.colours.get(controls).copied().unwrap_or([1.; 4]);
-        let gain = bright * m.number(name, or);
-        let gain = std::array::from_fn(|k| (tint[k] * gain) as f32);
-        Tone { gain, saturation: saturation as f32, contrast: contrast as f32 }
+        let [x, y, contrast, _] = m.colours.get(controls).copied().unwrap_or([1.; 4]);
+        let (bright, saturation) = if order == Controls::Ground { (x, y) } else { (y, x) };
+        Tone {
+            saturation: saturation as f32,
+            gain: std::array::from_fn(|k| (tint[k] * bright) as f32),
+            contrast: contrast as f32,
+            intensity: m.number(name, or) as f32,
+            ..Tone::PLAIN
+        }
+    }
+
+    /// The grass the game's masters dry: greyer and darker, by numbers those with grass have.
+    pub fn dried(mut self, m: &Material) -> Tone {
+        self.saturation *= 1. - m.number("GrassLighting_DesaturationDry", 0.) as f32;
+        self.intensity *= m.number("GrassLighting_ColorDarkening", 1.) as f32;
+        self
     }
 
     fn plain(&self) -> bool {
-        self.gain.iter().chain([&self.saturation, &self.contrast]).all(|v| (v - 1.).abs() < 0.03)
+        let near = |a: f32, b: f32| (a - b).abs() < 0.03;
+        let ones = [self.saturation, self.contrast].into_iter().chain(self.gain.map(|g| g * self.intensity));
+        self.spread == 0. && ones.into_iter().all(|v| near(v, 1.))
     }
 
-    pub fn apply(&self, rgba: &mut [u8]) {
-        if self.gain == [0.; 3] {
-            rgba.chunks_exact_mut(4).for_each(|p| p[..3].fill(stored(GLOSS)));
-            return;
-        }
-        let light: [f32; 256] = std::array::from_fn(|v| linear(v as f32));
+    fn on(&self, c: [f32; 3]) -> [f32; 3] {
+        let c = c.map(|v| (v * (1. + 2. * self.spread) - self.spread).clamp(0., 1.));
+        let grey = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+        std::array::from_fn(|k| {
+            let v = (grey + (c[k] - grey) * self.saturation).max(0.) * self.gain[k];
+            self.intensity * if self.contrast == 1. { v } else { v.powf(self.contrast) }
+        })
+    }
+
+    /// On the texels of a texture whose values stand for the light in `light`.
+    pub fn apply(&self, light: &[f32; 256], rgba: &mut [u8]) {
         for p in rgba.chunks_exact_mut(4) {
-            let c = [p[0], p[1], p[2]].map(|v| light[v as usize]);
-            let grey = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
-            for k in 0..3 {
-                let v = (grey + (c[k] - grey) * self.saturation).max(0.);
-                p[k] = stored(if self.contrast == 1. { v } else { v.powf(self.contrast) } * self.gain[k]);
-            }
+            let c = self.on([p[0], p[1], p[2]].map(|v| light[v as usize]));
+            (0..3).for_each(|k| p[k] = stored(c[k]));
         }
     }
 
-    pub fn bits(&self) -> [u32; 5] {
+    pub fn bits(&self) -> [u32; 7] {
         let [r, g, b] = self.gain;
-        [r, g, b, self.saturation, self.contrast].map(f32::to_bits)
+        [self.spread, self.saturation, r, g, b, self.contrast, self.intensity].map(f32::to_bits)
     }
 }
 
-/// The light a surface without a colour throws back by its gloss alone, which the renderer's props have none of: Wales'
-/// stones have a brightness of 0 and are dark grey in the game's pictures.
-const GLOSS: f32 = 0.04;
+/// The colour of plants whose own texture holds only their shading: the mean of `colour`, by the texture's red this much
+/// about its middle.
+#[derive(Clone, Debug)]
+pub struct Hue {
+    pub colour: Arc<str>,
+    pub details: f32,
+}
 
 #[derive(Clone, Debug)]
 pub struct Look {
@@ -78,8 +109,7 @@ pub struct Look {
     /// A texture of its own that holds the colour's alpha.
     pub opacity: Option<Arc<str>>,
     pub normal: Option<Arc<str>>,
-    /// The plants' colour, for those whose own texture is grey: it holds only their shading.
-    pub hue: Option<Arc<str>>,
+    pub hue: Option<Hue>,
     pub tone: Tone,
     /// What is drawn without a colour texture.
     pub flat: [f32; 4],
@@ -98,38 +128,31 @@ pub struct Look {
 }
 
 /// The parameters that hold the base colour, the first there is taken; past them, any whose name says colour.
-const COLOURS: [&str; 8] = [
-    "ColorOpacity",
-    "Material1Color",
-    "Texture Color/Opacity",
-    "Color_UDIM_1001",
-    "Color",
-    "BaseColor",
-    "Layer01 - BaseColorMap",
-    "Texture",
-];
+const COLOURS: [&str; 6] =
+    ["Material1Color", "Color_UDIM_1001", "Color", "BaseColor", "Layer01 - BaseColorMap", "Texture"];
 const OPACITIES: [&str; 2] = ["OpacityMask", "Opacity"];
-const NORMALS: [&str; 3] = ["Material1Normal", "Texture Normal", "Normal"];
+const NORMALS: [&str; 2] = ["Material1Normal", "Normal"];
 
-/// The parameters of a road's, a rock's or a prop's own material, by master: the first there is the one drawn.
+/// The parameters of a road's, a rock's, a prop's or a plant's own material, by master: the first there is the one
+/// drawn.
 struct Own {
     colour: &'static str,
     normal: &'static str,
     tint: &'static str,
-    controls: &'static str,
-    /// What the colour is multiplied by besides, and by how much where the material does not say.
+    controls: (&'static str, Controls),
+    /// What the colour is multiplied by last, and by how much where the material does not say.
     intensity: (&'static str, f64),
     /// Its repeats over the mesh's coordinates, a number or a pair; none where the road's own tiling says.
     tile: Option<&'static str>,
 }
 
-const OWN: [Own; 5] = [
+const OWN: [Own; 7] = [
     // A road of three layers: the first is what the others are strewn on.
     Own {
         colour: "Layer1_BaseColor",
         normal: "Layer1_Normal",
         tint: "Layer1Color",
-        controls: "Layer1AlbedoControls",
+        controls: ("Layer1AlbedoControls", Controls::Ground),
         intensity: INTENSITY,
         tile: Some("Layer1Tile"),
     },
@@ -137,7 +160,7 @@ const OWN: [Own; 5] = [
         colour: "Mat1_BaseColor(B)",
         normal: "Mat1_Normal(N)",
         tint: "Mat1_TintMult",
-        controls: "Mat1_AlbedoControls",
+        controls: ("Mat1_AlbedoControls", Controls::Ground),
         intensity: INTENSITY,
         tile: Some("Mat1_UVTiling"),
     },
@@ -145,20 +168,44 @@ const OWN: [Own; 5] = [
         colour: "Base_TexColor",
         normal: "Base_TexNormal",
         tint: "Base_Tint",
-        controls: "Base_AlbedoControls",
+        controls: ("", Controls::Ground),
         intensity: INTENSITY,
         tile: None,
     },
-    // The props' common master, and the buildings' and the parked cars'.
+    // The props' common master, the one with holes, and the buildings' and the parked cars'.
     Own {
         colour: "Simple_BaseColor_Texture",
         normal: "Simple_Normal_Texture",
         tint: "Simple_BaseColorTintMultiply",
-        controls: "Simple_AlbedoControls",
+        controls: ("Simple_AlbedoControls", Controls::Props),
         intensity: PROPS,
         tile: None,
     },
-    Own { colour: "Tex Color", normal: "Tex Normal", tint: "Color Mult", controls: "", intensity: PROPS, tile: None },
+    Own {
+        colour: "Texture Color/Opacity",
+        normal: "Texture Normal",
+        tint: "Simple_BaseColorTintMultiply",
+        controls: ("Simple_AlbedoControls", Controls::Props),
+        intensity: PROPS,
+        tile: None,
+    },
+    Own {
+        colour: "Tex Color",
+        normal: "Tex Normal",
+        tint: "Color Mult",
+        controls: ("AlbedoControls", Controls::Props),
+        intensity: PROPS,
+        tile: None,
+    },
+    // The decals, and the trees and the grass, which have no such tint or controls but an intensity.
+    Own {
+        colour: "ColorOpacity",
+        normal: "Normal",
+        tint: "BaseColorMultiply",
+        controls: ("AlbedoControls", Controls::Props),
+        intensity: ("BaseColorIntensity", 1.),
+        tile: None,
+    },
 ];
 
 impl Own {
@@ -172,13 +219,10 @@ impl Own {
 /// The masters of the roads repeat a texture every this many metres, over their tiling, where they lay it on the plan: a
 /// verge that tiles the same grass as its terrain, once every 3 m, does so at 1.3333.
 const PLANAR: f64 = 4.;
-/// What the ground's and the roads' colours are multiplied by besides their tints. The 2 where a master does not say is a
-/// guess: the masters that say have it.
+/// What the ground's and the roads' colours are multiplied by besides their tints, and the masters' own value of it.
 const INTENSITY: (&str, f64) = ("BaseColorIntensity", 2.);
 /// The same for the props.
-const PROPS: (&str, f64) = ("Global_ColorIntensity", 1.);
-/// A texture whose channels lie no farther apart than this on average is grey.
-const GREY: f64 = 6.;
+const PROPS: (&str, f64) = ("Global_ColorIntensity", 1.5);
 
 /// The largest sides of the textures kept, texels: a stage's textures all lie in the graphics memory.
 const GROUND_SIDE: u32 = 2048;
@@ -212,13 +256,24 @@ impl Look {
                 offset: ["Simple_Offset_U", "Simple_Offset_V"].map(|n| number(n, 0.)),
             }
         };
-        let tone = base.map(|b| b.tone).or(own.map(|own| Tone::under(m, own.tint, own.controls, own.intensity)));
+        let tone = base.map(|b| b.tone).or(own.map(|own| {
+            let tone = Tone::under(m, own.tint, own.controls.0, own.controls.1, own.intensity).dried(m);
+            let [r, g, b, _] = m.colours.get("Color Modulate").copied().unwrap_or([1.; 4]);
+            let grass = number("Color Intensity", 1.);
+            let gain = [r, g, b].map(|v| v as f32 * grass);
+            let spread = number("BaseContrast", 0.);
+            Tone { spread, gain: std::array::from_fn(|k| tone.gain[k] * gain[k]), ..tone }
+        }));
         let tint = m.colours.iter().find(|(n, _)| n.contains("Color") || n.contains("Tint"));
         Look {
             colour: own.and_then(|own| m.texture(own.colour)).cloned().or(first(&COLOURS)).or_else(|| any().cloned()),
             opacity: first(&OPACITIES),
             normal: own.map_or_else(|| first(&NORMALS), |own| m.texture(own.normal).cloned()),
-            hue: m.texture("ColorVariation").cloned(),
+            hue: m
+                .textures
+                .get("ColorVariation")
+                .filter(|_| m.switch("Use Color Variation", true))
+                .map(|colour| Hue { colour: colour.clone(), details: number("Color Details Intensity", 1.) }),
             tone: tone.unwrap_or(Tone::PLAIN),
             flat: tint.map_or([0.5, 0.5, 0.5, 1.], |(_, c)| [c[0] as f32, c[1] as f32, c[2] as f32, 1.]),
             mapping,
@@ -245,20 +300,27 @@ impl Look {
             Some(opacity) => Some(texture::read(&Package::open(content, opacity)?, side)?),
             None => None,
         };
-        let mut tone = self.tone;
-        if let Some(hue) = &self.hue {
-            let (rgb, apart) = mean(&texture.rgba());
-            if apart < GREY {
-                let (hue, _) = mean(&texture::read(&Package::open(content, hue)?, 64)?.rgba());
-                tone.gain = std::array::from_fn(|k| linear(hue[k]) / linear(rgb[k]).max(1e-3));
+        let hue = match &self.hue {
+            Some(hue) => {
+                let colour = texture::read(&Package::open(content, &hue.colour)?, 64)?;
+                Some((mean(&colour.light(), &colour.rgba()), hue.details))
             }
-        }
-        if let Some(dds) = texture.dds().filter(|_| tone.plain() && mask.is_none()) {
+            None => None,
+        };
+        let plain = self.tone.plain() && hue.is_none() && !texture.raw;
+        if let Some(dds) = texture.dds().filter(|_| plain && mask.is_none()) {
             return Ok(Some(dds));
         }
         let mut rgba = texture.rgba();
-        if !tone.plain() {
-            tone.apply(&mut rgba);
+        let light = texture.light();
+        if let Some((mean, details)) = hue {
+            for p in rgba.chunks_exact_mut(4) {
+                let shade = (1. + (light[p[0] as usize] - 0.5) * details).max(0.);
+                let c = self.tone.on(mean.map(|v| v * shade));
+                (0..3).for_each(|k| p[k] = stored(c[k]));
+            }
+        } else if !plain {
+            self.tone.apply(&light, &mut rgba);
         }
         if let Some(mask) = mask {
             let alpha = mask.rgba();
@@ -291,24 +353,22 @@ pub fn bumps(content: &Content, path: &str) -> Result<Option<Vec<u8>>, String> {
     Ok(Some(rbr_image::encode(false, texture.width, texture.height, rgba)))
 }
 
-/// The mean of the texels that are seen, 0 to 255, and how far apart their channels lie.
-pub fn mean(rgba: &[u8]) -> ([f32; 3], f64) {
-    let (mut sum, mut apart, mut n) = ([0f64; 3], 0., 0.);
+/// The mean light of the texels that are seen, whose values stand for the light in `light`.
+pub fn mean(light: &[f32; 256], rgba: &[u8]) -> [f32; 3] {
+    let (mut sum, mut n) = ([0f64; 3], 0.);
     for p in rgba.chunks_exact(4).filter(|p| p[3] > 127) {
-        let rgb = [p[0], p[1], p[2]].map(f64::from);
-        (0..3).for_each(|k| sum[k] += rgb[k]);
-        apart += rgb.iter().copied().fold(0., f64::max) - rgb.iter().copied().fold(255., f64::min);
+        (0..3).for_each(|k| sum[k] += f64::from(light[p[k] as usize]));
         n += 1.;
     }
-    let n = f64::max(n, 1.);
-    (sum.map(|s| (s / n) as f32), apart / n)
+    sum.map(|s| (s / f64::max(n, 1.)) as f32)
 }
 
-/// The light a stored value (sRGB, 0 to 255) stands for, and back.
-pub fn linear(v: f32) -> f32 {
-    (v / 255.).powf(2.2)
+/// The light each value of a texture stands for: as a colour is stored, or itself in a `raw` one.
+pub fn light(raw: bool) -> [f32; 256] {
+    std::array::from_fn(|v| (v as f32 / 255.).powf(if raw { 1. } else { 2.2 }))
 }
 
+/// The value a colour of this light is stored as.
 pub fn stored(v: f32) -> u8 {
     (v.clamp(0., 1.).powf(1. / 2.2) * 255.).round() as u8
 }
@@ -318,22 +378,45 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_brightened_layer_of_high_contrast_stays_under_white() {
-        // Grass of the snow stage: eight times as bright at a power of two is dark grass, not white.
-        let mut texel = [90, 82, 40, 255];
-        Tone { gain: [8.; 3], saturation: 0.2, contrast: 2. }.apply(&mut texel);
-        assert!(texel[..3].iter().all(|v| (40..120).contains(v)) && texel[3] == 255, "{texel:?}");
+    fn the_power_of_a_ground_layer_comes_after_its_brightness() {
+        // Grass of the snow stage: eight times as bright at a power of two is far lighter than its texture; the power
+        // first would leave it darker.
+        let tone = Tone { gain: [8.; 3], saturation: 0.2, contrast: 2., ..Tone::PLAIN };
+        let [r, g, b] = tone.on([0.06, 0.05, 0.02]);
+        assert!((0.13..0.18).contains(&g) && r > g && g > b, "{r} {g} {b}");
     }
 
     #[test]
-    fn a_props_colour_has_its_masters_tint_and_intensity() {
+    fn a_props_controls_are_saturation_first_and_a_grounds_brightness() {
         let mut m = Material::default();
-        m.textures.insert("Simple_BaseColor_Texture".into(), "/Game/Leaves".into());
-        m.numbers.insert("Global_ColorIntensity".into(), 1.5);
         m.colours.insert("Simple_BaseColorTintMultiply".into(), [1., 0.5, 0., 1.]);
-        m.colours.insert("Simple_AlbedoControls".into(), [2., 4., 0.9, 0.]);
-        let tone = Look::of(&m).tone;
-        assert_eq!((tone.gain, tone.saturation, tone.contrast), ([3., 1.5, 0.], 4., 0.9));
+        for controls in ["Simple_AlbedoControls", "Material1AlbedoControls"] {
+            m.colours.insert(controls.into(), [0., 0.75, 0.9, 0.]);
+        }
+        for colour in ["Simple_BaseColor_Texture", "Material1Color"] {
+            let mut m = m.clone();
+            m.textures.insert(colour.into(), "/Game/Stone".into());
+            let tone = Look::of(&m).tone;
+            let props = colour.starts_with("Simple");
+            let (gain, saturation) = if props { ([0.75, 0.375, 0.], 0.) } else { ([0.; 3], 0.75) };
+            assert_eq!((tone.gain, tone.saturation, tone.contrast), (gain, saturation, 0.9), "{colour}");
+        }
+    }
+
+    #[test]
+    fn grass_is_dried_and_trees_are_not() {
+        let mut m = Material::default();
+        m.textures.insert("ColorOpacity".into(), "/Game/Leaves".into());
+        m.numbers.insert("BaseColorIntensity".into(), 2.);
+        let tree = Look::of(&m).tone;
+        assert_eq!(tree, Tone { intensity: 2., ..Tone::PLAIN });
+        for (name, value) in
+            [("GrassLighting_DesaturationDry", 0.25), ("GrassLighting_ColorDarkening", 0.5), ("Color Intensity", 3.)]
+        {
+            m.numbers.insert(name.into(), value);
+        }
+        let grass = Look::of(&m).tone;
+        assert_eq!(grass, Tone { saturation: 0.75, gain: [3.; 3], intensity: 1., ..Tone::PLAIN });
     }
 
     #[test]
