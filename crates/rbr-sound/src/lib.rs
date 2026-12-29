@@ -285,7 +285,9 @@ impl Models {
             }
             // Our loops alone: another's bank has its own limiter.
             let engine = self.engine.as_ref().filter(|_| self.fmod.as_ref().is_some_and(|f| f.in_step));
-            out.push(Command::Cabin(cabin::Step::new(sound, ngp, self.car.synchro, engine)));
+            let mut cabin = Command::Cabin(cabin::Step::new(sound, ngp, self.car.synchro, engine));
+            self.fmod.iter().for_each(|f| f.mute(&mut cabin));
+            out.push(cabin);
         }
         out
     }

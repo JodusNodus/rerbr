@@ -723,6 +723,8 @@ impl FmodCar {
             Command::Effect { shot: Shot::Ignition, gain, .. } if has(Role::Ignition) => gain,
             Command::Effect { shot: Shot::BlowOff(_), gain, .. } if has(Role::BlowOff(false)) => gain,
             Command::Loop { voice: Loop::Gearbox | Loop::Diff, gain, .. } if has(Role::Transmission) => gain,
+            // Ours: the rally cabin's gears go with them.
+            Command::Cabin(step) if has(Role::Transmission) => return step.meshes = Default::default(),
             Command::Gain { voice: Loop::Wind, gain } | Command::Loop { voice: Loop::Wind, gain, .. }
                 if has(Role::Wind) =>
             {
@@ -1128,6 +1130,11 @@ mod tests {
             car.mute(&mut whine);
             assert!(matches!(whine, Command::Loop { gain: MUTED, .. }));
         }
+        use crate::cabin::{Mesh, Step};
+        let meshes = [Mesh { teeth_hz: 900.0, shaft_hz: 30.0, load: 1.0 }; 2];
+        let mut cabin = Command::Cabin(Step { speed: 20.0, meshes, ..Step::default() });
+        car.mute(&mut cabin);
+        assert_eq!(cabin, Command::Cabin(Step { speed: 20.0, ..Step::default() }));
     }
 
     #[test]

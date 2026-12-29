@@ -82,6 +82,8 @@ the listener's.
 - The co-driver's 100 % is 1.6 times the pack's own level (`CODRIVER`; the user's setting by ear was 1.61 on the old scale), and
   the rest of the mix steps back 2.5 dB while the co-driver speaks (`mixer::DIP`). The countdown and the damage calls too.
 - An FMOD bank's whole sound is on the engine's lever, gears and turbo in it too: its events are one car's recording.
+  A bank with a `transmission` event has its own whine, so ours is off there (`FmodCar::mute`, as NGP turns 1.02's down). Its `wheel` event is brake squeal in the
+  Fiesta Rally2's, over 14 % of a drive at -25 dBFS at most.
 - Each lever takes away its own part alone: off, the mix loses (Lancia 037 on tarmac, Fiesta Rally2 on gravel) 5.1 and 0.6 dB with
   the engine, 1.3 and 2.8 with the road, under 0.1 with the gears, the knocks or the dry day's surroundings, which are
   heard by their tones and peaks.
