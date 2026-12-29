@@ -35,7 +35,7 @@ const SHUTTER: f32 = 1.0 / 60.0;
 // The narrowest a streak is drawn, pixels.
 const LEAST_WIDTH: f32 = 1.2;
 // The drift the wind gives falling drops, m/s.
-const DRIFT: vec2<f32> = vec2<f32>(0.92, 0.39) * 1.2;
+const DRIFT: vec2<f32> = WIND * 1.2;
 
 fn hash3(n: u32) -> vec3<f32> {
     var x = n * 747796405u + 2891336453u;
@@ -45,6 +45,11 @@ fn hash3(n: u32) -> vec3<f32> {
     v = v ^ (v >> vec3<u32>(16u));
     return vec3<f32>(v & vec3<u32>(0xffffffu)) / 16777216.0;
 }
+
+const CORNERS = array<vec2<f32>, 6>(
+    vec2<f32>(-1.0, 0.0), vec2<f32>(1.0, 0.0), vec2<f32>(-1.0, 1.0),
+    vec2<f32>(-1.0, 1.0), vec2<f32>(1.0, 0.0), vec2<f32>(1.0, 1.0),
+);
 
 struct Out {
     @builtin(position) clip: vec4<f32>,
@@ -122,11 +127,7 @@ fn vs_rain(@builtin(vertex_index) corner: u32, @builtin(instance_index) index: u
     let rain_opacity = RAIN_OPACITY * sqrt(dwell) * mix(0.5, 1.0, more.y) * mix(0.45, 1.3, amount);
     let opacity = select(rain_opacity, SNOW_OPACITY * dwell, snow);
     // Corners: two triangles from the head (y 0) to the tail (y 1), half a width out at each end and side.
-    let corners = array<vec2<f32>, 6>(
-        vec2<f32>(-1.0, 0.0), vec2<f32>(1.0, 0.0), vec2<f32>(-1.0, 1.0),
-        vec2<f32>(-1.0, 1.0), vec2<f32>(1.0, 0.0), vec2<f32>(1.0, 1.0),
-    );
-    let c = corners[corner];
+    let c = CORNERS[corner];
     let end = select(head, tail, c.y > 0.5);
     let pixel = mix(a, b, c.y) + side * c.x * drawn * 0.5 + direction * (c.y * 2.0 - 1.0) * drawn * 0.5;
     let ndc = vec2<f32>(pixel.x * effects.screen.z * 2.0 - 1.0, 1.0 - pixel.y * effects.screen.w * 2.0);

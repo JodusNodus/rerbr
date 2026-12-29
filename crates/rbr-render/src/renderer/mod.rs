@@ -583,6 +583,11 @@ impl Renderer {
         self.effects.set_precipitation(precipitation);
     }
 
+    /// The snow surfaces where wind can lift loose powder, shared with the wheel spray.
+    pub fn set_snow_ground(&mut self, ground: std::sync::Arc<particles::ground::Ground>) {
+        self.effects.set_snow_ground(&self.device, ground);
+    }
+
     /// The eye's velocity in stage space, metres per second, for the rain's streaks in frames that do not move on in
     /// time (a screenshot). Moving frames measure it.
     pub fn set_eye_velocity(&mut self, velocity: Vec3) {

@@ -1464,6 +1464,11 @@ swaps the `Predicate = on/off` parts and restarts the flare fade.
 
 `particles/` throws our built-in pools (`builtin.rs`), sprites drawn in code. `--no-particles`.
 
+Wind-blown snow (trial, `effects/spindrift`) follows the falling snow's wind even between showers. On snow stages
+without rain, probe snow at the ends and middle of each path as it enters the 56 m square around the eye. One
+instanced draw fades out by 25 m. Loose powder, wind speed, lift and density are guesses. Komarov Snow 413,
+Golf bonnet, 1080p Ultra TAA on RX 9060 XT, 45-frame GPU medians for particles and rain 0.01 to 0.06 ms.
+
 The payload and cadence follow 1.02 (`particles/*.rs` cite it; `E82F_BlkD0::Emit` 0x5ddba0 emits `rate * frame
 dt` a payload, we use 1/60 s). The payload layout is in `rbr_recording::particles` (wheel, edges, velocity, rubber,
 smoke, mass, depth, dirt, splash, surfaces, blend, contact). Ours: the step, sparks (1.02 throws none), no 3D

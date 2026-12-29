@@ -145,6 +145,9 @@ impl Scene {
         }
         renderer.set_stage_lamps(&self.stage_lamps);
         renderer.set_precipitation(self.precipitation);
+        if let Some(ground) = self.particles.as_ref().and_then(|p| p.snow_ground.as_ref()) {
+            renderer.set_snow_ground(ground.clone());
+        }
         renderer.set_cabin_sun(self.cabin_sun.clone());
         renderer.set_cabin_mask(self.cabin_mask);
         if let Some(grass) = &self.grass {

@@ -88,8 +88,7 @@ pub(crate) fn relief_grains(ground: &[GroundTriangle]) -> BTreeMap<TextureRef, [
     sums.into_iter().map(|(texture, [grain, deep, count])| (texture, [grain / count, deep / count])).collect()
 }
 
-/// Whether a `MaterialManager` surface is snow (`SnowOnGravel_*`, `SnowOnIce_*`, `Snowwall*`): the snow scan's ground
-/// (`Enhance::snow`; ours).
+/// Whether a `MaterialManager` surface is snow (`SnowOnGravel_*`, `SnowOnIce_*`, `Snowwall*`).
 fn snow_by_name(name: &str) -> bool {
     name.trim_start_matches("US2_").trim_start_matches("BR2_").starts_with("Snow")
 }
@@ -104,6 +103,10 @@ static SNOW: LazyLock<[bool; 256]> = LazyLock::new(|| {
     }
     by_id
 });
+
+pub(crate) fn is_snow(surface: usize) -> bool {
+    SNOW.get(surface).copied().unwrap_or(false)
+}
 
 /// [`Vertex::wet`] of the snow's ground vertices that take no film: below the film's shares, so nothing of the wet road
 /// takes them (ours, the snow scan).
@@ -351,7 +354,7 @@ pub(crate) fn mark_roads(meshes: &mut [Mesh], ground: &[GroundTriangle], by_text
         if share > 0.0 {
             *votes.entry(texture).or_default().entry(share.to_bits()).or_default() += 1;
         }
-        if SNOW.get(surface as usize).copied().unwrap_or(false) {
+        if is_snow(surface as usize) {
             snowy.push((m, t));
         }
         if road && !NAMED.get(surface as usize).copied().unwrap_or(false) {
@@ -512,7 +515,7 @@ pub(crate) fn mark_ground(meshes: &mut [Mesh], ground: &[GroundTriangle]) {
             continue;
         };
         let surface = hit.surface as usize;
-        let snow = SNOW.get(surface).copied().unwrap_or(false);
+        let snow = is_snow(surface);
         let road = (road && FILM.get(surface).copied().unwrap_or(0.0) > 0.0) || snow;
         if !road && y - hit.z < GROUND_REACH {
             marked.extend(t.map(|i| (m, i)));
@@ -534,9 +537,7 @@ pub(crate) fn snow_ground(ground: &[GroundTriangle]) -> bool {
 
 /// [`snow_ground`] by the ground triangles' `surfaces`.
 fn snow_stage(surfaces: impl Iterator<Item = usize>) -> bool {
-    let (snow, all) = surfaces.fold((0, 0), |(snow, all), surface| {
-        (snow + usize::from(SNOW.get(surface).copied().unwrap_or(false)), all + 1)
-    });
+    let (snow, all) = surfaces.fold((0, 0), |(snow, all), surface| (snow + usize::from(is_snow(surface)), all + 1));
     snow * SNOW_STAGE > all
 }
 

@@ -11,7 +11,12 @@ use crate::particles::Precipitation;
 use crate::renderer::{depth_binding, LampUniform, MAX_LAMPS, MAX_STREET};
 use crate::sun::Cascades;
 use bytemuck::{bytes_of, Pod, Zeroable};
-use glam::{Mat4, Vec3};
+use glam::{Mat4, Vec2, Vec3};
+
+mod spindrift;
+
+/// The guessed horizontal wind direction shared by falling snow, rain and drifting powder, in stage x,z.
+const WIND: Vec2 = Vec2::new(0.92, 0.39);
 
 /// The shared header (`effects.wgsl`), appended to the shaders that bind the effects at group 1.
 pub(crate) const HEADER: &str = concat!(
@@ -20,11 +25,12 @@ pub(crate) const HEADER: &str = concat!(
     include_str!("froxels.wgsl"),
     include_str!("colour.wgsl")
 );
-const RAIN: &str = include_str!("rain.wgsl");
+const RAIN: &str = concat!(include_str!("rain.wgsl"), include_str!("effects/spindrift.wgsl"));
 
 /// The rain's shader.
 fn rain_source() -> String {
-    format!("{RAIN}\n{HEADER}")
+    let [x, z] = WIND.to_array();
+    format!("const WIND = vec2<f32>({x}, {z});\n{RAIN}\n{HEADER}")
 }
 #[cfg(test)]
 crate::shader_check::wgsl_builds!(the_rain_shader_builds, rain_source(), [vec![("NEAR_COUNT", 1.0)]]);
@@ -78,6 +84,8 @@ pub(crate) struct Effects {
     /// Group 0 of the rain pipeline, which binds nothing there.
     empty: wgpu::BindGroup,
     rain: wgpu::RenderPipeline,
+    drift: wgpu::RenderPipeline,
+    snow: Option<spindrift::Field>,
     /// The rain's mist, a fullscreen draw over the frame's depth (`fs_mist`).
     mist: wgpu::RenderPipeline,
     /// The mist into the particles' reduced target.
@@ -136,7 +144,7 @@ impl Effects {
         let pipeline_layout = gpu_util::pipeline_layout(device, "rain", &[Some(&empty_layout), Some(&layout)]);
         // The rain and the mist keep the analytic fog: only the soft particles sample the volume.
         let constants = [("NEAR_COUNT", f64::from(NEAR_COUNT))];
-        let pipeline = |label, (vertex, fragment), alpha, compare| {
+        let pipeline = |label, (vertex, fragment), alpha, compare, buffers: &[Option<wgpu::VertexBufferLayout<'_>>]| {
             let options = wgpu::PipelineCompilationOptions { constants: &constants, ..Default::default() };
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
@@ -145,7 +153,7 @@ impl Effects {
                     module: &shader,
                     entry_point: Some(vertex),
                     compilation_options: options.clone(),
-                    buffers: &[],
+                    buffers,
                 },
                 fragment: Some(wgpu::FragmentState {
                     module: &shader,
@@ -165,8 +173,11 @@ impl Effects {
             })
         };
         let over = wgpu::BlendComponent::OVER;
-        let rain = pipeline("rain", ("vs_rain", "fs_rain"), over, wgpu::CompareFunction::GreaterEqual);
-        let mist_with = |alpha| pipeline("rain mist", ("vs_mist", "fs_mist"), alpha, wgpu::CompareFunction::Always);
+        let depth_test = wgpu::CompareFunction::GreaterEqual;
+        let rain = pipeline("rain", ("vs_rain", "fs_rain"), over, depth_test, &[]);
+        let drift = pipeline("spindrift", ("vs_drift", "fs_drift"), over, depth_test, &[Some(spindrift::LAYOUT)]);
+        let mist_with =
+            |alpha| pipeline("rain mist", ("vs_mist", "fs_mist"), alpha, wgpu::CompareFunction::Always, &[]);
         // Into the particles' reduced target (`crate::particle_target`) the alpha keeps the transmittance.
         let transmitted = wgpu::BlendComponent {
             src_factor: wgpu::BlendFactor::Zero,
@@ -186,6 +197,8 @@ impl Effects {
             group,
             empty,
             rain,
+            drift,
+            snow: None,
             mist,
             mist_reduced,
             precipitation: None,
@@ -219,12 +232,20 @@ impl Effects {
         self.precipitation = precipitation;
     }
 
-    /// How hard it rains (0 when it does not, or snows).
-    /// Whether rain or snow falls (the draws [`Effects::draw_rain`] makes).
-    pub(crate) fn precipitating(&self) -> bool {
-        self.precipitation.is_some_and(|p| p.intensity > 0.0)
+    pub(crate) fn set_snow_ground(
+        &mut self,
+        device: &wgpu::Device,
+        ground: std::sync::Arc<crate::particles::ground::Ground>,
+    ) {
+        self.snow = Some(spindrift::Field::new(device, ground));
     }
 
+    /// Powder can drift across the road even when nothing is falling.
+    pub(crate) fn has_weather(&self) -> bool {
+        self.precipitation.is_some_and(|p| p.intensity > 0.0) || self.snow.as_ref().is_some_and(|s| !s.is_empty())
+    }
+
+    /// How hard it rains (0 when it does not, or snows).
     pub(crate) fn rain(&self) -> f32 {
         self.precipitation.filter(|p| !p.snow).map_or(0.0, |p| p.intensity)
     }
@@ -272,6 +293,9 @@ impl Effects {
         day: Option<crate::skylight::DayLight>,
     ) {
         let eye = crate::camera::eye(view_projection);
+        if let Some(snow) = &mut self.snow {
+            snow.update(queue, eye);
+        }
         if let Some((last, then)) = self.last {
             if time > then {
                 let moved = (eye - last) / (time - then);
@@ -333,7 +357,7 @@ impl Effects {
     }
 
     /// Draws the rain or snow into `pass` (the scene with the depth read only).
-    pub(crate) fn draw_rain(&self, pass: &mut wgpu::RenderPass<'_>) {
+    pub(crate) fn draw_weather(&self, pass: &mut wgpu::RenderPass<'_>) {
         self.draw_mist(pass, false, &self.group[0]);
         self.draw_drops(pass);
     }
@@ -349,17 +373,24 @@ impl Effects {
         }
     }
 
-    /// Draws the drops or flakes into `pass` (the scene with the depth read only).
+    /// The low drifting powder and the falling drops or flakes, all at full resolution.
     pub(crate) fn draw_drops(&self, pass: &mut wgpu::RenderPass<'_>) {
-        let Some(precipitation) = self.precipitation else { return };
-        let count = ((NEAR_COUNT + FAR_COUNT) as f32 * precipitation.shower().clamp(0.0, 1.0)) as u32;
-        if count == 0 {
+        let snow = self.snow.as_ref().filter(|s| !s.is_empty());
+        let count =
+            self.precipitation.map_or(0, |p| ((NEAR_COUNT + FAR_COUNT) as f32 * p.shower().clamp(0.0, 1.0)) as u32);
+        if snow.is_none() && count == 0 {
             return;
         }
-        pass.set_pipeline(&self.rain);
         pass.set_bind_group(0, &self.empty, &[]);
         pass.set_bind_group(1, &self.group[0], &[]);
-        pass.draw(0..6, 0..count);
+        if let Some(snow) = snow {
+            pass.set_pipeline(&self.drift);
+            snow.draw(pass);
+        }
+        if count > 0 {
+            pass.set_pipeline(&self.rain);
+            pass.draw(0..6, 0..count);
+        }
     }
 }
 
