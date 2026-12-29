@@ -53,7 +53,8 @@ use lewton::audio::{read_audio_packet, PreviousWindowRight};
 use lewton::header::{read_header_ident, read_header_setup};
 use rbr_formats::fmod::{self, interpolate, Bank, Bus, Layer, Property, Sample};
 use rbr_formats::fmod_ini::Volumes;
-use rbr_recording::sound::{Inputs, Sound};
+use rbr_recording::car::CarState;
+use rbr_recording::sound::Inputs;
 
 use crate::car::{blow_off_volume, turbo_level, BLOW_OFF_CAP, BLOW_OFF_RISE};
 use crate::data::{mono, Wave};
@@ -343,8 +344,8 @@ impl Params {
     }
 
     /// From one step's sound inputs and the camera.
-    pub fn new(sound: &Sound, scene: &Scene) -> Params {
-        let engine = &sound.engine;
+    pub fn new(car: &CarState, scene: &Scene) -> Params {
+        let engine = &car.engine;
         let to_camera: [f32; 3] = std::array::from_fn(|i| scene.listener[i] - scene.car[i]);
         let distance = to_camera.iter().map(|v| v * v).sum::<f32>().sqrt();
         let speed = scene.velocity.iter().map(|v| v * v).sum::<f32>().sqrt();
@@ -357,14 +358,14 @@ impl Params {
         Params {
             rpm: engine.speed.max(0.0) * RPM_PER_RAD_S,
             throttle: engine.throttle.clamp(0.0, 1.0),
-            boost: turbo_level(sound),
-            speed_kmh: kmh(sound.speed),
+            boost: turbo_level(car),
+            speed_kmh: kmh(car.speed),
             distance,
             cone_angle,
             exhaust_pop: if engine.misfire >= EXHAUST_POP { engine.misfire } else { 0.0 },
-            brake: sound.brake,
-            transmission_kmh: kmh(sound.driveline.road_speed),
-            wheels_kmh: sound.wheels.map(|wheel| kmh(wheel.rim_speed)),
+            brake: car.brake,
+            transmission_kmh: kmh(car.driveline.road_speed),
+            wheels_kmh: car.wheels.map(|wheel| kmh(wheel.rim_speed)),
             ..Params::default()
         }
     }
@@ -766,29 +767,29 @@ impl FmodCar {
     /// its block this step (`sent`: app states 1 and 8) or not: every loop slot's gain and pitch, the one-shots that
     /// start and those that follow their parameters.
     pub fn step(&mut self, inputs: &Inputs, scene: &Scene, stopped: bool, sent: bool) -> Vec<Command> {
-        let sound = &inputs.sound;
+        let car = &inputs.car;
         self.quiet = if sent { 0.0 } else { self.quiet + rbr_recording::STEP_SECONDS };
         let held = self.quiet > WATCHDOG;
         // The start orbit's first 0.2 s: command 2 started every event unpaused with `rpms` the car's idle, `gear`
         // and `state` 0, and set nothing else (0x408927-0x4089fb); no 3D attributes.
         let orbit = !sent && !held;
         let mut params = if orbit {
-            let rpm = sound.engine.idle_rpm;
+            let rpm = car.engine.idle_rpm;
             Params { rpm, gear: Some(0.0), ..Params::default() }
         } else {
-            Params::new(sound, scene)
+            Params::new(car, scene)
         };
         if self.model_pop {
             params.exhaust_pop = MODEL_POP;
         }
-        let starter = sound.engine.starter;
+        let starter = car.engine.starter;
         let startup = stopped && starter > 0.0;
         if startup {
             self.battery = starter;
         }
         params.battery = self.battery;
         params.startup = f32::from(u8::from(startup && !orbit));
-        let flow = sound.engine.blow_off;
+        let flow = car.engine.blow_off;
         // As the 1.02 valve (`crate::car`): a rise past twice the last step's flow.
         let blow_off = self.turbo_flow * BLOW_OFF_RISE < flow;
         self.turbo_flow = if blow_off { flow.min(BLOW_OFF_CAP) } else { flow };
@@ -796,7 +797,7 @@ impl FmodCar {
             params.valve = blow_off_volume(flow);
         }
         if sent {
-            let (gear, state) = self.shift(sound.driveline.gear, rbr_recording::STEP_SECONDS);
+            let (gear, state) = self.shift(car.driveline.gear, rbr_recording::STEP_SECONDS);
             (params.gear, params.state) = (Some((gear - 1) as f32), state);
         }
         params.fluctuation = self.fluctuation;
@@ -896,7 +897,7 @@ mod tests {
     use super::*;
     use crate::world::Scene;
     use rbr_formats::fmod::{AutoPitch, Automation, Region};
-    use rbr_recording::sound::{Driveline, Engine, Sound, Wheel};
+    use rbr_recording::car::{CarState, Driveline, Engine, Wheel};
 
     #[test]
     fn the_setup_headers_are_the_ones_the_formats_crate_lists() {
@@ -995,9 +996,9 @@ mod tests {
         commands.iter().filter(|c| matches!(c, Command::FmodShot { .. })).count()
     }
 
-    fn sound(misfire: f32, starter: f32, speed: f32) -> Inputs {
+    fn state(misfire: f32, starter: f32, speed: f32) -> Inputs {
         let engine = Engine { misfire, starter, ..Engine::default() };
-        Inputs { sound: Sound { speed, engine, ..Sound::default() }, ..Inputs::default() }
+        Inputs { car: CarState { speed, engine, ..CarState::default() }, ..Inputs::default() }
     }
 
     #[test]
@@ -1005,12 +1006,12 @@ mod tests {
         let regions = vec![Region { param: 0, start: 1.0, end: 1.0 }, Region { param: 1, start: 0.009, end: 1.0 }];
         let mut car = car(vec![slot(Role::Ignition, regions)], &["startup", "battery"], vec![Role::Ignition]);
         let scene = Scene::default();
-        let crank = sound(0.0, 0.9, 0.0);
+        let crank = state(0.0, 0.9, 0.0);
         assert_eq!(shots(&car.step(&crank, &scene, true, true)), 1);
         assert_eq!(shots(&car.step(&crank, &scene, true, true)), 0, "once per crank");
         // Running: `startup` 0 leaves the region; a stall and a new crank play it again.
         assert_eq!(shots(&car.step(&crank, &scene, false, true)), 0);
-        assert_eq!(shots(&car.step(&sound(0.0, 0.0, 0.0), &scene, true, true)), 0, "no starter, no ignition");
+        assert_eq!(shots(&car.step(&state(0.0, 0.0, 0.0), &scene, true, true)), 0, "no starter, no ignition");
         assert_eq!(shots(&car.step(&crank, &scene, true, true)), 1);
     }
 
@@ -1020,7 +1021,7 @@ mod tests {
         let slots = vec![slot(Role::Backfire(false), regions.clone()), slot(Role::Backfire(true), regions)];
         let mut car = car(slots, &["exhaustpop"], vec![Role::Backfire(false), Role::Backfire(true)]);
         let inside = Scene::default();
-        let (pop, calm) = (sound(0.95, 0.0, 20.0), sound(0.85, 0.0, 20.0));
+        let (pop, calm) = (state(0.95, 0.0, 20.0), state(0.85, 0.0, 20.0));
         let step = |car: &mut FmodCar, s: &Inputs, stopped| car.step(s, &inside, stopped, true);
         let played = step(&mut car, &pop, false);
         assert!(matches!(played[..], [Command::FmodShot { wave: 0, outside: false, .. }, ..]), "{played:?}");
@@ -1032,8 +1033,8 @@ mod tests {
         assert_eq!(shots(&step(&mut car, &pop, true)), 0, "paused while the engine is stopped");
         assert_eq!(shots(&step(&mut car, &pop, false)), 1);
         // An engine model's anti-lag word is no misfire: the backfire plays its pops (`model_pop`) alone.
-        let mut anti_lag = sound(0.0, 0.0, 20.0);
-        anti_lag.sound.engine.anti_lag = true;
+        let mut anti_lag = state(0.0, 0.0, 20.0);
+        anti_lag.car.engine.anti_lag = true;
         assert_eq!(shots(&step(&mut car, &anti_lag, false)), 0);
         car.model_pop = true;
         assert_eq!(shots(&step(&mut car, &anti_lag, false)), 1);
@@ -1051,7 +1052,7 @@ mod tests {
             [Command::FmodLoop { gain, .. }] => gain,
             _ => panic!("{commands:?}"),
         };
-        let fast = sound(0.0, 0.0, 30.0);
+        let fast = state(0.0, 0.0, 30.0);
         assert!(gain(car.step(&fast, &Scene::default(), false, true)) > 0.0);
         assert_eq!(gain(car.step(&fast, &Scene { inside: false, ..Scene::default() }, false, true)), 0.0);
     }
@@ -1061,7 +1062,7 @@ mod tests {
         let region = || vec![Region { param: 0, start: 0.0, end: 400.0 }];
         let slots = vec![slot(Role::Wind, region()), slot(Role::Transmission, region())];
         let mut car = car(slots, &["car_speed"], vec![Role::Wind, Role::Transmission]);
-        let fast = sound(0.0, 0.0, 30.0);
+        let fast = state(0.0, 0.0, 30.0);
         let gains = |car: &mut FmodCar| -> Vec<f32> {
             car.step(&fast, &Scene::default(), false, true)
                 .iter()
@@ -1083,7 +1084,7 @@ mod tests {
     fn the_daemon_pauses_every_event_after_200_ms_without_ngp_s_block() {
         let slots = vec![slot(Role::Transmission, vec![Region { param: 0, start: 0.0, end: 400.0 }])];
         let mut car = car(slots, &["wheel_speed"], vec![Role::Transmission]);
-        let mut gain = |sent| match car.step(&sound(0.0, 0.0, 30.0), &Scene::default(), false, sent)[..] {
+        let mut gain = |sent| match car.step(&state(0.0, 0.0, 30.0), &Scene::default(), false, sent)[..] {
             [Command::FmodLoop { gain, .. }] => gain,
             ref other => panic!("{other:?}"),
         };
@@ -1168,7 +1169,7 @@ mod tests {
 
     fn in_gear(gear: i32) -> Inputs {
         let driveline = Driveline { gear, ..Driveline::default() };
-        Inputs { sound: Sound { driveline, ..Sound::default() }, ..Inputs::default() }
+        Inputs { car: CarState { driveline, ..CarState::default() }, ..Inputs::default() }
     }
 
     #[test]
@@ -1255,14 +1256,14 @@ mod tests {
             roles,
             [None, None, Some(Role::Wheel(0)), Some(Role::Wheel(0)), Some(Role::Wheel(1)), Some(Role::Wheel(1))]
         );
-        let sound = Sound {
+        let state = CarState {
             speed: 20.0,
             brake: 0.5,
             driveline: Driveline { road_speed: -10.0, ..Driveline::default() },
             wheels: [10.0, 0.2, 0.0, 0.0].map(|rim_speed| Wheel { rim_speed, ..Wheel::default() }),
-            ..Sound::default()
+            ..CarState::default()
         };
-        let params = Params::new(&sound, &Scene::default());
+        let params = Params::new(&state, &Scene::default());
         let at = |name, role| params.by_name(name, role);
         assert_eq!(at("wheel_speed", Some(Role::Wheel(0))), Some(36.0));
         assert_eq!(at("wheel_speed", Some(Role::Wheel(1))), Some(0.0), "under 1 km/h");
@@ -1276,12 +1277,12 @@ mod tests {
         let car = car(Vec::new(), &[], vec![Role::Gear(false)]);
         assert_eq!(car.gear_click(), Some(GEAR_CLICK));
         assert_eq!(self::car(Vec::new(), &[], vec![Role::Gear(true)]).gear_click(), None);
-        let mut sound = Sound::default();
-        sound.driveline.shift = 0.5;
+        let mut state = CarState::default();
+        state.driveline.shift = 0.5;
         let clicks = |gear_click| {
             let mut car = crate::car::Car::default();
             car.gear_click = gear_click;
-            let out = car.step(&sound, true, false);
+            let out = car.step(&state, true, false);
             out.iter().filter(|c| matches!(c, Command::Shot { shot: crate::voice::Shot::GearChange, .. })).count()
         };
         assert_eq!((clicks(None), clicks(Some(GEAR_CLICK))), (1, 0));
@@ -1292,8 +1293,8 @@ mod tests {
         let idle = vec![region(0, 900.0, 1100.0)];
         let slots = vec![slot(Role::Engine(false), idle.clone()), slot(Role::Engine(true), idle)];
         let mut car = car(slots, &["rpms"], vec![Role::Engine(false), Role::Engine(true)]);
-        let mut inputs = sound(0.0, 0.0, 0.0);
-        (inputs.sound.engine.speed, inputs.sound.engine.idle_rpm) = (5000.0 / RPM_PER_RAD_S, 1000.0);
+        let mut inputs = state(0.0, 0.0, 0.0);
+        (inputs.car.engine.speed, inputs.car.engine.idle_rpm) = (5000.0 / RPM_PER_RAD_S, 1000.0);
         let mut gains = |sent| -> Vec<f32> {
             car.step(&inputs, &Scene::default(), false, sent)
                 .iter()
@@ -1319,8 +1320,8 @@ mod tests {
         let mut car =
             car(vec![bang, never, slot(Role::Engine(false), vec![region(0, 0.0, 9000.0)])], &["rpms"], present);
         let mut at = |rpm: f32| {
-            let mut inputs = sound(0.0, 0.0, 0.0);
-            inputs.sound.engine.speed = rpm / RPM_PER_RAD_S;
+            let mut inputs = state(0.0, 0.0, 0.0);
+            inputs.car.engine.speed = rpm / RPM_PER_RAD_S;
             car.step(&inputs, &Scene::default(), false, true)
         };
         let out = at(1000.0);
@@ -1339,18 +1340,18 @@ mod tests {
         backfire.layer.automations =
             vec![Automation { param: 1, property: Property::Gain, points: vec![[0.0, 0.0], [1.0, 1.0]] }];
         let mut car = car(vec![backfire], &["exhaustpop", "throttle"], vec![Role::Backfire(false)]);
-        let mut pop = sound(0.95, 0.0, 20.0);
+        let mut pop = state(0.95, 0.0, 20.0);
         let tracked = |commands: &[Command]| {
             commands.iter().find_map(|c| match *c {
                 Command::FmodTrack { slot: 0, gain, .. } => Some(gain),
                 _ => None,
             })
         };
-        pop.sound.engine.throttle = 0.5;
+        pop.car.engine.throttle = 0.5;
         let out = car.step(&pop, &Scene::default(), false, true);
         assert!(matches!(out[..], [Command::FmodShot { slot: Some(0), gain: 0.5, .. }, ..]), "{out:?}");
         assert_eq!(tracked(&car.step(&pop, &Scene::default(), false, true)), None, "unchanged");
-        pop.sound.engine.throttle = 0.25;
+        pop.car.engine.throttle = 0.25;
         assert_eq!(tracked(&car.step(&pop, &Scene::default(), false, true)), Some(0.25));
     }
 

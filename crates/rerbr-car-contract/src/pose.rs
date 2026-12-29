@@ -85,7 +85,7 @@ pub struct WheelPose {
     pub orientation: [f32; 4],
     /// The wheel axle, a unit vector in the car's frame, pointing out of the car.
     pub axle: [f32; 3],
-    /// The tyre's `HubOffset` (HUB1; 0 for a recording, which does not carry it).
+    /// The tyre's `HubOffset` (0 for a recording, which does not carry it).
     pub hub_offset: f32,
     /// Roll angle about the axle, rad, wrapped at 20π.
     pub roll: f32,

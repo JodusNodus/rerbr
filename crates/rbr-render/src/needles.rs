@@ -88,7 +88,7 @@ fn motion(needle: &Needle, angle: f32) -> Mat4 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rbr_recording::dash::Oil;
+    use rbr_recording::car::{Oil, KELVIN};
 
     #[test]
     fn the_engine_s_gauges_ease_to_their_readings() {
@@ -104,7 +104,7 @@ mod tests {
         let live = dials::Values {
             rpm: 50.0,
             water: Some(88.0),
-            oil: Some(Oil { temperature: 97.0, pressure: 4.7 }),
+            oil: Some(Oil { temperature: KELVIN + 97.0, pressure: 4.7 }),
             volts: Some(12.4),
             ..dials::Values::default()
         };

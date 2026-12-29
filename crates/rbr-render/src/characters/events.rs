@@ -3,7 +3,7 @@
 //! ([`crate::rescue`]).
 
 use super::load::Role;
-use super::scripted::{self, Event, HostCall};
+use super::scripted::{self, emitted, Event, HostCall};
 use super::{Characters, OnLine};
 use crate::camera::Lens;
 use crate::particles::Fall;
@@ -22,14 +22,8 @@ impl Characters {
     /// The outside assistance for one frame: a call starts a recovery ([`crate::recovery`]), whose crew stands where its
     /// scene has them now.
     pub(super) fn recover(&mut self, car: OnLine, dt: f32) {
-        let emitted = match (self.assist, car.assist) {
-            (Some(before), Some(now)) => now.emitted(before),
-            _ => None,
-        };
-        if car.assist.is_some() {
-            self.assist = car.assist;
-        }
-        if let Some(code) = emitted {
+        let called = self.assist.replace(car.assist).and_then(|before| emitted(before, car.assist));
+        if let Some(code) = called {
             // Its left side's height says which side it lies on.
             let left = car.body.x_axis.y;
             let side = (left.abs() > 0.5).then_some(-left.signum());

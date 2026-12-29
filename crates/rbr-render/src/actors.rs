@@ -109,7 +109,7 @@ impl Actors {
 
     /// Steps the characters and the helicopter (with a drive only) to the frame shown and returns the scripted events;
     /// [`Actors::apply`] poses them once the frame's camera is known. The characters follow the drive's frames, else
-    /// `seconds` of viewer time, with the start countdown (live play's HUD2 `race`, else the drive's race time from
+    /// `seconds` of viewer time, with the start countdown (live play's RAC1 `race`, else the drive's race time from
     /// 7 s, ours).
     pub fn step(
         &mut self,

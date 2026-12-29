@@ -28,7 +28,7 @@ pub fn take_live(scene: &mut Scene, ghost: bool) {
         let penalties = live.hud.race.map_or(0.0, |race| race.penalties);
         session.observe(live.splits.as_ref(), penalties, playback.sample().step);
     }
-    playback.reverse = live.hud.gear == 0;
+    playback.reverse = live.hud.car.driveline.gear == 0;
     if let Some(lamps) = live.lamps {
         playback.set_lamps(lamps);
     }
@@ -215,7 +215,7 @@ pub fn readout(
         hud.and_then(|h| h.race).is_none_or(|race| race.running) && !splits.as_ref().is_some_and(|s| s.finished);
     Readout {
         time: playback.time(),
-        speed: hud.map_or(sample.car.speed(), |h| h.speed),
+        speed: hud.map_or(sample.car.speed(), |h| h.car.speed),
         mph: options.mph,
         fps,
         gear: hud.map(|h| h.gear_label()),
@@ -267,16 +267,16 @@ fn dial_values(playback: &Playback, live: Option<&Live>) -> dials::Values {
         battery: lit(3),
         stalled: lit(4),
         rpm: hud.map_or(0.0, |h| h.rpm()),
-        kmh: hud.map_or(playback.sample().car.speed(), |h| h.speed) * 3.6,
-        gear: hud.map_or(1, |h| h.gear),
+        kmh: hud.map_or(playback.sample().car.speed(), |h| h.car.speed) * 3.6,
+        gear: hud.map_or(1, |h| h.car.driveline.gear),
         race_time: hud.and_then(|h| h.race).map_or(0.0, |r| r.time),
         throttle,
         brake,
         handbrake,
         steering,
-        shift: hud.and_then(|h| h.shift),
-        volts: hud.and_then(|h| h.volts),
-        oil: hud.and_then(|h| h.oil),
+        shift: hud.map(|h| h.car.driveline.shift_points),
+        volts: hud.map(|h| h.car.battery),
+        oil: hud.and_then(|h| h.car.engine.oil),
         body: view.body,
     }
 }

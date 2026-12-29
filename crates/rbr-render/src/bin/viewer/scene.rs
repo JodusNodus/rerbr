@@ -593,7 +593,7 @@ fn start_live(
     };
     process.hud_model = HudModel::with_stack(args.hud.stack);
     use_custom_hud(&mut process, args, data, command);
-    let first = process.first_frame()?;
+    let mut drive = process.first_frame()?;
     // A school lesson's drive opens on the brief: its demonstration or ride plays there (viewer-only).
     let demo = process
         .hud_model
@@ -611,7 +611,6 @@ fn start_live(
             if demo.ride() { ", the confirm ends it" } else { "" },
         );
     }
-    let mut drive = process.parse(&first)?;
     // A school lesson's drive resolves its failed end's reasons through the English table (unknown keys
     // are skipped at the panel).
     if process.hud_model.view().school.is_some() {
@@ -620,7 +619,7 @@ fn start_live(
     // `--at N`: N more frames with no keys pressed, before the screenshot; with `--at-drive` each frame sends the
     // recording's control of the step it feeds, so the first one goes through the countdown's frames, which step nothing.
     // A replay's `--at N` reads its next N answers instead: the replay drives, each answer standing for its periods.
-    let (mut stepped, mut seen, mut detaching) = (0, Vec::new(), Vec::new());
+    let (mut seen, mut detaching) = (Vec::new(), Vec::new());
     if replay {
         if args.at.unwrap_or(0) > 0 {
             process.resume();
@@ -629,7 +628,7 @@ fn start_live(
             let Some((frame, _)) = process.next_answer() else {
                 return Err(format!("the replay ends before --at {} (after {k} frames)", args.at.unwrap_or(0)));
             };
-            drive.extend(process.parse(&frame)?);
+            drive.extend(frame);
             if process.detached.iter().any(|p| !seen.contains(&p.part)) {
                 seen.extend(process.detached.iter().map(|p| p.part));
                 detaching.push((k as isize + 1, process.detached.clone(), process.doors.clone()));
@@ -642,10 +641,12 @@ fn start_live(
         None => Vec::new(),
     };
     let neutral = Controls::default().payload();
+    let step = |drive: &Drive| drive.samples().last().map_or(0, |sample| sample.step);
+    let start = step(&drive);
     for k in 0..args.at.unwrap_or(0) {
+        let stepped = (step(&drive) - start) as usize;
         let frame = process.step_payload_periods(recorded.get(stepped).unwrap_or(&neutral), args.at_periods)?;
-        stepped += rbr_recording::Frames::new(&frame).map(|f| f.map_or(0, |f| f.substeps as usize)).sum::<usize>();
-        drive.extend(process.parse(&frame)?);
+        drive.extend(frame);
         if process.detached.iter().any(|p| !seen.contains(&p.part)) {
             seen.extend(process.detached.iter().map(|p| p.part));
             detaching.push((k as isize + 1, process.detached.clone(), process.doors.clone()));
@@ -1001,10 +1002,10 @@ fn report_load(stage: &Stage) {
     }
 }
 
-/// Dents the car as the live process's last damage record says, cracks it by the damage emits since, hangs its
+/// Dents the car as the live process's last answer says, cracks it by the damage emits since, hangs its
 /// attached doors by their hinge angles, and places its detached parts.
 pub fn take_damage(playback: &mut Playback, process: &mut Live) {
-    playback.set_damage(&process.damage.zones);
+    playback.set_damage(&process.hud.car.dents);
     for hit in process.take_impacts() {
         playback.on_damage(hit.code, hit.index);
     }

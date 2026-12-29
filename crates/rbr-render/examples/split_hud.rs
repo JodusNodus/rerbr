@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 use glam::Mat4;
 use rbr_formats::data::Data;
-use rbr_recording::hud::RaceHud;
+use rbr_recording::race::RaceHud;
 use rbr_recording::splits::{Mark, Split, Splits, Standing, Verdict};
 use rbr_render::hud::{stock, Overlay, Readout};
 use rbr_render::renderer::{self, Renderer};

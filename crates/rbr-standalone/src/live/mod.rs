@@ -61,8 +61,9 @@ use rbr_gameplay::stage::State;
 use rbr_gameplay::steering::Steering;
 #[cfg(test)]
 use rbr_physics::step::runner;
-use rbr_physics::step::runner::{Playback, CAR_BYTES};
+use rbr_physics::step::runner::Playback;
 use rbr_recording::camera::{Camera, MODE_CHASE, MODE_START_ORBIT};
+use rbr_recording::car::{CarState, TyreMax};
 use rbr_recording::clock::StepClock;
 use rbr_recording::damage::Carried;
 use rbr_recording::flow::Flow;
@@ -75,14 +76,12 @@ use rbr_recording::particles::{self, Events};
 use rbr_recording::school;
 #[cfg(test)]
 use rbr_recording::school::School;
-use rbr_recording::sound::TyreMax;
-use rbr_recording::{CONTROL_BYTES, MAGIC};
+use rbr_recording::signals::Signals;
+use rbr_recording::{CAR_BYTES, CONTROL_BYTES, MAGIC};
 use rbr_school::SchoolRun;
 use rbr_session::{LapRules, TimingEvent};
 use std::panic::{self, AssertUnwindSafe};
 
-mod car_data;
-mod physical_telemetry;
 mod picture;
 mod realtime;
 mod record;
@@ -105,8 +104,6 @@ pub struct Live<'a> {
     /// car comes in on a boot with NGP's ([`Live::set_physical_car`]).
     world_handle: Option<rbr_world::WorldHandle>,
     game: Game,
-    /// How high the model's origin is on our physical car ([`boot::Race::model_origin`]), for HUB1.
-    model_origin: f32,
     stage: &'a StageData,
     /// The frame clock's timer reading, [`Self::frame_seconds`] on per payload.
     now: f64,
@@ -199,6 +196,18 @@ impl<'a> Live<'a> {
         Ok(self.answer_bytes(payload, pre, substeps))
     }
 
+    /// The frame of a recording (`rbr_recording::Frame`) for the steps since `pre`, which `payload` drove: the car in
+    /// NGP's blocks, whichever it is.
+    pub fn recording_frame(&self, pre: u32, payload: &[u8; CONTROL_BYTES]) -> Vec<u8> {
+        let blocks = match self.physical() {
+            Some(car) => car.body().to_blocks(),
+            None => rbr_physics::step::read::frame_bytes(self.runner()),
+        };
+        let post = self.next_step();
+        let header = [MAGIC, pre, post, post - pre, CAR_BYTES as u32].map(u32::to_le_bytes);
+        [header.as_flattened(), payload, &blocks].concat()
+    }
+
     /// The frame of [`Live::answer_over`] without its answer: the step it started at and the substeps it counts.
     fn run(&mut self, payload: &[u8; CONTROL_BYTES], periods: u32) -> Result<(u32, u32), String> {
         let pre = self.start + self.answered;
@@ -228,8 +237,8 @@ impl<'a> Live<'a> {
         Ok((pre, substeps))
     }
 
-    /// The answer that echoes `payload` and stands for `substeps` from step `pre`: the frame, the HUD record and the
-    /// tagged records of the frames since the last answer ([`Live::picture`]).
+    /// The answer that echoes `payload` and stands for `substeps` from step `pre`: the records of the frames since the last
+    /// answer ([`Live::picture`]).
     fn answer_bytes(&mut self, payload: &[u8; CONTROL_BYTES], pre: u32, substeps: u32) -> Vec<u8> {
         self.picture();
         let camera = match self.game.start_camera().and_then(|c| c.angle()) {
@@ -239,22 +248,20 @@ impl<'a> Live<'a> {
         let school = self.school_record();
         let last = &self.last;
         let mut records = Records::default();
+        records.push(&last.car);
+        records.push(&last.race);
+        records.push(&last.signals);
+        records.push(&last.course);
         records.push(&last.tyres);
         records.push(&last.events);
         records.push(&last.detached);
         records.push(&last.doors);
-        records.push(&last.sound);
         records.push(&last.pace);
         records.push(&last.splits);
-        records.push(&last.dash);
         records.push(&camera);
         records.push(&self.clock);
         records.push(&last.flow);
         records.push(&last.steering);
-        records.push(&last.gearbox);
-        records.push(&last.shift);
-        records.push(&last.hub);
-        records.push(&last.tyre_temperatures);
         records.push(&self.menu());
         if let Some(school) = school {
             records.push(&school);
@@ -264,9 +271,7 @@ impl<'a> Live<'a> {
         }
         records.push(&Carried(last.carried.to_bytes()));
         records.push(&live::Control(self.control));
-        let header = [MAGIC, pre, pre + substeps, substeps, CAR_BYTES as u32].map(u32::to_le_bytes);
-        let frame = [header.as_flattened(), payload, &last.body].concat();
-        Answer { frame, hud: last.hud, damage: last.damage, records, poses: last.scenery.clone() }.to_bytes()
+        Answer { pre, substeps, payload: *payload, records, poses: last.scenery.clone() }.to_bytes()
     }
 
     /// The last answer's PTC1 and PEV1 records (`events_out`), and whether the run has stopped.
@@ -464,7 +469,10 @@ impl<'a> Live<'a> {
                 StageObjects { characters: self.characters.clone(), ..physical::scenery(handle) },
                 Some((&mut world, self.clock.step)),
             );
-        let rest = physical::Rest::of(spec, race.surface, race.ffb_sensitivity);
+        let rest = physical::Rest {
+            model_origin: race.model_origin(),
+            ..physical::Rest::of(spec, race.surface, race.ffb_sensitivity)
+        };
         car.set_ffb(rest.sensitivity);
         car.set_rest(rest);
         self.physical = Some(car);
@@ -504,7 +512,7 @@ impl<'a> Live<'a> {
 
     /// The stage's end as the rally takes it ([`rally::stage_out`] on this car).
     pub fn stage_out(&self, end: rbr_gameplay::flow::StageEnd, false_start: bool) -> rally::StageOut {
-        let wear = self.physical.as_ref().map_or([0.0; 4], |car| car.tyres().map(|t| t.wear));
+        let wear = self.physical.as_ref().map_or([0.0; 4], |car| car.state().wheels.map(|wheel| wheel.tyre.wear()));
         rally::stage_out(self.carried_damage(), self.drivable(), wear, end, false_start)
     }
 
@@ -534,13 +542,13 @@ impl<'a> Live<'a> {
     fn first_physical_picture(&self) -> Picture {
         let splits = split_record(&self.game, self.stage, None);
         let mut last = self.physical_picture(race_hud(self.game.race_clock(), 0.0), splits);
-        last.dash = self.dash((None, None), &[]);
+        last.course = self.course(&last.car.body, &[]);
         last
     }
 
     /// The answer's records for the physical car, all from the car ([`Picture::physical`]).
-    fn physical_picture(&self, race: rbr_recording::hud::RaceHud, splits: rbr_recording::splits::Splits) -> Picture {
-        Picture::physical(self.physical.as_ref().expect("the physical car"), self.model_origin, race, splits)
+    fn physical_picture(&self, race: rbr_recording::race::RaceHud, splits: rbr_recording::splits::Splits) -> Picture {
+        Picture::physical(self.physical.as_ref().expect("the physical car"), race, splits)
     }
 
     /// What follows the championship stage (`--rally-next`).
@@ -558,29 +566,21 @@ impl<'a> Live<'a> {
         self.simhub = Some(simhub);
     }
 
-    /// The car's values the HUD's records and SimHub's packet share, from the car that drives.
-    fn car_data(&self) -> car_data::CarData {
-        match &self.physical {
-            Some(car) => car_data::CarData::physical(car),
-            None => car_data::CarData::ngp(&self.playback.runner),
-        }
+    /// The car that drives, as it stands now.
+    pub fn car(&self) -> CarState {
+        let ngp = || rbr_physics::step::read::car_now(&self.playback.runner);
+        self.physical.as_ref().map_or_else(ngp, Physical::state)
     }
 
-    /// NGP's telemetry packet after the stage's `steps`th driving step, from the car that drives.
-    fn packet(&self, steps: u32) -> telemetry::Packet {
+    /// NGP's telemetry packet of `car` after the stage's `steps`th driving step.
+    fn packet(&self, car: &CarState, steps: u32) -> telemetry::Packet {
         let frame = telemetry::Frame {
             map: self.stage.number,
             car: self.stage.car,
             track: &self.track,
             control: &self.control,
         };
-        match &self.physical {
-            Some(car) => physical_telemetry::packet(car, &self.game, &frame, steps),
-            None => {
-                let state = rbr_physics::step::read::telemetry_state(&self.playback.runner);
-                telemetry::packet(&state, &self.game, &frame, steps)
-            }
-        }
+        telemetry::packet(car, &self.game, &frame, steps)
     }
 
     /// SimHub's packet when one is due after `seconds` of the drive, or now for a drive that is paused.
@@ -600,7 +600,8 @@ impl<'a> Live<'a> {
             };
             let state = self.game.stage().state();
             let session = (state != State::Ended, paused || state == State::Menu, state == State::Driving && !paused);
-            simhub.send(session, &self.car_data(), &self.packet(0), &stage);
+            let car = self.car();
+            simhub.send(session, &car, &self.packet(&car, 0), &stage);
         }
         self.simhub = Some(simhub);
     }
@@ -699,7 +700,7 @@ impl<'a> Live<'a> {
         if events.substeps.is_empty() && events.tick_state == State::Countdown {
             self.waited += 1;
             // The start board's clock runs during the start orbit.
-            self.last.dash = self.dash((None, None), &[]);
+            self.last.course = self.course(&self.last.car.body, &[]);
             if events.stage.state() == State::Driving {
                 eprintln!(
                     "step {}: the driving starts after {} countdown frames",
@@ -759,7 +760,7 @@ impl<'a> Live<'a> {
         pending.marker_events.extend(events.marker_events);
         pending.race_clock = Some(events.race_clock);
         if let Some(mut telemetry) = self.telemetry.take_if(|_| driving > 0) {
-            telemetry.send(driving, |steps| self.packet(steps));
+            telemetry.send(driving, |steps| self.packet(&self.car(), steps));
             self.telemetry = Some(telemetry);
         }
         Ok(substeps)
@@ -793,10 +794,6 @@ impl<'a> Live<'a> {
             // The rims on the ground now (a flat tyre's), which throw sparks.
             hits.extend(self.physical.iter().flat_map(Physical::rim_grinds).map(|r| (particles::RIM, r.payload())));
             self.last.events = Events(hits);
-            // The damage rules' engine fires and speech codes (the co-driver's damage calls), as NGP's emits are.
-            if let Some(emits) = self.physical.as_mut().map(Physical::take_damage_emits) {
-                (self.last.sound.fires, self.last.sound.speech) = emits;
-            }
         } else {
             let mut tyres = self.playback.runner.take_tyre_particles();
             if pending.substeps > 1 {
@@ -804,7 +801,7 @@ impl<'a> Live<'a> {
             }
             let splits = split_record(&self.game, self.stage, self.saves.as_ref());
             // The wheel frame finish's damper reset, which the physics step does not run: emit each strut's signal
-            // as a typed event and reset it, so SND1 carries the frame's signals as the original's signal
+            // as a typed event and reset it, so the car has the frame's signals as the original's signal
             // traffic does ([`rbr_physics::step::read::damper_payloads`], unheld pointers, lowered once after the reset).
             let dampers = rbr_physics::step::read::damper_payloads(&self.playback.runner);
             self.last = Picture::of(
@@ -816,20 +813,19 @@ impl<'a> Live<'a> {
                 &self.detach,
                 dampers,
             );
-            let runner = &self.playback.runner;
-            (self.last.sound.fires, self.last.sound.speech) = (runner.take_engine_fires(), runner.take_speech());
-            pending.tyre_max.apply(&mut self.last.sound);
-            self.last.events = Events(rbr_physics::step::read::particle_state(runner));
+            pending.tyre_max.apply(&mut self.last.car.wheels);
+            self.last.events = Events(rbr_physics::step::read::particle_state(&self.playback.runner));
         }
-        self.last.sound.bodywork = rbr_gameplay::car_damage::bodywork(&self.last.carried);
         self.last.pace = callouts(&pending.marker_events, self.game.markers());
-        let signals = match self.physical.as_mut() {
-            Some(car) => car.take_hud_signals(),
-            None => self.playback.runner.take_hud_signals(),
+        // The engine's fires and the speech codes (the co-driver's damage calls), and the HUD's.
+        let runner = &self.playback.runner;
+        let ((fires, speech), (still, problem)) = match self.physical.as_mut() {
+            Some(car) => (car.take_damage_emits(), car.take_hud_signals()),
+            None => ((runner.take_engine_fires(), runner.take_speech()), runner.take_hud_signals()),
         };
-        let pace = pace_callouts(&pending.marker_events);
+        self.last.signals = Signals { fires, speech, still, problem };
         self.last.flow = flow;
-        self.last.dash = self.dash(signals, &pace);
+        self.last.course = self.course(&self.last.car.body, &pace_callouts(&pending.marker_events));
         if self.ffb_tyres.is_some() {
             self.last.steering.force = self.wheel_force();
         }

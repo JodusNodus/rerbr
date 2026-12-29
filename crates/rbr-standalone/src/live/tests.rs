@@ -3,16 +3,15 @@ use std::path::PathBuf;
 use rbr_car_spec::fixture::{checks_model, checks_spec};
 use rbr_formats::{car_pack, rsf};
 use rbr_gameplay::weather::{self, Draws, Preset, Season};
-use rbr_recording::hud::Hud;
 use rbr_recording::live::{Record, Sent};
-use rbr_recording::sound::Sound;
-use rbr_recording::{CONTROL_BYTES, HEADER_BYTES, WHEELS, WHEEL_BYTES};
 
 use super::*;
 use crate::physics::{on_big_stack, payload};
 use crate::stage::stage_data;
 use crate::test_boots::{installed, on_data, on_rsf, rsf_root, Ready, FIESTA};
+use rbr_recording::car::Assist;
 use rbr_recording::pose;
+use rbr_recording::race::RaceHud;
 use std::io::Write;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
@@ -29,12 +28,16 @@ fn read(answer: &[u8]) -> Answer {
 }
 
 fn car_pose(answer: &[u8]) -> pose::CarPose {
-    pose::car_pose(read(answer).frame().car).unwrap()
+    car(answer).body.pose
 }
 
 /// The record of a type that an answer has.
 fn record<R: Record>(answer: &[u8]) -> R {
     read(answer).records.get().unwrap().unwrap_or_else(|| panic!("no {} record", String::from_utf8_lossy(&R::TAG)))
+}
+
+fn car(answer: &[u8]) -> CarState {
+    record(answer)
 }
 
 /// The boot most live tests drive: track-11_O, car 5, good weather. Runs `check` on the big stack with the data,
@@ -153,7 +156,7 @@ fn a_paced_ngp_live_boot_runs_frames_of_several_steps_at_real_speed() {
         live.pace(f64::from(rbr_recording::STEP_SECONDS));
         let ngp = StepClock { step: f32::from_bits(0x3ab6_0b61), settle: 1520 };
         assert_eq!(live.clock, ngp);
-        let substeps = |answer: &[u8]| read(answer).frame().substeps;
+        let substeps = |answer: &[u8]| read(answer).substeps;
         for _ in 0..376 {
             assert_eq!(substeps(&live.answer(&[0; CONTROL_BYTES]).unwrap()), 0, "a countdown frame");
         }
@@ -207,7 +210,7 @@ fn ngp_ffb_sensitivity_reshapes_the_force_and_nothing_else() {
                 let answer = live.answer(&payload).unwrap();
                 let steering: rbr_recording::ffb::Steering = record(&answer);
                 assert_eq!(steering.surface, Some(2), "snow");
-                out.push((read(&answer).frame, steering.force));
+                out.push((read(&answer).pre, car(&answer), steering.force));
                 last = Some(answer);
             }
             out
@@ -215,13 +218,13 @@ fn ngp_ffb_sensitivity_reshapes_the_force_and_nothing_else() {
         let base = drive(&race);
         let half = drive(&boot::Race { ffb_sensitivity: [100, 100, 50], ..race.clone() });
         let mut felt = 0;
-        for (k, ((frame, f), (half_frame, h))) in base.iter().zip(&half).enumerate() {
-            assert!(frame == half_frame, "frame {k}: the physics differs");
+        for (k, ((step, car, f), (half_step, half_car, h))) in base.iter().zip(&half).enumerate() {
+            assert!((step, car) == (half_step, half_car), "frame {k}: the physics differs");
             let expected = f.signum() * (1.0 - (1.0 - f.abs()).powi(2));
             assert!((h - expected).abs() < 1e-4, "frame {k}: {h} at 50 %, {f} at 100 %");
             felt += usize::from(f.abs() > 0.05);
         }
-        let peak = base.iter().map(|(_, f)| f.abs()).fold(0.0, f32::max);
+        let peak = base.iter().map(|(.., f)| f.abs()).fold(0.0, f32::max);
         assert!(felt > 100, "only {felt} frames with a force to compare (peak {peak})");
     });
 }
@@ -239,7 +242,7 @@ fn an_ngp_engine_stalled_in_gear_restarts_on_the_held_ignition() {
         let mut engine = |input: Input| {
             let answer = live.answer(&input.to_bytes()).unwrap();
             assert!(!live.stopped, "the NGP live boot stopped");
-            read(&answer).hud.engine_speed
+            car(&answer).engine.speed
         };
         let idle = Input::default();
         for _ in 0..376 + 300 {
@@ -507,13 +510,14 @@ fn a_payload_of_three_periods_is_one_frame_of_three_steps() {
         periods.pace(step);
         frame.pace(3.0 * step);
         let throttle = |frames| Input { throttle: 1.0, frames, ..Input::default() }.to_bytes();
-        let substeps = |answer: &[u8]| read(answer).frame().substeps;
+        let substeps = |answer: &[u8]| read(answer).substeps;
         let mut long = 0;
         for k in 0..200 {
             let (a, b) = (periods.answer(&throttle(3)).unwrap(), frame.answer(&throttle(1)).unwrap());
             assert!(!periods.stopped && !frame.stopped, "frame {k}: stopped");
-            assert_eq!(a[..HEADER_BYTES], b[..HEADER_BYTES], "frame {k}: the header");
-            assert!(a[HEADER_BYTES + CONTROL_BYTES..] == b[HEADER_BYTES + CONTROL_BYTES..], "frame {k}");
+            // The payloads differ in their frame counts alone.
+            let same = |answer: &[u8]| Answer { payload: Default::default(), ..read(answer) };
+            assert!(same(&a) == same(&b), "frame {k}");
             long += usize::from((15..=18).contains(&substeps(&a)));
         }
         assert_eq!(periods.game.race_clock(), frame.game.race_clock());
@@ -531,8 +535,8 @@ fn a_payload_of_three_periods_is_one_frame_of_three_steps() {
     });
 }
 
-/// The live picture resets the dampers' signals once a frame and SND1 carries each frame's emitted ones: after an answer
-/// with steps the state's peaks read reset while SND1 carries the frame's.
+/// The live picture resets the dampers' signals once a frame and the car carries each frame's emitted ones: after an answer
+/// with steps the state's peaks read reset while the car carries the frame's.
 #[test]
 fn live_damper_signals_reset_each_frame() {
     quick_race(|data, stage, race| {
@@ -557,8 +561,7 @@ fn live_damper_signals_reset_each_frame() {
             let answer = live.answer(&payload).unwrap();
             assert!(!live.stopped, "the NGP live boot stopped");
             last = Some(answer.clone());
-            let substeps = u32::from_le_bytes(answer[12..16].try_into().unwrap());
-            if substeps == 0 {
+            if read(&answer).substeps == 0 {
                 continue;
             }
             stepped += 1;
@@ -566,11 +569,10 @@ fn live_damper_signals_reset_each_frame() {
             for (k, peak) in rbr_physics::step::read::damper_peaks(&live.playback.runner).into_iter().enumerate() {
                 assert_eq!(peak, 0.0, "wheel {k}: the damper peak was not reset");
             }
-            let sound: Sound = record(&answer);
-            max_peak = sound.wheels.iter().map(|w| w.strut_velocity.abs()).fold(max_peak, f32::max);
+            max_peak = car(&answer).wheels.iter().map(|w| w.strut_velocity.abs()).fold(max_peak, f32::max);
         }
         assert!(stepped == 600, "only {stepped} stepped frames");
-        assert!(max_peak > 0.05, "SND1 carries no damper peaks (max {max_peak})");
+        assert!(max_peak > 0.05, "the car has no damper peaks (max {max_peak})");
     });
 }
 
@@ -650,7 +652,7 @@ fn live_restart_answers_each_frame_again() {
 }
 
 /// An `--autopilot --boot` playback (no `--saves`) waits for the race clock's go: it does not take the jump start,
-/// and the car drives off.
+/// and the car drives off. What it writes reads back as a recording, a frame a step.
 #[test]
 fn an_autopilot_playback_starts_on_the_green() {
     quick_race(|data, stage, race| {
@@ -659,7 +661,15 @@ fn an_autopilot_playback_starts_on_the_green() {
         let neutral = payload(&QuantizedControl::default().car_control(), 0);
         let drove =
             crate::autopilot::drive(live, &[], neutral, stage, 9000, None, None, &Default::default(), &out).unwrap();
+        let bytes = std::fs::read(&out).unwrap();
         std::fs::remove_file(&out).unwrap();
+        let mut at = None;
+        for frame in rbr_recording::Frames::new(&bytes) {
+            let frame = frame.unwrap();
+            assert!(at.is_none_or(|post| post == frame.pre), "a gap before step {}", frame.pre);
+            at = Some(frame.post);
+        }
+        assert!(at.is_some());
         assert!(!drove.out.unwrap().result.false_start, "the autopilot jumped the start");
     });
 }
@@ -801,7 +811,7 @@ fn a_realtime_ngp_drive_steps_once_a_frame_and_replays_through_frames() {
             match sent {
                 Sent::Step(step) => steps.push(step),
                 Sent::Answer(answer) => {
-                    answered += answer.frame().substeps;
+                    answered += answer.substeps;
                     answers += 1;
                 }
             }
@@ -844,7 +854,7 @@ fn a_call_for_help_while_moving_asks_to_stop_and_the_drive_goes_on() {
         }
         let speed = crate::autopilot::NgpSense::of(&live).pose.speed();
         assert!(speed > 1.5 && live.menu().help, "{speed:.1} m/s, the call for help offered: {}", live.menu().help);
-        let problem = |answer: &[u8]| record::<rbr_recording::dash::Dash>(answer).problem;
+        let problem = |answer: &[u8]| record::<Signals>(answer).problem;
         last = Some(live.answer(&Input { flags: CALL_FOR_HELP, ..Input::default() }.to_bytes()).unwrap());
         assert_eq!(problem(last.as_ref().unwrap()), Some(4), "MSG_CARSTOP");
         for _ in 0..100 {
@@ -1129,28 +1139,23 @@ fn the_physical_car_driven_into_a_script_character_s_box_is_assisted_once() {
 #[test]
 fn the_physical_car_s_call_for_help_raises_the_flip_spectators_words() {
     with_physical_live(None, None, |live| {
-        let car_words = |answer: &[u8]| {
-            let answer = read(answer);
-            let car = answer.frame().car;
-            let word = |at| rbr_recording::read_f32(car, at).unwrap();
-            (word(0x15e4), rbr_recording::read_u32(car, 0x9f0).unwrap(), word(0x1670))
-        };
+        let assist = |answer: &[u8]| car(answer).body.assist;
         let idle = [0; CONTROL_BYTES];
         let mut last = live.answer(&idle).unwrap();
         while live.game.race_clock().time < 2.0 {
             last = live.answer(&idle).unwrap();
         }
-        assert_eq!(car_words(&last), (0.0, 0, 0.0), "no assistance before the call");
+        assert_eq!(assist(&last), Assist::default(), "no assistance before the call");
         assert!(live.game.race_clock().assist_timer > 8.5, "the clock's assistance timer is idle");
         let help = rbr_gameplay::control::CarControl {
             flags: crate::physics::rescue::FLAG_CALL_FOR_HELP,
             ..rbr_gameplay::control::CarControl::default()
         };
         let call = live.answer(&payload(&help, 0)).unwrap();
-        let (countdown, flipped, held) = car_words(&call);
+        let Assist { countdown, flipped, held } = assist(&call);
         // The viewer's test of an emit: the countdown armed (over the 0 before) with at most 0.5 s.
         assert!(countdown > 0.0 && countdown <= 0.5, "the countdown is {countdown}");
-        assert_eq!(flipped, 0, "on its wheels");
+        assert!(!flipped, "on its wheels");
         assert!(held > 3.9 && held <= 4.0, "the held control is {held}");
         let clock = live.game.race_clock();
         assert!(clock.assistance_window() && clock.assist_timer < 0.1, "the race clock's assistance: {clock:?}");
@@ -1159,11 +1164,11 @@ fn the_physical_car_s_call_for_help_raises_the_flip_spectators_words() {
         let mut previous = countdown;
         for _ in 0..1080 {
             last = live.answer(&idle).unwrap();
-            let now = car_words(&last).0;
+            let now = assist(&last).countdown;
             assert!(now <= previous, "the countdown rose from {previous} to {now}");
             previous = now;
         }
-        assert_eq!(car_words(&last).0, 0.0, "placed");
+        assert_eq!(assist(&last).countdown, 0.0, "placed");
         assert!(live.penalties > 0.0, "no penalty");
     });
 }
@@ -1183,18 +1188,23 @@ fn simhub_shows_the_hud_s_values(socket: &std::net::UdpSocket, live: &Live, ngp:
     let Ok(n) = socket.recv(&mut bytes) else { return false };
     assert_eq!(n, 734, "the packet's length");
     let f32_at = |b: &[u8], at: usize| f32::from_le_bytes(b[at..at + 4].try_into().unwrap());
-    let Picture { hud, dash, gearbox: gears, shift, .. } = &live.last;
-    assert_eq!(f32_at(&bytes, 55), hud.engine_speed * telemetry::RPM, "the rpm");
+    let car = &live.last.car;
+    let shift = &car.driveline.shift_points;
+    assert_eq!(f32_at(&bytes, 55), car.engine.speed * telemetry::RPM, "the rpm");
     assert_eq!(f32_at(&bytes, 59), shift.limit, "the rev limit");
     assert!(f32_at(&bytes, 63) > 0.0 && f32_at(&bytes, 59) > 0.0, "the shift lights' rpm");
-    let gear = match hud.gear {
+    let gear = match car.driveline.gear {
         0 => "R".to_owned(),
         1 => "N".to_owned(),
         gear => (gear - 1).to_string(),
     };
     assert_eq!(bytes[71..79].split(|b| *b == 0).next().unwrap(), gear.as_bytes(), "the gear");
-    assert_eq!(f32_at(&bytes, 124 - 4), dash.water, "the water");
-    assert_eq!(i32::from_le_bytes(bytes[449..453].try_into().unwrap()), gears.count as i32 - 2, "the gears");
+    assert_eq!(f32_at(&bytes, 124 - 4), car.engine.water(), "the water");
+    assert_eq!(
+        i32::from_le_bytes(bytes[449..453].try_into().unwrap()),
+        car.driveline.ratios.count as i32 - 2,
+        "the gears"
+    );
     assert_eq!(f32_at(&bytes, 67), f32_at(ngp, 60).abs(), "the speed");
     assert_eq!(f32_at(&bytes, 172), f32_at(ngp, 116) * telemetry::G, "the sway");
     for at in (55..71).step_by(4).chain((144..188).step_by(4)) {
@@ -1229,12 +1239,16 @@ fn telemetry_packets_follow_the_frames_they_are_sent_after() {
             let packet = &bytes[..n];
             assert_eq!(u32_at(packet, 0), frame + 1, "frame {frame}: the step count");
             simhub_packets += u32::from(simhub_shows_the_hud_s_values(&simhub, &live, packet));
-            let (car, hud) = (car_pose(&answer), read(&answer).hud);
-            assert_eq!([64, 68, 72].map(|at| f32_at(packet, at)), car.position, "frame {frame}: the position");
-            assert_eq!(u32_at(packet, 44), hud.gear, "frame {frame}: the gear");
-            assert_eq!(f32_at(packet, 136), hud.engine_speed * telemetry::RPM, "frame {frame}: the rpm");
-            assert_eq!(f32_at(packet, 12), hud.race.unwrap().time, "frame {frame}: the race time");
-            let kmh = hud.speed * 3.6;
+            let (car, race) = (car(&answer), record::<RaceHud>(&answer));
+            assert_eq!(
+                [64, 68, 72].map(|at| f32_at(packet, at)),
+                car.body.pose.position,
+                "frame {frame}: the position"
+            );
+            assert_eq!(u32_at(packet, 44) as i32, car.driveline.gear, "frame {frame}: the gear");
+            assert_eq!(f32_at(packet, 136), car.engine.speed * telemetry::RPM, "frame {frame}: the rpm");
+            assert_eq!(f32_at(packet, 12), race.time, "frame {frame}: the race time");
+            let kmh = car.speed * 3.6;
             if kmh > 30.0 {
                 ratios.push(f32_at(packet, 60) / kmh);
             }
@@ -1253,10 +1267,10 @@ fn telemetry_packets_follow_the_frames_they_are_sent_after() {
     });
 }
 
-/// Contract item 1: the typed pose reads equal the frame-bytes parse at every frame of a booted drive (the
-/// autopilot's own Sense reads them now). Bit for bit, in the bits.
+/// Contract item 1: the typed pose reads equal the answer's body at every frame of a booted drive (the autopilot's own
+/// Sense reads them now). Bit for bit, in the bits.
 #[test]
-fn typed_pose_reads_match_the_frame_bytes_parse_at_every_frame() {
+fn typed_pose_reads_match_the_answer_s_body_at_every_frame() {
     quick_race(|data, stage, race| {
         let mut live = Live::boot(data, "track-11_O", &race, stage, MarkerSettings::default(), false).unwrap();
         let mut pilot = crate::autopilot::Pilot::new("autopilot", stage, &live).unwrap();
@@ -1268,18 +1282,14 @@ fn typed_pose_reads_match_the_frame_bytes_parse_at_every_frame() {
             let answer = live.answer(&control).unwrap();
             assert!(!live.stopped(), "the drive stopped");
             let runner = live.runner();
-            let body = &answer[HEADER_BYTES + CONTROL_BYTES..];
-            let parsed = pose::car_pose(&body[..CAR_BYTES]).unwrap();
+            let body = car(&answer).body;
             let typed = rbr_physics::step::read::car_pose(runner);
             let bits = |p: &rbr_recording::pose::CarPose| {
                 p.position.iter().chain(&p.orientation).chain(&p.velocity).map(|v| v.to_bits()).collect::<Vec<_>>()
             };
-            assert_eq!(bits(&typed), bits(&parsed), "car pose at frame {frames}");
-            let parsed_wheels: Vec<_> =
-                (0..WHEELS).map(|w| pose::wheel_pose(&body[CAR_BYTES + w * WHEEL_BYTES..]).unwrap()).collect();
+            assert_eq!(bits(&typed), bits(&body.pose), "car pose at frame {frames}");
             let typed_wheels = rbr_physics::step::read::wheel_poses(runner);
-            for k in 0..WHEELS {
-                let (a, b) = (&typed_wheels[k], &parsed_wheels[k]);
+            for (k, (a, b)) in typed_wheels.iter().zip(&body.wheels).enumerate() {
                 assert_eq!(
                     a.anchor.map(f32::to_bits),
                     b.anchor.map(f32::to_bits),
@@ -1301,7 +1311,7 @@ fn typed_pose_reads_match_the_frame_bytes_parse_at_every_frame() {
     });
 }
 
-/// The SND1 record and the particle payloads answer from the held state (the drive, engine and tyres
+/// The car record and the particle payloads answer from the held state (the drive, engine and tyres
 /// are no longer lowered): at every frame they equal what they read after an explicit lower of the
 /// not-yet-retired subsystems, taken here after `runner.image()`.
 #[test]
@@ -1318,12 +1328,12 @@ fn presentation_records_match_the_lowered_image_at_every_frame() {
             let answer = live.answer(&control).unwrap();
             assert!(!live.stopped(), "the drive stopped at frame {frame}");
             let runner = live.runner();
-            let sound = rbr_physics::step::read::sound_record(runner, dampers);
+            let car = rbr_physics::step::read::car_record(runner, dampers);
             let parts = rbr_physics::step::read::particle_state(runner);
             exhaust_frames += usize::from(parts.iter().any(|(kind, _)| *kind == rbr_recording::particles::EXHAUST));
             noise_frames += usize::from(parts.iter().any(|(kind, _)| *kind == rbr_recording::particles::ENGINE_NOISE));
             runner.image();
-            assert_eq!(sound, rbr_physics::step::read::sound_record(runner, dampers), "sound at frame {frame}");
+            assert_eq!(car, rbr_physics::step::read::car_record(runner, dampers), "the car at frame {frame}");
             assert_eq!(parts, rbr_physics::step::read::particle_state(runner), "particles at frame {frame}");
             last = Some(answer);
         }
@@ -1853,12 +1863,12 @@ fn physical_telemetry_packets_carry_the_cars_own_state() {
             assert_eq!(n, 664, "step {k}: the packet's length");
             let packet = &bytes[..n];
             let car = live.physical().unwrap();
-            let hud = live.last.hud;
+            let shown = &live.last.car;
             assert_eq!(u32_at(packet, 0), k as u32 + 1, "step {k}: the step count");
             simhub_packets += u32::from(simhub_shows_the_hud_s_values(&simhub, live, packet));
-            assert_eq!(u32_at(packet, 44), hud.gear, "step {k}: the gear");
-            assert_eq!(f32_at(packet, 136), hud.engine_speed * telemetry::RPM, "step {k}: the rpm");
-            assert_eq!(f32_at(packet, 60), car.road_speed() * 3.6, "step {k}: the speed, km/h");
+            assert_eq!(u32_at(packet, 44) as i32, shown.driveline.gear, "step {k}: the gear");
+            assert_eq!(f32_at(packet, 136), shown.engine.speed * telemetry::RPM, "step {k}: the rpm");
+            assert_eq!(f32_at(packet, 60), shown.driveline.road_speed * 3.6, "step {k}: the speed, km/h");
             let pose = car.pose();
             assert_eq!([64, 68, 72].map(|at| f32_at(packet, at)), pose.position, "step {k}: the position");
             let yaw_rate = car.car.body().angular_velocity[2];
@@ -2008,13 +2018,13 @@ fn the_physical_car_drives_live_in_place_of_ngp_s() {
         let begun = std::time::Instant::now();
         let ours = drive(&mut live, start.position, |live| live.physical().unwrap().car.body().angular_velocity[2]);
         let per_step = begun.elapsed().as_secs_f64() / STEPS as f64 * 1e6;
-        let hud = live.last.hud;
+        let car = live.last.car;
         eprintln!(
-            "ours: moved {:.1} m, {:.1} m/s, HUD gear {} speed {:.1} engine {:.0}; left turn: force {:.3} at {:.2} m/s2; {per_step:.1} us/answer",
-            ours.0, ours.1, hud.gear, hud.speed, hud.engine_speed, ours.2, ours.3
+            "ours: moved {:.1} m, {:.1} m/s, gear {} speed {:.1} engine {:.0}; left turn: force {:.3} at {:.2} m/s2; {per_step:.1} us/answer",
+            ours.0, ours.1, car.driveline.gear, car.speed, car.engine.speed, ours.2, ours.3
         );
         assert!(ours.0 > 20.0, "the car moved {} m", ours.0);
-        assert!(hud.gear >= 2 && hud.speed > 1.0, "{hud:?}");
+        assert!(car.driveline.gear >= 2 && car.speed > 1.0, "{car:?}");
         // Left (positive yaw rate) and a positive torque, steering right: the wheel is pulled back to the centre.
         // NGP's force in left turns has the same sign (the autopilot's traces on RSF 504, `notes/physical-car.md`).
         assert!(ours.3 > 0.0 && ours.2 > 0.0, "a left turn's force centres the wheel: {ours:?}");
@@ -2024,28 +2034,29 @@ fn the_physical_car_drives_live_in_place_of_ngp_s() {
         // it was skipped for the zipped car.)
         eprintln!("moved props on the straight: {:?}", thrown.iter().map(|p| p.handle).collect::<Vec<_>>());
         // In gear under load both pairs of gears turn and whine: the gearbox's load is over the sound's quiet level.
-        let sound = live.last.sound;
-        let dash = &live.last.dash;
-        let (gearbox, final_drive) = (sound.driveline.gearbox, sound.driveline.final_drive);
-        eprintln!("whine: {gearbox:?} {final_drive:?}; water {} boost {}", dash.water, dash.boost);
-        assert!(gearbox.load > 0.001, "no gearbox load: {sound:?}");
-        assert!([gearbox, final_drive].iter().all(|gears| gears.speed > 0.0 && gears.teeth > 0), "{sound:?}");
-        // The water is the heat model's coolant, °C: a warm engine near its thermostat (88 °C at the start).
-        let water = live.physical().unwrap().water();
-        assert!((80.0..110.0).contains(&water), "water {water} °C");
-        assert_eq!((dash.water, sound.water), (water, water));
-        // The oil and the charging voltage reach the record too.
-        assert_eq!(dash.oil, Some(live.physical().unwrap().oil()));
-        assert!((dash.battery - 13.8).abs() < 1e-4, "{} V", dash.battery);
-        // A call for help while moving asks to stop first (the dash's car problem 4) and changes nothing.
+        let (gearbox, final_drive) = (car.driveline.gearbox, car.driveline.final_drive);
+        eprintln!(
+            "whine: {gearbox:?} {final_drive:?}; water {} boost {}",
+            car.engine.water(),
+            car.engine.boost_pressure
+        );
+        assert!(gearbox.load > 0.001, "no gearbox load: {car:?}");
+        assert!([gearbox, final_drive].iter().all(|gears| gears.speed > 0.0 && gears.teeth > 0), "{car:?}");
+        // The water is the heat model's coolant: a warm engine near its thermostat (88 °C at the start).
+        assert!((80.0..110.0).contains(&car.engine.water()), "water {} °C", car.engine.water());
+        // The oil and the charging voltage are the car's own too.
+        let oil = car.engine.oil.expect("our car has oil");
+        assert_eq!(oil.temperature, live.physical().unwrap().car.engine_heat().oil());
+        assert_eq!(car.battery, 13.8);
+        // A call for help while moving asks to stop first (the HUD's car problem 4) and changes nothing.
         let help = rbr_gameplay::control::CarControl {
             flags: crate::physics::rescue::FLAG_CALL_FOR_HELP,
             ..rbr_gameplay::control::CarControl::default()
         };
         let moving = live.physical().unwrap().pose().speed();
         live.answer(&payload(&help, 0)).unwrap();
-        let dash = &live.last.dash;
-        assert!(moving > 1.5 && dash.problem == Some(4), "{moving} m/s: problem {:?}", dash.problem);
+        let problem = live.last.signals.problem;
+        assert!(moving > 1.5 && problem == Some(4), "{moving} m/s: problem {problem:?}");
         // The crash: the left turn held on off the road into the stage's scenery.
         let left = QuantizedControl { throttle: 200, steering: -60, ..QuantizedControl::default() };
         let mut hardest = 0.0f32;
@@ -2060,9 +2071,9 @@ fn the_physical_car_drives_live_in_place_of_ngp_s() {
         for _ in 0..2880 {
             live.answer(&payload(&brake.car_control(), 0)).unwrap();
         }
-        let hud = live.last.hud;
-        let rpm = hud.engine_speed * 30.0 / std::f32::consts::PI;
-        eprintln!("braked: gear {} engine {rpm:.3} rpm, speed {:.4} km/h", hud.gear, hud.speed * 3.6);
+        let car = live.last.car;
+        let rpm = car.engine.speed * 30.0 / std::f32::consts::PI;
+        eprintln!("braked: gear {} engine {rpm:.3} rpm, speed {:.4} km/h", car.driveline.gear, car.speed * 3.6);
         // The dead engine stands at the creep of its wheels times the ratio, far from the idle it would hold. The car
         // stands: where the crash ended it may lean on scenery past the solver's slop, and the contact works that depth
         // off in the pose (`rerbr_contacts::Push`), not in its velocity, so it reads the creep of the wheels alone,
@@ -2078,7 +2089,7 @@ fn the_physical_car_drives_live_in_place_of_ngp_s() {
         let after = live.physical().unwrap().pose().position;
         let drift = (0..3).map(|i| (after[i] - before[i]).powi(2)).sum::<f32>().sqrt();
         eprintln!("held: push {:.1} mm/s, drift {:.2} mm in 1 s", push * 1000.0, drift * 1000.0);
-        assert!(hud.gear >= 2 && rpm < 10.0 && hud.speed * 3.6 < 0.05, "{hud:?}");
+        assert!(car.driveline.gear >= 2 && rpm < 10.0 && car.speed * 3.6 < 0.05, "{car:?}");
         assert!(drift < 0.005, "the braked car drifts {drift} m in a second");
         // The dead engine restarts only on the ignition (the payload's aux bit), held as NGP's starter takes it: the
         // clutch pressed alone does nothing, the ignition held with it cranks the engine to idle, and the car drives
@@ -2096,9 +2107,9 @@ fn the_physical_car_drives_live_in_place_of_ngp_s() {
         let mut ignitions = 0;
         for _ in 0..1440 {
             live.answer(&payload(&cranking.car_control(), 0)).unwrap();
-            let sound = live.last.sound;
-            let stopped = rbr_sound::engine::EngineNoise::of(&sound.engine).stopped;
-            let out = effects.step(&sound, stopped, true, 0.0, 0.007, || 0);
+            let car = &live.last.car;
+            let stopped = rbr_sound::engine::EngineNoise::of(&car.engine).stopped;
+            let out = effects.step(car, stopped, true, 0.0, 0.007, || 0);
             ignitions += out
                 .iter()
                 .filter(|c| {
@@ -2220,13 +2231,13 @@ fn drive_on(live: &mut Live, from: u32, to: u32, mut done: impl FnMut(&Live) -> 
     to
 }
 
-/// The dents the answer's DMG1 record carries and the carried words of its CDM1 record.
+/// The dents of the answer's car and the carried words of its CDM1 record.
 fn damage_records(live: &Live) -> ([f32; 64], rbr_gameplay::car_damage::CarriedDamage) {
-    (live.last.damage.zones, live.last.carried.clone())
+    (live.last.car.dents, live.last.carried.clone())
 }
 
 /// The physical car driven straight on from the start of RSF 504 leaves the road and hits the roadside: its damage state
-/// (not the parked NGP car's) is what the answer's DMG1 and CDM1 records carry, the HUD's repair parts and the stage's
+/// (not the parked NGP car's) is what the answer's car and CDM1 record carry, the HUD's repair parts and the stage's
 /// end read it, and a restart gives the car back whole.
 #[test]
 fn the_physical_car_s_crash_is_in_the_damage_records() {
@@ -2265,7 +2276,7 @@ struct Happened {
     /// PEV1's impacts and rims on the ground.
     impacts: usize,
     rims: usize,
-    /// SND1's engine fires and speech codes.
+    /// SIG1's engine fires and speech codes.
     emits: u32,
     /// FLW1's helicopter call and race end.
     helicopter: bool,
@@ -2275,11 +2286,11 @@ struct Happened {
 fn happened(answer: &[u8]) -> Happened {
     use rbr_recording::particles::Event;
     let events = record::<Events>(answer).known();
-    let (sound, flow) = (record::<Sound>(answer), record::<Flow>(answer));
+    let (signals, flow) = (record::<Signals>(answer), record::<Flow>(answer));
     Happened {
         impacts: events.iter().filter(|e| matches!(e, Event::CarDamage(_))).count(),
         rims: events.iter().filter(|e| matches!(e, Event::Rim(_))).count(),
-        emits: sound.fires + sound.speech.count_ones(),
+        emits: signals.fires + signals.speech.count_ones(),
         helicopter: flow.helicopter_called,
         ended: flow.ended,
     }
@@ -2476,14 +2487,8 @@ fn ngp_s_radiator_overheat() {
                 let q = if n < 700 { QuantizedControl::default() } else { rev };
                 live.answer(&payload(&q.car_control(), 0)).unwrap();
                 if n >= 700 && (n - 700) % (720 * 20) == 0 {
-                    let e = rbr_physics::step::read::telemetry_state(live.runner()).engine;
-                    line += &format!(
-                        " {}s: {:.0}/{:.0}/{:.0}",
-                        (n - 700) / 720,
-                        e.engine_temperature,
-                        e.engine_coolant,
-                        e.radiator_coolant
-                    );
+                    let e = live.car().engine;
+                    line += &format!(" {}s: {:.0}/{:.0}/{:.0}", (n - 700) / 720, e.temperature, e.coolant, e.radiator);
                 }
             }
             eprintln!("{line}");

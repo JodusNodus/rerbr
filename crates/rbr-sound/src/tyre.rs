@@ -20,7 +20,7 @@
 use rbr_formats::exe_data;
 use rbr_formats::world_tables::ROAD_SURFACES;
 use rbr_math::math::smoothstep;
-use rbr_recording::sound::{Contact, Wheel};
+use rbr_recording::car::{Contact, Wheel};
 
 use crate::voice::{Command, Material, Shot, WheelLoop};
 

@@ -31,11 +31,11 @@ pub(super) struct Sample {
     pub t: f32,
     pub kmh: f32,
     pub rpm: f32,
-    pub gear: u32,
+    pub gear: i32,
     pub throttle: f32,
     pub clutch: f32,
     pub engagement: f32,
-    /// The dash's boost (Pa) and the sound's boost over the air (SND1).
+    /// The gauge's boost (Pa) and the boost over the air.
     pub boost: f32,
     pub boost_ratio: f32,
 }
@@ -72,21 +72,18 @@ pub(super) fn drive(
             let (spec, car) = ready.car().unwrap();
             live.set_physical_car(car, &spec, &ready.race);
         }
-        let points = match live.physical() {
-            Some(car) => car.shift_points(),
-            None => rbr_physics::step::read::shift_points(live.runner()),
-        };
+        let points = live.car().driveline.shift_points;
         let dt = live.step_clock().step;
         let mut samples = Vec::new();
         let mut shifts = Vec::new();
         let (mut go, mut countdown, mut last_shift, mut elapsed) = (None::<usize>, 0usize, -1.0f32, 0u32);
         let mut launch = rerbr_car_physics::support::Launch::new();
-        let mut hud = Hud::default();
+        let mut car = CarState::default();
         for k in 0..200_000usize {
             let pending = live.game().race_clock().start_pending(live.game().assist_settings());
             let t = elapsed as f32 * dt;
             let mut input = Input::default();
-            let rpm = hud.engine_speed * RPM;
+            let (gear, rpm) = (car.driveline.gear as usize, car.engine.speed * RPM);
             match go {
                 None => {
                     if plan == Plan::FirstBeforeGo && countdown == 720 {
@@ -107,7 +104,7 @@ pub(super) fn drive(
                             .iter()
                             .map(|w| (w.rim_speed.abs() - v).max(0.0) / w.rim_speed.abs().max(2.0))
                             .fold(0.0f32, f32::max);
-                        let (throttle, clutch) = if hud.gear < 2 {
+                        let (throttle, clutch) = if gear < 2 {
                             (0.0, 1.0)
                         } else {
                             launch.control(drive.engine_speed, drive.rev_limit, slip, dt)
@@ -121,13 +118,12 @@ pub(super) fn drive(
             if let Some(g) = go {
                 let first = matches!(plan, Plan::FirstAtGo | Plan::FirstOnly | Plan::ClutchLaunch) && k == g + 1;
                 // The shift lights, never above where a limiter holds the engine (the realistic one never reaches the limit itself).
-                let up = points.up.get(hud.gear as usize).copied().filter(|u| *u > 0.0).unwrap_or(0.95 * points.limit);
+                let up = points.up.get(gear).copied().filter(|u| *u > 0.0).unwrap_or(0.95 * points.limit);
                 let up = up.min(0.97 * points.limit);
-                let top =
-                    hud.gear as usize + 1 >= points.up.len() || points.up[hud.gear as usize + 1] == 0.0 && hud.gear > 2;
+                let top = gear + 1 >= points.up.len() || points.up[gear + 1] == 0.0 && gear > 2;
                 let launched = plan != Plan::ClutchLaunch || launch.is_done();
                 let shift = !matches!(plan, Plan::FreeRev | Plan::Auto | Plan::FirstOnly)
-                    && hud.gear >= 2
+                    && gear >= 2
                     && !top
                     && rpm >= up
                     && t - last_shift > 0.4
@@ -141,9 +137,9 @@ pub(super) fn drive(
                     }
                 }
             }
-            let answer = live.answer(&input.to_bytes()).unwrap();
-            let substeps = u32::from_le_bytes(answer[12..16].try_into().unwrap());
-            hud = read(&answer).hud;
+            let answer = read(&live.answer(&input.to_bytes()).unwrap());
+            let substeps = answer.substeps;
+            car = answer.records.get().unwrap().expect("a car");
             if substeps == 0 {
                 continue;
             }
@@ -160,14 +156,14 @@ pub(super) fn drive(
             let engagement = live.physical().map_or(f32::NAN, |c| rerbr_car_contract::CarPhysics::drive(&c.car).clutch);
             let s = Sample {
                 t: elapsed as f32 * dt,
-                kmh: hud.speed * 3.6,
-                rpm: hud.engine_speed * RPM,
-                gear: hud.gear,
+                kmh: car.speed * 3.6,
+                rpm: car.engine.speed * RPM,
+                gear: car.driveline.gear,
                 throttle: word(0),
                 clutch: word(3),
                 engagement,
-                boost: live.last.dash.boost,
-                boost_ratio: live.last.sound.engine.boost,
+                boost: car.engine.boost_pressure,
+                boost_ratio: car.engine.boost,
             };
             samples.push(s);
             if s.t > seconds || s.kmh > 125.0 {

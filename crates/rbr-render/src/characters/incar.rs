@@ -659,7 +659,7 @@ impl Crew {
         let moved = end > self.time;
         let dt = if moved { (end - self.time) as f32 } else { SUBSTEP };
         self.time = end;
-        if sample.hold <= 0.0 {
+        if sample.assist.held <= 0.0 {
             let [_, _, handbrake, _, steer, ..] = sample.control;
             let flags = sample.control[5].to_bits();
             self.steer = steer;

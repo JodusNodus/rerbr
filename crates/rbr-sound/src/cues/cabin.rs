@@ -1,7 +1,7 @@
 //! The cabin's extras: the cockpit rattling, the cage and the dashboard shaken by the road
 //! ([`Extra::CabinRattle`], heard in the car only).
 //!
-//! The level follows the speed ([`SPEED`]) and how rough the road is: the four struts' mean speed (`Sound::
+//! The level follows the speed ([`SPEED`]) and how rough the road is: the four struts' mean speed (`Wheel::
 //! strut_velocity`, m/s), followed at once on a rise and falling with [`RELEASE`], from [`ROUGH`]'s first (a smooth
 //! road; the loop at [`SMOOTH`] of its level) to its second. Measured in the car at speed (the ReRBR standalone
 //! renders of the v6 gravel 206, the v6 tarmac Impreza and the arctic snow drive): 0.05 to 0.10 m/s on tarmac and
@@ -34,9 +34,9 @@ pub struct Cabin {
 
 impl Cabin {
     pub fn step(&mut self, at: &Step, out: &mut Vec<Command>) {
-        let now = struts(at.sound);
+        let now = struts(at.car);
         self.rough = if now < self.rough { follow(self.rough, 0.0, at.dt, RELEASE) } else { now };
-        let speed = at.sound.speed.abs();
+        let speed = at.car.speed.abs();
         let rough = SMOOTH + (1.0 - SMOOTH) * ramp(ROUGH, self.rough);
         let pitch = PITCH[0] + (PITCH[1] - PITCH[0]) * (speed / PITCH_TOP).clamp(0.0, 1.0);
         out.push(play(Extra::CabinRattle, GAIN * ramp(SPEED, speed) * rough, pitch));
@@ -45,7 +45,7 @@ impl Cabin {
 
 #[cfg(test)]
 mod tests {
-    use rbr_recording::sound::{Sound, Wheel};
+    use rbr_recording::car::{CarState, Wheel};
 
     use super::super::tests::{gain, step};
     use super::*;
@@ -53,10 +53,10 @@ mod tests {
     use crate::world::Scene;
 
     fn rattle(cabin: &mut Cabin, speed: f32, strut: f32, dt: f32) -> f32 {
-        let sound =
-            Sound { speed, wheels: [Wheel { strut_velocity: strut, ..Wheel::default() }; 4], ..Sound::default() };
+        let car =
+            CarState { speed, wheels: [Wheel { strut_velocity: strut, ..Wheel::default() }; 4], ..CarState::default() };
         let mut out = Vec::new();
-        cabin.step(&Step { dt, ..step(&sound, &Scene::default(), &Context::default()) }, &mut out);
+        cabin.step(&Step { dt, ..step(&car, &Scene::default(), &Context::default()) }, &mut out);
         gain(&out, Extra::CabinRattle).unwrap()
     }
 

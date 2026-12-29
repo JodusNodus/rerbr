@@ -3,7 +3,7 @@
 //! senders, said by the built-in voice. The pace notes are a pack's ([`crate::custom_codriver`]). Pure: speech
 //! commands per step.
 
-use rbr_recording::sound::Sound;
+use rbr_recording::car::CarState;
 
 use crate::voice::{Command, Speech};
 
@@ -54,8 +54,10 @@ pub struct CoDriver {
 }
 
 impl CoDriver {
-    /// The commands of one step: the countdown and the damage calls.
-    pub fn step(&mut self, sound: &Sound, countdown: Option<f32>) -> Vec<Command> {
+    /// The commands of one step: the countdown and the damage calls, `speech` the step's ([`Signals::speech`]).
+    ///
+    /// [`Signals::speech`]: rbr_recording::signals::Signals::speech
+    pub fn step(&mut self, car: &CarState, speech: u32, countdown: Option<f32>) -> Vec<Command> {
         let mut out = Vec::new();
         if let Some((t, last)) = countdown.zip(self.countdown).filter(|(t, last)| last - t < JUMP) {
             let passed = COUNTDOWN.iter().filter(|(at, _)| t <= *at && last > *at);
@@ -63,19 +65,19 @@ impl CoDriver {
         }
         self.countdown = countdown;
         let mut calls = Vec::new();
-        if sound.battery <= BATTERY_FLAT {
+        if car.battery <= BATTERY_FLAT {
             calls.push(1);
         }
-        if sound.brakes_gone {
+        if car.brakes.working == 0 {
             calls.push(4);
         }
-        if sound.water > WATER_HOT {
+        if car.engine.water() > WATER_HOT {
             calls.push(5);
         }
-        if sound.driveline.grind_speed != 0.0 {
+        if car.driveline.grind_speed != 0.0 {
             calls.push(8);
         }
-        calls.extend((0..32).filter(|code| sound.speech & 1 << code != 0));
+        calls.extend((0..32).filter(|code| speech & 1 << code != 0));
         for code in calls {
             out.extend(self.damage_call(code));
         }
@@ -120,10 +122,10 @@ mod tests {
     #[test]
     fn the_countdown_says_three_two_one_go_once() {
         let mut c = CoDriver::default();
-        let sound = Sound::default();
+        let car = CarState::default();
         let mut said = Vec::new();
         for k in 0..900 {
-            said.extend(c.step(&sound, Some(7.0 - k as f32 * 0.01)));
+            said.extend(c.step(&car, 0, Some(7.0 - k as f32 * 0.01)));
         }
         assert_eq!(
             said,
@@ -136,32 +138,31 @@ mod tests {
         );
         // Joined at 1.5 s: only "one" and the go.
         let mut late = CoDriver::default();
-        let said: Vec<_> = (0..300).flat_map(|k| late.step(&sound, Some(1.5 - k as f32 * 0.01))).collect();
+        let said: Vec<_> = (0..300).flat_map(|k| late.step(&car, 0, Some(1.5 - k as f32 * 0.01))).collect();
         assert_eq!(said, [Command::Speech(Speech::Number(1)), Command::Speech(Speech::Number(0))]);
     }
 
     #[test]
     fn a_jump_start_says_no_more_of_the_countdown() {
         let mut c = CoDriver::default();
-        let sound = Sound::default();
+        let car = CarState::default();
         let countdown = (0..450).map(|k| 7.0 - k as f32 * 0.01).chain((0..200).map(|k| k as f32 * -0.01));
-        let said: Vec<_> = countdown.flat_map(|t| c.step(&sound, Some(t))).collect();
+        let said: Vec<_> = countdown.flat_map(|t| c.step(&car, 0, Some(t))).collect();
         assert_eq!(said, [Command::Speech(Speech::Number(3))]);
     }
 
     #[test]
     fn a_restart_counts_down_and_calls_the_damage_again() {
         let mut c = CoDriver { muted: true, ..CoDriver::default() };
-        let mut sound = Sound::default();
-        let drive = |c: &mut CoDriver, sound: &Sound| -> Vec<_> {
-            (0..900).flat_map(|k| c.step(sound, Some(7.0 - k as f32 * 0.01))).collect()
+        let car = CarState::default();
+        let drive = |c: &mut CoDriver, speech: u32| -> Vec<_> {
+            (0..900).flat_map(|k| c.step(&car, speech, Some(7.0 - k as f32 * 0.01))).collect()
         };
-        assert_eq!(drive(&mut c, &sound).len(), 4);
-        sound.speech = 1 << 8;
-        assert_eq!(c.step(&sound, Some(-2.0)), [Command::Speech(Speech::Damage(8))]);
+        assert_eq!(drive(&mut c, 0).len(), 4);
+        assert_eq!(c.step(&car, 1 << 8, Some(-2.0)), [Command::Speech(Speech::Damage(8))]);
         c.restart();
         assert!(c.muted);
-        let said = drive(&mut c, &sound);
+        let said = drive(&mut c, 1 << 8);
         assert_eq!(said.len(), 5, "{said:?}");
         assert!(said.contains(&Command::Speech(Speech::Damage(8))));
     }
@@ -169,13 +170,13 @@ mod tests {
     #[test]
     fn damage_calls_play_once_and_never_in_a_replay() {
         let mut c = CoDriver::default();
-        let mut sound = Sound { water: 130.0, ..Sound::default() };
-        assert_eq!(c.step(&sound, None), [Command::Speech(Speech::Damage(5))]);
-        assert!(c.step(&sound, None).is_empty());
-        sound.speech = 1 << 8;
-        assert_eq!(c.step(&sound, None), [Command::Speech(Speech::Damage(8))]);
-        assert!(c.step(&sound, None).is_empty());
+        let mut car = CarState::default();
+        car.engine.coolant = 130.0 + rbr_recording::car::KELVIN;
+        assert_eq!(c.step(&car, 0, None), [Command::Speech(Speech::Damage(5))]);
+        assert!(c.step(&car, 0, None).is_empty());
+        assert_eq!(c.step(&car, 1 << 8, None), [Command::Speech(Speech::Damage(8))]);
+        assert!(c.step(&car, 1 << 8, None).is_empty());
         let mut replay = CoDriver { replay: true, ..CoDriver::default() };
-        assert!(replay.step(&sound, None).is_empty());
+        assert!(replay.step(&car, 1 << 8, None).is_empty());
     }
 }

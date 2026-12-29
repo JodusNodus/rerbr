@@ -5,8 +5,8 @@
 //! it to its place ([`HudPage::grab`], [`HudPage::drag`]).
 
 use egui::{Pos2, Rect};
+use rbr_recording::car::{Sector, Tyre, KELVIN, SECTORS};
 use rbr_recording::splits::{Split, Splits};
-use rbr_recording::tyre::Tyre;
 
 use super::layout::{Layout, SCALES};
 use super::menu::{self, Control, Device, Page, Row as Line, Sheet, Slider};
@@ -141,8 +141,8 @@ impl Page for HudPage {
 /// message, a damaged car, warm and cold tyres, a trace.
 pub fn sample(base: Readout) -> Readout {
     let tyre = |celsius: f32, grip| {
-        let kelvin = celsius + 273.15;
-        Tyre { surface: kelvin, tread: kelvin, grip, optimum: 348.15, wear: 0.006 }
+        let (tread, sectors) = (celsius + KELVIN, [Sector { temperature: celsius + KELVIN, wear: 0.006 }; SECTORS]);
+        Tyre { tread, grip_temperature: tread, sectors, grip, optimum: 348.15, ..Tyre::default() }
     };
     let trace = (0..300).map(|i| {
         let t = i as f32 / 30.0;

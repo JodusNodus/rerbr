@@ -6,7 +6,8 @@
 use std::time::{Duration, Instant};
 
 use rbr_formats::data::Data;
-use rbr_recording::sound::{Engine, Inputs, Sound};
+use rbr_recording::car::{CarState, Engine};
+use rbr_recording::sound::Inputs;
 use rbr_sound::Player;
 
 fn main() -> Result<(), String> {
@@ -19,7 +20,7 @@ fn main() -> Result<(), String> {
         let phase = step as f32 / steps as f32;
         let rpm = 1000.0 + 7000.0 * (1.0 - (2.0 * phase - 1.0).abs());
         let engine = Engine { speed: rpm / 9.549_296, throttle: 1.0, ..Engine::default() };
-        player.step(&Inputs { sound: Sound { engine, ..Sound::default() }, ..Inputs::default() });
+        player.step(&Inputs { car: CarState { engine, ..CarState::default() }, ..Inputs::default() });
         let due = Duration::from_millis(10 * u64::from(step + 1));
         std::thread::sleep(due.saturating_sub(start.elapsed()));
     }

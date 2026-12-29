@@ -2,8 +2,8 @@
 //! process, `rbr-standalone --live` (`rbr_recording::realtime`). The process runs the game on its own clock, a frame
 //! per physics step, each with the newest input the viewer sent ([`Sender`], from any thread, when the input changes);
 //! after every frame that stepped a step record gives the force and the car's control ([`Live::on_step`],
-//! [`Live::newest_step`]) without waiting for a drawn frame, and every 7 ms of game time an answer (a recording frame,
-//! FRM1, and its records) gives the picture, which the viewer draws through [`crate::playback`]. The pump only takes
+//! [`Live::newest_step`]) without waiting for a drawn frame, and every 7 ms of game time an answer (the car and the frame's
+//! other records) gives the picture, which the viewer draws through [`crate::playback`]. The pump only takes
 //! the answers. The clock starts at the second pump, so the viewer's load after the first answer and its first frame
 //! are not played, and stops while paused.
 //!
@@ -15,7 +15,7 @@
 //!
 //! An answer stands for its 7 ms periods (the echoed payload's `Input::frames`; more than one after a stall), which the
 //! presentation models step a period at a time; the step clock record (CLK1, [`Live::clock`]) gives what a step is, for
-//! the drive time ([`crate::playback::Drive::parse_with`]).
+//! the drive time ([`crate::playback::Drive::of_frame`]).
 //!
 //! [`Live::lockstep`] runs the command with `--frames -` instead: no clock, each [`Live::step_payload`] is one frame,
 //! answered before the next, for the tools that step a drive themselves (the captures, `--at`).
@@ -32,32 +32,29 @@ use crate::playback::Drive;
 use rbr_gameplay::car_damage::{CarriedDamage, Rules};
 use rbr_input::controls::Controls;
 use rbr_recording::camera::Camera;
+use rbr_recording::car::CarState;
 use rbr_recording::clock::StepClock;
+use rbr_recording::course::Course;
 use rbr_recording::damage::Carried;
-pub use rbr_recording::damage::Damage;
-use rbr_recording::dash::Dash;
 use rbr_recording::detach::{DoorAngle, PartPose};
 use rbr_recording::ffb::Steering;
 use rbr_recording::flow::Flow;
-pub use rbr_recording::gearbox::Gearbox;
-use rbr_recording::hub::Hub;
-pub use rbr_recording::hud::RaceHud;
 use rbr_recording::laps::Laps;
 use rbr_recording::live::{Answer, Control, Sent};
 pub use rbr_recording::menu::Menu;
 use rbr_recording::pacenote::Callout;
 use rbr_recording::particles::{CarDamage, Event as ParticleEvent, Events, TyreParticles, TyrePayloads};
 use rbr_recording::pose::InteractivePose;
+pub use rbr_recording::race::RaceHud;
 pub use rbr_recording::realtime::Step;
 use rbr_recording::realtime::{Logged, Message, FORCE, INPUT, LOG_MAGIC, PAUSE, RESTART, RESUME};
 use rbr_recording::school::School;
-use rbr_recording::shift::ShiftPoints;
-pub use rbr_recording::sound::{Inputs, Sound};
+pub use rbr_recording::sound::Inputs;
 use rbr_recording::splits::Splits;
 use rbr_sound::custom_codriver::CustomCoDriver;
 
-use crate::hud::model::{CarStatus, CustomKey, HudModel};
-use rbr_recording::{Frames, CONTROL_BYTES, HEADER_BYTES, STEP_SECONDS, WHEELS};
+use crate::hud::model::{CarStatus, CustomKey, HudModel, News};
+use rbr_recording::{CONTROL_BYTES, STEP_SECONDS};
 
 mod stats;
 
@@ -69,17 +66,10 @@ const KEPT_STEPS: usize = 200;
 /// before it is killed.
 const EXIT_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 
-/// What the live process reports after each frame (its HUD record, `rbr_recording::hud`): the gear, the engine speed
-/// and the car speed, and from `rbr-standalone` the race clock (HUD2) and the steering force (FFB1,
-/// `rbr_recording::ffb`).
+/// What the live process reports after each frame: the car ([`CarState`]) and what is around it.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Hud {
-    /// The drive's gear index: 0 reverse, 1 neutral, 2 first gear, and so on.
-    pub gear: i32,
-    /// rad/s.
-    pub engine_speed: f32,
-    /// m/s.
-    pub speed: f32,
+    pub car: CarState,
     /// The force the game sends the wheel, [-1, 1] before the player's settings (`rbr_gameplay::ffb`).
     pub force: Option<f32>,
     /// The surface NGP's car took its force-feedback sensitivity by (FFB1): 0 gravel, 1 tarmac, 2 snow.
@@ -87,47 +77,31 @@ pub struct Hud {
     pub race: Option<RaceHud>,
     /// The camera's mode and start orbit (`rbr-standalone`'s CAM1).
     pub camera: Option<Camera>,
-    /// The gear ratios and the drive speed (`rbr-standalone`'s GBX1), for the H-shifter's rev-matching.
-    pub gearbox: Option<Gearbox>,
-    /// The car's shift points (SHF1), its battery's voltage and its oil (DSH1), for the working dials.
-    pub shift: Option<ShiftPoints>,
-    pub volts: Option<f32>,
-    pub oil: Option<rbr_recording::dash::Oil>,
     /// The car's damage by group (`rbr-standalone`'s CDM1), for the HUD's car status.
-    pub car: Option<crate::hud::model::CarStatus>,
-    /// The tyres' temperatures (`rbr-standalone`'s TYR1), for the HUD's.
-    pub tyres: Option<[rbr_recording::tyre::Tyre; WHEELS]>,
+    pub status: Option<CarStatus>,
 }
 
 impl Hud {
     fn of(answer: &Answer) -> Result<Hud, String> {
         let records = &answer.records;
-        let dash = records.get::<Dash>()?;
         let steering = records.get::<Steering>()?;
         let damage = match records.get::<Carried>()? {
             Some(carried) => Some(CarriedDamage::from_bytes(&carried.0).ok_or("a bad CDM1 record")?),
             None => None,
         };
         Ok(Hud {
-            gear: answer.hud.gear as i32,
-            engine_speed: answer.hud.engine_speed,
-            speed: answer.hud.speed,
+            car: records.get()?.ok_or("an answer without a car")?,
             force: steering.map(|s| s.force),
             ffb_surface: steering.and_then(|s| s.surface),
-            race: answer.hud.race,
+            race: records.get()?,
             camera: records.get()?,
-            gearbox: records.get()?,
-            shift: records.get()?,
-            volts: dash.as_ref().map(|d| d.battery),
-            oil: dash.and_then(|d| d.oil),
-            car: damage.map(|damage| CarStatus::of(&damage, Rules::Ngp)),
-            tyres: records.get()?,
+            status: damage.map(|damage| CarStatus::of(&damage, Rules::Ngp)),
         })
     }
 
     /// The gear as the dashboard shows it: R, N, 1, 2, ...
     pub fn gear_label(&self) -> String {
-        match self.gear {
+        match self.car.driveline.gear {
             0 => "R".to_owned(),
             1 => "N".to_owned(),
             g => (g - 1).to_string(),
@@ -135,11 +109,11 @@ impl Hud {
     }
 
     pub fn rpm(&self) -> f32 {
-        self.engine_speed * RAD_PER_SECOND_TO_RPM
+        self.car.engine.speed * RAD_PER_SECOND_TO_RPM
     }
 
     pub fn kmh(&self) -> f32 {
-        self.speed * 3.6
+        self.car.speed * 3.6
     }
 }
 
@@ -163,11 +137,8 @@ pub struct Live {
     first_step: Option<u32>,
     /// The drawn frames' and answers' figures, printed when the process closes.
     pub stats: LiveStats,
-    /// The HUD record of the last frame that came back.
+    /// The last frame that came back.
     pub hud: Hud,
-    /// The damage record of the last frame that came back. Only the last of several frames in one
-    /// [`Live::pump`] is kept, so an impact followed by another within one pump loses its event.
-    pub damage: Damage,
     /// The detached car parts of the last frame that came back (`DET1`): the parts whose bodies are awake.
     pub detached: Vec<PartPose>,
     /// The attached doors' hinge angles of the last frame that came back (`DOR1`).
@@ -194,11 +165,8 @@ pub struct Live {
     school_speech: Vec<u32>,
     /// The race flow called the rescue helicopter, until [`Live::take_rescue_call`].
     rescue_called: bool,
-    /// What a step of the frames' counters is (CLK1; 1.02's from a process that sends none). Parse the frames with it
-    /// (`Drive::parse_with`).
+    /// What a step of the frames' counters is (CLK1; 1.02's from a process that sends none).
     pub clock: StepClock,
-    /// The tyres' hub offsets and the model's root (HUB1), if the process sends them ([`Drive::with_hub`]).
-    hub: Option<Hub>,
     /// The car's lamps of the last frame that came back (PEV1's lights event), if the process sends them.
     pub lamps: Option<crate::lights::Lamps>,
     /// Where the race stands for the pause menu (MNU1 of the last frame that came back; the quick rally's page
@@ -264,7 +232,6 @@ impl Live {
             first_step: None,
             stats: LiveStats::default(),
             hud: Hud::default(),
-            damage: Damage::default(),
             detached: Vec::new(),
             doors: Vec::new(),
             splits: None,
@@ -280,7 +247,6 @@ impl Live {
             calls: Vec::new(),
             rescue_called: false,
             clock: StepClock::default(),
-            hub: None,
             lamps: None,
             menu: Menu::default(),
         })
@@ -288,7 +254,7 @@ impl Live {
 
     /// The answers that came back: the clock starts at the second pump (the viewer's load after the first answer
     /// and its first drawn frame are not the drive's time).
-    pub fn pump(&mut self) -> Result<Vec<Vec<u8>>, String> {
+    pub fn pump(&mut self) -> Result<Vec<Drive>, String> {
         let out = self.received_frames()?;
         self.pumps += 1;
         if self.pumps == 2 && !self.lockstep {
@@ -308,7 +274,7 @@ impl Live {
     }
 
     /// The frames that came back and were not taken yet.
-    fn received_frames(&mut self) -> Result<Vec<Vec<u8>>, String> {
+    fn received_frames(&mut self) -> Result<Vec<Drive>, String> {
         let mut out = Vec::new();
         while let Ok((_, answer)) = self.frames.try_recv() {
             out.push(self.keep(answer?)?);
@@ -316,52 +282,44 @@ impl Live {
         Ok(out)
     }
 
-    /// The drive of `frame`'s steps, with this process's step clock and hub record.
-    pub fn parse(&self, frame: &[u8]) -> Result<Drive, String> {
-        let drive = Drive::parse_with(frame, self.clock)?;
-        Ok(match self.hub {
-            Some(hub) => drive.with_hub(hub),
-            None => drive,
-        })
-    }
-
     /// Waits for the frame of the first step (the image's own call; its controls are not used).
-    pub fn first_frame(&mut self) -> Result<Vec<u8>, String> {
-        let frame = if self.lockstep {
-            self.step_payload(&Controls::default().payload())?
+    pub fn first_frame(&mut self) -> Result<Drive, String> {
+        if self.lockstep {
+            self.write(&Logged::unchecked(Controls::default().payload(), 1).to_bytes())?;
         } else {
             self.sender().input(0, &Controls::default())?;
-            self.next_frame()?
-        };
-        self.first_step = Frames::new(&frame).next().and_then(Result::ok).map(|frame| frame.pre);
-        Ok(frame)
+        }
+        let answer = self.received()?;
+        self.first_step = Some(answer.pre);
+        self.keep(answer)
     }
 
     /// Runs one frame of `payload` (an input or a recorded control payload) in a [`Live::lockstep`] process and
     /// waits for its answer.
-    pub fn step_payload(&mut self, payload: &[u8; CONTROL_BYTES]) -> Result<Vec<u8>, String> {
+    pub fn step_payload(&mut self, payload: &[u8; CONTROL_BYTES]) -> Result<Drive, String> {
         self.step_payload_periods(payload, 1)
     }
 
     /// [`Live::step_payload`] for a frame of `periods` payload periods (7 ms each): what a late real-time frame stands
     /// for, so that particles and tyre marks age as in a window at that frame rate.
-    pub fn step_payload_periods(&mut self, payload: &[u8; CONTROL_BYTES], periods: u32) -> Result<Vec<u8>, String> {
+    pub fn step_payload_periods(&mut self, payload: &[u8; CONTROL_BYTES], periods: u32) -> Result<Drive, String> {
         if !self.lockstep {
             return Err("step_payload needs a lockstep live process".to_owned());
         }
         self.write(&Logged::unchecked(*payload, periods).to_bytes())?;
-        self.next_frame()
+        let answer = self.received()?;
+        self.keep(answer)
     }
 
-    fn next_frame(&mut self) -> Result<Vec<u8>, String> {
-        let (_, answer) = self.frames.recv().map_err(|_| "the live process ended".to_owned())?;
-        self.keep(answer?)
+    /// The next answer, waited for.
+    fn received(&self) -> Result<Answer, String> {
+        self.frames.recv().map_err(|_| "the live process ended".to_owned())?.1
     }
 
     /// The next answer's frame and its game time (its periods' 7 ms each), waited for; `None` when the live
     /// process ended (a replay's `--replay-pace free` run ends with its frames). An answer that is not a frame
     /// ends the wait too: the process prints why on its own stderr.
-    pub fn next_answer(&mut self) -> Option<(Vec<u8>, u32)> {
+    pub fn next_answer(&mut self) -> Option<(Drive, u32)> {
         let answer = self.frames.recv().ok()?.1.ok()?;
         let periods = answer.periods();
         Some((self.keep(answer).ok()?, periods))
@@ -409,9 +367,9 @@ impl Live {
 
     /// Takes in one answer: keeps its records (the tyre payloads of at most [`KEPT_STEPS`] steps, the oldest go)
     /// and returns its frame.
-    fn keep(&mut self, answer: Answer) -> Result<Vec<u8>, String> {
+    fn keep(&mut self, answer: Answer) -> Result<Drive, String> {
         let records = &answer.records;
-        let (periods, step) = (answer.periods(), answer.frame().pre);
+        let (periods, step) = (answer.periods(), answer.pre);
         let time = periods as f32 * STEP_SECONDS;
         let events = records.get::<Events>()?.unwrap_or_default().known();
         if self.tyres.len() >= KEPT_STEPS {
@@ -432,22 +390,20 @@ impl Live {
         self.events.push(events);
         // The sound models step a period at a time (ours: a longer frame's last records, again for each period, its
         // events with the first).
-        let sound = Inputs::of(records, &answer.hud);
+        let sound = Inputs::of(records);
         if let Some(sound) = &sound {
             let again = sound.again();
             self.sounds.push(sound.clone());
             self.sounds.extend((1..periods).map(|_| again.clone()));
         }
-        let dash = records.get::<Dash>()?;
+        let course = records.get::<Course>()?;
         self.hud = Hud::of(&answer)?;
-        self.damage = answer.damage;
         self.detached = records.get()?.unwrap_or_default();
         self.doors = records.get()?.unwrap_or_default();
         self.splits = records.get()?;
         let flow = records.get::<Flow>()?;
         self.rescue_called |= flow.is_some_and(|f| f.helicopter_called);
         self.clock = records.get()?.unwrap_or(self.clock);
-        self.hub = records.get()?.or(self.hub);
         self.menu = records.get()?.unwrap_or(self.menu);
         // The custom co-driver's fired calls drive the HUD's notes instead of the stage's callouts, stepped with
         // the answer's distance and speed: the screen follows the voice without an audio device.
@@ -455,10 +411,9 @@ impl Live {
         if self.custom.is_some() {
             pace.clear();
         }
-        if let (Some(driver), Some(x), Some(speed)) =
-            (self.custom.as_mut(), dash.as_ref().and_then(|d| d.distance), sound.as_ref().map(|s| s.sound.speed))
-        {
-            for call in driver.step_hud(x, speed) {
+        let car = &self.hud.car;
+        if let (Some(driver), Some(x)) = (self.custom.as_mut(), course.as_ref().and_then(|c| c.distance)) {
+            for call in driver.step_hud(x, car.speed) {
                 let seconds = 0.7 + if call.called > 0.0 { 0.5 } else { 0.0 } + if call.link { 0.25 } else { 0.0 };
                 self.calls.push((step, seconds));
                 let notes = driver.notes();
@@ -475,14 +430,15 @@ impl Live {
                 }
             }
         }
-        self.hud_model.answer_over(
-            time,
-            &pace,
-            dash.as_ref(),
-            Some(&answer.damage.zones),
-            answer.hud.race.is_some_and(|r| r.jump_start),
-            flow.as_ref(),
-        );
+        let news = News {
+            car: Some(car),
+            course: course.as_ref(),
+            callouts: &pace,
+            signals: records.get()?.unwrap_or_default(),
+            jumped: self.hud.race.is_some_and(|r| r.jump_start),
+            flow: flow.as_ref(),
+        };
+        self.hud_model.answer(time, news);
         // The rally-school lesson's screens (SCH1), on a school drive: none clears them; the frame's speech
         // accumulates for the school voice until the viewer takes it.
         let school = records.get::<School>()?;
@@ -496,16 +452,16 @@ impl Live {
             self.school_speech.clear();
         }
         self.interactive_poses.extend(answer.poses.iter().map(|pose| (pose.handle, *pose)));
-        self.stats.answer(answer.frame().substeps);
-        // The frame echoes the input payload; its five control floats become the car's control (CTL1), which the
-        // recordings' FRM1 holds and the crew's wheel and hands follow (`CSigCarControl`): the filter's and, under
+        self.stats.answer(answer.substeps);
+        // The answer echoes the input payload; its five control floats become the car's control (CTL1), which a
+        // recording's frames hold and the crew's wheel and hands follow (`CSigCarControl`): the filter's and, under
         // 1.02, the quantizer's values. The payload's flags, periods and magic stay.
-        let control = records.get::<Control>()?;
-        let mut frame = answer.frame;
-        if let Some(Control(control)) = control {
-            frame[HEADER_BYTES..HEADER_BYTES + 20].copy_from_slice(&control[..20]);
+        let mut control = answer.payload;
+        if let Some(Control(car)) = records.get()? {
+            control[..20].copy_from_slice(&car[..20]);
         }
-        Ok(frame)
+        let control = rbr_recording::control_f32s(&control);
+        Ok(Drive::of_frame(&self.hud.car.body, control, (answer.post(), answer.substeps, periods), self.clock))
     }
 
     /// Follows the custom co-driver's fired calls on the HUD instead of the stage's notes: its visible notes
@@ -516,14 +472,16 @@ impl Live {
         self.custom = Some(driver);
     }
 
-    /// The HUD's state: the model's, with the car's damage (CDM1), rev limit and upshift point for the gear (SHF1) and tyres (TYR1).
+    /// The HUD's state: the model's, with the car's damage by group, its rev limit and upshift point for the gear and
+    /// its tyres.
     pub fn hud_view(&self) -> crate::hud::model::HudView {
-        let shift = self.hud.shift;
+        let car = &self.hud.car;
+        let shift = &car.driveline.shift_points;
         crate::hud::model::HudView {
-            car: self.hud.car,
-            tyres: self.hud.tyres,
-            rev_limit: shift.map(|s| s.limit).filter(|r| *r > 0.0),
-            upshift: shift.and_then(|s| s.up.get(self.hud.gear as usize).copied()).filter(|u| *u > 0.0),
+            car: self.hud.status,
+            tyres: Some(car.wheels.map(|wheel| wheel.tyre)),
+            rev_limit: Some(shift.limit).filter(|r| *r > 0.0),
+            upshift: shift.up.get(car.driveline.gear as usize).copied().filter(|u| *u > 0.0),
             ..self.hud_model.view()
         }
     }
@@ -588,7 +546,7 @@ impl Live {
     /// Starts the stage over in the running process (RESTART) and returns its first frame again. The answers and
     /// records of the old run still on their way are dropped, and the HUD starts over. `next` is the start of the
     /// replay the new run goes into, 0 for the same one (`rbr_recording::replay::start_next`).
-    pub fn restart(&mut self, next: u32) -> Result<Vec<u8>, String> {
+    pub fn restart(&mut self, next: u32) -> Result<Drive, String> {
         let first = self.first_step.filter(|_| !self.lockstep).ok_or("a restart needs a real-time process")?;
         self.sender().message(RESTART, next, &Controls::default())?;
         let until = Instant::now() + RESTART_WAIT;
@@ -596,7 +554,7 @@ impl Live {
             let left = until.saturating_duration_since(Instant::now());
             let (_, answer) = self.frames.recv_timeout(left).map_err(|e| format!("the live process: {e}"))?;
             let answer = answer?;
-            if answer.frame().pre == first {
+            if answer.pre == first {
                 break answer;
             }
         };

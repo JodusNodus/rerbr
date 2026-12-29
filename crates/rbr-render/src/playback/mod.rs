@@ -11,7 +11,7 @@
 //!
 //! The car's rigid offset to the model is the mean over the four wheels of their tyre centre (`WheelPose::centre`, the
 //! car-frame hub moved by the tyre's `HubOffset`) less `model_to_body(node)`, so the body meshes sit where the wheels
-//! are; its height is the physics' own (HUB1's root, where the original draws the model) when the drive has it, as the
+//! are; its height is the physics' own (the car's `Body::root`, where the original draws the model) when the drive has it, as the
 //! models' wheel nodes are at one ride height and the cars stand 3 to 5 cm higher on gravel. Each wheel sits at its
 //! model node at rest, at its tyre centre's height, and moves from there as the centre moves (travel, steering):
 //! NGP's track and wheelbase differ from the models' by up to 14 cm (issue #26: the 208 Rally4's tyres 4-5 cm out of

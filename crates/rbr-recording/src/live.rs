@@ -1,6 +1,13 @@
 //! What a live stepping process (`rbr-standalone --live`) sends ([`Sent`]): an [`Answer`] for every picture, and
-//! between them the step records (`crate::realtime::Step`). An answer is an FRM1 frame ([`crate::Frame`]), a HUD record
-//! ([`Hud`]), a DMG1 record ([`Damage`]), the tagged records and the SCN1 scenery poses.
+//! between them the step records (`crate::realtime::Step`). An answer is:
+//!
+//! ```text
+//! u32 tag          'ANS1'
+//! u32 pre          the physics' step counter before its steps
+//! u32 substeps     the steps it stands for
+//! u8  payload[32]  the control payload it answers
+//! records          the tagged records, the car's ([`crate::car`]) among them, then the SCN1 scenery poses
+//! ```
 //!
 //! A tagged record ([`Record`]) is a 4-byte tag, a u32 little-endian payload length and the payload. SCN1 is always
 //! present and last, so it ends the list: a reader takes the tags it knows, skips the others by their length and stops
@@ -8,12 +15,13 @@
 
 use std::io::{self, ErrorKind, Read};
 
-use crate::damage::Damage;
-use crate::hud::Hud;
 use crate::input::Payload;
 use crate::pose::InteractivePose;
 use crate::realtime::{Step, STEP_BYTES, STP1};
-use crate::{invalid, parse_frame, word, Frame, CONTROL_BYTES, HEADER_BYTES, MAGIC, WHEELS, WHEEL_BYTES};
+use crate::{invalid, CONTROL_BYTES};
+
+/// An answer's first bytes.
+const ANS1: [u8; 4] = *b"ANS1";
 
 /// The tag that ends the tagged records: the scenery poses (a count, then 32 bytes per pose, not a length).
 pub const SCN1: [u8; 4] = *b"SCN1";
@@ -103,28 +111,32 @@ impl Records {
 /// One answer: the car after its steps with what they emitted.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Answer {
-    /// The FRM1 frame's bytes ([`Answer::frame`]).
-    pub frame: Vec<u8>,
-    pub hud: Hud,
-    pub damage: Damage,
+    /// The physics' step counter before its steps, and their number (0: none ran, the car stands as it did).
+    pub pre: u32,
+    pub substeps: u32,
+    /// The control payload it answers.
+    pub payload: [u8; CONTROL_BYTES],
     pub records: Records,
     /// SCN1: the awake scenery's poses.
     pub poses: Vec<InteractivePose>,
 }
 
 impl Answer {
-    pub fn frame(&self) -> Frame<'_> {
-        parse_frame(&self.frame, 0).expect("an answer's frame is whole")
+    /// The step counter after its steps.
+    pub fn post(&self) -> u32 {
+        self.pre + self.substeps
     }
 
     /// The payload periods the answer stands for, from the payload it echoes (1 for one that does not read).
     pub fn periods(&self) -> u32 {
-        Payload::read(&self.frame().control).map_or(1, |payload| payload.periods())
+        Payload::read(&self.payload).map_or(1, |payload| payload.periods())
     }
 
     pub fn to_bytes(&self) -> Vec<u8> {
-        let mut out =
-            [&self.frame[..], &self.hud.to_bytes(), &self.damage.to_bytes(), &self.records.to_bytes()].concat();
+        let mut out = ANS1.to_vec();
+        put(&mut out, [self.pre, self.substeps]);
+        out.extend_from_slice(&self.payload);
+        out.extend_from_slice(&self.records.to_bytes());
         out.extend_from_slice(&SCN1);
         put(&mut out, [self.poses.len() as u32]);
         for pose in &self.poses {
@@ -144,22 +156,19 @@ impl Answer {
         }
     }
 
-    /// The answer whose frame begins with `magic`.
-    fn read_after(magic: [u8; 4], reader: &mut impl Read) -> Result<Answer, String> {
+    /// The answer that begins with `tag`.
+    fn read_after(tag: [u8; 4], reader: &mut impl Read) -> Result<Answer, String> {
         fn bytes<const N: usize>(reader: &mut impl Read) -> io::Result<[u8; N]> {
             let mut bytes = [0; N];
             reader.read_exact(&mut bytes).map(|()| bytes)
         }
-        if u32::from_le_bytes(magic) != MAGIC {
-            return Err(format!("the live process sent {:#010x}, not a frame", u32::from_le_bytes(magic)));
+        if tag != ANS1 {
+            return Err(format!("the live process sent {:?}, not an answer", String::from_utf8_lossy(&tag)));
         }
         let what = |what: &'static str| move |e: io::Error| format!("the live process's {what}: {e}");
-        let head: [u8; HEADER_BYTES - 4] = bytes(reader).map_err(what("frame"))?;
-        let mut frame = [&magic[..], &head].concat();
-        frame.resize(HEADER_BYTES + CONTROL_BYTES + word(&frame, 4) as usize + WHEELS * WHEEL_BYTES, 0);
-        reader.read_exact(&mut frame[HEADER_BYTES..]).map_err(what("frame"))?;
-        let hud = Hud::read(reader).map_err(what("HUD record"))?;
-        let damage = Damage::read(reader).map_err(what("damage record"))?;
+        let pre = u32::from_le_bytes(bytes(reader).map_err(what("answer"))?);
+        let substeps = u32::from_le_bytes(bytes(reader).map_err(what("answer"))?);
+        let payload = bytes(reader).map_err(what("answer"))?;
         let records = Records::read(reader).map_err(what("records"))?;
         let count = u32::from_le_bytes(bytes(reader).map_err(what("scenery count"))?) as usize;
         if count > MAX_POSES {
@@ -173,7 +182,7 @@ impl Answer {
                 Some(InteractivePose { handle, position, orientation })
             })
             .expect("whole poses");
-        Ok(Answer { frame, hud, damage, records, poses })
+        Ok(Answer { pre, substeps, payload, records, poses })
     }
 }
 
@@ -201,9 +210,9 @@ impl Sent {
     }
 }
 
-/// CTL1: the car's control (`rbr_gameplay::control::CarControl`'s eight words, word 6 0 when unset) the frame's last
+/// CTL1: the car's control (`rbr_gameplay::control::CarControl`'s eight words, word 6 0 when unset) the answer's last
 /// step took: the `CSigCarControl` payload the in-car driver turns the wheel by (LocoMotion `OnCarControl`), which the
-/// frame's echoed input payload is not; zeros before the first step.
+/// echoed input payload is not; zeros before the first step.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Control(pub [u8; CONTROL_BYTES]);
 
@@ -302,7 +311,6 @@ pub(crate) fn flags<const N: usize>(flags: [(bool, u32); N]) -> u32 {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::hud::RaceHud;
     use crate::splits::Splits;
     use std::fmt::Debug;
 
@@ -319,18 +327,8 @@ pub(crate) mod tests {
     }
 
     fn answer(records: Records) -> Answer {
-        let mut frame = Vec::new();
-        put(&mut frame, [MAGIC, 1, 3, 2, 8]);
-        frame.resize(HEADER_BYTES + CONTROL_BYTES + 8 + WHEELS * WHEEL_BYTES, 7);
-        let race = RaceHud { time: 16.5, countdown: -3.0, penalties: 10.0, running: true, jump_start: false };
         let pose = InteractivePose { handle: 40_001, position: [1.0, 2.0, 3.0], orientation: [0.0, 0.0, 0.0, 1.0] };
-        Answer {
-            frame,
-            hud: Hud { gear: 2, engine_speed: 300.0, speed: 12.0, race: Some(race) },
-            damage: Damage { zones: std::array::from_fn(|zone| zone as f32) },
-            records,
-            poses: vec![pose],
-        }
+        Answer { pre: 1, substeps: 2, payload: [7; CONTROL_BYTES], records, poses: vec![pose] }
     }
 
     #[test]
@@ -339,10 +337,7 @@ pub(crate) mod tests {
         records.push(&Splits { elapsed: 12.0, ..Splits::default() });
         records.0.push((*b"XYZ9", vec![9; 3]));
         records.push(&Control([5; CONTROL_BYTES]));
-        let first = answer(records);
-        // A process of another version: HUD1, no tagged record.
-        let mut second = answer(Records::default());
-        second.hud.race = None;
+        let (first, second) = (answer(records), answer(Records::default()));
         let step = Step { step: 3, seq: 2, force: 0.25, control: [5; CONTROL_BYTES] };
         let stream = [&step.to_bytes()[..], &first.to_bytes(), &step.to_bytes(), &second.to_bytes()].concat();
 
@@ -350,7 +345,6 @@ pub(crate) mod tests {
         assert!(matches!(Sent::read(&mut reader), Ok(Some(Sent::Step(s))) if s == step));
         let read = Answer::read(&mut reader).unwrap().unwrap();
         assert_eq!(read, first);
-        assert_eq!((read.frame().pre, read.frame().substeps, read.frame().car), (1, 2, &[7; 8][..]));
         assert_eq!(read.records.get::<Splits>().unwrap().map(|s| s.elapsed), Some(12.0));
         assert_eq!(read.records.get(), Ok(Some(Control([5; CONTROL_BYTES]))));
         let read = Answer::read(&mut reader).unwrap().unwrap();
@@ -362,7 +356,7 @@ pub(crate) mod tests {
     #[test]
     fn a_broken_stream_is_an_error() {
         let bytes = answer(Records::default()).to_bytes();
-        for cut in [HEADER_BYTES, HEADER_BYTES + CONTROL_BYTES, bytes.len() - 1] {
+        for cut in [4, 12, 12 + CONTROL_BYTES, bytes.len() - 1] {
             assert!(Answer::read(&mut &bytes[..cut]).is_err(), "{cut} bytes");
         }
         assert!(Answer::read(&mut &[&b"XYZ9"[..], &bytes[4..]].concat()[..]).is_err());

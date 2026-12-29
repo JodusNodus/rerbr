@@ -1,5 +1,5 @@
 //! The suspension sounds of `CCarSound`'s damper handler (0x4ae260, read in the disassembly) from each wheel's damper
-//! signal (`rbr_recording::sound::Wheel`): squeaks (`CAR::SQUEEKS`, `CCarSound::Vf5c` 0x4ac2c0 and
+//! signal (`rbr_recording::car::Wheel`): squeaks (`CAR::SQUEEKS`, `CCarSound::Vf5c` 0x4ac2c0 and
 //! `CTireSnd::M7700` 0x4d7700), bump-stop knocks (ours, the embedded thuds in place of `CAR::SUSPENSION`, `M77c0`
 //! 0x4d77c0; a hard one with a ranged impact, `CCollisionSnd::Vf64` 0x4b2ed0), and the broken-damper call. Pure. rbr-recomp `notes/sound.md` 6.3.
 //!
@@ -10,7 +10,7 @@
 //! the answers of a frame: the peak the largest seen, the bump the hardest new one (ours: 1.02's is the last), 0
 //! without one. Ours: the frame is 1/60 s (the original's follows its frame rate).
 
-use rbr_recording::sound::Sound;
+use rbr_recording::car::CarState;
 
 use crate::impact::{ranged_index, HARDER};
 use crate::voice::{Command, Shot};
@@ -88,7 +88,7 @@ impl Suspension {
     /// takes the words in.
     pub fn step(
         &mut self,
-        sound: &Sound,
+        car: &CarState,
         inside: bool,
         wheels: [f32; 4],
         dt: f32,
@@ -97,7 +97,7 @@ impl Suspension {
         let mut out = Vec::new();
         let mut calls = Vec::new();
         let mut first = false;
-        for (k, wheel) in sound.wheels.iter().enumerate() {
+        for (k, wheel) in car.wheels.iter().enumerate() {
             if wheel.strut_velocity.abs() > self.frame_peak[k].abs() {
                 self.frame_peak[k] = wheel.strut_velocity;
             }
@@ -117,7 +117,7 @@ impl Suspension {
             return (out, calls);
         }
         self.frame_wait += 1.0 / FRAME_RATE;
-        for (k, wheel) in sound.wheels.iter().enumerate() {
+        for (k, wheel) in car.wheels.iter().enumerate() {
             let (peak, bump) = (self.frame_peak[k], self.frame_bump[k]);
             (self.frame_peak[k], self.frame_bump[k]) = (0.0, 0.0);
             let change = (self.peak[k] - peak).abs();
@@ -161,18 +161,18 @@ impl Suspension {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rbr_recording::sound::Wheel;
+    use rbr_recording::car::Wheel;
 
     const FRAME: f32 = 1.0 / FRAME_RATE;
 
-    fn sound(bump: f32, strut_velocity: f32) -> Sound {
-        Sound { wheels: [Wheel { bump, strut_velocity, ..Wheel::default() }; 4], ..Sound::default() }
+    fn car(bump: f32, strut_velocity: f32) -> CarState {
+        CarState { wheels: [Wheel { bump, strut_velocity, ..Wheel::default() }; 4], ..CarState::default() }
     }
 
     #[test]
     fn a_new_bump_knocks_in_the_car_by_its_speed_and_bottoms_above_08() {
         let mut s = Suspension::new([1.0; 3], [18, 8, 20]);
-        assert_eq!(s.step(&sound(0.0, 0.0), true, [0.0; 4], FRAME, || 0), (vec![], vec![]));
+        assert_eq!(s.step(&car(0.0, 0.0), true, [0.0; 4], FRAME, || 0), (vec![], vec![]));
         let shots = |out: Vec<Command>| -> Vec<(Shot, f32)> {
             out.iter()
                 .map(|c| match c {
@@ -182,15 +182,15 @@ mod tests {
                 .collect()
         };
         // A light touch: a middle thud alone at twice 0.2 / 0.8.
-        let (out, _) = s.step(&sound(0.2, 0.0), true, [0.0; 4], FRAME, || 0);
+        let (out, _) = s.step(&car(0.2, 0.0), true, [0.0; 4], FRAME, || 0);
         assert_eq!(shots(out), [(Shot::Bottoming(2), 0.5)].repeat(4));
         // The same word again is no new hit; outside the car a new one is silent.
-        assert!(s.step(&sound(0.2, 0.0), true, [0.0; 4], FRAME, || 0).0.is_empty());
-        assert!(s.step(&sound(2.0, 0.0), false, [0.0; 4], FRAME, || 0).0.is_empty());
+        assert!(s.step(&car(0.2, 0.0), true, [0.0; 4], FRAME, || 0).0.is_empty());
+        assert!(s.step(&car(2.0, 0.0), false, [0.0; 4], FRAME, || 0).0.is_empty());
         // Within the gap only a bump 1.5 times harder knocks. (0.9 + 1) * 200 = 380: index rand % 3 +
         // trunc(180 * 0.005) = 0.
-        assert!(s.step(&sound(0.25, 0.0), true, [0.0; 4], FRAME, || 0).0.is_empty());
-        let (out, _) = s.step(&sound(0.9, 0.0), true, [0.0; 4], FRAME, || 0);
+        assert!(s.step(&car(0.25, 0.0), true, [0.0; 4], FRAME, || 0).0.is_empty());
+        let (out, _) = s.step(&car(0.9, 0.0), true, [0.0; 4], FRAME, || 0);
         assert_eq!(shots(out), [(Shot::Bottoming(4), 2.0), (Shot::Ranged(0), 1.0)].repeat(4));
     }
 
@@ -206,10 +206,10 @@ mod tests {
     #[test]
     fn a_strut_riding_its_stop_knocks_a_gap_apart() {
         let mut s = Suspension::new([1.0; 3], [18, 4, 20]);
-        s.step(&sound(0.0, 0.0), true, [0.0; 4], FRAME, || 0);
+        s.step(&car(0.0, 0.0), true, [0.0; 4], FRAME, || 0);
         // A new word every frame for 30 frames, none harder: a knock every 9 frames.
         let knocked: Vec<usize> = (0..30)
-            .filter(|&k| !s.step(&sound(0.1 - k as f32 * 0.001, 0.0), true, [0.0; 4], FRAME, || 0).0.is_empty())
+            .filter(|&k| !s.step(&car(0.1 - k as f32 * 0.001, 0.0), true, [0.0; 4], FRAME, || 0).0.is_empty())
             .collect();
         assert_eq!(knocked, [0, 9, 18, 27]);
     }
@@ -217,23 +217,23 @@ mod tests {
     #[test]
     fn a_fast_peak_change_squeaks_one_time_in_ten_and_a_broken_damper_calls_7() {
         let mut s = Suspension::new([1.0; 3], [18, 4, 20]);
-        s.step(&sound(0.0, 0.0), true, [0.0; 4], FRAME, || 0);
-        let mut broken = sound(0.0, 1.5);
+        s.step(&car(0.0, 0.0), true, [0.0; 4], FRAME, || 0);
+        let mut broken = car(0.0, 1.5);
         broken.wheels.iter_mut().for_each(|w| w.damper_broken = true);
         let (out, calls) = s.step(&broken, true, [0.0; 4], FRAME, || 10);
         assert_eq!(out.len(), 4);
         assert_eq!(calls, [BROKEN_CALL; 4]);
-        assert!(s.step(&sound(0.0, 0.0), true, [0.0; 4], FRAME, || 3).0.is_empty());
+        assert!(s.step(&car(0.0, 0.0), true, [0.0; 4], FRAME, || 3).0.is_empty());
     }
 
     #[test]
     fn a_frame_takes_the_largest_velocity_and_the_hardest_bump_of_its_steps() {
         let mut s = Suspension::new([1.0; 3], [18, 4, 20]);
-        s.step(&sound(0.0, 0.0), true, [0.0; 4], 0.007, || 0);
+        s.step(&car(0.0, 0.0), true, [0.0; 4], 0.007, || 0);
         // Three steps of 7 ms: the first ends the frame (nothing changed), the next two make the following one.
-        assert!(s.step(&sound(0.0, 0.0), true, [0.0; 4], 0.007, || 0).0.is_empty());
-        assert!(s.step(&sound(0.9, -1.5), true, [0.0; 4], 0.007, || 0).0.is_empty());
-        let (out, _) = s.step(&sound(0.9, 0.2), true, [0.0; 4], 0.007, || 0);
+        assert!(s.step(&car(0.0, 0.0), true, [0.0; 4], 0.007, || 0).0.is_empty());
+        assert!(s.step(&car(0.9, -1.5), true, [0.0; 4], 0.007, || 0).0.is_empty());
+        let (out, _) = s.step(&car(0.9, 0.2), true, [0.0; 4], 0.007, || 0);
         // The 0.9 bump came in the frame's first step: a knock and the bottoming per wheel; the -1.5 peak squeaks.
         assert_eq!(out.len(), 12);
     }

@@ -3,57 +3,32 @@
 //! helicopter's dust is [`crate::rescue::dust`].
 //!
 //! - **Outside assistance.** `CCar::Assist8DF0` (0x4e8df0) emits `CSigOutsideAssistance` with a code. The frames carry
-//!   no signal, so [`Assist::emitted`] reads the emit from the car block: `Assist8DF0` arms the countdown +0x15e4 with
-//!   0.5 s (30 s on its no-emit path), sets the flip flag +0x9f0 and the override +0x1670 = 4.0. What the player sees of
+//!   no signal, so [`emitted`] reads the emit from the car's [`Assist`]: `Assist8DF0` arms the countdown with 0.5 s (30 s
+//!   on its no-emit path), sets the flip flag and holds the controls for 4 s. What the player sees of
 //!   it is ours ([`crate::recovery`]), not the game's five car-flip spectators and mode-13 camera.
 //! - **Bird strike.** `run_birdstrike.lua` calls `app:PlaceCharacterAtCar(a, b, c)` and `app:Birdstrike()`
 //!   ([`HostCall`]).
 
 use glam::Vec3;
+use rbr_recording::car::Assist;
 
 /// `Assist8DF0`'s countdown on the emitting path (`0x3f000000`).
 const ASSIST_COUNTDOWN: f32 = 0.5;
 
-/// The car words `Assist8DF0` writes, from a frame's car block.
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
-pub struct Assist {
-    /// The put-back countdown, +0x15e4.
-    pub countdown: f32,
-    /// The flip flag, +0x9f0: the car had partial contact for more than 1 s.
-    pub flipped: bool,
-    /// `m_tOverride`, +0x1670.
-    pub override_time: f32,
-}
-
-impl Assist {
-    pub const COUNTDOWN: usize = 0x15e4;
-    pub const FLIPPED: usize = 0x9f0;
-    pub const OVERRIDE: usize = 0x1670;
-
-    /// Reads the words from a car block (`None` when it is too short).
-    pub fn read(car: &[u8]) -> Option<Assist> {
-        Some(Assist {
-            countdown: rbr_recording::read_f32(car, Self::COUNTDOWN)?,
-            flipped: rbr_recording::read_u32(car, Self::FLIPPED)? != 0,
-            override_time: rbr_recording::read_f32(car, Self::OVERRIDE)?,
-        })
+/// The code of the `CSigOutsideAssistance` the frames between `before` and `now` emitted: the countdown was armed again
+/// (it only falls otherwise) with the emitting path's 0.5 s. The code is 1 with the flip flag, else `3 - Test1670()`: 2
+/// with the controls held, else 3.
+pub fn emitted(before: Assist, now: Assist) -> Option<u32> {
+    if !(now.countdown > before.countdown && now.countdown <= ASSIST_COUNTDOWN) {
+        return None;
     }
-
-    /// The code of the `CSigOutsideAssistance` the frames between `before` and `self` emitted: the countdown was
-    /// armed again (it only falls otherwise) with the emitting path's 0.5 s. The code is 1 with the flip flag, else
-    /// `3 - Test1670()`: 2 with the override positive, else 3.
-    pub fn emitted(self, before: Assist) -> Option<u32> {
-        if !(self.countdown > before.countdown && self.countdown <= ASSIST_COUNTDOWN) {
-            return None;
-        }
-        Some(if self.flipped {
-            1
-        } else if self.override_time > 0.0 {
-            2
-        } else {
-            3
-        })
-    }
+    Some(if now.flipped {
+        1
+    } else if now.held > 0.0 {
+        2
+    } else {
+        3
+    })
 }
 
 /// A character's turn about the vertical from the driveline's direction (physics axes, z up): `acos(-x)` of the
@@ -97,21 +72,21 @@ mod tests {
     use std::f32::consts::PI;
 
     fn assist(countdown: f32, flipped: bool) -> Assist {
-        Assist { countdown, flipped, override_time: 4.0 }
+        Assist { countdown, flipped, held: 4.0 }
     }
 
     #[test]
     fn the_emit_is_the_countdown_armed_with_half_a_second() {
         let idle = Assist::default();
         // drive-rcv-help-corolla-34, post 1957: on its side.
-        assert_eq!(assist(0.493, true).emitted(idle), Some(1));
+        assert_eq!(emitted(idle, assist(0.493, true)), Some(1));
         // drive-rcv-stuck-206-64, post 2700.
-        assert_eq!(assist(0.493, false).emitted(idle), Some(2));
-        assert_eq!(Assist { override_time: 0.0, ..assist(0.5, false) }.emitted(idle), Some(3));
+        assert_eq!(emitted(idle, assist(0.493, false)), Some(2));
+        assert_eq!(emitted(idle, Assist { held: 0.0, ..assist(0.5, false) }), Some(3));
         // The countdown falling, and the no-emit path's 30 s.
-        assert_eq!(assist(0.486, true).emitted(assist(0.493, true)), None);
-        assert_eq!(assist(29.99, false).emitted(idle), None);
-        assert_eq!(idle.emitted(idle), None);
+        assert_eq!(emitted(assist(0.493, true), assist(0.486, true)), None);
+        assert_eq!(emitted(idle, assist(29.99, false)), None);
+        assert_eq!(emitted(idle, idle), None);
     }
 
     #[test]

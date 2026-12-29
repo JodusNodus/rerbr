@@ -7,8 +7,8 @@
 //! physics step between two frames nor a knock moves a sound that sits still in the car.
 
 use rbr_formats::cars;
+use rbr_recording::car::Wheel;
 use rbr_recording::particles::CarDamage;
-use rbr_recording::sound::Wheel;
 
 use crate::impact::MIN_POWER;
 use crate::world::Scene;
@@ -178,7 +178,7 @@ fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rbr_recording::sound::Contact;
+    use rbr_recording::car::Contact;
 
     /// The driver's seat: left of the middle, over the centre of mass and a little behind it.
     const EYE: [f32; 3] = [-0.35, 0.55, -0.3];

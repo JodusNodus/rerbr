@@ -1,5 +1,5 @@
 //! The live drive's sound (`rbr_sound::Player`): the car's `Cars.ini` index from its folder name, the player the
-//! viewer feeds each step's SND1 record (`rbr_recording::sound`), and the camera and car it hears them from.
+//! viewer feeds each answer (`rbr_recording::sound`), and the camera and car it hears them from.
 
 use glam::Vec3;
 use rbr_formats::cars;

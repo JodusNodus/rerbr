@@ -22,7 +22,7 @@ use rbr_gameplay::result::StageResult;
 use rbr_gameplay::stage::{Stage, State};
 use rbr_gameplay::tick;
 use rbr_physics::step::runner::{self, Compare, Playback};
-use rbr_recording::sound::TyreMax;
+use rbr_recording::car::TyreMax;
 use rbr_recording::{Frame, CONTROL_BYTES};
 
 use crate::args::Args;
@@ -436,7 +436,7 @@ pub fn run(
                 track: &stage.track_values,
                 control: &frame.control,
             };
-            telemetry.write(&playback.runner, &game, &packet)?;
+            telemetry.write(&rbr_physics::step::read::car_now(&playback.runner), &game, &packet)?;
         }
         let have = rbr_physics::step::read::frame_words(&playback.runner);
         let diff = compare.diff(&have, frame);

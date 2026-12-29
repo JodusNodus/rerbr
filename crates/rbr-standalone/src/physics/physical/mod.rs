@@ -12,9 +12,9 @@
 //!   walls, outside assistance and placement);
 //! - `damage`: the damage the body's impacts do (phase 1, no effect on the physics: the state, zones and outputs);
 //! - `ffb`: its force feedback (the front tyres' torque);
-//! - `payload`: everything presentation needs, made from the contract's reads in the record formats (the frame's car
-//!   and wheel blocks, HUD, gearbox, shift points, sound, dash, damage emits); nothing is written
-//!   into NGP's image;
+//! - `state`: the car as everything outside the physics reads it ([`rbr_recording::car::CarState`]);
+//! - `payload`: what it tells the game beside that: the damage emits, the rims on the ground, the wheel's force, the poll's
+//!   words;
 //! - `seat`: the driver's torso and head as the car throws them about, for the in-car views and the crew;
 //! - `game`: [`PhysicalStep`], the gameplay loop's `PhysicsStep` over [`Physical`], one car step per game step at
 //!   the game's step.
@@ -29,6 +29,7 @@ mod payload;
 mod place;
 mod rest;
 mod seat;
+mod state;
 
 pub use build::{aids, drivable, fitted, race_car, use_body_hull};
 #[cfg(test)]

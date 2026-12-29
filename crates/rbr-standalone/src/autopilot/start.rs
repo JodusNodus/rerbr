@@ -10,8 +10,8 @@
 pub const LIMIT_MARGIN: f32 = 31.4;
 
 /// The flat-out start's torque curve and gear ratios, read from the live car once per run: the knots are NGP's
-/// engine definition knots (engine speed rad/s, torque as a fraction of the max) and the ratios the gearbox record's
-/// (`rbr_recording::gearbox`), by HUD gear (0 reverse, 1 neutral). `torque_peak` is the torque peak's engine speed
+/// engine definition knots (engine speed rad/s, torque as a fraction of the max) and the ratios the car record's
+/// (`rbr_recording::car::Ratios`), by HUD gear (0 reverse, 1 neutral). `torque_peak` is the torque peak's engine speed
 /// (rad/s), which the drive-slip controller reads.
 #[derive(Clone, Debug)]
 pub struct Curve {

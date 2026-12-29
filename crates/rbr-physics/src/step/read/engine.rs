@@ -1,3 +1,5 @@
+use rbr_recording::car::{Ratios, ShiftPoints};
+
 use crate::car_body::layout::scratch_at;
 use crate::vcu::layout::Def as VcuDef;
 
@@ -53,29 +55,30 @@ pub fn hud_engine_speed(runner: &Runner) -> f32 {
     state(runner, |s| s.engine(engine_state_speed, engine_state_speed))
 }
 
-/// The gearbox record after the step ([`rbr_recording::gearbox::Gearbox`]): the drive speed and the ratios.
-pub fn gearbox(runner: &Runner) -> rbr_recording::gearbox::Gearbox {
+/// The gears after the step: the drive state's `+0x384` times the definition's `+0xa54`, the term `CDrive::M5A10`
+/// (0x505a10) compares the engine speed over the gear's ratio with, and the definition's gear count and bands.
+pub fn gearbox(runner: &Runner) -> Ratios {
     use crate::engine_driveline::layout::{DriveDef, GearBand, WorkerDef};
     state(runner, |s| {
         let def = s.drive_objects().def;
         let drive_speed_key = s.drive().drive_speed_key;
         match s.held.and_then(|t| t.defs.drive(def)) {
-            Some(held) => rbr_recording::gearbox::Gearbox {
+            Some(held) => Ratios {
                 drive_speed: drive_speed_key * held.worker.ratio_gain,
                 count: held.accessors.gear_count,
-                ratios: std::array::from_fn(|g| held.bands[g].ratio),
+                gears: std::array::from_fn(|g| held.bands[g].ratio),
             },
-            None => rbr_recording::gearbox::Gearbox {
+            None => Ratios {
                 drive_speed: drive_speed_key * WorkerDef::load(&s.consts, def).ratio_gain,
                 count: DriveDef::load(&s.consts, def).gear_count,
-                ratios: std::array::from_fn(|g| GearBand::load(&s.consts, def, g as u32).ratio),
+                gears: std::array::from_fn(|g| GearBand::load(&s.consts, def, g as u32).ratio),
             },
         }
     })
 }
 
-/// The SHF1 record's shift points and rev limit: the VCU definition's up and down shifts and `RPMLimit`.
-pub fn shift_points(runner: &Runner) -> rbr_recording::shift::ShiftPoints {
+/// The shift points and the rev limit: the VCU definition's `Gear<N>Upshift` and `Gear<N>Downshift` and its `RPMLimit`.
+pub fn shift_points(runner: &Runner) -> ShiftPoints {
     let def = state(runner, |s| vcu_def(s));
-    rbr_recording::shift::ShiftPoints { up: def.gear_upshift_rpm, down: def.gear_downshift_rpm, limit: def.rpm_limit }
+    ShiftPoints { up: def.gear_upshift_rpm, down: def.gear_downshift_rpm, limit: def.rpm_limit }
 }

@@ -15,8 +15,8 @@
 use std::path::Path;
 
 use rbr_formats::data::Data;
+use rbr_recording::car::{CarState, Contact, Wheel};
 use rbr_recording::particles::CarDamage;
-use rbr_recording::sound::{Contact, Sound, Wheel};
 use rbr_sound::context::{Context, Group, Role};
 use rbr_sound::cues::{Cues, Step};
 use rbr_sound::data::CarBank;
@@ -63,12 +63,11 @@ fn render(bank: &CarBank, out: &Path, seconds: f32, inside: bool, scene: impl Fn
         let mut wheels = [Wheel { contact, strut_velocity: m.rough, ..Wheel::default() }; 4];
         [wheels[1].air_lost, wheels[1].rim_load] = m.flat;
         let Moment { speed, brake, handbrake, bodywork, .. } = m;
-        let sound = Sound { speed, wheels, brake, handbrake, bodywork, ..Sound::default() };
-        let car = [m.x, 0.0, 0.0];
+        let car = CarState { speed, wheels, brake, handbrake, bodywork, ..CarState::default() };
         let listener = if inside { [m.x, 0.0, 1.0] } else { [m.x - 6.0, 0.0, 2.0] };
-        let view = Scene { listener, car, inside, velocity: [m.speed, 0.0, 0.0], ..Scene::default() };
+        let view = Scene { listener, car: [m.x, 0.0, 0.0], inside, velocity: [m.speed, 0.0, 0.0], ..Scene::default() };
         let (impacts, context) = (&m.impacts[..], &m.context);
-        let at = Step { sound: &sound, impacts, scene: &view, context, sky: m.sky, dt: DT };
+        let at = Step { car: &car, impacts, scene: &view, context, sky: m.sky, dt: DT };
         let distance = if inside { 1.0 } else { 6.3 };
         mixer.apply(&[
             Command::Inside(inside),

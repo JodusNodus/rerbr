@@ -1,4 +1,4 @@
-//! The camera record `rbr-standalone --live` writes after each frame's DMG1 record (a tagged record: tag, u32 length,
+//! The camera record `rbr-standalone --live` writes after each frame (a tagged record: tag, u32 length,
 //! body), which the viewer's start camera follows. Little-endian body:
 //!
 //! ```text
