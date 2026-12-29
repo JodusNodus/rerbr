@@ -26,13 +26,13 @@ const NONE: f32 = f32::NEG_INFINITY;
 const TOP: f32 = 4200.0;
 /// The four wheels together at [`ROAD_SPEED`], by ground: dB in the mix per band.
 const TARMAC: [f32; 5] = [-17.0, -35.0, -37.0, -47.0, NONE];
-const LOOSE: [f32; 5] = [-14.5, NONE, -31.0, -37.0, -17.5];
+const LOOSE: [f32; 5] = [-14.5, NONE, -32.0, -38.5, -17.5];
 const SNOW: [f32; 5] = [-20.0, -23.0, -33.0, -40.0, NONE];
 const ROAD_SPEED: f32 = 28.0;
 /// Each band rises with this power of the speed.
 const ROAD_POWER: [f32; 5] = [1.0, 1.3, 1.5, 1.8, 1.3];
 /// A slide adds this much of a rolling road's level for each m/s, on tarmac and on loose ground.
-const SCRUB: [f32; 2] = [0.05, 0.12];
+const SCRUB: [f32; 2] = [0.05, 0.04];
 /// The most a slide makes of it: a locked wheel at speed drowned the engine, where the loudest hundredth of 31 gravel cabins
 /// is 3 to 5 dB over their middle.
 const SCRUB_MOST: f32 = 2.0;
@@ -153,16 +153,22 @@ const GEAR: f32 = -17.0;
 /// A gear's shunt through the body, as a strut's change, m/s.
 const SHUNT: f32 = 0.08;
 
-/// Hits a second at one wheel on loose ground at [`ROAD_SPEED`], from the smallest that count up; a slide throws more
-/// ([`THROWN`] for each m/s), snow a few of its ice.
+/// Hits a second at one wheel on loose ground with its [`tread`] at [`ROAD_SPEED`], from the smallest that count up; a slide
+/// throws more ([`THROWN`] for each m/s), snow a few of its ice.
 const STONES: f32 = 55.0;
-const THROWN: f32 = 0.09;
+const THROWN: f32 = 0.045;
 const ICE: f32 = 0.3;
+
+/// How fast a wheel works the ground, m/s: loose ground flies at its tread's speed, not the car's, so wheels that spin on the
+/// start line throw stones at once.
+fn tread(wheel: &Wheel) -> f32 {
+    wheel.speed + wheel.slide * (wheel.loose + wheel.snow)
+}
 
 /// The stones a wheel throws in a second.
 pub(super) fn thrown(wheel: &Wheel) -> f32 {
-    let Wheel { speed, slide, loose, snow, .. } = *wheel;
-    STONES * ((speed / ROAD_SPEED) * (1.0 + THROWN * slide)).min(3.0) * (loose + ICE * snow)
+    let Wheel { slide, loose, snow, .. } = *wheel;
+    STONES * ((tread(wheel) / ROAD_SPEED) * (1.0 + THROWN * slide)).min(3.0) * (loose + ICE * snow)
 }
 
 /// How much bigger than the smallest a stone is ([`THINNING`]).
@@ -395,12 +401,13 @@ impl Corner {
     fn aim(&mut self, wheel: &Wheel, rate: f32) {
         let Wheel { speed, slide, loose, snow, strut } = *wheel;
         let tarmac = (1.0 - loose - snow).max(0.0);
-        let scrub = (1.0 + slide * (SCRUB[0] * tarmac + SCRUB[1] * (loose + snow))).min(SCRUB_MOST);
+        let scrub = 1.0 + slide * (SCRUB[0] * tarmac + SCRUB[1] * (loose + snow));
         for (band, gain) in self.road.gains.iter_mut().enumerate() {
             let power = [(tarmac, TARMAC), (loose, LOOSE), (snow, SNOW)].map(|(s, l)| s * level(l[band]).powi(2));
             let ground = power.iter().sum::<f32>().sqrt() / 2.0;
             // The four wheels are apart, so each has half the level.
-            gain.target = ground * (speed / ROAD_SPEED).min(1.8).powf(ROAD_POWER[band]) * scrub;
+            let rolling = |speed: f32| (speed / ROAD_SPEED).min(1.8).powf(ROAD_POWER[band]);
+            gain.target = ground * (rolling(tread(wheel)) * scrub).min(rolling(speed).max(1.0) * SCRUB_MOST);
         }
         self.rate = thrown(wheel);
         let jolt = (strut - self.strut).clamp(-THUMP_MOST, THUMP_MOST);
@@ -486,6 +493,21 @@ mod tests {
         let peak = thrown.iter().fold(0.0f32, |m, s| m.max(s.abs())) / level(0.0);
         assert!(20.0 * peak.log10() > db(&thrown) + 15.0);
         assert!(thrown.iter().all(|s| s.is_finite()));
+    }
+
+    #[test]
+    fn wheels_that_spin_on_the_line_throw_stones() {
+        let wheel = |speed, slide, loose| Wheel { speed, slide, loose, ..Wheel::default() };
+        assert!(thrown(&wheel(2.0, 13.0, 1.0)) > 0.7 * thrown(&wheel(ROAD_SPEED, 0.0, 1.0)));
+        assert!(thrown(&wheel(2.0, 0.0, 1.0)) < 0.1 * thrown(&wheel(ROAD_SPEED, 0.0, 1.0)));
+        assert_eq!(thrown(&wheel(2.0, 13.0, 0.0)), 0.0);
+        // The road under them roars too, and a locked wheel at speed does not drown the engine.
+        let road = |speed, slide| {
+            let step = Step { wheels: [wheel(speed, slide, 1.0); 4], ..Step::default() };
+            db(&second(step, [false, true, false, false]))
+        };
+        assert!(road(2.0, 13.0) > road(2.0, 0.0) + 10.0);
+        assert!(road(ROAD_SPEED, ROAD_SPEED) < road(ROAD_SPEED, 0.0) + 20.0 * SCRUB_MOST.log10() + 0.5);
     }
 
     #[test]

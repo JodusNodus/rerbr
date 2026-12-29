@@ -139,6 +139,9 @@ cars' road and wind too; the tyre loops added it again, as loud as the engine fr
   2026-12-29). Eight gravel drives of four cars had -9 -11 -14 dB of the whole at 1, 2, 4 kHz, now -13 -15 -20; eight gravel cabins -14 -17 -23 (medians). The
   noise between the engine's lines at 1 kHz: -9.5, now -14.5 (real -14.7). A steady hiss hid the stones: 2 to 3 stood out a second, now 8 (real 6 to 12, `stones.py`),
   and the octaves over 2 kHz flutter as the clips' do. Gravel is 1.5 LU quieter, tarmac and snow as they were.
+- Loose ground flies at the tread's speed, not the car's (`cabin.rs` `tread`, 2026-12-29). Wheels spin at 11 to 18 m/s for 1.5 s off a gravel line, and threw no
+  stones: 2 and 4 kHz stood 5 and 7 dB under the drive's level 5 to 13 s on, in seven clear launches at 0 and +2 (some of it a camera's gain, up after the quiet wait).
+  Now 4 and 6 under in the first 0.8 s, 2 and 3 in the next (4 and 5 before).
 - Snow: a ground whose first material is snow is all snow here. 1.02's table has its Arctic road at an eighth of snow and the rest gravel
   (its loops' blend), which threw a gravel road's stones on it. On two Arctic drives of the autopilot (205, Sierra) the noise under the
   engine is -14 -12 -13 -16 -22 dB at 250 Hz to 4 kHz, in 11 snow clips -13 -11 -11 -15 -21. Ice hits at 0.3 of the stones' rate: the clips
