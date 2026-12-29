@@ -213,16 +213,23 @@ cars' road and wind too; the tyre loops added it again, as loud as the engine fr
   Its filters start at the sound's own first sample: from nothing, a cut to an outside camera ticked 8 to 15 dB over an idling engine.
 - Outside the engine gets its top back (`Open::bare`), as the loops are brought to a cabin's: in ten spectators' clips (`tone.py`) a passing
   car has -15 -18 -25 dB of the whole at 2, 4, 8 kHz, ours had -16 -22 -28, now -15 -19 -24; 250 Hz to 1 kHz agree within 2 dB.
-- Outside the engine's notes stand out of the noise (`engine::clear_outside`, `open::TYRES`): in seven clips (`exhaust.py`, 74 passes) what lies between
+- Outside the engine's notes stand out of the noise (`engine::clear_outside`): in seven clips (`exhaust.py`, 74 passes) what lies between
   them is -12 -12 -13 -17 -18 -20 dB of the whole in the bands from 177 354 707 1414 2000 2828 Hz; ours had -11 -9 -9 -16 -18 -21, now -12 -11 -12
-  -18 -19 -21: the `ext` loops keep less of their recording's noise from 177 Hz to 4 kHz and the tyres get a low-pass at 450 Hz. The notes' own levels fitted,
+  -18 -19 -21: the `ext` loops keep less of their recording's noise from 177 Hz to 4 kHz. The notes' own levels fitted,
   and outside the cylinders hardly differ, in the clips and in ours. The thin lines round 4 kHz of three clips are a Rally2's gears (two) and
   a horn: nothing of the engine's is missing there.
-- Snow from outside is our own noise (`open.rs` `SNOW`), and 1.02's loops are silent for a wheel on snow (`cabin::mute_outside`): they are a rumble under 350 Hz that
-  no pass has. In nine snow clips what lies between the engine's notes is -16 -11 -12 -17 -18 -22 -23 -27 dB of the whole in the bands from 177 354 707
-  1414 2000 2828 4000 5657 Hz; three drives had -11 -10 -12 -19 -17 -19 -23 -26, now -14 -11 -12 -18 -16 -18 -22 -27. The engine makes most of that, so the snow lies
-  well under it. Thrown ice falls into the snow without a sound. Measure our passes from 12 s on: the spoken countdown reads as one.
-  Gravel and tarmac still play 1.02's loops outside.
+- The road from outside is our own noise too (`open.rs` `TARMAC`, `LOOSE`, `SNOW`); the tyres' loops, ours and 1.02's, are heard with `--retail` alone, but for a tenth of
+  the squeal (`cabin::mute_tyres`). They put a rumble under the car that no recorded pass has. What lies between the engine's notes, dB of the whole in the bands from 177 354
+  707 1414 2000 2828 4000 5657 Hz (`exhaust.py`, medians):
+
+  | ground | real | with the loops | now |
+  | --- | --- | --- | --- |
+  | gravel (5 clips, our 11 drives) | -12 -12 -13 -17 -18 -20 -23 -28 | -10 -9 -11 -16 -17 -19 -20 -24 | -13 -11 -11 -15 -16 -18 -19 -23 |
+  | tarmac (4, 3) | -15 -14 -11 -16 -19 -23 -23 -27 | -9 -7 -9 -13 -16 -20 -19 -25 | -15 -11 -10 -12 -15 -19 -17 -23 |
+  | snow (9, 3) | -16 -11 -12 -17 -18 -22 -23 -27 | -11 -10 -12 -19 -17 -19 -23 -26 | -14 -11 -12 -18 -16 -18 -22 -27 |
+
+  What is still too much over 1.4 kHz is the engine's: tarmac has it with no tyre at all. So tarmac's own level is a guess, 5 dB under studs. The stones land 4 dB quieter
+  than before (they made -20 of 4 and 8 kHz on gravel); ice falls into the snow without a sound. Measure our passes from 12 s on: the spoken countdown reads as one.
 - Room (2026-12-28; user: it sounds like a microphone at its limit). It was ours, not the recordings': the mixer's limiter held three
   Theux drives down by over 1 dB 33 to 42 % of the time and ducked by over 3 dB 30 to 45 times a minute, half back after 65 ms, which is what a
   camera does. Now 1 to 2 % and 0 to 3 times, back after 10 ms, at 1.5 to 2 LU less. Four causes: a stone's bands varied by up to

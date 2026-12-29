@@ -13,10 +13,10 @@ use crate::cabin::{Step, Wheel};
 /// distance: as a point in the open falls by 1, less for the ground and the trees that throw it back.
 pub(super) const NEAR: f32 = 7.0;
 const FALL: f32 = 0.8;
-/// The tyres' low-pass, Hz: as loud as the engine at 1 kHz they hid its notes, which stand out as a real car goes by.
-pub(super) const TYRES: f32 = 450.0;
-/// Snow under the car, dB in the mix per band as the cabin's: a pass has little of it under the engine, and nothing of the
-/// rumble under 350 Hz that 1.02's loops of it are.
+/// The road under the car by ground, dB in the mix per band as the cabin's. In the recordings beside a road the engine hides nearly
+/// all of it: gravel alone adds a rumble. How far tarmac lies under the engine is a guess, 5 dB under studs.
+const TARMAC: [f32; 5] = [NONE, -42.0, -37.0, -40.0, NONE];
+const LOOSE: [f32; 5] = [NONE, -30.0, -35.0, -40.0, NONE];
 const SNOW: [f32; 5] = [NONE, -33.0, -34.0, NONE, NONE];
 /// One wheel's studs on tarmac at 28 m/s, dB, a guess: about 10 dB under the car as it passes. And where their top falls off, Hz.
 const STUDS: f32 = -36.0;
@@ -47,7 +47,7 @@ const GROUND: Metal = Metal {
     varied: VARIED,
 };
 /// The peak of the smallest stone's landing [`NEAR`] the camera, dB, and the seconds they fly.
-const LANDS: f32 = -31.5;
+const LANDS: f32 = -35.5;
 const FLIGHT: f32 = 0.45;
 /// A step, seconds, and the jump in the distance over one, m, that is a cut to another camera.
 const STEP: f32 = 0.007;
@@ -64,7 +64,7 @@ pub(super) struct Open {
     wait: f32,
     noise: Noise,
     ground: [Struck; 2],
-    snow: Hiss,
+    road: Hiss,
     studs: [Studs; 4],
     /// The tyres' own level, by the distance and the player's volume.
     tyres: Gain,
@@ -86,7 +86,7 @@ impl Open {
             wait: 1.0,
             noise: Noise(0x4d2a_91c3),
             ground: [0x1b56_c4e9, 0x68e3_1da4].map(|seed| Struck::new(rate, &GROUND, seed)),
-            snow: Hiss::new(rate, 0x2f6d_80b3),
+            road: Hiss::new(rate, 0x2f6d_80b3),
             studs: [0, 1, 2, 3].map(|k| Studs::new(rate, STUDS_TOP, 0x77e1_0b2f + 4409 * k)),
             tyres: Gain::default(),
             air: Default::default(),
@@ -104,20 +104,22 @@ impl Open {
         let more = step.wheels.iter().map(|w| thrown(&Wheel { snow: 0.0, ..*w })).sum::<f32>() * STEP;
         self.stones += more;
         self.loud += more * gain(distance) * volume;
-        for (band, (to, db)) in self.snow.gains.iter_mut().zip(SNOW).enumerate() {
-            let power = step.wheels.iter().map(|w| w.snow * rolled(w, band).powi(2)).sum::<f32>() / 4.0;
-            to.target = level(db) * power.sqrt();
+        for (band, to) in self.road.gains.iter_mut().enumerate() {
+            let [tarmac, loose, snow] = [TARMAC, LOOSE, SNOW].map(|road| level(road[band]).powi(2));
+            let ground = |w: &Wheel| (1.0 - w.loose - w.snow).max(0.0) * tarmac + w.loose * loose + w.snow * snow;
+            let power = |w: &Wheel| ground(w) * rolled(w, band).powi(2);
+            to.target = (step.wheels.iter().map(power).sum::<f32>() / 4.0).sqrt();
         }
         self.studs.iter_mut().zip(&step.wheels).for_each(|(studs, wheel)| studs.aim(wheel, STUDS));
         self.tyres.target = gain(distance) * volume;
     }
 
-    /// Adds the snow and the studs the car rolls on to the tyres' `layer`.
+    /// Adds the road and the studs to the tyres' `layer`.
     pub(super) fn roll(&mut self, layer: &mut [[f32; 2]]) {
         let [k, patch] = Hiss::rates(self.rate);
         for frame in layer {
             let studs: f32 = self.studs.iter_mut().map(|studs| studs.next(k)).sum();
-            let rolls = (self.snow.next(k, patch) + studs) * self.tyres.next(k);
+            let rolls = (self.road.next(k, patch) + studs) * self.tyres.next(k);
             *frame = frame.map(|s| s + rolls);
         }
     }
@@ -216,21 +218,24 @@ mod tests {
         assert!(power(&mut thrown_at(200.0), 0.3) < near / 20.0);
     }
 
-    /// Snow and studs are heard outside, quieter far off, and a studless tyre on tarmac adds nothing of its own.
+    /// Every ground and the studs are heard outside, quieter far off, gravel over tarmac.
     #[test]
-    fn snow_and_studs_are_heard_from_the_road() {
-        let rolls = |snow, studs, distance: f32| {
+    fn the_road_is_heard_from_beside_it() {
+        let rolls = |wheel: Wheel, distance: f32| {
             let mut open = Open::new(RATE);
-            let wheel = Wheel { speed: 25.0, snow, studs, ..Wheel::default() };
             open.step(&Step { wheels: [wheel; 4], ..Step::default() }, distance, 1.0);
             let mut layer = vec![[0.0; 2]; RATE as usize];
             open.roll(&mut layer);
             layer.iter().map(|f| f[0].powi(2)).sum::<f32>() / layer.len() as f32
         };
-        for [snow, studs] in [[1.0, 0.0], [0.0, 1.0]] {
-            assert!(rolls(snow, studs, NEAR) > 10.0 * rolls(snow, studs, 75.0) && rolls(snow, studs, 75.0) > 0.0);
+        let tarmac = Wheel { speed: 25.0, ..Wheel::default() };
+        let gravel = Wheel { loose: 1.0, ..tarmac };
+        for wheel in [tarmac, gravel, Wheel { snow: 1.0, ..tarmac }] {
+            assert!(rolls(wheel, NEAR) > 10.0 * rolls(wheel, 75.0) && rolls(wheel, 75.0) > 0.0);
         }
-        assert_eq!(rolls(0.0, 0.0, NEAR), 0.0);
+        assert!(rolls(gravel, NEAR) > 2.0 * rolls(tarmac, NEAR));
+        assert!(rolls(Wheel { studs: 1.0, ..tarmac }, NEAR) > 2.0 * rolls(tarmac, NEAR));
+        assert_eq!(rolls(Wheel::default(), NEAR), 0.0);
     }
 
     #[test]

@@ -287,7 +287,7 @@ impl Models {
             let engine = self.engine.as_ref().filter(|_| self.fmod.as_ref().is_some_and(|f| f.in_step));
             let mut step = cabin::Step::new(car, self.car.synchro, engine);
             self.flats.step(&car.wheels, &mut step.wheels, STEP);
-            out.iter_mut().for_each(|c| if inside { cabin::mute(c) } else { cabin::mute_outside(c, &step.wheels) });
+            out.iter_mut().for_each(if inside { cabin::mute } else { cabin::mute_tyres });
             let mut cabin = Command::Cabin(step);
             self.fmod.iter().for_each(|f| f.mute(&mut cabin));
             out.push(cabin);
