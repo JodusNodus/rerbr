@@ -41,6 +41,10 @@ pub(crate) fn ramp([from, to]: [f32; 2], x: f32) -> f32 {
     ((x - from) / (to - from)).clamp(0.0, 1.0)
 }
 
+pub(crate) fn distance(a: [f32; 3], b: [f32; 3]) -> f32 {
+    (0..3).map(|i| (a[i] - b[i]).powi(2)).sum::<f32>().sqrt()
+}
+
 /// `level` moved toward `target` over a step of `dt` seconds with time constant `time`.
 pub(crate) fn follow(level: f32, target: f32, dt: f32, time: f32) -> f32 {
     level + (target - level) * (1.0 - (-dt / time).exp())

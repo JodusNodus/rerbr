@@ -849,7 +849,7 @@ impreza03 chase, 60 s each); now the install's bank has them all ("Ours for ever
 | `CabinWind` (cabin) | `cues::weather` | 30-160 km/h, over 1.02's wind voice |
 | `OutsideRain` | `cues::weather` | with rain, by the square root of its amount; silent in the car |
 | `Thunder` | `cues::weather` | heavy rain only: first after 15-45 s, then every 30-90 s, seeded |
-| `Forest` | `cues::weather` | the woods measure, 2 s follow; silent in rain or snow |
+| `Forest` | `cues::weather` | the woods measure, 2 s follow; silent in rain or snow; 12 dB down with the car within 15 m of the camera (none from 80 m) at 20 m/s (none under 3) |
 | `Spectators` | `cues::crowd` | each spectator group by size (12 full), camera distance (10-120 m) and the car's (15-70 m) |
 | `AirHorn`, `Cowbells` | `cues::crowd` | a pass (car within 45 m above 8 m/s) of 3 or more spectators: a quarter of the passes each, 2.5 s apart |
 | `Whistle`, `Shutter` | `cues::crowd` | a pass of a marshal: 3 in 8; of a photographer: 3 to 5 frames 0.16 s apart |
@@ -863,6 +863,12 @@ impreza03 chase, 60 s each); now the install's bank has them all ("Ours for ever
 - The loose panels are the user's perfect take, cut into six of its knocks (2026-12-29): as a loop it beat the same 17 knocks every 5 s
   whatever the road did. At 0.75 damage in the car, `rbr-sound --damage 0.75,0,0,0,0`: 1.5 to 4 knocks a second with their bounces, the loudest hundredth of
   25 ms windows 6 to 15 dB under the drive. A rim on tarmac (`--damage 0,0,4,0,0`) is 13 to 16 dB under it. No recording of either was found.
+- The place about the car (2026-12-29, the game's own mix from the viewer's `--video` of a tarmac drive, `--volumes` with and without the
+  surroundings, against 17 roadside clips): between cars the real place is 17 to 21 dB under a passing car (41 at most), its 4 and 8 kHz octaves
+  39 and 50 dB under. Our birds were 31 and 42 beside a car at full throttle, now 41 and 48. The spectators are 14 to 18 dB under a chase drive
+  at their loudest and 20 in the car: left.
+- The beds out on the stage (woods, spectators, rain: `LoopVoice::bed`) play in stretches from here and there in their recording, each
+  faded into the next over 0.4 s (2026-12-29): the woods' 14 s of birds came round some 20 times a stage in the same order.
 - Unknown: whether NGP's wheel or tyre status 4 is a flat tyre in the physics (the HUD shows "Lost"; the burst and
   the rim follow the HUD). No recording reaches it.
 - A 1.02 stage's `.lbs` has no spectator item, so its crowd cues are whistles and shutters only.

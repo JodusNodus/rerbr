@@ -20,7 +20,7 @@ use crate::extras::Extra;
 use crate::voice::Command;
 use crate::world::{distance_gain, pan};
 
-use super::{ramp, Step};
+use super::{distance, ramp, Step};
 
 const BED_SIZE: f32 = 12.0;
 const BED_MOST: f32 = 1.5;
@@ -40,10 +40,6 @@ const CLICKS: [u32; 2] = [3, 5];
 const CLICK_GAP: f32 = 0.16;
 const CLICK_RANGE: (f32, f32) = (3.0, 40.0);
 const CLICK_GAIN: f32 = 0.8;
-
-fn distance(a: [f32; 3], b: [f32; 3]) -> f32 {
-    (0..3).map(|i| (a[i] - b[i]).powi(2)).sum::<f32>().sqrt()
-}
 
 /// The crowd cues' state between steps.
 #[derive(Debug, Clone)]

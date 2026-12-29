@@ -7,13 +7,14 @@
 //! - Thunder ([`Extra::Thunder`]): in heavy rain only ([`THUNDER_RAIN`]), the first after [`THUNDER_FIRST`] s and
 //!   then every [`THUNDER_EVERY`] s, each at its own level and side, from the cue's own seeded numbers.
 //! - The woods ([`Extra::Forest`]): the bed of birds and air where the roadside is wooded (`Context::woods`),
-//!   followed over [`WOODS_TIME`] s; silent in rain or snow.
+//!   followed over [`WOODS_TIME`] s; silent in rain or snow. Birds do not sing on beside a rally car at speed: with it
+//!   within [`HUSH_NEAR`] of the camera and over [`HUSH_SPEED`] the bed falls to [`HUSHED`].
 
 use crate::engine::Rng;
 use crate::extras::Extra;
 use crate::voice::Command;
 
-use super::{follow, play, ramp, Step};
+use super::{distance, follow, play, ramp, Step};
 
 const WIND_KMH: [f32; 2] = [30.0, 160.0];
 const WIND_GAIN: f32 = 0.8;
@@ -26,6 +27,11 @@ const THUNDER_GAIN: [f32; 2] = [0.4, 1.0];
 const THUNDER_SIDE: f32 = 0.6;
 const WOODS_TIME: f32 = 2.0;
 const WOODS_GAIN: f32 = 0.7;
+/// The car hushes the woods over these m/s, wholly within the first of these metres from the camera and not at all past
+/// the second; what is left of them (12 dB down).
+const HUSH_NEAR: [f32; 2] = [15.0, 80.0];
+const HUSH_SPEED: [f32; 2] = [3.0, 20.0];
+const HUSHED: f32 = 0.25;
 
 /// The weather cues' state between steps.
 #[derive(Debug, Clone)]
@@ -70,7 +76,9 @@ impl Weather {
             });
         }
 
-        let woods = if at.sky.precipitation > 0.0 { 0.0 } else { at.context.woods.clamp(0.0, 1.0) };
+        let near = 1.0 - ramp(HUSH_NEAR, distance(at.scene.listener, at.scene.car));
+        let hush = 1.0 - (1.0 - HUSHED) * near * ramp(HUSH_SPEED, at.sound.speed.abs());
+        let woods = if at.sky.precipitation > 0.0 { 0.0 } else { at.context.woods.clamp(0.0, 1.0) * hush };
         self.woods = follow(self.woods, woods, at.dt, WOODS_TIME);
         let woods = if self.woods < 1e-3 { 0.0 } else { self.woods };
         out.push(play(Extra::Forest, WOODS_GAIN * woods, 1.0));
@@ -127,5 +135,19 @@ mod tests {
         };
         assert!(woods(Sky::default()) > 0.99 * WOODS_GAIN);
         assert_eq!(woods(Sky { cloud: 2, rain: 0.0, precipitation: 50.0 }), 0.0, "snow");
+    }
+
+    #[test]
+    fn a_car_at_speed_hushes_the_woods_about_it() {
+        let woods = |speed, away| {
+            let scene = Scene { car: [away, 0.0, 0.0], ..Scene::default() };
+            let (sound, context) = (Sound { speed, ..Sound::default() }, Context { woods: 1.0, ..Context::default() });
+            let mut weather = Weather::default();
+            let mut out = Vec::new();
+            (0..2000).for_each(|_| weather.step(&Step { dt: 0.01, ..step(&sound, &scene, &context) }, &mut out));
+            gain(&out[out.len() - 3..], Extra::Forest).unwrap()
+        };
+        assert!(woods(0.0, 6.0) > 0.99 * WOODS_GAIN && woods(30.0, 100.0) > 0.99 * WOODS_GAIN);
+        assert!((woods(30.0, 6.0) / WOODS_GAIN - HUSHED).abs() < 0.01);
     }
 }

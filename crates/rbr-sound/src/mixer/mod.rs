@@ -529,7 +529,13 @@ impl Mixer {
             rain: Rain::new(rate),
             cabin_rain: bank.glass.rain.each_ref().map(voice),
             banks,
-            extra_loops: (bank.extras.iter().filter(|(e, _)| e.def().looped).map(|(e, w)| (*e, voice(w)))).collect(),
+            extra_loops: (bank.extras.iter().filter(|(e, _)| e.def().looped))
+                .map(|(e, w)| match e.def().heard {
+                    // The woods, the people, the rain.
+                    Heard::World { .. } => (*e, LoopVoice::bed(Arc::new(seamless(w)), *e as u32 + 1)),
+                    _ => (*e, voice(w)),
+                })
+                .collect(),
             extra_shots: (bank.extras.iter())
                 .filter(|(e, _)| !e.def().looped)
                 .map(|(e, w)| (*e, Arc::new(w.clone())))

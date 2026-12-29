@@ -46,8 +46,8 @@ damage	kept	The damage calls: battery, steering, engine, brakes, water temperatu
 cabin_rattle	kept	Cockpit rattle on a rough road, 2 to 20 m/s, in the car only.	Your label: perfect (2026-12-13). Ours plays for everyone; 1.02's sample is not used.
 cabin_wind	kept	Air round the cabin, 30 to 160 km/h, in the car only, over 1.02's wind.	Your label: perfect (2026-12-13). Ours plays for everyone; 1.02's sample is not used.
 outside_rain	kept	Rain on the stage, from cameras outside the car, by the amount of rain.	Your label: perfect (2026-12-13). Ours plays for everyone; 1.02's sample is not used.
-forest	kept	Woods and their birds where the roadside is wooded; silent in rain or snow.	Your label: perfect (2026-12-13). Ours plays for everyone; 1.02's sample is not used.
-spectators	kept	Each group of spectators, by size and distance.	Your label: perfect (2026-12-13). Ours plays for everyone; 1.02's sample is not used.
+forest	kept	Woods and their birds where the roadside is wooded; silent in rain or snow. Hushed by 12 dB beside a car at speed, and never twice in the same order (2026-12-29).	Your label: perfect (2026-12-13). Ours plays for everyone; 1.02's sample is not used.
+spectators	kept	Each group of spectators, by size and distance. Never twice in the same order (2026-12-29).	Your label: perfect (2026-12-13). Ours plays for everyone; 1.02's sample is not used.
 rim_tarmac	kept	A lost wheel's rim on tarmac, by wheel speed.	Your label: perfect (2026-12-13). Ours plays for everyone; 1.02's sample is not used.
 loose_panel1	unjudged	A knock of a damaged panel, as the wheels jolt the car.	Cut from the take you labelled perfect (2026-12-13), whose loop repeated every 5 s; not heard since.
 loose_panel2	unjudged	A knock of a damaged panel, as the wheels jolt the car.	Cut from the take you labelled perfect (2026-12-13), whose loop repeated every 5 s; not heard since.
