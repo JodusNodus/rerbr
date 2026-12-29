@@ -123,6 +123,38 @@ Other stage and tyre reports used in the table include [Finland](https://press.p
 [Monte Carlo](https://press.pirelli.com/rallye-monte-carlo-ogier-and-soft-tyres-dominate-an-unprecedented-race/)
 and [Spain 2018](https://news.motorsport.michelin.com/en/articles/Loeb-Citroen-and-Michelin-return-to-their-winning-ways).
 
+## Tyre utilisation on the car (Physical 0.1.59)
+
+[Per-wheel results](../data/tyre-utilisation.csv) for the same 340 pairs as [the rig](../data/tyre-corners.csv).
+The rig's `rig_side` isolates the reference tyre. Here the 2021 i20 Coupe WRC keeps its tarmac variant, sizes and
+default setup throughout. A left steering ramp at 60 km/h adds 8% lock per second to 65%. Each row averages
+the six samples spanning 0.49 s with the highest absolute mean body lateral g, chosen before CSV rounding.
+Slides count. The WRC GPS passes lack wheel loads and forces for a direct comparison.
+
+- Every 98 ms, `rig::capacity` takes the brush just before contact with that wheel's load, camber, speed, surface,
+  pressure, temperature and wear. On fresh copies it sweeps slip ratio from −1 to +1 and slip angle through ±45°.
+  Each held slip gets 2 s of the exponential carcass solution in one step, before heat updates. Intersect the
+  49 × 49 grid of force vectors with the ray through the actual (forward, left) force. The furthest crossing
+  estimates the peak for that mix of drive or braking and cornering. Includes gravel displacement, excludes
+  rolling moment and water drag. All 340 side peaks matched the held rig at 4 kN and 60 km/h within 0.64%.
+  A 97 × 97 grid shifted peaks by at most 0.65% across seven force directions per pair there.
+- `force_per_load` and `peak_per_load` sum actual magnitudes and directional peaks respectively over summed load.
+  The percentages divide summed actual by summed peak for each wheel, axle and car. Airborne wheels contribute
+  neither. Transients and grid resolution can put a reading above 100%. Low use can mean little demand or a slide
+  past the peak. Check slip and `slide` (whole patch sliding from 1). The four peaks need not be attainable together.
+- With dry tarmac tyres the i20 used 99% front and 79% rear on dry tarmac (37), 99% and 95% on shallow dry
+  gravel (49). On 49 the 0.801 g peak took 13.6° body sideslip. The checks' Golf on its own tarmac setup used
+  98% and 82% there at 0.778 g. Changing only the i20's front diff to open raised its peak on 37 from 1.182
+  to 1.222 g and lowered it on 49 to 0.778 g. Disconnecting only the front bar gave 1.211 and 0.806 g.
+  A wheel's spare capacity alone cannot identify the part causing the split.
+- Wet tyres on 39 against dry tyres on 37 gave 0.803 of the reference side peak and 0.818 of the i20's lateral g.
+  Total utilisation barely changed (88.9% wet, 88.7% dry). In this test most of the gap is already in the tyres
+  and ground. The Spanish passes above differ in speed, line and water.
+
+Run `cargo run --release -p rerbr-car-physics --example tyre_use -- --summary "$(scripts/checks-car.sh)/car.json" tarmac rally-tarmac-dry 49 ramp-steer,60,0.08,0.65`.
+Omit `--summary` for the trace. Substitute a spec or unpacked NGP pack directory and optionally append a setup
+name. The family selects the car variant independently of the tyre and material.
+
 ## Studded tyres on snow
 
 Rally1 cars in Sweden 2022 and 2023 (`~/rerbr-dev/hunt-analysis/scripts/snow_places.py`), with the drivers' and the
