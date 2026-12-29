@@ -1,126 +1,30 @@
-//! One route to a BTB stage folder: drawn tiles, collision, driveline, timing, calls, spawn, `track.ini`. The input is
-//! already in the stage's world (z up, `frame::world`) and in the BTB mesh's winding; the files are those
-//! `rbr_ac_tracks`' AC conversion writes, through `rbr_btb_writer`: the mesh, texture and pacenote writers.
+//! One route to a BTB stage folder: what DiRT Rally's stages have of their own in the shared build
+//! ([`rbr_btb_writer::convert`]).
 use crate::surface;
 pub use rbr_btb_writer::assembly::Corners;
-use rbr_btb_writer::assembly::{collision_meshes, mesh, snap_to_ground, Builder, Course};
 use rbr_btb_writer::bank::TextureZip;
-use rbr_btb_writer::corridor::{ground_near, Corridor};
-use rbr_btb_writer::ini;
-use rbr_btb_writer::materials::{self, Extras, Layers};
-use rbr_btb_writer::objects::Objects;
-use rbr_btb_writer::stage::{publish, Destination};
-use rbr_btb_writer::{
-    control::Control,
-    geometry::{Grid, Triangle, FAR_REACH, SCENERY_CELL},
-    pacenotes,
-    road::Line,
+use rbr_btb_writer::convert::{self, Game};
+pub use rbr_btb_writer::convert::{
+    Input, Instanced, Layers, Material, Model, Options, Placed, Report, GRID_BEHIND, SEAM_BEHIND,
 };
+use rbr_btb_writer::pacenotes::{self, Note};
+use rbr_btb_writer::road::Line;
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 /// The file a conversion leaves in its stage's folder: what it was made from. It marks the stage as one of ours.
 pub const CONVERSION_FILE: &str = "dr-conversion.json";
 
-/// A drawn material: its `materials.ini` section and the DDS it draws.
+/// What a route brings besides its course and scenery.
 #[derive(Default)]
-pub struct Material {
-    pub name: String,
-    /// The diffuse texture as a DDS file; `None` draws a flat grey.
-    pub dds: Option<Vec<u8>>,
-    /// Drawn with alpha (foliage, decals).
-    pub transparent: bool,
-    /// How far it is drawn, metres; `None` for the stage's default (`lod` for alpha, ReRBR's far plane otherwise).
-    /// Props are small: they are drawn as far as their size holds.
-    pub range: Option<f64>,
-    /// From how far it is drawn, metres (the far ground, `LOW`); props take theirs from [`Instanced::lod_in`].
-    pub lod_in: f64,
-    /// The ground the renderer sums per pixel (`ReRbrLayer*`): `dds` stays the fallback of a reader without them.
-    pub layers: Option<crate::shade::Layers>,
-    /// The normal map (`TNormalMap`) and the specular map (`TSpecularMap`) of a prop, as DDS files.
-    pub normal: Option<Vec<u8>>,
-    pub specular: Option<Vec<u8>>,
-    /// Ground the grass may grow on (`ReRbrGrass=1`, where the stage has [`Input::grass`]): the cover map decides where.
-    pub grows: bool,
-    /// The side of the tile this material's baked triangles are written in, metres (a wide ground tile is one
-    /// draw); 0 takes the scenery cell ([`SCENERY_CELL`]).
-    pub cell: f64,
-    /// `ReRbrLight`'s ambient and diffuse factors (a far billboard's, [`crate::import::BILLBOARD_LIGHT`]).
-    pub light: Option<[f32; 2]>,
-}
-
-impl Material {
-    /// The section's bump and highlight: the maps go into the bank, the highlight is ReRBR's own constant.
-    fn extras(&self, bank: &mut TextureZip) -> Result<Extras, String> {
-        let mut put = |dds: &Option<Vec<u8>>| dds.as_ref().map(|d| bank.put(d.clone(), "dds")).transpose();
-        let (normal, specular) = (put(&self.normal)?, put(&self.specular)?);
-        let highlight = specular.is_some().then_some(HIGHLIGHT);
-        Ok(Extras { normal, specular, highlight, light: self.light, ..Extras::default() })
-    }
-}
-
-/// `(SpecularColor, SpecularPower)` of a prop with a specular map: the maps hold the intensity, the shader's own
-/// constants are not on disk.
-const HIGHLIGHT: (f32, f32) = (0.5, 40.);
-
-/// A prop or tree's mesh in its own space, written once as a model (`Objects/dr_<n>.x`) and drawn by its placements. The
-/// triangles are in the stage's world axes (as [`Input::drawn`]) about the model's origin; `material` is the index
-/// into `materials`.
-pub struct Model {
-    pub triangles: Vec<Triangle>,
-    pub material: u32,
-}
-
-/// The placements of models that share them: one `.xform` of row-major Direct3D matrices (`rbr_btb::scene::place_point`),
-/// in the BTB mesh's axes about the stage's world origin (the stage subtracts its own origin), one object per model.
-pub struct Placed {
-    pub models: Vec<usize>,
-    pub matrices: Vec<[f32; 16]>,
-}
-
-/// Props and trees drawn as instances (`ReRbrInstanced=1`).
-#[derive(Default)]
-pub struct Instanced {
-    pub models: Vec<Model>,
-    pub placed: Vec<Placed>,
-    /// Materials drawn only from this far, metres (a far level over the model's range); the others from 0.
-    pub lod_in: BTreeMap<u32, f64>,
-}
-
-/// A route ready to write, in the stage's world.
-pub struct Input {
+pub struct Source {
     /// Of DiRT Rally 2.0 (an archive), not DiRT Rally (loose files).
     pub dirt2: bool,
     /// The route folder it comes from, and its id (`greece/ghymno_rally_01/route_0`).
     pub source: PathBuf,
     pub route: String,
-    pub title: String,
-    pub country: Option<&'static str>,
-    /// Latitude and longitude of the venue, `track.ini`'s own keys, where the country's default is far off.
-    pub place: Option<[f64; 2]>,
-    /// The road's centre line with its width, covering the start and finish with their margins.
-    pub line: Line,
-    /// The timed length the game gives it, metres.
-    pub length: f64,
-    /// Arc lengths on `line`.
-    pub start: f64,
-    pub finish: f64,
-    pub splits: Vec<f64>,
-    /// The codriver's calls ([`pacenotes`]); the corners graded from the line when there are none.
+    /// The codriver's calls ([`crate::pacenotes`]); the corners graded from the line when there are none.
     pub calls: Vec<crate::route::Call>,
-    /// A rallycross lap: `line` is a closed ring that starts at the lap line (the spawn), `start..finish` is
-    /// one lap of it and `splits` are arc lengths from its start.
-    pub circuit: bool,
-    pub materials: Vec<Material>,
-    /// Drawn triangles, `material` the index into `materials`.
-    pub drawn: Vec<Triangle>,
-    /// The layers' own coordinates and weights of the first drawn triangles (the terrain's), for the materials with
-    /// [`Material::layers`]: their `Triangle::uv` is the atlas.
-    pub layer: Vec<Corners>,
-    /// The props and trees drawn as instances.
-    pub instanced: Instanced,
-    /// Collision triangles, `material` the RBR surface id ([`surface::Surface::Default`] already resolved).
-    pub collision: Vec<Triangle>,
     /// Where the surfaces came from, for the conversion file (`"track.jpk"`, or the drawn terrain's fallback).
     pub collision_source: &'static str,
     /// Surface counts by source code, for the conversion file.
@@ -136,50 +40,6 @@ pub struct Input {
 /// Metres a texel of the grass cover map is wide.
 const COVER_TEXEL: f64 = 2.;
 
-pub struct Options {
-    pub out: PathBuf,
-    pub name: String,
-    pub draw_corridor: f64,
-    pub collision_corridor: f64,
-    pub lod: f64,
-    pub replace: bool,
-    pub control: Control,
-}
-
-#[derive(Debug)]
-pub struct Report {
-    pub folder: PathBuf,
-    pub length: f64,
-    pub physics: &'static str,
-    /// Triangles written (baked tiles, and each instanced model once).
-    pub drawn_triangles: usize,
-    /// Triangles the instances draw when all are in view.
-    pub instanced_triangles: usize,
-    pub collision_triangles: usize,
-    pub textures: usize,
-    pub max_cell_vertices: usize,
-}
-
-/// Writes `input` to `options.out/options.name`, through a staging folder: a failed or cancelled conversion leaves
-/// nothing, a replaced one is swapped in whole.
-pub fn convert(input: &Input, options: &Options) -> Result<Report, String> {
-    let name = Path::new(&options.name);
-    if options.name.is_empty() || name.components().count() != 1 || name.file_name().is_none() {
-        return Err("--name must be one folder name".into());
-    }
-    rbr_btb_writer::stage::check_distances(options.draw_corridor, options.collision_corridor, options.lod)?;
-    let to = Destination {
-        out: &options.out,
-        name: &options.name,
-        replace: options.replace,
-        marker: CONVERSION_FILE,
-        prefix: "dr",
-        replaces: "this converter made",
-    };
-    let (report, folder) = publish(&to, |staging| build(input, options, staging))?;
-    Ok(Report { folder, ..report })
-}
-
 /// The stage's `settings.ini`: the sun and the renderer's own air, north the stage's +z (as for AC's frame). The
 /// bakes carry DiRT Rally's own ambient, so the clear sky's blue is kept only in part (`sky_tint`).
 const SETTINGS_INI: &str =
@@ -192,261 +52,82 @@ fn settings_ini(lighting: Option<&crate::lighting::Lighting>, grade: Option<&str
     format!("{SETTINGS_INI}{}{grade}", lighting.map(crate::lighting::Lighting::ini).unwrap_or_default())
 }
 
-/// Where the car stands: the start grid's first slot, 3.7 m behind the start line on every rally route's grid.
-pub(crate) const GRID_BEHIND: f64 = 3.7;
-/// A circuit's car stands this far past the lap line (the ring's seam): on the seam itself a first step's progress can
-/// come out just behind it, and the next step would count a lap.
-pub(crate) const SEAM_BEHIND: f64 = 1.;
-
-fn build(input: &Input, options: &Options, folder: &Path) -> Result<Report, String> {
-    let control = &options.control;
-    let Course { mut line, start, finish, from, origin } =
-        Course::new(&input.line, input.start, input.finish, input.circuit);
-    let draw = Corridor::new(&line, options.draw_corridor, 100.);
-    let collide = Corridor::new(&line, options.collision_corridor, 25.);
-
-    // Collision first: the driveline's heights, the stage's physics and the spawn come from it.
-    let collision: Vec<&Triangle> = input.collision.iter().filter(|t| collide.contains(&t.pos)).collect();
-    if collision.is_empty() {
-        return Err("no collision near the course".into());
+impl Game for Source {
+    fn marker(&self) -> &'static str {
+        CONVERSION_FILE
     }
-    let ground = Grid::new(collision.clone(), 4.);
-    let (missing, along) = snap_to_ground(&mut line, &ground);
-    if missing > line.points.len() / 100 {
-        return Err(format!("{missing}/{} driveline points have no collision within 3 m", line.points.len()));
+
+    fn prefix(&self) -> &'static str {
+        "dr"
     }
-    let physics = surface::physics(along.iter().copied());
-    control.say(&format!("physics={physics}; {missing}/{} driveline points without ground", line.points.len()));
-    let (spawn, heading) = {
-        let (p, tangent) = line.sample(if input.circuit { SEAM_BEHIND } else { (start - GRID_BEHIND).max(0.) });
-        let (z, _) = ground_near(&ground, p).ok_or("no ground under the start position")?;
-        ([p[0], p[1], z], tangent)
-    };
-    drop(ground);
 
-    let mut objects = Objects::new(&folder.join("Objects.zip"), "dr")?;
-    let mut bank = TextureZip::new(&folder.join("Textures.zip"))?;
-    let (mut sections, mut names) = (String::new(), Vec::new());
+    fn credits(&self) -> [String; 3] {
+        let game = if self.dirt2 { "DiRT Rally 2.0" } else { "DiRT Rally" };
+        [
+            format!("Codemasters ({game})"),
+            format!("{game} local conversion"),
+            format!("Converted locally from {}", self.route),
+        ]
+    }
 
-    // The grass: the cover map over the drawn ground, the tufts' atlas and the `[ReRbrGrass]` section that names them.
-    let grade = input.grade.as_ref().map(|png| bank.put(png.clone(), "png")).transpose()?;
-    let mut settings = settings_ini(input.lighting.as_ref(), grade.as_deref());
-    if let Some(grass) = &input.grass {
-        let drawn = input.drawn.iter().filter(|t| draw.contains(&t.pos)).flat_map(|t| t.pos);
-        let rect = drawn.fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |r, p| {
-            [
-                r[0].min(p[0] - origin[0]),
-                r[1].min(p[1] - origin[1]),
-                r[2].max(p[0] - origin[0]),
-                r[3].max(p[1] - origin[1]),
-            ]
+    fn provenance(&self) -> serde_json::Map<String, serde_json::Value> {
+        let own = serde_json::json!({
+            "source": self.source, "route": self.route, "collision_source": self.collision_source,
+            "surface_triangles": self.surface_counts,
         });
-        if rect[2] > rect[0] && rect[3] > rect[1] {
-            let rect = [rect[0].floor(), rect[1].floor(), rect[2].ceil(), rect[3].ceil()];
-            let cover = grass.grass.cover(rect, origin, COVER_TEXEL);
-            let cover = bank.put(cover.png()?, "png")?;
-            let atlas = bank.put(grass.tufts.atlas.clone(), "dds")?;
-            settings.push('\n');
-            settings.push_str(&grass.tufts.section(&atlas, &cover, rect));
+        own.as_object().cloned().unwrap_or_default()
+    }
+
+    fn physics(&self, along: Vec<(u8, f64)>) -> &'static str {
+        surface::physics(along)
+    }
+
+    fn weathers(&self, id: u8) -> [u8; 3] {
+        surface::weathers(id)
+    }
+
+    fn calls(&self, line: &Line, start: f64, finish: f64) -> Vec<Note> {
+        if self.calls.is_empty() {
+            pacenotes::notes(&line.points, &line.at, start, finish)
+        } else {
+            crate::pacenotes::notes(&self.calls, &line.points, &line.at, start, finish)
         }
     }
 
-    // Drawn: each material's triangles in the draw corridor, by ReRBR's scenery cell.
-    let mut tiles = BTreeMap::<(usize, (i64, i64)), Builder>::new();
-    for (i, t) in input.drawn.iter().enumerate().filter(|(_, t)| draw.contains(&t.pos)) {
-        let material = t.material.unwrap_or(0) as usize;
-        let side = match input.materials[material].cell {
-            side if side > 0. => side,
-            _ => SCENERY_CELL,
+    fn settings(
+        &self,
+        bank: &mut TextureZip,
+        area: &dyn Fn() -> Option<[f64; 4]>,
+        origin: [f64; 2],
+    ) -> Result<String, String> {
+        let grade = self.grade.as_ref().map(|png| bank.put(png.clone(), "png")).transpose()?;
+        let mut settings = settings_ini(self.lighting.as_ref(), grade.as_deref());
+        // The grass: the cover map over the drawn ground, the tufts' atlas and the `[ReRbrGrass]` section that names them.
+        let Some((grass, rect)) = self.grass.as_ref().zip(self.grass.as_ref().and_then(|_| area())) else {
+            return Ok(settings);
         };
-        let cell = |k: usize| (((t.pos[0][k] + t.pos[1][k] + t.pos[2][k]) / 3. - origin[k]) / side).floor() as i64;
-        let layers = input.materials[material].layers.as_ref();
-        let tile = tiles
-            .entry((material, (cell(0), cell(1))))
-            .or_insert_with(|| Builder::shaded(layers.map_or(0., |l| l.period)));
-        tile.add(t, layers.and(input.layer.get(i)), origin, true);
+        let cover = bank.put(grass.grass.cover(rect, origin, COVER_TEXEL).png()?, "png")?;
+        let atlas = bank.put(grass.tufts.atlas.clone(), "dds")?;
+        settings.push('\n');
+        settings.push_str(&grass.tufts.section(&atlas, &cover, rect));
+        Ok(settings)
     }
-    let mut section_of = BTreeMap::new();
-    let mut drawn_triangles = 0;
-    let (mut instanced_triangles, mut model_triangles) = (0, 0);
-    for (i, placed) in input.instanced.placed.iter().enumerate() {
-        control.check()?;
-        let xform = format!("dr_x{i}");
-        let bytes: Vec<u8> = placed
-            .matrices
-            .iter()
-            .flat_map(|m| {
-                let mut m = *m;
-                (m[12], m[14]) = (m[12] - origin[0] as f32, m[14] - origin[1] as f32);
-                m.map(f32::to_le_bytes)
-            })
-            .flatten()
-            .collect();
-        objects.put(&format!("Objects/{xform}.xform"), &bytes)?;
-        for &at in &placed.models {
-            let model = &input.instanced.models[at];
-            let m = &input.materials[model.material as usize];
-            let section = match section_of.get(&(model.material as usize)) {
-                Some(section) => String::clone(section),
-                None => {
-                    let texture = match &m.dds {
-                        Some(dds) => bank.put(dds.clone(), "dds")?,
-                        None => bank.put(rbr_btb_writer::textures::flat([0.5, 0.5, 0.5, 1.]), "dds")?,
-                    };
-                    let name = format!("dr\\{}", model.material);
-                    materials::section_with(&mut sections, &name, &texture, m.transparent, &m.extras(&mut bank)?);
-                    names.push(name.clone());
-                    section_of.insert(model.material as usize, name.clone());
-                    name
-                }
-            };
-            let mut builder = Builder::default();
-            for t in &model.triangles {
-                builder.add(t, None, [0., 0.], true);
-            }
-            let lod = m.range.unwrap_or(options.lod);
-            let entries =
-                format!("LODIn=0\nLODOut={lod}\nVisible=1\nShadowCaster=1\nCollisionModel=-1\nReRbrInstanced=1\n");
-            mesh(&mut objects, &builder, &section, &xform, &entries)?;
-            model_triangles += builder.triangles.len();
-            instanced_triangles += builder.triangles.len() * placed.matrices.len();
-        }
-    }
-    drawn_triangles += model_triangles;
-    for ((material, _), builder) in &tiles {
-        control.check()?;
-        let section = match section_of.get(material) {
-            Some(section) => String::clone(section),
-            None => {
-                let m = &input.materials[*material];
-                let texture = match (&m.dds, &m.layers) {
-                    (Some(dds), _) => bank.put(dds.clone(), "dds")?,
-                    (None, Some(l)) => bank.put(l.details[0].to_vec(), "dds")?,
-                    (None, None) => bank.put(rbr_btb_writer::textures::flat([0.5, 0.5, 0.5, 1.]), "dds")?,
-                };
-                let name = format!("dr\\{material}");
-                let (normal, bump_scale) = match m.layers.as_ref().and_then(|l| l.normal.as_ref()) {
-                    Some((dds, repeat)) => (Some(bank.put(dds.to_vec(), "dds")?), Some(*repeat)),
-                    None => (None, None),
-                };
-                let layers = match &m.layers {
-                    Some(l) => Some(Layers {
-                        diffuse: bank.put(l.diffuse.to_vec(), "dds")?,
-                        mask: String::new(),
-                        details: {
-                            let mut details: [String; 4] = Default::default();
-                            for (slot, dds) in details.iter_mut().zip(&l.details) {
-                                *slot = bank.put(dds.to_vec(), "dds")?;
-                            }
-                            details
-                        },
-                        scale: l.scale,
-                        magic: l.magic,
-                        world: None,
-                        uv: true,
-                        blend: l.blend,
-                        height: None,
-                    }),
-                    None => None,
-                };
-                materials::section_with(
-                    &mut sections,
-                    &name,
-                    &texture,
-                    m.transparent,
-                    &Extras {
-                        layers,
-                        normal,
-                        bump_scale,
-                        bump_uv: m.layers.is_some(),
-                        grass: if m.grows && input.grass.is_some() {
-                            rbr_btb::scene::Grass::Grows(0)
-                        } else {
-                            rbr_btb::scene::Grass::None
-                        },
-                        ..m.extras(&mut bank)?
-                    },
-                );
-                names.push(name.clone());
-                section_of.insert(*material, name.clone());
-                name
-            }
-        };
-        // Opaque ground is drawn as far as ReRBR sees, so the valley below and the mountains around stay in view.
-        let m = &input.materials[*material];
-        let lod = m.range.unwrap_or(if m.transparent { options.lod } else { FAR_REACH });
-        let lod_in = input.instanced.lod_in.get(&(*material as u32)).copied().unwrap_or(m.lod_in);
-        let entries = format!("LODIn={lod_in}\nLODOut={lod}\nVisible=1\nShadowCaster=1\nCollisionModel=-1\n");
-        mesh(&mut objects, builder, &section, "identity", &entries)?;
-        drawn_triangles += builder.triangles.len();
-    }
-    drop(tiles);
-    control.say(&format!("{drawn_triangles} drawn triangles in {} materials", section_of.len()));
 
-    // Collision: by tile and surface, invisible, one flat texture per surface for `mat.ini`.
-    let (collision_triangles, ids, maps) =
-        collision_meshes(&collision, origin, &mut objects, &mut bank, &mut sections, &mut names, surface::weathers)?;
-    let textures = bank.count;
-    bank.finish()?;
+    fn track_ini(&self) -> String {
+        self.lighting.map(|l| l.info_ini()).unwrap_or_default()
+    }
+}
 
-    let write = |file: &str, text: String| ini::write(folder, file, text);
-    write("objectlist.ini", objects.finish()?)?;
-    write("materials.ini", ini::materials_ini(&names, &sections))?;
-    write("mat.ini", ini::mat_ini(ids.len(), &maps))?;
-    let info = ini::TrackInfo {
-        name: &input.title,
-        physics,
-        author: if input.dirt2 { "Codemasters (DiRT Rally 2.0)" } else { "Codemasters (DiRT Rally)" },
-        version: if input.dirt2 { "DiRT Rally 2.0 local conversion" } else { "DiRT Rally local conversion" },
-        length_km: input.length / 1000.,
-        comment: &format!("Converted locally from {}", input.route),
-        splashscreen: None,
-        country: input.country,
-        place: input.place,
-        circuit: input.circuit,
-    };
-    write("track.ini", info.ini() + &input.lighting.map(|l| l.info_ini()).unwrap_or_default())?;
-    write("settings.ini", settings)?;
-    let at: Vec<f64> =
-        (0..line.points.len()).map(|i| if input.circuit { line.at[i] } else { i as f64 * 2.5 }).collect();
-    write("driveline.ini", ini::driveline_ini(&line.points, &at, origin, input.circuit))?;
-    // The corners graded from the line (a circuit has no pacenotes).
-    let called = if input.circuit {
-        Vec::new()
-    } else if input.calls.is_empty() {
-        pacenotes::notes(&line.points, &line.at, start, finish)
-    } else {
-        crate::pacenotes::notes(&input.calls, &line.points, &line.at, start, finish)
-    };
-    let splits = input.splits.iter().map(|s| if input.circuit { *s } else { s - from });
-    write("pacenotes.ini", ini::stage_notes(input.circuit, (start, finish, line.length()), splits, &called))?;
-    write("spawn.ini", ini::spawn_ini(spawn, heading, origin))?;
-    let provenance = serde_json::json!({
-        "source": input.source, "route": input.route, "origin": origin, "physics": physics,
-        "length_m": input.length, "line_length_m": input.finish - input.start, "start_m": start, "finish_m": finish,
-        "drawn_triangles": drawn_triangles, "collision_triangles": collision_triangles,
-        "collision_source": input.collision_source, "surface_triangles": input.surface_counts,
-        "circuit": input.circuit, "textures": textures, "pacenotes": called.len(), "missing_ground_points": missing,
-    });
-    ini::write_provenance(folder, CONVERSION_FILE, &provenance)?;
-    control.say("validating BTB collision cells");
-    let stats = rbr_btb_writer::stage::check_cells(folder)?;
-    control.say(&format!("{} cells, largest {}/65536 vertices; {textures} textures", stats.cells, stats.max_vertices));
-    Ok(Report {
-        folder: folder.to_owned(),
-        length: input.length,
-        physics,
-        drawn_triangles,
-        instanced_triangles,
-        collision_triangles,
-        textures,
-        max_cell_vertices: stats.max_vertices,
-    })
+/// Writes `input` to `options.out/options.name` ([`convert::convert`]).
+pub fn convert(input: &Input, source: &Source, options: &Options) -> Result<Report, String> {
+    convert::convert(input, source, options)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rbr_btb_writer::control::Control;
+    use rbr_btb_writer::geometry::Triangle;
     use std::sync::{atomic::AtomicBool, Arc};
 
     /// A strip from `x0` to `x1` along y from -20 to 620 m, two triangles every 20 m.
@@ -473,22 +154,6 @@ mod tests {
     }
 
     #[test]
-    fn a_prop_with_maps_is_a_bump_and_highlight_section() {
-        let out = std::env::temp_dir().join(format!("rbr-dirt-rally-maps-{}.zip", std::process::id()));
-        let mut bank = TextureZip::new(&out).unwrap();
-        let flat = || Some(rbr_btb_writer::textures::flat([0.5; 4]));
-        let m = Material { normal: flat(), specular: flat(), ..Material::default() };
-        let mut ini = String::new();
-        materials::section_with(&mut ini, "p", "d.dds", false, &m.extras(&mut bank).unwrap());
-        assert!(ini.contains("ReRbrEffect=BTB_DiffuseBumpSpecular\n") && ini.contains("SpecularPower=40.0\n"), "{ini}");
-        assert!(ini.contains("normalTexture=") && ini.contains("specularTexture=") && !ini.contains("ReRbrBumpScale"));
-        ini.clear();
-        materials::section_with(&mut ini, "q", "d.dds", false, &Material::default().extras(&mut bank).unwrap());
-        assert!(!ini.contains("ReRbrEffect") && !ini.contains("normalTexture"), "{ini}");
-        let _ = std::fs::remove_file(&out);
-    }
-
-    #[test]
     fn a_straight_course_writes_a_stage_whose_cells_check() {
         let out = std::env::temp_dir().join(format!("rbr-dirt-rally-stage-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&out);
@@ -496,9 +161,6 @@ mod tests {
         let mut collision = strip(-4., 4., 17);
         collision.extend(strip(-30., -4., 113));
         let input = Input {
-            dirt2: false,
-            source: "route_0".into(),
-            route: "test/test_rally_01/route_0".into(),
             title: "Test".into(),
             country: Some("GR"),
             place: Some([38.5, 22.5]),
@@ -508,17 +170,11 @@ mod tests {
             finish: 540.,
             circuit: false,
             splits: vec![300.],
-            calls: Vec::new(),
             materials: vec![Material { name: "road".into(), ..Material::default() }],
             drawn: strip(-4., 4., 0),
             layer: Vec::new(),
             instanced: Instanced::default(),
             collision,
-            collision_source: "test",
-            surface_counts: BTreeMap::new(),
-            lighting: None,
-            grade: None,
-            grass: None,
         };
         let options = Options {
             out: out.clone(),
@@ -529,7 +185,7 @@ mod tests {
             replace: false,
             control: Control::new(|_| {}, Arc::new(AtomicBool::new(false))),
         };
-        let report = convert(&input, &options).unwrap();
+        let report = convert(&input, &Source::default(), &options).unwrap();
         assert_eq!(
             (report.physics, report.length, report.drawn_triangles, report.collision_triangles),
             ("gravel", 480., 64, 128)
@@ -543,8 +199,8 @@ mod tests {
         );
         assert!(read("mat.ini").contains("data0=17 17") && read("mat.ini").contains("wet0=115 115"));
         // A second conversion only replaces with --replace.
-        assert!(convert(&input, &options).is_err());
-        assert!(convert(&input, &Options { replace: true, ..options }).is_ok());
+        assert!(convert(&input, &Source::default(), &options).is_err());
+        assert!(convert(&input, &Source::default(), &Options { replace: true, ..options }).is_ok());
         let _ = std::fs::remove_dir_all(&out);
     }
 
@@ -560,9 +216,6 @@ mod tests {
         let length = line.length();
         let collision = strip(-4., 24., 17);
         let input = Input {
-            dirt2: false,
-            source: "route_0".into(),
-            route: "test/test_rallycross/route_0".into(),
             title: "Test".into(),
             country: None,
             place: None,
@@ -572,17 +225,11 @@ mod tests {
             finish: 10. + length,
             circuit: true,
             splits: vec![300., 900.],
-            calls: Vec::new(),
             materials: vec![Material { name: "road".into(), ..Material::default() }],
             drawn: strip(-4., 4., 0),
             layer: Vec::new(),
             instanced: Instanced::default(),
             collision,
-            collision_source: "test",
-            surface_counts: BTreeMap::new(),
-            lighting: None,
-            grade: None,
-            grass: None,
         };
         let options = Options {
             out: out.clone(),
@@ -593,7 +240,7 @@ mod tests {
             replace: false,
             control: Control::new(|_| {}, Arc::new(AtomicBool::new(false))),
         };
-        let report = convert(&input, &options).unwrap();
+        let report = convert(&input, &Source::default(), &options).unwrap();
         let read = |file: &str| std::fs::read_to_string(report.folder.join(file)).unwrap();
         assert!(read("track.ini").contains("circuit=1\n"));
         // The ring starts at the lap line, 10 m up the first strip, and ends where it began; the car stands 1 m past it.

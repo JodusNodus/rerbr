@@ -1,6 +1,7 @@
 pub mod assembly;
 pub mod bank;
 pub mod control;
+pub mod convert;
 pub mod corridor;
 pub mod geometry;
 pub mod gltf;

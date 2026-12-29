@@ -98,10 +98,22 @@ pub fn import(install: &Install, id: &str, options: &Options) -> Result<Report, 
     ));
     // Greece: the table pinks our road where DiRT's is golden before it (needs a warmer pre-grade), so no grade there yet.
     let grade = crate::grade::Grade::day(&route).filter(|_| !route.area.starts_with("ghymno"));
-    let input = stage::Input {
+    let grass = crate::grass::read(&route)?;
+    if grass.is_none() {
+        materials.iter_mut().for_each(|m| m.grows = false);
+    }
+    let source = stage::Source {
         dirt2: route.is_dirt2(),
         source: route.dir.clone(),
         route: route.id(),
+        calls: if circuit { Vec::new() } else { route::calls(&route)? },
+        collision_source: "track.jpk",
+        surface_counts,
+        lighting: crate::lighting::Lighting::day(&route).map(|l| grade.as_ref().map_or(l, |g| l.graded(g.lift))),
+        grade: grade.map(|g| g.png),
+        grass,
+    };
+    let input = stage::Input {
         title: route::title(&route),
         country: route::country(&route),
         place: route::place(&route),
@@ -110,18 +122,12 @@ pub fn import(install: &Install, id: &str, options: &Options) -> Result<Report, 
         start,
         finish,
         splits,
-        calls: if circuit { Vec::new() } else { route::calls(&route)? },
         circuit,
         materials,
         drawn,
         layer,
         instanced,
         collision,
-        collision_source: "track.jpk",
-        surface_counts,
-        lighting: crate::lighting::Lighting::day(&route).map(|l| grade.as_ref().map_or(l, |g| l.graded(g.lift))),
-        grade: grade.map(|g| g.png),
-        grass: crate::grass::read(&route)?,
     };
     let out = match &options.out {
         Some(out) => out.clone(),
@@ -136,12 +142,12 @@ pub fn import(install: &Install, id: &str, options: &Options) -> Result<Report, 
         replace: options.replace,
         control: options.control.clone(),
     };
-    match stage::convert(&input, &stage_options) {
+    match stage::convert(&input, &source, &stage_options) {
         // Dense collision (Panzerplatte's kerbs and walls) can pass a cell's vertex limit: once more, narrower.
         Err(e) if e.starts_with(CELL_LIMIT) => {
             stage_options.collision_corridor *= 0.5;
             control.say(&format!("{e}; collision narrowed to {:.0} m", stage_options.collision_corridor));
-            stage::convert(&input, &stage_options)
+            stage::convert(&input, &source, &stage_options)
         }
         done => done,
     }
@@ -401,7 +407,7 @@ fn terrain(route: &Route, control: &Control) -> Result<Terrain, String> {
         for (level, m) in decal_levels(shaded.meshes) {
             let low = m.node.starts_with("LOW");
             let slot = *index.entry((m.material.clone(), level, low)).or_insert_with(|| {
-                let layers = shaded.layers.get(&m.material).cloned();
+                let layers = shaded.layers.get(&m.material).map(|(_, l)| l.clone());
                 // A shaded material's fallback is its first layer, which `stage` takes from the layers.
                 let dds = if layers.is_some() {
                     None
@@ -447,7 +453,7 @@ fn terrain(route: &Route, control: &Control) -> Result<Terrain, String> {
                 materials.len() as u32 - 1
             });
             // A shaded material draws its atlas (UV set 0) and takes the layers' coordinates and weights beside it.
-            let layers = shaded.layers.get(&m.material).map(|l| l.count);
+            let layers = shaded.layers.get(&m.material).map(|(count, _)| *count);
             for &[a, b, c] in &m.triangles {
                 // Counter-clockwise in DiRT Rally's right-handed frame; the BTB mesh's winding the other way.
                 let at = [a, c, b].map(|i| i as usize);
