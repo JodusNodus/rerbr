@@ -21,7 +21,7 @@
 //! co-driver, the engine, the gears, the road, the knocks and the surroundings (`rbr_sound::volumes`; default 1 each).
 //! `--spatial` is what the player listens on (`rbr_sound::mixer::Listening`, default speakers).
 //! `--log` writes each step's voice commands as CSV (step, rpm, then the gain and pitch
-//! of the gearbox, diff, turbo, wind and siren loops, the summed tyre, rumble and wetness gains, the first wheel's surface id, the one-shots, effects (`shot:gain@pitch`) and speech, an FMOD bank's loops and one-shots, and the car's throttle and misfire). `--from` starts the WAV at
+//! of the gearbox, diff, turbo, wind and siren loops, the summed squeal and wetness gains, the first wheel's surface id, the one-shots, effects (`shot:gain@pitch`) and speech, an FMOD bank's loops and one-shots, and the car's throttle and misfire). `--from` starts the WAV at
 //! second S of the drive (the steps before it still run). `--events` plays the scripted events of a CSV
 //! (`frame,kind,x,y,z`; kind `heli`, `bird` or `call`, the frame the recording's, the point in the physics frame), as
 //! `rbr-render`'s `scripted_events` example writes them. `--poses` writes the car's position and forward each step
@@ -400,15 +400,7 @@ fn log_line(inputs: &Inputs, commands: &[Command], fmod: &FmodCar) -> String {
             .unwrap_or_default();
         cells.extend([gain.to_string(), pitch.to_string()]);
     }
-    let tyres: f32 = commands
-        .iter()
-        .map(|c| match c {
-            Command::Tyre { gain, .. } => *gain,
-            _ => 0.0,
-        })
-        .sum();
-    cells.push(tyres.to_string());
-    for voice in [WheelLoop::Rumble, WheelLoop::Wetness] {
+    for voice in [WheelLoop::Squeal, WheelLoop::Wetness] {
         let sum: f32 = commands
             .iter()
             .map(|c| match *c {
@@ -426,6 +418,7 @@ fn log_line(inputs: &Inputs, commands: &[Command], fmod: &FmodCar) -> String {
             Command::Effect { shot, gain, pitch, .. } | Command::Hit { shot, gain, pitch, .. } => {
                 Some(format!("{shot:?}:{gain}@{pitch}"))
             }
+            Command::GearClick { gain } => Some(format!("GearClick:{gain}")),
             Command::Extra { extra, gain, pitch, .. } => Some(format!("{extra:?}:{gain}@{pitch}")),
             Command::Crash { layer, index, gain, pitch, .. } => Some(format!("{layer:?}({index}):{gain}@{pitch}")),
             Command::Speech(speech) => Some(format!("{speech:?}")),
@@ -665,7 +658,7 @@ fn render(args: &Args, data: &Data, drive: Drive) -> Result<(), String> {
             writeln!(
                 file,
                 "step,rpm,gearbox_gain,gearbox_pitch,diff_gain,diff_pitch,turbo_gain,turbo_pitch,wind_gain,wind_pitch,\
-                 siren_gain,siren_pitch,tyres,rumble,wetness,surface,shots,fmod_wheel,fmod_trans,fmod_engine,fmod_gear,fmod_backfire,throttle,misfire,\
+                 siren_gain,siren_pitch,squeal,wetness,surface,shots,fmod_wheel,fmod_trans,fmod_engine,fmod_gear,fmod_backfire,throttle,misfire,\
                  speed,strut_0,strut_1,strut_2,strut_3,bump_0,bump_1,bump_2,bump_3,loose,snow,slide,air"
             )
             .map_err(|e| e.to_string())?;

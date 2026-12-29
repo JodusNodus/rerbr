@@ -1,4 +1,4 @@
-//! The car's places by ear (`rbr_sound::places`, ours): the driver of a car standing upright hears a gravel roll at
+//! The car's places by ear (`rbr_sound::places`, ours): the driver of a car standing upright hears a tyre squeal at
 //! each wheel in turn, then stones there, then the body hit on the roof, the floor, the left door, the right one, the
 //! nose and the tail; written as the plain mix, for speakers and for headphones. Usage: `places DIR`.
 
@@ -9,7 +9,7 @@ use rbr_recording::particles::CarDamage;
 use rbr_sound::data::CarBank;
 use rbr_sound::mixer::{Listening, Mixer};
 use rbr_sound::places::Placer;
-use rbr_sound::voice::{Command, Material, Shot};
+use rbr_sound::voice::{Command, Shot, WheelLoop};
 use rbr_sound::Scene;
 
 const RATE: u32 = 48_000;
@@ -51,8 +51,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             let mut commands = vec![Command::Inside(true), Command::Places(placer.step(&scene, hit.as_slice()))];
             for wheel in 0..4u8 {
                 let gain = if turn == usize::from(wheel) && at < TURN - 20 { 1.0 } else { 0.0 };
-                let material = Material::Gravel;
-                commands.push(Command::Tyre { wheel, slot: 0, material, skid: false, gain, pitch: 1.0 });
+                commands.push(Command::WheelLoop { wheel, voice: WheelLoop::Squeal, gain, pitch: 1.0 });
             }
             if (4..8).contains(&turn) && at < TURN - 20 && at % 6 == 0 {
                 let (shot, wheel) = (Shot::Grus(at / 6), (turn - 4) as u8);

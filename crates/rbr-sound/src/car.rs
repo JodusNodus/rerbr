@@ -109,7 +109,7 @@ impl Car {
         let (threshold, click) = self.gear_click.unwrap_or((GEAR_CHANGE, GEAR_CHANGE_GAIN));
         let change = car.driveline.shift > threshold;
         if change && !self.gear_change && inside {
-            out.push(Command::Shot { shot: Shot::GearChange, gain: click * fade });
+            out.push(Command::GearClick { gain: click * fade });
         }
         self.gear_change = change;
 
@@ -314,8 +314,7 @@ mod tests {
         let mut car = Car::default();
         let mut s = state();
         s.driveline.shift = 1.0;
-        let clicks =
-            |c: &[Command]| c.iter().filter(|c| matches!(c, Command::Shot { shot: Shot::GearChange, .. })).count();
+        let clicks = |c: &[Command]| c.iter().filter(|c| matches!(c, Command::GearClick { .. })).count();
         assert_eq!(clicks(&car.step(&s, true, true)), 1);
         assert_eq!(clicks(&car.step(&s, true, true)), 0);
     }

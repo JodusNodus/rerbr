@@ -10,9 +10,8 @@ use rbr_engine::ecu;
 use rbr_recording::car::{CarState, Gears};
 
 use crate::default_bank::EngineParams;
-use crate::extras::Extra;
 use crate::tyre;
-use crate::voice::{Command, Loop, Material, Shot, WheelLoop};
+use crate::voice::{Command, Loop, Shot};
 
 /// The engine and what the mixer makes itself are raised by this, dB: without the noise they leave out the car was 1 to 2 dB
 /// quieter than the game's.
@@ -112,29 +111,18 @@ impl Step {
     }
 }
 
-/// How much of the tarmac's squeal is left: the recordings have it in a full slide only, and quiet.
-const SQUEAL: f32 = 0.1;
 /// How much of the turbo's whistle and its blow-off comes into the car: in the recordings a thin line over 4 kHz at most.
 const TURBO: f32 = 0.35;
 
 /// Turns off `command` when the cabin's own sound stands for it.
 pub(crate) fn mute(command: &mut Command) {
     match command {
-        Command::Loop { voice: Loop::Gearbox | Loop::Diff | Loop::Wind, gain, .. }
-        | Command::WheelLoop { voice: WheelLoop::Rumble, gain, .. }
-        | Command::Extra { extra: Extra::CabinWind, gain, .. }
+        Command::Loop { voice: Loop::Gearbox | Loop::Diff, gain, .. }
         | Command::Hit { shot: Shot::Grus(_), gain, .. } => *gain = 0.0,
         Command::Loop { voice: Loop::Turbo, gain, .. } | Command::Effect { shot: Shot::BlowOff(_), gain, .. } => {
             *gain *= TURBO;
         }
-        _ => mute_tyres(command),
-    }
-}
-
-/// Turns off the tyres' loop in `command`: from every camera a wheel's road is synthesised from the step.
-pub(crate) fn mute_tyres(command: &mut Command) {
-    if let Command::Tyre { material, skid, gain, .. } = command {
-        *gain *= if *material == Material::Tarmac && *skid { SQUEAL } else { 0.0 };
+        _ => {}
     }
 }
 
@@ -178,39 +166,14 @@ mod tests {
         assert_eq!((cut(4500.0, 1.0, 5.0).cut, cut(6000.0, 1.0, 0.0).cut), (0.0, 0.0));
     }
 
-    /// A camera outside turns off the tyres' loops alone: the gears and the turbo are heard there as the game has them.
-    #[test]
-    fn outside_the_tyres_loops_alone_are_muted() {
-        let gain = |mut command: Command| {
-            mute_tyres(&mut command);
-            match command {
-                Command::Loop { gain, .. } | Command::Tyre { gain, .. } => gain,
-                _ => unreachable!(),
-            }
-        };
-        let tyre = |material, skid| Command::Tyre { wheel: 0, slot: 0, material, skid, gain: 1.0, pitch: 1.0 };
-        for material in [Material::Tarmac, Material::Gravel, Material::Snow] {
-            assert_eq!(gain(tyre(material, false)), 0.0);
-        }
-        assert_eq!(gain(tyre(Material::Tarmac, true)), SQUEAL);
-        assert_eq!(gain(Command::Loop { voice: Loop::Gearbox, gain: 1.0, pitch: 1.0 }), 1.0);
-    }
-
     #[test]
     fn only_what_the_cabin_makes_itself_is_muted() {
-        let gain = |mut c: Command| {
-            mute(&mut c);
-            match c {
-                Command::Loop { gain, .. } | Command::Tyre { gain, .. } | Command::Shot { gain, .. } => gain,
-                _ => unreachable!(),
-            }
+        let gain = |voice| {
+            let mut command = Command::Loop { voice, gain: 1.0, pitch: 1.0 };
+            mute(&mut command);
+            let Command::Loop { gain, .. } = command else { unreachable!() };
+            gain
         };
-        let tyre = |material, skid| Command::Tyre { wheel: 0, slot: 0, material, skid, gain: 1.0, pitch: 1.0 };
-        assert_eq!(gain(Command::Loop { voice: Loop::Gearbox, gain: 1.0, pitch: 1.0 }), 0.0);
-        assert_eq!(gain(Command::Loop { voice: Loop::Turbo, gain: 1.0, pitch: 1.0 }), TURBO);
-        assert_eq!(gain(tyre(Material::Gravel, true)), 0.0);
-        assert_eq!(gain(tyre(Material::Tarmac, false)), 0.0);
-        assert_eq!(gain(tyre(Material::Tarmac, true)), SQUEAL);
-        assert_eq!(gain(Command::Shot { shot: Shot::GearChange, gain: 1.0 }), 1.0);
+        assert_eq!([Loop::Gearbox, Loop::Diff, Loop::Turbo, Loop::Cooler].map(gain), [0.0, 0.0, TURBO, 1.0]);
     }
 }

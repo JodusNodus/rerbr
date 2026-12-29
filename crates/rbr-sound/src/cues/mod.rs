@@ -126,15 +126,13 @@ pub(crate) mod tests {
         let (car, scene, context) = (CarState::default(), Scene::default(), Context::default());
         let mut cues = Cues::default();
         assert_eq!(cues.step(&step(&car, &scene, &context)), []);
-        let fast = CarState { speed: 50.0, ..CarState::default() };
-        let first = cues.step(&step(&fast, &scene, &context));
-        assert!(gain(&first, Extra::CabinWind).is_some_and(|g| g > 0.0), "{first:?}");
-        assert_eq!(cues.step(&step(&fast, &scene, &context)), []);
-        let stopped = cues.step(&step(&car, &scene, &context));
-        assert_eq!(gain(&stopped, Extra::CabinWind), Some(0.0));
-        // Silent, its pitch moving with the speed: nothing to send.
-        let slow = CarState { speed: 1.0, ..CarState::default() };
-        assert_eq!(cues.step(&step(&slow, &scene, &context)), []);
+        let wooded = Context { woods: 1.0, ..Context::default() };
+        let first = cues.step(&step(&car, &scene, &wooded));
+        assert!(gain(&first, Extra::Forest).is_some_and(|g| g > 0.0), "{first:?}");
+        for _ in 0..5000 {
+            cues.step(&step(&car, &scene, &wooded));
+        }
+        assert_eq!(cues.step(&step(&car, &scene, &wooded)), []);
     }
 
     /// No cue asks for more than twice a recording's level, whatever the step.

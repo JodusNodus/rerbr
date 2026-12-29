@@ -708,8 +708,6 @@ impl FmodCar {
             // Ours: the rally cabin's gears go with them.
             Command::Cabin(step) if has(Role::Transmission) => return step.meshes = Default::default(),
             Command::Loop { voice: Loop::Wind, gain, .. } if has(Role::Wind) => gain,
-            // Ours: the cabin's air over the wind voice goes with it.
-            Command::Extra { extra: crate::extras::Extra::CabinWind, gain, .. } if has(Role::Wind) => gain,
             _ => return,
         };
         *gain *= MUTED;
@@ -1230,7 +1228,7 @@ mod tests {
             let mut car = crate::car::Car::default();
             car.gear_click = gear_click;
             let out = car.step(&state, true, false);
-            out.iter().filter(|c| matches!(c, Command::Shot { shot: crate::voice::Shot::GearChange, .. })).count()
+            out.iter().filter(|c| matches!(c, Command::GearClick { .. })).count()
         };
         assert_eq!((clicks(None), clicks(Some(GEAR_CLICK))), (1, 0));
     }

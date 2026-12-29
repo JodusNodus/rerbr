@@ -2,7 +2,7 @@
 //!
 //! - pure models that turn one physics step's inputs (`rbr_recording::sound`, the car among them) into voice commands
 //!   ([`voice`]): the engine's bank ([`fmod`]: the car's own or a default one, [`default_bank`]), the gear and diff
-//!   whine, the turbo and the blow-off valve ([`car`]), the tyre loops and off-road rattles ([`tyre`]), the
+//!   whine, the turbo and the blow-off valve ([`car`]), the tyres' squeal, water, stones and off-road rattles ([`tyre`]), the
 //!   impacts ([`impact`]), the tyres on grass and the vegetation against the body (ours, [`verge`]), the
 //!   suspension's squeaks and knocks ([`suspension`]), the broken driveshaft's clunks ([`driveshaft`]), the exhaust
 //!   pops, bangs and the engine fire ([`exhaust`]), the co-driver's countdown and damage calls ([`codriver`]) and
@@ -221,7 +221,6 @@ impl Models {
             &inputs.splash,
             car.speed,
             STEP,
-            inside,
             (car_distance, scene.listener),
             || rng.rand(),
         ));
@@ -261,7 +260,9 @@ impl Models {
         out.extend(fmod.step(heard.as_ref().unwrap_or(inputs), scene, stopped));
         let mut step = cabin::Step::new(car, self.car.synchro, engine);
         self.flats.step(&car.wheels, &mut step.wheels, STEP);
-        out.iter_mut().for_each(if inside { cabin::mute } else { cabin::mute_tyres });
+        if inside {
+            out.iter_mut().for_each(cabin::mute);
+        }
         let mut cabin = Command::Cabin(step);
         fmod.mute(&mut cabin);
         out.push(cabin);

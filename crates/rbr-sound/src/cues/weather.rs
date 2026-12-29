@@ -1,7 +1,5 @@
-//! The weather's and the roadside's extras: the air around the cabin, the rain outside, thunder and the woods.
+//! The weather's and the roadside's extras: the rain outside, thunder and the woods.
 //!
-//! - The cabin's air ([`Extra::CabinWind`], heard in the car): over 1.02's wind voice (`world::cabin_wind`, the
-//!   low rush through the cabin low-pass) the hiss at the seals, rising over [`WIND_KMH`] km/h.
 //! - The rain outside ([`Extra::OutsideRain`], silent in the car, where `world::cabin_rain` plays): with rain
 //!   falling, by the square root of its amount (drops add up by power), over 1.02's synthesised stream.
 //! - Thunder ([`Extra::Thunder`]): in heavy rain only ([`THUNDER_RAIN`]), the first after [`THUNDER_FIRST`] s and
@@ -17,9 +15,6 @@ use crate::voice::Command;
 
 use super::{distance, follow, play, ramp, Step};
 
-const WIND_KMH: [f32; 2] = [30.0, 160.0];
-const WIND_GAIN: f32 = 0.8;
-const WIND_PITCH: [f32; 2] = [0.9, 1.15];
 const RAIN_GAIN: f32 = 0.5;
 const THUNDER_RAIN: f32 = 100.0;
 const THUNDER_FIRST: [f32; 2] = [15.0, 45.0];
@@ -56,10 +51,6 @@ impl Weather {
     }
 
     pub fn step(&mut self, at: &Step, out: &mut Vec<Command>) {
-        let wind = ramp(WIND_KMH, at.car.speed.abs() * 3.6);
-        let pitch = WIND_PITCH[0] + (WIND_PITCH[1] - WIND_PITCH[0]) * wind;
-        out.push(play(Extra::CabinWind, WIND_GAIN * wind, pitch));
-
         out.push(play(Extra::OutsideRain, RAIN_GAIN * (at.sky.rain * 0.01).clamp(0.0, 1.0).sqrt(), 1.0));
 
         if at.sky.rain >= THUNDER_RAIN {
@@ -102,15 +93,6 @@ mod tests {
         let mut out = Vec::new();
         weather.step(&Step { sky, dt, ..step(&state, &scene, &context) }, &mut out);
         out
-    }
-
-    #[test]
-    fn the_cabin_air_rises_with_speed() {
-        let wind =
-            |kmh: f32| gain(&run(&mut Weather::default(), kmh / 3.6, Sky::default(), 0.0, 0.01), Extra::CabinWind);
-        assert_eq!(wind(20.0), Some(0.0));
-        assert!(wind(100.0).unwrap() > 0.0 && wind(100.0) < wind(150.0));
-        assert_eq!(wind(200.0), Some(WIND_GAIN));
     }
 
     #[test]

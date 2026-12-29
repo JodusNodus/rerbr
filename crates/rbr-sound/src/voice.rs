@@ -30,8 +30,6 @@ pub enum Loop {
 /// The one-shots.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Shot {
-    /// `CAR::TRANSMISSION GearChange1-3`, one at random.
-    GearChange,
     /// `CAR::OTHER Valve`; ours has several, by index.
     BlowOff(usize),
     /// `CAR::OTHER Offroad1-7`, by index.
@@ -69,11 +67,11 @@ pub enum Shot {
     WiperDry(usize),
 }
 
-/// The per-wheel loops of `CTireSnd` besides the surface voices.
+/// The per-wheel loops of `CTireSnd`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum WheelLoop {
-    /// `CAR::RUMBLE Rumble` (`M6750` 0x4d6750), in the car only.
-    Rumble,
+    /// `TIRE::SURFACES SkidTarmac`: a tyre sliding on tarmac (`crate::tyre`).
+    Squeal,
     /// `TIRE::SURFACES SkidWater`, the splash (`M5fd0`, from `M6560`'s `CSigTireParticles` +0x98); ours, also the
     /// swish in a puddle (`tyre::Water`).
     Wetness,
@@ -98,14 +96,6 @@ pub enum Repeat {
     Restart,
     /// The new one is skipped (the fire: `Md1c0` asks whether its voice still plays; the blow-off, ours).
     IfIdle,
-}
-
-/// The surface materials of the tyre loops (`TIRE::SURFACES`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Material {
-    Gravel,
-    Tarmac,
-    Snow,
 }
 
 /// What the speech voice says (rbr-recomp `notes/sound.md` 10.3): each is one sample, played back to back.
@@ -143,10 +133,10 @@ pub enum Command {
     Hit { shot: Shot, gain: f32, pitch: f32, distance: f32, wheel: u8 },
     /// Plays a one-shot once, as [`Command::Shot`], made at wheel `wheel`.
     WheelShot { shot: Shot, gain: f32, wheel: u8 },
-    /// A wheel's rumble or wetness loop.
+    /// A wheel's squeal or wetness loop.
     WheelLoop { wheel: u8, voice: WheelLoop, gain: f32, pitch: f32 },
-    /// One of a wheel's two surface voices: its material's normal or skid loop.
-    Tyre { wheel: u8, slot: u8, material: Material, skid: bool, gain: f32, pitch: f32 },
+    /// A gear change's clack, which the cabin makes (`crate::cabin`): not heard outside the car.
+    GearClick { gain: f32 },
     /// What the rally cabin's sound takes from the step (`crate::cabin`).
     Cabin(crate::cabin::Step),
     /// Queues a sample on the speech voice.

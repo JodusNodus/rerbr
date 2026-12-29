@@ -31,19 +31,14 @@ kept outside the repo). Licence: ElevenLabs' paid plans, commercial use included
 confirmed on 2026-12-28; a free plan's could not ship). Built by
 `scripts/make-elevenlabs-set.py` from the 48 kHz stereo takes, mixed to mono, one row per file in
 `scripts/elevenlabs-set.tsv` (cut, filters, playback rate, fades, loop crossfade, level, and the tone balance and
-decay of the 1.02 voice it stands in for, as measured band shares and times); `notes/sound.md` "Disc-less ElevenLabs
+decay of the 1.02 voice it stands in for, as measured band shares and times); `notes/sound.md` "Our recorded
 set" lists the voices. `scripts/elevenlabs-candidates.tsv` builds candidates that are not embedded (the
 tarmac squeal, the splashes, the scrape, the knocks, the in-car rain and the wipers; for listening only).
 
 | Files | Take | Prompt |
 |---|---|---|
-| `roll_gravel.wav` | `roll_gravel_02.wav` | the user's own prompt, text not recorded (2026-12-14 take, downloaded as `rolling gravel.wav`). |
 | `skid_gravel.wav` | `skid_gravel_02.wav` | the user's own prompt, text not recorded (2026-12-14 take, downloaded as `skidding gravel.wav`). |
-| `rumble.wav` | `roll_gravel_01.wav` | 41, a later stretch (6.8-9.4 s) at the tone of 1.02's underbody rumble. |
 | `wetness.wav` | `wet_road_01.wav` | 61: Car tyres on a wet road at steady speed heard from beside the wheel: a constant hissing spray. |
-| `roll_tarmac.wav` | `roll_tarmac_cabin_01.wav` | 40: Tyres rolling on smooth tarmac heard from inside a closed car: a steady even road hum. |
-| `roll_snow.wav` | `roll_snow_02.wav` | the user's own prompt, text not recorded (2026-12-14 take, downloaded as `rolling snow.wav`). |
-| `skid_snow.wav` | `skid_snow_02.wav` | the user's own prompt, text not recorded (2026-12-14 take, downloaded as `skidding snow.wav`). |
 | `wind.wav` | `outside_wind_01.wav` | 30: Steady wind across open fields and trees, heard outdoors, constant level, no strong gusts. |
 | `helicopter.wav` | `helicopter_02.wav` | the user's own prompt, text not recorded (2026-12-14 take, downloaded as `helicopter_#2-….wav`). |
 | `fire.wav` (the engine fire) | `fire_02.wav` | the user's own prompt, text not recorded (2026-12-14 take, downloaded as `big_loud_fire_close__#4-….wav`). |
@@ -56,7 +51,6 @@ tarmac squeal, the splashes, the scrape, the knocks, the in-car rain and the wip
 | `ignition.wav` | `starter_01.wav` | 25: A car starter motor cranking for one second, then stopping. No engine catching. |
 | `blow_off1.wav`, `blow_off2.wav`, `blow_off3.wav` | `blow_off_03.wav`, `blow_off_04.wav`, `blow_off_06.wav` | 2026-12-29: Turbo dump valve of a rally car heard from a few metres outside the car: one short sharp pshh of released air as the throttle snaps shut, an instant hard start, airy and mid-toned rather than thin, dying away within half a second. Dry, close, no engine, no music, no voices. |
 | `bird_hit.wav` | `bird_hit_01.wav` | 29: A small bird hitting a car windscreen: one soft feathery thump. |
-| `gear1.wav`, `gear2.wav`, `gear3.wav` | `gear_shift_01.wav` | 12: A sequential rally gearbox engaging the next gear: one hard short mechanical clack. |
 | `driveshaft1.wav` to `driveshaft13.wav` | `drivetrain_clunk_01.wav` | 13: A car's driveshaft and differential taking up slack under sudden load: one dull heavy metallic clunk. |
 | `dogring1.wav` to `dogring8.wav` | `dog_ring_01.wav` | 14: A heavy steel bolt dropped onto a steel plate, one hard metallic clank with a short ring. |
 | `epop1.wav` to `epop11.wav`, `pop1.wav` to `pop11.wav` | `misfire_02.wav` | the user's own prompt, text not recorded (2026-12-14 take, downloaded as `Misfire_pops_bang_#4-….wav`). Its bang's attack. |
@@ -73,14 +67,13 @@ tarmac squeal, the splashes, the scrape, the knocks, the in-car rain and the wip
 
 ## Extras (`sounds/extras/`)
 
-The sounds 1.02 has no voice for (`extras.rs`, played by the cues, `cues/`), in our set only. ElevenLabs Sound Effects
+The sounds 1.02 has no voice for (`extras.rs`, played by the cues, `cues/`). ElevenLabs Sound Effects
 takes as the set above (same date, same licence), built by `scripts/make-elevenlabs-set.py` from
 `scripts/elevenlabs-extras.tsv` (cut, high-pass, fades, loop crossfade, level) into mono 16-bit 44.1 kHz.
 
 | File | Take (cut) | Prompt |
 |---|---|---|
 | `extras/cabin_rattle.wav` | `cabin_rattle_01.wav` (6-12 s, loop) | 64: The inside of a stripped rally car vibrating on a rough gravel road: steady rattles of the cage and dashboard. |
-| `extras/cabin_wind.wav` | `cabin_wind_01.wav` (1.4-6.4 s, loop) | 6: Steady wind noise inside a closed car at speed: an even low rumble with a soft broadband hiss, constant level. |
 | `extras/outside_rain.wav` | `outside_rain_01.wav` (0.4-8.4 s, loop) | 31: Steady light rain falling on a forest and a tarmac road, heard outdoors, constant level. |
 | `extras/forest.wav` | `forest_ambience_01.wav` (0.4-14.4 s, loop) | 27: A calm pine forest in the morning: soft distant birdsong, gentle breeze, even level. |
 | `extras/spectators.wav` | `spectators_01.wav` (0.4-7.4 s, loop) | 11: A small group of spectators in a forest by a road, cheering, whooping and clapping. No car, no engine. |

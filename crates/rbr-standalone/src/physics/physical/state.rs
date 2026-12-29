@@ -288,7 +288,7 @@ const SOIL_LATERAL: f32 = 4.87;
 
 /// One wheel's contact and strut as they are heard. Its slide is the brush's combined
 /// slip, 1 where the patch slides whole, the force's peak for a pure slip. How fast the ground presses the tread in is left
-/// 0: the rumble adds 1 to it, so it only matters below -1 m/s. The bump is the compression speed while the strut rides its
+/// 0: nothing hears it. The bump is the compression speed while the strut rides its
 /// bump rubber.
 fn rolling(wheel: &WheelRead, heard: &rerbr_car_physics::WheelSound) -> Wheel {
     let contact = wheel.on_ground.then_some(Contact {

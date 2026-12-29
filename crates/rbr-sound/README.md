@@ -17,7 +17,7 @@ See [Gameplay sound](../../notes/sound.md) for the sources and mix.
 | `exhaust.rs` | pops, bangs, pop runs, engine fire |
 | `effects.rs` | ignition, dog rings, cooler, wipers |
 | `reflections.rs` | the engine off the roadside |
-| `tyre.rs` | surface loops, rumble, wetness, gravel hits, off-road rattles |
+| `tyre.rs` | the ground under a wheel, squeal, wetness, gravel hits, off-road rattles |
 | `suspension.rs`, `driveshaft.rs` | squeaks, knocks, bottoming; driveshaft clunks |
 | `impact.rs` | crashes: a hit, the body crumpling, pieces landing |
 | `codriver.rs` | pace-note phrases, countdown, damage calls, speech queue |

@@ -30,13 +30,8 @@ macro_rules! set {
         [$(include_bytes!(concat!("../sounds/elevenlabs/", $prefix, stringify!($n), ".wav")) as &[u8]),+]
     };
 }
-/// Rolling, skid, rumble and wetness loops, off-road knocks and gravel hits from the embedded set.
-const ROLL_GRAVEL: &[u8] = set!("roll_gravel");
+/// The body slide's and a wheel's loops, off-road knocks and gravel hits from the embedded set.
 const SKID_GRAVEL: &[u8] = set!("skid_gravel");
-const ROLL_TARMAC: &[u8] = set!("roll_tarmac");
-const ROLL_SNOW: &[u8] = set!("roll_snow");
-const SKID_SNOW: &[u8] = set!("skid_snow");
-const RUMBLE: &[u8] = set!("rumble");
 const WETNESS: &[u8] = set!("wetness");
 const OFFROAD: [&[u8]; 7] = set!("offroad"; 1 2 3 4 5 6 7);
 const GRUS: [&[u8]; 20] = set!("grus"; 01 02 03 04 05 06 07 08 09 10 11 12 13 14 15 16 17 18 19 20);
@@ -75,7 +70,6 @@ const BIRDS: [&[u8]; 7] = set!("bird"; 1 2 3 4 5 6 7);
 const HELICOPTER: &[u8] = set!("helicopter");
 const BIRD_HIT: &[u8] = set!("bird_hit");
 const IGNITION: &[u8] = set!("ignition");
-const GEAR_CHANGES: [&[u8]; 3] = set!("gear"; 1 2 3);
 const TRANSMISSION: &[u8] = set!("transmission");
 const TURBO: &[u8] = set!("turbo");
 pub(crate) const BLOW_OFFS: [&[u8]; 3] = set!("blow_off"; 1 2 3);
@@ -290,14 +284,13 @@ pub struct CarBank {
     pub transmission: Wave,
     pub turbo: Wave,
     pub blow_off: Vec<Wave>,
-    pub gear_changes: Vec<Wave>,
-    /// The tyre loops by material (gravel, tarmac, snow), rolling then skidding.
-    pub surfaces: [[Wave; 2]; 3],
+    /// The body sliding on loose ground (`crate::impact`).
+    pub slide: Wave,
+    /// A wheel's loops: a tyre sliding on tarmac, and water.
+    pub squeal: Wave,
+    pub wetness: Wave,
     /// The rattles off the road.
     pub offroad: Vec<Wave>,
-    /// Each wheel's third and fourth voice.
-    pub rumble: Wave,
-    pub wetness: Wave,
     /// The verge's loops (`crate::verge`).
     pub grass: Wave,
     pub brush: Wave,
@@ -341,15 +334,10 @@ impl CarBank {
             transmission: Wave::decode(TRANSMISSION)?,
             turbo: Wave::decode(TURBO)?,
             blow_off: waves(&BLOW_OFFS)?,
-            gear_changes: waves(&GEAR_CHANGES)?,
-            surfaces: [
-                [Wave::decode(ROLL_GRAVEL)?, Wave::decode(SKID_GRAVEL)?],
-                [Wave::decode(ROLL_TARMAC)?, Wave::decode(SKID_TARMAC)?],
-                [Wave::decode(ROLL_SNOW)?, Wave::decode(SKID_SNOW)?],
-            ],
-            offroad: waves(&OFFROAD)?,
-            rumble: Wave::decode(RUMBLE)?,
+            slide: Wave::decode(SKID_GRAVEL)?,
+            squeal: Wave::decode(SKID_TARMAC)?,
             wetness: Wave::decode(WETNESS)?,
+            offroad: waves(&OFFROAD)?,
             grass: Wave::decode(GRASS)?,
             brush: Wave::decode(BRUSH)?,
             grus: waves(&GRUS)?,
@@ -405,37 +393,6 @@ mod tests {
         writer.write_sample(1000i16).unwrap();
         writer.finalize().unwrap();
         out.into_inner()
-    }
-
-    /// The embedded bank's tyre/contact voices are all filled and non-silent (phase 4b).
-    #[test]
-    fn the_embedded_bank_fills_every_contact_voice() {
-        let bank = CarBank::embedded().expect("disc-less bank");
-        let rms_db =
-            |w: &Wave| 10.0 * ((w.samples.iter().map(|s| s * s).sum::<f32>() / w.samples.len() as f32).log10());
-        for (m, pair) in bank.surfaces.iter().enumerate() {
-            for (skid, wave) in pair.iter().enumerate() {
-                assert_eq!(wave.rate, 44100, "surface {m} skid {skid}");
-                assert!(rms_db(wave) > -60.0, "surface {m} skid {skid} silent: {} dB", rms_db(wave));
-            }
-        }
-        assert_eq!(bank.offroad.len(), 7, "off-road rattles");
-        for (k, wave) in bank.offroad.iter().enumerate() {
-            assert!(rms_db(wave) > -60.0, "offroad{k} silent");
-        }
-        assert!(rms_db(&bank.rumble) > -60.0, "rumble silent");
-        assert!(rms_db(&bank.wetness) > -60.0, "wetness silent");
-        assert_eq!(bank.grus.len(), 20, "gravel hits");
-        for (k, wave) in bank.grus.iter().enumerate() {
-            assert!(rms_db(wave) > -60.0, "grus{k} silent");
-        }
-        let bytes: usize = [ROLL_GRAVEL, SKID_GRAVEL, ROLL_TARMAC, ROLL_SNOW, SKID_SNOW, RUMBLE, WETNESS]
-            .iter()
-            .map(|b| b.len())
-            .sum::<usize>()
-            + OFFROAD.iter().map(|b| b.len()).sum::<usize>()
-            + GRUS.iter().map(|b| b.len()).sum::<usize>();
-        assert!(bytes < 3 * 1048576, "contact voices {bytes} bytes over 3 MB");
     }
 
     /// The built-in co-driver says the countdown, its go and every damage call.
