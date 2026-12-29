@@ -93,7 +93,7 @@ all-terrain tyre, so the rig rows test the model's shape and the rally telemetry
 | Load exponent of cornering stiffness `M_CY` | 0.6 | Goodyear load sweep (arXiv 2305.18422); its two sets give 0.47 and 0.69 | proxy |
 | Load exponent of longitudinal stiffness `M_CX` | 1.2 | Mean of two MF sets' 1.31 and 1.08; brush theory gives 1 | proxy |
 | Longitudinal over cornering stiffness | 1.4, ×1.1 on hard surfaces | MF and TMeasy sets 1.62 and 1.15; the 1.1 from the braking peak's slip (band floor κ 0.08) | proxy |
-| Peak force load exponents `N_MU_Y`, `N_MU_X` | 0.87, 0.93 | Goodyear sweep; partly fitted to NGP's load tables | proxy, NGP-fit |
+| Peak force load exponents `N_MU_Y`, `N_MU_X` | 0.87, 0.93; straight on below the reference load (0.1.59) | Goodyear sweep; partly fitted to NGP's load tables; below, four published road sets (`gt86-replay.md`) | proxy, NGP-fit |
 | Stribeck curve `V_S`, exponent, Coulomb ratio, decay | 7 m/s, 3, 0.8, 0.008 | Fitted to TRL PPR496: locked over peak 0.73-0.82, 0.66-0.76, 0.59-0.67 at 32, 64, 100 km/h | set to match |
 | Lateral fall by slip `slide_slip`, dry | 0.3 on dry tarmac tyres and Classic, 0.2 on the others | Rolling tyres past the peak (`tyre-evidence.md` "The fall past the side peak"); no speed effect (SAE 760029) | set to match, owner decisions 2026-12-26, 12-28 |
 | Lateral fall on wet, `slide_slip`'s wet value, `WET_LEAD_LOSS` | 0.5 (Classic 0.75), 0.4 | 0.97 of the wet peak at 20° (SAE 2006-01-0559), 0.955 at 21° (Beauregard & McNall), 0.87 at 32° (TRR 621) | set to match |
