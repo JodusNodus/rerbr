@@ -102,11 +102,59 @@ antenna (2.15 m ahead of the rear axle, fitted). Scripts and README: `~/rerbr-de
 | Physical 0.1.57, `slide_slip` 0.2 | 0.98 | 0.94 | 0.91 |
 | 0.1.58, 0.3 | 0.99 | 0.97 | 0.93 |
 
-- **The peak's height holds; past it ours fell too early.** The real rear keeps more than 0.2 gives in all eight variants of the
+- **The front's peak height holds** (the rear's does not, [below](#held-on-the-real-motion)); **past it ours fell too early.** The real rear keeps more than 0.2 gives in all eight variants of the
   uncertain inputs and all six of slip source and scale (1-6 points; three of the six leave room for none). Changed in 0.1.58
   ([tyre-evidence.md](tyre-evidence.md#the-fall-past-the-side-peak)).
 - Below 5° the real front is softer: partly its steering and suspension giving, not told apart, so left alone.
 - The replay on 0.1.58: gentle 28.1 %, medium 19.8, near the limit 17.6, direction change 17.8, all but slides 17.9, slides 52.4.
+
+## What 10 % would take
+
+The logs do not allow it. Turns but slides, days not used for the fit (2026-12-29, Physical 0.1.58):
+
+| Yaw error, % | Gentle | Medium | Near the limit | All but slides |
+| --- | --- | --- | --- | --- |
+| Physical, from specs | 27.8 | 17.6 | 17.0 | 17.7 |
+| Physical, 26 values fitted to the free drive | 16.7 | 12.4 | 14.5 | 15.2 |
+| Boosted trees on the same inputs' last 2 s | 8.3 | 8.6 | 10.8 | 10.8 |
+
+- Gentle and medium turns reach 9-10 % with steering give and a slower ratio (15.2), at a point's cost near the limit.
+- Near the limit 8 % of the time holds 41 % of the error: the tail steps out, or the wheel moves fast. Little is won by the road's bank
+  and crests (0.2), the best grip per session (0.3) or faster steering logging (about 1 at most).
+- **The free drive cannot judge the rear.** Nobody catches the car, so it favours a rear that grips too well: with one set of values
+  5 % less rear side grip takes it from 4 spins to 367. A better score is not a better tyre.
+
+## Held on the real motion
+
+The car is kept on the real yaw rate and sideslip by side forces at its axles, on the ground; what they have to be is our error in
+axle force, at the real state, with nothing building up. 271 min of cornering, 41 sessions. Coasting:
+
+| Side force over load | Real | Physical 0.1.58 |
+| --- | --- | --- |
+| Front, 7-9° (963 corners) | 1.29 | 1.31 |
+| Rear, 7-9° (53 corners; 80 % range) | 1.26 (1.22-1.29) | 1.40 |
+| Rear's extra slip at 0.6 / 0.8 / 1.0 | 0.15 / 0.18 / 0.24° | |
+| Front's extra slip at 0.6 / 0.8 / 1.0 | 0.46 / 0.57 / 0.66° | |
+
+- **The differential and the drive split hold**: each rear wheel's slip under power is within 1 point of the real one's nearly
+  everywhere, 1.6 at worst.
+- **The rear's stiffness holds, its ceiling is about 0.14 too high** (0.11-0.19): on every tyre and track, in both directions and on
+  all days but 2025-10-04; the same in corners where the tail later steps out and where it does not, so not a matter of slippery
+  moments. The real axles level off nearly alike, as four equal tyres should; ours part, because the rear carries less of the load transfer (the
+  front 66 %, from the damper pots) and our tyre gains much grip as its load falls.
+- **A light wheel grips too well.** `N_MU_Y` 0.87 is fitted over 2-6 kN and runs on below: 1.20 of the 4 kN level at 1 kN, 1.31 at
+  0.5. Four published road sets, linear in load, give 1.06-1.14 and 1.06-1.17. A line of slope 0.14 keeps 2-6 kN (scorecard 0.843
+  for 0.850) and gives 1.11 at 1 kN. It puts the front on the real level, takes 0.02 off the rear's error and does not improve
+  the free drive. Not changed yet.
+- The rest of the rear's 0.14 is not explained: a more even transfer (0.55) helps the rear by 0.04 and spoils the front by 0.07. The
+  rear suspension is guessed, so it says nothing sure of the tyre.
+- **Drive and braking in a turn: no fault found.** The real tyres lose up to 0.05 more side force than ours on moderate brakes or
+  power at steady slip. A friction shape that takes part of this away (exponent 1.7 for the ellipse's 2) breaks three measured rows that hold
+  now. Under hard braking the front is 0.2 low, on guessed brake balance and few corners: open.
+- The front's extra slip, about 0.1° per kN, is the steering's give again.
+- Of 1,626 moments where the tail steps out, 82 % come on the throttle, 11 % under braking, after no more bump than elsewhere.
+- Fitting the car to this error alone gives one that loses the tail in 12 % of one-second free runs (1 % before): rejected.
+- Scripts: `~/rerbr-dev/hunt-analysis/scripts/gt86-held/`.
 
 ## Two Revs cars: does the steering give?
 
