@@ -70,7 +70,6 @@ tarmac squeal, the splashes, the scrape, the knocks, the in-car rain and the wip
 | `ranged09.wav`, `ranged12.wav`, `ranged15.wav`, `ranged19.wav` | `rock_hit_01.wav` | 46: A car's wheel and suspension striking a large rock: one hard sharp crack-bang with a metallic ring. |
 | `ranged10.wav`, `ranged13.wav`, `ranged16.wav`, `ranged18.wav`, `ranged20.wav` | `heavy_impact_01.wav` | 3: A heavy car body hitting a bank at speed, a deep thump with crumpling metal (earlier wording). |
 | `bird1.wav` to `bird7.wav` | `bird_call_01.wav` | 28: One small songbird singing a short clear phrase in a forest, a few metres away. |
-| `scream1.wav`, `scream2.wav`, `scream3.wav` | `driver_grunt_01.wav` | 39: One short male grunt of effort and surprise on an impact, close, inside a car. |
 
 ## Extras (`sounds/extras/`)
 

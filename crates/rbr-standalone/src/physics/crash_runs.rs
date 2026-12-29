@@ -787,12 +787,12 @@ fn one_crash() {
 }
 
 /// What the sound makes of a run's emits as the live loop feeds it: the emits of each 7 ms period (the live step's
-/// 1/720 s, five to a period) to [`rbr_sound::impact::Impacts`]; the times of the hits it plays and of the screams.
-pub fn heard(emits: &[(f32, f32, CarDamage)]) -> (Vec<f32>, Vec<f32>) {
-    use rbr_sound::voice::{Command, Crash, Shot};
+/// 1/720 s, five to a period) to [`rbr_sound::impact::Impacts`]; the times of the hits it plays.
+pub fn heard(emits: &[(f32, f32, CarDamage)]) -> Vec<f32> {
+    use rbr_sound::voice::{Command, Crash};
     let period = rbr_recording::STEP_SECONDS;
-    let mut impacts = rbr_sound::impact::Impacts::new(1.0, 1.0, 20, 2).with_crash([8, 8, 6, 5]);
-    let (mut played, mut screams) = (Vec::new(), Vec::new());
+    let mut impacts = rbr_sound::impact::Impacts::new(1.0, 20).with_crash([8, 8, 6, 5]);
+    let mut played = Vec::new();
     let last = emits.last().map_or(0, |e| (e.0 / period) as usize + 1);
     let mut next = 0;
     for n in 0..last {
@@ -801,19 +801,17 @@ pub fn heard(emits: &[(f32, f32, CarDamage)]) -> (Vec<f32>, Vec<f32>) {
             next += 1;
         }
         let hits: Vec<CarDamage> = emits[from..next].iter().map(|e| e.2).collect();
-        for c in impacts.step(&hits, 10.0, true, None, |_| 0.0, || 0) {
-            match c {
-                Command::Crash { layer: Crash::Knock | Crash::Blow, .. } => played.push(n as f32 * period),
-                Command::Shot { shot: Shot::Scream(_), .. } => screams.push(n as f32 * period),
-                _ => {}
+        for c in impacts.step(&hits, 10.0, None, |_| 0.0, || 0) {
+            if let Command::Crash { layer: Crash::Knock | Crash::Blow, .. } = c {
+                played.push(n as f32 * period);
             }
         }
     }
-    (played, screams)
+    played
 }
 
 /// The emits and what the sound makes of them for the hits of `CRASH_STAGE` named in `CRASH_HIT` (a comma list), a
-/// report on stderr: the emits' count and forces, then the played hits' and screams' times.
+/// report on stderr: the emits' count and forces, then the played hits' times.
 #[test]
 #[ignore]
 fn crash_sound() {
@@ -830,7 +828,7 @@ fn crash_sound() {
             let Some(o) = run_hit(p, world, hit, &format!("sound-{stage}-{name}"), false) else { continue };
             let forces: Vec<f32> = o.emits.iter().map(|e| e.2.force).collect();
             let top = forces.iter().copied().fold(0.0, f32::max);
-            let (played, screams) = heard(&o.emits);
+            let played = heard(&o.emits);
             // The emits in runs (a gap of 50 ms ends one): where it starts, its length in s, its count and strongest.
             let mut runs: Vec<(f32, f32, usize, f32)> = Vec::new();
             for &(t, _, CarDamage { force: f, .. }) in &o.emits {
@@ -852,14 +850,12 @@ fn crash_sound() {
             }
             let at = |v: &[f32]| v.iter().map(|t| format!("{t:.2}")).collect::<Vec<_>>().join(" ");
             eprintln!(
-                "{name}: hit {:.1} m/s, {} emits over {:.0}..{top:.0}, {} hits played [{}], {} screams [{}]",
+                "{name}: hit {:.1} m/s, {} emits over {:.0}..{top:.0}, {} hits played [{}]",
                 o.hit_speed.unwrap_or(0.0),
                 forces.len(),
                 forces.iter().copied().fold(f32::MAX, f32::min),
                 played.len(),
                 at(&played),
-                screams.len(),
-                at(&screams),
             );
         }
     });

@@ -72,6 +72,7 @@ pub fn synthetic() -> SpecCar {
         rack_travel_per_turn: Some(0.066),
         ratio: None,
         road_wheel_lock_rad: None,
+        assist: None,
     };
     for i in 0..4 {
         let front = i < 2;
