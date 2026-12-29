@@ -155,6 +155,43 @@ Run `cargo run --release -p rerbr-car-physics --example tyre_use -- --summary "$
 Omit `--summary` for the trace. Substitute a spec or unpacked NGP pack directory and optionally append a setup
 name. The family selects the car variant independently of the tyre and material.
 
+## Searching the lateral grip tables (Physical 0.1.59)
+
+Run `python3 scripts/tyre-calibrate.py /tmp/rerbr-tyres CAR [CAR ...]` with specs or unpacked NGP pack directories.
+[Search summary](../data/tyre-calibration.csv) uses the 2021 i20 Coupe WRC, 2018 Yaris WRC and 2019 Fiesta WRC
+in that order. Each uses the tyre family's variant and default setup. Only the probe's copies of the tables change.
+
+- Try dry and soft tarmac tyres together and full wets separately on wet tarmac (0 to +3% in 0.5% steps),
+  both gravel tyres on wet gravel (0 to +6%) and all three tarmac tyres on dry gravel (0 to −6%, both in 1% steps).
+  These are search choices. Each flat-pad measurement depends on at most one change. Combine the 24 trials with
+  the baseline, recalculate ratios across tyres and check any winning combination by measuring it directly.
+- Compare the median across cars at 60 km/h, four upright fitted wheels each at a quarter of weight plus aero load,
+  each at its pure side peak. No load transfer, steering, diff or suspension. The separate `pad_` results use the
+  actual steering ramp above. Neither test knows the stage's water, banking, tyre condition or line.
+- Score the sum of relative misses. Spain uses the interval between the two GPS medians on odd 90° pairs.
+  New Zealand on 51 counts only a shortfall against both medians, Monza on 49 only a shortfall against 0.74 g
+  on either dry or soft tyres. Spare grip costs nothing there. Ties take the smallest sum of percentage changes.
+  Even Spanish pairs, Estonia and Sardinia are cross-checks. The Spanish halves share roads and crews.
+- Keep the 238 range checks, 15 bounded outcomes and Classic shares. As a conservative search rule also require
+  unchanged straight rig forces. Count a second result excluding wider misses against the tyre tests' wet slide
+  and speed bands, [wet gravel shapes](../data/tyre-targets.csv) and [Spain's same-rain comparison](tyre-evidence.md)
+  at 49 and 69 km/h. These are proxies. Some crews' tyres are unknown and the slide data are generic.
+- `grid.csv` lists all combinations. `effects.tsv` gives the baseline and changed readings per trial, including
+  per-wheel use, loads, speed, pressure, heat, wear and combined slip. Car indices follow argument order.
+  `straight_mu`, `mixed_mu` and `stop_m` are maximum absolute shifts, `shape_fraction` the largest shift in
+  the fraction of peak side force on the 0–90° sweep. Speed columns give full wet over dry tyre peaks on 39.
+
+All 2,401 combinations met the ranges and decisions, 63 also kept Classic shares and three also kept straight
+rig forces. Both gravel edits move longitudinal force before saturation because the gravel shear scale takes
+the ratio of longitudinal to lateral grip (`loose.rs`, `s0x`). Wet gravel gave 0.880 g against New Zealand's
+0.877 by heading and 1.008 by circle fit, dry gravel 0.892 g against Monza's 0.74. Neither establishes a correction.
+
+Full wets alone at +1% moved the ideal wet/dry ratio from 0.799 to 0.804 (pad 0.817 to 0.822, Spanish check
+pairs 0.892 by circle, 0.906 by heading). The largest stop change was 3 mm. At 69 km/h the same-rain ratio
+of full wet to dry tyre peaks rose from 1.077 to 1.084 against crews at 1.01 (0.99–1.03). Even +0.5% widened
+that miss. Only zero cleared both screens. Keep the tables and investigate water depth and speed before
+raising the full wet across all speeds.
+
 ## Studded tyres on snow
 
 Rally1 cars in Sweden 2022 and 2023 (`~/rerbr-dev/hunt-analysis/scripts/snow_places.py`), with the drivers' and the
