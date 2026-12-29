@@ -1,5 +1,6 @@
 //! Measurements for scripts/tyre-calibrate.py. Only cloned tables change. A nonzero
 //! trial reports just the cells it touches, plus the shared decision checks.
+//! `--speeds CAR` supplies the flat-road peaks for harness/tyre_wet.py.
 #[path = "common/probe.rs"]
 mod probe;
 #[allow(dead_code)]
@@ -48,9 +49,9 @@ fn changed(before: &Type, after: &Type, tag: u32) -> bool {
 // A comparison without a driver, load transfer, alignment, suspension or differential.
 // Give each of the car's fitted tyres a quarter of weight plus aero load, all at the
 // pure lateral peak. A flat-road estimate, not an upper bound on a banked corner.
-fn ideal(spec: &Car, tyres: &[Built; 4], surface: Surface) -> Result<f32, String> {
+fn ideal(spec: &Car, tyres: &[Built; 4], surface: Surface, kmh: f32) -> Result<f32, String> {
     let weight = spec.mass.ok_or("no mass")? as f32 * GRAVITY;
-    let v = 60.0 / 3.6;
+    let v = kmh / 3.6;
     let a = aero::Aero::build(spec);
     let down = -aero::forces(&a, Air::default().density(), v, 0.0, &Mat3::IDENTITY, [Vec3::ZERO; 2]).0.z;
     let mut sum = 0.0;
@@ -75,7 +76,7 @@ fn car(spec: &Car, ty: &Type, tag: u32, surface: Surface, emit: impl Fn(&str, f6
     let setup = spec.default_setup_for(family);
     let variant = spec.variant_for(family);
     let built = catalogue::sized_on(spec, ty, family, setup)?;
-    emit("ideal_g", ideal(&spec.resolve(variant, setup)?, &built, surface)?.into());
+    emit("ideal_g", ideal(&spec.resolve(variant, setup)?, &built, surface, 60.0)?.into());
     let c = probe::corner(&probe::run(spec, family, None, ty, tag, "ramp-steer,60,0.08,0.65".parse()?)?)?;
     emit("lateral_g", c.lateral_g.abs());
     emit("kmh", c.kmh);
@@ -174,8 +175,27 @@ fn measure(ty: &Type, tag: u32, cars: &[Car]) -> Result<(), String> {
     Ok(())
 }
 
+fn speeds(car: &Car) -> Result<(), String> {
+    let setup = car.default_setup_for("tarmac");
+    let spec = car.resolve(car.variant_for("tarmac"), setup)?;
+    println!("tyre,material,kmh,ideal_g");
+    for (name, tag) in [("rally-tarmac-dry", 37), ("rally-tarmac-wet", 39)] {
+        let ty = rerbr_tyre_model::catalogue::by_name(name).unwrap();
+        let wheels = catalogue::sized_on(car, ty, "tarmac", setup)?;
+        let surface = rig::fitted(ty, tag, None, None).x.surface;
+        for kmh in 25..=200 {
+            let g = ideal(&spec, &wheels, surface, kmh as f32)?;
+            println!("{name},{tag},{kmh},{g}");
+        }
+    }
+    Ok(())
+}
+
 fn main() -> Result<(), String> {
-    let mut args = std::env::args().skip(1);
+    let mut args = std::env::args().skip(1).peekable();
+    if args.next_if(|s| s == "--speeds").is_some() {
+        return speeds(&probe::read(&args.next().ok_or("expected car spec or pack")?)?);
+    }
     let p: [f64; 4] =
         std::array::from_fn(|_| args.next().expect("four percentage changes").parse().expect("percentage"));
     let cars = args.map(|path| probe::read(&path)).collect::<Result<Vec<_>, _>>()?;

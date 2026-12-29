@@ -223,6 +223,31 @@ Reproduce with `cargo build --release -p rerbr-car-physics --example tyre_rain` 
 `curves.csv` and the same command with `"$RBR_DATA"/Maps/track-{41_M,42_M,43_N,44_E}.col` to `maps.csv`.
 Run `python3 scripts/tyre-rain.py curves.csv maps.csv OUT` on those files.
 
+### Same driver in Spain
+
+[Latvala at Querol and El Montmell](../data/tyre-spain-driver.csv), 2018 SS9/10 on Toyota's full wets against
+2019 SS8/9 assumed dry, 2019 SS11/12 as a dry control. Pick Sordo's 2019 morning speed minima (40–170 km/h,
+3 m/s slower than 3 s either side, at least 0.8 g). Take the nearest point within 10 m turning the same way
+on each pass. Smooth GPS at 10 Hz over 0.5 s, reject gaps over 0.61 s, measure path speed times course rate over
+1.0 and 1.6 s. Bin by Sordo's speed. Each column gives its own median. Speed squared assumes equal radius.
+Compare with the ideal 2018 Yaris above at each pass's speed on 39 and 37. These ratios compare demand
+with a flat-road estimate. The logs contain no wheel force measurements.
+
+- At 41 matched bends the 1 s wet/dry ratios are 0.909 by heading and 0.876 by speed squared against 0.793
+  ideal. Median demand is 1.014 g wet and 1.169 g dry against 1.132 and 1.427 g ideal. The median fractions
+  are 90% and 81%. Matching the ratio alone would assume equal fractions. At the 33 with a repeat the two
+  dry runs give 0.988 and 1.017. These estimates reuse the same rally as the earlier comparison.
+- [Three bends](../data/tyre-spain-checks.csv) exceed the wet estimate in both windows by both heading and
+  circle fit (radial scatter ≤0.46 m), all on El Montmell at 55–60 km/h. Ogier also exceeds the same car model's
+  dry estimate at two of them in 2019. His actual car differed. Lappi's usable wet pass at the third stays
+  below it. Check banking, cuts, line and repeatability before attributing these to the tyre. No measured
+  bank or water depth here. Prioritise same-car, same-surface damp and wet tyre tests at controlled temperature.
+
+Use `scripts/heavy.sh cargo run --release -p rerbr-car-physics --example tyre_score -- --speeds YARIS_DIR`
+on the unpacked 2018 Yaris, saving stdout to `ideal.csv`. Run
+`python3 harness/tyre_wet.py ~/rerbr-dev/wrc-telemetry ideal.csv --checks checks.csv` for the table and
+the cross-checks. The GPS logs stay local.
+
 ## Studded tyres on snow
 
 Rally1 cars in Sweden 2022 and 2023 (`~/rerbr-dev/hunt-analysis/scripts/snow_places.py`), with the drivers' and the
