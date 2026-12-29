@@ -62,12 +62,13 @@ pub trait Game {
 #[derive(Clone)]
 pub struct Layers {
     pub diffuse: Arc<Vec<u8>>,
-    /// The layers' weights in the mask's channels at the drawn coordinates; `None`: the weights are the vertices'
-    /// ([`Input::layer`]).
+    /// The layers' weights in the mask's channels at the drawn coordinates, the layers lying on the ground's plan; `None`:
+    /// the weights and the layers' coordinates are the vertices' ([`Input::layer`]).
     pub mask: Option<Arc<Vec<u8>>>,
     /// The layers' textures in order; the missing ones repeat the first (their weight is 0).
     pub details: [Arc<Vec<u8>>; 4],
-    /// Each detail's `(u, v)` repeats per layer unit (the first layer's own repeat is the coordinates').
+    /// Each detail's `(u, v)` repeats per layer unit (the first layer's own repeat is the coordinates'), a metre on the
+    /// plan.
     pub scale: [[f32; 2]; 4],
     /// The whole number of layer units a mesh's coordinates may be shifted by without moving any layer's tiling.
     pub period: f32,
@@ -207,6 +208,11 @@ pub struct Report {
     pub max_cell_vertices: usize,
 }
 
+/// The layer coordinates of a triangle whose layers lie on the ground's plan: its metres, as the renderer reads them.
+fn on_plan(t: &Triangle) -> Corners {
+    Corners { uv: t.pos.map(|p| [p[0] as f32, -p[1] as f32]), ..Corners::default() }
+}
+
 /// Writes `input` to `options.out/options.name`, through a staging folder: a failed or cancelled conversion leaves
 /// nothing, a replaced one is swapped in whole.
 pub fn convert(input: &Input, game: &dyn Game, options: &Options) -> Result<Report, String> {
@@ -291,7 +297,8 @@ fn build(input: &Input, game: &dyn Game, options: &Options, folder: &Path) -> Re
         let tile = tiles
             .entry((material, (cell(0), cell(1))))
             .or_insert_with(|| Builder::shaded(layers.map_or(0., |l| l.period)));
-        tile.add(t, layers.and(input.layer.get(i)), origin, true);
+        let plan = layers.filter(|l| l.mask.is_some()).map(|_| on_plan(t));
+        tile.add(t, plan.as_ref().or(layers.and(input.layer.get(i))), origin, true);
     }
     let mut section_of = BTreeMap::new();
     let mut drawn_triangles = 0;
@@ -374,7 +381,7 @@ fn build(input: &Input, game: &dyn Game, options: &Options, folder: &Path) -> Re
                         },
                         scale: l.scale,
                         magic: l.magic,
-                        world: None,
+                        world: l.mask.is_some().then_some(origin),
                         uv: l.mask.is_none(),
                         blend: l.blend,
                         height: None,
@@ -390,7 +397,7 @@ fn build(input: &Input, game: &dyn Game, options: &Options, folder: &Path) -> Re
                         layers,
                         normal,
                         bump_scale,
-                        bump_uv: m.layers.as_ref().is_some_and(|l| l.mask.is_none()),
+                        bump_uv: m.layers.is_some(),
                         grass: if m.grows { rbr_btb::scene::Grass::Grows(0) } else { rbr_btb::scene::Grass::None },
                         ..m.extras(&mut bank)?
                     },
