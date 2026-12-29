@@ -1,6 +1,6 @@
 //! Renders the extras alone (`rbr_sound::extras`, `rbr_sound::cues`) to stereo WAVs, offline, for listening:
 //! `extras OUT_DIR`. Each file is a scripted scene run through the real cues and our set's mixer with nothing else
-//! playing, heard in the car and (where it differs) from a camera outside. `RBR_DATA` (and `RBR_PATCH`).
+//! playing, heard in the car and (where it differs) from a camera outside.
 //!
 //! - `car-inside`, `car-outside`: two handbrake pulls, a stop from 45 km/h on the brakes, then the standstill the
 //!   fan comes on in;
@@ -14,7 +14,6 @@
 
 use std::path::Path;
 
-use rbr_formats::data::Data;
 use rbr_recording::car::{CarState, Contact, Wheel};
 use rbr_recording::particles::CarDamage;
 use rbr_sound::context::{Context, Group, Role};
@@ -144,8 +143,7 @@ fn main() -> Result<(), String> {
     let [out] = &args[..] else { return Err("usage: extras OUT_DIR".into()) };
     let out = Path::new(out);
     std::fs::create_dir_all(out).map_err(|e| e.to_string())?;
-    let data = Data::from_env().ok_or("RBR_DATA is not set")?;
-    let bank = CarBank::load_with(&data, 0, true)?;
+    let bank = CarBank::embedded()?;
     let people: Vec<Group> = (0..12)
         .map(|k| {
             let (role, count) = match k % 6 {

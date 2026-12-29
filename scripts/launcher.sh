@@ -5,9 +5,6 @@
 # RBR_NGP_PHYSICS to original/ngp/physics.rbz (NGP 7.4.778's archive with its own cars) and RBR_RSF to original/rsf (a
 # RallySimFans folder).
 # These override the install folder of the launcher's Settings page (docs/development.md). Arguments go to the launcher.
-# RERBR_OUR_SOUNDS defaults to 1 here: our sound set plays over audio.dat's effects (RERBR_OUR_SOUNDS=0 for the install's);
-# a car's FMOD bank still plays the voices it has (rbr_sound::fmod::FmodCar::replaces and mute act on the voices,
-# whichever set backs them).
 # Usage: scripts/launcher.sh [--data DIR] [--viewer PATH] [--standalone PATH] [--physics NAME] [--list]
 # (--physics ngp or physical: every drive of this session with it, unsaved setting.)
 set -euo pipefail
@@ -20,5 +17,4 @@ main=$(dirname "$(git -C "$root" rev-parse --path-format=absolute --git-common-d
 [ -f "$main/original/ngp/7.4.778/Plugins/NGP.dll" ] && export RBR_NGP_DLL=${RBR_NGP_DLL:-$main/original/ngp/7.4.778/Plugins/NGP.dll}
 [ -f "$main/original/ngp/physics.rbz" ] && export RBR_NGP_PHYSICS=${RBR_NGP_PHYSICS:-$main/original/ngp/physics.rbz}
 [ -d "$main/original/rsf" ] && export RBR_RSF=${RBR_RSF:-$main/original/rsf}
-export RERBR_OUR_SOUNDS=${RERBR_OUR_SOUNDS:-1}
 exec "$root/target/release/rerbr" "$@"

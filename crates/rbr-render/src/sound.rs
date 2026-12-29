@@ -38,21 +38,19 @@ pub fn car_index(data: &Data, name: &str) -> Option<u32> {
 pub fn start(
     data: &Data,
     car: &str,
+    flags: &rbr_formats::car_pack::Flags,
     sky: Sky,
     codriver: bool,
     volumes: Volumes,
     offline: Option<u32>,
 ) -> Option<Player> {
     let entry = car_entry(data, car);
-    let index = entry.as_ref().map(|e| e.index as u32).unwrap_or_else(|| {
-        eprintln!("viewer: sound: {car} is not in Cars.ini; car 0's sound");
-        0
-    });
+    let index = entry.as_ref().map_or(0, |e| e.index as u32);
     let points = entry.and_then(|e| data.read(&e.ini_file)).map(|ini| Points::read(&String::from_utf8_lossy(&ini)));
-    let player = match offline {
-        Some(rate) => Player::offline(data, index, rate, sky, codriver, volumes),
-        None => Player::start(data, index, sky, codriver, volumes),
-    };
+    let player = rbr_sound::default_bank::for_car(flags, index).and_then(|engine| match offline {
+        Some(rate) => Player::offline(engine, rate, sky, codriver, volumes),
+        None => Player::start(engine, sky, codriver, volumes),
+    });
     match player {
         Ok(mut player) => {
             player.set_points(points.unwrap_or_default());
@@ -62,19 +60,6 @@ pub fn start(
             eprintln!("viewer: no sound: {e}");
             None
         }
-    }
-}
-
-/// Plays the community car's FMOD bank at `path` (`rbr_sound::fmod`) at the player's `volumes` (`AudioFMOD.ini`)
-/// instead of its slot's 1.02 engine, turbo and transmission sounds; without it (the reason on stderr) those stay.
-pub fn use_fmod(player: &mut Player, path: &std::path::Path, volumes: rbr_formats::fmod_ini::Volumes) {
-    match rbr_sound::fmod::FmodCar::load(path) {
-        Ok(mut car) => {
-            eprintln!("viewer: sound: {} ({} recordings)", path.display(), car.waves.len());
-            car.set_volumes(volumes);
-            player.use_fmod(car);
-        }
-        Err(e) => eprintln!("viewer: sound: no FMOD bank: {e}"),
     }
 }
 

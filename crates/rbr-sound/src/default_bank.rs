@@ -1,6 +1,6 @@
 //! A default engine bank for cars without an FMOD bank (ours): offline-rendered steady-rpm loops of the car's kind of
 //! engine (`scripts/engine-loops`), laid out as an in-memory FMOD bank ([`crate::loop_bank`]), so a bankless car plays
-//! exactly like an FMOD-bank car (`notes/sound.md`). The bank has no turbo event, so the retail turbo loop and blow-off
+//! exactly like an FMOD-bank car (`notes/sound.md`). The bank has no turbo event, so the embedded turbo loop and blow-off
 //! valve keep playing: the one turbo source.
 //!
 //! # Per-car data
@@ -13,7 +13,7 @@
 //! | `idle_rpm` | `IdleRPM_NGP` in the car's `r_<surface>.lsp` (a spec car: `engine.idle_rpm`) | 1000 |
 //! | `max_rpm` | `RPMLimit` in the car's `common.lsp` (rpm) (a spec car: `engine.rev_limit_rpm`) | 7500 |
 //!
-//! Nothing is read from FMOD banks or `audio.dat`.
+//! Engine classification needs no sound files.
 
 use rbr_engine::class::{self, Class};
 use rbr_engine::Car;
@@ -226,9 +226,59 @@ macro_rules! loops {
 }
 use loops;
 
-/// The default bank for `params` as a car's.
-pub fn car(params: &EngineParams) -> Result<FmodCar, String> {
-    of_kind(params.kind)
+/// Use the same car identity and optional bank for a directly selected RSF car as for a launcher pack.
+pub fn select_rsf(flags: &mut car_pack::Flags, selected: &rsf::Selected) {
+    flags.pack = Some(selected.pack.path().to_owned());
+    flags.model = Some(car_pack::file_under(&selected.root, &selected.model.entry.file_name));
+    if flags.bank.is_none() {
+        flags.bank.clone_from(&selected.audio_bank);
+    }
+}
+
+/// The car's own loops or optional FMOD bank, with a built-in engine even when the bank is unreadable.
+pub fn for_car(flags: &car_pack::Flags, slot: u32) -> Result<FmodCar, String> {
+    let own = flags.bank.as_deref().and_then(|path| match FmodCar::load(path) {
+        Ok(car) => {
+            eprintln!("sound: {} ({} recordings)", path.display(), car.waves.len());
+            Some(car)
+        }
+        Err(e) => {
+            eprintln!("sound: {e}, using the default engine");
+            None
+        }
+    });
+    let mut engine = match own {
+        Some(car) => car,
+        None => {
+            let kind = default_kind(flags, slot);
+            eprintln!("sound: default engine bank ({kind:?})");
+            of_kind(kind)?
+        }
+    };
+    engine.set_volumes(flags.volumes.unwrap_or_default());
+    Ok(engine)
+}
+
+/// The car's metadata wins over its slot. All pack cars share one slot.
+fn default_kind(flags: &car_pack::Flags, slot: u32) -> EngineType {
+    let params = match (&flags.spec, &flags.pack, &flags.model) {
+        (Some(spec), _, _) => Some(EngineParams::for_spec_file(spec)),
+        (_, Some(pack), Some(model)) => Some(EngineParams::for_pack_model(pack, model)),
+        _ => None,
+    };
+    if let Some(result) = params {
+        match result {
+            Ok(params) => return params.kind,
+            Err(e) => eprintln!("sound: {e}, using slot {slot}'s engine"),
+        }
+    }
+    // Stock Cars.ini has the MG ZR, two Imprezas and five two-litre turbo fours.
+    // This is a guess for a replaced slot without car metadata.
+    match slot {
+        2 => EngineType::I4,
+        5 | 7 => EngineType::Boxer4,
+        _ => EngineType::I4Turbo,
+    }
 }
 
 /// The default bank of `kind` as a car's.
@@ -303,7 +353,7 @@ mod tests {
         assert_eq!(["Group 2", "Group 4", "Group B"].map(|g| four(false, g)), [EngineType::I4Classic; 3]);
     }
 
-    /// Every kind plays both views over its revs like a bank, its loops in step, and leaves the turbo to 1.02's.
+    /// Every kind plays both views over its revs like a bank, its loops in step, and leaves the turbo to the effects bank.
     #[test]
     fn every_default_bank_drives_like_a_bank() {
         std::thread::scope(|scope| {

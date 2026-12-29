@@ -1,4 +1,4 @@
-//! The gameplay sound of Richard Burns Rally 1.02 (`notes/sound.md`), in two layers:
+//! ReRBR gameplay sound (`notes/sound.md`) in two layers.
 //!
 //! - pure models that turn one physics step's inputs (`rbr_recording::sound`, the car among them) into voice commands
 //!   ([`voice`]): the granular engine ([`engine`]: rpm slew, bank choice, crossfade, grains, the renderer), the gear
@@ -14,7 +14,7 @@
 //!   voices' distance from the camera) into stereo frames, and [`device`] sends them to the audio output through
 //!   cpal.
 //!
-//! Ours on top, in our set only: the extras ([`extras`], the sounds 1.02 has no voice for, one table) played by the
+//! The embedded set adds the extras ([`extras`], the sounds 1.02 has no voice for, one table) played by the
 //! cues ([`cues`], pure rules per part of the drive), which read the step and the frame's [`Context`] ([`context`]:
 //! what the host sees of the car and the stage, set once a frame with [`Player::set_context`]).
 //!
@@ -340,10 +340,9 @@ pub struct Player {
 }
 
 impl Player {
-    /// Car `car`'s (the `Cars.ini` index) sound under `sky`, with the co-driver's pace notes or not, at the player's
-    /// `volumes`.
-    pub fn start(data: &Data, car: u32, sky: Sky, codriver: bool, volumes: Volumes) -> Result<Player, String> {
-        Player::make(data, car, sky, codriver, volumes, |bank| {
+    /// Play the selected engine with the embedded driving sounds and the player's mix.
+    pub fn start(engine: FmodCar, sky: Sky, codriver: bool, volumes: Volumes) -> Result<Player, String> {
+        Player::make(engine, sky, codriver, volumes, |bank| {
             let mut posted = None;
             let (output, mixer) = device::Output::start(|rate| {
                 let (fed, queue) = Fed::new(Mixer::new(bank, rate, volumes));
@@ -355,29 +354,21 @@ impl Player {
     }
 
     /// [`Player::start`] without a device: the caller takes its samples at `rate` ([`Player::render`]).
-    pub fn offline(
-        data: &Data,
-        car: u32,
-        rate: u32,
-        sky: Sky,
-        codriver: bool,
-        volumes: Volumes,
-    ) -> Result<Player, String> {
-        Player::make(data, car, sky, codriver, volumes, |bank| {
+    pub fn offline(engine: FmodCar, rate: u32, sky: Sky, codriver: bool, volumes: Volumes) -> Result<Player, String> {
+        Player::make(engine, sky, codriver, volumes, |bank| {
             let (fed, posted) = Fed::new(Mixer::new(bank, rate, volumes));
             Ok((None, Arc::new(Mutex::new(fed)), posted))
         })
     }
 
     fn make(
-        data: &Data,
-        car: u32,
+        engine: FmodCar,
         sky: Sky,
         codriver: bool,
         volumes: Volumes,
         output: impl FnOnce(&CarBank) -> Opened,
     ) -> Result<Player, String> {
-        let bank = CarBank::load(data, car)?;
+        let bank = CarBank::embedded()?;
         let (output, mixer, posted) = output(&bank)?;
         let mut models = Models::new(&bank, sky, Vec::new());
         models.codriver.muted = !codriver;
@@ -395,6 +386,7 @@ impl Player {
             recent: Recent::default(),
             audition: None,
         };
+        player.use_fmod(engine);
         player.listen(Listening::default());
         Ok(player)
     }
@@ -530,10 +522,8 @@ impl Player {
         drop(old);
     }
 
-    /// Plays the car's FMOD bank (`fmod`) instead of its 1.02 engine, turbo and transmission voices. The loop
-    /// waves are cloned and the mixing tree is built before taking the mixer lock; only the swap runs under it,
-    /// and the old bank drops after it is released, so the audio callback never waits on the work.
-    pub fn use_fmod(&mut self, mut car: FmodCar) {
+    /// Prepare the engine before the first step, outside the mixer lock so the audio callback stays free.
+    fn use_fmod(&mut self, mut car: FmodCar) {
         car.clear_engine();
         let rate = self.mixer.lock().map(|fed| fed.mixer.rate()).unwrap_or(44100);
         let prepared = Mixer::prepare_fmod(car.loop_waves(), car.waves.clone(), &car.buses, rate);
@@ -629,6 +619,42 @@ mod tests {
         assert_eq!([7, 6, 8].map(ngp_call), [6, 7, 8]);
     }
 
+    #[test]
+    fn a_missing_car_bank_still_plays_the_engine_without_an_install() {
+        let flags = rbr_formats::car_pack::Flags { bank: Some("missing.bank".into()), ..Default::default() };
+        let engine = default_bank::for_car(&flags, 5).unwrap();
+        let mut player = Player::offline(engine, 44100, Sky::default(), true, Volumes::default()).unwrap();
+        let mut inputs = Inputs::default();
+        inputs.car.engine = Engine { speed: 3000.0 / 9.549_296, throttle: 1.0, ..Engine::default() };
+        // Isolate the bank so wind or a bird cannot pass for a working engine.
+        player.mixer.lock().unwrap().mixer.solo = mixer::LAYERS.iter().position(|&layer| layer == "fmod");
+        let mut out = vec![[0.0; 2]; 4410];
+        for chunk in out.chunks_mut(308) {
+            player.step(&inputs);
+            player.render(chunk);
+        }
+        assert!(out.iter().flatten().all(|s| s.is_finite()));
+        assert!(out.iter().flatten().any(|s| s.abs() > 0.01), "silent engine");
+    }
+
+    #[test]
+    fn the_built_in_grind_ends_on_release_and_obeys_the_gears_volume() {
+        let engine = default_bank::for_car(&Default::default(), 0).unwrap();
+        let mut player = Player::offline(engine, 44100, Sky::default(), true, Volumes::default()).unwrap();
+        let mut out = vec![[0.0; 2]; 22050];
+        let mut peak = |player: &mut Player, pitch| {
+            player.grind(pitch);
+            player.render(&mut out);
+            out[11025..].iter().flatten().map(|s| s.abs()).fold(0.0f32, f32::max)
+        };
+        assert!(peak(&mut player, Some(1.0)) > 0.01);
+        assert!(peak(&mut player, None) < 1e-5);
+        let mut volumes = Volumes::default();
+        volumes[volumes::Lever::Gears] = 0.0;
+        player.set_volumes(volumes);
+        assert!(peak(&mut player, Some(1.5)) < 1e-5);
+    }
+
     /// The default engine bank plays the engine voice instead of the retail granular one (the retail turbo loop
     /// keeps playing: the one turbo source), like an FMOD-bank car.
     #[test]
@@ -637,14 +663,8 @@ mod tests {
             eprintln!("skipping: RBR_DATA is not set");
             return;
         };
-        let bank = CarBank::load(&data, 0).unwrap();
-        let params = crate::default_bank::EngineParams {
-            cylinders: 4,
-            idle_rpm: 1000.0,
-            max_rpm: 7500.0,
-            turbo: true,
-            kind: crate::default_bank::EngineType::I4Turbo,
-        };
+        let bank = CarBank::install_only(&data, 0).unwrap();
+        let kind = default_bank::EngineType::I4Turbo;
         let mut inputs = Inputs::default();
         inputs.car.engine = Engine {
             speed: 3000.0 / 9.549_296,
@@ -657,7 +677,7 @@ mod tests {
         let commands = |default: bool| {
             let mut models = Models::new(&bank, Sky::default(), Vec::new());
             if default {
-                models.fmod = Some(crate::default_bank::car(&params).unwrap());
+                models.fmod = Some(default_bank::of_kind(kind).unwrap());
             }
             (0..12).flat_map(|_| models.step(&inputs, &Scene::default())).collect::<Vec<_>>()
         };
@@ -676,7 +696,7 @@ mod tests {
             let mut mixer = Mixer::new(&bank, 44100, Volumes::default());
             let mut models = Models::new(&bank, Sky::default(), Vec::new());
             if default {
-                let car = crate::default_bank::car(&params).unwrap();
+                let car = default_bank::of_kind(kind).unwrap();
                 mixer.set_fmod(car.loop_waves(), car.waves.clone(), &car.buses);
                 models.fmod = Some(car);
             }
@@ -693,35 +713,18 @@ mod tests {
         assert!(heard.iter().all(|s| s.iter().all(|s| s.is_finite())));
         let peak = heard.iter().flatten().map(|s| s.abs()).fold(0.0f32, f32::max);
         assert!(peak > 0.01, "{peak}");
-        // And through the player's offline path (the viewer's offline renders).
-        let mut player = Player::offline(&data, 0, 44100, Sky::default(), true, Volumes::default()).unwrap();
-        player.use_fmod(crate::default_bank::car(&params).unwrap());
-        let mut out = vec![[0.0; 2]; 924];
-        for chunk in out.chunks_mut(308) {
-            player.step(&inputs);
-            player.render(chunk);
-        }
-        assert!(out.iter().all(|s| s.iter().all(|s| s.is_finite())));
-        let peak = out.iter().flatten().map(|s| s.abs()).fold(0.0f32, f32::max);
-        assert!(peak > 0.01, "{peak}");
     }
 
     /// The engine idles while the camera goes round the car before the countdown, where NGP's falls silent after 0.2 s.
     #[test]
     fn a_rally_car_idles_before_its_countdown() {
-        let params = crate::default_bank::EngineParams {
-            cylinders: 4,
-            idle_rpm: 1000.0,
-            max_rpm: 7500.0,
-            turbo: false,
-            kind: crate::default_bank::EngineType::I4,
-        };
+        let kind = default_bank::EngineType::I4;
         let mut inputs = Inputs { countdown: Some(rbr_gameplay::race_clock::COUNTDOWN), ..Inputs::default() };
         inputs.car.engine.speed = 1000.0 / 9.549_296;
-        let bank = CarBank::without_audio_dat().unwrap();
+        let bank = CarBank::embedded().unwrap();
         let idles = |cabin: bool| {
             let mut models = Models::new(&bank, Sky::default(), Vec::new());
-            (models.fmod, models.cabin) = (Some(crate::default_bank::car(&params).unwrap()), cabin);
+            (models.fmod, models.cabin) = (Some(default_bank::of_kind(kind).unwrap()), cabin);
             let last = (0..100).map(|_| models.step(&inputs, &Scene::default())).last().unwrap();
             last.iter().any(|c| matches!(c, Command::FmodLoop { gain, .. } if *gain > 0.0))
         };
@@ -732,11 +735,7 @@ mod tests {
     /// none of the shared random numbers.
     #[test]
     fn the_verge_keeps_the_stone_hits() {
-        let Some(data) = Data::from_env() else {
-            eprintln!("skipping: RBR_DATA is not set");
-            return;
-        };
-        let bank = CarBank::load(&data, 0).unwrap();
+        let bank = CarBank::embedded().unwrap();
         // Every wheel on surface 1 (gravel first) at 15 m/s, throwing 2 l/s (a hit every 24 frames, 1.02's rate).
         let mut inputs = Inputs::default();
         inputs.car.speed = 15.0;
@@ -774,11 +773,7 @@ mod tests {
     /// the same commands but the extras. The install's bank runs no cue.
     #[test]
     fn the_cues_add_the_extras_and_change_nothing_else() {
-        let Some(data) = Data::from_env() else {
-            eprintln!("skipping: RBR_DATA is not set");
-            return;
-        };
-        let bank = CarBank::load_with(&data, 0, true).unwrap();
+        let bank = CarBank::embedded().unwrap();
         let people = [context::Group { role: context::Role::Spectator, at: [30.0, 5.0, 0.0], count: 20 }];
         let run = |cues: bool| {
             let mut models = Models::new(&bank, Sky::from_weather(4, 3), Vec::new());
@@ -819,14 +814,9 @@ mod tests {
         for e in [Handbrake, Puncture, Spectators, OutsideRain] {
             assert!(played(e), "{e:?}");
         }
-        if data.audio_dat().is_some() {
+        if let Some(data) = Data::from_env().filter(|d| d.audio_dat().is_some()) {
             let retail = CarBank::install_only(&data, 0).unwrap();
             assert!(Models::new(&retail, Sky::default(), Vec::new()).cues.is_none());
-            let played = CarBank::load(&data, 0).unwrap();
-            assert!(
-                Models::new(&played, Sky::default(), Vec::new()).cues.is_some(),
-                "the install's bank plays the perfect extras"
-            );
         }
     }
 
@@ -834,16 +824,17 @@ mod tests {
     /// with a grind and a few steps between blocks.
     #[test]
     fn posted_commands_play_as_applied() {
-        let Some(data) = Data::from_env() else {
-            eprintln!("skipping: RBR_DATA is not set");
-            return;
-        };
         let (rate, volumes) = (44100, Volumes::default());
-        let bank = CarBank::load(&data, 0).unwrap();
-        let mut player = Player::offline(&data, 0, rate, Sky::default(), true, volumes).unwrap();
+        let bank = CarBank::embedded().unwrap();
+        let engine = || default_bank::for_car(&Default::default(), 0).unwrap();
+        let mut player = Player::offline(engine(), rate, Sky::default(), true, volumes).unwrap();
         let mut models = Models::new(&bank, Sky::default(), Vec::new());
         models.cabin = true;
         let mut direct = Mixer::new(&bank, rate, volumes);
+        let mut car = engine();
+        car.clear_engine();
+        direct.set_fmod(car.loop_waves(), car.waves.clone(), &car.buses);
+        models.fmod = Some(car);
         direct.listen(Some(Listening::default()));
         let mut inputs = Inputs::default();
         let (mut posted, mut applied) = (vec![[0.0; 2]; 300], vec![[0.0; 2]; 300]);
@@ -872,11 +863,16 @@ mod tests {
     /// stood paused, whatever the audition played, on what the player listens on now.
     #[test]
     fn the_drive_goes_on_after_an_audition_as_after_a_pause() {
-        let Some(data) = Data::from_env() else {
-            eprintln!("skipping: RBR_DATA is not set");
-            return;
+        let player = || {
+            Player::offline(
+                default_bank::for_car(&Default::default(), 0).unwrap(),
+                44100,
+                Sky::default(),
+                true,
+                Volumes::default(),
+            )
+            .unwrap()
         };
-        let player = || Player::offline(&data, 0, 44100, Sky::default(), true, Volumes::default()).unwrap();
         let mut inputs = Inputs::default();
         inputs.car.speed = 20.0;
         inputs.car.driveline.gearbox.speed = 400.0;

@@ -15,7 +15,6 @@ use rbr_render::present::Acquired;
 use rbr_render::renderer::{self, Gpu};
 use rbr_render::triple::Screens;
 use std::error::Error;
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
 use winit::application::ApplicationHandler;
@@ -28,16 +27,9 @@ use winit::window::{Fullscreen, Window, WindowId};
 use super::{App, Running, LOADING_FRAME};
 
 /// Opens the window, shows the loading screen while a thread loads what `args` name, then runs the drive in it.
-pub fn run_window(
-    args: Args,
-    data: Data,
-    fmod_bank: Option<PathBuf>,
-    default_bank: Option<rbr_sound::fmod::FmodCar>,
-    edit: Option<Editor>,
-) -> Result<(), String> {
+pub fn run_window(args: Args, data: Data, edit: Option<Editor>) -> Result<(), String> {
     let event_loop = EventLoop::new().map_err(|e| e.to_string())?;
-    let mut viewer =
-        Viewer { args: Arc::new(args), data, fmod_bank, default_bank, edit, phase: Phase::Opening, failed: None };
+    let mut viewer = Viewer { args: Arc::new(args), data, edit, phase: Phase::Opening, failed: None };
     event_loop.run_app(&mut viewer).map_err(|e| e.to_string())?;
     viewer.failed.map_or(Ok(()), Err)
 }
@@ -46,10 +38,6 @@ pub fn run_window(
 struct Viewer {
     args: Arc<Args>,
     data: Data,
-    /// The community car's FMOD bank, for the sound the load starts.
-    fmod_bank: Option<PathBuf>,
-    /// The generated default bank instead, when the car has none (or `--default-bank` forces it).
-    default_bank: Option<rbr_sound::fmod::FmodCar>,
     /// The stage's edits (`--edit`, with `--serve`), handed to the app for the socket's commands.
     edit: Option<Editor>,
     phase: Phase,
@@ -119,11 +107,11 @@ impl ApplicationHandler for Viewer {
         match Shell::open(event_loop, &self.args) {
             Ok(shell) => {
                 let (gpu, config) = (shell.gpu.clone(), &shell.config);
-                let (args, data, fmod_bank) = (self.args.clone(), self.data.clone(), self.fmod_bank.clone());
+                let (args, data) = (self.args.clone(), self.data.clone());
                 // The first frame warms up at one screen's size (a third of a window holding the three views).
                 let screen = triple::screen((config.width, config.height), shell.spanned);
                 let format = shell.hdr.drawn_format;
-                let mut loading = Loading::start(args, data, fmod_bank, self.default_bank.take(), gpu, format, screen);
+                let mut loading = Loading::start(args, data, gpu, format, screen);
                 loading.note = shell.hdr.unavailable;
                 self.phase = Phase::Loading(Box::new((shell, loading)));
             }

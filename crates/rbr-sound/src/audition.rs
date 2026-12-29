@@ -105,7 +105,6 @@ mod tests {
     use crate::data::CarBank;
     use crate::mixer::Listening;
     use crate::volumes::Volumes;
-    use rbr_formats::data::Data;
 
     fn steps(n: usize) -> Recent {
         let mut recent = Recent::default();
@@ -115,11 +114,7 @@ mod tests {
 
     #[test]
     fn the_last_seconds_play_over_and_over_with_a_call_in_them() {
-        let Some(data) = Data::from_env() else {
-            eprintln!("skipping: RBR_DATA is not set");
-            return;
-        };
-        let mixer = || Mixer::new(&CarBank::load(&data, 0).unwrap(), 44100, Volumes::default());
+        let mixer = || Mixer::new(&CarBank::embedded().unwrap(), 44100, Volumes::default());
         let kept = (SECONDS / STEP) as usize;
         let recent = steps(kept + 10);
         assert_eq!((recent.0.len(), &recent.0[0]), (kept, &vec![Command::SpeechGap(10.0)]));

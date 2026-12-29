@@ -6,7 +6,6 @@
 
 use std::path::Path;
 
-use rbr_formats::data::Data;
 use rbr_recording::sound::Inputs;
 use rbr_sound::data::CarBank;
 use rbr_sound::default_bank::{self, EngineType};
@@ -70,8 +69,7 @@ fn main() -> Result<(), String> {
             Some([v.next()??, v.next()??, v.next()??])
         })
         .collect();
-    let data = Data::from_env().ok_or("RBR_DATA is not set")?;
-    let bank = CarBank::load_with(&data, 6, true)?;
+    let bank = CarBank::embedded()?;
     std::thread::scope(|scope| {
         let runs: Vec<_> = sources
             .iter()

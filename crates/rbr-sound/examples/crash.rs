@@ -4,9 +4,7 @@
 //! write them, `rbr-standalone`'s `crash_sound` test with `CRASH_CSV`); the emits of each 7 ms period go through
 //! [`rbr_sound::impact::Impacts`] and our set's mixer, heard in the car, nothing else playing. Prints how many samples
 //! played and the level.
-//! `RBR_DATA` (and `RBR_PATCH`).
 
-use rbr_formats::data::Data;
 use rbr_recording::particles::CarDamage;
 use rbr_sound::data::CarBank;
 use rbr_sound::impact::Impacts;
@@ -33,8 +31,7 @@ fn main() -> Result<(), String> {
         let Ok([t, force, x, y, z, speed]) = row.as_deref() else { return Err(format!("{csv}: {line}")) };
         emits.push((*t, CarDamage { code: 0, kind: 2, index: 0, force: *force, at: [*x, *y, *z] }, *speed));
     }
-    let data = Data::from_env().ok_or("RBR_DATA is not set")?;
-    let bank = CarBank::load_with(&data, 0, true)?;
+    let bank = CarBank::embedded()?;
     let gains = rbr_sound::car::Gains::default();
     let layers = if ranged { [0; 4] } else { std::array::from_fn(|k| bank.crash[k].len()) };
     let mut impacts = Impacts::new(gains.ranged, bank.ranged.len()).with_crash(layers);
