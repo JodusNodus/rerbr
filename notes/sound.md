@@ -857,7 +857,7 @@ impreza03 chase, 60 s each); now the install's bank has them all ("Ours for ever
 | `CoolingFan` | `cues::car` | after 15 m/s was passed: on 3 s into a standstill, off above 8 m/s |
 | `GlassCrack`, `GlassHit` | `cues::damage` | `CSigCarDamage` code 3 (windscreen), 4 (side or rear window); one per 0.4 s |
 | `LoosePanel1`-`6` | `cues::damage` | bodywork level over "light" (medium a third, lost full): a knock as a strut's jolt over 0.25 m/s stops growing, once more by the bounce, and at speed by the air (15-40 m/s, up to 1.2 a second) |
-| `Puncture`, `RimTarmac` | `cues::damage` | a wheel reaching status 4 (lost) bursts once; lost and on tarmac, the rim by wheel speed 1-20 m/s |
+| `Puncture`, `RimTarmac` | `cues::damage` | a tyre bursts as it is cut; on tarmac its rim by its load (full at 2 kN, as the sparks) and wheel speed 1-20 m/s ("A flat tyre") |
 | `CabinWind` (cabin) | `cues::weather` | 30-160 km/h, over 1.02's wind voice |
 | `OutsideRain` | `cues::weather` | with rain, by the square root of its amount; silent in the car |
 | `Thunder` | `cues::weather` | heavy rain only: first after 15-45 s, then every 30-90 s, seeded |
@@ -873,16 +873,22 @@ impreza03 chase, 60 s each); now the install's bank has them all ("Ours for ever
   the windows, the rain, thunder, the fan); the rest needs the viewer's frame. `--log` lists the extras' commands
   with the one-shots.
 - The loose panels are the user's perfect take, cut into six of its knocks (2026-12-29): as a loop it beat the same 17 knocks every 5 s
-  whatever the road did. At 0.75 damage in the car, `rbr-sound --damage 0.75,0,0,0,0`: 1.5 to 4 knocks a second with their bounces, the loudest hundredth of
-  25 ms windows 6 to 15 dB under the drive. A rim on tarmac (`--damage 0,0,4,0,0`) is 13 to 16 dB under it. No recording of either was found.
+  whatever the road did. At 0.75 damage in the car, `rbr-sound --damage 0.75`: 1.5 to 4 knocks a second with their bounces, the loudest hundredth of
+  25 ms windows 6 to 15 dB under the drive. No recording of one was found.
 - The place about the car (2026-12-29, the game's own mix from the viewer's `--video` of a tarmac drive, `--volumes` with and without the
   surroundings, against 17 roadside clips): between cars the real place is 17 to 21 dB under a passing car (41 at most), its 4 and 8 kHz octaves
   39 and 50 dB under. Our birds were 31 and 42 beside a car at full throttle, now 41 and 48. The spectators are 14 to 18 dB under a chase drive
   at their loudest and 20 in the car: left.
 - The beds out on the stage (woods, spectators, rain: `LoopVoice::bed`) play in stretches from here and there in their recording, each
   faded into the next over 0.4 s (2026-12-29): the woods' 14 s of birds came round some 20 times a stage in the same order.
-- Unknown: whether NGP's wheel or tyre status 4 is a flat tyre in the physics (the HUD shows "Lost"; the burst and
-  the rim follow the HUD). No recording reaches it.
+- **A flat tyre** (2026-12-29; the physical car's alone, from TYR1's lost air and PEV1's rim loads. NGP cuts no tyre: its "lost" one is a worn tread,
+  which burst and ground here before). Onboards with a flat, measured against the same car whole: at racing speed (three) no change on tarmac
+  and 1 to 2 dB at 4 kHz on gravel, no beat down to 14 dB under the car; the bang is at the hit itself (one clip). After some 3 km the tyre is
+  in rags: slow and off the throttle the car's sound swings with every turn of the wheel, 3 to 4 dB at 40-350 Hz and 4 to 8 dB over 1 kHz, a
+  swish for half the turn and no slap (one clip, tarmac; none in five others). On the bare rim on gravel +3 to +6 dB, the most at 4 kHz (one car).
+  Ours: the burst at the cut; whole to the ear for 1 km without air, in rags at 3 (`flat.rs`, G between those clips); the rags (`RAGS`)
+  swing 1 to 6 dB under 350 Hz and 5 over 1 kHz on tarmac; a rim at full load on gravel (`PLOUGH`) gives +3, +4 and +6 dB at 1, 2 and 4 kHz racing,
+  and nothing at 125-250 Hz, where our engine is louder. In the car only; not judged by ear.
 - A 1.02 stage's `.lbs` has no spectator item, so its crowd cues are whistles and shutters only.
 
 ## FMOD cars (ours)

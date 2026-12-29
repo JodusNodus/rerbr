@@ -4,17 +4,17 @@
 //!   or the rear window ([`Extra::GlassHit`]), louder with the force over [`GLASS_FORCE`], at most one every
 //!   [`GLASS_GAP`] s (a scrape emits nearly every step).
 //! - The bodywork ([`PANELS`]): a loose panel knocks as a wheel jolts the car ([`JOLT`]) and may bounce once more, and the
-//!   air shakes it at speed ([`FLUTTER`]). By the HUD's bodywork status (`Damage::body`) over [`BODY_LEVEL`], silent
+//!   air shakes it at speed ([`FLUTTER`]). By the HUD's bodywork status (`Context::body`) over [`BODY_LEVEL`], silent
 //!   at "light", which the first touch of a bank gives (user, 2026-12-07).
-//! - A wheel or tyre reaching the status "lost" ([`LOST`]) bursts once ([`Extra::Puncture`]); while it is lost and on
-//!   tarmac, the rim grinds by the wheel's speed over [`RIM_SPEED`] m/s ([`Extra::RimTarmac`]: the recording is a rim
-//!   on tarmac, so loose ground stays silent).
-//!
-//! Without a status (`Context::damage` `None`) only the windows play, and the next status is taken as it is: a car
-//! starting a stage on a lost tyre does not burst it again.
+//! - A tyre bursts as it is cut ([`Extra::Puncture`]); one that was low as the stage began does not again. On tarmac its
+//!   rim grinds by the load on it and the wheel's speed over [`RIM_SPEED`] m/s ([`Extra::RimTarmac`]; on loose ground
+//!   `crate::flat`). NGP cuts no tyre: its "lost" one is a worn tread.
+
+use rbr_recording::WHEELS;
 
 use crate::engine::Rng;
 use crate::extras::Extra;
+use crate::flat::FULL_LOAD;
 use crate::tyre;
 use crate::voice::Command;
 
@@ -49,8 +49,6 @@ const FLUTTERS: f32 = 1.2;
 const FLUTTER_SIZE: f32 = 0.3;
 /// How far a knock's pitch goes either way, so no two are alike.
 const PANEL_PITCH: f32 = 0.08;
-/// The status "lost" (`rbr_gameplay::car_damage::level`'s 4).
-pub const LOST: u8 = 4;
 const PUNCTURE_GAIN: f32 = 1.0;
 const RIM_SPEED: [f32; 2] = [1.0, 20.0];
 const RIM_GAIN: f32 = 0.9;
@@ -62,14 +60,14 @@ pub struct Damage {
     /// Seconds since the last window sound.
     glass: Option<f32>,
     panel: Panel,
-    /// The wheels' status at the last step that had one.
-    tyres: Option<[u8; 4]>,
+    /// The tyres that had been cut by the last step.
+    cut: Option<[bool; WHEELS]>,
 }
 
 impl Default for Damage {
     fn default() -> Damage {
         let panel = Panel { rng: Rng::new(0xb0d1), mean: [0.0; 4], jolt: 0.0, since: 0.0, bounce: None };
-        Damage { glass: None, panel, tyres: None }
+        Damage { glass: None, panel, cut: None }
     }
 }
 
@@ -123,8 +121,7 @@ impl Damage {
             self.glass = Some(0.0);
         }
 
-        let damage = at.context.damage;
-        let body = damage.map_or(0.0, |d| ramp(BODY_LEVEL, d.body));
+        let body = ramp(BODY_LEVEL, at.context.body);
         let knock = self.panel.step(at.sound.strut_velocity, at.sound.speed.abs(), at.dt);
         if let Some(size) = knock.filter(|_| body > 0.0) {
             let [which, pitch] = [(); 2].map(|()| self.panel.rng.rand());
@@ -132,36 +129,29 @@ impl Damage {
             out.push(play(PANELS[which as usize % PANELS.len()], PANEL_GAIN * body * size, pitch));
         }
 
-        let tyres = damage.map(|d| d.tyres);
-        if let (Some(last), Some(now)) = (self.tyres, tyres) {
-            if (0..4).any(|w| now[w] >= LOST && last[w] < LOST) {
-                out.push(play(Extra::Puncture, PUNCTURE_GAIN, 1.0));
-            }
+        let cut = at.flat.map(|tyre| tyre.lost > 0.0);
+        let before = self.cut.replace(cut).unwrap_or(cut);
+        if cut.iter().zip(before).any(|(&cut, before)| cut && !before) {
+            out.push(play(Extra::Puncture, PUNCTURE_GAIN, 1.0));
         }
-        self.tyres = tyres;
-        let rim = (0..4)
-            .filter(|&w| tyres.is_some_and(|t| t[w] >= LOST))
-            .filter_map(|w| tyre::contact(&at.sound.tyres[w]))
-            .filter(|&(_, tarmac)| tarmac)
-            .map(|(speed, _)| ramp(RIM_SPEED, speed.abs()))
-            .fold(0.0, f32::max);
-        out.push(play(Extra::RimTarmac, RIM_GAIN * rim, RIM_PITCH[0] + (RIM_PITCH[1] - RIM_PITCH[0]) * rim));
+        let (load, speed) = (at.flat.iter().zip(&at.sound.tyres))
+            .filter_map(|(flat, block)| Some((flat.rim, tyre::contact(block).filter(|&(_, tarmac)| tarmac)?.0)))
+            .map(|(load, speed)| (ramp([0.0, FULL_LOAD], load), ramp(RIM_SPEED, speed.abs())))
+            .fold((0.0, 0.0), |a: (f32, f32), b| if a.0 * a.1 < b.0 * b.1 { b } else { a });
+        let pitch = RIM_PITCH[0] + (RIM_PITCH[1] - RIM_PITCH[0]) * speed;
+        out.push(play(Extra::RimTarmac, RIM_GAIN * load * speed, pitch));
     }
 }
 
 #[cfg(test)]
 mod tests {
     use rbr_recording::particles::CarDamage;
-    use rbr_recording::sound::Sound;
+    use rbr_recording::sound::{Flat, Sound};
 
     use super::super::tests::{gain, step};
     use super::*;
-    use crate::context::{self, Context};
+    use crate::context::Context;
     use crate::world::Scene;
-
-    fn context(body: f32, tyres: [u8; 4]) -> Context {
-        Context { damage: Some(context::Damage { body, tyres }), ..Context::default() }
-    }
 
     /// A sound at `speed` with every wheel on surface `surface` (0 gravel, the tarmac row from the table).
     fn sound(speed: f32, tarmac: bool) -> Sound {
@@ -196,7 +186,8 @@ mod tests {
 
     /// The knocks of a loose panel over `seconds` at `speed`, the struts jolted by `jolt` m/s twice a second.
     fn knocks(level: f32, speed: f32, jolt: f32, seconds: usize) -> Vec<f32> {
-        let (mut damage, scene, context) = (Damage::default(), Scene::default(), context(level, [0; 4]));
+        let (mut damage, scene, context) =
+            (Damage::default(), Scene::default(), Context { body: level, ..Context::default() });
         let mut out = Vec::new();
         for k in 0..seconds * 100 {
             let strut = if k % 50 < 4 { jolt } else { 0.0 };
@@ -231,22 +222,20 @@ mod tests {
     }
 
     #[test]
-    fn a_lost_tyre_bursts_once_and_grinds_on_tarmac() {
-        let run = |damage: &mut Damage, tarmac, tyres: Option<[u8; 4]>| {
-            let context = tyres.map_or_else(Context::default, |t| context(0.0, t));
+    fn a_tyre_bursts_as_it_is_cut_and_its_rim_grinds_on_tarmac_by_its_load() {
+        let run = |damage: &mut Damage, tarmac, lost, rim| {
+            let (sound, scene, context) = (sound(20.0, tarmac), Scene::default(), Context::default());
+            let flat = [Flat::default(), Flat { lost, rim }, Flat::default(), Flat::default()];
             let mut out = Vec::new();
-            damage.step(&step(&sound(20.0, tarmac), &Scene::default(), &context), &mut out);
+            damage.step(&Step { flat: &flat, ..step(&sound, &scene, &context) }, &mut out);
             (gain(&out, Extra::Puncture), gain(&out, Extra::RimTarmac).unwrap())
         };
         let mut damage = Damage::default();
-        assert_eq!(run(&mut damage, true, None), (None, 0.0));
-        assert_eq!(run(&mut damage, true, Some([0, 3, 0, 0])), (None, 0.0));
-        assert_eq!(run(&mut damage, true, Some([0, 4, 0, 0])), (Some(PUNCTURE_GAIN), RIM_GAIN));
-        assert_eq!(run(&mut damage, true, Some([0, 4, 0, 0])), (None, RIM_GAIN));
-        assert_eq!(run(&mut damage, false, Some([0, 4, 0, 0])), (None, 0.0), "loose ground");
-        // A stage begun on a lost tyre: no burst.
-        let mut damage = Damage::default();
-        assert_eq!(run(&mut damage, true, None), (None, 0.0));
-        assert_eq!(run(&mut damage, true, Some([4, 0, 0, 0])), (None, RIM_GAIN));
+        assert_eq!(run(&mut damage, true, 0.0, 0.0), (None, 0.0));
+        assert_eq!(run(&mut damage, true, 0.001, 0.0), (Some(PUNCTURE_GAIN), 0.0));
+        assert_eq!(run(&mut damage, true, 0.5, FULL_LOAD / 2.0), (None, RIM_GAIN / 2.0));
+        assert_eq!(run(&mut damage, false, 1.0, FULL_LOAD), (None, 0.0), "loose ground");
+        // A stage begun on a flat tyre.
+        assert_eq!(run(&mut Damage::default(), true, 1.0, FULL_LOAD), (None, RIM_GAIN));
     }
 }

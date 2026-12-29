@@ -38,6 +38,7 @@ pub fn tyre_temperatures(runner: &Runner) -> [rbr_recording::tyre::Tyre; 4] {
                 grip: tyre.scratch.temperature_grip,
                 optimum: best.and_then(|i| axis.at(i)).unwrap_or(0.0),
                 wear: mean(&tyre.scratch.wear),
+                lost: 0.0,
             }
         })
     })
