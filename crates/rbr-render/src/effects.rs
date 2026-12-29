@@ -32,7 +32,8 @@ const RAIN: &str =
 /// The rain's shader.
 fn rain_source() -> String {
     let [x, z] = WIND.to_array();
-    format!("const WIND = vec2<f32>({x}, {z});\n{RAIN}\n{HEADER}")
+    let reach = spindrift::REACH;
+    format!("const WIND = vec2<f32>({x}, {z});\nconst DRIFT_REACH: f32 = {reach};\n{RAIN}\n{HEADER}")
 }
 #[cfg(test)]
 crate::shader_check::wgsl_builds!(the_rain_shader_builds, rain_source(), [vec![("NEAR_COUNT", 1.0)]]);
@@ -304,7 +305,7 @@ impl Effects {
     ) {
         let eye = crate::camera::eye(view_projection);
         if let Some(snow) = &mut self.snow {
-            snow.update(queue, eye);
+            snow.update(queue, eye, view_projection);
         }
         if let Some((last, then)) = self.last {
             if time > then {

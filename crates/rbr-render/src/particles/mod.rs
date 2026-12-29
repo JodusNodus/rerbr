@@ -609,9 +609,7 @@ impl Drawn {
         }
         // Assume loose powder on snow stages unless rain has wetted it. The paths check the actual surface.
         let snow_ground = ground.filter(|_| {
-            // Experimental comparison. Keep the tyres' clumps in both views.
-            std::env::var_os("RERBR_SPINDRIFT").is_none_or(|v| v != "0")
-                && (stage.snow_ground || crate::skylight::snowy(&stage.atmosphere))
+            (stage.snow_ground || crate::skylight::snowy(&stage.atmosphere))
                 && particles.precipitation().is_none_or(|p| p.snow || p.intensity == 0.0)
         });
         let map = stage.water.clone().filter(|_| puddles);

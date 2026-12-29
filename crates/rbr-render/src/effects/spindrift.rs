@@ -1,15 +1,18 @@
 //! Wind-blown powder. Probe short paths on the collision surface as they come into view. The vertex shader moves
 //! the powder along them even with the car at rest.
 
+use crate::camera::Frustum;
 use crate::gpu_util;
 use crate::particles::{ground::Ground, sim::Rng};
 use crate::puddles;
-use glam::{IVec2, Vec2, Vec3, Vec3Swizzles};
+use glam::{IVec2, Mat4, Vec2, Vec3, Vec3Swizzles};
 use std::sync::Arc;
 
-// Guessed spacing and reach: the shader fades to zero before the outermost cells turn over.
-const SIDE: i32 = 44;
+// Spacing and reach are guesses. Keep a whole extra cell on each side so the fade has finished even when the
+// eye is at the far edge of its own cell and the next strip has yet to be probed.
+pub(super) const REACH: f32 = 52.0;
 const CELL: f32 = 1.45;
+const SIDE: i32 = 2 * ((REACH / CELL).ceil() as i32 + 1);
 const COUNT: usize = (SIDE * SIDE) as usize;
 
 // Stage centre and seed, the four other heights along the wind, then reach, width, cross slope and grain phase.
@@ -58,10 +61,10 @@ struct Grid {
 }
 
 impl Grid {
-    fn move_to(&mut self, eye: Vec2, height: impl Fn(Vec2) -> Option<f32>) -> bool {
+    fn move_to(&mut self, eye: Vec2, height: impl Fn(Vec2) -> Option<f32>) {
         let corner = (eye / CELL).floor().as_ivec2() - SIDE / 2;
         if self.corner == Some(corner) {
-            return false;
+            return;
         }
         self.cells.resize(COUNT, None);
         for y in corner.y..corner.y + SIDE {
@@ -75,7 +78,17 @@ impl Grid {
             }
         }
         self.corner = Some(corner);
-        true
+    }
+
+    /// Camera rotation changes which streams to draw even when the cached ground stays the same.
+    fn visible(&self, eye: Vec3, projection: Mat4) -> impl Iterator<Item = &Path> {
+        let frustum = Frustum::from_view_projection(projection);
+        self.cells.iter().flatten().filter(move |path| {
+            let [x, y, z, _] = path[0];
+            let centre = Vec3::new(x, y, z);
+            // Five metres encloses both ends of the longest path and the grains above it on a bank.
+            centre.distance_squared(eye) < REACH * REACH && frustum.intersects_box(centre, Vec3::splat(5.0))
+        })
     }
 }
 
@@ -83,6 +96,7 @@ pub(super) struct Field {
     ground: Arc<Ground>,
     grid: Grid,
     paths: Vec<Path>,
+    projection: Option<Mat4>,
     buffer: wgpu::Buffer,
 }
 
@@ -94,23 +108,25 @@ impl Field {
             (COUNT * size_of::<Path>()) as u64,
             wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
         );
-        Self { ground, grid: Grid::default(), paths: Vec::with_capacity(COUNT), buffer }
+        Self { ground, grid: Grid::default(), paths: Vec::with_capacity(COUNT), projection: None, buffer }
     }
 
-    pub(super) fn update(&mut self, queue: &wgpu::Queue, eye: Vec3) {
+    pub(super) fn update(&mut self, queue: &wgpu::Queue, eye: Vec3, projection: Mat4) {
+        if self.projection == Some(projection) {
+            return;
+        }
+        self.projection = Some(projection);
+        self.paths.clear();
         if !crate::coords::on_stage(eye) {
             return;
         }
         let ground = &self.ground;
-        if !self.grid.move_to(eye.xz(), |p| {
+        self.grid.move_to(eye.xz(), |p| {
             // Only the top surface is exposed to the sky. Its height is independent of the view.
             let hit = ground.below([p.x, p.y, f32::INFINITY])?;
             puddles::is_snow(hit.surface as usize).then_some(hit.z)
-        }) {
-            return;
-        }
-        self.paths.clear();
-        self.paths.extend(self.grid.cells.iter().flatten());
+        });
+        self.paths.extend(self.grid.visible(eye, projection));
         if !self.is_empty() {
             queue.write_buffer(&self.buffer, 0, bytemuck::cast_slice(&self.paths));
         }
@@ -148,6 +164,20 @@ mod tests {
     }
 
     #[test]
+    fn crossing_a_cell_does_not_pop_new_powder_into_view() {
+        let mut grid = Grid::default();
+        let eye = Vec3::new(0.0, 1.5, 0.001);
+        let view = crate::camera::FreeFly::looking_along(eye, Vec3::Z).view_projection(1.0, 16.0 / 9.0);
+        grid.move_to(Vec2::new(0.0, -0.001), |_| Some(0.0));
+        // Compare at the same eye so a change can only come from the strip entering the cache.
+        let before: Vec<_> = grid.visible(eye, view).copied().collect();
+        assert!(before.iter().any(|p| p[0][2] > 30.0), "the far road should already be visible");
+        assert!(before.iter().all(|p| p[0][2] > -10.0), "skip paths fully behind the camera");
+        grid.move_to(eye.xz(), |_| Some(0.0));
+        assert!(grid.visible(eye, view).eq(&before));
+    }
+
+    #[test]
     fn moving_and_seeking_give_the_same_powder_without_probing_the_whole_view_again() {
         let calls = Cell::new(0);
         let land = |p: Vec2| {
@@ -157,7 +187,7 @@ mod tests {
         let mut moving = Grid::default();
         moving.move_to(Vec2::ZERO, land);
         let full = calls.replace(0);
-        assert!(!moving.move_to(Vec2::ZERO, land));
+        moving.move_to(Vec2::ZERO, land);
         assert_eq!(calls.get(), 0);
         let over = Vec2::new(-2.0, 3.0);
         moving.move_to(over, land);

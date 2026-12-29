@@ -29,9 +29,6 @@ fn vs_drift(@builtin(vertex_index) corner: u32, @location(0) centre: vec4f,
     var out: Drift;
     out.clip = vec4f(0.0, 0.0, -1.0, 1.0);
     let reach = distance(centre.xyz, effects.eye.xyz);
-    // All vertices are within five metres of their centre, including the longest fetch on a bank.
-    let depth = (effects.view_projection * vec4f(centre.xyz, 1.0)).w;
-    if reach > 29.0 || depth < -5.0 { return out; }
     let time = effects.eye.w;
     let along = DOWNWIND * shape.x;
     let span = vec3f(CROSSWIND.x * shape.y, shape.z, CROSSWIND.y * shape.y);
@@ -42,7 +39,8 @@ fn vs_drift(@builtin(vertex_index) corner: u32, @location(0) centre: vec4f,
     var across: f32;
     var offset = vec3f(0.0);
     var lift = 0.0;
-    var fade = 1.0 - smoothstep(19.0, 29.0, reach);
+    // Thin the whole gust together so the road stays legible when several streams overlap.
+    var fade = 0.75 * (1.0 - smoothstep(28.0, DRIFT_REACH, reach));
     if grain {
         if reach > 16.0 { return out; }
         let rand = hash3(u32(centre.w * 65536.0) + quad);
