@@ -3,7 +3,7 @@
 //! HUD's countdown through the models and the mixer, one physics step (7 ms) of samples per step. At the end it
 //! prints each one-shot kind's made and refused requests under the sound limit (`rbr_sound::mixer::SOUND_LIMIT`).
 //!
-//! Usage: rbr-sound (--recording X | --replay RRP) [--stage NAME] --out WAV [--seconds S] [--camera inside|driver|chase|trackside] [--spatial speakers|headphones] [--retail] [--damage BODY,LF,RF,LB,RB]
+//! Usage: rbr-sound (--recording X | --replay RRP) [--stage NAME] --out WAV [--seconds S] [--camera inside|driver|chase|trackside] [--spatial speakers|headphones] [--retail] [--damage BODY]
 //!        [--no-codriver] [--verge CSV] [--volumes O,C,E,G,R,K,S] [--standalone PATH] [--log CSV] [--from S] [--events CSV] [--poses CSV] [--roadside CSV] [--car N]
 //!        --ngp-physics FILE [--rsf-car ID|PACK [--no-fmod] | --car-pack DIR|--car-spec FILE --car-model PATH [--car-bank PATH] [--car-volumes ...] [--car-key KEY]] [--solo LAYER] [--default-bank]
 //!        [--btb SKY --stage PATH [--surface NAME]]
@@ -19,8 +19,7 @@
 //! car, moved on once the car is 70 m past it, which plays the replay's birds, far wind and the `.dls` siren
 //! spheres. `--no-codriver` turns the pace notes off. `--volumes` gives the player's volumes: overall, the
 //! co-driver, the engine, the gears, the road, the knocks and the surroundings (`rbr_sound::volumes`; default 1 each).
-//! `--damage BODY,LF,RF,LB,RB` is the car's damage through the whole drive (`rbr_sound::context::Damage`: the body 0 to 1, each wheel 0
-//! to 4), for the loose panels and the rims.
+//! `--damage BODY` is the bodywork's damage through the whole drive, 0 to 1, for the loose panels.
 //! `--spatial` is what the player listens on (`rbr_sound::mixer::Listening`, default speakers).
 //! `--retail` plays 1.02's own car sounds, all at the car's side, in place of the recorded rally car's (`rbr_sound::cabin`), to compare them. `--log` writes each step's voice commands as CSV (step, rpm after the slew, load, then the gain and pitch
 //! of the gearbox, diff, turbo, wind and siren loops, the summed tyre, rumble and wetness gains, the first wheel's surface id, the one-shots, effects (`shot:gain@pitch`) and speech, an FMOD bank's loops and one-shots, and SND1's throttle and misfire words). `--from` starts the WAV at
@@ -57,7 +56,7 @@ use rbr_recording::replay;
 use rbr_recording::sound::Inputs;
 use rbr_recording::{Frames, CONTROL_BYTES};
 use rbr_sound::cabin::Wheel;
-use rbr_sound::context::{self, Context};
+use rbr_sound::context::Context;
 use rbr_sound::custom_codriver::{Choice, CustomCoDriver};
 use rbr_sound::data::CarBank;
 use rbr_sound::mixer::{Listening, Mixer};
@@ -117,8 +116,8 @@ struct Args {
     solo: Option<usize>,
     /// `--spatial`: what the player listens on.
     spatial: Listening,
-    /// `--damage`: the car's through the whole drive.
-    damage: Option<context::Damage>,
+    /// `--damage`: the bodywork's through the whole drive.
+    damage: f32,
     /// `--retail`: the car without the rally car's sound (`rbr_sound::cabin`), all at its side.
     retail: bool,
     /// `--intercom`: the co-driver speaks over the helmets' intercom (`Mixer::set_intercom`).
@@ -160,7 +159,7 @@ fn parse(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
                 }
             }
             "--no-codriver" => args.codriver = false,
-            "--damage" => args.damage = Some(damage(&value()?)?),
+            "--damage" => args.damage = value()?.parse().map_err(|e| format!("--damage: {e}"))?,
             "--retail" => args.retail = true,
             "--intercom" => args.intercom = true,
             "--spatial" => {
@@ -221,16 +220,6 @@ fn parse(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
     }
     args.codriver_mod = choice.resolve();
     Ok(args)
-}
-
-/// `--damage`'s `BODY,LF,RF,LB,RB`.
-fn damage(value: &str) -> Result<context::Damage, String> {
-    let read = || {
-        let (body, tyres) = value.split_once(',')?;
-        let tyres = tyres.split(',').map(|t| t.parse().ok()).collect::<Option<Vec<u8>>>()?;
-        Some(context::Damage { body: body.parse().ok()?, tyres: tyres.try_into().ok()? })
-    };
-    read().ok_or_else(|| format!("--damage {value}: BODY,LF,RF,LB,RB"))
 }
 
 /// A pack car's default-bank params: an RSF car's from its install, a spec car's from its core, else the
@@ -640,7 +629,7 @@ fn render(args: &Args, data: &Data, drive: Drive) -> Result<(), String> {
     let mut models = Models::new(&bank, sky, spheres);
     models.codriver.muted = !args.codriver;
     models.cabin = !args.retail;
-    models.set_context(Context { damage: args.damage, ..Context::default() });
+    models.set_context(Context { body: args.damage, ..Context::default() });
     models.car.synchro = args.pack_car.spec.as_deref().is_some_and(rbr_sound::car::synchro);
     models.engine =
         args.pack_car.spec.as_deref().and_then(|spec| rbr_sound::default_bank::EngineParams::for_spec_file(spec).ok());

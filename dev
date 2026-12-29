@@ -6,8 +6,9 @@ usage() {
 Usage: ./dev COMMAND [ARGS...]
 
   run                  Build and start the development launcher
-  check [--batch|--direct] [--compat]
-                       Check changed crates and their dependents
+  check [--direct] [--compat]
+                       Run every merge's checks on the changed crates
+  daily [--status]     Run main's daily checks: every crate and both gates
   test [--compat] [CRATE]
                        Run tests, e.g. ./dev test physics -- wheel
   gate [--rebaseline]  Verify the physical Golf on Playground
@@ -29,6 +30,7 @@ case "$command" in
     help|-h|--help) usage ;;
     run) exec "$scripts/launcher.sh" "$@" ;;
     check) exec "$scripts/rust-check.sh" "$@" ;;
+    daily) exec "$scripts/daily-check.sh" "$@" ;;
     test)
         compat=()
         if [[ ${1:-} == --compat ]]; then

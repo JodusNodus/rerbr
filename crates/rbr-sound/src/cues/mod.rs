@@ -1,5 +1,5 @@
 //! The cues (ours): the rules that play the extras (`crate::extras`), one module per part of the drive. A cue is
-//! pure: it reads a step ([`Step`]: the SND1 record, the step's impacts, the camera's scene, the frame's
+//! pure: it reads a step ([`Step`]: the SND1 record, the step's impacts and flat tyres, the camera's scene, the frame's
 //! [`Context`] and the weather) and gives commands, keeping only its own state between steps. None of them takes a
 //! number from the models' shared random numbers (the ones that pick have their own, seeded), so the retail voices'
 //! picks and timing stay as they were with the cues running.
@@ -7,7 +7,8 @@
 //! [`Cues`] runs them all, and sends a loop's command only when it changes.
 
 use rbr_recording::particles::CarDamage;
-use rbr_recording::sound::Sound;
+use rbr_recording::sound::{Flat, Sound};
+use rbr_recording::WHEELS;
 
 use crate::context::Context;
 use crate::extras::Extra;
@@ -25,6 +26,7 @@ pub mod weather;
 pub struct Step<'a> {
     pub sound: &'a Sound,
     pub impacts: &'a [CarDamage],
+    pub flat: &'a [Flat; WHEELS],
     pub scene: &'a Scene,
     pub context: &'a Context,
     pub sky: Sky,
@@ -116,7 +118,15 @@ pub(crate) mod tests {
     }
 
     pub(crate) fn step<'a>(sound: &'a Sound, scene: &'a Scene, context: &'a Context) -> Step<'a> {
-        Step { sound, impacts: &[], scene, context, sky: Sky::default(), dt: 0.01 }
+        Step {
+            sound,
+            impacts: &[],
+            flat: &[Flat { lost: 0.0, rim: 0.0 }; WHEELS],
+            scene,
+            context,
+            sky: Sky::default(),
+            dt: 0.01,
+        }
     }
 
     /// At rest with nothing around, no extra sounds; a loop is commanded when it changes and not again.
@@ -152,7 +162,7 @@ pub(crate) mod tests {
             .collect();
         let context = Context {
             controls: crate::context::Controls { brake: 1.0, handbrake: 1.0 },
-            damage: Some(crate::context::Damage { body: 1.0, tyres: [4; 4] }),
+            body: 1.0,
             woods: 1.0,
             people: people.into(),
             ..Context::default()

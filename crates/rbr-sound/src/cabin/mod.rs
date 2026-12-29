@@ -39,6 +39,9 @@ pub struct Wheel {
     pub snow: f32,
     /// The strut's velocity, m/s.
     pub strut: f32,
+    /// How far its flat tyre has come apart, and then how hard its rim presses on the ground, 0 to 1 (`crate::flat`).
+    pub torn: f32,
+    pub rim: f32,
 }
 
 /// The engine's firings, a second, and the share of them its control unit drops.

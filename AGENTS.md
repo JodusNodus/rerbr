@@ -146,7 +146,7 @@ rerbr-tracks → `publish.py` in rerbr-content → published. Publishing is alwa
 | `docs/` | The development guide, the install guide, the physics map, packs, a car's folder, the reference shots |
 | `original/` | Original binaries and game data (gitignored, `SHA256SUMS` only) |
 | `data/` | Test data hashes and file lists, generator inputs |
-| `scripts/` | `rust-check.sh`, `guide-check.sh` (this guide's rules over the added lines), `gate.sh` (the checks' car on Playground), `checks-car.sh` (fetches that car), `same-drive.sh` (its drives recorded on one system and replayed on another), `ngp-playground-check.sh` (the NGP Golf on Playground), `compat-check.sh` (Rust tests with installed data), `test.sh` (a crate's tests, binaries side by side), `heavy.sh` (the machine-wide queue), `dev-env.sh` (the `dev.env` folders), `render-shots.py` (reference shots, `data/shots.json`), `weather-sheet.py` (local weather reference), `grade-chart.py` (the `viewer --chart` ColorChecker read against its own colours), `bench.py` (worst-case frame rate), `make-hrtf.py` (the headphone mode's filters), `sound-listen.sh` (1.02's sounds against ours on a local page), `school-sweep.sh` (every lesson headless), `stage-sweep.sh` (every RSF stage headless), generators of Rust tables, NGP tools |
+| `scripts/` | `rust-check.sh`, `guide-check.sh` (this guide's rules over the added lines), `daily-check.sh` (main's daily checks), `gate.sh` (the checks' car on Playground), `checks-car.sh` (fetches that car), `same-drive.sh` (its drives recorded on one system and replayed on another), `ngp-playground-check.sh` (the NGP Golf on Playground), `compat-check.sh` (Rust tests with installed data), `test.sh` (a crate's tests, binaries side by side), `heavy.sh` (the machine-wide queue), `dev-env.sh` (the `dev.env` folders), `render-shots.py` (reference shots, `data/shots.json`), `weather-sheet.py` (local weather reference), `grade-chart.py` (the `viewer --chart` ColorChecker read against its own colours), `bench.py` (worst-case frame rate), `make-hrtf.py` (the headphone mode's filters), `sound-listen.sh` (1.02's sounds against ours on a local page), `school-sweep.sh` (every lesson headless), `stage-sweep.sh` (every RSF stage headless), generators of Rust tables, NGP tools |
 
 Treat `original/`, `build/` and the recordings as local data. Do not commit their contents.
 
@@ -225,14 +225,15 @@ Checks take minutes and queue machine-wide (`scripts/heavy.sh`). Run the cheapes
 - Before every commit: `scripts/guide-check.sh`, this guide's rules a script can read (under a second, no queue).
 - A worker branch, when its change is complete: `cargo fmt --all`, `cargo clippy -p <crate>` and
   `scripts/test.sh -p <crate>` (every test binary runs even after one fails) on the touched crates, once.
-  Run `scripts/gate.sh` for changes to the car, world, driving loop or Playground verification, and
-  `./dev ngp-gate` for changes to the NGP port, its world or its step (`rust-check.sh` runs it when the change
+  Run `scripts/gate.sh` only for a change meant to alter how the car drives, whose new baseline is committed with it, or to
+  the gate itself, and `./dev ngp-gate` for changes to the NGP port, its world or its step (`rust-check.sh` runs it when the change
   touches `rbr-physics` or a crate it builds on). A deleted or renamed port also
-  updates `crates/rbr-physics/ports.csv`. The merger runs `rust-check.sh`.
-- On merging into an integration branch (whoever merges): `scripts/rust-check.sh --batch` (clippy over the touched
-  crates and their dependents, the touched crates' tests) and `scripts/gate.sh`, once per batch of merges, not per
-  merged branch. Run the gate once, on the merged result: not on the branch and again after the merge.
-- Before merging into main: `scripts/rust-check.sh` (every dependent's tests too) and `scripts/gate.sh`.
+  updates `crates/rbr-physics/ports.csv`.
+- Every merge into main or an integration branch (whoever merges): `scripts/rust-check.sh`, once on the merged result, or
+  once for a batch of merges. It is never skipped: "merge without checks" means without the daily ones.
+- Once a day on main, and on the commit of a release: `scripts/daily-check.sh`, in the main checkout: every
+  crate's tests and both gates. `rust-check.sh` ends with its last result. When that says it is due, whoever merged runs
+  it after the merge; when it says main failed, mending that comes before any other merge.
 - A failing check is diagnosed from the code and targeted tests, then run again once after the fix; never re-run
   to probe.
 - Notes, docs and comments need no checks.
@@ -241,7 +242,7 @@ Checks take minutes and queue machine-wide (`scripts/heavy.sh`). Run the cheapes
 
 A Rust batch, as merged, includes:
 
-- `scripts/rust-check.sh` and `scripts/gate.sh` printing PASS with repository data.
+- `scripts/rust-check.sh` printing PASS with repository data.
 - Changes to the NGP port, its world or its step also require `./dev ngp-gate` to print PASS (`rust-check.sh`
   runs it for them when `dev.env` sets `RBR_NGP_PHYSICS` and `RBR_RSF`).
 - A gate whose metrics moved from their baseline says so; after a deliberate change to the car or the courses,

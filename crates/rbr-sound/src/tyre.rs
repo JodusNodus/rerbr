@@ -198,7 +198,8 @@ pub(crate) fn contact(sig: &[u32; 24]) -> Option<(f32, bool)> {
         .then(|| (f32::from_bits(sig[SPEED]), material(surface_row(sig[SURFACE])[1]) == Material::Tarmac))
 }
 
-/// A wheel on the ground for the cabin's own sound (`crate::cabin`, its strut left out); `None` in the air.
+/// A wheel on the ground for the cabin's own sound (`crate::cabin`, but for its strut and what a flat tyre left of it); `None`
+/// in the air.
 pub(crate) fn ground(sig: &[u32; 24]) -> Option<crate::cabin::Wheel> {
     let sound = wheel(sig)?;
     let f = |i: usize| f32::from_bits(sig[i]);
@@ -226,7 +227,7 @@ pub(crate) fn ground(sig: &[u32; 24]) -> Option<crate::cabin::Wheel> {
         slide,
         loose: if snowy { 0.0 } else { of(Material::Gravel) * few },
         snow: if snowy { 1.0 } else { of(Material::Snow) },
-        strut: 0.0,
+        ..crate::cabin::Wheel::default()
     })
 }
 

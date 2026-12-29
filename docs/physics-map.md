@@ -131,7 +131,8 @@ goes in experimental physics (below).
 
 | Check | Proves |
 | --- | --- |
-| `scripts/rust-check.sh` | fmt, clippy and the tests; must print PASS |
+| `scripts/rust-check.sh` | fmt, clippy and the touched crates' tests; must print PASS |
+| `scripts/daily-check.sh` | every crate's tests and both gates, once a day on main |
 | `./dev ngp-gate PACK_DIR` | Fixed Playground inputs and the NGP Golf's state checkpoints |
 | [Archived original comparison](../notes/verification.md#original-recorded-drive) | Drive2 attempt 5 matched 84,084 steps |
 
