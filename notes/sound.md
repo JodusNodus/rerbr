@@ -182,10 +182,13 @@ cars' road and wind too; the tyre loops added it again, as loud as the engine fr
   -1 at 63 Hz, noise between the engine's lines that hardly follows the revs. Ours had -20 and -14, now -8 and -6.
 - The cabin is round the driver (`mixer/around.rs`): the whole mix but the speech goes through five all-passes an ear, at notes 15 % apart, so the ears
   hear it in other phases from 500 Hz up. 13 cabins recorded in true stereo (`width.py`) have their two sides alike by 0.98 0.95 0.81 0.67 0.64
-  0.61 0.55 in the octaves from 125 Hz; ours were 0.99 1.00 0.99 0.98 0.96 0.94 0.95, now 0.99 1.00 0.89 0.62 0.67 0.59 0.49. Each ear keeps
-  every note's level (echoes of random sign, tried first, leaned single bands 5 dB to a side); mono loses 3.3 dB at most at a note. Not
+  0.61 0.55 in the octaves from 125 Hz; ours were 0.99 1.00 0.99 0.98 0.96 0.94 0.95, now 0.99 1.00 0.89 0.62 0.67 0.59 0.49. The all-passes keep
+  every note's level in each ear (echoes of its own for each, tried first, leaned single bands 5 dB to a side); mono loses 3.3 dB at most at a note. Not
   with positional sound on headphones, whose head does it. A hit moves 1.1 to 1.7 dB to a side there (`moves.py`), ours 2.4 to 3.5, now 1.2 to 1.8
   (`cabin::side`). From outside the clips are all but mono, as ours.
+- The cabin's echoes (`around.rs` `ECHOES`): 30 cabins' average spectra have a ripple that stays where it is through a clip (0.9 alike between its halves), 1.5 1.2
+  0.8 0.6 0.3 dB at 500 Hz to 8 kHz; ours had 0.7 0.6 0.3 0.1 0.1, now 1.3 0.9 0.8 0.4 0.2. By delay it is about as strong in each half octave from 1 to 30 ms, and the
+  same on both sides of a recording, so both ears get the same eleven echoes, 22 dB down each. The width stays as it was. Not on headphones with positional sound.
 - Left alone: our octaves rise and fall together more than the clips' (`together.py`, 54 of 72 pairs outside their middle 70 %). A camera's automatic gain put on our
   renders takes that to 13 to 27, so it is mostly the recordings'; neither the limiter nor the loops' own balance by revs does it (both tried).
 - From outside (`mixer/open.rs`): 1.02 plays the engine at full level out to 40 m and nothing of the tyres past it, so a car hardly comes

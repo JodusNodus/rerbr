@@ -1457,7 +1457,8 @@ mod tests {
         let [engine, _] = heard(layer("fmod"), true, 1.0);
         let [left, right] = heard(layer("reflections"), true, 1.0);
         let down = 20.0 * (left / engine).log10();
-        assert!((-13.0..-10.0).contains(&down) && right == 0.0, "{down} {right}");
+        // The right ear has the echoes the cabin makes of it.
+        assert!((-13.0..-10.0).contains(&down) && right < 0.3 * left, "{down} {left} {right}");
         assert_eq!(heard(layer("reflections"), true, 0.0), [0.0; 2]);
         assert_eq!(heard(layer("reflections"), false, 1.0), [0.0; 2]);
     }
