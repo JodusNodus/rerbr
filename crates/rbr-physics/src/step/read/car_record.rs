@@ -243,7 +243,7 @@ fn wheel(s: &mut State, k: usize, (strut_velocity, damper): (f32, DamperSignal),
         damper_broken: damper.valid == 0,
         broken_shaft,
         // NGP cuts no tyre: no air lost, no load on a rim.
-        tyre: tyre(&frame),
+        tyre: Tyre { studded: s.tyre_type(slot) == Some(STUDDED), ..tyre(&frame) },
         ..wheel
     }
 }
@@ -265,6 +265,9 @@ fn brake(s: &State, k: usize) -> Brake {
     }
 }
 
+/// The snow tyre's type, the only one with studs.
+const STUDDED: u32 = 6;
+
 /// The tyre itself. Its grip follows 0.6 of the surface's temperature and 0.4 of the tread's (the tyre step's weights;
 /// the surface's mean here, the step's is the sector's on the ground).
 fn tyre(frame: &Frame) -> Tyre {
@@ -283,5 +286,6 @@ fn tyre(frame: &Frame) -> Tyre {
         grip: frame.scratch.temperature_grip,
         grip_temperature: 0.6 * surface + 0.4 * state.tread_temperature,
         optimum: best.and_then(|i| axis.at(i)).unwrap_or(0.0),
+        ..Tyre::default()
     }
 }

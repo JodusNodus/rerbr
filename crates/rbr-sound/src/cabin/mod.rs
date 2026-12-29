@@ -37,6 +37,8 @@ pub struct Wheel {
     /// The share of the ground that is loose stone and snow; the rest is tarmac.
     pub loose: f32,
     pub snow: f32,
+    /// How hard its studs tap the ground: 1 on tarmac, 0 where they sink in and on a tyre without.
+    pub studs: f32,
     /// The strut's velocity, m/s.
     pub strut: f32,
     /// How far its flat tyre has come apart, and then how hard its rim presses on the ground, 0 to 1 (`crate::flat`).
@@ -104,7 +106,7 @@ impl Step {
             meshes: [mesh(&driveline.gearbox), mesh(&driveline.final_drive)],
             wheels: car.wheels.map(|wheel| Wheel {
                 strut: wheel.strut_velocity,
-                ..wheel.contact.map(|contact| tyre::ground(&contact)).unwrap_or_default()
+                ..wheel.contact.map(|contact| tyre::ground(&contact, wheel.tyre.studded)).unwrap_or_default()
             }),
         }
     }
@@ -129,6 +131,15 @@ pub(crate) fn mute(command: &mut Command) {
         }
         Command::Tyre { gain, .. } => *gain = 0.0,
         _ => {}
+    }
+}
+
+/// Turns off `command` when the open air's own sound of a wheel on snow stands for it.
+pub(crate) fn mute_outside(command: &mut Command, wheels: &[Wheel; 4]) {
+    if let Command::Tyre { wheel, material, gain, .. } = command {
+        if *material == Material::Snow || wheels[usize::from(*wheel) % 4].snow == 1.0 {
+            *gain = 0.0;
+        }
     }
 }
 
@@ -170,6 +181,22 @@ mod tests {
         // On the line the launch control holds it at six tenths of the limit; free of it, it revs on.
         assert!((cut(4500.0, 1.0, 0.0).cut - 0.7).abs() < 1e-3);
         assert_eq!((cut(4500.0, 1.0, 5.0).cut, cut(6000.0, 1.0, 0.0).cut), (0.0, 0.0));
+    }
+
+    /// Outside 1.02's loops stand for every ground but snow, whose wheels have a sound of their own.
+    #[test]
+    fn outside_a_wheel_on_snow_plays_none_of_the_game_s_loops() {
+        let snow = Wheel { snow: 1.0, ..Wheel::default() };
+        let part = Wheel { snow: 0.25, loose: 0.75, ..Wheel::default() };
+        let wheels = [snow, part, Wheel { loose: 1.0, ..Wheel::default() }, Wheel::default()];
+        let gain = |wheel, material| {
+            let mut command = Command::Tyre { wheel, slot: 0, material, skid: false, gain: 1.0, pitch: 1.0 };
+            mute_outside(&mut command, &wheels);
+            matches!(command, Command::Tyre { gain, .. } if gain > 0.0)
+        };
+        assert_eq!([0, 1].map(|wheel| gain(wheel, Material::Snow)), [false; 2]);
+        assert_eq!([0, 1, 2].map(|wheel| gain(wheel, Material::Gravel)), [false, true, true]);
+        assert!(gain(3, Material::Tarmac));
     }
 
     #[test]

@@ -228,7 +228,7 @@ impl Physical {
                     faded: 0.0,
                 },
                 brake: Brake { layer: disc, disc, wear: 0.0 },
-                tyre: tyre(pressures[k], treads[k].as_ref()),
+                tyre: Tyre { studded: self.rest.studded, ..tyre(pressures[k], treads[k].as_ref()) },
                 ..rolling(&reads[k], &heard[k])
             }
         })
@@ -259,6 +259,7 @@ fn tyre(pressure: f32, report: Option<&Report>) -> Tyre {
         grip: report.grip as f32,
         grip_temperature: kelvin(report.tread),
         optimum: kelvin(report.optimum),
+        ..Tyre::default()
     }
 }
 

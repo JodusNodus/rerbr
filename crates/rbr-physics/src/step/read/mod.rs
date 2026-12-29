@@ -109,6 +109,14 @@ impl State<'_> {
             .unwrap_or_else(|| frame_of(&self.consts, scratch))
     }
 
+    /// The type of `wheel`'s tyre (`TyreDef::tyre_type`).
+    pub fn tyre_type(&self, wheel: u32) -> Option<u32> {
+        let held = self.held?;
+        let tyres = held.car.tyres.borrow();
+        let image = tyres.images[tyres.id_of(wheel + TYRE_SCRATCH)?.0]?;
+        Some(held.defs.tyre(image.def)?.tyre_type)
+    }
+
     /// The strut of `wheel`, from the held state.
     pub fn strut(&self, wheel: u32) -> Strut {
         let controller = wheel + STRUT;

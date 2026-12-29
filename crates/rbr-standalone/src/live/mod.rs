@@ -471,6 +471,7 @@ impl<'a> Live<'a> {
             );
         let rest = physical::Rest {
             model_origin: race.model_origin(),
+            studded: rerbr_tyre_model::catalogue::of(race.tyre_set, race.tyre).studded,
             ..physical::Rest::of(spec, race.surface, race.ffb_sensitivity)
         };
         car.set_ffb(rest.sensitivity);
