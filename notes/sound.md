@@ -229,7 +229,7 @@ cars' road and wind too; the tyre loops added it again, as loud as the engine fr
   | snow (9, 3) | -16 -11 -12 -17 -18 -22 -23 -27 | -11 -10 -12 -19 -17 -19 -23 -26 | -14 -11 -12 -18 -16 -18 -22 -27 |
 
   What is still too much over 1.4 kHz is the engine's: tarmac has it with no tyre at all. So tarmac's own level is a guess, 5 dB under studs. The stones land 4 dB quieter
-  than before (they made -20 of 4 and 8 kHz on gravel); ice falls into the snow without a sound. Measure our passes from 12 s on: the spoken countdown reads as one.
+  than before (they alone made about -21 dB at 4 and at 8 kHz on gravel); ice falls into the snow without a sound. Measure our passes from 12 s on: the spoken countdown reads as one.
 - Room (2026-12-28; user: it sounds like a microphone at its limit). It was ours, not the recordings': the mixer's limiter held three
   Theux drives down by over 1 dB 33 to 42 % of the time and ducked by over 3 dB 30 to 45 times a minute, half back after 65 ms, which is what a
   camera does. Now 1 to 2 % and 0 to 3 times, back after 10 ms, at 1.5 to 2 LU less. Four causes: a stone's bands varied by up to
