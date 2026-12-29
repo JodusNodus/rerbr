@@ -243,7 +243,9 @@ A Rust batch, as merged, includes:
 - `scripts/rust-check.sh` and `scripts/gate.sh` printing PASS with repository data.
 - Changes to the NGP port, its world or its step also require `./dev ngp-gate` to print PASS (`rust-check.sh`
   runs it for them when `dev.env` sets `RBR_NGP_PHYSICS` and `RBR_RSF`).
-- A gate whose metrics moved from their baseline says so; after a deliberate change to the car or the courses,
+- A physics outcome that moved (`data/physics-outcomes.csv`, `notes/verification.md` "Locked outcomes") only on purpose:
+  with a new `PHYSICAL_VERSION`, the file written anew, and never past a decision's bounds without its owner.
+- A gate whose metrics moved from their baseline fails; after a deliberate change to the car or the courses,
   `scripts/gate.sh --rebaseline` writes the new baseline into `data/playground-gate.csv`, committed with the change.
   Changes to retail or RSF formats and loading also run the
   relevant tests with `scripts/test.sh --compat -p <crate>` and the required data in `dev.env`.
