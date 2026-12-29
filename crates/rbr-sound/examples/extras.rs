@@ -1,5 +1,5 @@
 //! Renders the extras alone (`rbr_sound::extras`, `rbr_sound::cues`) to stereo WAVs, offline, for listening:
-//! `extras OUT_DIR`. Each file is a scripted scene run through the real cues and our set's mixer with nothing else
+//! `extras OUT_DIR [grind]`, with `grind` the last scene below alone. Each file is a scripted scene run through the real cues and our set's mixer with nothing else
 //! playing, heard in the car and (where it differs) from a camera outside.
 //!
 //! - `car-inside`, `car-outside`: two handbrake pulls, a stop from 45 km/h on the brakes, then the standstill the
@@ -10,7 +10,9 @@
 //!   standstill with its thunder;
 //! - `woods-outside`: the woods at standstill;
 //! - `crowd-inside`, `crowd-outside`: a pass at 72 km/h along eight groups of spectators, two marshals and two
-//!   photographers, 150 m apart.
+//!   photographers, 150 m apart;
+//! - `grind-dog`, `grind-synchro`: the H-shifter held against a gear in the car: a tap, a second and a half as the
+//!   revs go from near the gear's to far off, and a short push.
 
 use std::path::Path;
 
@@ -21,7 +23,7 @@ use rbr_sound::cues::{Cues, Step};
 use rbr_sound::data::CarBank;
 use rbr_sound::mixer::Mixer;
 use rbr_sound::voice::Command;
-use rbr_sound::{Scene, Sky};
+use rbr_sound::{default_bank, Grind, Player, Scene, Sky, Volumes};
 
 const RATE: u32 = 44100;
 const DT: f32 = 0.01;
@@ -138,11 +140,47 @@ fn crowd(people: &[Group], t: f32) -> Moment {
     Moment { speed: 20.0, x: -100.0 + 20.0 * t, context, ..Moment::default() }
 }
 
+/// The rate of the teeth `t` seconds in, while the lever is held.
+fn held(t: f32) -> Option<f32> {
+    match t {
+        0.3..0.5 | 3.2..3.7 => Some(1.0),
+        1.1..2.6 => Some(0.65 + 0.8 * (t - 1.1)),
+        _ => None,
+    }
+}
+
+fn grind(out: &Path, contact: fn(f32) -> Grind) -> Result<(), String> {
+    let engine = default_bank::for_car(&Default::default(), 0)?;
+    let mut player = Player::offline(engine, RATE, Sky::default(), true, Volumes::default())?;
+    player.set_scene(Scene { inside: true, ..Scene::default() });
+    let spec =
+        hound::WavSpec { channels: 2, sample_rate: RATE, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
+    let mut wav = hound::WavWriter::create(out, spec).map_err(|e| e.to_string())?;
+    let mut block = vec![[0.0; 2]; (RATE as f32 * DT) as usize];
+    for step in 0..440 {
+        player.grind(held(step as f32 * DT).map(contact));
+        player.render(&mut block);
+        for &s in block.iter().flatten() {
+            wav.write_sample((s * 32767.0) as i16).map_err(|e| e.to_string())?;
+        }
+    }
+    wav.finalize().map_err(|e| e.to_string())
+}
+
 fn main() -> Result<(), String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let [out] = &args[..] else { return Err("usage: extras OUT_DIR".into()) };
+    let (out, only_grind) = match &args[..] {
+        [out] => (out, false),
+        [out, scene] if scene == "grind" => (out, true),
+        _ => return Err("usage: extras OUT_DIR [grind]".into()),
+    };
     let out = Path::new(out);
     std::fs::create_dir_all(out).map_err(|e| e.to_string())?;
+    grind(&out.join("grind-dog.wav"), Grind::Dog)?;
+    grind(&out.join("grind-synchro.wav"), Grind::Synchro)?;
+    if only_grind {
+        return Ok(());
+    }
     let bank = CarBank::embedded()?;
     let people: Vec<Group> = (0..12)
         .map(|k| {
