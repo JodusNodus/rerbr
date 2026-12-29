@@ -5,7 +5,7 @@
 mod common;
 
 use common::rig::{rig, rig_at};
-use rbr_car_spec::car::Car as SpecCar;
+use rbr_car_spec::car::{Car as SpecCar, Source};
 use rerbr_car_contract::{CarControl, CarPhysics, CarPose, GroundHit, SurfaceRead, WorldQuery};
 use rerbr_car_physics::support::{accelerate, brake_from_100, placed_pose, FlatPlane, STEP};
 use rerbr_car_physics::{build_with, catalogue, defaults, BuildOptions, Car};
@@ -103,18 +103,19 @@ fn car(name: &str, spec: &SpecCar, surface: &str, kind: u32, tag: u32) -> Vec<Ro
         build_with(spec, BuildOptions { tyres, variant, ..Default::default() }).expect("builds")
     };
     let mut pad = Pad(tag);
-    // At rest on the pad, then moving at `speed`, m/s.
+    let drive = |car: &mut Car, pad: &mut Pad, seconds: f32, control: CarControl| {
+        for _ in 0..(seconds / STEP) as usize {
+            car.step(STEP, &control, pad);
+        }
+    };
+    // At rest on the pad, then moving at `speed`, m/s, and half a second for its wheels, placed still, to turn with it.
     let moving = |speed: f32, pad: &mut Pad| {
         let mut car = new();
         car.place(placed_pose(&car));
         car.settle(STEP, pad, 1.0);
         car.place(CarPose { velocity: [0.0, -speed, 0.0], ..car.pose() });
+        drive(&mut car, pad, 0.5, CarControl { clutch: 1.0, ..Default::default() });
         car
-    };
-    let drive = |car: &mut Car, pad: &mut Pad, seconds: f32, control: CarControl| {
-        for _ in 0..(seconds / STEP) as usize {
-            car.step(STEP, &control, pad);
-        }
     };
     // The steering wound on from straight in 12 s with the clutch down from 80 km/h: the most g to the side over 0.25 s.
     let mut turning = moving(80.0 / 3.6, &mut pad);
@@ -176,6 +177,9 @@ fn decisions() -> Vec<Row> {
 fn measure() -> Vec<Row> {
     let golf = rbr_car_spec::fixture::checks_spec().expect("the checks' car: scripts/checks-car.sh");
     let made = common::synthetic();
+    // The same as read from an NGP file, and with no figure of its struts or hubs, for what stands in then.
+    let mut bare = SpecCar { source: Some(Source::Ngp), ..common::synthetic() };
+    bare.corners = Default::default();
     let own = |set, kind: u32| of(set, kind).name.as_str();
     std::thread::scope(|s| {
         let mut runs = vec![s.spawn(decisions)];
@@ -192,6 +196,7 @@ fn measure() -> Vec<Row> {
             }));
         }
         runs.push(s.spawn(|| car("a made four-wheel-drive car", &made, "tarmac", 0, 37)));
+        runs.push(s.spawn(|| car("a made car of an NGP file that states little", &bare, "tarmac", 0, 37)));
         runs.into_iter().flat_map(|r| r.join().unwrap()).collect()
     })
 }
