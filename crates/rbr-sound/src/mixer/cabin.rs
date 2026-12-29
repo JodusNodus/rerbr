@@ -36,6 +36,15 @@ const SCRUB: [f32; 2] = [0.05, 0.04];
 /// The most a slide makes of it: a locked wheel at speed drowned the engine, where the loudest hundredth of 31 gravel cabins
 /// is 3 to 5 dB over their middle.
 const SCRUB_MOST: f32 = 2.0;
+/// A tyre in rags beats the arch with every turn of the wheel, for half of it, dB per band as [`TARMAC`]. It is as loud at any
+/// speed from [`RAGS_SPEED`] m/s: the recordings have it slow and off the throttle, and at speed the car covers it.
+const RAGS: [f32; 5] = [-14.0, -24.0, -30.0, -45.0, NONE];
+const RAGS_SPEED: f32 = 8.0;
+/// A wheel's rolling radius, m.
+const RADIUS: f32 = 0.315;
+/// A rim ploughing loose ground raises its wheel's road by this, dB per band, and throws this many times the stones.
+const PLOUGH: [f32; 5] = [9.0, 9.0, 9.0, 14.0, 9.0];
+const PLOUGHED: f32 = 4.0;
 /// The road's patches: how fast each band's level wanders, Hz, and how far (as an exponent). Each on its own, as in the
 /// recordings: one wander for all of them pumps.
 const PATCH_HZ: f32 = 9.0;
@@ -173,7 +182,8 @@ fn tread(wheel: &Wheel) -> f32 {
 /// The stones a wheel throws in a second.
 pub(super) fn thrown(wheel: &Wheel) -> f32 {
     let Wheel { slide, loose, snow, .. } = *wheel;
-    STONES * ((tread(wheel) / ROAD_SPEED) * (1.0 + THROWN * slide)).min(3.0) * (loose + ICE * snow)
+    let ploughed = 1.0 + wheel.rim * (PLOUGHED - 1.0);
+    STONES * ((tread(wheel) / ROAD_SPEED) * (1.0 + THROWN * slide)).min(3.0) * (loose + ICE * snow) * ploughed
 }
 
 /// How much bigger than the smallest a stone is ([`THINNING`]).
@@ -262,6 +272,10 @@ impl Gears {
 #[derive(Debug, Clone)]
 struct Corner {
     road: Hiss,
+    /// What is left of its tyre, the wheel's turns a second and where it is in one.
+    rags: Hiss,
+    turns: f32,
+    turn: f32,
     plate: Struck,
     noise: Noise,
     body: [Biquad; BODY.len()],
@@ -314,6 +328,9 @@ impl Cabin {
         let rate = rate as f32;
         let corner = |k: u32| Corner {
             road: Hiss::new(rate, 0x1f2e_3d01 + 7919 * k),
+            rags: Hiss::new(rate, 0x4e67_c6a7 + 3571 * k),
+            turns: 0.0,
+            turn: 0.0,
             plate: Struck::new(rate, &PLATE, 0x51ab_3c01 + 977 * k),
             body: BODY.map(|(hz, ring, _)| {
                 let q = std::f32::consts::PI * hz * ring * 2.0 / std::f32::consts::LN_10;
@@ -404,7 +421,7 @@ impl Cabin {
 
 impl Corner {
     fn aim(&mut self, wheel: &Wheel, rate: f32) {
-        let Wheel { speed, slide, loose, snow, strut } = *wheel;
+        let Wheel { speed, slide, loose, snow, strut, torn, rim } = *wheel;
         let tarmac = (1.0 - loose - snow).max(0.0);
         let scrub = 1.0 + slide * (SCRUB[0] * tarmac + SCRUB[1] * (loose + snow));
         for (band, gain) in self.road.gains.iter_mut().enumerate() {
@@ -412,8 +429,13 @@ impl Corner {
             let ground = power.iter().sum::<f32>().sqrt() / 2.0;
             // The four wheels are apart, so each has half the level.
             let rolling = |speed: f32| (speed / ROAD_SPEED).min(1.8).powf(ROAD_POWER[band]);
-            gain.target = ground * (rolling(tread(wheel)) * scrub).min(rolling(speed).max(1.0) * SCRUB_MOST);
+            let plough = 1.0 + rim * (loose + snow) * (10f32.powf(PLOUGH[band] / 20.0) - 1.0);
+            gain.target = ground * plough * (rolling(tread(wheel)) * scrub).min(rolling(speed).max(1.0) * SCRUB_MOST);
         }
+        for (gain, db) in self.rags.gains.iter_mut().zip(RAGS) {
+            gain.target = torn * level(db) * (speed / RAGS_SPEED).min(1.0);
+        }
+        self.turns = speed / (TAU * RADIUS);
         self.rate = thrown(wheel);
         let jolt = (strut - self.strut).clamp(-THUMP_MOST, THUMP_MOST);
         self.push += jolt;
@@ -424,7 +446,9 @@ impl Corner {
 
     /// The road, the body and the stones.
     fn next(&mut self, k: f32, patch: f32, rate: f32) -> [f32; 3] {
-        let road = self.road.next(k, patch);
+        self.turn = (self.turn + self.turns / rate).fract();
+        let rags = self.rags.next(k, patch) * (TAU * self.turn).sin().max(0.0);
+        let road = self.road.next(k, patch) + rags;
         self.wait -= self.rate / rate;
         if self.wait <= 0.0 && self.rate > 0.0 {
             // Hits at random have an exponential wait between them.
@@ -513,6 +537,41 @@ mod tests {
         };
         assert!(road(2.0, 13.0) > road(2.0, 0.0) + 10.0);
         assert!(road(ROAD_SPEED, ROAD_SPEED) < road(ROAD_SPEED, 0.0) + 20.0 * SCRUB_MOST.log10() + 0.5);
+    }
+
+    /// A tyre in rags adds to half of its wheel's turn, far more at a walk than at speed.
+    #[test]
+    fn rags_beat_once_a_turn_and_the_road_covers_them_at_speed() {
+        let halves = |speed: f32| {
+            let road = |torn| {
+                let wheel = Wheel { speed, torn, loose: 1.0, ..Wheel::default() };
+                second(Step { wheels: [wheel; 4], ..Step::default() }, [false, true, false, false])
+            };
+            let (whole, rags) = (road(0.0), road(1.0));
+            let turn = TAU * RADIUS / speed * RATE as f32;
+            [0.0, 0.5].map(|half| {
+                // The gains' tenth of a second went before.
+                let of = |sound: &[f32]| {
+                    let at = |i: usize| ((i + RATE as usize / 10) as f32 / turn).fract() - half;
+                    let part = sound.iter().enumerate().filter(|&(i, _)| (0.0..0.5).contains(&at(i)));
+                    db(&part.map(|(_, s)| *s).collect::<Vec<_>>())
+                };
+                of(&rags) - of(&whole)
+            })
+        };
+        let (slow, fast) = (halves(12.0), halves(ROAD_SPEED));
+        assert!(slow[1].abs() < 0.5 && fast[1].abs() < 0.5, "{slow:?} {fast:?}");
+        assert!(slow[0] > fast[0] + 3.0 && fast[0] > 3.0, "{slow:?} {fast:?}");
+    }
+
+    #[test]
+    fn a_bare_rim_ploughs_loose_ground_alone() {
+        let road = |loose, rim| {
+            let wheel = Wheel { speed: 20.0, loose, rim, ..Wheel::default() };
+            db(&second(Step { wheels: [wheel; 4], ..Step::default() }, [false, true, false, true]))
+        };
+        assert!(road(1.0, 1.0) > road(1.0, 0.0) + 6.0, "{} {}", road(1.0, 1.0), road(1.0, 0.0));
+        assert_eq!(road(0.0, 1.0), road(0.0, 0.0));
     }
 
     #[test]

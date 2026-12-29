@@ -68,7 +68,14 @@ mod tests {
 
     #[test]
     fn a_tyre_reads_cold_below_its_best_temperature_and_hot_above() {
-        let tyre = |kelvin: f32, grip: f32| Tyre { surface: kelvin, tread: kelvin, grip, optimum: 348.15, wear: 0.02 };
+        let tyre = |kelvin: f32, grip: f32| Tyre {
+            surface: kelvin,
+            tread: kelvin,
+            grip,
+            optimum: 348.15,
+            wear: 0.02,
+            lost: 0.0,
+        };
         assert_eq!(tyre_view(&Tyre::default()), None);
         let cold = tyre_view(&tyre(293.15, 0.85)).unwrap();
         assert!((cold.celsius - 20.0).abs() < 1e-3 && (cold.heat + 1.0).abs() < 1e-3, "{cold:?}");

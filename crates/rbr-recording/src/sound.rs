@@ -38,6 +38,8 @@ use crate::hud::Hud;
 use crate::live::{put, put_floats, Fields, Record, Records};
 use crate::pacenote::Callout;
 use crate::particles::{CarDamage, Event, Events, TyrePayloads};
+use crate::tyre::Tyre;
+use crate::WHEELS;
 
 /// Engine payload words.
 pub const ENGINE_WORDS: usize = 12;
@@ -334,6 +336,15 @@ impl Record for FmodBlock {
     }
 }
 
+/// A tyre that lost air, as the sound hears it (the physical car's; every tyre of NGP's is whole).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Flat {
+    /// The share of its air a cut has let out ([`Tyre::lost`]).
+    pub lost: f32,
+    /// What its rim carries on the ground, N ([`crate::particles::RimGrind`]).
+    pub rim: f32,
+}
+
 /// What the sound takes from one live answer: the SND1 record, the PCN1 callouts, HUD2's countdown, the PTC1
 /// splash, the PEV1 impacts, the DET1 doors, the FMB1 record, DSH1's driveline distance and, under NGP, the NSD1
 /// record. The callouts, the impacts and SND1's fires and speech codes are the answer's events, the rest its state
@@ -349,6 +360,7 @@ pub struct Inputs {
     /// Each wheel's last `CSigTireParticles` splash level of the step (+0x98, what `CTireSnd::M6560` 0x4d6560
     /// keeps), when the step emitted one.
     pub splash: [Option<f32>; 4],
+    pub flat: [Flat; WHEELS],
     /// The `CSigCarDamage` emits of the answer's steps, in order.
     pub impacts: Vec<CarDamage>,
     /// The left and right door are in the DET1 record: detached and awake. `CHingedRigidBody::SimFB40` (0x51fb40)
@@ -377,15 +389,20 @@ impl Inputs {
                 *s = Some(tyre.splash);
             }
         }
-        let impacts = find::<Events>(records)
-            .unwrap_or_default()
-            .known()
-            .into_iter()
-            .filter_map(|event| match event {
-                Event::CarDamage(hit) => Some(hit),
-                _ => None,
-            })
-            .collect();
+        let tyres = find::<[Tyre; WHEELS]>(records).unwrap_or_default();
+        let mut flat = tyres.map(|tyre| Flat { lost: tyre.lost, rim: 0.0 });
+        let mut impacts = Vec::new();
+        for event in find::<Events>(records).unwrap_or_default().known() {
+            match event {
+                Event::CarDamage(hit) => impacts.push(hit),
+                Event::Rim(grind) => {
+                    if let Some(flat) = flat.get_mut(grind.wheel as usize) {
+                        flat.rim = grind.load;
+                    }
+                }
+                _ => {}
+            }
+        }
         let mut doors_off = [false; 2];
         for part in find::<Vec<PartPose>>(records).unwrap_or_default() {
             if let Some(door) = doors_off.get_mut(part.part as usize) {
@@ -398,6 +415,7 @@ impl Inputs {
             countdown: hud.race.map(|race| race.countdown),
             race_time: hud.race.map(|race| race.time),
             splash,
+            flat,
             impacts,
             doors_off,
             ngp: find(records)?,
@@ -422,7 +440,7 @@ impl Inputs {
 mod tests {
     use super::*;
     use crate::live::tests::round_trip;
-    use crate::particles::CAR_DAMAGE;
+    use crate::particles::{RimGrind, CAR_DAMAGE, RIM};
 
     #[test]
     fn the_tyre_max_keeps_the_frame_s_largest_term_and_a_lift_clears_it() {
@@ -451,6 +469,22 @@ mod tests {
         assert!(again.impacts.is_empty() && again.callouts.is_empty());
         assert_eq!((again.sound.fires, again.sound.speech), (0, 0));
         assert_eq!(Inputs { sound, impacts: inputs.impacts.clone(), ..again }, inputs, "the state is kept");
+    }
+
+    /// The air lost is the car's state, the rim's load what this step's event says.
+    #[test]
+    fn a_flat_tyre_is_its_lost_air_and_its_rim_s_load() {
+        let mut tyres = [Tyre::default(); WHEELS];
+        tyres[2].lost = 0.75;
+        let rim = RimGrind { wheel: 2, surface: 37, load: 900.0, at: [0.0; 3], velocity: [0.0; 3] };
+        let mut records = Records::default();
+        records.push(&Sound::default());
+        records.push(&NgpSound::default());
+        records.push(&tyres);
+        records.push(&Events(vec![(RIM, rim.payload())]));
+        let inputs = Inputs::of(&records, &Hud::default()).unwrap();
+        assert_eq!((inputs.flat[2], inputs.flat[1]), (Flat { lost: 0.75, rim: 900.0 }, Flat::default()));
+        assert_eq!(inputs.again().flat, inputs.flat);
     }
 
     #[test]
