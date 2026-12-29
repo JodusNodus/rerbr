@@ -1462,6 +1462,11 @@ swaps the `Predicate = on/off` parts and restarts the flare fade.
 
 ## Particles
 
+Snow clumps (ours, `wheel_spray/clumps`, `effects/clumps`). On loose snow the tyres throw up to 192 tumbling
+clumps among the existing powder. Their speed follows the car and wheelspin, with gravity after launch. Rates,
+launch speeds, sizes, spin and appearance are guesses. Komarov Snow, Golf rear three-quarter, 1080p Ultra TAA,
+RX 9060 XT, 35-frame GPU medians for particles and rain 0.24 to 0.25 ms.
+
 `particles/` throws our built-in pools (`builtin.rs`), sprites drawn in code. `--no-particles`.
 
 The payload and cadence follow 1.02 (`particles/*.rs` cite it; `E82F_BlkD0::Emit` 0x5ddba0 emits `rate * frame
