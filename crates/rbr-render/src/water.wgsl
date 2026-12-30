@@ -9,40 +9,54 @@ const WATER_BODY: vec3<f32> = vec3<f32>(0.10, 0.15, 0.128);
 // Advect the ripple map (stage::water) for only part of a second either side of the undistorted shape.
 // Otherwise a bend stretches the ripples farther every lap. The two samples overlap so that each can
 // restart invisibly. Filter by the undistorted footprint even where the current changes quickly.
-fn ripple(p: vec2<f32>, travel: vec2<f32>, time: f32) -> vec2<f32> {
+fn ripple(p: vec2<f32>, travel: vec2<f32>, time: f32, footprint: mat2x2<f32>) -> vec2<f32> {
     let phase = fract(time);
     let offset = fract(time + 0.5);
-    let dx = dpdx(p);
-    let dy = dpdy(p);
+    let dx = footprint[0];
+    let dy = footprint[1];
     let a = textureSampleGrad(texture0, texture_sampler, p - travel * (phase - 0.5), dx, dy).ga;
     let b = textureSampleGrad(texture0, texture_sampler, p - travel * (offset - 0.5) + vec2<f32>(0.37, 0.19), dx, dy).ga;
     let blend = smoothstep(0.0, 0.5, abs(phase - 0.5));
     return (mix(a, b, blend) * 2.0 - 1.0) * (1.0 + 1.4 * blend * (1.0 - blend));
 }
 
+// The screen reflection gives way to the sky and banks already in the surface as the fine ripples fade.
+fn water_detail(world: vec3<f32>) -> f32 {
+    return 1.0 - smoothstep(frame.enhance.x, frame.enhance.y, distance(frame.eye.xyz, world));
+}
+
 // Broad folds, shorter cross ripples and the fine wind texture. Each travels with the current plus
 // a slow independent drift so even a pool has movement. Quieter water has smaller ripples.
-fn flowing_normal(v: VertexOut) -> vec4<f32> {
+fn flowing_normal(v: VertexOut, detail: f32) -> vec4<f32> {
     let t = frame.wind.x;
     let p = v.world.xz;
     let current = v.uv2;
-    let cross_flow = v.specular.xy;
-    let turn = mat2x2<f32>(vec2<f32>(0.8, 0.6), vec2<f32>(-0.6, 0.8));
-    let broad = ripple((p + t * vec2<f32>(0.12, -0.07)) / 9.0, current * (3.2 / 9.0), t / 3.2);
-    let short = ripple((turn * p + t * vec2<f32>(-0.09, 0.04)) / 3.1, turn * cross_flow * (1.9 / 3.1), t / 1.9) * turn;
-    let fine = ripple((p + t * vec2<f32>(0.025, 0.07)) / 0.94, current * (1.1 / 0.94), t / 1.1);
-    // Patches of ruffled water break up the reflection between smoother stretches. Shelter the banks.
+    // Take derivatives before neighbouring pixels can choose different levels of detail.
+    let footprint = mat2x2<f32>(dpdx(p), dpdy(p));
+    let broad = ripple((p + t * vec2<f32>(0.12, -0.07)) / 9.0, current * (3.2 / 9.0), t / 3.2, footprint * (1.0 / 9.0));
     let shore = clamp(v.color.a * 2.5, 0.0, 1.0);
-    let gust = value_noise(vec3<f32>(turn * p / vec2<f32>(3.6, 1.9), t * 0.27));
-    let ruffle = mix(0.26, 1.16, smoothstep(0.18, 0.78, gust)) * mix(0.55, 1.0, shore);
     let strength = mix(0.45, 1.0, smoothstep(0.0, 0.65, length(current)));
-    let slope = strength * (0.185 * broad + ruffle * (0.135 * short + 0.07 * fine));
-    let n = rain_rings(normalize(vec3<f32>(-slope.x, 1.0, -slope.y)), v.world, 1.0);
-    return vec4<f32>(n, shore);
+    // Let broad folds carry some of the lost roughness in the distance.
+    var slope = mix(0.225, 0.185, detail) * broad;
+    if (detail > 0.0) {
+        let turn = mat2x2<f32>(vec2<f32>(0.8, 0.6), vec2<f32>(-0.6, 0.8));
+        let short = ripple((turn * p + t * vec2<f32>(-0.09, 0.04)) / 3.1,
+            turn * v.specular.xy * (1.9 / 3.1), t / 1.9, turn * footprint * (1.0 / 3.1)) * turn;
+        let fine = ripple((p + t * vec2<f32>(0.025, 0.07)) / 0.94,
+            current * (1.1 / 0.94), t / 1.1, footprint * (1.0 / 0.94));
+        // Patches of ruffled water break up the reflection between smoother stretches. Shelter the banks.
+        let gust = value_noise(vec3<f32>(turn * p / vec2<f32>(3.6, 1.9), t * 0.27));
+        let ruffle = mix(0.26, 1.16, smoothstep(0.18, 0.78, gust)) * mix(0.55, 1.0, shore);
+        slope += detail * ruffle * (0.135 * short + 0.07 * fine);
+    }
+    slope *= strength;
+    let n = normalize(vec3<f32>(-slope.x, 1.0, -slope.y));
+    return vec4<f32>(rain_rings(n, v.world, detail), shore);
 }
 
 fn water_flowing(v: VertexOut) -> vec4<f32> {
-    let flowing = flowing_normal(v);
+    let detail = water_detail(v.world);
+    let flowing = flowing_normal(v, detail);
     let n = flowing.xyz;
     let shore = flowing.w;
     let view = normalize(frame.eye.xyz - v.world);
@@ -57,7 +71,9 @@ fn water_flowing(v: VertexOut) -> vec4<f32> {
     let alpha = body_alpha * (1.0 - f) + f;
     // The banks and trees that darken the vertex light also hide the sky from the water.
     let open = min(shade, vec3<f32>(1.0));
-    let colour = body * body_alpha * (1.0 - f) + mirrored_light(mirrored, daylight) * open * f + glint(mirrored) * open;
+    // As the traced sky fades, show more of the sky in the surface to keep the horizon from going green.
+    let reflected = mirrored_light(mirrored, daylight, mix(0.38, BANKS, detail));
+    let colour = body * body_alpha * (1.0 - f) + reflected * open * f + glint(mirrored) * open;
     return vec4<f32>(colour / alpha, clamp(alpha * smoothstep(0.0, 1.0, shore), 0.0, 1.0));
 }
 
@@ -594,7 +610,7 @@ fn wet_plus(colour: vec3<f32>, v: VertexOut, stones: vec4<f32>, light: f32, foot
     let view = normalize(frame.eye.xyz - v.world);
     let mirrored = reflect(-view, film.normal);
     let daylight = frame.ambient.rgb + frame.diffuse.rgb * max(-frame.sun.y, 0.0);
-    var around = to_linear(mirrored_light(mirrored, daylight));
+    var around = to_linear(mirrored_light(mirrored, daylight, BANKS));
     // The surroundings as blurred as the surface is rough: the film's and a puddle's levels, tarmac's by its water.
     let level = mix(mix(2.0, 0.5, film.puddle), 7.0 * film.rough, tarmac);
     if (frame.reflection.x != 0.0) {

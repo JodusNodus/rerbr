@@ -542,12 +542,25 @@ impl Renderer {
                 stats
             }
             Some(ssr) => {
-                let levels = [&ssr.levels[0], &self.depth_view];
-                let (stats, later) =
-                    self.draw_scene(encoder, levels, view_projection, View::Main, true, self.depth_size.1, profiler);
+                let draws = self.reflecting_draws(view_projection);
+                let direct = draws.is_empty() && !glass;
+                let scene = if direct { resolved } else { &ssr.levels[0] };
+                let (stats, later) = self.draw_scene(
+                    encoder,
+                    [scene, &self.depth_view],
+                    view_projection,
+                    View::Main,
+                    true,
+                    self.depth_size.1,
+                    profiler,
+                );
                 span(profiler, encoder, "scene", t);
                 let t = mark(profiler, encoder);
-                self.draw_reflections(encoder, ssr, resolved, view_projection, &later);
+                if direct {
+                    self.draw_car_glass(encoder, resolved, &later);
+                } else {
+                    self.draw_reflections(encoder, ssr, resolved, draws, &later);
+                }
                 span(profiler, encoder, "screen reflections", t);
                 if glass || effects {
                     let t = mark(profiler, encoder);

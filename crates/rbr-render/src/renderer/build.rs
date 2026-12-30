@@ -381,6 +381,7 @@ impl Renderer {
                 casts_shadow: traits.casts_shadow,
                 bind,
                 wet_road: traits.wet_road,
+                water_patches: None,
                 lod: draw.lod,
                 indices: first_index + draw.indices.start as u32..first_index + draw.indices.end as u32,
             }
@@ -423,7 +424,11 @@ impl Renderer {
                 let draw = Draw { indices: 0..m.indices.len(), state: group.state, lod: group.lod };
                 let models = models.as_ref().expect("models for groups");
                 let first = models.first_index(group.model);
-                let draw = gpu_draw(&draw, first, group.layer, DrawTraits { placed: true, ..Default::default() });
+                let mut draw = gpu_draw(&draw, first, group.layer, DrawTraits { placed: true, ..Default::default() });
+                if draw.bind.water {
+                    // A placed model's vertices are local. Its group's box is already in stage space.
+                    draw.water_patches = Some(Box::new([group.cull]));
+                }
                 models.mesh(group, vec![draw])
             })
             .collect();
@@ -512,7 +517,11 @@ impl Renderer {
                         made,
                         placed: false,
                     };
-                    gpu_draw(draw, first_index, mesh.layer, traits)
+                    let mut gpu = gpu_draw(draw, first_index, mesh.layer, traits);
+                    if gpu.bind.water {
+                        gpu.water_patches = Some(reflection::water_patches(mesh, &mesh.indices[draw.indices.clone()]));
+                    }
+                    gpu
                 })
                 .collect();
             meshes.push(GpuMesh {
