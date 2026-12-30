@@ -375,13 +375,13 @@ weighs 5 times less in count than NGP's per second); unchanged here, a point for
 port's axle frame (right wheels' axle turned about z); not compared against an NGP drive.
 
 **B. Punctures and rim running** (`rerbr-tyre-model/src/flat.rs`, `pressure.rs` `Factors::flat`, `Brush`; the rule `rerbr-car-damage/src/puncture.rs`; glue `physical/damage.rs`). A tyre with a rim (the catalogue's: `Built.rim_radius`,
-spec rim size) runs as before (bit for bit) until it is cut:
+spec rim size) takes this extra load when compressed to the flange.
 
 | Value | Number | Basis |
 | --- | --- | --- |
 | Section height `h` | `R - r_rim` | spec |
 | Crushed layer bottoms at | `h - 45 mm`: the flange's 17.5 mm and a 27.5 mm layer (`0.75 h` until 2026-12-27, which left the flange out: 78 mm where the measured tyre has 57-62) | Rim flanges stand 17.5 mm over the bead seat (`gent-walter-2006` ch. 5). A rallycross 225/640 D17 on a plate, 140-160 kPa, meets its rim at 57-62 mm of its 104 mm section (`kth-2015-rallycross-jump-simulation` Fig. 3, read off the plot; the plate narrower than the tyre). No gravel tyre measured |
-| Layer stiffness | 5 x the tyre's vertical stiffness (about 1.8 MN/m) | G: confined rubber 20-25 mm thick under a 0.1 x 0.02 m flange line at 20 MPa |
+| Layer stiffness | 5 x the tyre’s vertical stiffness at calibration pressure (about 1.8 MN/m) | G: confined rubber 20-25 mm thick under a 0.1 x 0.02 m flange line at 20 MPa |
 | Cutting energy | 220 J (1950 in lb) in the layer, `E = K (d - d_b)^2 / 2` | D: DOT 139's least plunger energy (1950-5200 in lb, `gent-walter-2006`); taking the least is G (a rim edge cuts harder than a plunger) |
 | Energy the wheel brings | `m_unsprung x (fastest closing speed on the ground since the layer's first touch)^2 / 2`; the pinch is the less of it and `E` | G, from a drive: without this a plane that jumps (a ground ledge on 345, a bank on 615) puts the layer 100-180 mm deep in one step with no closing speed (v_n 1.4 m/s at 255 kN) and cut 2-4 tyres per gravel run; the cap makes a cut need a closing speed of 3.5 m/s (the unsprung 35 kg), as a drop of 0.6 m |
 | Rule | `a = (draw x 1e-5 x 0.2 + 0.9) x level threshold x pinch > 1` | the impact rules' own draw (seed, +-10 %); none at Off (threshold 0), pinch 5 times the limit at Safe, 1.3-1.6 at Reduced, 0.91-1.11 at Realistic; the seed steps only for a pinch that could cut |
@@ -396,6 +396,11 @@ State: the puncture is the tyre part's eight floats (`0x3D04 + 0x20 w`) as the s
 0.2 to 1.0 of the mean, 4 = lost), `--damage-out` and the end page see it; a service repair zeroes
 them. `--damage-in`: a carried deflation starts that tyre low and leaking on at 20 s; a restart gives the stage's start state back (carried or whole); level Off leaves the words and
 the tyres whole. The sound's record carries each wheel's lost air and rim load (`notes/sound.md`, "A flat tyre").
+
+[Matched landing trials](gt86-replay.md#rim-strikes) use the peak pinch ratio before any cut.
+The setup gives the intact starting pressure. A leak scales the current temperature-dependent pressure
+by the remaining fraction. Only the fraction lost to damage carries. The crushed layer keeps its
+stiffness at every fill, including when the tyre is completely flat.
 
 **Rim sparks** (`Car::rim_reads` -> `RimRead { load, point, velocity }`, `payload.rs` `rim_grinds`, PEV1 kind 7 `RimGrind`, `rbr-render` `particles/car.rs` `CarEffects::rim`). The wheel's rim load is the crushed layer's mean force over the step's
 hub substeps (`Tyre::rim_force`, summed only while the layer is squeezed, so a whole tyre costs nothing; capped at the wheel's normal load), 0 for a whole tyre and a wheel in the air; the contact point and its velocity over the ground

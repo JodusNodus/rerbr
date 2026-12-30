@@ -7,16 +7,24 @@
 //!
 //! `tyre` is the catalogue's name, `grip` times the road's. The replay's `compliance` subtracts steering wheel angle
 //! per newton of front side force (rad/N). Keep it zero to test suspension bushings from the car spec.
+//! `kp` and `ki` are the speed controller gains in pedal fraction per m/s and per metre.
 //! `air`, `road` and the initial tyre temperature `start` are in °C.
+//!
+//! Experimental tyre trials: `inflation=fixed|start|carcass` and `skin=road|trial` (see notes/gt86-replay.md).
+//! `gas_ref` sets the gas temperature in °C at which the setup pressure is specified. The
+//! pressure trial uses the compound reference if this temperature is unknown.
+//! With either temperature trial, `fill_fl`, `fill_fr`, `fill_rl` and `fill_rr` specify initial gauge kPa.
 //!
 //! Both files are rows of little-endian `f32`. `IN`: time, speed, steering wheel (rad to the right), throttle, brake (0-1)
 //! and gear (0 neutral), evenly spaced. `OUT`, a row for each: speed, yaw rate, lateral g (to the right), sideslip, the two
 //! axles' roll to the body (rad), what stopped the car there (0 nothing, 1 standing in the log, 2 spun, 3 off its speed), and
-//! the skin's, the tread's and the carcass's temperature of the four tyres (°C). Nothing cools while the log stands.
+//! the skin's, the tread's and the carcass's temperature of the four tyres (°C), then the four gauge pressures (kPa).
+//! Nothing cools while the log stands.
 use rerbr_car_contract::{CarControl, CarPhysics, CarPose, GroundHit, SurfaceRead, WorldQuery};
 use rerbr_car_physics::support::{placed_pose, FlatPlane, STEP};
 use rerbr_car_physics::{build_with, catalogue, BuildOptions};
 use rerbr_tyre_model::catalogue::by_name;
+use rerbr_tyre_model::tread::Inflation;
 
 /// The speed hold's gains: pedal per m/s of error, and per m/s and second.
 const KP: f32 = 0.25;
@@ -56,19 +64,65 @@ fn main() {
     let values: Vec<f32> = bytes.chunks_exact(4).map(|b| f32::from_le_bytes(b.try_into().unwrap())).collect();
     let rows: Vec<[f32; 6]> = values.chunks_exact(6).map(|r| r.try_into().unwrap()).collect();
     let tyre = by_name(text("tyre").unwrap_or("rally-tarmac-dry")).unwrap();
-    let mut tyres = catalogue::sized_on(&spec, tyre, "tarmac", None).unwrap();
-    if let (Some(air), Some(road), Some(start)) = (option("air"), option("road"), option("start")) {
-        for t in &mut tyres {
-            t.thermal = t.thermal.map(|p| p.on_stage(start, air, road));
+    let inflation = text("inflation").unwrap_or("fixed");
+    let gas_ref = option("gas_ref");
+    if let Some(c) = gas_ref {
+        assert!(c.is_finite() && c > -273.15);
+        assert_ne!(inflation, "fixed", "gas_ref needs a temperature-dependent inflation trial");
+    }
+    let conditions = match (option("air"), option("road"), option("start")) {
+        (Some(air), Some(road), Some(start)) => Some((air, road, start.max(air))),
+        (None, None, None) => None,
+        _ => panic!("supply air, road and start together"),
+    };
+    let fills = ["fill_fl", "fill_fr", "fill_rl", "fill_rr"].map(option);
+    let mut tyres = catalogue::historical(&spec, tyre, "tarmac", None).unwrap();
+    for (t, fill) in tyres.iter_mut().zip(fills) {
+        let p = t.thermal.as_mut().expect("replay needs thermal tyres for its temperature channels");
+        if let Some((air, road, start)) = conditions {
+            *p = p.on_stage(start, air, road);
+        }
+        // Keep the car's rated spring at the setup pressure even for a measured charge.
+        let (kpa, reference_c) = if let Some(kpa) = fill {
+            assert_ne!(inflation, "fixed");
+            assert!(gas_ref.is_none(), "fill specifies the charge at start, gas_ref is redundant");
+            let upper = t.reference_kpa * (1.0 + rerbr_tyre_model::pressure::DPI_LIMIT);
+            assert!(kpa > 0.0 && kpa <= upper, "invalid initial fill {kpa} kPa, maximum {upper} kPa");
+            (kpa, conditions.expect("fill needs a starting temperature").2)
+        } else {
+            (t.pressure_kpa, gas_ref.unwrap_or(p.data.reference_c))
+        };
+        p.inflation = match inflation {
+            "fixed" => Inflation::Fixed,
+            "start" => Inflation::AtStart { kpa, reference_c },
+            "carcass" => Inflation::Carcass { kpa, reference_c },
+            other => panic!("unknown inflation model {other}"),
+        };
+        if let Some(model) = text("skin") {
+            // Estimated effective conduction paths from the earlier GT86 heat study.
+            p.road_conduction /= 10.0;
+            match model {
+                "road" => (),
+                "trial" => p.skin_path = p.data.depth / 12.0,
+                _ => panic!("unknown skin model {model}"),
+            }
         }
     }
     let tyres = catalogue::boxes(&tyres);
     let mut car = build_with(&spec, BuildOptions { tyres, ..Default::default() }).unwrap();
+    for (requested, actual) in fills.into_iter().zip(car.tyre_pressures()) {
+        if let Some(kpa) = requested {
+            assert!((actual / 1000.0 - kpa as f32).abs() < 0.01, "initial fill differs from {kpa} kPa");
+        }
+    }
     let lock = spec.steering.steering_wheel_lock_rad.unwrap() as f32;
     let mut world = Road(option("grip").unwrap_or(1.0) as f32);
+    let kp = option("kp").map_or(KP, |x| x as f32);
+    let ki = option("ki").map_or(KI, |x| x as f32);
     let compliance = option("compliance").unwrap_or(0.0) as f32;
-    let mut out: Vec<f32> = Vec::with_capacity(rows.len() * 19);
-    out.extend(std::array::from_fn::<f32, 19, _>(|i| if i == 6 { 1.0 } else { 0.0 }));
+    const CHANNELS: usize = 7 + 4 * 3 + 4;
+    let mut out: Vec<f32> = Vec::with_capacity(rows.len() * CHANNELS);
+    out.extend(std::array::from_fn::<f32, CHANNELS, _>(|i| if i == 6 { 1.0 } else { 0.0 }));
     let (mut running, mut integral, mut held, mut t) = (false, 0.0f32, 1.0f32, rows[0][0]);
     for pair in rows.windows(2) {
         let (a, b) = (pair[0], pair[1]);
@@ -89,8 +143,8 @@ fn main() {
             let [_, v, steer, throttle, brake, _]: [f32; 6] = std::array::from_fn(|i| a[i] + (b[i] - a[i]) * k);
             let before = car.pose();
             let error = v - before.speed();
-            integral = (integral + KI * error * STEP).clamp(-0.5, 0.5);
-            let pedal = if brake > 0.02 { -brake } else { throttle } + KP * error + integral;
+            integral = (integral + ki * error * STEP).clamp(-0.5, 0.5);
+            let pedal = if brake > 0.02 { -brake } else { throttle } + kp * error + integral;
             let wheels = car.wheels();
             let given = compliance * -(wheels[0].lateral_force + wheels[1].lateral_force);
             let locking = wheels.iter().any(|w| w.on_ground && w.rim_speed < (1.0 - LOCKING) * w.contact_forward_speed);
@@ -119,12 +173,12 @@ fn main() {
         let [yaw, lat, beta] = mean.map(|x| x / steps as f32);
         let speed = car.pose().speed();
         let w = car.wheels();
-        let up = car.pose().rotate([0.0, 0.0, 1.0]);
-        // An axle's roll to the wheels: how far its two wheel centres stand out of level in the body.
+        // Wheel centres are already in the body frame. Projecting on world up would mix
+        // heading and body attitude into the suspension roll.
         let roll = |l: usize, r: usize| {
-            let d: [f32; 3] = std::array::from_fn(|i| w[l].pose.anchor[i] - w[r].pose.anchor[i]);
-            let along = d[0] * up[0] + d[1] * up[1] + d[2] * up[2];
-            (along / d.iter().map(|x| x * x).sum::<f32>().sqrt()).asin()
+            let (left, right) = (w[l].pose.centre(), w[r].pose.centre());
+            let [x, y, z]: [f32; 3] = std::array::from_fn(|i| left[i] - right[i]);
+            z.atan2(x.hypot(y))
         };
         let stopped = match running {
             false => 1.0,
@@ -137,6 +191,7 @@ fn main() {
         out.extend(
             car.tread_reports().iter().flatten().flat_map(|r| [r.surface as f32, r.tread as f32, r.carcass as f32]),
         );
+        out.extend(car.tyre_pressures().map(|p| p / 1000.0));
         running = stopped == 0.0;
         if !running {
             t = b[0];

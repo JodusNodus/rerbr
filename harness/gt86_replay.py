@@ -1,17 +1,19 @@
 """A real Toyota GT86's track logs replayed on the physical car: its yaw rate from the driver's steering alone.
 
-The car is made here from its published and measured numbers (`car`), the logs are a track car's (`--logs`, by default the
-reference library's `m3rlin45-gt86-track-logs-2025-26`). Each session's steering, pedals and gears drive
+The car uses published numbers, independent measurements and estimates. The logs are a track car's
+(`--logs`, by default the reference library's `m3rlin45-gt86-track-logs-2025-26`). Steering, pedals and gears drive
 `examples/replay.rs` at the logged speed, and the car's yaw rate is scored against the gyro in the turns, as the logs'
 own project scores its models. Method, results and what they mean: notes/gt86-replay.md.
 
     cargo build --release -p rerbr-car-physics --example replay
-    python3 harness/gt86_replay.py                          # needs numpy and duckdb
+    python3 harness/gt86_replay.py                          # calibrated GT86, needs numpy and duckdb
+    scripts/heavy.sh python3 harness/gt86_replay.py --compare  # compare with the earlier bushing trial on held-out days
     python3 harness/gt86_replay.py --set grip=0.9 --set mass=1400
     python3 harness/gt86_replay.py --sweep                  # each unknown to both ends of its range
     scripts/heavy.sh python3 harness/gt86_replay.py --bushing-trial  # same logs with and without front bushings
 """
 import argparse
+import csv
 import json
 import math
 import os
@@ -28,7 +30,8 @@ LOGS = Path.home() / "rerbr-dev/references/datasets/m3rlin45-gt86-track-logs-202
 G = 9.80665
 
 # Grades as in the cars' sources.md: M measured on this car, S published for the model, D derived, G guess. The second
-# and third number are the range `--sweep` tries.
+# and third number are the range `--sweep` tries. Keep the original estimates as the reference
+# for the two historical cars in --bushing-trial. The current GT86 uses calibrated() below.
 VALUES = {
     "mass": (1300, 1200, 1400),  # kg with driver. G: road car 1240 (S, Toyota UK 2020 pack), driver 75, some trim out
     "cg_height": (0.45, 0.42, 0.48),  # m. S 0.460 (Toyota UK 2020 pack), lowered and with a driver
@@ -44,10 +47,12 @@ VALUES = {
     "camber_front": (-3.0, -4.0, -2.0),  # deg, G: a track car's
     "camber_rear": (-2.0, -3.0, -1.0),  # deg, G
     "toe_rear": (0.10, 0.0, 0.25),  # deg a wheel, in. G
-    "steering_ratio": (13.1, 12.8, 14.5),  # S 13.1 (Toyota UK 2020 pack); the high end is a rack and column that give
+    "rear_rod_dz": (0., -.00412, .00412),  # m, sensitivity of toe in bump to the rear track rod height
+    "steering_ratio": (13.1, 12.8, 15.6),  # S overall 13.1 (Toyota UK 2020 pack). Effective ratio below.
     "lock_power": (0.30, 0.0, 0.6),  # G: the road car's Torsen or a plate type; the log says a limited slip
     "damping": (0.6, 0.35, 0.9),  # of critical, G
     "grip": (1.0, 0.9, 1.1),  # G: tyre and road together, over the catalogue's rally-tarmac-dry on the checks' flat plane
+    "toe_stiffness": (0., 20e3, 60e3),  # N m/rad, zero omits the hub yaw mode
     # Replay-only steering loss in deg of road wheel per kN of front axle side force. Zero for the bushing trial.
     # doi.org/10.3390/wevj17120668 (section 2.5) takes 0.15 as typical of a small strut car.
     "compliance": (0.0, 0.05, 0.15),
@@ -65,7 +70,7 @@ FIXED = {
     "unsprung": (42.0, 40.0),  # kg a corner, G
     "roll_pitch_inertia": (475.0, 1980.0),  # D, Allen 2003
     "steering_lock": 7.8,  # rad of steering wheel
-    # Cd S; area G. The front lift is the pots' (M): 1.1 mm of front rise at 100 km/h.
+    # Cd S, area G. Historical lift estimate from damper travel against speed alone.
     "aero": {"drag_coefficient": 0.27, "frontal_area": 1.97, "downforce": {"front": -190.0, "rear": 0.0, "reference_speed": 27.78}},
     "torque": TORQUE, "engine": {"idle_rpm": 800.0, "rev_limit_rpm": 7450.0, "inertia": 0.15, "displacement": 0.001998},
     # Ratios S; the 4.3 final drive is the logs' project's (docs/tire_model.md).
@@ -107,9 +112,14 @@ def strut_points(p):
     z = solve(lambda z: centre(z)[1] - rc, 0.10, 0.23)
     ic = centre(z)[0]
     outer = np.array([x - 0.12, half - 0.10, 0.21])
+    arm = ball[0] + (outer[2] - ball[2]) * up[0] - outer[0]
+    if "rack_per_turn" in p:
+        # The measured ratio near centre constrains the steering arm at the tie rod's height.
+        # The rack sits directly inboard of the outer joint, with the same x.
+        arm = p["rack_per_turn"] * p["steering_ratio"] / (2 * math.pi)
+        outer[0] = ball[0] + (outer[2] - ball[2]) * up[0] - arm
     inner_y = 0.33
     inner_z = outer[2] + (ic[1] - outer[2]) * (inner_y - outer[1]) / (ic[0] - outer[1])
-    arm = ball[0] + (outer[2] - ball[2]) * up[0] - outer[0]
     unit = up / np.linalg.norm(up)
     return dict(ball=ball, top=top, pivot=(x + 0.015, 0.36, z), inner=(outer[0], inner_y, inner_z), outer=outer, axis=unit, arm=arm)
 
@@ -199,6 +209,7 @@ def car(p, *, bushings=False):
         "tyres": [t | {"spin_inertia": 1.15, "vertical_stiffness": p["tyre_rate"]} for t in tyres],
         "axle_geometry": [{"kind": "strut", "track": track[0]} if strut else wishbones(0, p["rc_front"]), wishbones(1, p["rc_rear"])],
     }
+    spec["axle_geometry"][1]["hardpoints"]["track_rod"]["inner"][2] += p.get("rear_rod_dz", 0.)
     if bushings:
         # Guess for a sensitivity test. At equal loads, ignoring moments, 0.5 mm/kN and -0.10 deg/kN
         # per wheel give the earlier 0.05 deg/kN axle trial's steer loss. No GT86 bush measurements.
@@ -206,11 +217,44 @@ def car(p, *, bushings=False):
             "model": "wheel", "time_constant": 0.02,
             "modes": [{"translation": [0, 1, 0], "rotation": [0, 0, -3.4906585], "stiffness": 2e6}],
         }
+    elif p.get("toe_stiffness"):
+        # G: the front wheels yield in yaw under the tyre aligning moment. With a one-metre
+        # lever the numerical spring rate in N/m equals the torsional rate in N m/rad.
+        spec["axle_geometry"][0]["bushings"] = {
+            "model": "wheel", "time_constant": 0.02,
+            "modes": [{"translation": [0, 0, 0], "rotation": [0, 0, 1], "stiffness": p["toe_stiffness"]}],
+        }
     return spec
 
 
 def values(changes):
     return FIXED | {k: v[0] for k, v in VALUES.items()} | changes
+
+
+def calibrated(changes):
+    """The logged track car. Independent estimates and the seven-day development split are in notes/gt86-replay.md."""
+    return values({
+        "steering_lock": math.pi * 2.48, "rack_per_turn": .149 / 2.48,  # S Toyota ZN6 service manual
+        "steering_ratio": 15.1,  # D from slow turns in earlier sessions, gt86_calibration.py
+        "aero": FIXED["aero"] | {"downforce": {"front": -35., "rear": -65., "reference_speed": 27.78}},  # D Fuji pots
+        "engine": FIXED["engine"] | {"inlet_area": math.pi * .0325**2},  # S nominal 65 mm, see notes/part-throttle.md
+        "brakes": FIXED["brakes"] | {"front_share": .76},  # G effective split in hard braking including rear pressure relief
+        "tyre_rate": 230e3,  # G 255/40 R17 at 2 bar, estimated from similar tyres
+        "cg_height": .43, "yaw_inertia": 2300.,  # G lowered track car, within the regression uncertainty
+        # G effective torsional stiffness at each front hub. A separate input loss replaces it.
+        "toe_stiffness": 0. if changes.get("compliance") else 30e3,
+    } | changes)
+
+
+def fuji_channels(path, *channels):
+    """The unscored Fuji session, with lap boundaries in seconds and channels at 20 Hz."""
+    with path.open(newline="") as stream:
+        rows = csv.reader(stream)
+        marks = next(row for row in rows if row and row[0] == "Beacon Markers")
+        header = next(row for row in rows if row and row[0] == "Time" and "PPS" in row)
+        next(rows)  # units
+        indices = [header.index(c) for c in channels]
+        return np.array(marks[1:], float), np.array([[float(row[i]) for i in indices] for row in rows if row]).T
 
 
 def full_laps(logs):
@@ -225,7 +269,7 @@ def full_laps(logs):
     return laps
 
 
-def sessions(logs, first, last, grip):
+def sessions(logs, first, last, grip, *, extra=()):
     """The logs to score: dry (`grip`: the least 99th percentile of lateral g), on one engine and before the crash of
     2026-04-06, and not the day the damper pots gave the car's roll."""
     import duckdb
@@ -238,11 +282,11 @@ def sessions(logs, first, last, grip):
     files = [f for f in sorted(logs.glob("data/tire_dataset/timeseries/*/*_Inferno-86_*.parquet"))
              if first <= f.stem[:10] <= last and f.stem not in wet and f.stem[:10] != "2025-11-01"]
     with ThreadPoolExecutor(8) as pool:
-        read = pool.map(lambda f: load(f, laps.get(f.stem, []), tyre.get(f.stem) or "?"), files)
+        read = pool.map(lambda f: load(f, laps.get(f.stem, []), tyre.get(f.stem) or "?", extra), files)
     return [s for s in read if s and np.percentile(np.abs(s["lat"][s["v"] > 12]), 99) > grip]
 
 
-def load(path, laps, tyre):
+def load(path, laps, tyre, extra=()):
     """A log on one 50 Hz clock: SI, to the right."""
     import duckdb
 
@@ -260,6 +304,7 @@ def load(path, laps, tyre):
 
     raw = {k: channel(k, w) for k, w in (("speed_ms", 0), ("steer_deg", 0), ("throttle_pct", 0), ("brake_bar", 0),
                                          ("gear", 0), ("lat_g", 0.1), ("yaw_rate_dps", 0.1))}
+    raw.update({name: channel(name) for name in extra})
     if any(v is None for v in raw.values()):
         return None
     t = np.arange(raw["speed_ms"][0][0], raw["speed_ms"][0][-1], 0.02)
@@ -267,6 +312,7 @@ def load(path, laps, tyre):
     gear = raw["gear"][1][np.clip(np.searchsorted(raw["gear"][0], t, "right") - 1, 0, None)]
     s = {"id": path.stem, "tyre": tyre, "t": t, "v": on["speed_ms"], "lat": on["lat_g"], "gear": gear,
          "throttle": np.clip(on["throttle_pct"] / 100, 0, 1), "brake": np.clip(on["brake_bar"] / 100, 0, 1)}
+    s.update({name: on[name] for name in extra})
     # A lap turns the car once round: the gyro's scale, whatever the road's banking does to the accelerometer.
     turned = [np.trapezoid(on["yaw_rate_dps"][m], t[m]) / 360 for a, b in laps if (m := (t >= a) & (t < b)).sum() > 500]
     s["turned"] = [abs(x) for x in turned if 0.8 < abs(x) < 1.15]
@@ -301,15 +347,17 @@ def turns(s):
         yield slice(a, b), kind
 
 
+WHEELS = ("fl", "fr", "rl", "rr")
 OUT = ("v", "yaw_rate", "lat_g", "beta", "roll_front", "roll_rear", "stopped")
-OUT += tuple(f"{layer}_{wheel}" for wheel in ("fl", "fr", "rl", "rr") for layer in ("skin", "tread", "carcass"))
+OUT += tuple(f"{layer}_{wheel}" for wheel in WHEELS for layer in ("skin", "tread", "carcass"))
+OUT += tuple(f"kpa_{wheel}" for wheel in WHEELS)
 
 
 def replay(s, spec, folder, **options):
     log, out = Path(folder) / f"{s['id']}.in", Path(folder) / f"{s['id']}.out"
     np.c_[s["t"], s["v"], s["steer"], s["throttle"], s["brake"], s["gear"]].astype("<f4").tofile(log)
     subprocess.run([REPLAY, spec, log, out, *(f"{k}={x}" for k, x in options.items())], check=True)
-    return dict(zip(OUT, np.fromfile(out, "<f4").reshape(-1, len(OUT)).T.astype(float)))
+    return dict(zip(OUT, np.fromfile(out, "<f4").reshape(len(s["t"]), len(OUT)).T.astype(float), strict=True))
 
 
 def shifted(x, lag):
@@ -343,7 +391,7 @@ KINDS = ("gentle", "medium", "near limit", "direction change", "slide")
 def score(logs, predictions):
     """Error over rotation in the turns, 100 sqrt(E / R), by kind; the turns each prediction shares."""
     e, r, n = {}, {}, {}
-    for s, p in zip(logs, predictions):
+    for s, p in zip(logs, predictions, strict=True):
         for w, kind in turns(s):
             for k in (kind, "all") + (("all but slides",) if kind != "slide" else ()):
                 e[k] = e.get(k, 0) + np.sum((p[w] - s["yaw"][w]) ** 2)
@@ -364,9 +412,33 @@ def balance(logs, yaw, lat):
     return {b: (float(np.median(x)), len(x)) for b, v in bins.items() if len(x := np.concatenate(v)) > 200}
 
 
+def shift_gaps(gear):
+    """Only gaps bounded by different forward gears are identifiable changes."""
+    gaps = np.flatnonzero(np.diff(np.r_[False, gear == 0, False])).reshape(-1, 2)
+    for a, b in gaps:
+        if a and b < len(gear) and gear[a - 1] > 0 and gear[b] > 0 and gear[a - 1] != gear[b]:
+            yield a, b
+
+
+def shift_requests(gear, dt):
+    """The gear channel reports a completed shift. Start the model's shift within the intervening neutral gap."""
+    request = gear.copy()
+    # Rear wheel and engine speeds already agree about half a second before the report.
+    # An H-pattern request takes another 0.325 s to the middle of clutch engagement.
+    lead = round(.84 / dt)
+    for a, b in shift_gaps(gear):
+        request[max(a, b - lead):b] = gear[b]
+    return request
+
+
+def track_drive(logs, params, *, bushings=False, **options):
+    """Match shift requests to the logger and tighten the speed hold. The steering samples stay untouched."""
+    inputs = [s | {"gear": shift_requests(s["gear"], s["t"][1] - s["t"][0])} for s in logs]
+    return drive(inputs, params, bushings=bushings, kp=.8, ki=.25, **options)
+
+
 def run(logs, changes):
-    """The replay's channels for each log; a log's own `conditions` (air, road, start) go with it."""
-    return drive(logs, values(changes))
+    return track_drive(logs, calibrated(changes))
 
 
 def drive(logs, p, *, bushings=False, **options):
@@ -388,32 +460,139 @@ def main():
     a.add_argument("--least-grip", type=float, default=1.2)
     a.add_argument("--every", type=int, default=1, help="every nth session")
     a.add_argument("--sweep", action="store_true")
+    a.add_argument("--compare", action="store_true", help="compare the calibrated car with the original front bushing trial")
     a.add_argument("--bushing-trial", action="store_true", help="compare rigid and compliant front mounts on the same turns")
     a.add_argument("--spec", action="store_true", help="print the car and stop")
     o = a.parse_args()
     changes = {k: float(v) for k, v in (x.split("=") for x in o.set)}
-    if o.bushing_trial and (o.sweep or changes.get("compliance")):
+    if o.bushing_trial and (o.sweep or changes.get("compliance") or "toe_stiffness" in changes):
         a.error("--bushing-trial requires zero replay steering loss and a fixed set of car parameters")
+    if o.compare and (o.bushing_trial or o.sweep or o.spec or changes):
+        a.error("--compare uses fixed reference and calibrated configurations")
     if o.spec:
-        return print(json.dumps(car(values(changes), bushings=o.bushing_trial), indent=1))
+        params = values(changes) if o.bushing_trial else calibrated(changes)
+        return print(json.dumps(car(params, bushings=o.bushing_trial), indent=1))
     logs = sessions(o.logs, o.first, o.last, o.least_grip)[:: o.every]
+    calibrate_gyro(logs)
+    if o.compare:
+        return compare(logs)
+    if o.bushing_trial:
+        return bushing_trial(logs, changes)
+    report(logs, changes)
+    if o.sweep:
+        sweep(logs, changes)
+
+
+def calibrate_gyro(logs):
+    if not any(s["turned"] for s in logs):
+        raise SystemExit("no complete laps for gyro calibration")
     scale = np.median(np.concatenate([s["turned"] for s in logs]))
     for s in logs:
         s["yaw"] = s["gyro"] / scale
     print(f"{len(logs)} sessions, {len({s['id'][:10] for s in logs})} days; gyro scale {scale:.4f} from "
           f"{sum(len(s['turned']) for s in logs)} laps")
-    if o.bushing_trial:
-        return bushing_trial(logs, changes)
-    report(logs, changes)
-    if o.sweep:
-        for name, (_, low, high) in VALUES.items():
-            for x in (low, high):
-                e = score(logs, [p["yaw_rate"] for p in run(logs, changes | {name: x})])
-                print(f"{name:16s} {x:>9g}  medium {e['medium'][0]:6.2f}  near limit {e['near limit'][0]:6.2f}  all but slides {e['all but slides'][0]:6.2f}")
+
+
+def sweep(logs, changes):
+    for name, (_, low, high) in VALUES.items():
+        if name == "toe_stiffness" and changes.get("compliance"):
+            continue
+        for x in (low, high):
+            e = score(logs, [p["yaw_rate"] for p in run(logs, changes | {name: x})])
+            print(f"{name:16s} {x:>9g}  medium {e['medium'][0]:6.2f}  near limit {e['near limit'][0]:6.2f}  all but slides {e['all but slides'][0]:6.2f}")
 
 
 def stops(out):
     return tuple(sum(int(np.sum(p["stopped"] == k)) for p in out) for k in (2, 3))
+
+
+# Alternating whole days in the original 14-day set. Filtering sessions must never move a day between sets.
+DEVELOPMENT = {"2025-06-09", "2025-07-24", "2025-08-08", "2025-08-16", "2025-10-05", "2025-11-18", "2026-01-11"}
+VALIDATION = {"2025-07-07", "2025-07-26", "2025-08-09", "2025-10-04", "2025-10-13", "2026-01-05", "2026-01-12"}
+
+
+def by_day(logs, yaw):
+    days = {}
+    for s, y in zip(logs, yaw, strict=True):
+        days.setdefault(s["id"][:10], []).append((s, y))
+    return [score(*zip(*day)) for day in days.values()]
+
+
+def phases(logs, yaw):
+    """Match phases by recorded samples only, including failures at those times in every prediction."""
+    errors = {}
+    for s, prediction in zip(logs, yaw, strict=True):
+        regular = np.zeros(len(prediction), bool)
+        for w, kind in turns(s):
+            if kind != "slide":
+                regular[w] = True
+        fast = abs(np.gradient(s["steer"], s["t"])) >= math.pi / 2
+        for label, mask in (("braking ≥5 bar", s["brake"] >= .05),
+                            ("pedal ≥50%", (s["brake"] < .05) & (s["throttle"] >= .5)),
+                            ("steer ≥90°/s", fast), ("lateral ≥0.95g", abs(s["lat"]) >= .95)):
+            m = regular & mask
+            actual = s["yaw"][m]
+            err, total = errors.get(label, (0., 0.))
+            errors[label] = err + np.sum((prediction[m] - actual)**2), total + np.sum(actual**2)
+    return {name: 100 * math.sqrt(e / r) for name, (e, r) in errors.items() if r}
+
+
+def prediction(output, *, thermal=False):
+    """Copy only the scored channels so the full histories can be released between runs."""
+    keep = {"v", "yaw_rate", "stopped"}
+    if thermal:
+        keep.update(k for k in OUT if k.startswith(("skin_", "kpa_")))
+    return [{k: r[k].copy() for k in keep} for r in output]
+
+
+def compare(logs):
+    """Use exactly the same scored samples for all runs. Isolate input timing and speed control from the car change."""
+    results = [prediction(drive(logs, values({}), bushings=True)),
+               prediction(track_drive(logs, values({}), bushings=True)),
+               prediction(run(logs, {}))]
+    compare_results(logs, ["trial", "+inputs", "+car"], results)
+
+
+def compare_results(logs, names, results):
+    """Report each alternative on matching corners, including spins and departures from target speed."""
+    for label, days in [("Development", DEVELOPMENT), ("Validation", VALIDATION), ("All", None)]:
+        indices = [i for i, s in enumerate(logs) if days is None or s["id"][:10] in days]
+        if not indices:
+            continue
+        selected = [logs[i] for i in indices]
+        scores, daily, speeds, losses, samples = [], [], [], [], []
+        for result in results:
+            chosen = [result[i] for i in indices]
+            yaw = [r["yaw_rate"] for r in chosen]
+            scores.append(score(selected, yaw))
+            daily.append(by_day(selected, yaw))
+            samples.append(phases(selected, yaw))
+            losses.append(stops(chosen))
+            dv = [r["v"][w] - s["v"][w] for s, r in zip(selected, chosen) for w, _ in turns(s)]
+            if dv:
+                speeds.append(np.sqrt(np.mean(np.concatenate(dv)**2)))
+        if not scores[0]:
+            continue
+        print(f"{label}   {len(indices)} sessions   {len(daily[0])} days")
+        columns = " ".join(f"{name:>8s}" for name in names)
+        print(f"{'yaw error, %':18s} {'turns':>6s} {columns}")
+        for kind, (_, n) in scores[0].items():
+            row = " ".join(f"{e[kind][0]:8.2f}" for e in scores)
+            print(f"{kind:18s} {n:6d} {row}")
+        print(f"Days improved vs {names[0]}")
+        for kind in scores[0]:
+            reference = [d[kind][0] for d in daily[0] if kind in d]
+            wins = []
+            for run in daily:
+                trial = [d[kind][0] for d in run if kind in d]
+                n = sum(b < a for a, b in zip(reference, trial, strict=True))
+                wins.append(f"{n}/{len(reference)}")
+            print(f"{kind:25s} " + " ".join(f"{w:>8s}" for w in wins))
+        print("Non-slide samples")
+        for kind in samples[0]:
+            print(f"{kind:25s} " + " ".join(f"{e[kind]:8.2f}" for e in samples))
+        print("Speed RMS error (m/s)   " + "  ".join(f"{x:.3f}" for x in speeds))
+        print("Spins / speed losses    " + "  ".join(f"{a}/{b}" for a, b in losses))
 
 
 def bushing_trial(logs, changes):
@@ -424,10 +603,7 @@ def bushing_trial(logs, changes):
         out = drive(logs, params, bushings=bushings)
         yaw = [p["yaw_rate"] for p in out]
         # A long session can dominate the pooled error. Compare matched days as well.
-        days = {}
-        for s, y in zip(logs, yaw):
-            days.setdefault(s["id"][:10], []).append((s, y))
-        daily = [score(*zip(*day)) for day in days.values()]
+        daily = by_day(logs, yaw)
         results.append((score(logs, yaw), balance(logs, yaw, [p["lat_g"] for p in out]), stops(out), daily))
     (rigid, base, stops_a, days_a), (elastic, trial, stops_b, days_b) = results
     if not rigid:
@@ -452,12 +628,13 @@ def report(logs, changes):
     yaw = [p["yaw_rate"] for p in out]
     days = {s["id"][:10] for s in logs}
     formula = {d: [s for s in logs if s["id"][:10] != d] for d in days}
-    simple = [fitted(s, formula[s["id"][:10]][::3]) for s in logs]
+    simple = [fitted(s, formula[s["id"][:10]][::3]) for s in logs] if len(days) > 1 else None
     neutral = [s["steer"] * s["v"] / VALUES["steering_ratio"][0] / FIXED["wheelbase"] for s in logs]
-    rows = [score(logs, p) for p in (yaw, simple, neutral)]
+    rows = [score(logs, p) if p is not None else {} for p in (yaw, simple, neutral)]
     print(f"{'yaw error, %':18s} {'turns':>6s} {'car':>7s} {'fitted formula':>15s} {'geometry':>9s}")
     for k in rows[0]:
-        print(f"{k:18s} {rows[0][k][1]:6d} {rows[0][k][0]:7.2f} {rows[1][k][0]:15.2f} {rows[2][k][0]:9.2f}")
+        fit = f"{rows[1][k][0]:.2f}" if simple is not None else "need other days"
+        print(f"{k:18s} {rows[0][k][1]:6d} {rows[0][k][0]:7.2f} {fit:>15s} {rows[2][k][0]:9.2f}")
     lags = {lag: score(logs, [shifted(y, lag) for y in yaw])["all but slides"][0] for lag in range(-10, 11, 2)}
     best = min(lags, key=lags.get)
     print(f"best clock: the car {-best * 20} ms ahead of the log, {lags[best]:.2f} %")

@@ -7,7 +7,8 @@ sideslip logged. Springs, CG height, tyres and suspension points are not publish
 
     cargo build --release -p rerbr-car-physics --example replay
     python3 harness/revs_replay.py                          # needs numpy and scipy
-    python3 harness/revs_replay.py --sweep
+    scripts/heavy.sh python3 harness/revs_replay.py --sweep
+    scripts/heavy.sh python3 harness/revs_replay.py --thermal
 """
 import argparse
 import multiprocessing
@@ -139,7 +140,9 @@ def steady(logs, p, out=None):
 def main():
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     a.add_argument("--logs", type=Path, default=LOGS)
-    a.add_argument("--sweep", action="store_true")
+    group = a.add_mutually_exclusive_group()
+    group.add_argument("--sweep", action="store_true")
+    group.add_argument("--thermal", action="store_true", help="compare handling with the GT86 pressure and road trials")
     a.add_argument("--set", action="append", default=[], metavar="NAME=VALUE")
     o = a.parse_args()
     changes = {k: float(v) for k, v in (x.split("=") for x in o.set)}
@@ -148,12 +151,26 @@ def main():
         # A file unpacks to some gigabytes: three at a time.
         with ProcessPoolExecutor(3, mp_context=multiprocessing.get_context("fork")) as pool:
             logs = list(pool.map(load, sorted(o.logs.glob(f"revs-*/{p['files']}.mat"))))
+        if o.thermal:
+            thermal(name, logs, p)
+            continue
         report(name, logs, changes)
         if o.sweep:
             tries = [(k, x) for k, (_, *ends) in CARS[name].items() for x in ends]
             with ThreadPoolExecutor(4) as pool:
                 for (k, x), row in zip(tries, pool.map(lambda c: balance(logs, *test(name, logs, changes | dict([c]))), tries)):
                     print(f"  {k:15s}{x:>8g}  {row}")
+
+
+def thermal(name, logs, p):
+    """These outings have no temperature or pressure records. Compare handling only."""
+    print(f"{name}, {len(logs)} outings")
+    print("Recorded front less rear slip, deg", *(f"{a-b:.2f}" for a, b, _ in steady(logs, p)))
+    for start, conditions in (("warm", {}), ("cold", dict(start=20, air=20, road=30))):
+        for label, options in (("fixed", {}), ("road", dict(skin="road")),
+                               ("gas", dict(inflation="carcass")), ("both", dict(inflation="carcass", skin="road"))):
+            out = gt86.drive(logs, p, tyre="classic-tarmac", **conditions, **options)
+            print(f"{start} {label:6s} {balance(logs, p, out)}")
 
 
 def test(name, logs, changes):
@@ -164,7 +181,8 @@ def test(name, logs, changes):
 def balance(logs, p, out):
     e = gt86.score(logs, [x["yaw_rate"] for x in out])["all but slides"][0]
     under = "".join(f"{front - rear:7.2f}" for front, rear, _ in steady(logs, p, out))
-    return f"front less rear slip, deg:{under}   yaw error {e:6.2f} %, spun {sum(int(np.sum(x['stopped'] == 2)) for x in out)}"
+    spins, losses = gt86.stops(out)
+    return f"front less rear slip, deg {under}   yaw error outside slides {e:6.2f} %, spins / losses {spins}/{losses}"
 
 
 def report(name, logs, changes):
@@ -175,7 +193,7 @@ def report(name, logs, changes):
     print(f"{'yaw error, %':18s} {'turns':>6s} {'car':>7s} {'geometry':>9s}")
     for k in rows[0]:
         print(f"{k:18s} {rows[0][k][1]:6d} {rows[0][k][0]:7.2f} {rows[1][k][0]:9.2f}")
-    print("spun", sum(int(np.sum(x["stopped"] == 2)) for x in out), "times, fell off the log's speed", sum(int(np.sum(x["stopped"] == 3)) for x in out))
+    print("Spins / speed losses", *gt86.stops(out))
     print("slip at steady g, deg  " + "".join(f"{b:8.1f} g" for b in BINS))
     for label, x in (("real", steady(logs, p)), ("ours", steady(logs, p, out))):
         for j, axle in enumerate(("front", "rear")):

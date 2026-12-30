@@ -33,24 +33,35 @@ fn card(painter: &Painter, screen: Rect, right: f32, size: Vec2) -> Rect {
 /// The tyres' card ([`Part::Tyres`]) left of `dial`, the left edge of what stands at the bottom right.
 pub fn tyres(painter: &Painter, screen: Rect, dial: f32, r: &Readout) {
     let Some(tyres) = r.state.tyres.filter(|_| r.parts.shows(Part::Tyres)) else { return };
+    let pressure = r.state.show_pressure;
+    let title = if pressure { t!("ingame.telemetry.tyres_pressure") } else { t!("ingame.telemetry.tyres") };
     let right = dial.min(screen.max.x - MARGIN + GAP) - GAP;
-    let inner = card(painter, screen, right, TYRES);
-    caption(painter, inner.min - Vec2::new(0.0, TOP / 2.0), Align2::LEFT_CENTER, t!("ingame.telemetry.tyres"));
+    let size = if pressure { Vec2::new(154.0, 156.0) } else { TYRES };
+    let inner = card(painter, screen, right, size);
+    caption(painter, inner.min - Vec2::new(0.0, TOP / 2.0), Align2::LEFT_CENTER, title);
     let small = Color32::from_white_alpha(215);
     let size = (inner.size() - Vec2::splat(4.0)) / 2.0;
     for (w, tyre) in tyres.iter().enumerate() {
         let at = inner.min + Vec2::new((w % 2) as f32, (w / 2) as f32) * (size + Vec2::splat(4.0));
         let tile = Rect::from_min_size(at, size);
-        let Some(view) = tyre_view(tyre) else {
+        if let Some(view) = tyre_view(tyre) {
+            let to = if view.heat < 0.0 { COLD } else { HOT };
+            painter.rect_filled(tile, 4.0, BEST.lerp_to_gamma(to, view.heat.abs()));
+            let y = if pressure { tile.top() + 14.0 } else { tile.center().y - 6.5 };
+            let (at, text) = (Pos2::new(tile.center().x, y), format!("{:.0}", view.celsius));
+            painter.text(at, Align2::CENTER_CENTER, text, FontId::new(17.0, semibold()), TEXT);
+            let y = if pressure { tile.bottom() - 10.5 } else { tile.center().y + 10.0 };
+            let (at, text) = (Pos2::new(tile.center().x, y), format!("{:.1} %", view.worn));
+            painter.text(at, Align2::CENTER_CENTER, text, FontId::new(10.5, medium()), small);
+        } else {
+            // Snow tyres still have pressure, even though they have no tread temperature or wear.
             painter.rect_filled(tile, 4.0, EMPTY);
-            continue;
-        };
-        let to = if view.heat < 0.0 { COLD } else { HOT };
-        painter.rect_filled(tile, 4.0, BEST.lerp_to_gamma(to, view.heat.abs()));
-        let (at, text) = (tile.center() - Vec2::new(0.0, 6.5), format!("{:.0}", view.celsius));
-        painter.text(at, Align2::CENTER_CENTER, text, FontId::new(17.0, semibold()), TEXT);
-        let (at, text) = (tile.center() + Vec2::new(0.0, 10.0), format!("{:.1} %", view.worn));
-        painter.text(at, Align2::CENTER_CENTER, text, FontId::new(10.5, medium()), small);
+        }
+        if pressure {
+            let bar = format!("{:.2}", tyre.pressure / 100_000.0);
+            let at = tile.center() + Vec2::new(0.0, 1.5);
+            painter.text(at, Align2::CENTER_CENTER, bar, FontId::new(14.0, medium()), TEXT);
+        }
     }
 }
 

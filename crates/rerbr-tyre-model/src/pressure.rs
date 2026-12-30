@@ -11,8 +11,8 @@
 //! `Cz = Cz0 (1 + PFZ1 dpi)`, `Kyα ∝ (1 + PPY1 dpi) sin(PKY4 atan(Fz/Fz0' / ((PKY2) (1 + PPY2 dpi))))`,
 //! `Kxκ ∝ 1 + PPX1 dpi + PPX2 dpi²` and the lateral carcass `c_y ∝ 1 + PCFY3 dpi`. The peak frictions are held: the
 //! three sets disagree in sign at +0.5 bar (μ_y: TNO -2.3 %, Continental +3.3 %, the example +1.5 %; μ_x -1.9 /
-//! +2.4 / -1.9 %) and Goodyear (arXiv 2305.18422) finds no clear trend. The pressure is the running one (as a setup
-//! states it): no gas law, no rise with temperature. Every factor is exactly 1 at `dpi = 0`.
+//! +2.4 / -1.9 %) and Goodyear (arXiv 2305.18422) finds no clear trend. The factors follow the current pressure.
+//! Every factor is exactly 1 at `dpi = 0`.
 
 /// MF 6.1 example, `VERTICAL_STIFFNESS`'s pressure term (the other sets 0.71, 0.85; Lee, Yoon & Kim 2021's 225/45R17
 /// +0.71 kN/m per kPa is +0.15 per +0.5 bar at ~240 kN/m, MF's 0.88 gives +0.20 at 2.2 bar; Richardson's slick 1.9 →
@@ -40,6 +40,15 @@ pub const QSY8: f64 = -0.4;
 /// quoted in SAE 2017-01-1427; Cliff & Bowler 0.05-0.07 g, front): about 0.015 g more on the 30 % of the weight a front wheel
 /// carries. Blowout models take 12 to 30 times the whole tyre's (0.1-0.3), over those coasts.
 pub const FLAT_ROLLING: f64 = 0.06;
+
+/// The standard atmosphere, kPa: a tyre's stated pressure is over it.
+const ATMOSPHERE: f64 = 101.325;
+
+/// The pressure (kPa, gauge) at the gas temperature `gas` (K) of a tyre that has `warm_kpa` at `warm` (K): the absolute
+/// pressure of a fixed gas charge at constant volume scales with absolute temperature.
+pub fn at_temperature(warm_kpa: f64, warm: f64, gas: f64) -> f64 {
+    warm_kpa + (warm_kpa + ATMOSPHERE) * (gas / warm - 1.0)
+}
 
 /// What the pressure adds to a tyre's own rolling resistance coefficient `own` (at the reference): MF's power within the
 /// sets' range, then a line to [`FLAT_ROLLING`] at no air.
@@ -166,6 +175,14 @@ mod tests {
         let at = |share: f64| Factors::at(1.0, Some(1.0 + dpi)).cy * cornering_at_load(dpi, share);
         assert!(at(0.5) > at(1.0) && at(1.0) > 1.0 && at(2.0) < 1.0, "{} {} {}", at(0.5), at(1.0), at(2.0));
         assert_eq!((cornering_at_load(dpi, 1.0), cornering_at_load(0.0, 2.0)), (1.0, 1.0));
+    }
+
+    #[test]
+    fn a_cold_tyre_has_the_makers_cold_pressure() {
+        // 2.2 bar at 75 C is 1.7 at 20 C: Pirelli and Michelin set rally tyres to 1.6-1.8 cold for 2.0-2.4 warm.
+        let at = |c: f64| at_temperature(220.0, 348.15, c + 273.15);
+        assert_eq!(at(75.0), 220.0);
+        assert!((at(20.0) - 169.2).abs() < 0.1 && (at(95.0) - 238.5).abs() < 0.1, "{} {}", at(20.0), at(95.0));
     }
 
     #[test]

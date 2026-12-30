@@ -421,7 +421,7 @@ pub struct TyreAxle {
     /// `hub + hub_offset * spin_axis`. `None` reads as 0 (a source that states its geometry at the wheel centre).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hub_offset: Option<f64>,
-    /// The tyre's vertical (radial) stiffness, N/m at its working pressure: the spring between the rim and the
+    /// The tyre's vertical (radial) stiffness, N/m at catalogue reference pressure: the spring between the rim and the
     /// ground (190-260 kN/m for a road tyre at 1.8-2.5 bar, `notes/vehicle-dynamics-evidence.md`, tyre vertical
     /// stiffness row). The physical car's hubs ride on it as a linear spring (`rerbr-car-physics` `build_core`) where it
     /// is stated; where not, the tyre model's own vertical curve applies.
@@ -501,10 +501,12 @@ pub struct Corner {
     /// The bump stop's damping in rebound (extension) at the strut, N s/m: the effective one, likewise.
     #[serde(default)]
     pub bump_stop_damping_rebound: Option<f64>,
-    /// The tyre's running (cold, as set) inflation pressure, Pa: the setup's value, taken as it stands (no gas law, no
-    /// rise with temperature). Absent: the tyre model's own reference pressure. Not serialized when absent.
+    /// Running gauge pressure in Pa for NGP and for reading older setups.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tyre_pressure: Option<f64>,
+    /// Gauge pressure in Pa at the stage's initial tyre temperature, after the warmers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tyre_start_pressure: Option<f64>,
 }
 
 /// What belongs to a whole axle.
@@ -978,6 +980,7 @@ mod tests {
             "assist",
             "vertical_stiffness",
             "tyre_pressure",
+            "tyre_start_pressure",
         ] {
             assert!(!text.contains(key), "{key}");
         }

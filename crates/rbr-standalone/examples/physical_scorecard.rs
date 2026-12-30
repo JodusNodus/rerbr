@@ -102,8 +102,7 @@ impl metrics::Wheel for Rig {
         self.speed = v;
     }
     fn half(&self, load: f32) -> f32 {
-        let c = &self.tyres[0].compound;
-        // Catalogue compounds already carry the fitted length.
+        let c = catalogue::brush(&self.tyres[0]).compound();
         brush::trail_half_length(c.half_length, load.into(), c.calibration.fz0) as f32
     }
     fn at_slip(&mut self, fz: f32, a: f32, k: f32) -> (f32, f32) {
@@ -185,7 +184,7 @@ fn main() -> Result<(), String> {
         wetness: [wetness; 2],
         ..Default::default()
     };
-    let pressure = tyres[0].pressure_kpa;
+    let pressure = tyres[0].start_kpa.ok_or("missing starting pressure")?;
     let radius = core.tyres[0].radius.or(core.tyre_radius).ok_or("radius")? as f32;
     let width = core.tyres[0].tread_width.ok_or("width")? as f32;
     let t = Rig { tyres, speed, radius, width, surface: road };
@@ -193,10 +192,12 @@ fn main() -> Result<(), String> {
         t.thermal();
         return Ok(());
     }
-    let edits = [("corners.LF.tyre_pressure".into(), serde_json::json!((pressure + 50.) * 1000.))].into();
+    let edits = [("corners.LF.tyre_start_pressure".into(), serde_json::json!((pressure + 50.) * 1000.))].into();
     spec.setups.insert("raised".into(), spec.setup_over_default(surface, edits));
     let raised = catalogue::sized(&spec, kind, surface, Some("raised"))?;
-    assert!((raised[0].pressure_kpa - pressure - 50.).abs() < 0.01);
+    if !raised[0].start_kpa.is_some_and(|p| (p - pressure - 50.).abs() < 0.01) {
+        return Err("the car's starting pressure range does not allow a 50 kPa increase".into());
+    }
     let tq = Rig { tyres: raised, ..t };
     println!(
         "# physical {name} kind {kind} pressure_kpa {pressure} speed {speed} tag {tag} soil {} water {wetness}",

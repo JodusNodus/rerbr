@@ -340,6 +340,8 @@ pub struct HudView {
     pub upshift: Option<f32>,
     /// Front left, front right, rear left, rear right.
     pub tyres: Option<[Tyre; WHEELS]>,
+    /// Physical reports the current gauge pressures on the tyre card.
+    pub show_pressure: bool,
 }
 
 /// A note of the pace stack.

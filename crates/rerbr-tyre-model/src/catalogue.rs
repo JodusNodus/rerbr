@@ -117,6 +117,8 @@ pub struct Type {
 /// A built tyre: the brush compound and the loose tyre (on soil) where the type has one.
 #[derive(Clone, Debug)]
 pub struct Built {
+    /// Optional stage fill in gauge kPa, independent of the compound's calibration.
+    pub start_kpa: Option<f64>,
     pub compound: BrushCompound,
     pub loose: Option<Loose>,
     /// The tyre's temperature parameters on this size (`None`: no temperature, the type's grip whole).
@@ -228,6 +230,7 @@ impl Type {
         });
         let thermal = self.thermal.map(|d| tread::Params::new(d, size.radius, rim, tread));
         Built {
+            start_kpa: None,
             compound,
             loose,
             thermal,

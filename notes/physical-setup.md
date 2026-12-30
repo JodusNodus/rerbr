@@ -32,7 +32,7 @@ physical car:
 | Handbrake | Rear lock for hairpins; an AWD centre diff releases with it | Torque from the tarmac setup's percentage; centre release read | Per-surface value (`phys-surface-gears`, in progress) |
 | Diffs: preload, power, coast, maps | Preload and lock give traction and stability against rotation; more lock on gravel; a plated front LSD pulls the car in on power (kloppenborg-2008-race-car-differential, chocholek-1988-torsen-differential, hancock-2006-active-differentials-thesis) | Read: preload, throttle, brake, speed maps | None |
 | Gearing | Final drive and ratios: acceleration against top speed; shorter on gravel | `DropGearId` changes the final drive; the page's final drive is a choice among the pack's sets (a `values` list on the spec's setup param, filled from the `FinalDrive`/`DropGear` option rows; a spec with none has no row); the gear rows are not page keys. A spec's named gear sets (`driveline.gear_sets`, the Golf's three) are a choice, `driveline.gear_set_choice`, which `Car::resolve` fits | Gravel and snow drive tarmac's gears without a setup (`phys-surface-gears`, in progress) |
-| Tyre pressure | +0.5 bar from 2.0-2.6 bar at 4 kN: cornering stiffness -11 to -14 %, longitudinal -14 to -17 %, relaxation length -21 to -26 %, peak grip +1.5-2.5 % (MF 6.1); hot pressure rises with tread temperature; lower on gravel (`tyre-evidence.md`) | Read: the 4 `Tyre<w> Pressure` keys (Pa) are `corners.<w>.tyre_pressure`, the running pressure, passed to the catalogue tyre (`Type::build_at`: vertical, cornering and longitudinal stiffness, carcass, patch; peak mu held; no gas law). A player's step on a car whose core states none sets the field to the edited absolute value (`player::restate`). NGP's tyre (and the experimental brush) use NGP's pressure factor | Hot rise with tread temperature; the longitudinal carcass; peak-mu trend (sets disagree) |
+| Tyre pressure | Temperature changes the pressure. Inflation changes tyre stiffness and contact patch. | Physical takes each starting gauge pressure after warmers, with the [carcass estimating gas temperature](tyre-catalogue.md#starting-pressure). MF 6.1 adjusts the vertical, cornering, longitudinal and lateral carcass stiffness and patch length. NGP uses its own pressure keys and factor. | Gas temperature, change of volume, longitudinal carcass and peak adhesion trend |
 | Steering lock | More lock for hairpins | `MaxSteeringLock` is not a patching bind: no effect | Add `SteerLock` to `Bind::patches` (small) |
 | Tyre type | Compound and pattern per surface and weather | The race's tyre picks the catalogue type | None |
 | Engine map, anti-lag | Throttle map and anti-lag for turbo response | The `realistic` engine's ECU has anti-lag; no page key | A switch (low) |
@@ -48,11 +48,17 @@ physical car:
    (`default-tarmac`/`-gravel`/`-snow`, reviewed 2026-12-18 on whole stages and the pads, `physical-car-validation.md`
    "Golf surface setups": tarmac as it was, gravel and snow ride +20 mm for the 345 crest, snow's front share 0.78 is
    the pad's optimum, not lower; running pressures front 220 / rear 200 kPa, 230 / 210 on snow).
-2. Tyre pressure: done (2026-12-18, `phys-pressure-wire`). The core field is `corners.<w>.tyre_pressure` (Pa, optional,
-   absent = the type's reference), `rbr-ngp-car` maps the four `Pressure` keys (per surface setup, with the garage's
-   `TyreOptions<w>` range) and exports them back, the physical build passes it to `Type::build_at`, and
-   `physical::build` now prepares the tyres from the player's setup spec. Decided (user): the page's value is the
-   running pressure as NGP's (no gas law); a car with none runs the type's reference. Installed packs (RSF, 102 zips):
+2. Physical 0.1.65 takes `corners.<w>.tyre_start_pressure` in gauge Pa at departure. The car or setup
+   can give it per wheel. The garage uses that field’s range or the old `tyre_pressure` range. NGP
+   still owns `tyre_pressure` and the four `Tyre<w> Pressure` keys. [Rally starting pressures and evidence](gt86-replay.md#starting-pressures-for-rally-cars).
+   For older cars, estimate tarmac and gravel starts as the previous running pressure minus 20 kPa
+   (floors 160 and 170 kPa respectively), snow unchanged. Missing pressures default to 180, 200
+   and 230 kPa respectively. These are guesses. `catalogue::migrate_setup` carries a saved wheel’s
+   offset from the old surface default to the new one once and limits it to the garage range.
+   A saved pressure without an old default uses the same estimate as a car. An explicit starting
+   pressure wins. The garage and `--setup` share the conversion.
+
+   Earlier running-pressure checks (2026-12-18, `phys-pressure-wire`). Installed packs (RSF, 102 zips):
    97 state it (the five NGP7 Rally2 cars, the Fiesta among them, do not, so they do not move), tarmac 200-260 kPa
    (median 200), gravel 200-250 (median 220), snow 260-310 (median 280), garage range 150-350 kPa step 1 on every
    car, no left/right difference. The gravel and snow types' references were re-based: gravel 220 (the packs'
@@ -62,7 +68,7 @@ physical car:
    220 kPa +5.6 / +5.2 / +1.0 %, +0.3 bar -4.8 / -4.5 / -1.4 %, stop 31.6 m throughout; pack cars at their own
    pressures against none: Abarth Grande Punto S2000 (200/200 front/rear) +0.7 / +1.6 / +0.9 %, Citroen DS3 R3-MAX
    (240/220) -3.8 / -3.4 / -1.5 %, Renault Clio Rally5 (220/200) -2.6 / -2.7 / -0.9 %, Porsche 911 SC RS Gr.B
-   (200/260) +16.9 / +13.9 / +0.5 %, stops within 0.1 m. Not done: the pressure's rise with tread temperature.
+   (200/260) +16.9 / +13.9 / +0.5 %, stops within 0.1 m.
 3. Camber is modelled to first order: the peak-friction term makes -1.5 to -2.0° front the best on the Golf. The rear has
    no interior optimum, and camber does not yet move the tread's temperature across the width: three-zone tread
    temperature so camber can be set the way teams set it. One tyre set (MF 6.1 example, G), no rally tyre's data.

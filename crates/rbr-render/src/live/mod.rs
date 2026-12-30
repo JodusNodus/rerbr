@@ -123,6 +123,7 @@ const RAD_PER_SECOND_TO_RPM: f32 = 60.0 / std::f32::consts::TAU;
 /// The stepping process and the frames it sent back.
 pub struct Live {
     child: Child,
+    physical: bool,
     /// `None` once closed ([`Drop`]); shared with the [`Sender`]s.
     stdin: Arc<Mutex<Option<ChildStdin>>>,
     /// The process runs `--frames -` ([`Live::lockstep`]).
@@ -224,6 +225,7 @@ impl Live {
         });
         Ok(Live {
             child,
+            physical: rbr_recording::replay::value(args, "--physics").is_some_and(rbr_recording::physics::is_physical),
             stdin: Arc::new(Mutex::new(Some(stdin))),
             lockstep,
             steps,
@@ -480,6 +482,7 @@ impl Live {
         crate::hud::model::HudView {
             car: self.hud.status,
             tyres: Some(car.wheels.map(|wheel| wheel.tyre)),
+            show_pressure: self.physical,
             rev_limit: Some(shift.limit).filter(|r| *r > 0.0),
             upshift: shift.up.get(car.driveline.gear as usize).copied().filter(|u| *u > 0.0),
             ..self.hud_model.view()
