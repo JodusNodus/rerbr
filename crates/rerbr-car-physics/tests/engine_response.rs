@@ -7,6 +7,47 @@ use rerbr_car_physics::support::FlatPlane;
 
 use crate::common;
 
+#[test]
+fn delaying_the_second_butterfly_limits_part_load_but_preserves_full_torque() {
+    use rbr_car_spec::car::{Axis, Butterfly, Car, Curve};
+    use rbr_engine::{calibrate, class::Actuation, realistic::Realistic};
+    use rerbr_car_physics::driveline::Driveline;
+
+    let plate = |bore, points| Butterfly {
+        bore,
+        travel: Curve { x: Axis::new("pedal", "1"), y: Axis::new("shaft travel", "1"), points },
+    };
+    let direct = |bore| plate(bore, vec![[0., 0.], [1., 1.]]);
+    let build = |plates| {
+        let mut car = common::synthetic();
+        // This class would otherwise have an electronic throttle.
+        car.group = Some("Group R2".into());
+        car.year = Some(2014);
+        car.engine.cable_throttle = plates;
+        let drive = Driveline::build(&Car::from_json(&car.to_json()).unwrap()).unwrap();
+        Realistic::new(&drive.engine_params)
+    };
+    let one = build(vec![direct(0.050)]);
+    let both = build(vec![direct(0.030), direct(0.040)]);
+    let staged = build(vec![direct(0.030), plate(0.040, vec![[0., 0.], [0.4, 0.], [1., 1.]])]);
+    assert_eq!(staged.spec().class.actuation, Actuation::Cable);
+    let held = |engine: &Realistic, pedal| {
+        let (s, out) = calibrate::part(engine.spec(), 4000., pedal);
+        (s.p_im, out.torque)
+    };
+    for pedal in [0., 0.25, 0.4, 0.55, 1.] {
+        let (p, t) = held(&one, pedal);
+        let (pa, ta) = held(&both, pedal);
+        let (pb, tb) = held(&staged, pedal);
+        assert!((p - pa).abs() < 0.01 && (t - ta).abs() < 0.001, "same total bore at {pedal}");
+        if pedal == 0. || pedal == 1. {
+            assert!((pb - pa).abs() < 0.01 && (tb - ta).abs() < 0.001, "stops at {pedal}");
+        } else {
+            assert!(pb < pa && tb < ta, "secondary delayed at {pedal}");
+        }
+    }
+}
+
 /// Seconds from idle to 90 % of the rev limit at full throttle, and from there (the throttle shut at the limit) to
 /// 1.2 times idle.
 fn response(engine: &str, dt: f32) -> (f32, f32) {

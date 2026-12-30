@@ -142,7 +142,7 @@ fn survey(d: &Driveline) {
     let name = p.car.folder.replace('"', r#""""#);
     let year = p.car.year.map(|y| y.to_string()).unwrap_or_default();
     let turbo = p.turbo;
-    let inlet = p.inlet_area * 1e6;
+    let inlet = p.cable_throttle.as_ref().map_or(f64::from(p.inlet_area), |body| body.area()) * 1e6;
     let cda = s.cda * 1e6;
     let (act, intake, als) = (c.actuation, c.intake, c.anti_lag);
     for (rpm, speed) in speeds(&engine) {

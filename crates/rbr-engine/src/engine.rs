@@ -37,6 +37,7 @@ const FRICTION_FADE: f64 = 5.0;
 #[derive(Clone, Debug)]
 pub struct Spec {
     pub class: Class,
+    pub cable_throttle: Option<gas::CableThrottle>,
     pub geometry: Geometry,
     pub turbo: Option<turbo::Spec>,
     /// RPMLimit and IdleRPM, rpm.
@@ -84,6 +85,7 @@ impl Spec {
         };
         Self {
             class,
+            cable_throttle: None,
             geometry,
             turbo: None,
             rpm_limit,
@@ -391,12 +393,12 @@ pub fn step(spec: &Spec, s: &mut State, x: &Step) -> Out {
     }
     let fuel = !(dfco || stalled || (x.limiter && rpm > cap + ecu::LIMITER_FUEL));
 
-    // Throttle: the plate at the pedal on a cable, through the pedal table on a race DBW; a progressive linkage on
-    // cable throttles per cylinder.
+    // The car's linkage takes precedence over the class estimate of how the pedal moves the plate.
     let other = spec.leak + idle_air;
-    let mut target = match (spec.class.actuation, spec.class.intake) {
-        (Actuation::Dbw, _) => ecu::dbw_plate(pedal),
-        (Actuation::Cable, Intake::PerCylinder) => pow(pedal, 1.6),
+    let mut target = match (&spec.cable_throttle, spec.class.actuation, spec.class.intake) {
+        (Some(body), _, _) => body.lift(pedal),
+        (_, Actuation::Dbw, _) => ecu::dbw_plate(pedal),
+        (_, Actuation::Cable, Intake::PerCylinder) => pow(pedal, 1.6),
         _ => pedal,
     };
     if anti_lag {

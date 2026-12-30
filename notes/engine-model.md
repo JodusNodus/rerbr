@@ -162,12 +162,21 @@ separate heat transfer needs measurements of pressure, temperature and flow duri
 The previous [air discrepancy](part-throttle.md#a-mass-error-and-a-separate-control-effect)
 persisted at four times the engine rate. The [engine tests](../crates/rbr-engine/tests/model.rs)
 check the stored mass against integrated flow during cooling and reheating and a sealed hot intake
-with no compressor flow. Calibration cache version 3 discards fits from the former solve.
+with no compressor flow. Calibration cache version 3 discarded fits from the former solve.
 
 ## Throttle (`engine.rs`, `ecu.rs`)
 
-- Cable: lift = pedal, pedal^1.6 per cylinder (a guess, progressive linkages; two race cars' logs give 1.55: "Real cars on
-  track"), no lag.
+- By default a cable gives lift = pedal, or pedal^1.6 per cylinder with no lag. The latter is a
+  guess for progressive linkages. Two [race cars' logs](#real-cars-on-track-2026-12-28-scratch-analysis-nothing-changed) give 1.55.
+- A nonempty `engine.cable_throttle` specifies butterflies feeding a common plenum. It overrides the
+  inferred actuation, intake and `inlet_area`. Each travel curve runs from (0,0) to (1,1) with
+  increasing pedal fraction and nondecreasing shaft travel fraction. A secondary can stay shut
+  over the first part. Sum the open areas above using each plate's bore, then report the lift
+  giving the same opening on a single bore of equal total area. Idle air and the anti-lag minimum
+  apply once. All plates share the estimated closed angle, discharge coefficient and pressures.
+  Idle and overrun switches still follow the pedal. As with other cables, a turbo gets a spring
+  wastegate outside anti-lag. Cache version 4 includes the bores and linkage in the fit and its key.
+  The [Golf and Volvo trials](part-throttle.md#cable-linkage-trials) use temporary specs only.
 - DBW: plate aim = the pedal table (`ecu::dbw_plate`: the pedal itself to 20 %, two thirds of its slope from there to 60
   % of the plate at 80 % of the pedal, the rest over the last fifth), then the ETB, 30 ms first order and 40 ms full
   travel (guess; [Gorzelic] model the throttle as a 40 ms first-order lag, "taken at 40 msec", an assumption). Race ECUs
