@@ -246,9 +246,9 @@ alone makes a five-minute stage warm it into the window; the window is a 10-20 m
 read at a stage's end). The missing source was the brakes. One unpublished coefficient remains, the share of the disc's
 radiation that reaches the rim (`tread::RIM_SHARE`, standing for the whole disc-to-wheel path), **set to match Pirelli's
 measured pressure rise** (gas 81 °C ± 15 after a stage from a cold start) and the window's middle: share 0: carcass 38 °C,
-tread 40; 0.5: 60 and 55; 1: 82-84 and 71-72 on RSF 159 and 179 (563 and 695 s). Also set to match a published
-measurement: the wet factor `WET_COOLING` 0.8 (Ejsmont's 6-7 K cooler on a wet road; the tyre rolling at 80 km/h is 6.7 K
-cooler; it was 2.0 and 3 K before the skin-tread conduction changed).
+tread 40; 0.5: 60 and 55; 1: 82-84 and 71-72 on RSF 159 and 179 (563 and 695 s). The wet factor
+`WET_COOLING` 0.8 fits a proxy. Ejsmont et al. measured **sidewall** cooling of about 6–7 K on a wet
+road (Figs. 14–16 at 50 km/h). The 80 km/h test gives 6.7 K in the **bulk tread**.
 
 Fiesta Rally2, `--physics physical --autopilot`, 7 ms; tread / carcass / skin °C at most, and the grip curve's factor over the
 run (min / mean; **not applied**) with the corrected heating; before in brackets:
@@ -356,7 +356,7 @@ Cross-check: NGP's tyre on the same stage, tread 46-61 °C, surface mean 48 °C 
   RSF 345 gravel soft: Fiesta fronts to 82 °C (grip mean 0.977), Lancer fronts to 89 °C (0.974), above the soft
   window's top 60 °C on a long stage (K6 20-60 °C, Pirelli gravel sheet): the compound choice's direction, kept.
 - Wet cooling: the lab rig now runs 1800 s (equilibrium), reading 6.0 K on Physical (was 8.3 K at 600 s from the
-  preheated start, still cooling faster wet than dry); Ejsmont's 6-7 K is the equilibrium difference. The road
+  preheated start, still cooling faster wet than dry). The road
   conduction on soil keeps the asphalt value (12 kW/m²K): unverified, no published gravel contact conductance found;
   on RSF 345 it holds the skin near 37 °C while the bulk reaches 82 °C.
 - Loose-surface heat partition (0.1.21 gravel-heat follow-up): on soil the shear plane is in the soil (Janosi's law
@@ -560,17 +560,32 @@ Left open: the bench's speed dependence, σ_y = -0.14 + 0.021 V + 1.9e-4 Fz - 1.
 ### Replay pressure trial
 
 In the [GT86 component trials](gt86-replay.md#temperature-and-pressure), `tread::Inflation` defaults to
-`Fixed` as in the game. `AtStart` and `Carcass` convert the warm setting at the type's reference
-temperature to the starting pressure. `Carcass` then updates absolute pressure in proportion to absolute
-carcass temperature at constant volume, taking atmosphere as 101.325 kPa. The gas temperature proxy and
-the reference for a setup are estimates. The initial TPMS fill can instead specify the charge directly.
-This adapts the pressure experiment in `4c5175ce7` to the current tyre and adds the fixed cold control.
+`Fixed` as in the game. `AtStart` and `Carcass` specify the charge by a gauge pressure and a gas
+temperature. The assumed temperature for a running setting defaults to the compound reference in the
+replay and can be changed independently with `gas_ref`. The two references need not coincide. With
+measured initial pressure the charge uses the starting temperature directly. In either case the
+vertical spring stays rated at the car's setup pressure. Earlier measured-fill trials moved that
+rating as well as the charge. `AtStart` holds the initial pressure, while `Carcass` scales absolute
+pressure with absolute carcass temperature at constant volume (atmosphere 101.325 kPa).
+The carcass as gas temperature is an estimate.
 
-`Flat` keeps the remaining pressure at the setup temperature apart from the intact tyre's pressure now.
+`Flat` keeps leak progress on the original pressure scale apart from the intact tyre's pressure now.
 Only a leak changes the damage fraction and rolling radius. `Brush` scales the original compound and
 any stated spring from the setup pressure on each change. The soil slip slopes respond only to a leak.
 A cold start with a nominal hot setting also reduces rim clearance under load. Earlier stage trials
 on the pressure branch produced one extra Safe puncture in 21 paired runs. Recheck before any rollout.
+
+### Free rolling warm-up
+
+[TNO 2015 R10955, Appendix F.7 and F.9](https://climate.ec.europa.eu/system/files/2016-11/wltp_correction_algorithms_en.pdf)
+reports a typical 8–10% gauge pressure rise after warm-up. The rolling part is 25 min at 117 km/h.
+Using the reference 205/55 R16, 210 kPa and 1,443 kg, `tread` predicts 9.0% from the carcass
+temperature. Reducing road conduction tenfold gives 8.7%, also shortening the skin path gives 7.1%.
+The 6–12% test bounds are estimates. Equal wheel loads, 20 °C air and start, 30 °C road, 175 mm
+tread width, 8 mm depth, load divided by cold pressure for patch area and 0.0084 rolling resistance
+are guesses. At 0.011 the reduced road trial gives 11.4%. This checks the heat balance without slip,
+braking, gauge losses or pressure feedback. TNO gives a typical rise across tests, so the agreement
+cannot identify a road coefficient.
 
 ## Open
 

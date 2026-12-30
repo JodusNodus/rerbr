@@ -61,12 +61,12 @@ const MIN_SECTION: f64 = 0.01;
 pub struct Flat {
     /// The rim's radius, m.
     pub rim_radius: f64,
-    /// Catalogue reference pressure and the setup's running pressure in kPa. The gas trial
-    /// interprets the latter at the compound's reference temperature.
+    /// Catalogue reference pressure and the setup's running pressure in kPa.
+    /// The compound and any stated vertical rate are calibrated at the latter.
     pub reference_kpa: f64,
     pub built_kpa: f64,
-    /// Intact pressure at the current gas temperature and remaining pressure at the setup
-    /// temperature, kPa. Cooling alone must never register as damage or change a leak's progress.
+    /// Intact pressure at the current gas temperature and remaining pressure on the
+    /// setup's scale, kPa. Cooling alone must never register as damage or change a leak's progress.
     whole_kpa: f64,
     remaining_kpa: f64,
     /// The leak's time constant, s; 0 where the tyre does not leak.
@@ -100,11 +100,12 @@ impl Flat {
         }
     }
 
-    /// The gas at `gas` K in a tyre built at its pressure at `built_at` K; true when the pressure moved.
-    pub fn warm(&mut self, built_at: f64, gas: f64) -> bool {
+    /// The pressure at `gas` K of a charge measured as `kpa` gauge at `measured_at` K.
+    /// Preserve the original pressure scale for both the spring and any leak.
+    pub fn warm(&mut self, kpa: f64, measured_at: f64, gas: f64) -> bool {
         let was = self.whole_kpa;
         if self.built_kpa > 0.0 {
-            self.whole_kpa = at_temperature(self.built_kpa, built_at, gas).max(0.0);
+            self.whole_kpa = at_temperature(kpa, measured_at, gas).max(0.0);
         }
         self.whole_kpa != was
     }
@@ -289,17 +290,17 @@ mod tests {
         let mut hot = flat();
         hot.leak(leak_time_constant(1.5));
         let mut cold = hot.clone();
-        cold.warm(348.15, 283.15);
+        cold.warm(hot.built_kpa, 348.15, 283.15);
         for _ in 0..100 {
             hot.tick(0.01);
             cold.tick(0.01);
         }
         assert!(cold.kpa() < hot.kpa());
         assert_eq!(cold.deflation(), hot.deflation());
-        cold.warm(348.15, 348.15);
+        cold.warm(hot.built_kpa, 348.15, 348.15);
         assert_eq!(cold.kpa(), hot.kpa());
         cold.set_deflation(1.0);
-        cold.warm(348.15, 383.15);
+        cold.warm(hot.built_kpa, 348.15, 383.15);
         assert_eq!(cold.kpa(), 0.0);
     }
 

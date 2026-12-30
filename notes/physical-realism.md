@@ -250,7 +250,7 @@ surface friction, rolling resistance and the brake disc; out by air and road. Gr
 | Start | 35 °C; 60 °C or the air's by the player's choice; 60 °C in rally school | WRC 2026 Sporting Regulations 13.1.3: no heating above 35 °C | rule |
 | Heat on gravel and snow | friction heat × rubber share; rolling heat × hysteresis share (0.0095 / 0.018) | Soil shear strength has no rubber-temperature term (Janosi; Wong ch. 2) | inferred, 0.1.21 |
 
-Checks: stage tread on RSF 504 62-75 °C, inside the window. Wet cooling at equilibrium 5.96 K against 5-8 K.
+Checks: stage tread on RSF 504 62-75 °C, inside the window. Wet cooling of the rolling tread at equilibrium 5.96 K within the 5–8 K band fitted to [sidewall data](tyre-catalogue.md).
 Holding 1.2 g for ten minutes gives 112 °C, which no stage does and no measurement covers.
 
 **Wear:** worn volume is 0.6e-10 m³/J times friction work (Archard's form after Schallamach and Grosch), 0.9e-10 on the

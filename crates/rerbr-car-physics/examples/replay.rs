@@ -11,6 +11,8 @@
 //! `air`, `road` and the initial tyre temperature `start` are in °C.
 //!
 //! Experimental tyre trials: `inflation=fixed|start|carcass` and `skin=road|trial` (see notes/gt86-replay.md).
+//! `gas_ref` sets the gas temperature in °C at which the setup pressure is specified. The
+//! pressure trial uses the compound reference if this temperature is unknown.
 //! With either temperature trial, `fill_fl`, `fill_fr`, `fill_rl` and `fill_rr` specify initial gauge kPa.
 //!
 //! Both files are rows of little-endian `f32`. `IN`: time, speed, steering wheel (rad to the right), throttle, brake (0-1)
@@ -55,41 +57,47 @@ impl WorldQuery for Road {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let mut spec = rbr_car_spec::car::Car::from_json(&std::fs::read_to_string(&args[0]).unwrap()).unwrap();
+    let spec = rbr_car_spec::car::Car::from_json(&std::fs::read_to_string(&args[0]).unwrap()).unwrap();
     let text = |name: &str| args[3..].iter().find_map(|a| a.strip_prefix(name)?.strip_prefix('='));
     let option = |name: &str| text(name).map(|x| x.parse::<f64>().unwrap());
     let bytes = std::fs::read(&args[1]).unwrap();
     let values: Vec<f32> = bytes.chunks_exact(4).map(|b| f32::from_le_bytes(b.try_into().unwrap())).collect();
     let rows: Vec<[f32; 6]> = values.chunks_exact(6).map(|r| r.try_into().unwrap()).collect();
     let tyre = by_name(text("tyre").unwrap_or("rally-tarmac-dry")).unwrap();
-    let inflation = match text("inflation").unwrap_or("fixed") {
-        "fixed" => Inflation::Fixed,
-        "start" => Inflation::AtStart,
-        "carcass" => Inflation::Carcass,
-        other => panic!("unknown inflation model {other}"),
-    };
+    let inflation = text("inflation").unwrap_or("fixed");
+    let gas_ref = option("gas_ref");
+    if let Some(c) = gas_ref {
+        assert!(c.is_finite() && c > -273.15);
+        assert_ne!(inflation, "fixed", "gas_ref needs a temperature-dependent inflation trial");
+    }
     let conditions = match (option("air"), option("road"), option("start")) {
         (Some(air), Some(road), Some(start)) => Some((air, road, start.max(air))),
         (None, None, None) => None,
         _ => panic!("supply air, road and start together"),
     };
     let fills = ["fill_fl", "fill_fr", "fill_rl", "fill_rr"].map(option);
-    for (corner, fill) in spec.corners.iter_mut().zip(fills) {
-        if let Some(kpa) = fill {
-            assert_ne!(inflation, Inflation::Fixed);
-            let (_, _, start) = conditions.expect("fill needs a starting temperature");
-            let warm = tyre.thermal.expect("fill needs a thermal tyre").reference_c;
-            let at_setup = rerbr_tyre_model::pressure::at_temperature(kpa, start + 273.15, warm + 273.15);
-            corner.tyre_pressure = Some(1000.0 * at_setup);
-        }
-    }
     let mut tyres = catalogue::sized_on(&spec, tyre, "tarmac", None).unwrap();
-    for t in &mut tyres {
+    for (t, fill) in tyres.iter_mut().zip(fills) {
         let p = t.thermal.as_mut().expect("replay needs thermal tyres for its temperature channels");
         if let Some((air, road, start)) = conditions {
             *p = p.on_stage(start, air, road);
         }
-        p.inflation = inflation;
+        // Keep the car's rated spring at the setup pressure even for a measured charge.
+        let (kpa, reference_c) = if let Some(kpa) = fill {
+            assert_ne!(inflation, "fixed");
+            assert!(gas_ref.is_none(), "fill specifies the charge at start, gas_ref is redundant");
+            let upper = t.reference_kpa * (1.0 + rerbr_tyre_model::pressure::DPI_LIMIT);
+            assert!(kpa > 0.0 && kpa <= upper, "invalid initial fill {kpa} kPa, maximum {upper} kPa");
+            (kpa, conditions.expect("fill needs a starting temperature").2)
+        } else {
+            (t.pressure_kpa, gas_ref.unwrap_or(p.data.reference_c))
+        };
+        p.inflation = match inflation {
+            "fixed" => Inflation::Fixed,
+            "start" => Inflation::AtStart { kpa, reference_c },
+            "carcass" => Inflation::Carcass { kpa, reference_c },
+            other => panic!("unknown inflation model {other}"),
+        };
         if let Some(model) = text("skin") {
             // Estimated effective conduction paths from the earlier GT86 heat study.
             p.road_conduction /= 10.0;
@@ -104,7 +112,7 @@ fn main() {
     let mut car = build_with(&spec, BuildOptions { tyres, ..Default::default() }).unwrap();
     for (requested, actual) in fills.into_iter().zip(car.tyre_pressures()) {
         if let Some(kpa) = requested {
-            assert!((actual / 1000.0 - kpa as f32).abs() < 0.01, "initial {kpa} kPa outside tyre range");
+            assert!((actual / 1000.0 - kpa as f32).abs() < 0.01, "initial fill differs from {kpa} kPa");
         }
     }
     let lock = spec.steering.steering_wheel_lock_rad.unwrap() as f32;
