@@ -78,10 +78,9 @@ impl Ground {
     }
 }
 
-/// Writes each vertex's [`Vertex::bounce`](crate::stage::Vertex::bounce) into `buffers` (`meshes`' vertices,
-/// `grid` made over them) and the
-/// ground's maps into `ground` for the sun `toward` (toward it), over `ground`'s tiles; the stage textures' bind groups
-/// are laid out by `texture_layout`.
+/// Writes each vertex's [`Vertex::bounce`](crate::stage::Vertex::bounce) into `buffers` (`meshes`' vertices, `grid` made
+/// over them) and the ground's maps into `ground` for the sun `toward` (toward it), over `ground`'s tiles; the stage
+/// textures' bind groups are laid out by `texture_layout`.
 pub(super) fn bake(
     device: &wgpu::Device,
     queue: &wgpu::Queue,

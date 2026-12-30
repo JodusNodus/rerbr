@@ -1,9 +1,9 @@
 //! The still meshes by where their boxes' centres lie on the ground (ours), so that the passes that draw only what is
-//! near (the surroundings cube's faces, the mirrors, the sun's maps) look at the meshes near them and not at every
-//! mesh of the stage: on a DiRT Rally 2.0 stage of some 37,000 meshes the surroundings cube's face spent 1.4 ms of the
-//! frame finding its 400 draws. The main view, which reaches the horizon, tests the still meshes' distances and boxes, kept
-//! side by side here, before it looks at a mesh: a converted stage holds hundreds of thousands of groups of plants, one for
-//! each level of detail, and shows few of them at a time (`notes/renderer.md`).
+//! near (the surroundings cube's faces, the mirrors, the sun's maps, the load's light bakes) look at the meshes near
+//! them and not at every mesh of the stage: on a DiRT Rally 2.0 stage of some 37,000 meshes the surroundings cube's
+//! face spent 1.4 ms of the frame finding its 400 draws. The main view, which reaches the horizon, tests the still
+//! meshes' distances and boxes, kept side by side here, before it looks at a mesh: a converted stage holds hundreds of
+//! thousands of groups of plants, one for each level of detail, and shows few of them at a time (`notes/renderer.md`).
 
 use super::meshes::GpuMesh;
 use crate::camera::Frustum;
