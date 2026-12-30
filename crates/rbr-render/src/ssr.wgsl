@@ -84,9 +84,15 @@ fn reflector(v: VertexOut, stones: vec4<f32>) -> Reflector {
     let view = normalize(frame.eye.xyz - v.world);
     var r = Reflector(v.world, vec3<f32>(0.0, 1.0, 0.0), 0.0, select(0.0, KIND_WATER, mode.water != 0u));
     if (mode.water != 0u) {
-        let flowing = flowing_normal(v);
+        // A single draw can cross the whole fade. Reject distant fragments before sampling ripples
+        // in either the direct trace or the split trace's surface pass.
+        let detail = water_detail(v.world);
+        if (detail <= 0.0) {
+            discard;
+        }
+        let flowing = flowing_normal(v, detail);
         r.normal = flowing.xyz;
-        r.weight = water_fresnel(r.normal, view) * flowing.w;
+        r.weight = water_fresnel(r.normal, view) * flowing.w * detail;
     } else if (frame.enhance.z != 0.0 && dot(v.normal, v.normal) > 1e-8) {
         let film = puddled(v, stones);
         r.normal = film.normal;

@@ -354,6 +354,8 @@ pub(super) struct GpuDraw {
     /// Ground that takes the wet film by its surface (`puddles::mark_roads`), with
     /// [`Enhance::wet`](super::Enhance::wet): gets the screen-space reflections in wet weather.
     pub(super) wet_road: bool,
+    /// Bounds of the water in a draw, for screen reflections. A river can span many bends.
+    pub(super) water_patches: Option<Box<[Bounds]>>,
     pub(super) lod: Lod,
     /// Index range within the shared index buffer ([`MeshSlot`]).
     pub(super) indices: Range<u32>,

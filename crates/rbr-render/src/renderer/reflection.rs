@@ -10,7 +10,8 @@ use crate::camera::Frustum;
 use crate::coords::{self, FRONT_FACE, NEAR};
 use crate::gpu_util::{self, FILTERING};
 use crate::profile::Profiler;
-use crate::stage::FaceRole;
+use crate::stage::{Bounds, FaceRole, Mesh};
+use crate::visibility::within_reach;
 use glam::camera::lh::view;
 use glam::{Mat4, Vec3};
 
@@ -29,6 +30,37 @@ pub(super) const REFLECTION_SIZE: u32 = 128;
 /// 10 m thing 500 m away as one texel, and on a long stage (RSF 129, 6972 meshes) the far draws cost a face 2-3 ms.
 pub(super) const REFLECTION_REACH: f32 = 500.0;
 
+/// Guessed distances in metres for the fine ripples and screen reflections to fade out together.
+/// The shader gets the same range in `frame.enhance.xy`.
+pub(super) const WATER_DETAIL: [f32; 2] = [12.0, 30.0];
+
+/// Bound the actual water in small groups at load time. Retail rivers have no mesh box and a BTB
+/// mesh may include unrelated scenery. Group by centre but keep whole triangles across cell edges.
+pub(super) fn water_patches(mesh: &Mesh, indices: &[u32]) -> Box<[Bounds]> {
+    // A guessed cell size in metres limits how much empty space a patch can enclose on a bend.
+    const CELL: f32 = 8.0;
+    let mut cells = std::collections::BTreeMap::new();
+    for tri in indices.chunks_exact(3) {
+        let [a, b, c] = [0, 1, 2].map(|i| Vec3::from(mesh.vertices[tri[i] as usize].position));
+        let centre = (a + b + c) / 3.0;
+        let key = [centre.x, centre.z].map(|x| (x / CELL).floor() as i32);
+        let (low, high) = cells.entry(key).or_insert((a, a));
+        *low = low.min(a).min(b).min(c);
+        *high = high.max(a).max(b).max(c);
+    }
+    cells
+        .into_values()
+        .map(|(low, high)| Bounds { center: (low + high) * 0.5, half_extent: (high - low) * 0.5 })
+        .collect()
+}
+
+/// Even one distant draw would start the frame's colour and depth pyramids and composite.
+fn nearby_water(patches: &[Bounds], eye: Vec3, frustum: &Frustum) -> bool {
+    patches.iter().any(|b| {
+        within_reach(eye, b.center, b.half_extent, WATER_DETAIL[1]) && frustum.intersects_box(b.center, b.half_extent)
+    })
+}
+
 /// The surroundings cube's side at a reflection resolution, texels (128, 192 or 256): the car's paint and glass
 /// mirror it at the coat's blur, finer than at [`REFLECTION_SIZE`].
 pub(super) fn surroundings_side(scale: ReflectionScale) -> u32 {
@@ -45,19 +77,9 @@ pub(super) fn cube_shift(side: u32) -> f32 {
 }
 
 impl Renderer {
-    /// Draws the screen-space reflections ([`ScreenReflection`]) over the frame `draw_scene` kept, and resolves it into
-    /// `target`: the water draws, and in wet weather the wet roads, again at half size (full at a
-    /// reflection resolution of 100 %; `fs_reflect`, which hides what lies behind the frame's depth),
-    /// then the frame with them laid over is written into `target` (`reflection_composite.wgsl`). The car's glass
-    /// `draw_scene` left out (`glass`) goes into the frame in between, unseen by the rays.
-    pub(super) fn draw_reflections(
-        &self,
-        encoder: &mut wgpu::CommandEncoder,
-        ssr: &ScreenReflection,
-        target: &wgpu::TextureView,
-        view_projection: Mat4,
-        glass: &[(&GpuMesh, f32)],
-    ) {
+    /// Find the reflecting surfaces before choosing the scene target. With only distant water in view
+    /// we can draw straight into the resolved frame and avoid copying the entire image.
+    pub(super) fn reflecting_draws(&self, view_projection: Mat4) -> Vec<(&GpuMesh, &GpuDraw)> {
         let (eye, forward) = self.camera(view_projection);
         let frustum = Frustum::from_view_projection(view_projection);
         // From the bonnet and bumper views by day the car's paint mirrors what lies ahead on screen. The chase view
@@ -68,8 +90,7 @@ impl Renderer {
             && self.car_bounds().is_some_and(|(low, high)| {
                 eye.cmpge(low - CAR_VIEW_MARGIN).all() && eye.cmple(high + CAR_VIEW_MARGIN).all()
             });
-        let draws: Vec<_> = self
-            .reflecting
+        self.reflecting
             .iter()
             .map(|&i| &self.meshes[i])
             .filter(|mesh| {
@@ -86,14 +107,28 @@ impl Renderer {
                     .filter(move |draw| {
                         draw.lod.shows(distance)
                             && (reflects(draw, self.wetness) || (paint && draw.casts_shadow && paint_reflects(draw)))
+                            && draw.water_patches.as_deref().is_none_or(|patches| nearby_water(patches, eye, &frustum))
                     })
                     .map(move |draw| (mesh, draw))
             })
-            .collect();
-        // The glass's lenses read the levels.
-        if !draws.is_empty() || self.glass.as_ref().is_some_and(|g| g.active()) {
-            ssr.halver.halve(encoder, &ssr.levels, &ssr.sources);
-        }
+            .collect()
+    }
+
+    /// Draws the screen-space reflections ([`ScreenReflection`]) over the frame `draw_scene` kept, and resolves it into
+    /// `target`: the water draws, and in wet weather the wet roads, again at half size (full at a
+    /// reflection resolution of 100 %; `fs_reflect`, which hides what lies behind the frame's depth),
+    /// then the frame with them laid over is written into `target` (`reflection_composite.wgsl`). The car's glass
+    /// `draw_scene` left out (`glass`) goes into the frame in between, unseen by the rays.
+    pub(super) fn draw_reflections(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        ssr: &ScreenReflection,
+        target: &wgpu::TextureView,
+        draws: Vec<(&GpuMesh, &GpuDraw)>,
+        glass: &[(&GpuMesh, f32)],
+    ) {
+        // The glass's lenses also read the levels, even with no reflecting surfaces.
+        ssr.halver.halve(encoder, &ssr.levels, &ssr.sources);
         // Nothing reflects in view: the frame as drawn.
         if draws.is_empty() {
             self.draw_car_glass(encoder, &ssr.levels[0], glass);
@@ -953,6 +988,27 @@ impl Halver {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{camera::FreeFly, stage::testing};
+
+    #[test]
+    fn distant_water_and_water_behind_the_camera_do_not_start_reflections_together() {
+        let eye = Vec3::Y;
+        let camera = FreeFly::looking_along(eye, Vec3::Z);
+        let frustum = Frustum::from_view_projection(camera.view_projection(1.0, 16.0 / 9.0));
+        let bank = |z| [Vec3::new(-2., 0., z), Vec3::new(2., 0., z), Vec3::new(0., 0., z + 1.)];
+        let mesh = testing::flat(&[bank(-5.), bank(90.)], Vec3::Y, Default::default());
+        assert!(!nearby_water(&water_patches(&mesh, &mesh.indices), eye, &frustum));
+    }
+
+    #[test]
+    fn a_long_river_triangle_keeps_the_near_bank_reflecting() {
+        let eye = Vec3::Y;
+        let camera = FreeFly::looking_along(eye, Vec3::Z);
+        let frustum = Frustum::from_view_projection(camera.view_projection(1.0, 16.0 / 9.0));
+        let tri = [Vec3::new(-3., 0., 5.), Vec3::new(3., 0., 5.), Vec3::Z * 150.];
+        let mesh = testing::flat(&[tri], Vec3::Y, Default::default());
+        assert!(nearby_water(&water_patches(&mesh, &mesh.indices), eye, &frustum));
+    }
 
     #[test]
     fn surroundings_snap_then_one_face_every_third_frame() {

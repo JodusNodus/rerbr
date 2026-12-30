@@ -124,7 +124,7 @@ pub(super) struct FrameUniform {
     /// ([`Renderer::set_car_dirt`], [`Look`](crate::dirt::Look)); `z` how much sun gets into the cabin
     /// ([`Renderer::set_cabin_sun`]); `w` 1 for drizzle on damp ground.
     wetness: [f32; 4],
-    /// `x` and `y` unused, `z` 1 for [`Enhance::wet`](super::Enhance::wet), `w` the dither's phase.
+    /// `xy` the water detail fade in metres, `z` 1 for [`Enhance::wet`](super::Enhance::wet), `w` the dither's phase.
     enhance: [f32; 4],
     /// Stage space to the sun's cascades' clip spaces ([`SunShadow`](crate::sun::SunShadow)).
     sun_matrices: [[[f32; 4]; 4]; 4],
@@ -464,7 +464,10 @@ impl Renderer {
                 ground_box: boxes[1],
                 reflection: [reflection, f32::from(u8::from(self.in_car(view))), probes, surroundings],
                 wetness: [self.wetness, dirt.level, cabin_sun, f32::from(u8::from(drizzle))],
-                enhance: [0.0, 0.0, f32::from(self.enhance.wet), self.dither_phase(view)],
+                enhance: {
+                    let [near, far] = super::reflection::WATER_DETAIL;
+                    [near, far, f32::from(self.enhance.wet), self.dither_phase(view)]
+                },
                 sun_matrices: [cascades.matrices[0], cascades.matrices[1], cascades.matrices[2], cascades.far]
                     .map(|m| m.to_cols_array_2d()),
                 sun_shadow: [sun_strength, sun_step, f32::from(u8::from(overcast)), 0.0],
