@@ -246,16 +246,18 @@ pub struct Surface {
 #[derive(Debug, Clone, Copy)]
 pub struct Layers {
     pub diffuse: TextureRef,
-    pub mask: TextureRef,
+    /// `None`: the weights are the vertex's, in `specular`.
+    pub mask: Option<TextureRef>,
     pub details: [TextureRef; 4],
-    /// Details at the world position (else at `uv0`).
+    /// Details at the world position, else at `uv1` (`uv`, `rbr_btb::scene::Layers::uv`) or `uv0`.
     pub world: bool,
-    /// The details at `uv1` and the weights in `specular` (`rbr_btb::scene::Layers::uv`; the diffuse at `uv0`, no mask).
     pub uv: bool,
     /// `rbr_btb::scene::Layers::blend`: DiRT Rally's road blend with this `DetailBlendScale`.
     pub blend: Option<f32>,
     /// `rbr_btb::scene::Layers::height`: materials mixed by their heights over a band, tinted by the diffuse.
     pub height: Option<[f32; 2]>,
+    /// `rbr_btb::scene::Layers::rise`: each layer over those before it where its height rises over its paint.
+    pub rise: Option<[f32; 3]>,
     pub magic: f32,
     /// Each detail's `(u, v)` multiplier.
     pub scale: [[f32; 2]; 4],
@@ -264,16 +266,23 @@ pub struct Layers {
 }
 
 impl Layers {
+    /// The diffuse, the mask (the diffuse again where there is none: it is not read) and the details.
+    pub fn textures(&self) -> [TextureRef; 6] {
+        let [a, b, c, d] = self.details;
+        [self.diffuse, self.mask.unwrap_or(self.diffuse), a, b, c, d]
+    }
+
     #[allow(clippy::type_complexity)]
-    fn bits(&self) -> ([TextureRef; 6], [bool; 2], [u32; 17], Option<u32>, Option<[u32; 2]>) {
+    fn bits(&self) -> ([TextureRef; 6], [bool; 3], [u32; 17], Option<u32>, Option<[u32; 2]>, Option<[u32; 3]>) {
         let numbers = std::iter::once(self.magic).chain(self.scale.iter().chain(&self.offset).flatten().copied());
         let mut bits = [0; 17];
         for (slot, number) in bits.iter_mut().zip(numbers) {
             *slot = number.to_bits();
         }
-        let [a, b, c, d] = self.details;
         let height = self.height.map(|h| h.map(f32::to_bits));
-        ([self.diffuse, self.mask, a, b, c, d], [self.world, self.uv], bits, self.blend.map(f32::to_bits), height)
+        let rise = self.rise.map(|r| r.map(f32::to_bits));
+        let blend = self.blend.map(f32::to_bits);
+        (self.textures(), [self.world, self.uv, self.mask.is_some()], bits, blend, height, rise)
     }
 }
 

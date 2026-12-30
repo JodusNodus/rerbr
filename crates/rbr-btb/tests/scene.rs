@@ -90,6 +90,7 @@ fn rerbr_effect_reads_every_input_on_the_diffuse_uv_set() {
         water: None,
         grass: scene::Grass::None,
         layers: None,
+        one_sided: false,
     };
     let slots = material.uv_slots();
     assert_eq!((slots.bump, slots.specular, slots.lerp), (Some(0), Some(0), None));

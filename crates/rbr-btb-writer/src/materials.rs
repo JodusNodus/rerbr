@@ -118,14 +118,18 @@ pub fn section_with(out: &mut String, name: &str, texture: &str, transparent: bo
         let _ = writeln!(out, "ReRbrLayerDiffuse={}", layers.diffuse);
         if layers.uv {
             out.push_str("ReRbrLayerUv=1\n");
-        } else {
-            let _ = writeln!(out, "ReRbrLayerMask={}", layers.mask);
+        }
+        if let Some(mask) = &layers.mask {
+            let _ = writeln!(out, "ReRbrLayerMask={mask}");
         }
         if let Some(scale) = layers.blend {
             let _ = writeln!(out, "ReRbrLayerBlend={}", decimal(scale));
         }
         if let Some([depth, tint]) = layers.height {
             let _ = writeln!(out, "ReRbrLayerHeight={},{}", decimal(depth), decimal(tint));
+        }
+        if let Some(rise) = layers.rise {
+            let _ = writeln!(out, "ReRbrLayerRise={}", list(&mut rise.iter().map(|c| decimal(*c))));
         }
         let _ = writeln!(out, "ReRbrLayerDetail={}", layers.details.join(","));
         let _ = writeln!(out, "ReRbrLayerScale={}", list(&mut layers.scale.iter().flatten().map(|m| decimal(*m))));

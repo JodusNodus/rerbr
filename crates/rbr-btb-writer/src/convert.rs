@@ -62,9 +62,10 @@ pub trait Game {
 #[derive(Clone)]
 pub struct Layers {
     pub diffuse: Arc<Vec<u8>>,
-    /// The layers' weights in the mask's channels at the drawn coordinates, the layers lying on the ground's plan; `None`:
-    /// the weights and the layers' coordinates are the vertices' ([`Input::layer`]).
+    /// The layers' weights in the mask's channels at the drawn coordinates; `None`: the vertices' ([`Input::layer`]).
     pub mask: Option<Arc<Vec<u8>>>,
+    /// The layers lie on the ground's plan, else at the vertices' coordinates ([`Input::layer`]).
+    pub plan: bool,
     /// The layers' textures in order; the missing ones repeat the first (their weight is 0).
     pub details: [Arc<Vec<u8>>; 4],
     /// Each detail's `(u, v)` repeats per layer unit (the first layer's own repeat is the coordinates'), a metre on the
@@ -75,6 +76,9 @@ pub struct Layers {
     pub magic: f32,
     /// `DetailBlendScale` of a road whose second and third details carry their blend maps in the alpha (`ReRbrLayerBlend`).
     pub blend: Option<f32>,
+    /// How steeply the second to fourth layers rise out of those before them, their heights in the details' alpha
+    /// (`ReRbrLayerRise`).
+    pub rise: Option<[f32; 3]>,
     /// The normal map of the layer that weighs most over the material's first mesh, read at that layer's repeat
     /// (`None` where the layer has no real one).
     pub normal: Option<(Arc<Vec<u8>>, [f32; 2])>,
@@ -117,6 +121,53 @@ impl Material {
         let highlight = specular.is_some().then_some(HIGHLIGHT);
         Ok(Extras { normal, specular, highlight, light: self.light, one_sided: self.one_sided, ..Extras::default() })
     }
+}
+
+/// Writes the section `name` of `m`, with its layers on what is drawn where it stands, about the stage's `ground` origin:
+/// the models of the instances have no coordinates for them.
+fn section(
+    out: &mut String,
+    bank: &mut TextureZip,
+    name: &str,
+    m: &Material,
+    ground: Option<[f64; 2]>,
+) -> Result<(), String> {
+    let layers = m.layers.as_ref().zip(ground);
+    let texture = match (&m.dds, layers) {
+        (Some(dds), _) => bank.put(dds.to_vec(), "dds")?,
+        (None, Some((l, _))) => bank.put(l.details[0].to_vec(), "dds")?,
+        (None, None) => bank.put(textures::flat([0.5, 0.5, 0.5, 1.]), "dds")?,
+    };
+    let mut extras = m.extras(bank)?;
+    if m.grows {
+        extras.grass = rbr_btb::scene::Grass::Grows(0);
+    }
+    if let Some((l, origin)) = layers {
+        if let Some((dds, repeat)) = &l.normal {
+            (extras.normal, extras.bump_scale) = (Some(bank.put(dds.to_vec(), "dds")?), Some(*repeat));
+        }
+        extras.bump_uv = true;
+        let mut details: [String; 4] = Default::default();
+        let diffuse = bank.put(l.diffuse.to_vec(), "dds")?;
+        let mask = l.mask.as_ref().map(|mask| bank.put(mask.to_vec(), "dds")).transpose()?;
+        for (slot, dds) in details.iter_mut().zip(&l.details) {
+            *slot = bank.put(dds.to_vec(), "dds")?;
+        }
+        extras.layers = Some(materials::Layers {
+            diffuse,
+            mask,
+            details,
+            scale: l.scale,
+            magic: l.magic,
+            world: l.plan.then_some(origin),
+            uv: l.mask.is_none() || !l.plan,
+            blend: l.blend,
+            height: None,
+            rise: l.rise,
+        });
+    }
+    materials::section_with(out, name, &texture, m.transparent, &extras);
+    Ok(())
 }
 
 /// `(SpecularColor, SpecularPower)` of a prop with a specular map: the maps hold the intensity, the shader's own
@@ -210,9 +261,11 @@ pub struct Report {
     pub max_cell_vertices: usize,
 }
 
-/// The layer coordinates of a triangle whose layers lie on the ground's plan: its metres, as the renderer reads them.
-fn on_plan(t: &Triangle) -> Corners {
-    Corners { uv: t.pos.map(|p| [p[0] as f32, -p[1] as f32]), ..Corners::default() }
+/// The corners of a triangle whose layers lie on the ground's plan: its metres, as the renderer reads them, and `given`'s
+/// weights.
+fn on_plan(t: &Triangle, given: Option<&Corners>) -> Corners {
+    let weights = given.map_or_else(Default::default, |c| c.weights);
+    Corners { uv: t.pos.map(|p| [p[0] as f32, -p[1] as f32]), weights }
 }
 
 /// Writes `input` to `options.out/options.name`, through a staging folder: a failed or cancelled conversion leaves
@@ -299,10 +352,21 @@ fn build(input: &Input, game: &dyn Game, options: &Options, folder: &Path) -> Re
         let tile = tiles
             .entry((material, (cell(0), cell(1))))
             .or_insert_with(|| Builder::shaded(layers.map_or(0., |l| l.period)));
-        let plan = layers.filter(|l| l.mask.is_some()).map(|_| on_plan(t));
-        tile.add(t, plan.as_ref().or(layers.and(input.layer.get(i))), origin, true);
+        let given = layers.and(input.layer.get(i));
+        let plan = layers.filter(|l| l.plan).map(|_| on_plan(t, given));
+        tile.add(t, plan.as_ref().or(given), origin, true);
     }
-    let mut section_of = BTreeMap::new();
+    let mut section_of = BTreeMap::<usize, String>::new();
+    let mut named = |bank: &mut TextureZip, material: usize, ground: Option<[f64; 2]>| -> Result<String, String> {
+        if let Some(name) = section_of.get(&material) {
+            return Ok(name.clone());
+        }
+        let name = format!("{}\\{material}", game.prefix());
+        section(&mut sections, bank, &name, &input.materials[material], ground)?;
+        names.push(name.clone());
+        section_of.insert(material, name.clone());
+        Ok(name)
+    };
     let mut drawn_triangles = 0;
     let (mut instanced_triangles, mut model_triangles) = (0, 0);
     for (i, placed) in input.instanced.placed.iter().enumerate() {
@@ -322,20 +386,7 @@ fn build(input: &Input, game: &dyn Game, options: &Options, folder: &Path) -> Re
         for &at in &placed.models {
             let model = &input.instanced.models[at];
             let m = &input.materials[model.material as usize];
-            let section = match section_of.get(&(model.material as usize)) {
-                Some(section) => String::clone(section),
-                None => {
-                    let texture = match &m.dds {
-                        Some(dds) => bank.put(dds.to_vec(), "dds")?,
-                        None => bank.put(textures::flat([0.5, 0.5, 0.5, 1.]), "dds")?,
-                    };
-                    let name = format!("{}\\{}", game.prefix(), model.material);
-                    materials::section_with(&mut sections, &name, &texture, m.transparent, &m.extras(&mut bank)?);
-                    names.push(name.clone());
-                    section_of.insert(model.material as usize, name.clone());
-                    name
-                }
-            };
+            let section = named(&mut bank, model.material as usize, None)?;
             let mut builder = Builder::default();
             for t in &model.triangles {
                 builder.add(t, None, [0., 0.], true);
@@ -353,62 +404,7 @@ fn build(input: &Input, game: &dyn Game, options: &Options, folder: &Path) -> Re
     drawn_triangles += model_triangles;
     for ((material, _), builder) in &tiles {
         control.check()?;
-        let section = match section_of.get(material) {
-            Some(section) => String::clone(section),
-            None => {
-                let m = &input.materials[*material];
-                let texture = match (&m.dds, &m.layers) {
-                    (Some(dds), _) => bank.put(dds.to_vec(), "dds")?,
-                    (None, Some(l)) => bank.put(l.details[0].to_vec(), "dds")?,
-                    (None, None) => bank.put(textures::flat([0.5, 0.5, 0.5, 1.]), "dds")?,
-                };
-                let name = format!("{}\\{material}", game.prefix());
-                let (normal, bump_scale) = match m.layers.as_ref().and_then(|l| l.normal.as_ref()) {
-                    Some((dds, repeat)) => (Some(bank.put(dds.to_vec(), "dds")?), Some(*repeat)),
-                    None => (None, None),
-                };
-                let layers = match &m.layers {
-                    Some(l) => Some(materials::Layers {
-                        diffuse: bank.put(l.diffuse.to_vec(), "dds")?,
-                        mask: match &l.mask {
-                            Some(mask) => bank.put(mask.to_vec(), "dds")?,
-                            None => String::new(),
-                        },
-                        details: {
-                            let mut details: [String; 4] = Default::default();
-                            for (slot, dds) in details.iter_mut().zip(&l.details) {
-                                *slot = bank.put(dds.to_vec(), "dds")?;
-                            }
-                            details
-                        },
-                        scale: l.scale,
-                        magic: l.magic,
-                        world: l.mask.is_some().then_some(origin),
-                        uv: l.mask.is_none(),
-                        blend: l.blend,
-                        height: None,
-                    }),
-                    None => None,
-                };
-                materials::section_with(
-                    &mut sections,
-                    &name,
-                    &texture,
-                    m.transparent,
-                    &Extras {
-                        layers,
-                        normal,
-                        bump_scale,
-                        bump_uv: m.layers.is_some(),
-                        grass: if m.grows { rbr_btb::scene::Grass::Grows(0) } else { rbr_btb::scene::Grass::None },
-                        ..m.extras(&mut bank)?
-                    },
-                );
-                names.push(name.clone());
-                section_of.insert(*material, name.clone());
-                name
-            }
-        };
+        let section = named(&mut bank, *material, Some(origin))?;
         // Opaque ground is drawn as far as ReRBR sees, so the valley below and the mountains around stay in view.
         let m = &input.materials[*material];
         let lod = m.range.unwrap_or(if m.transparent { options.lod } else { FAR_REACH });
@@ -497,12 +493,17 @@ mod tests {
         let flat = || Some(Arc::new(textures::flat([0.5; 4])));
         let m = Material { normal: flat(), specular: flat(), one_sided: true, ..Material::default() };
         let mut ini = String::new();
-        materials::section_with(&mut ini, "p", "d.dds", false, &m.extras(&mut bank).unwrap());
-        assert!(ini.contains("ReRbrEffect=BTB_DiffuseBumpSpecular\n") && ini.contains("SpecularPower=40.0\n"), "{ini}");
-        assert!(ini.contains("normalTexture=") && ini.contains("specularTexture=") && !ini.contains("ReRbrBumpScale"));
-        assert!(ini.contains("ReRbrOneSided=1\n"));
+        // One that stands once is drawn with the ground, any other as instances.
+        for ground in [None, Some([0.; 2])] {
+            ini.clear();
+            section(&mut ini, &mut bank, "p", &m, ground).unwrap();
+            let has = |keys: &[&str]| keys.iter().all(|key| ini.contains(key));
+            assert!(has(&["ReRbrEffect=BTB_DiffuseBumpSpecular\n", "SpecularPower=40.0\n"]), "{ini}");
+            assert!(has(&["normalTexture=", "specularTexture=", "ReRbrOneSided=1\n"]), "{ini}");
+            assert!(!ini.contains("ReRbrBump"), "{ini}");
+        }
         ini.clear();
-        materials::section_with(&mut ini, "q", "d.dds", false, &Material::default().extras(&mut bank).unwrap());
+        section(&mut ini, &mut bank, "q", &Material::default(), None).unwrap();
         assert!(!["ReRbrEffect", "normalTexture", "ReRbrOneSided"].iter().any(|key| ini.contains(key)), "{ini}");
         let _ = std::fs::remove_file(&out);
     }

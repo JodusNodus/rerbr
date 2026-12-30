@@ -447,12 +447,17 @@ Evidence: the reverse-engineering report of `rbr_rx.dll` (Q2). Code: `rbr_btb::s
   values, the diffuse and mask at `uv0`, each detail at AC's world `(x, z) * scale` (`x` = stage x + `ox`, `z` = -(stage z +
   `oz`)) or, without `ReRbrLayerWorld`, at `uv0 * scale`. `diffuseTexture` stays the bake of the same sum (the first texture:
   the grass and ground detail read it; a reader without these keys draws it). Ignored unless every file is in `Textures.zip`.
-- `ReRbrLayerUv=1` (ReRBR's own, with the `ReRbrLayer*` keys; `scene::Layers::uv`, `stage::Layers::uv`): the layers on their own coordinates, DiRT Rally's
-  terrain. The diffuse stays at `uv0` (an atlas), each detail reads the mesh's UV set 1 times its `ReRbrLayerScale` pair, and the weights are the
-  vertex's, not a mask (no `ReRbrLayerMask`): UV set 2 holds the second and third layers' `(u, v)`, set 3 the fourth's `u`, and the colour is the chain
-  `mix(mix(mix(L1, L2, R), L3, G), L4, B)`. Written as one `FVFData` block of three sets (`rbr_btb_writer::mesh::XMesh::more`). The vertex's
-  `uv1` and `specular` carry them (`Plan::layer_uv`), and the renderer's near-ground detail and steep-bank replacement are off on such draws (the layered colour is the
-  look there). A mesh without the sets draws plain. Layer coordinates are shifted per tile by whole units that keep every layer's tiling (`f32` at kilometres).
+- `ReRbrLayerUv=1` (ReRBR's own, with the `ReRbrLayer*` keys; `scene::Layers::uv`, `stage::Layers::uv`): the mesh carries the layers' own coordinates in
+  UV set 1. A detail without `ReRbrLayerWorld` reads them times its `ReRbrLayerScale` pair; the diffuse and a mask stay at `uv0`. Without
+  `ReRbrLayerMask` (allowed only with this key) the weights are the vertex's: UV set 2 holds the second and third layers' `(u, v)`, set 3 the
+  fourth's `u`, and the colour is the chain `mix(mix(mix(L1, L2, R), L3, G), L4, B)` (DiRT Rally's terrain). So a mask goes with either place,
+  and so do the vertex's weights. Written as one `FVFData` block of three sets (`rbr_btb_writer::mesh::XMesh::more`); the vertex's `uv1` and
+  `specular` carry them (`Plan::layer_uv`). A mesh without the sets draws plain. Layer coordinates are shifted per tile by whole units that keep
+  every layer's tiling (`f32` at kilometres).
+- `ReRbrLayerRise=C2,C3,C4` (ReRBR's own; `scene::Layers::rise`, `stage::Layers::rise`, `mode.layer.z` 3, `layer_risen` in `shader.wgsl`): each layer
+  lies over those before it where its height rises over its paint, `w = sat(lerp(-C, C+1, sat(2a - 1 + h)))`, in the same chain. The paint `a` is
+  the weights above (the mask's G, B and A), the height `h` the detail's alpha, the second's times the first's; `C` is the layer's contrast.
+  Assetto Corsa Rally's painted meadows, rocks, verges and gravel roads (`notes/acr.md`, "Materials").
 - `ReRbrLayerBlend=S` (ReRBR's own, with `ReRbrLayerUv=1`; `scene::Layers::blend`, `stage::Layers::blend`, `mode.layer.zw`): DiRT Rally's road blend with
   `DetailBlendScale` `S`. The second and third details carry their blend (height) maps in the alpha, read at the layer's own uv, and the weights R and G
   become `a = sat(1-R)`, `t = sat((h2-a)/(sat(a+S)-a))`, `R' = t²(3-2t)` and `G' = h3*G`, then the same chain. A material without the key is drawn as before.

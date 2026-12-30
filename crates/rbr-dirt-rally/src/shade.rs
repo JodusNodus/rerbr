@@ -642,6 +642,8 @@ impl Shader {
                     });
                     let layers = Layers {
                         mask: None,
+                        plan: false,
+                        rise: None,
                         normal,
                         diffuse: diffuse.clone(),
                         details: details[&m.material].clone(),

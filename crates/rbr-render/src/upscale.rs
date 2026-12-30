@@ -199,7 +199,7 @@ pub fn stage_textures(stage: &Stage) -> BTreeMap<TextureRef, u32> {
     let maps = surfaces.flat_map(|s| [s.normal.map(|n| n.texture), s.highlight.and_then(|h| h.map)]).flatten();
     let layered = stage.states().filter(|state| state.layered()).flat_map(|state| {
         let layers = state.surface.and_then(|s| s.layers);
-        let own = layers.into_iter().flat_map(|l| [l.diffuse, l.mask].into_iter().chain(l.details));
+        let own = layers.into_iter().flat_map(|l| l.textures());
         state.textures.into_iter().flatten().chain(own)
     });
     let grass = stage.grass_fx.as_ref().and_then(|fx| fx.texture);
@@ -718,12 +718,13 @@ mod tests {
         let mut stage = squares(&[(64, 3.0), (64, 3.0), (64, 3.0)], true);
         let layers = Layers {
             diffuse: key(0),
-            mask: key(2),
+            mask: Some(key(2)),
             details: [key(1); 4],
             world: false,
             uv: true,
             blend: None,
             height: None,
+            rise: None,
             magic: 1.0,
             scale: [[1.0; 2]; 4],
             offset: [[0.0; 2]; 4],

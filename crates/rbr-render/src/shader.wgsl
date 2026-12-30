@@ -183,8 +183,11 @@ struct Mode {
     tint: vec4<f32>,
     // A BTB road's dry sheen: x its roughness, zero for none, y its strength (`stage::Sheen`, `with_sheen`).
     sheen: vec4<f32>,
-    // A multilayer material (`stage::Layers`, `layered`): x 0 none, 1 details at the world position, 2 at the uv; y magicMult.
+    // A multilayer material (`stage::Layers`, `layered`): x 0 none, 1 details at the world position, 2 at `uv0`, 3 at
+    // `uv1`, 4 more where the weights are the vertex's; y magicMult; z how the layers mix (`textures.rs`), w its number.
     layer: vec4<f32>,
+    // The second to fourth layers' contrast (`layer_risen`).
+    layer_rise: vec4<f32>,
     // The details' (u, v) multipliers and offsets: layers R and G in the first vector, B and A in the second.
     layer_scale: array<vec4<f32>, 2>,
     layer_offset: array<vec4<f32>, 2>,
@@ -784,10 +787,22 @@ fn layer_axis(w: f32, m: f32, off: f32) -> f32 {
 // A*mask.a) * magicMult` over the display values. The mask is read at the uv; each detail at AC's world (x, z) times its
 // multiplier (the stage's x, and its z negated, with the origin's share in `layer_offset`) or at the uv times its pair,
 // on the gradients of the unwrapped coordinate so the wrap leaves no seam in the mip choice. In uniform control flow.
-// With `layer_uv` (DiRT Rally's terrain, `stage::Layers::uv`) the diffuse stays at `uv0`, the details lie at `uv1` times
-// their pair, and the weights are the vertex's: `specular` holds the second to fourth layers', the first the rest.
-fn layer_uv() -> bool {
-    return mode.layer.x > 2.5;
+// With `layer_painted` (DiRT Rally's terrain) there is no mask and the weights are the vertex's: `specular` holds the
+// second to fourth layers', the first the rest.
+fn layer_painted() -> bool {
+    return mode.layer.x > 4.5;
+}
+
+// Each layer over those before it (`ReRbrLayerRise`, `mode.layer.z` 3; Assetto Corsa Rally's): it covers them where its
+// `height` rises over its `paint`, the more sharply the higher its contrast; one under 0 leaves some of it everywhere.
+fn layer_rises() -> bool {
+    return mode.layer.z > 2.5;
+}
+
+fn layer_risen(paint: vec3<f32>, height: vec3<f32>) -> vec4<f32> {
+    let c = mode.layer_rise.xyz;
+    let w = saturate(mix(-c, c + 1.0, saturate(2.0 * paint - 1.0 + height)));
+    return layer_chain(w.x, w.y, w.z);
 }
 
 // `ReRbrLayerHeight` (`mode.layer.z` 2): the details are materials, their height maps in the alpha.
@@ -799,7 +814,7 @@ const LAYER_WIDE_SHARE: f32 = 0.5;
 const LAYER_HUE: f32 = 0.07;
 const LAYER_HUE_METRES: f32 = 17.0;
 fn layer_height() -> bool {
-    return mode.layer.z > 1.5;
+    return mode.layer.z > 1.5 && !layer_rises();
 }
 
 // The weight each of four materials shows with by height: each layer's height plus its weight, those within `band` of the
@@ -820,17 +835,23 @@ fn layer_chain(r: f32, g: f32, b: f32) -> vec4<f32> {
 
 fn layered(v: VertexOut) -> vec3<f32> {
     let diffuse = textureSampleBias(layer_diffuse, texture_sampler, v.uv0, texture_bias()).rgb;
-    let world = mode.layer.x < 1.5;
-    let at = select(select(v.uv0, v.uv1, layer_uv()), vec2<f32>(v.world.x, -v.world.z), world);
+    let place = mode.layer.x - select(0.0, 4.0, layer_painted());
+    let world = place < 1.5;
+    let at = select(select(v.uv0, v.uv1, place > 2.5), vec2<f32>(v.world.x, -v.world.z), world);
     let ddx = dpdx(at) * exp2(texture_bias());
     let ddy = dpdy(at) * exp2(texture_bias());
     // DiRT Rally's road weighs its layers by their heights (`ReRbrLayerBlend`): it reads them all first.
-    let blended = layer_uv() && mode.layer.z > 0.5 && !layer_height();
+    let blended = mode.layer.z > 0.5 && mode.layer.z < 1.5;
     var weights: vec4<f32>;
-    if (layer_uv()) {
+    if (layer_painted()) {
         weights = layer_chain(v.specular.x, v.specular.y, v.specular.z);
     } else {
         weights = textureSampleBias(layer_mask, texture_sampler, v.uv0, texture_bias());
+    }
+    // A layer that rises shows nowhere it has no paint, unless its contrast is under 0.
+    let paint = select(weights.yzw, v.specular, layer_painted());
+    if (layer_rises()) {
+        weights = vec4<f32>(1.0, paint + step(mode.layer_rise.xyz, vec3<f32>(-1e-4)));
     }
     // A material without weight here is not read: it adds nothing (most of a road or a meadow is one or two of the four).
     var texels: array<vec4<f32>, 4>;
@@ -890,6 +911,10 @@ fn layered(v: VertexOut) -> vec3<f32> {
         let span = saturate(a + mode.layer.w) - a;
         let t = select(0.0, saturate((texels[1].a - a) / span), span > 0.0);
         weights = layer_chain(t * t * (3.0 - 2.0 * t), texels[2].a * v.specular.y, v.specular.z);
+    }
+    if (layer_rises()) {
+        // The first layer's height joins the second's: a rock's own, out of which its moss is left, or the verge's.
+        weights = layer_risen(paint, vec3<f32>(texels[0].a * texels[1].a, texels[2].a, texels[3].a));
     }
     if (layer_height()) {
         // The materials by height, coloured by themselves: the diffuse (the photo) only tints them by its ratio to what the

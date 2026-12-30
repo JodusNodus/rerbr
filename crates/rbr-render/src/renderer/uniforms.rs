@@ -60,10 +60,12 @@ pub(super) struct ModeUniform {
     pub(super) tint: [f32; 4],
     /// `x` a BTB road's dry sheen roughness, zero for none, `y` its strength ([`crate::stage::Sheen`]).
     pub(super) sheen: [f32; 4],
-    /// `x` a multilayer material ([`crate::stage::Layers`]): 0 none, 1 details at the world position, 2 at the uv, 3 DiRT Rally's; `y` its
-    /// `magicMult`; `z` 1 with DiRT Rally's road blend, `w` its `DetailBlendScale`; `z` 2 for materials by height
-    /// (`ReRbrLayerHeight`), `w` the band and `y` the tint power.
+    /// `x` a multilayer material ([`crate::stage::Layers`]): 0 none, 1 details at the world position, 2 at `uv0`, 3 at
+    /// `uv1`, 4 more where the weights are the vertex's and not a mask's; `y` its `magicMult`; `z` 1 with DiRT Rally's road
+    /// blend, `w` its `DetailBlendScale`; `z` 2 for materials by height (`ReRbrLayerHeight`), `w` the band and `y` the tint
+    /// power; `z` 3 for layers that rise over each other by `layer_rise` (`ReRbrLayerRise`).
     pub(super) layer: [f32; 4],
+    pub(super) layer_rise: [f32; 4],
     /// The details' `(u, v)` multipliers and offsets: layers R and G, then B and A.
     pub(super) layer_scale: [[f32; 4]; 2],
     pub(super) layer_offset: [[f32; 4]; 2],
@@ -537,7 +539,7 @@ crate::shader_check::wgsl_layout!(
     the_mode_keeps_the_shaders_layout, crate::renderer::SHADER, "Mode",
     ModeUniform {
         second_texture, alpha_test, alpha_ref, mip_bias, cutout, lit, water, specular, light, fresnel, glow,
-        car, detail, lamp, bank, bump, highlight, tint, sheen, layer, layer_scale, layer_offset, finish
+        car, detail, lamp, bank, bump, highlight, tint, sheen, layer, layer_rise, layer_scale, layer_offset, finish
     }
 );
 
