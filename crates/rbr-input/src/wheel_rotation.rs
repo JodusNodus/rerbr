@@ -8,6 +8,8 @@
 use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 
+use rbr_lang::t;
+
 /// The rotations offered, degrees.
 pub const DEGREES: RangeInclusive<u16> = 90..=2520;
 
@@ -50,7 +52,11 @@ fn wheels_in(root: &Path) -> Vec<Wheel> {
             let range = dir.join("range");
             let degrees = std::fs::read_to_string(&range).ok()?.trim().parse().ok()?;
             let uevent = std::fs::read_to_string(dir.join("uevent")).unwrap_or_default();
-            let name = uevent.lines().find_map(|l| l.strip_prefix("HID_NAME=")).unwrap_or("wheel").to_owned();
+            let name = uevent
+                .lines()
+                .find_map(|l| l.strip_prefix("HID_NAME="))
+                .unwrap_or(t!("input.rotation.unnamed_wheel"))
+                .to_owned();
             Some(Wheel { name, degrees, range })
         })
         .collect();
@@ -61,14 +67,14 @@ fn wheels_in(root: &Path) -> Vec<Wheel> {
 fn set_in(root: &Path, degrees: u16) -> Result<Vec<Wheel>, String> {
     let wheels = wheels_in(root);
     if wheels.is_empty() {
-        return Err("no wheel whose rotation can be set (Linux wheel drivers only)".to_owned());
+        return Err(t!("input.rotation.no_wheel").to_owned());
     }
     let failed: Vec<String> = wheels
         .iter()
         .filter_map(|w| std::fs::write(&w.range, degrees.to_string()).err().map(|e| format!("{}: {e}", w.name)))
         .collect();
     if failed.len() == wheels.len() {
-        return Err(format!("cannot set the rotation ({}); the wheel tools' udev rule allows it", failed.join(", ")));
+        return Err(t!("input.rotation.cannot_set", wheels = failed.join(", ")));
     }
     Ok(wheels_in(root))
 }

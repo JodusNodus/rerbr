@@ -6,9 +6,10 @@ use egui::{
     pos2, vec2, Align2, Color32, CornerRadius, DragValue, FontId, Rect, RichText, Sense, Stroke, StrokeKind, Ui,
 };
 use rbr_gameplay::setup::{Area, Bounds, Range, Setup, Unit, DIFF_MAPS, MAP_POINTS};
+use rbr_lang::t;
 
 use super::charts::{self, Damper, Spring, BASE, DIFF, FRONT, REAR};
-use super::values::{edit, find, values, wheel, Field, AXLES, MAP_NAMES, WHEEL_AREAS};
+use super::values::{edit, find, map_name, values, wheel, Field, WHEEL_AREAS};
 use super::SetupPage;
 use crate::pages::combo;
 
@@ -19,66 +20,56 @@ const TRACK: egui::Vec2 = vec2(160.0, 18.0);
 /// The width of the rows' names (an axle, a wheel).
 const NAME: f32 = 84.0;
 
-/// Under the camber diagram: what it draws (`charts::camber`).
-const CAMBER_NOTE: &str = "Each wheel's lean against the compared setup's, 4 times over. The camber itself also takes \
-                           the strut's own lean and the ride height.";
+/// A row's name: an axle, or its left (`side` 0) or right wheel.
+fn row_name(axle: usize, side: Option<usize>) -> &'static str {
+    match (axle, side) {
+        (0, None) => t!("setup.row.front"),
+        (0, Some(0)) => t!("setup.row.front_left"),
+        (0, Some(_)) => t!("setup.row.front_right"),
+        (_, None) => t!("setup.row.rear"),
+        (_, Some(0)) => t!("setup.row.rear_left"),
+        (_, Some(_)) => t!("setup.row.rear_right"),
+    }
+}
 
 /// What the area sets, under its title.
 fn about(area: Area) -> &'static str {
     match area {
-        Area::Tyres => "Tyre pressures, wheel by wheel.",
-        Area::Springs => "The main spring and the helper spring at each corner.",
-        Area::Dampers => "How hard each damper resists the wheel's movement, by its speed.",
-        Area::Geometry => "Wheel alignment and ride height.",
-        Area::RollBars => "The anti-roll bars and the steering lock.",
-        Area::Brakes => "Brake pressures and the handbrake.",
-        Area::Differentials => {
-            "Each diff's locking torque, and the control unit's lock maps: the lock is the largest of the throttle, \
-             brake and speed curves."
-        }
-        Area::Gears => "The drop gear between the gearbox and the diffs; the gearbox's own ratios are fixed.",
+        Area::Tyres => t!("setup.about.tyres"),
+        Area::Springs => t!("setup.about.springs"),
+        Area::Dampers => t!("setup.about.dampers"),
+        Area::Geometry => t!("setup.about.geometry"),
+        Area::RollBars => t!("setup.about.roll_bars"),
+        Area::Brakes => t!("setup.about.brakes"),
+        Area::Differentials => t!("setup.about.differentials"),
+        Area::Gears => t!("setup.about.gears"),
     }
 }
 
-/// A value's rule of thumb (general, not measured on this car), or what it does where the physics says so or the
-/// pads show it (`notes/cameras-hud-launcher.md`, the hints' audit).
-fn hint(label: &str) -> &'static str {
-    match label {
-        "Pressure" => {
-            "Higher: a stiffer tyre and a sharper response. Lower: softer and lazier. The grip barely changes."
-        }
-        "Spring length" => "The spring's free length: longer lifts the corner.",
-        "Spring rate" => "Stiffer: a quicker response and less roll. Softer: more grip over bumps.",
-        "Helper spring length" => {
-            "The helper is in series with the main spring while the wheel hangs low. Longer also lifts the corner, by \
-             less than the main spring does."
-        }
-        "Helper spring rate" => "A second spring in series with the main one, working while the wheel hangs low.",
-        "Bump (slow)" => "Resists the wheel rising slowly (roll, pitch). Stiffer: the weight moves quicker.",
-        "Rebound" => "Resists the wheel dropping. Too stiff and the wheel leaves the ground after a bump.",
-        "Bump (fast)" => "Resists sharp hits and landings, past the speed below. Softer soaks them up.",
-        "Fast bump from" => "How fast the wheel must rise for the fast bump rate to take over; 0 never.",
-        "Top mount" => "The strut top's mounting slot.",
-        "Toe (steering rod)" => "The steering rod's length sets the wheel's toe.",
-        "Ride height (platform)" => "The spring platform's height: higher lifts the corner.",
-        "Camber (axis inclination)" => {
-            "The axle's tilt on its strut, not the camber itself. Toward 0 leans the wheel's top further inward: more \
-             grip in corners. More negative stands it up."
-        }
-        "Steering lock" => "How far the front wheels turn: more for hairpins, less for a calmer wheel.",
-        "Front anti-roll bar" => "Stiffer: less roll, and more understeer in a steady corner.",
-        "Rear anti-roll bar" => "Stiffer: less roll, and more oversteer in a steady corner.",
-        "Front brake pressure" | "Rear brake pressure" => {
-            "Their balance: more front is steadier, more rear turns the car under braking. A centre diff that locks \
-             under braking evens it out."
-        }
-        "Handbrake centre-diff release" => "The centre diff opens while the handbrake is pulled this far or more.",
-        "Centre diff torque" | "Front diff torque" | "Rear diff torque" => {
-            "The torque the diff locks with at full lock: more traction, less turn-in."
-        }
-        "Left-foot brake threshold" => {
-            "With both pedals past this the centre diff takes the left-foot brake map; 0 never."
-        }
+/// The rule of thumb of the value `key` (general, not measured on this car), or what it does where the physics says so
+/// or the pads show it (`notes/cameras-hud-launcher.md`, the hints' audit).
+fn hint(key: &str) -> &'static str {
+    match key {
+        "Pressure" => t!("setup.hint.pressure"),
+        "SpringLength" => t!("setup.hint.spring_length"),
+        "SpringStiffness" => t!("setup.hint.spring_rate"),
+        "HelperSpringLength" => t!("setup.hint.helper_spring_length"),
+        "HelperSpringStiffness" => t!("setup.hint.helper_spring_rate"),
+        "DampingBump" => t!("setup.hint.slow_bump"),
+        "DampingRebound" => t!("setup.hint.rebound"),
+        "DampingBumpHighSpeed" => t!("setup.hint.fast_bump"),
+        "BumpHighSpeedBreak" => t!("setup.hint.fast_bump_from"),
+        "TopMountSlot" => t!("setup.hint.top_mount"),
+        "SteeringRodLength" => t!("setup.hint.toe_rod"),
+        "StrutPlatformHeight" => t!("setup.hint.platform_height"),
+        "WheelAxisInclination" => t!("setup.hint.axis_inclination"),
+        "MaxSteeringLock" => t!("setup.hint.steering_lock"),
+        "FrontRollBarStiffness" => t!("setup.hint.front_anti_roll_bar"),
+        "RearRollBarStiffness" => t!("setup.hint.rear_anti_roll_bar"),
+        "MaxBrakePressureFront" | "MaxBrakePressureRear" => t!("setup.hint.brake_pressure"),
+        "CenterDiffHandbrakeRelease" => t!("setup.hint.handbrake_release"),
+        "CenterDiffMaxTorque" | "FrontDiffMaxTorque" | "RearDiffMaxTorque" => t!("setup.hint.diff_torque"),
+        "LeftFootBrakeThreshold" => t!("setup.hint.left_foot_brake_threshold"),
         _ => "",
     }
 }
@@ -130,7 +121,7 @@ fn track(ui: &mut Ui, value: &mut f32, base: f32, range: Range, color: Color32) 
 fn controls(ui: &mut Ui, field: &Field, value: &mut f32, base: f32, color: Color32) -> bool {
     let (unit, range) = (field.spec.unit, field.range);
     if field.fixed() {
-        ui.label(RichText::new(format!("{}, fixed for this car", unit.show(*value))).weak());
+        ui.label(RichText::new(t!("setup.fixed_value", value = unit.show(*value))).weak());
         return false;
     }
     let before = *value;
@@ -151,23 +142,28 @@ fn controls(ui: &mut Ui, field: &Field, value: &mut f32, base: f32, color: Color
         *value = range.toward(*value, shown / unit.scale);
     }
     let text = RichText::new(difference(unit, *value, base).unwrap_or_default()).color(DIFF).size(12.0);
-    ui.add_sized([86.0, 20.0], egui::Label::new(text)).on_hover_text(format!("compared: {}", unit.show(base)));
+    ui.add_sized([86.0, 20.0], egui::Label::new(text))
+        .on_hover_text(t!("setup.compared_value", value = unit.show(base)));
     *value != before
 }
 
 /// A value's title line: its label (its range on hover) and its hint.
 fn title(ui: &mut Ui, field: &Field) {
     let (spec, range) = (&field.spec, field.range);
-    let (unit, wrap) = (spec.unit, if range.wrap { ", wraps" } else { "" });
-    let span = format!("{} to {}, step {}{wrap}", unit.show(range.min), unit.show(range.max), unit.show(range.step));
+    let [min, max, step] = [range.min, range.max, range.step].map(|v| spec.unit.show(v));
+    let span = if range.wrap {
+        t!("setup.range_wraps", min = min, max = max, step = step)
+    } else {
+        t!("setup.range", min = min, max = max, step = step)
+    };
     ui.horizontal_wrapped(|ui| {
-        ui.label(RichText::new(spec.label).strong()).on_hover_text(span);
-        ui.label(RichText::new(hint(spec.label)).color(crate::theme::TEXT_2).size(12.0));
+        ui.label(RichText::new(spec.label()).strong()).on_hover_text(span);
+        ui.label(RichText::new(hint(&spec.key)).color(crate::theme::TEXT_2).size(12.0));
     });
 }
 
 /// A row's name (an axle, a wheel) in its colour, in a column of its own.
-fn name(ui: &mut Ui, text: String, color: Color32) {
+fn name(ui: &mut Ui, text: &str, color: Color32) {
     ui.allocate_ui_with_layout(vec2(NAME, 18.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
         ui.set_min_width(NAME);
         ui.label(RichText::new(text).color(color));
@@ -190,14 +186,18 @@ fn balance(ui: &mut Ui, what: &str, front: f32, base: f32) {
         painter.line_segment([pos2(x, rect.top() - 3.0), pos2(x, rect.bottom() + 3.0)], Stroke::new(2.0, DIFF));
     }
     let (font, text) = (FontId::proportional(12.5), Color32::from_gray(235));
-    let front_text = format!("{:.0} % front", 100.0 * share);
+    let front_text = t!("setup.percent_front", percent = format_args!("{:.0}", 100.0 * share));
     painter.text(rect.left_center() + vec2(8.0, 0.0), Align2::LEFT_CENTER, front_text, font.clone(), text);
-    let rear_text = format!("{:.0} % rear", 100.0 * (1.0 - share));
+    let rear_text = t!("setup.percent_rear", percent = format_args!("{:.0}", 100.0 * (1.0 - share)));
     painter.text(rect.right_center() - vec2(8.0, 0.0), Align2::RIGHT_CENTER, rear_text, font, text);
     ui.horizontal_wrapped(|ui| {
         ui.label(RichText::new(what).weak().size(12.0));
         if differs {
-            let delta = format!("{} points front (compared: {:.0} %)", signed(100.0 * (share - base), 1), 100.0 * base);
+            let delta = t!(
+                "setup.balance_difference",
+                points = signed(100.0 * (share - base), 1),
+                compared = format_args!("{:.0}", 100.0 * base)
+            );
             ui.label(RichText::new(delta).color(DIFF).size(12.0));
         }
     });
@@ -221,8 +221,7 @@ impl SetupPage {
             );
             if inside.iter().any(|&i| now[i] != base[i]) {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let back = crate::kit::link(ui, "Reset to compared")
-                        .on_hover_text("This area's values back to the compared setup's");
+                    let back = crate::kit::link(ui, t!("setup.reset_area")).on_hover_text(t!("setup.reset_area_tip"));
                     if back.clicked() {
                         edit(&mut self.draft, &self.base, |now, base| inside.iter().for_each(|&i| now[i] = base[i]));
                     }
@@ -264,7 +263,7 @@ impl SetupPage {
                 };
                 let (now, was) = ([spring(draft, 0), spring(draft, 2)], [spring(base, 0), spring(base, 2)]);
                 charts::springs(ui, now, was, vec2(320.0, 220.0));
-                balance(ui, "Spring rate, front to rear", rate(draft), rate(base));
+                balance(ui, t!("setup.balance.spring_rate"), rate(draft), rate(base));
             }
             Area::Dampers => {
                 let damper = |s: &Setup, w: usize| {
@@ -282,15 +281,15 @@ impl SetupPage {
             Area::Geometry => {
                 let camber = |s: &Setup| s.corners.map(|c| c.axis_inclination);
                 charts::camber(ui, camber(draft), camber(base), vec2(320.0, 220.0));
-                ui.label(RichText::new(CAMBER_NOTE).weak().size(12.0));
+                ui.label(RichText::new(t!("setup.camber_note")).weak().size(12.0));
             }
             Area::RollBars => {
                 let bars = |s: &Setup| share(s.front_roll_bar, s.rear_roll_bar);
-                balance(ui, "Anti-roll stiffness, front to rear", bars(draft), bars(base));
+                balance(ui, t!("setup.balance.anti_roll"), bars(draft), bars(base));
             }
             Area::Brakes => {
                 let brakes = |s: &Setup| share(s.front_brake_pressure, s.rear_brake_pressure);
-                balance(ui, "Brake balance", brakes(draft), brakes(base));
+                balance(ui, t!("setup.balance.brakes"), brakes(draft), brakes(base));
             }
             Area::Tyres | Area::Differentials | Area::Gears => {}
         }
@@ -306,9 +305,9 @@ impl SetupPage {
                     continue;
                 }
                 title(ui, field);
-                let color = match spec.label.split(' ').next() {
-                    Some("Front") => FRONT,
-                    Some("Rear") => REAR,
+                let color = match spec.key.as_str() {
+                    key if key.contains("Front") => FRONT,
+                    key if key.contains("Rear") => REAR,
                     _ => NEUTRAL,
                 };
                 ui.horizontal(|ui| {
@@ -326,45 +325,41 @@ impl SetupPage {
         let linked = &mut self.linked[WHEEL_AREAS.iter().position(|a| *a == area).unwrap_or(0)];
         let mut join = None;
         ui.horizontal(|ui| {
-            ui.label(RichText::new("Left and right set together:").weak());
-            for (axle, axle_name) in AXLES.into_iter().enumerate() {
-                let on = linked[axle];
-                let tip = if on {
-                    "Set this axle's left and right wheels apart"
-                } else {
-                    "Set this axle's wheels together: the right wheel takes the left's values"
-                };
-                if ui.selectable_label(on, capital(axle_name)).on_hover_text(tip).clicked() {
-                    linked[axle] = !on;
+            ui.label(RichText::new(t!("setup.set_together")).weak());
+            for (axle, linked) in linked.iter_mut().enumerate() {
+                let on = *linked;
+                let tip = if on { t!("setup.set_apart_tip") } else { t!("setup.set_together_tip") };
+                if ui.selectable_label(on, row_name(axle, None)).on_hover_text(tip).clicked() {
+                    *linked = !on;
                     join = (!on).then_some(axle);
                 }
             }
         });
         ui.add_space(4.0);
-        let labels: Vec<&str> =
-            fields.iter().filter(|f| f.spec.area == area && f.spec.index == Some(0)).map(|f| f.spec.label).collect();
+        let keys: Vec<&str> =
+            fields.iter().filter(|f| f.spec.area == area && f.spec.index == Some(0)).map(|f| &f.spec.key[..]).collect();
         edit(&mut self.draft, &self.base, |now, base| {
             if let Some(axle) = join {
-                for label in &labels {
-                    if let Some((i, j)) = wheel(fields, area, label, axle * 2).and_then(|i| Some((i, fields[i].pair?)))
-                    {
+                for key in &keys {
+                    if let Some((i, j)) = wheel(fields, area, key, axle * 2).and_then(|i| Some((i, fields[i].pair?))) {
                         now[j] = now[i];
                     }
                 }
             }
-            for label in &labels {
-                let Some(first) = wheel(fields, area, label, 0) else { continue };
+            for key in &keys {
+                let Some(first) = wheel(fields, area, key, 0) else { continue };
                 title(ui, &fields[first]);
-                for (axle, axle_name) in AXLES.into_iter().enumerate() {
-                    let Some(left) = wheel(fields, area, label, axle * 2) else { continue };
+                for axle in 0..2 {
+                    let Some(left) = wheel(fields, area, key, axle * 2) else { continue };
                     let color = [FRONT, REAR][axle];
-                    let axle_name = capital(axle_name);
-                    let rows: Vec<(String, usize, Option<usize>)> = match fields[left].pair {
-                        Some(right) if linked[axle] && now[left] == now[right] => vec![(axle_name, left, Some(right))],
+                    let rows: Vec<(&str, usize, Option<usize>)> = match fields[left].pair {
+                        Some(right) if linked[axle] && now[left] == now[right] => {
+                            vec![(row_name(axle, None), left, Some(right))]
+                        }
                         right => [Some(left), right]
                             .into_iter()
-                            .zip(["left", "right"])
-                            .filter_map(|(i, side)| Some((format!("{axle_name} {side}"), i?, None)))
+                            .enumerate()
+                            .filter_map(|(side, i)| Some((row_name(axle, Some(side)), i?, None)))
                             .collect(),
                     };
                     for (text, i, also) in rows {
@@ -384,8 +379,8 @@ impl SetupPage {
     /// The diff maps: one at a time, its pedal and speed curves dragged, its knots as numbers below.
     fn maps_ui(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
-            ui.label(RichText::new("Lock map").strong());
-            for (m, map_name) in MAP_NAMES.into_iter().enumerate() {
+            ui.label(RichText::new(t!("setup.lock_map")).strong());
+            for (m, map_name) in (0..DIFF_MAPS.len()).map(|m| (m, map_name(m))) {
                 let differs = self.draft.diff_maps[m] != self.base.diff_maps[m];
                 let text = if differs {
                     RichText::new(format!("{map_name} •")).color(DIFF)
@@ -415,9 +410,7 @@ impl SetupPage {
             charts::pedal_locks(ui, map, base, lock, torque, size);
             charts::speed_locks(ui, map, base, factor, size);
         });
-        egui::CollapsingHeader::new("The map's knots as numbers")
-            .id_salt("setup-map-knots")
-            .show(ui, |ui| self.knots_ui(ui));
+        egui::CollapsingHeader::new(t!("setup.map_knots")).id_salt("setup-map-knots").show(ui, |ui| self.knots_ui(ui));
     }
 
     fn knots_ui(&mut self, ui: &mut Ui) {
@@ -427,14 +420,18 @@ impl SetupPage {
             .collect();
         edit(&mut self.draft, &self.base, |now, base| {
             egui::Grid::new("setup-map").num_columns(MAP_POINTS + 1).spacing([6.0, 6.0]).show(ui, |ui| {
-                ui.label("pedal %");
+                ui.label(t!("setup.knots_pedal"));
                 for n in 0..MAP_POINTS {
                     ui.label(format!("{}", n * 10));
                 }
                 ui.end_row();
-                for (row, row_name) in
-                    map.chunks(MAP_POINTS).zip(["throttle lock", "brake lock", "speed", "speed lock factor"])
-                {
+                let names = [
+                    t!("setup.knots_throttle"),
+                    t!("setup.knots_brake"),
+                    t!("setup.knots_speed"),
+                    t!("setup.knots_speed_factor"),
+                ];
+                for (row, row_name) in map.chunks(MAP_POINTS).zip(names) {
                     ui.label(format!("{row_name} ({})", fields[row[0]].spec.unit.suffix));
                     for &i in row {
                         let (unit, range) = (fields[i].spec.unit, fields[i].range);
@@ -475,16 +472,16 @@ impl SetupPage {
         if ids.len() > 12 || longest <= 0.0 {
             // Without the teeth, or with very many options: the plain list.
             ui.horizontal(|ui| {
-                ui.label("Drop gear");
+                ui.label(t!("setup.value.drop_gear"));
                 ui.add_enabled_ui(!field.fixed(), |ui| {
                     combo(ui, "drop-gear", None, &mut self.draft.drop_gear, &ids, teeth)
                 });
             });
             return;
         }
-        ui.label(RichText::new("Drop gear").strong());
+        ui.label(RichText::new(t!("setup.value.drop_gear")).strong());
         if field.fixed() {
-            ui.label(RichText::new("fixed for this car").weak());
+            ui.label(RichText::new(t!("setup.fixed")).weak());
         }
         ui.add_space(4.0);
         let mut pick = None;
@@ -515,7 +512,7 @@ impl SetupPage {
             );
             if was && !on {
                 let at = rect.right_center() - vec2(10.0, 0.0);
-                painter.text(at, Align2::RIGHT_CENTER, "compared", FontId::proportional(11.0), DIFF);
+                painter.text(at, Align2::RIGHT_CENTER, t!("setup.compared"), FontId::proportional(11.0), DIFF);
             }
             if response.clicked() && !field.fixed() {
                 pick = Some(id);
@@ -526,11 +523,6 @@ impl SetupPage {
             self.draft.drop_gear = id;
         }
     }
-}
-
-fn capital(word: &str) -> String {
-    let mut chars = word.chars();
-    chars.next().map_or_else(String::new, |c| c.to_uppercase().chain(chars).collect())
 }
 
 /// Each per-wheel area's axles ([`WHEEL_AREAS`]) set together where the setup's left and right all agree.

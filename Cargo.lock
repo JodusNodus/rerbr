@@ -2414,6 +2414,7 @@ version = "0.1.0"
 dependencies = [
  "libm",
  "rbr-formats",
+ "rbr-lang",
  "rbr-math",
  "rbr-recording",
  "rerbr-car-contract",
@@ -2439,6 +2440,7 @@ dependencies = [
  "libc",
  "rbr-formats",
  "rbr-gameplay",
+ "rbr-lang",
  "rbr-recording",
  "sdl3-sys",
  "windows",

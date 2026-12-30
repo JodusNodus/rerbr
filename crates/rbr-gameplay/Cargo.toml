@@ -13,6 +13,7 @@ path = "src/lib.rs"
 [dependencies]
 libm = "0.2.16"
 rbr-formats = { path = "../rbr-formats" }
+rbr-lang = { path = "../rbr-lang" }
 rbr-math = { path = "../rbr-math" }
 rerbr-car-contract = { path = "../rerbr-car-contract" }
 

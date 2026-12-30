@@ -3,13 +3,36 @@
 //! map's knots.
 
 use rbr_gameplay::setup::{Area, Range, Setup, Slot, Spec};
+use rbr_lang::t;
 
-/// The wheels by [`Spec::index`], as the page names them.
-pub const WHEEL_NAMES: [&str; 4] = ["left front", "right front", "left rear", "right rear"];
-/// The diff maps by [`Spec::index`].
-pub const MAP_NAMES: [&str; 4] = ["centre", "centre (left-foot brake)", "front", "rear"];
-/// The axles of the wheels' pairs (wheel `w` is on axle `w / 2`).
-pub const AXLES: [&str; 2] = ["front", "rear"];
+/// The wheel of [`Spec::index`] `w`, as the page names it.
+fn wheel_name(w: usize) -> &'static str {
+    match w {
+        0 => t!("setup.place.left_front"),
+        1 => t!("setup.place.right_front"),
+        2 => t!("setup.place.left_rear"),
+        _ => t!("setup.place.right_rear"),
+    }
+}
+
+/// The diff map of [`Spec::index`] `m`.
+pub fn map_name(m: usize) -> &'static str {
+    match m {
+        0 => t!("setup.place.centre"),
+        1 => t!("setup.place.centre_left_foot_brake"),
+        2 => t!("setup.place.front"),
+        _ => t!("setup.place.rear"),
+    }
+}
+
+/// The axle of a wheels' pair (wheel `w` is on axle `w / 2`).
+pub fn axle_name(axle: usize) -> &'static str {
+    match axle {
+        0 => t!("setup.place.front"),
+        _ => t!("setup.place.rear"),
+    }
+}
+
 /// The areas whose values are per wheel.
 pub const WHEEL_AREAS: [Area; 4] = [Area::Tyres, Area::Springs, Area::Dampers, Area::Geometry];
 
@@ -34,7 +57,7 @@ pub fn fields(ranges: &[Range]) -> Vec<Field> {
     let specs = Setup::specs();
     let pair = |s: &Spec| {
         let w = s.index.filter(|_| WHEEL_AREAS.contains(&s.area))?;
-        specs.iter().position(|o| o.area == s.area && o.label == s.label && o.index == Some(w ^ 1))
+        specs.iter().position(|o| o.area == s.area && o.key == s.key && o.index == Some(w ^ 1))
     };
     let pairs: Vec<Option<usize>> = specs.iter().map(pair).collect();
     specs.into_iter().zip(ranges).zip(pairs).map(|((spec, &range), pair)| Field { spec, range, pair }).collect()
@@ -45,9 +68,9 @@ pub fn find(fields: &[Field], key: &str) -> Option<usize> {
     fields.iter().position(|f| f.spec.key == key)
 }
 
-/// The index of `area`'s value `label` on wheel `w`.
-pub fn wheel(fields: &[Field], area: Area, label: &str, w: usize) -> Option<usize> {
-    fields.iter().position(|f| f.spec.area == area && f.spec.label == label && f.spec.index == Some(w))
+/// The index of `area`'s value `key` on wheel `w`.
+pub fn wheel(fields: &[Field], area: Area, key: &str, w: usize) -> Option<usize> {
+    fields.iter().position(|f| f.spec.area == area && f.spec.key == key && f.spec.index == Some(w))
 }
 
 /// Every value of `setup`, in [`Setup::specs`] order (the drop gear as a number).
@@ -107,10 +130,11 @@ pub fn changes(fields: &[Field], base: &[f32], now: &[f32], show: impl Fn(usize,
     let mut out: Vec<Change> = Vec::new();
     for (i, spec) in fields.iter().map(|f| &f.spec).enumerate().filter(|&(i, _)| differs(i)) {
         if let (Area::Differentials, Some(m)) = (spec.area, spec.index) {
-            let what = format!("{}, {}", spec.label, MAP_NAMES[m]);
-            match out.iter_mut().find(|c| c.what == what) {
+            let same = |c: &&mut Change| c.area == spec.area && fields[c.indices[0]].spec.index == Some(m);
+            match out.iter_mut().find(same) {
                 Some(c) => c.indices.push(i),
                 None => {
+                    let what = t!("setup.value_at", value = spec.label(), place = map_name(m));
                     out.push(Change { area: spec.area, what, from: String::new(), to: String::new(), indices: vec![i] })
                 }
             }
@@ -118,24 +142,24 @@ pub fn changes(fields: &[Field], base: &[f32], now: &[f32], show: impl Fn(usize,
         }
         let (from, to) = (show(i, base[i]), show(i, now[i]));
         let (Some(w), pair) = (spec.index.filter(|_| WHEEL_AREAS.contains(&spec.area)), fields[i].pair) else {
-            out.push(Change { area: spec.area, what: spec.label.to_owned(), from, to, indices: vec![i] });
+            out.push(Change { area: spec.area, what: spec.label().to_owned(), from, to, indices: vec![i] });
             continue;
         };
         let alike = pair.filter(|&j| differs(j) && base[j] == base[i] && now[j] == now[i]);
         match alike {
             Some(_) if w % 2 == 1 => {} // listed with its left wheel
             Some(j) => {
-                let what = format!("{}, {}", spec.label, AXLES[w / 2]);
+                let what = t!("setup.value_at", value = spec.label(), place = axle_name(w / 2));
                 out.push(Change { area: spec.area, what, from, to, indices: vec![i, j] });
             }
             None => {
-                let what = format!("{}, {}", spec.label, WHEEL_NAMES[w]);
+                let what = t!("setup.value_at", value = spec.label(), place = wheel_name(w));
                 out.push(Change { area: spec.area, what, from, to, indices: vec![i] });
             }
         }
     }
     for c in out.iter_mut().filter(|c| c.from.is_empty()) {
-        c.to = if c.indices.len() == 1 { "1 knot".to_owned() } else { format!("{} knots", c.indices.len()) };
+        c.to = t!("setup.knots", count = c.indices.len());
     }
     out
 }
@@ -163,9 +187,9 @@ pub mod tests {
     #[test]
     fn a_wheels_pair_is_the_same_value_across_the_axle() {
         let fields = any_car();
-        let at = |label, w| wheel(&fields, Area::Springs, label, w).unwrap();
-        assert_eq!(fields[at("Spring rate", 2)].pair, Some(at("Spring rate", 3)));
-        assert_eq!(fields[at("Spring rate", 1)].pair, Some(at("Spring rate", 0)));
+        let at = |key, w| wheel(&fields, Area::Springs, key, w).unwrap();
+        assert_eq!(fields[at("SpringStiffness", 2)].pair, Some(at("SpringStiffness", 3)));
+        assert_eq!(fields[at("SpringStiffness", 1)].pair, Some(at("SpringStiffness", 0)));
         assert_eq!(fields[find(&fields, "FrontRollBarStiffness").unwrap()].pair, None);
     }
 

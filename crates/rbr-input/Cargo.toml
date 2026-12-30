@@ -22,6 +22,7 @@ sdl-static = ["sdl3-sys/build-from-source-static", "sdl3-sys/no-sdl-video", "sdl
 [dependencies]
 rbr-formats = { path = "../rbr-formats" }
 rbr-gameplay = { path = "../rbr-gameplay" }
+rbr-lang = { path = "../rbr-lang" }
 rbr-recording = { path = "../rbr-recording" }
 sdl3-sys = "0.7"
 winit = "0.30"
