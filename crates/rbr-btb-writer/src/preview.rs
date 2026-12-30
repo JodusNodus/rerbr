@@ -1,7 +1,6 @@
-//! The preview picture of a converted stage that brings none of its own (`Game::picture`), for the launcher's stage card:
-//! the stage is rendered by ReRBR's `viewer` (`--camera --screenshot`) and written as the stage folder's `preview.png`,
-//! named in `track.ini`'s `splashscreen` (the Assetto Corsa importer's convention, so
-//! `rbr_render::stage_picture::btb_picture` finds it).
+//! The preview picture of a converted stage, for the launcher's stage card: the stage is rendered by ReRBR's `viewer`
+//! (`--camera --screenshot`) and written as the stage folder's `preview.png`, named in `track.ini`'s `splashscreen` (the
+//! Assetto Corsa importer's convention, so `rbr_render::stage_picture::btb_picture` finds it).
 //!
 //! The viewpoint ([`viewpoints`]) is chosen from `driveline.ini` alone: the tightest bend of the middle of the course
 //! (the second tightest on a reverse route, so a pair differs; the next one when the top third of the picture is near

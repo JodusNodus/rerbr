@@ -180,7 +180,6 @@ mod tests {
             layer: Vec::new(),
             instanced: Instanced::default(),
             collision: [strip(-4., 4., 17), strip(-30., -4., 113)].concat(),
-            people: Vec::new(),
         };
         let options = Options {
             out: out.clone(),
@@ -236,7 +235,6 @@ mod tests {
             layer: Vec::new(),
             instanced: Instanced::default(),
             collision,
-            people: Vec::new(),
         };
         let options = Options {
             out: out.clone(),

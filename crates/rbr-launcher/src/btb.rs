@@ -45,7 +45,7 @@ pub enum Import {
     AssettoCorsa,
     /// `rbr_dirt_rally` writes `dr-conversion.json`.
     DirtRally,
-    /// `rerbr_acr_stages` writes `acr-conversion.json`.
+    /// A stage converted by the Assetto Corsa Rally import ReRBR had (`notes/btb.md`): it left `acr-conversion.json`.
     AssettoCorsaRally,
 }
 
@@ -54,7 +54,7 @@ impl Import {
         [
             (rbr_ac_tracks::assetto::stage::CONVERSION_FILE, Import::AssettoCorsa),
             (rbr_dirt_rally::stage::CONVERSION_FILE, Import::DirtRally),
-            (rerbr_acr_stages::import::CONVERSION_FILE, Import::AssettoCorsaRally),
+            ("acr-conversion.json", Import::AssettoCorsaRally),
         ]
         .into_iter()
         .find_map(|(file, import)| folder.join(file).is_file().then_some(import))

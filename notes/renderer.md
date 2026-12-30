@@ -815,7 +815,10 @@ probably fit the wrong hour.
   wins; the launcher's default is best; the settings' old `dawn`, `morning` read as best, `afternoon` as golden). Midday,
   dusk, night are where the sun stands (`hour_at`). Best and golden are found on the stage: `sunlit.rs` (CPU ray test from
   driveline points every 10 m, 1 m up, against world and backdrop casters, cut-out texels via `foliage::Cut`, grass tiles
-  left out; 0.3-2 s) gives the road's sunlit share. `Clock::best` takes the sun of 10 to 45 degrees (morning or evening,
+  left out; 0.3-2 s) gives the road's sunlit share. A placed model is one entry in the rays' grid and one tree of boxes for all its
+  placements (2026-12-30): an entry of 50 bytes a placed triangle filled 31 GB and the swap on Tossa Nord (968 million) and the system
+  killed the drive. 24 suns on two stages reach the same shares as before; 7.6 s and 5 GB are 0.5 s and 0.1 GB on Lebiez, and Tossa Nord
+  takes 1.1 s and 0.6 GB. `Clock::best` takes the sun of 10 to 45 degrees (morning or evening,
   capped at half the day's highest) reaching the most road; `Clock::golden` the lowest of 6 to 20 degrees reaching 40 %,
   else 80 % of the best. On 532, 450, 462, 580 the 6-degree sun reached 3-27 %; golden now 21-43 %, best 32-65 %. The
   viewer resolves it before the build and gives the start board the hour; the replay header keeps `--sun`, so a replay
@@ -971,7 +974,7 @@ probably fit the wrong hour.
 - `layered` with `ReRbrLayerUv` (`mode.layer.x` 3, `layer_uv()`): details at `uv1 * scale` on the gradients of `uv1`, weights from the vertex (`specular` xyz,
   chain mix), no mask sample.
 - `ReRbrLayerRise` (`mode.layer.z` 3, `layer_risen`): Assetto Corsa Rally's blend, each layer over the ones before it where its height
-  and weight pass theirs (`notes/btb.md` "Materials", `notes/acr.md` "Terrain").
+  and weight pass theirs (`notes/btb.md`).
 - `shade_stage` skips `terrain_detail`, `terrain_even` and `terrain_bank` on every draw with layers: they read texture 0, which is the first layer or the
   small bake there, and laid it over steep triangles as flat patches (DiRT Rally's banks, then Assetto Corsa Rally's). Assetto Corsa's stages have a BC7 bake,
   which never took part: 15 views of three stages unchanged.
@@ -2008,8 +2011,8 @@ toward it), so they get 180 degrees. Two items on one point (the finish walkers)
 its clip phase are drawn from the item's id. An item whose load script is missing but whose script name is a person's
 (125-Sardian's `MAPS/GENERIC OBJECTS/SCRIPTS/load_spectator_standard_NN.lua`, not installed here; its items stand
 unturned) is a figure too, facing the nearest driveline point. A stage with no hand-placed people (BTB, AC, DR, the
-rally school, 1.02's track-4 and 68-89) has no crowd; a converted stage can list its people in `people.ini` (`notes/btb.md`,
-Assetto Corsa Rally's do), and they are our figures too. The 1.02 stages place only marshals and photographers (seed 0:
+rally school, 1.02's track-4 and 68-89) has no crowd; a stage can list its people in `people.ini` (`notes/btb.md`; those converted
+from Assetto Corsa Rally do), and they are our figures too. The 1.02 stages place only marshals and photographers (seed 0:
 0-49 a stage; no spectator item is picked). Counts, before (automatic) and after: track-54_E 9 and 14, track-55_O 31
 and 49, track-34_E 22 and 39, 109-Sipirkakim II 66 and 36, 125-Sardian 108 and 99, Akina 80 and 0, Bareyo 142 and 0.
 The animals, birds and props stay retail; the people modelled in a stage's own meshes stay. The 1.02 flip scripts (`load_car_flip1..5`) are not run in
