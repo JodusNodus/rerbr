@@ -6,8 +6,9 @@ use crate::curve::Curve;
 use crate::ecu::{self, AntiLag, Events, Launch};
 use crate::friction::{self, Geometry};
 use crate::gas::{self, AFR, LAMBDA, LHV, P_REF, R, T_REF};
+use crate::runner;
 use crate::turbo;
-use libm::{exp, pow, sqrt};
+use libm::{exp, log, pow, sqrt};
 use std::f64::consts::PI;
 
 /// rpm per rad/s.
@@ -16,12 +17,9 @@ pub const RPM: f64 = 30.0 / PI;
 /// guess).
 const C_D_SINGLE: f64 = 0.80;
 const C_D_PER_CYLINDER: f64 = 0.85;
-/// A throttle per cylinder is at least 45 mm (guess).
-const PER_CYLINDER_BORE: f64 = 0.045;
-/// Manifold volume over displacement: one throttle 0.8, a throttle per cylinder 0.3, turbo after the throttle 1.0
-/// (guess); the boost pipe 2.0 (guess).
+/// Manifold volume over displacement: one throttle 0.8, turbo after the throttle 1.0 (guess); the boost pipe 2.0
+/// (guess).
 const V_IM_SINGLE: f64 = 0.8;
-const V_IM_PER_CYLINDER: f64 = 0.3;
 const V_IM_TURBO: f64 = 1.0;
 pub const V_BOOST: f64 = 2.0;
 /// A turbo's volumetric efficiency (guess).
@@ -38,6 +36,8 @@ const FRICTION_FADE: f64 = 5.0;
 pub struct Spec {
     pub class: Class,
     pub cable_throttle: Option<gas::CableThrottle>,
+    /// With a throttle per cylinder, the share of its opening its runner is worth ([`runner::shares`]).
+    pub runner: Option<Curve>,
     pub geometry: Geometry,
     pub turbo: Option<turbo::Spec>,
     /// RPMLimit and IdleRPM, rpm.
@@ -76,22 +76,20 @@ impl Spec {
     /// The car's geometry and air path before calibration.
     pub fn new(class: Class, turbo: bool, v_d: f64, inlet_area: f64, rpm_limit: f64, rpm_idle: f64) -> Self {
         let geometry = Geometry::new(v_d, class.cylinders, class.compression);
-        let (c_d, area, r_v) = match class.intake {
-            Intake::PerCylinder => {
-                let min = f64::from(class.cylinders) * PI / 4.0 * PER_CYLINDER_BORE * PER_CYLINDER_BORE;
-                (C_D_PER_CYLINDER, inlet_area.max(min), V_IM_PER_CYLINDER)
-            }
-            Intake::Single => (C_D_SINGLE, inlet_area, if turbo { V_IM_TURBO } else { V_IM_SINGLE }),
+        let (c_d, r_v) = match class.intake {
+            Intake::PerCylinder => (C_D_PER_CYLINDER, runner::VOLUME),
+            Intake::Single => (C_D_SINGLE, if turbo { V_IM_TURBO } else { V_IM_SINGLE }),
         };
         Self {
             class,
             cable_throttle: None,
+            runner: (class.intake == Intake::PerCylinder).then(|| runner::shares(geometry.r_c)),
             geometry,
             turbo: None,
             rpm_limit,
             rpm_idle,
             torque_cut: 1.0,
-            cda: c_d * area,
+            cda: c_d * inlet_area,
             v_im: r_v * v_d,
             eta_v: Curve(vec![(0.0, if turbo { ETA_V_TURBO } else { 1.0 })]),
             leak: 0.0,
@@ -107,12 +105,12 @@ impl Spec {
         }
     }
 
-    /// The residual gas's share of η_v, the ideal cycle's (r_c − (p_em/p_im)^(1/γ))/(r_c − 1) (Heywood; the
-    /// pressure factor of arXiv 2012.02859's η_v): exhaust left in the cylinder at a low manifold pressure displaces
-    /// fresh charge. 1 at p_em = p_im, at least 0.
-    pub fn residual(&self, p: f64, p_em: f64) -> f64 {
-        let r_c = self.geometry.r_c;
-        ((r_c - pow(p_em.max(0.0) / p.max(1.0), 1.0 / GAMMA_RESIDUAL)) / (r_c - 1.0)).max(0.0)
+    /// C_D·A of the throttles open by `share` of their area at `rpm` and temperature `t`, as a steady flow.
+    fn throttle(&self, share: f64, rpm: f64, t: f64) -> f64 {
+        let cda = self.cda * share;
+        let Some(runner) = &self.runner else { return cda };
+        let swept = self.volumetric_efficiency(rpm, t) * self.geometry.v_d * rpm / 120.0;
+        cda * runner.at(log(cda * sqrt(R * t) / swept))
     }
 
     /// Colder air warms more on the way into the cylinders. Taylor fig. 6-19 gives the resulting change in
@@ -136,7 +134,11 @@ impl Spec {
 
     /// The air trapped per cycle (all cylinders), kg.
     pub fn charge(&self, p: f64, p_em: f64, rpm: f64, t: f64) -> f64 {
-        self.volumetric_efficiency(rpm, t) * self.residual(p, p_em) * p * self.geometry.v_d / (R * t)
+        self.volumetric_efficiency(rpm, t)
+            * residual(self.geometry.r_c, p_em.max(0.0) / p.max(1.0))
+            * p
+            * self.geometry.v_d
+            / (R * t)
     }
 
     /// Friction, N·m (positive, against rotation), at `rpm`, viscosity scale `phi`, intake over ambient `p_ratio`:
@@ -147,6 +149,13 @@ impl Spec {
         let scale = 1.0 + (self.friction_scale - 1.0) * x * x;
         scale * self.geometry.per_pa() * self.geometry.fmep(rpm, phi, p_ratio)
     }
+}
+
+/// The residual gas's share of η_v at compression ratio `r_c` and exhaust over intake pressure `ratio`, the ideal cycle's
+/// (r_c − ratio^(1/γ))/(r_c − 1) (Heywood; the pressure factor of arXiv 2012.02859's η_v): exhaust left in the cylinder
+/// at a low manifold pressure displaces fresh charge. 1 at equal pressures, at least 0.
+pub(crate) fn residual(r_c: f64, ratio: f64) -> f64 {
+    ((r_c - pow(ratio, 1.0 / GAMMA_RESIDUAL)) / (r_c - 1.0)).max(0.0)
 }
 
 /// One step's inputs, sanitised, in f64.
@@ -382,18 +391,17 @@ pub fn step(spec: &Spec, s: &mut State, x: &Step) -> Out {
 
     // The car's linkage takes precedence over the class estimate of how the pedal moves the plate.
     let other = spec.leak + idle_air;
-    let normal = match (&spec.cable_throttle, spec.class.actuation, spec.class.intake) {
-        (Some(body), _, _) => body.lift(pedal),
-        (_, Actuation::Dbw, _) => ecu::dbw_plate(pedal),
-        (_, Actuation::Cable, Intake::PerCylinder) => pow(pedal, 1.6),
-        _ => pedal,
+    let normal = match (&spec.cable_throttle, spec.class.actuation) {
+        (Some(body), _) => body.lift(pedal),
+        (_, Actuation::Dbw) => ecu::dbw_plate(pedal),
+        (_, Actuation::Cable) => pedal,
     };
     let target = if anti_lag { normal + als.air * (gas::plate_lift(ecu::ALS_AREA) - normal).max(0.0) } else { normal };
     s.plate = match spec.class.actuation {
         Actuation::Cable => target,
         Actuation::Dbw => ecu::etb(s.plate, target, dt),
     };
-    let area = gas::plate_area(s.plate) + other;
+    let cda = spec.throttle(gas::plate_area(s.plate) + other, rpm, x.t_a);
 
     let boost_before = s.p_boost;
     // The exhaust pressure of the last step (it follows from this step's flow).
@@ -426,8 +434,7 @@ pub fn step(spec: &Spec, s: &mut State, x: &Step) -> Out {
         // Use the same temperature on both sides so the throttle passes exactly what the pipe loses.
         let manifold = |p_up: f64| {
             implicit(p_im, h, |p: f64| {
-                R * t_im / spec.v_im
-                    * (gas::orifice(spec.cda * area, p_up, p, t_im) - spec.cylinder_flow(p, p_em, rpm, t_im))
+                R * t_im / spec.v_im * (gas::orifice(cda, p_up, p, t_im) - spec.cylinder_flow(p, p_em, rpm, t_im))
             })
         };
         if let Some(t) = &spec.turbo {
@@ -440,7 +447,7 @@ pub fn step(spec: &Spec, s: &mut State, x: &Step) -> Out {
             // longer at 7 ms than at 1/1440 s).
             let rate = |p: f64| {
                 let w_c = t.compressor(s.omega_t, p, x.t_a, x.p_a).0;
-                let w_th = gas::orifice(spec.cda * area, p, manifold(p), t_im);
+                let w_th = gas::orifice(cda, p, manifold(p), t_im);
                 let w_bov = gas::orifice(bov, p, x.p_a, t_im);
                 R * t_im / t.v_boost * (w_c - w_th - w_bov)
             };

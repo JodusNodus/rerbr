@@ -415,6 +415,7 @@ mod tests {
             cylinder_volume: 0.0,
             inlet_area: 0.0018,
             cable_throttle: None,
+            runner_throttle_bore: None,
             torque_cut: 0.4,
             inertia: 0.16,
             car: rbr_engine::Car::default(),

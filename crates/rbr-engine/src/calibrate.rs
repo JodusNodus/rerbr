@@ -1,7 +1,7 @@
 //! The calibration: from the car's params to the engine's [`Spec`], at the reference air and oil, by running the
 //! model's own step to steady states (`notes/engine-model.md`), and its report.
 
-use crate::class::{self, Actuation, Class, Idle};
+use crate::class::{self, Actuation, Class, Idle, Intake};
 use crate::curve::Curve;
 use crate::ecu;
 use crate::engine::{self, Out, Spec, State, Step, ETA_V_TURBO, RPM, V_BOOST};
@@ -13,6 +13,8 @@ use std::f64::consts::PI;
 
 /// The calibration's step, s (NGP's).
 pub const DT: f64 = 1.0 / 720.0;
+/// A throttle per cylinder of unknown size is at least 45 mm (guess).
+const PER_CYLINDER_BORE: f64 = 0.045;
 /// The boost target's assumptions: η_ig 0.38, η_v 0.95 (η_ig 0.38 a textbook example; guess), and the bound in a
 /// class without a boost rule, which no installed car reaches (guess; at 2.5 it held the Group N, R4, Rally3 and
 /// Rally4 cars' boost and their K went over the fuel–air cycle's).
@@ -493,10 +495,15 @@ fn idle_gains(spec: &mut Spec, inertia: f64) {
 pub fn calibrate(params: &Params) -> (Spec, Calibration) {
     let car = Car::new(params);
     let mut class = class::classify(&params.car, params.turbo);
+    let plates = |bore: f64| f64::from(class.cylinders) * PI / 4.0 * bore * bore;
     let inlet = if let Some(body) = &params.cable_throttle {
-        class.actuation = Actuation::Cable;
-        class.intake = class::Intake::Single;
+        (class.actuation, class.intake) = (Actuation::Cable, Intake::Single);
         body.area()
+    } else if let Some(bore) = params.runner_throttle_bore {
+        (class.actuation, class.intake) = (Actuation::Cable, Intake::PerCylinder);
+        plates(bore)
+    } else if class.intake == Intake::PerCylinder {
+        car.inlet.max(plates(PER_CYLINDER_BORE))
     } else {
         car.inlet
     };

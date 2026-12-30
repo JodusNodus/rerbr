@@ -105,8 +105,8 @@ engine (`notes/physical-car.md`, "Alignment after slice 2").
   2.8 L V6 uses the same form (α0 7.9°, 58.7 mm) with a 5.3 mm² leak.
 - Torque from MAP at part load checked against [EPA Ford 1.6]: the 2013 1.6 EcoBoost makes 27 % of its 100 kPa torque
   at 50 kPa and none at 24–26 kPa (2500 rpm); the na sample 28 % at 47 kPa.
-- C_D 0.80 one throttle (inferred: fits are about 0.8 at WOT [C_D estimation]); 0.85 per cylinder (guess); at least
-  45 mm per cylinder (guess).
+- C_D 0.80 one throttle (inferred: fits are about 0.8 at WOT [C_D estimation]); 0.85 per cylinder (guess). Bores the car
+  does not give are 45 mm per cylinder at least (guess).
 - Manifold 0.8·V_d one throttle, 0.3·V_d per cylinder, 1.0·V_d turbo, boost pipe 2.0·V_d (guess: ITBs have only
   their runners after the plate (inferred); Rally2 caps the restrictor-to-plate volume at 20 L [FIA 261]). [Guzzella]
   App. B's 2.8 L V6 has 5.8 L (2.1·V_d) and a measured τ of about 0.45 s at 1000 rpm, about 2.5× ours (Open).
@@ -165,12 +165,34 @@ persisted at four times the engine rate. The [engine tests](../crates/rbr-engine
 check the stored mass against integrated flow during cooling and reheating and a sealed hot intake
 with no compressor flow. Calibration cache version 3 discarded fits from the former solve.
 
+## Individual throttles
+
+Since Physical 0.1.68 (`runner.rs`). A cylinder with its own throttle draws all its air through it during its intake
+stroke. The runner behind the plate stores little, so a cycle's air has to pass in about a quarter of the time and a part
+throttle fills less than the same area before a shared plenum. Every car with `Intake::PerCylinder` uses this: the
+[classes](#class-classrs) that ran such engines without a turbo, and any car that gives `engine.runner_throttle_bore`.
+
+- One runner, one cycle of 240 steps: `V dp/dt = RT (W_throttle(p) - W_cylinder(p, t))`, the throttle the engine's own
+  orifice law, the cylinder's draw a half sine over the intake stroke, solved until the cycle repeats. The runner is 0.3 of
+  the cylinder's displacement (guess). Overlap, late closing, reversion and pressure waves are left out.
+- The balance depends only on the compression ratio and the capacity, C_D·A·√(RT) over the volume the cylinders would take in a
+  second. `Spec::new` solves it once into a table of the steady opening that gives the same charge, as a share of the real
+  one: 1 while the throttle is choked all cycle, 0.20 wide open. The step scales the opening by it, so a car on one
+  throttle or a plenum keeps its bits and the step costs under 1 % more on the engine bench.
+- The calibration runs with it, so steady full throttle still gives the car's torque curve: at most 0.06 N·m from
+  before over the 19 imported packs it moves.
+- Direct shaft travel replaced `pedal^1.6` with it. That exponent was fitted to the race logs with a continuous draw and had
+  taken in the pulses' effect: with both, the Ferrari's miss grows ([trials](part-throttle.md#do-separate-runners-improve-the-prediction)).
+  [Against the same logs](part-throttle.md#individual-throttles-against-the-race-logs) the mean miss halves on both cars.
+- A fixed restriction in the runner (the Saxo's 34 mm, a Weber's choke) is left out. As a second orifice that recovers nothing
+  it held the Saxo's runner at 76 kPa at 8000 rpm, full throttle, and the fit made up the torque elsewhere. A venturi
+  recovers most of that, by an amount no source gives for these cars.
+- The cycle takes the exhaust to be at the outside air's pressure.
+
 ## Throttle (`engine.rs`, `ecu.rs`)
 
-- By default a cable gives lift = pedal, or pedal^1.6 per cylinder with no lag. The latter is a
-  guess for progressive linkages. The [historic log fit](#real-cars-on-track-2026-12-28-scratch-analysis-nothing-changed)
-  gives 1.55 with continuous cylinder demand. [Separate runner pulses](part-throttle.md#do-separate-runners-improve-the-prediction)
-  can explain much of that progression. The recordings measure a linkage under the bonnet, leaving pedal travel unknown.
+- By default a cable gives lift = pedal with no lag, for one throttle or [a throttle per cylinder](#individual-throttles).
+  Direct travel is a guess: the historic recordings measure a linkage under the bonnet, leaving pedal travel unknown.
 - A nonempty `engine.cable_throttle` specifies butterflies feeding a common plenum. It overrides the
   inferred actuation, intake and `inlet_area`. Each travel curve runs from (0,0) to (1,1) with
   increasing pedal fraction and nondecreasing shaft travel fraction. A secondary can stay shut
@@ -178,10 +200,10 @@ with no compressor flow. Calibration cache version 3 discarded fits from the for
   giving the same opening on a single bore of equal total area. Idle air and the anti-lag minimum
   apply once. All plates share the estimated closed angle, discharge coefficient and pressures.
   Idle and overrun switches still follow the pedal. As with other cables, a turbo gets a spring
-  wastegate outside anti-lag. Cache version 4 includes the bores and linkage in the fit and its key.
+  wastegate outside anti-lag. The calibration cache's key holds the bores and linkage.
   The [cable trials](part-throttle.md#cable-linkage-trials) led to explicit bores and estimated
-  linkages on the source Golf, Sierra and Volvo. [Individual runners, the 037 slide and turbo
-  pickup](part-throttle.md#the-other-six-cars) remain research questions.
+  linkages on the source Golf, Sierra and Volvo. [The 037 slide and turbo pickup](part-throttle.md#the-other-six-cars)
+  remain research questions.
 - DBW: plate aim = the pedal table (`ecu::dbw_plate`: the pedal itself to 20 %, two thirds of its slope from there to 60
   % of the plate at 80 % of the pedal, the rest over the last fifth), then the ETB, 30 ms first order and 40 ms full
   travel (guess; [Gorzelic] model the throttle as a 40 ms first-order lag, "taken at 40 msec", an assumption). Race ECUs
@@ -554,7 +576,7 @@ the physics, not the calibration. "Was" is before this round (`a5ea4790`).
 Crank torque from the logged acceleration, the road load and the gear, on straights: a GT86 (`m3rlin45-gt86-track-logs-2025-26`)
 and Stanford's Corvette Grand Sport and Ferrari 250 LM (`revs-*`), a throttle per cylinder on Webers.
 
-- **The continuous-flow fit gives an effective exponent near 1.6.** Share of full pull at a held throttle, 12-80 % open, 3000-7000 rpm,
+- **With a continuous draw the fit gives an effective exponent near 1.6** (replaced in 0.1.68 by [the runners' pulses](#individual-throttles) and direct travel). Share of full pull at a held throttle, 12-80 % open, 3000-7000 rpm,
   our engine given the real throttle area (12 x 38 mm; 8 x 58 mm): best 1.55 on each car (bootstrap 1.55-1.60, 28 s of held
   throttle; 1.50-1.55, 94 s). With our 4 x 45 mm for these far bigger engines it reads 1.2 and 1.0, wrongly. 250 LM real / ours:
   0.31 / 0.12 at 13 % open, 0.47 / 0.42 at 19, 0.78 / 0.85 at 31, 0.86 / 0.92 at 37, 0.95 / 0.99 at 56. The Corvette fits worse

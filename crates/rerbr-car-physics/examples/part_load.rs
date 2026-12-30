@@ -1,6 +1,5 @@
 //! Net torque at fixed rpm, free-rev decay and pickup after a lift. See notes/part-throttle.md.
-//!   part_load [--csv|--sensitivity|--knots|--modulation|--road|--pull|--shaft|--runner-map] PACK_OR_CAR_JSON...
-//!   part_load --runner THROAT_TO_BORE_DIAMETER_RATIO CAR_JSON...
+//!   part_load [--csv|--sensitivity|--knots|--modulation|--road|--pull|--shaft] PACK_OR_CAR_JSON...
 //!   part_load --balance TURBO_CAR   (stdin: rpm initial_pedal history_ticks pedals... at 720 Hz)
 //!   part_load --pressure CAR_JSON   (stdin: rpm pedal plate, fractions, one observation per line)
 //! An RSF folder or zip needs its install or RBR_RSF for class and year.
@@ -12,8 +11,6 @@ mod engine_car;
 mod knots;
 #[path = "part_load/modulation.rs"]
 mod modulation;
-#[path = "part_load/runner.rs"]
-mod runner;
 
 use rbr_engine::{
     bench::{self, DT},
@@ -145,7 +142,11 @@ fn survey(d: &Driveline) {
     let name = p.car.folder.replace('"', r#""""#);
     let year = p.car.year.map(|y| y.to_string()).unwrap_or_default();
     let turbo = p.turbo;
-    let inlet = p.cable_throttle.as_ref().map_or(f64::from(p.inlet_area), |body| body.area()) * 1e6;
+    let inlet = match (&p.cable_throttle, p.runner_throttle_bore) {
+        (Some(body), _) => body.area(),
+        (_, Some(bore)) => f64::from(c.cylinders) * std::f64::consts::FRAC_PI_4 * bore * bore,
+        _ => f64::from(p.inlet_area),
+    } * 1e6;
     let cda = s.cda * 1e6;
     let (act, intake, als) = (c.actuation, c.intake, c.anti_lag);
     for (rpm, speed) in speeds(&engine) {
@@ -214,19 +215,12 @@ fn main() -> Result<(), String> {
     let mut args = std::env::args().skip(1).peekable();
     let flag = args.next_if(|a| a.starts_with("--"));
     let mode = flag.as_deref();
-    let usage = "usage: part_load [--csv|--sensitivity|--knots|--modulation|--road|--pull|--shaft|--runner-map] PACK_OR_CAR_JSON... or part_load --runner THROAT_TO_BORE_DIAMETER_RATIO CAR_JSON... or part_load --pressure CAR_JSON or part_load --balance TURBO_CAR";
-    let throat = if mode == Some("--runner") {
-        Some(args.next().and_then(|v| v.parse::<f64>().ok()).filter(|v| *v > 0. && *v <= 1.).ok_or(usage)?)
-    } else {
-        None
-    };
+    let usage = "usage: part_load [--csv|--sensitivity|--knots|--modulation|--road|--pull|--shaft] PACK_OR_CAR_JSON... or part_load --pressure CAR_JSON or part_load --balance TURBO_CAR";
     if args.peek().is_none() {
         return Err(usage.into());
     }
     match mode {
         Some("--shaft") => println!("{}", balance::SHAFT_HEADER),
-        Some("--runner-map") => println!("{}", runner::MAP_HEADER),
-        Some("--runner") => println!("{}", runner::HEADER),
         Some("--road") => println!("{}", modulation::ROAD_HEADER),
         Some("--pull") => println!("{}", modulation::PULL_HEADER),
         Some("--modulation") => println!("{}", modulation::HEADER),
@@ -252,8 +246,6 @@ fn main() -> Result<(), String> {
         let d = Driveline::build(&core)?;
         match mode {
             Some("--shaft") => balance::shaft(&d)?,
-            Some("--runner-map") => runner::map(&d)?,
-            Some("--runner") => runner::survey(&d, throat.ok_or(usage)?)?,
             Some("--modulation") => modulation::survey(&d),
             Some("--knots") => knots::survey(&d)?,
             Some("--balance") => return balance::survey(&d),

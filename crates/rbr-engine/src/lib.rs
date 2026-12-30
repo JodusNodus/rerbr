@@ -14,6 +14,7 @@ pub mod engine;
 pub mod friction;
 pub mod gas;
 pub mod realistic;
+pub mod runner;
 pub mod samples;
 pub mod solve;
 pub mod turbo;
@@ -43,6 +44,9 @@ pub struct Params {
     pub inlet_area: f32,
     /// Explicit cable linkage for a common plenum. Its bores take precedence over the inlet estimate.
     pub cable_throttle: Option<gas::CableThrottle>,
+    /// The bore (m) of a cable-operated butterfly on each cylinder's own runner, on a naturally aspirated engine. It takes
+    /// precedence over the class's layout and the inlet estimate.
+    pub runner_throttle_bore: Option<f64>,
     /// `TorqueCut_NGP`: the share of torque NGP keeps during the control unit's shift cooldown.
     pub torque_cut: f32,
     /// What the crank accelerates in neutral (`EngineInertia` + `GearBoxInertiaIn`), kg·m².
