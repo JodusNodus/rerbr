@@ -513,7 +513,7 @@ mod tests {
             bottom: 0.0,
             top: 15.0,
             hardness: 1.0,
-            growth: None,
+            ..Default::default()
         };
         let forest: Vec<_> = (-40..=40).flat_map(|x| (-30..=30).filter(|&y| y != 0).map(move |y| tree(x, y))).collect();
         let a = plan_with(&flat(1000.0), &[], &forest, 1);

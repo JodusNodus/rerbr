@@ -2,7 +2,7 @@
 
 ReRBR embeds the driving effects and co-driver, along with default engines (`sounds/engines/`, OGG Vorbis,
 built by `scripts/engine-loops`). Cars can also supply engine recordings or an FMOD bank.
-The H-shifter grind uses the ElevenLabs dog ring strikes. The service park reuses them with the driveshaft,
+The service park uses the ElevenLabs dog ring strikes with the driveshaft,
 blow-off, wind and cooling fan recordings (`mechanical.rs` and `menu.rs`). Only rally school speech comes
 from the player's `audio.dat` in the game.
 
@@ -17,6 +17,7 @@ synthesised (seeded NumPy, no source recording) or cut from the ElevenLabs takes
 | `rain_heavy.wav` | [Rain on the roof of car inside 5](https://freesound.org/people/Cinetony/sounds/672703/) | Cinetony | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | 40.0-43.05 s, mixed to mono, 60 Hz high-pass, looped with a 250 ms crossfade, -24.7 dBFS RMS (peak-limited at -0.1 dBFS). |
 | `thud1.wav` to `thud8.wav` | [Bashing, Car Interior, Singles, A.wav](https://freesound.org/people/InspectorJ/sounds/273515/) | InspectorJ (www.jshaw.co.uk) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | The bump stops' knocks (`suspension.rs`), soft to hard: the bashes on a car's interior at 4.41 and 9.11 s (soft), 6.14 and 7.19 s (middle), 0.22, 1.18, 2.10 and 3.25 s (hard), each from 10 ms before to 120 ms after, mixed to mono, 35 Hz high-pass, 3 ms fade in, 100 ms fade out, peak at -1 dBFS. |
 | `crash/*.wav` (8 knocks, 8 blows, 6 crumples, 5 debris) | [Junkyard Foley and FX Percs 209](https://freesound.org/people/CVLTIV8R/sounds/805921/); [Scrap metal dropping / crashing](https://freesound.org/people/SamsterBirdies/sounds/587443/); [Bashing, Car Interior, Singles, A.wav](https://freesound.org/people/InspectorJ/sounds/273515/); [Small Plastic Break Sounds SFX.wav](https://freesound.org/people/knoptop/sounds/504585/); [Car Crash (with Glass)](https://freesound.org/people/magnuswaker/sounds/592388/); [ZXAudiocraft - Glass - Break 017.wav](https://freesound.org/people/zxaudiocraft/sounds/521340/); [Car windshield crack](https://freesound.org/people/Sanderboah/sounds/806423/); [Falling scrap metal](https://freesound.org/people/13FPansk%C3%A1_Tolar_David/sounds/378670/) | CVLTIV8R; SamsterBirdies; InspectorJ (www.jshaw.co.uk); knoptop; magnuswaker; zxaudiocraft; Sanderboah; 13FPanská_Tolar_David | InspectorJ's [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), the others' [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | A crash's layers (`impact.rs`), cut, laid over each other, equalised and shaped by `scripts/make-crash-set.py`, whose tables name each cut's source and second. |
+| `extras/grind_dog.wav`, `extras/grind_synchro.wav`, `extras/bite_dog1.wav`, `extras/bite_dog2.wav`, `extras/bite_synchro1.wav`, `extras/bite_synchro2.wav`, `extras/bite_synchro3.wav`, `extras/bite_synchro4.wav`, `extras/ease_dog.wav`, `extras/ease_synchro.wav` | trans_grind1.wav to trans_grind6.wav ([880977](https://freesound.org/people/Mihacappy/sounds/880977/), [880978](https://freesound.org/people/Mihacappy/sounds/880978/), [880979](https://freesound.org/people/Mihacappy/sounds/880979/), [880980](https://freesound.org/people/Mihacappy/sounds/880980/), [880981](https://freesound.org/people/Mihacappy/sounds/880981/), [880982](https://freesound.org/people/Mihacappy/sounds/880982/)) | Mihacappy | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | The H-shifter's missed shift (`grind.rs`): a car's gearbox spun by hand and jammed into gear. Runs of its tooth strikes joined where a tooth lands, 70 Hz high-pass, the phone's 7.9 kHz whine notched out, the dog box's played at 0.82; `scripts/make-grind-set.py`. |
 | `skid_tarmac.wav` | [Chrysler LHS tire squeal 04 (04-25-2009).wav](https://freesound.org/people/audible-edge/sounds/71739/) | audible-edge | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | The tyres' skid loop on tarmac (`tyre.rs`): a 1996 Chrysler LHS circling the microphone with its tyres squealing, 3.0-9.0 s, 150 Hz high-pass, the level flattened (250 ms RMS), -12 dBFS RMS, peaks soft-limited (1.8 % of samples); the mixer makes the seam. |
 | Built-in co-driver clips (`crates/rbr-sound/sounds/codriver/sounds/kokoro-daniel/`, OGG, zipped into the launcher by `build.rs` and installed like a downloaded pack on first run) | [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M), voice bm_daniel | hexgrad | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0) | The default co-driver (`notes/sound.md` "Custom co-driver"): text-to-speech rendered offline by `scripts/codriver-tts/build_pack.py` from `scripts/codriver-tts/calls.tsv` (no punctuation, speed 1.45, the end-of-word creak faded, pitch +7 %, 4:1 compression, 300 Hz-3.4 kHz band, -16 dBFS RMS); each clip checked by Whisper transcription, not by ear. The model and tools are dev tools, never shipped. |
 | `hrtf/sadie-ku100.bin` | [SADIE II Database](https://www.york.ac.uk/sadie-project/database.html), subject D1 (Neumann KU 100 dummy head), `D1_48K_24bit_256tap_FIR_SOFA.sofa` ([Zenodo](https://doi.org/10.5281/zenodo.12092466)) | AudioLab, University of York, Copyright 2018 | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0) | The headphone mode's filters (`mixer/stage.rs`): 1195 of its 8802 directions, cut to 128 samples from the first arrival, scaled together, by `scripts/make-hrtf.py`. Paper: Armstrong et al. 2018, [10.3390/app8112029](https://doi.org/10.3390/app8112029). |
@@ -30,19 +31,14 @@ kept outside the repo). Licence: ElevenLabs' paid plans, commercial use included
 confirmed on 2026-12-28; a free plan's could not ship). Built by
 `scripts/make-elevenlabs-set.py` from the 48 kHz stereo takes, mixed to mono, one row per file in
 `scripts/elevenlabs-set.tsv` (cut, filters, playback rate, fades, loop crossfade, level, and the tone balance and
-decay of the 1.02 voice it stands in for, as measured band shares and times); `notes/sound.md` "Disc-less ElevenLabs
+decay of the 1.02 voice it stands in for, as measured band shares and times); `notes/sound.md` "Our recorded
 set" lists the voices. `scripts/elevenlabs-candidates.tsv` builds candidates that are not embedded (the
 tarmac squeal, the splashes, the scrape, the knocks, the in-car rain and the wipers; for listening only).
 
 | Files | Take | Prompt |
 |---|---|---|
-| `roll_gravel.wav` | `roll_gravel_02.wav` | the user's own prompt, text not recorded (2026-12-14 take, downloaded as `rolling gravel.wav`). |
 | `skid_gravel.wav` | `skid_gravel_02.wav` | the user's own prompt, text not recorded (2026-12-14 take, downloaded as `skidding gravel.wav`). |
-| `rumble.wav` | `roll_gravel_01.wav` | 41, a later stretch (6.8-9.4 s) at the tone of 1.02's underbody rumble. |
 | `wetness.wav` | `wet_road_01.wav` | 61: Car tyres on a wet road at steady speed heard from beside the wheel: a constant hissing spray. |
-| `roll_tarmac.wav` | `roll_tarmac_cabin_01.wav` | 40: Tyres rolling on smooth tarmac heard from inside a closed car: a steady even road hum. |
-| `roll_snow.wav` | `roll_snow_02.wav` | the user's own prompt, text not recorded (2026-12-14 take, downloaded as `rolling snow.wav`). |
-| `skid_snow.wav` | `skid_snow_02.wav` | the user's own prompt, text not recorded (2026-12-14 take, downloaded as `skidding snow.wav`). |
 | `wind.wav` | `outside_wind_01.wav` | 30: Steady wind across open fields and trees, heard outdoors, constant level, no strong gusts. |
 | `helicopter.wav` | `helicopter_02.wav` | the user's own prompt, text not recorded (2026-12-14 take, downloaded as `helicopter_#2-….wav`). |
 | `fire.wav` (the engine fire) | `fire_02.wav` | the user's own prompt, text not recorded (2026-12-14 take, downloaded as `big_loud_fire_close__#4-….wav`). |
@@ -55,14 +51,12 @@ tarmac squeal, the splashes, the scrape, the knocks, the in-car rain and the wip
 | `ignition.wav` | `starter_01.wav` | 25: A car starter motor cranking for one second, then stopping. No engine catching. |
 | `blow_off1.wav`, `blow_off2.wav`, `blow_off3.wav` | `blow_off_03.wav`, `blow_off_04.wav`, `blow_off_06.wav` | 2026-12-29: Turbo dump valve of a rally car heard from a few metres outside the car: one short sharp pshh of released air as the throttle snaps shut, an instant hard start, airy and mid-toned rather than thin, dying away within half a second. Dry, close, no engine, no music, no voices. |
 | `bird_hit.wav` | `bird_hit_01.wav` | 29: A small bird hitting a car windscreen: one soft feathery thump. |
-| `gear1.wav`, `gear2.wav`, `gear3.wav` | `gear_shift_01.wav` | 12: A sequential rally gearbox engaging the next gear: one hard short mechanical clack. |
 | `driveshaft1.wav` to `driveshaft13.wav` | `drivetrain_clunk_01.wav` | 13: A car's driveshaft and differential taking up slack under sudden load: one dull heavy metallic clunk. |
 | `dogring1.wav` to `dogring8.wav` | `dog_ring_01.wav` | 14: A heavy steel bolt dropped onto a steel plate, one hard metallic clank with a short ring. |
 | `epop1.wav` to `epop11.wav`, `pop1.wav` to `pop11.wav` | `misfire_02.wav` | the user's own prompt, text not recorded (2026-12-14 take, downloaded as `Misfire_pops_bang_#4-….wav`). Its bang's attack. |
 | `bang1.wav` to `bang6.wav` | `misfire_02.wav` | the same take, its bang. |
 | `squeak1.wav` to `squeak18.wav` | `suspension_02.wav` | the user's own prompt, text not recorded (2026-12-14 take, downloaded as `car suspension.wav`). |
 | `grus01.wav` to `grus20.wav` | `stone_spray_01.wav` | 2: Pouring a handful of gravel quickly onto a metal tray, a short rattling burst, close. |
-| `grus_inside01.wav` to `grus_inside20.wav` | `cabin_stones_02.wav` | the user's own prompt, text not recorded (2026-12-14 take, downloaded as `inside_the_car_Grave_#3-….wav`). |
 | `ranged01.wav` to `ranged04.wav`, `ranged06.wav`, `offroad2.wav`, `offroad4.wav` to `offroad6.wav` | `light_knock_01.wav` | 51: A light knock on a car's plastic bumper: one small hollow tap-thud. |
 | `ranged05.wav`, `ranged08.wav`, `ranged14.wav`, `offroad1.wav`, `offroad3.wav`, `offroad7.wav` | `underbody_hit_01.wav` | 4: A car's metal underbody sump guard hitting the ground after a jump: one heavy dull metallic thud. |
 | `ranged07.wav`, `ranged11.wav`, `ranged17.wav` | `barrier_hit_01.wav` | 48: A car body glancing off a steel guardrail: one loud hollow metallic bang with a rattling ring. No scrape. |
@@ -72,14 +66,13 @@ tarmac squeal, the splashes, the scrape, the knocks, the in-car rain and the wip
 
 ## Extras (`sounds/extras/`)
 
-The sounds 1.02 has no voice for (`extras.rs`, played by the cues, `cues/`), in our set only. ElevenLabs Sound Effects
+The sounds 1.02 has no voice for (`extras.rs`, played by the cues, `cues/`). ElevenLabs Sound Effects
 takes as the set above (same date, same licence), built by `scripts/make-elevenlabs-set.py` from
 `scripts/elevenlabs-extras.tsv` (cut, high-pass, fades, loop crossfade, level) into mono 16-bit 44.1 kHz.
 
 | File | Take (cut) | Prompt |
 |---|---|---|
 | `extras/cabin_rattle.wav` | `cabin_rattle_01.wav` (6-12 s, loop) | 64: The inside of a stripped rally car vibrating on a rough gravel road: steady rattles of the cage and dashboard. |
-| `extras/cabin_wind.wav` | `cabin_wind_01.wav` (1.4-6.4 s, loop) | 6: Steady wind noise inside a closed car at speed: an even low rumble with a soft broadband hiss, constant level. |
 | `extras/outside_rain.wav` | `outside_rain_01.wav` (0.4-8.4 s, loop) | 31: Steady light rain falling on a forest and a tarmac road, heard outdoors, constant level. |
 | `extras/forest.wav` | `forest_ambience_01.wav` (0.4-14.4 s, loop) | 27: A calm pine forest in the morning: soft distant birdsong, gentle breeze, even level. |
 | `extras/spectators.wav` | `spectators_01.wav` (0.4-7.4 s, loop) | 11: A small group of spectators in a forest by a road, cheering, whooping and clapping. No car, no engine. |

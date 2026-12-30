@@ -1,6 +1,5 @@
-//! Renders the impact sounds of a car's damage emits to a stereo WAV, offline, for listening: `crash EMITS.csv OUT.wav
-//! [--ranged]`, with the ranged samples that played before the crash's layers instead. The CSV has one
-//! `seconds,force,x,y,z,speed` row per emit (where it is on the car, x left, y back, z up; the physical car's crash runs
+//! Renders the impact sounds of a car's damage emits to a stereo WAV, offline, for listening: `crash EMITS.csv OUT.wav`.
+//! The CSV has one `seconds,force,x,y,z,speed` row per emit (where it is on the car, x left, y back, z up; the physical car's crash runs
 //! write them, `rbr-standalone`'s `crash_sound` test with `CRASH_CSV`); the emits of each 7 ms period go through
 //! [`rbr_sound::impact::Impacts`] and our set's mixer, heard in the car, nothing else playing. Prints how many samples
 //! played and the level.
@@ -9,7 +8,7 @@ use rbr_recording::particles::CarDamage;
 use rbr_sound::data::CarBank;
 use rbr_sound::impact::Impacts;
 use rbr_sound::mixer::Mixer;
-use rbr_sound::voice::{Command, Shot};
+use rbr_sound::voice::Command;
 use rbr_sound::world;
 
 const RATE: u32 = 44100;
@@ -19,11 +18,7 @@ const SEAT: [f32; 3] = [0.35, 0.3, 0.55];
 
 fn main() -> Result<(), String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let (csv, out, ranged) = match &args[..] {
-        [csv, out] => (csv, out, false),
-        [csv, out, flag] if flag == "--ranged" => (csv, out, true),
-        _ => return Err("usage: crash EMITS.csv OUT.wav [--ranged]".into()),
-    };
+    let [csv, out] = &args[..] else { return Err("usage: crash EMITS.csv OUT.wav".into()) };
     // Each emit's time and hit, and the car's speed at it.
     let mut emits = Vec::new();
     for line in std::fs::read_to_string(csv).map_err(|e| format!("{csv}: {e}"))?.lines() {
@@ -32,9 +27,7 @@ fn main() -> Result<(), String> {
         emits.push((*t, CarDamage { code: 0, kind: 2, index: 0, force: *force, at: [*x, *y, *z] }, *speed));
     }
     let bank = CarBank::embedded()?;
-    let gains = rbr_sound::car::Gains::default();
-    let layers = if ranged { [0; 4] } else { std::array::from_fn(|k| bank.crash[k].len()) };
-    let mut impacts = Impacts::new(gains.ranged, bank.ranged.len()).with_crash(layers);
+    let mut impacts = Impacts::new(std::array::from_fn(|k| bank.crash[k].len()));
     let mut mixer = Mixer::new(&bank, RATE, rbr_sound::Volumes::default());
     let spec =
         hound::WavSpec { channels: 2, sample_rate: RATE, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
@@ -56,12 +49,7 @@ fn main() -> Result<(), String> {
             seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
             seed >> 8
         });
-        for c in &commands {
-            match c {
-                Command::Shot { shot: Shot::Ranged(_), .. } | Command::Crash { .. } => played += 1,
-                _ => {}
-            }
-        }
+        played += commands.iter().filter(|c| matches!(c, Command::Crash { .. })).count();
         mixer.apply(&commands);
         mixer.render(&mut block);
         for &s in block.iter().flatten() {

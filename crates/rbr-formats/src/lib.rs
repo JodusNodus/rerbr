@@ -29,8 +29,7 @@
 //! and `sga` the `SGA` controller bindings; see `notes/formats.md` "Characters". `lua` parses the character scripts that load
 //! and drive them (`notes/renderer.md` "Characters").
 //!
-//! Sound: `audio` reads `Root/audio.dat` and the audio inis, `eng` the engine sound banks; see
-//! `notes/formats.md` "Audio" and `notes/formats.md` "Audio". `fmod` reads the FMOD Studio banks of car packs
+//! Sound: `audio` reads `Root/audio.dat` (`notes/formats.md` "Audio"). `fmod` reads the FMOD Studio banks of car packs
 //! (`AudioFMOD/<name>.bank`): their recordings and their events' parameter sheets (`notes/formats.md` "Audio").
 //!
 //! `stage_files` finds a stage's files, retail (`Maps/track-54_E.*`) or in a folder of its own; `rsf` reads the
@@ -79,7 +78,6 @@ pub mod data;
 pub mod dds;
 pub mod dls;
 pub mod embedded;
-pub mod eng;
 pub mod exe_data;
 pub mod fmod;
 pub mod fmod_ini;

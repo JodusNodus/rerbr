@@ -2,7 +2,7 @@
 
 ![The cockpit of our Ford Sierra RS Cosworth 4x4 sliding through the rocks of El Condor past the crowd in low sun](docs/clips/condor-sideways-cockpit.webp)
 
-Reimplementation of Richard Burns Rally 1.02 with NGP 7 physics. Not a mod, not a repackage, an actual rewrite from scratch. Everything you know and love, enhanced. It starts on its own: the launcher downloads our own cars and a stage to drive them on. It also plays what you give it: a RallySimFans or other RBR install, the game's disc image, or stages and cars you add one by one.
+Reimplementation of Richard Burns Rally for the next era of rally sims. Not a mod, not a repackage, an actual rewrite from scratch. Everything you know and love, enhanced. It starts on its own: the launcher downloads our own cars and a stage to drive them on. It also plays what you give it: a RallySimFans or other RBR install, the game's disc image, or stages and cars you add one by one.
 
 ## Why
 

@@ -71,6 +71,18 @@ explain why the old extrapolation was replaced.
 
 ### Isolating a tyre change
 
+For the [wetness sweep](../notes/tyre-realism.md#speed-wetness-and-standing-water) the full
+wets' lateral and longitudinal adhesion increase by the fraction 0.075 d(1 + d)/2, with d the
+shared damp weight. It peaks at wetness 0.25 and vanishes at both endpoints. The hard-ground
+brush uses the same longitudinal adhesion for braking and drive. It takes sliding friction on
+both axes from `brake × locked`, so the grip table divides the locked ratio by the adhesion
+factor. The brush still blends in a little adhesion at full slip.
+
+In [the rig example](../crates/rerbr-car-physics/examples/tyre_rain.rs) `uncorrected` removes
+the tyre-specific adjustment, `lateral` keeps the 0.1.60 side correction alone and the `x`
+trials vary longitudinal adhesion while retaining that same side curve. The `both` trials
+apply the indicated percentage to both axes on a copy of the dry-pattern tyre.
+
 Start with the same tyre size, load, camber, pressure, tread state, speed and road. Sweep steering
 slip and braking slip separately, then together. Compare initial slope, peak, 15° and 30° falloff,
 locked force and aligning moment. Repeat at low and high load. Hold dry and saturated endpoints
@@ -80,6 +92,10 @@ For a flat-road reference, sum independent wheel peaks at the chosen Fz values a
 vehicle weight. State whether the loads include aero. This is a reference for those loads and
 conditions. A stage can have different normal loads, camber, slope, banking, surface and line.
 An apparent excess in GPS acceleration warrants checking those inputs before changing grip.
+The [WRC comparisons](../notes/tyre-realism.md#checking-the-road-assumption) vary the road
+with the same tyres, then look for excess on two passes of the same bend with two GPS methods.
+At [Puhoi](../notes/tyre-realism.md#banking-at-puhoi), compare the inward slope needed to
+remove that excess with independent terrain surveys. Check for verges before using a cross-section.
 An apparent shortfall in a steering ramp may come from the front axle saturating first. Compare
 front and rear use, steering, speed, slip and wheel loads before changing the tyre.
 
@@ -91,7 +107,7 @@ front and rear use, steering, speed, slip and wheel loads before changing the ty
 | Steering | Steering linkage and tyre moments determine rack torque. Changing feedback changes the output to the wheel. | [Steering torque](../crates/rerbr-car-physics/tests/validation_steer_torque.rs), [live feedback](../crates/rbr-standalone/src/physics/physical/ffb.rs), [driver controls](force-feedback.md) |
 | [Brakes](../crates/rerbr-car-physics/src/brakes.rs) | Pressure × effective area gives force. Radius and pad friction turn it into torque. Heating power is the magnitude of brake torque × angular speed in W. Convection and radiation cool the disc. | [Repeated stops and descents](../crates/rerbr-car-physics/tests/validation_brakes.rs). Separate pad fade from a falling tyre limit. |
 | [Driveline](../crates/rerbr-car-physics/src/driveline/mod.rs) | Ratios map shaft speeds and torques. Efficiency acts in the direction of power flow. [Differential coupling](../crates/rerbr-car-physics/src/driveline/diff.rs) depends on type, preload, power and coast settings or maps. | [Driveline tests](../crates/rerbr-car-physics/tests/validation_driveline.rs), [setup effects](../notes/physical-setup.md). Compare wheel speeds and input torque before blaming tyre slip. |
-| [Engine](../crates/rbr-engine/src/realistic.rs) | The full-load curve constrains steady torque. Airflow, turbo speed, engine control and friction determine the transient. Shaft power in W is torque in N·m × speed in rad/s. | [Engine response](../crates/rerbr-car-physics/tests/engine_response.rs), [bench evidence](../notes/engine-model.md#against-measured-engines). Partial throttle has fewer constraints. |
+| [Engine](../crates/rbr-engine/src/realistic.rs) | The full-load curve constrains steady torque at 20 °C and 101325 Pa. At fixed pressures, [cylinder air mass](../notes/engine-model.md#intake-temperature) varies as 1/√T (K) without a simulated turbo. Airflow, turbo speed, engine control and friction determine the transient. Shaft power in W is torque in N·m × speed in rad/s. | [Engine response](../crates/rerbr-car-physics/tests/engine_response.rs), [bench evidence](../notes/engine-model.md#against-measured-engines). Partial throttle has fewer constraints. |
 | [Aero](../crates/rerbr-car-physics/src/aero.rs) | Along each axis drag is −½ρ CdA v\|v\|. Axle downforce scales with density and forward speed squared. Density is in kg/m³ and area in m². | [Air tests](../crates/rerbr-car-physics/tests/air.rs), [aero estimates](../notes/physical-realism.md#aerodynamics). Check the source of the front downforce before applying any pack correction. |
 | [Damage](../crates/rerbr-car-damage/src/lib.rs) | Contacts feed impact zones and wheel loads. Leaks, bent parts, heat and drivetrain failures feed back into the car. | [Effects tests](../crates/rerbr-car-physics/tests/damage_effects.rs), [damage evidence](../notes/physical-damage-review.md). Compare contact geometry before adjusting a failure threshold. |
 

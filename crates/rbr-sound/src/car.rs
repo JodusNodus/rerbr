@@ -1,13 +1,13 @@
-//! The car's sounds from one physics step's inputs (`rbr_recording::sound`), as voice commands: the engine voice
-//! (`CCarSound::M6a0` 0x4b06a0), the gear and diff whine (`CCarSound::Me510` 0x4ae510, `E31Transmission::Vf08`
+//! The car's sounds from one physics step's inputs (`rbr_recording::sound`), as voice commands: the gear and diff whine (`CCarSound::Me510` 0x4ae510, `E31Transmission::Vf08`
 //! 0x4d2fe0), the turbo whistle and the blow-off valve (`CCarSound::Vf08` 0x4b0b50, `CalcVol` 0x4ac8c0). Pure: the
 //! gains and pitches per step, no audio. rbr-recomp `notes/sound.md` sections 4 and 5.
 
-use rbr_recording::car::{CarState, Gears};
+use rbr_recording::car::{CarState, Engine, Gears};
 
-use crate::engine::EngineNoise;
 use crate::voice::{Command, Loop, Repeat, Shot};
 
+/// rad/s to rpm (0x7319a4).
+pub const RPM_PER_RAD_S: f32 = 9.549_296;
 /// `1 / (2 pi)` (0x731b1c).
 const INV_TAU: f32 = 0.159_154_94;
 /// Gear and diff whine pitch per tooth-revolution per second (0x731b18, 0x731b14), and the pitch clamp (0x72ccc0,
@@ -15,6 +15,8 @@ const INV_TAU: f32 = 0.159_154_94;
 const GEAR_PITCH: f32 = 0.000_674_763_8;
 const DIFF_PITCH: f32 = 0.001_349_527_6;
 const PITCH_RANGE: (f32, f32) = (0.125, 4.0);
+/// The whines' level at full load (1.02's `EngineTransmission` and `TransmissionDiff` amps).
+const WHINE_GAIN: f32 = 0.35;
 /// Whine volumes below this are silent.
 const QUIET: f32 = 0.001;
 /// Ours: a coast whine off the throttle while the gearbox turns (at least [`COAST`] of full load, gone below
@@ -29,9 +31,11 @@ const OUTSIDE_WHINE: f32 = 0.35;
 pub(crate) const GEAR_CHANGE: f32 = 0.001;
 /// The gear-change click's volume factor.
 const GEAR_CHANGE_GAIN: f32 = 0.9;
-/// Turbo volume per turbo speed times boost, its silence threshold, and pitch per turbo speed.
+/// Turbo volume per turbo speed times boost, its silence threshold, its level (1.02's `Turbo` amp), and pitch per turbo
+/// speed.
 const TURBO_VOLUME: f32 = 7.692_3e-5;
 const TURBO_QUIET: f32 = 0.01;
+const TURBO_GAIN: f32 = 0.2;
 const TURBO_PITCH: f32 = 0.0004;
 /// The blow-off valve arms when the turbo flow is above twice the last step's (0x72ad94), the flow capped at 0.6
 /// (0x72f684), and plays at `min(flow * 1.6667, 1)` (0x7319d0) on the next frame. 1.02 then plays it again each time
@@ -46,66 +50,9 @@ const BLOW_OFF_OFF: f32 = 0.1;
 /// load words jump by a quarter to a half of their level from step to step and would make the whine warble.
 const WHINE_SMOOTH: f32 = 0.04;
 
-/// The volumes the gains multiply: the `audio.ini` amps and the `Ingame.ini` `SOUNDDEF` volumes.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Gains {
-    /// `SOUNDDEF::EXHAUST` volume times the `Engine` amp.
-    pub engine: f32,
-    /// `SOUNDDEF::TRANSMISSION` volume times the `EngineTransmission` and `TransmissionDiff` amps.
-    pub gearbox: f32,
-    pub diff: f32,
-    /// `SOUNDDEF::BLOWOFFVALVE` volume times the `Turbo` and `BlowOffValve` amps.
-    pub turbo: f32,
-    pub blow_off: f32,
-    /// `SOUNDDEF::TIRE` volume times the `GravelParticles` amp.
-    pub tyre: f32,
-    /// The `Offtrack` amp.
-    pub offroad: f32,
-    /// `SOUNDDEF::RANGED` volume times the `Impacts` amp.
-    pub ranged: f32,
-    /// The `Squeeks`, `Suspension` and `DriveShaftBroken` amps.
-    pub squeak: f32,
-    pub suspension: f32,
-    pub drive_shaft: f32,
-    /// `SOUNDDEF::EXHAUSTPOP` volume times the `Pop`, `ExhaustPop` and `Bang` amps.
-    pub pop: f32,
-    pub exhaust_pop: f32,
-    pub bang: f32,
-    /// The `Enginefire` amp.
-    pub fire: f32,
-    /// `SOUNDDEF::EXHAUST` volume times the `Engine` and `EnviormentalReflections` amps (`CCarSound::Vf04`: the
-    /// reflection voices take the master's amp 13 times the engine voice's volume `+0x1d8`).
-    pub reflections: f32,
-}
-
-impl Default for Gains {
-    /// The retail values.
-    fn default() -> Self {
-        Gains {
-            engine: 1.0,
-            gearbox: 0.35,
-            diff: 0.35,
-            turbo: 0.2,
-            blow_off: 1.0,
-            tyre: 1.0,
-            offroad: 1.0,
-            ranged: 1.0,
-            squeak: 1.0,
-            suspension: 1.0,
-            drive_shaft: 1.0,
-            pop: 0.5,
-            exhaust_pop: 0.5,
-            bang: 0.5,
-            fire: 1.0,
-            reflections: 1.0,
-        }
-    }
-}
-
 /// What the car's sound keeps between steps.
 #[derive(Debug, Clone, Default)]
 pub struct Car {
-    pub gains: Gains,
     /// The gearbox has synchromesh ([`synchro`]): its whine is quiet.
     pub synchro: bool,
     /// The last step's turbo flow (`+0x418bc`).
@@ -124,15 +71,9 @@ pub struct Car {
     pub gear_click: Option<(f32, f32)>,
     /// Steps since the start, for the 10-step fade-in of `CalcVol`.
     steps: u32,
-    /// The left and right door are off the car (`+0x41a9c`, `+0x41aa0`): the reflections let the engine through.
-    pub doors_off: [bool; 2],
 }
 
 impl Car {
-    pub fn new(gains: Gains) -> Car {
-        Car { gains, ..Car::default() }
-    }
-
     /// The commands for one step's inputs, with the camera in the car or not (`g_8d5338[0x41bb]`).
     /// `frame`: a game frame runs in this step (the blow-off's `Mcad0`).
     pub fn step(&mut self, car: &CarState, inside: bool, frame: bool) -> Vec<Command> {
@@ -140,9 +81,7 @@ impl Car {
         self.steps = (self.steps + 1).min(10);
         let fade = self.steps as f32 * 0.1;
         let inside_gain = if inside { 1.0 } else { 0.0 };
-        let mut out = vec![Command::Engine(EngineNoise::of(&car.engine)), Command::Inside(inside)];
-        out.push(Command::Gain { voice: Loop::Engine, gain: self.gains.engine * fade });
-        out.push(Command::Reflections { gain: self.gains.reflections * fade, doors_off: self.doors_off });
+        let mut out = vec![Command::Inside(inside)];
 
         let (gearbox, final_drive) = (&car.driveline.gearbox, &car.driveline.final_drive);
         let pitch = |gears: &Gears, factor| whine_pitch(gears.teeth as f32 * gears.speed * INV_TAU, factor);
@@ -163,18 +102,14 @@ impl Car {
         let whine = gears * fade * if inside { inside_gain } else { OUTSIDE_WHINE };
         out.push(Command::Loop {
             voice: Loop::Gearbox,
-            gain: quiet(gear_load * self.gains.gearbox) * whine,
+            gain: quiet(gear_load * WHINE_GAIN) * whine,
             pitch: gear_pitch,
         });
-        out.push(Command::Loop {
-            voice: Loop::Diff,
-            gain: quiet(diff_load * self.gains.diff) * whine,
-            pitch: diff_pitch,
-        });
+        out.push(Command::Loop { voice: Loop::Diff, gain: quiet(diff_load * WHINE_GAIN) * whine, pitch: diff_pitch });
         let (threshold, click) = self.gear_click.unwrap_or((GEAR_CHANGE, GEAR_CHANGE_GAIN));
         let change = car.driveline.shift > threshold;
         if change && !self.gear_change && inside {
-            out.push(Command::Shot { shot: Shot::GearChange, gain: click * fade });
+            out.push(Command::GearClick { gain: click * fade });
         }
         self.gear_change = change;
 
@@ -187,7 +122,7 @@ impl Car {
         }
         out.push(Command::Loop {
             voice: Loop::Turbo,
-            gain: turbo * self.gains.turbo * fade,
+            gain: turbo * TURBO_GAIN * fade,
             pitch: car.engine.turbo_speed * TURBO_PITCH,
         });
         let mut flow = car.engine.blow_off;
@@ -206,7 +141,7 @@ impl Car {
                 self.openings += 1;
                 out.push(Command::Effect {
                     shot: Shot::BlowOff(self.openings),
-                    gain: volume * self.gains.blow_off * fade,
+                    gain: volume * fade,
                     pitch: 1.0,
                     repeat: Repeat::IfIdle,
                 });
@@ -214,6 +149,11 @@ impl Car {
         }
         out
     }
+}
+
+/// The engine stands still: under its low rpm, where the original's engine voice stops (`CCarSound::M6a0` 0x4b06a0).
+pub fn engine_stopped(engine: &Engine) -> bool {
+    engine.speed * RPM_PER_RAD_S < engine.min_rpm
 }
 
 /// Whether the car spec at `path` says its gearbox has synchromesh; a car that does not say keeps the dog box's whine.
@@ -241,7 +181,7 @@ fn whine_pitch(rate: f32, factor: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rbr_recording::car::{Driveline, Engine};
+    use rbr_recording::car::Driveline;
 
     fn state() -> CarState {
         // Full throttle: no coast whine.
@@ -268,29 +208,29 @@ mod tests {
 
     #[test]
     fn whine_follows_shaft_speed_teeth_and_load() {
-        let mut car = Car::new(Gains::default());
+        let mut car = Car::default();
         for _ in 0..10 {
             car.step(&state(), true, true);
         }
         let commands = car.step(&state(), true, true);
         let (gain, pitch) = find(&commands, Loop::Gearbox);
         assert!((pitch - 30.0 * 200.0 * INV_TAU * GEAR_PITCH).abs() < 1e-6);
-        assert!((gain - 0.5 * 0.35).abs() < 1e-6);
+        assert!((gain - 0.5 * WHINE_GAIN).abs() < 1e-6);
         let (gain, pitch) = find(&commands, Loop::Diff);
         assert!((pitch - 10.0 * 100.0 * INV_TAU * DIFF_PITCH).abs() < 1e-6);
-        assert!((gain - 0.35).abs() < 1e-6);
+        assert!((gain - WHINE_GAIN).abs() < 1e-6);
         let outside = car.step(&state(), false, true);
-        assert!((find(&outside, Loop::Gearbox).0 - 0.5 * 0.35 * OUTSIDE_WHINE).abs() < 1e-6);
+        assert!((find(&outside, Loop::Gearbox).0 - 0.5 * WHINE_GAIN * OUTSIDE_WHINE).abs() < 1e-6);
     }
 
     #[test]
     fn the_dog_box_whines_off_the_throttle_while_it_turns() {
-        let mut car = Car::new(Gains::default());
+        let mut car = Car::default();
         let mut s = state();
         s.engine.throttle = 0.0;
         s.driveline.gearbox.load = 0.0;
         let commands = (0..11).map(|_| car.step(&s, true, true)).last().unwrap();
-        assert!((find(&commands, Loop::Gearbox).0 - COAST * 0.35).abs() < 1e-6);
+        assert!((find(&commands, Loop::Gearbox).0 - COAST * WHINE_GAIN).abs() < 1e-6);
         // Stopped, it fades out through the smoothing.
         s.driveline.gearbox.speed = 0.0;
         let gain = |car: &mut Car| find(&car.step(&s, true, true), Loop::Gearbox).0;
@@ -300,17 +240,17 @@ mod tests {
 
     #[test]
     fn a_synchro_box_whines_quietly_on_and_off_the_throttle() {
-        let mut car = Car { synchro: true, ..Car::new(Gains::default()) };
+        let mut car = Car { synchro: true, ..Car::default() };
         let mut s = state();
         let last = |car: &mut Car, s: &CarState| {
             let commands = (0..100).map(|_| car.step(s, true, true)).last().unwrap();
             [Loop::Gearbox, Loop::Diff].map(|voice| find(&commands, voice).0)
         };
         let [gear, diff] = last(&mut car, &s);
-        assert!((gear - 0.5 * 0.35 * SYNCHRO).abs() < 1e-6 && (diff - 0.35 * SYNCHRO).abs() < 1e-6);
+        assert!((gear - 0.5 * WHINE_GAIN * SYNCHRO).abs() < 1e-6 && (diff - WHINE_GAIN * SYNCHRO).abs() < 1e-6);
         s.engine.throttle = 0.0;
         s.driveline.gearbox.load = 0.0;
-        assert!((last(&mut car, &s)[0] - COAST * 0.35 * SYNCHRO).abs() < 1e-6);
+        assert!((last(&mut car, &s)[0] - COAST * WHINE_GAIN * SYNCHRO).abs() < 1e-6);
     }
 
     #[test]
@@ -328,9 +268,10 @@ mod tests {
     fn an_engine_under_its_low_rpm_stops() {
         let mut slow = state();
         slow.engine.min_rpm = 3000.0;
-        let commands = Car::new(Gains::default()).step(&slow, true, true);
-        // 300 rad/s is 2865 rpm, below the low rpm of 3000.
-        assert!(commands.iter().any(|c| matches!(c, Command::Engine(e) if e.stopped && e.target_rpm == 3000)));
+        // 300 rad/s is 2865 rpm.
+        assert!(engine_stopped(&slow.engine));
+        slow.engine.min_rpm = 2800.0;
+        assert!(!engine_stopped(&slow.engine));
     }
 
     #[test]
@@ -341,14 +282,14 @@ mod tests {
 
     #[test]
     fn the_gains_fade_in_over_ten_steps() {
-        let mut car = Car::new(Gains::default());
-        let first = car.step(&state(), true, true);
-        assert!(first.contains(&Command::Gain { voice: Loop::Engine, gain: 0.1 }));
+        let mut car = Car::default();
+        let gains: Vec<f32> = (0..11).map(|_| find(&car.step(&state(), true, true), Loop::Diff).0).collect();
+        assert!((gains[0] - 0.1 * WHINE_GAIN).abs() < 1e-6 && gains[8] < gains[9] && gains[9] == gains[10]);
     }
 
     #[test]
     fn turbo_and_blow_off() {
-        let mut car = Car::new(Gains::default());
+        let mut car = Car::default();
         let mut s = state();
         (s.engine.turbo_speed, s.engine.boost, s.engine.blow_off) = (10_000.0, 1.0, 0.1);
         let first = car.step(&s, true, true);
@@ -370,11 +311,10 @@ mod tests {
 
     #[test]
     fn a_gear_change_clicks_once() {
-        let mut car = Car::new(Gains::default());
+        let mut car = Car::default();
         let mut s = state();
         s.driveline.shift = 1.0;
-        let clicks =
-            |c: &[Command]| c.iter().filter(|c| matches!(c, Command::Shot { shot: Shot::GearChange, .. })).count();
+        let clicks = |c: &[Command]| c.iter().filter(|c| matches!(c, Command::GearClick { .. })).count();
         assert_eq!(clicks(&car.step(&s, true, true)), 1);
         assert_eq!(clicks(&car.step(&s, true, true)), 0);
     }

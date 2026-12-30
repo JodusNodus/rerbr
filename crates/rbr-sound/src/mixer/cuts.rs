@@ -1,4 +1,4 @@
-//! An engine whose control unit drops single firings, on its rev limiter or its launch control (`crate::cabin`'s switch,
+//! An engine whose control unit drops single firings, on its rev limiter or its launch control (`crate::cabin`,
 //! ours): the loops play every firing, so the missing ones are taken out of them here.
 
 use super::struck::Noise;

@@ -1,28 +1,27 @@
 //! ReRBR gameplay sound (`notes/sound.md`) in two layers.
 //!
 //! - pure models that turn one physics step's inputs (`rbr_recording::sound`, the car among them) into voice commands
-//!   ([`voice`]): the granular engine ([`engine`]: rpm slew, bank choice, crossfade, grains, the renderer), the gear
-//!   and diff whine, the turbo and the blow-off valve ([`car`]), the tyre loops and off-road rattles ([`tyre`]), the
+//!   ([`voice`]): the engine's bank ([`fmod`]: the car's own or a default one, [`default_bank`]), the gear and diff
+//!   whine, the turbo and the blow-off valve ([`car`]), the tyres' squeal, water, stones and off-road rattles ([`tyre`]), the
 //!   impacts ([`impact`]), the tyres on grass and the vegetation against the body (ours, [`verge`]), the
 //!   suspension's squeaks and knocks ([`suspension`]), the broken driveshaft's clunks ([`driveshaft`]), the exhaust
 //!   pops, bangs and the engine fire ([`exhaust`]), the co-driver's countdown and damage calls ([`codriver`]) and
 //!   a co-driver pack's pace notes ([`custom_codriver`]), the wind, birds, siren and rain around the car
-//!   ([`world`]), and the
-//!   rescue helicopter, bird hit and rally incident ([`scripted`]); [`Models`] runs them all on one step's [`Inputs`]
-//!   and the camera's [`Scene`];
-//! - the backend: the [`mixer`] plays the commands (engine stream, loops, one-shots, the in-car low-pass, the car
+//!   ([`world`]), the rescue helicopter, bird hit and rally incident ([`scripted`]), and the car as a rally car
+//!   sounds from its seat ([`cabin`]); [`Models`] runs them all on one step's [`Inputs`] and the camera's [`Scene`];
+//! - the backend: the [`mixer`] plays the commands (the engine's bank, loops, one-shots, the in-car low-pass, the car
 //!   voices' distance from the camera) into stereo frames, and [`device`] sends them to the audio output through
 //!   cpal.
 //!
-//! The embedded set adds the extras ([`extras`], the sounds 1.02 has no voice for, one table) played by the
-//! cues ([`cues`], pure rules per part of the drive), which read the step and the frame's [`Context`] ([`context`]:
-//! what the host sees of the car and the stage, set once a frame with [`Player::set_context`]).
+//! Every sample is our own ([`data::CarBank`]), but for the rally school's speech, a car's FMOD bank and a co-driver
+//! pack, which the player installs. The extras ([`extras`], the sounds 1.02 has no voice for, one table) are played by
+//! the cues ([`cues`], pure rules per part of the drive), which read the step and the frame's [`Context`]
+//! ([`context`]: what the host sees of the car and the stage, set once a frame with [`Player::set_context`]).
 //!
-//! The sound is NGP 7.4.778's: the models take NGP's patches of the 1.02 sound code:
-//! the engine voice's low rpm and the whine caps from NGP.dll ([`car`], [`exhaust`]), the tyres' second surface, road
-//! list and skid threshold ([`tyre::wheel`]), the max distances NGP's fix of `E30DXSound` +0x74 gives (1.02's sets the
-//! min: `world::DEFAULT_MAX_DISTANCE`), and the damper's and the fire's damage calls the right way round. NGP's FMOD
-//! sound is modelled only for a car with a bank ([`fmod`]); our own cars' engine loops ([`loop_bank`]) play as one.
+//! When a sound plays began as NGP 7.4.778's: the models take NGP's patches of the 1.02 sound code: the whine caps from
+//! NGP.dll ([`car`], [`exhaust`]), the tyres' second surface, road list and skid threshold ([`tyre::wheel`]), the max
+//! distances NGP's fix of `E30DXSound` +0x74 gives (1.02's sets the min: `world::DEFAULT_MAX_DISTANCE`), and the
+//! damper's and the fire's damage calls the right way round.
 //!
 //! [`Player`] puts them together for a live drive; the `rbr-sound` binary renders a recorded drive to a WAV. The
 //! menus' music and service park ambience are [`menu`], with their own mixer and player.
@@ -39,11 +38,11 @@ pub mod default_bank;
 pub mod device;
 pub mod driveshaft;
 pub mod effects;
-pub mod engine;
 pub mod exhaust;
 pub mod extras;
 mod flat;
 pub mod fmod;
+mod grind;
 pub mod impact;
 pub mod loop_bank;
 mod mechanical;
@@ -53,6 +52,7 @@ pub mod places;
 mod posted;
 pub mod preview;
 pub mod reflections;
+mod rng;
 pub mod scripted;
 pub mod suspension;
 pub mod tyre;
@@ -76,15 +76,16 @@ use crate::custom_codriver::CustomCoDriver;
 use crate::data::CarBank;
 use crate::driveshaft::DriveShafts;
 use crate::effects::Effects;
-use crate::engine::{EngineNoise, Rng};
 use crate::exhaust::Exhaust;
 use crate::flat::Flats;
 use crate::fmod::FmodCar;
+pub use crate::grind::Grind;
 use crate::impact::Impacts;
 use crate::mixer::stage::Stage;
 use crate::mixer::{Listening, Mixer};
 use crate::places::{Placer, Points};
 use crate::posted::Fed;
+use crate::rng::Rng;
 pub use crate::scripted::Events;
 use crate::scripted::Scripted;
 use crate::suspension::Suspension;
@@ -95,8 +96,6 @@ pub use crate::volumes::{Lever, Volumes};
 use crate::world::World;
 pub use crate::world::{Scene, Sky, Sphere};
 
-/// The H-shifter's grind gain: the sample at full volume.
-const GRIND_GAIN: f32 = 1.0;
 /// The physics step, seconds.
 const STEP: f32 = rbr_recording::STEP_SECONDS;
 /// The pause after each word while the race clock is not running (`E31Speech::Vf08` 0x4d2e30: 0x7354e8 when the
@@ -130,14 +129,10 @@ pub struct Models {
     pub world: World,
     pub scripted: Scripted,
     pub effects: Effects,
-    /// The car's FMOD bank, playing instead of the 1.02 engine, turbo and transmission voices (`fmod`, ours).
-    /// A car without its own bank gets the default engine bank here instead (`default_bank`).
-    pub fmod: Option<FmodCar>,
-    /// The extras' cues (ours, [`cues`]); `None` without their recordings (`CarBank::install_only`, the pure 1.02 bank), so
-    /// nothing of them is commanded.
-    pub cues: Option<Cues>,
-    /// The car sounds as a rally car recorded (ours, [`cabin`]): always in the game, off for 1.02's own sound to compare it with.
-    pub cabin: bool,
+    /// The engine: the car's FMOD bank, or the default one for its engine ([`default_bank`]).
+    pub fmod: FmodCar,
+    /// The extras' cues (ours, [`cues`]).
+    cues: Cues,
     idle: cabin::idle::Idle,
     flats: Flats,
     /// The car's engine by its spec, whose limiter the rally cabin's sound has; `None` without one.
@@ -156,31 +151,23 @@ pub struct Models {
 }
 
 impl Models {
-    /// The car's models on a stage with weather `sky` and table-6 spheres `spheres`.
-    pub fn new(bank: &CarBank, sky: Sky, spheres: Vec<Sphere>) -> Models {
-        let g = bank.gains;
+    /// The models of a car with the engine `fmod` on a stage with weather `sky` and table-6 spheres `spheres`.
+    pub fn new(bank: &CarBank, fmod: FmodCar, sky: Sky, spheres: Vec<Sphere>) -> Models {
         Models {
-            car: Car::new(g),
-            tyres: Tyres::new(g.tyre, g.offroad, bank.grus.len()),
+            car: Car::default(),
+            tyres: Tyres::new(bank.grus.len()),
             verges: Verges::default(),
-            impacts: Impacts::new(g.ranged, bank.ranged.len()).with_crash(std::array::from_fn(|k| bank.crash[k].len())),
-            suspension: Suspension::new(
-                [g.squeak, g.suspension, g.ranged],
-                [bank.squeaks.len(), bank.bottomings.len(), bank.ranged.len()],
-            ),
-            drive_shafts: DriveShafts::new(g.drive_shaft, bank.drive_shafts.len()),
-            exhaust: Exhaust::new(
-                [g.exhaust_pop, g.pop, g.bang, g.fire],
-                [bank.exhaust_pops.len(), bank.pops.len(), bank.bangs.len()],
-            ),
+            impacts: Impacts::new(std::array::from_fn(|k| bank.crash[k].len())),
+            suspension: Suspension::new([bank.squeaks.len(), bank.bottomings.len(), bank.ranged.len()]),
+            drive_shafts: DriveShafts::new(bank.drive_shafts.len()),
+            exhaust: Exhaust::new([bank.exhaust_pops.len(), bank.pops.len(), bank.bangs.len()]),
             codriver: CoDriver::default(),
             custom: None,
-            world: World::new(bank.world_gains, sky, spheres),
-            scripted: Scripted::new(bank.scripted_gains),
-            effects: Effects::new(bank.effect_gains, bank.dog_rings.len()),
-            fmod: None,
-            cues: (!bank.extras.is_empty()).then(Cues::default),
-            cabin: false,
+            world: World::new(sky, spheres),
+            scripted: Scripted::default(),
+            effects: Effects::new(bank.dog_rings.len()),
+            fmod,
+            cues: Cues::default(),
             flats: Flats::default(),
             idle: cabin::idle::Idle::default(),
             engine: None,
@@ -219,18 +206,14 @@ impl Models {
         let mut out = self.world.step(scene, STEP, || rng.rand());
         self.placer.layout(scene, &car.wheels);
         out.push(Command::Places(self.placer.step(scene, &inputs.impacts)));
-        // A door stays off once it has come off (DET1 leaves out a sleeping part).
-        self.car.doors_off = std::array::from_fn(|i| self.car.doors_off[i] || inputs.doors_off[i]);
         // A game frame in this step (at most one: a step is shorter than a frame).
         self.frame += STEP * tyre::FRAME_RATE;
         let frame = self.frame >= 1.0;
         if frame {
             self.frame -= 1.0;
         }
-        self.car.gear_click = self.fmod.as_ref().and_then(FmodCar::gear_click);
+        self.car.gear_click = self.fmod.gear_click();
         out.extend(self.car.step(car, inside, frame));
-        // The loop bank carries no turbo, so the retail turbo loop and blow-off valve keep playing (the one turbo
-        // source; ours). The whine, the exhaust pops and the reflections keep playing too.
         out.push(Command::Roadside(scene.roadside));
         let car_distance = (0..3).map(|i| (scene.car[i] - scene.listener[i]).powi(2)).sum::<f32>().sqrt();
         out.extend(self.tyres.step(
@@ -238,7 +221,6 @@ impl Models {
             &inputs.splash,
             car.speed,
             STEP,
-            inside,
             (car_distance, scene.listener),
             || rng.rand(),
         ));
@@ -252,13 +234,11 @@ impl Models {
         }
         let (exhaust, fire) = self.exhaust.step(car, inputs.signals.fires, STEP, || rng.rand());
         out.extend(suspension.into_iter().chain(exhaust));
-        let stopped = EngineNoise::of(&car.engine).stopped;
+        let stopped = car::engine_stopped(&car.engine);
         let precipitation = self.world.sky.precipitation;
         out.extend(self.effects.step(car, stopped, inside, precipitation, STEP, || rng.rand()));
-        if let Some(cues) = &mut self.cues {
-            let (impacts, context, sky) = (&inputs.impacts[..], &self.context, self.world.sky);
-            out.extend(cues.step(&cues::Step { car, impacts, scene, context, sky, dt: STEP }));
-        }
+        let (impacts, context, sky) = (&inputs.impacts[..], &self.context, self.world.sky);
+        out.extend(self.cues.step(&cues::Step { car, impacts, scene, context, sky, dt: STEP }));
         calls.extend(fire);
         calls.iter_mut().for_each(|c| *c = ngp_call(*c));
         out.extend(self.codriver.step(car, inputs.signals.speech, inputs.countdown));
@@ -270,45 +250,36 @@ impl Models {
             out.push(Command::Frame);
         }
         out.push(Command::SpeechGap(if inputs.race_time.is_some_and(|t| t <= 0.0) { SPEECH_GAP } else { 0.0 }));
-        if let Some(fmod) = &mut self.fmod {
-            fmod.model_pop = self.exhaust.model_pop;
-            out.retain(|c| !fmod.replaces(c));
-            out.iter_mut().for_each(|c| fmod.mute(c));
-            out.push(Command::Gain { voice: voice::Loop::Engine, gain: 0.0 });
-            out.push(Command::Reflections { gain: 0.0, doors_off: self.car.doors_off });
-            // NGP sends the daemon its block in app states 1 and 8 only, not in the start orbit (app state 10), where the
-            // HUD's countdown has not started: its engine is silent there. A rally car idles (ours).
-            let sent = self.cabin || !inputs.countdown.is_some_and(|c| c >= rbr_gameplay::race_clock::COUNTDOWN);
-            let idling = self.engine.as_ref().filter(|_| self.cabin && fmod.in_step);
-            let heard = idling.map(|e| Inputs { car: self.idle.step(car, e.idle_rpm, STEP), ..inputs.clone() });
-            out.extend(fmod.step(heard.as_ref().unwrap_or(inputs), scene, stopped, sent));
+        let fmod = &mut self.fmod;
+        fmod.model_pop = self.exhaust.model_pop;
+        out.retain(|c| !fmod.replaces(c));
+        out.iter_mut().for_each(|c| fmod.mute(c));
+        // Our loops alone idle and hold their limiter by the car's spec: another's bank has its own.
+        let engine = self.engine.as_ref().filter(|_| fmod.in_step);
+        let heard = engine.map(|e| Inputs { car: self.idle.step(car, e.idle_rpm, STEP), ..inputs.clone() });
+        out.extend(fmod.step(heard.as_ref().unwrap_or(inputs), scene, stopped));
+        let mut step = cabin::Step::new(car, self.car.synchro, engine);
+        self.flats.step(&car.wheels, &mut step.wheels, STEP);
+        if inside {
+            out.retain(|c| !cabin::replaces(c));
+            out.iter_mut().for_each(cabin::mute);
         }
-        if self.cabin {
-            // Our loops alone: another's bank has its own limiter.
-            let engine = self.engine.as_ref().filter(|_| self.fmod.as_ref().is_some_and(|f| f.in_step));
-            let mut step = cabin::Step::new(car, self.car.synchro, engine);
-            self.flats.step(&car.wheels, &mut step.wheels, STEP);
-            out.iter_mut().for_each(if inside { cabin::mute } else { cabin::mute_tyres });
-            let mut cabin = Command::Cabin(step);
-            self.fmod.iter().for_each(|f| f.mute(&mut cabin));
-            out.push(cabin);
-        }
+        let mut cabin = Command::Cabin(step);
+        fmod.mute(&mut cabin);
+        out.push(cabin);
         out
     }
 
-    /// A new drive of the stage (a restart): the co-driver's countdown, damage calls and notes start over, the
-    /// doors are back on, and the listener's jump to the start is no Doppler shift.
+    /// A new drive of the stage (a restart): the co-driver's countdown, damage calls and notes start over, and the
+    /// listener's jump to the start is no Doppler shift.
     pub fn restart(&mut self) {
         self.codriver.restart();
         if let Some(custom) = &mut self.custom {
             custom.reset();
         }
-        self.car.doors_off = [false; 2];
         self.flats = Flats::default();
         self.listener = None;
-        if let Some(cues) = &mut self.cues {
-            cues.restart();
-        }
+        self.cues.restart();
     }
 
     /// The commands for the scripted events of a step (the helicopter, bird strikes, the rescue call).
@@ -337,6 +308,8 @@ pub struct Player {
     paused: bool,
     recent: Recent,
     audition: Option<Audition>,
+    /// What the H-shifter is held against ([`grind`]).
+    shift: grind::Shift,
 }
 
 impl Player {
@@ -362,7 +335,7 @@ impl Player {
     }
 
     fn make(
-        engine: FmodCar,
+        mut engine: FmodCar,
         sky: Sky,
         codriver: bool,
         volumes: Volumes,
@@ -370,9 +343,11 @@ impl Player {
     ) -> Result<Player, String> {
         let bank = CarBank::embedded()?;
         let (output, mixer, posted) = output(&bank)?;
-        let mut models = Models::new(&bank, sky, Vec::new());
+        engine.clear_engine();
+        let rate = mixer.lock().map(|fed| fed.mixer.rate()).unwrap_or(44100);
+        let prepared = Mixer::prepare_fmod(engine.loop_waves(), engine.waves.clone(), &engine.buses, rate);
+        let mut models = Models::new(&bank, engine, sky, Vec::new());
         models.codriver.muted = !codriver;
-        models.cabin = true;
         let mut player = Player {
             models,
             mixer,
@@ -385,8 +360,9 @@ impl Player {
             paused: false,
             recent: Recent::default(),
             audition: None,
+            shift: grind::Shift::default(),
         };
-        player.use_fmod(engine);
+        player.swap(prepared, Mixer::swap_fmod);
         player.listen(Listening::default());
         Ok(player)
     }
@@ -411,7 +387,7 @@ impl Player {
     }
 
     /// The car and the stage as the host sees them at a frame (ours, [`Context`]): the water under the wheels, the
-    /// windscreen, the verge, the controls, the damage and the people. The default plays as 1.02 does.
+    /// windscreen, the verge, the controls, the damage and the people.
     pub fn set_context(&mut self, context: Context) {
         self.models.set_context(context);
     }
@@ -475,16 +451,18 @@ impl Player {
             return;
         };
         if self.audition.is_none() {
-            let held = self.mixer.lock().map(|mut fed| {
+            let Ok(held) = self.mixer.lock().map(|mut fed| {
                 fed.catch_up();
                 fed.mixer.clone()
-            });
-            let Ok(held) = held else { return };
+            }) else {
+                return;
+            };
             let Models { custom, rng, .. } = &mut self.models;
             let call = custom.as_mut().map(|c| c.example(|| rng.rand())).unwrap_or_default();
             self.audition = Some(Audition::new(held, &self.recent, call));
+            self.post(&[Command::StopSpeech]);
             // What the drive was saying waits with it, and the grind is the hand's, not a step's.
-            self.post(&[Command::StopSpeech, Command::Loop { voice: voice::Loop::Grind, gain: 0.0, pitch: 1.0 }]);
+            self.grind(None);
             self.show_paused();
         }
         if let Some(stage) = self.audition.as_mut().and_then(|a| a.turned(seconds)) {
@@ -520,15 +498,6 @@ impl Player {
         });
         let old = swapped.ok();
         drop(old);
-    }
-
-    /// Prepare the engine before the first step, outside the mixer lock so the audio callback stays free.
-    fn use_fmod(&mut self, mut car: FmodCar) {
-        car.clear_engine();
-        let rate = self.mixer.lock().map(|fed| fed.mixer.rate()).unwrap_or(44100);
-        let prepared = Mixer::prepare_fmod(car.loop_waves(), car.waves.clone(), &car.buses, rate);
-        self.swap(prepared, Mixer::swap_fmod);
-        self.models.fmod = Some(car);
     }
 
     /// What the player listens on.
@@ -577,10 +546,10 @@ impl Player {
         self.models.custom = Some(custom);
     }
 
-    /// The H-shifter's grind at `pitch` (1 = the sample's rate), or silent.
-    pub fn grind(&mut self, pitch: Option<f32>) {
-        let (gain, pitch) = pitch.map_or((0.0, 1.0), |p| (GRIND_GAIN, p));
-        self.post(&[Command::Loop { voice: voice::Loop::Grind, gain, pitch }]);
+    /// The H-shifter's missed shift, or None when the lever comes off the gear.
+    pub fn grind(&mut self, contact: Option<Grind>) {
+        let commands = self.shift.step(contact);
+        self.post(&commands);
     }
 
     /// Pauses or resumes the sound (the viewer's pause menu): the device fades out and stops asking the mixer, so every voice and
@@ -614,6 +583,30 @@ mod tests {
         [Wheel { contact, strut_velocity: 0.2, ..Wheel::default() }; 4]
     }
 
+    /// The models of a car with the default engine under `sky`.
+    fn models(sky: Sky) -> Models {
+        let engine = default_bank::for_car(&Default::default(), 0).unwrap();
+        Models::new(&CarBank::embedded().unwrap(), engine, sky, Vec::new())
+    }
+
+    fn stones(commands: &[Command]) -> Vec<Command> {
+        commands.iter().filter(|c| matches!(c, Command::Hit { shot: voice::Shot::Grus(_), .. })).copied().collect()
+    }
+
+    /// The cabin makes the stones in the car: sampled ones, silent, crowded squeaks out of the mixer's sound limit.
+    #[test]
+    fn in_the_car_no_silent_stone_is_sent() {
+        let mut inputs = Inputs::default();
+        inputs.car.wheels = on_gravel(15.0);
+        let sent = |inside| {
+            let mut models = models(Sky::default());
+            let scene = Scene { inside, ..Scene::default() };
+            stones(&(0..600).flat_map(|_| models.step(&inputs, &scene)).collect::<Vec<_>>()).len()
+        };
+        assert!(sent(false) > 0);
+        assert_eq!(sent(true), 0);
+    }
+
     #[test]
     fn the_damper_and_fire_calls_are_swapped_only() {
         assert_eq!([7, 6, 8].map(ngp_call), [6, 7, 8]);
@@ -637,105 +630,58 @@ mod tests {
         assert!(out.iter().flatten().any(|s| s.abs() > 0.01), "silent engine");
     }
 
+    /// The grind does not hang once the lever lets go: the last strikes are over within half a second.
     #[test]
     fn the_built_in_grind_ends_on_release_and_obeys_the_gears_volume() {
         let engine = default_bank::for_car(&Default::default(), 0).unwrap();
         let mut player = Player::offline(engine, 44100, Sky::default(), true, Volumes::default()).unwrap();
-        let mut out = vec![[0.0; 2]; 22050];
-        let mut peak = |player: &mut Player, pitch| {
-            player.grind(pitch);
+        let mut out = vec![[0.0; 2]; 44100];
+        let mut peak = |player: &mut Player, contact| {
+            player.grind(contact);
             player.render(&mut out);
-            out[11025..].iter().flatten().map(|s| s.abs()).fold(0.0f32, f32::max)
+            out[22050..].iter().flatten().map(|s| s.abs()).fold(0.0f32, f32::max)
         };
-        assert!(peak(&mut player, Some(1.0)) > 0.01);
-        assert!(peak(&mut player, None) < 1e-5);
+        let boxes = [Grind::Dog(1.0), Grind::Synchro(1.5)];
+        for contact in boxes {
+            assert!(peak(&mut player, Some(contact)) > 0.01);
+            assert!(peak(&mut player, None) < 1e-5);
+        }
         let mut volumes = Volumes::default();
         volumes[volumes::Lever::Gears] = 0.0;
         player.set_volumes(volumes);
-        assert!(peak(&mut player, Some(1.5)) < 1e-5);
+        for contact in boxes {
+            assert!(peak(&mut player, Some(contact)) < 1e-5);
+        }
     }
 
-    /// The default engine bank plays the engine voice instead of the retail granular one (the retail turbo loop
-    /// keeps playing: the one turbo source), like an FMOD-bank car.
+    /// The loops carry no turbo of their own: the turbo's voice stays beside them, the one turbo source.
     #[test]
-    fn the_default_bank_replaces_the_retail_engine_voice() {
-        let Some(data) = Data::from_env() else {
-            eprintln!("skipping: RBR_DATA is not set");
-            return;
-        };
-        let bank = CarBank::install_only(&data, 0).unwrap();
-        let kind = default_bank::EngineType::I4Turbo;
+    fn the_turbo_plays_beside_the_default_engine() {
+        let bank = CarBank::embedded().unwrap();
+        let engine = default_bank::of_kind(default_bank::EngineType::I4Turbo).unwrap();
         let mut inputs = Inputs::default();
-        inputs.car.engine = Engine {
-            speed: 3000.0 / 9.549_296,
-            throttle: 1.0,
-            turbo_speed: 500.0,
-            boost: 2.0,
-            blow_off: 0.5,
-            ..Engine::default()
-        };
-        let commands = |default: bool| {
-            let mut models = Models::new(&bank, Sky::default(), Vec::new());
-            if default {
-                models.fmod = Some(default_bank::of_kind(kind).unwrap());
-            }
-            (0..12).flat_map(|_| models.step(&inputs, &Scene::default())).collect::<Vec<_>>()
-        };
-        let engine = |c: &[Command]| {
-            c.iter().any(|c| matches!(c, Command::Engine(_)))
-                && c.iter().any(|c| matches!(c, Command::Gain { voice: voice::Loop::Engine, gain } if *gain > 0.0))
-        };
-        let turbo = |c: &[Command]| {
-            c.iter().any(|c| matches!(c, Command::Loop { voice: voice::Loop::Turbo, gain, .. } if *gain > 0.0))
-        };
-        let (without, with) = (commands(false), commands(true));
-        assert!(engine(&without) && turbo(&without), "retail turbo plays without the bank");
-        assert!(!engine(&with) && turbo(&with), "the retail turbo is the one turbo source");
-        // Through the mixer: both audible and finite, the bank a different source.
-        let render = |default: bool| {
-            let mut mixer = Mixer::new(&bank, 44100, Volumes::default());
-            let mut models = Models::new(&bank, Sky::default(), Vec::new());
-            if default {
-                let car = default_bank::of_kind(kind).unwrap();
-                mixer.set_fmod(car.loop_waves(), car.waves.clone(), &car.buses);
-                models.fmod = Some(car);
-            }
-            let mut out = vec![[0.0; 2]; 4410];
-            for chunk in out.chunks_mut(308) {
-                mixer.apply(&models.step(&inputs, &Scene::default()));
-                mixer.render(chunk);
-            }
-            out
-        };
-        let (retail, heard) = (render(false), render(true));
-        assert!(retail.iter().any(|s| s != &[0.0; 2]), "the retail engine is audible");
-        assert_ne!(heard, retail, "the default bank replaces the retail source");
-        assert!(heard.iter().all(|s| s.iter().all(|s| s.is_finite())));
-        let peak = heard.iter().flatten().map(|s| s.abs()).fold(0.0f32, f32::max);
-        assert!(peak > 0.01, "{peak}");
+        inputs.car.engine =
+            Engine { speed: 3000.0 / 9.549_296, throttle: 1.0, turbo_speed: 500.0, boost: 2.0, ..Engine::default() };
+        let mut models = Models::new(&bank, engine, Sky::default(), Vec::new());
+        let commands: Vec<_> = (0..12).flat_map(|_| models.step(&inputs, &Scene::default())).collect();
+        let turbo = |c: &Command| matches!(c, Command::Loop { voice: voice::Loop::Turbo, gain, .. } if *gain > 0.0);
+        assert!(commands.iter().any(turbo));
     }
 
-    /// The engine idles while the camera goes round the car before the countdown, where NGP's falls silent after 0.2 s.
+    /// The engine idles while the camera goes round the car before the countdown.
     #[test]
     fn a_rally_car_idles_before_its_countdown() {
-        let kind = default_bank::EngineType::I4;
         let mut inputs = Inputs { countdown: Some(rbr_gameplay::race_clock::COUNTDOWN), ..Inputs::default() };
         inputs.car.engine.speed = 1000.0 / 9.549_296;
-        let bank = CarBank::embedded().unwrap();
-        let idles = |cabin: bool| {
-            let mut models = Models::new(&bank, Sky::default(), Vec::new());
-            (models.fmod, models.cabin) = (Some(default_bank::of_kind(kind).unwrap()), cabin);
-            let last = (0..100).map(|_| models.step(&inputs, &Scene::default())).last().unwrap();
-            last.iter().any(|c| matches!(c, Command::FmodLoop { gain, .. } if *gain > 0.0))
-        };
-        assert!(idles(true) && !idles(false));
+        let mut models = models(Sky::default());
+        let last = (0..100).map(|_| models.step(&inputs, &Scene::default())).last().unwrap();
+        assert!(last.iter().any(|c| matches!(c, Command::FmodLoop { gain, .. } if *gain > 0.0)));
     }
 
     /// The verge adds its own voices and leaves the stones' timing, samples, gains and pitches as they were: it takes
     /// none of the shared random numbers.
     #[test]
     fn the_verge_keeps_the_stone_hits() {
-        let bank = CarBank::embedded().unwrap();
         // Every wheel on surface 1 (gravel first) at 15 m/s, throwing 2 l/s (a hit every 24 frames, 1.02's rate).
         let mut inputs = Inputs::default();
         inputs.car.speed = 15.0;
@@ -744,7 +690,7 @@ mod tests {
         touches[0] = Some(verge::Touch { id: 3, depth: 0.4, density: 1.0, branches: true, ..Default::default() });
         let verge = verge::Verge { touches, ..Default::default() };
         let run = |with: bool| {
-            let mut models = Models::new(&bank, Sky::default(), Vec::new());
+            let mut models = models(Sky::default());
             (0..600)
                 .flat_map(|step| {
                     // A new frame every other step, off and on the tree.
@@ -755,68 +701,43 @@ mod tests {
                         }
                         models.verges.set(Some(v));
                     }
-                    models.step(&inputs, &Scene::default())
+                    models.step(&inputs, &Scene { inside: false, ..Scene::default() })
                 })
                 .collect::<Vec<_>>()
         };
         let (without, with) = (run(false), run(true));
-        let stones = |c: &[Command]| -> Vec<Command> {
-            c.iter().filter(|c| matches!(c, Command::Hit { shot: voice::Shot::Grus(_), .. })).copied().collect()
-        };
         assert!(!stones(&without).is_empty());
         assert_eq!(stones(&without), stones(&with));
         let grass = |c: &Command| matches!(c, Command::Loop { voice: voice::Loop::Grass, gain, .. } if *gain > 0.0);
         assert!(with.iter().any(grass) && !without.iter().any(grass));
     }
 
-    /// The cues add their own commands and leave every other command as it was: the same drive with them off gives
-    /// the same commands but the extras. The install's bank runs no cue.
+    /// Each part of the drive reaches its cue: the handbrake, a flat tyre, the people beside the road and the rain.
     #[test]
-    fn the_cues_add_the_extras_and_change_nothing_else() {
-        let bank = CarBank::embedded().unwrap();
+    fn the_cues_play_the_extras() {
         let people = [context::Group { role: context::Role::Spectator, at: [30.0, 5.0, 0.0], count: 20 }];
-        let run = |cues: bool| {
-            let mut models = Models::new(&bank, Sky::from_weather(4, 3), Vec::new());
-            assert!(models.cues.is_some());
-            if !cues {
-                models.cues = None;
+        let mut models = models(Sky::from_weather(4, 3));
+        let mut inputs = Inputs::default();
+        let mut commands = Vec::new();
+        for step in 0..2000 {
+            inputs.car.speed = (step as f32 * 0.02).min(30.0);
+            inputs.car.handbrake = f32::from(u8::from(step % 800 > 400));
+            inputs.car.wheels = on_gravel(inputs.car.speed);
+            inputs.car.wheels[2].air_lost = if step > 1000 { 1.0 } else { 0.0 };
+            if step % 4 == 0 {
+                models.set_context(Context { people: people.as_slice().into(), ..Context::default() });
             }
-            let mut inputs = Inputs::default();
-            (0..2000)
-                .flat_map(|step| {
-                    inputs.car.speed = (step as f32 * 0.02).min(30.0);
-                    inputs.car.handbrake = f32::from(u8::from(step % 800 > 400));
-                    inputs.car.bodywork = 0.75;
-                    inputs.car.wheels = on_gravel(inputs.car.speed);
-                    inputs.car.wheels[2].air_lost = if step > 1000 { 1.0 } else { 0.0 };
-                    if step % 4 == 0 {
-                        models.set_context(Context { people: people.as_slice().into(), ..Context::default() });
-                    }
-                    let x = step as f32 * 0.03;
-                    let scene = Scene {
-                        listener: [x, 0.0, 1.0],
-                        car: [x, 0.0, 0.0],
-                        inside: step % 600 < 300,
-                        ..Scene::default()
-                    };
-                    models.step(&inputs, &scene)
-                })
-                .collect::<Vec<_>>()
-        };
-        let (with, without) = (run(true), run(false));
-        let extra = |c: &Command| matches!(c, Command::Extra { .. });
-        assert!(!without.iter().any(extra));
-        assert_eq!(with.iter().filter(|c| !extra(c)).copied().collect::<Vec<_>>(), without);
+            let x = step as f32 * 0.03;
+            let scene =
+                Scene { listener: [x, 0.0, 1.0], car: [x, 0.0, 0.0], inside: step % 600 < 300, ..Scene::default() };
+            commands.extend(models.step(&inputs, &scene));
+        }
         let played = |e: extras::Extra| {
-            with.iter().any(|c| matches!(c, Command::Extra { extra, gain, .. } if *extra == e && *gain > 0.0))
+            commands.iter().any(|c| matches!(c, Command::Extra { extra, gain, .. } if *extra == e && *gain > 0.0))
         };
         use extras::Extra::*;
         for e in [Handbrake, Puncture, Spectators, OutsideRain] {
             assert!(played(e), "{e:?}");
-        }
-        if let Some(data) = Data::from_env().filter(|d| d.audio_dat().is_some()) {
-            let retail = CarBank::install_only(&data, 0).unwrap();
-            assert!(Models::new(&retail, Sky::default(), Vec::new()).cues.is_none());
         }
     }
 
@@ -828,26 +749,27 @@ mod tests {
         let bank = CarBank::embedded().unwrap();
         let engine = || default_bank::for_car(&Default::default(), 0).unwrap();
         let mut player = Player::offline(engine(), rate, Sky::default(), true, volumes).unwrap();
-        let mut models = Models::new(&bank, Sky::default(), Vec::new());
-        models.cabin = true;
         let mut direct = Mixer::new(&bank, rate, volumes);
         let mut car = engine();
         car.clear_engine();
         direct.set_fmod(car.loop_waves(), car.waves.clone(), &car.buses);
-        models.fmod = Some(car);
+        let mut models = Models::new(&bank, car, Sky::default(), Vec::new());
         direct.listen(Some(Listening::default()));
         let mut inputs = Inputs::default();
         let (mut posted, mut applied) = (vec![[0.0; 2]; 300], vec![[0.0; 2]; 300]);
-        let mut heard = false;
+        let (mut heard, mut shift) = (false, grind::Shift::default());
         for step in 0..400 {
             inputs.car.speed = step as f32 * 0.1;
             player.step(&inputs);
             direct.apply(&models.step(&inputs, &Scene::default()));
             if step % 50 == 0 {
-                let pitch = (step % 100 == 0).then_some(1.0 + step as f32 * 0.001);
-                player.grind(pitch);
-                let (gain, pitch) = pitch.map_or((0.0, 1.0), |p| (GRIND_GAIN, p));
-                direct.apply(&[Command::Loop { voice: voice::Loop::Grind, gain, pitch }]);
+                let contact = match step % 200 {
+                    0 => Some(Grind::Dog(1.0)),
+                    100 => Some(Grind::Synchro(1.5)),
+                    _ => None,
+                };
+                player.grind(contact);
+                direct.apply(&shift.step(contact));
             }
             if step % 3 == 0 {
                 player.render(&mut posted);

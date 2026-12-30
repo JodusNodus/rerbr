@@ -1,10 +1,8 @@
-//! The gearbox grind and service tools, built once from our metal hits and air releases.
+//! The service tools, built once from our metal hits and air releases.
 //! The strike rates, variation and mix levels are guesses.
 
 use crate::data::Wave;
-use crate::engine::Rng;
-use crate::mixer::voices::at_rms;
-use crate::mixer::FULL_SCALE;
+use crate::rng::Rng;
 
 /// Lay a strike over any tails still ringing. All the source takes in a set share a sample rate.
 pub(crate) fn overlay(track: &mut Wave, at: usize, hit: &Wave, gain: f32) {
@@ -28,11 +26,4 @@ pub(crate) fn strikes(hits: &[Wave], hz: f32, count: usize, seed: u32) -> Wave {
         at += track.rate as f32 / hz * (0.95 + 0.1 * rng.rand() as f32 / 32768.0);
     }
     track
-}
-
-/// Keep the teeth meeting right through the loop seam. The shifter scales the pitch with shaft speed error.
-pub(crate) fn grind(dogs: &[Wave]) -> Wave {
-    let mut wave = strikes(dogs, 65.0, 68, 0x7ea1);
-    wave.samples.truncate(wave.rate as usize);
-    at_rms(&wave, 0.16 * FULL_SCALE)
 }

@@ -104,7 +104,8 @@ all-terrain tyre, so the rig rows test the model's shape and the rally telemetry
 | Camber loss of peak friction | −0.7 % lateral at 3° | MF 6.1 example; two other sets state none | proxy (one set) |
 | Wet locked-wheel loss `WET_COULOMB_LOSS` | 0.25 | TRL PPR496 wet: 0.64-0.67, 0.52-0.57, 0.49-0.52 | set to match |
 | Thin-film loss, dry and wet tarmac tyre | 0.0050 and 0.0014 per m/s | Rally de España 2018 rain against 2019 dry; Reimpell & Sponagel's 0.2 mm curve | owner decision 2026-12-13 |
-| Damp level `DAMP_LOSS` | 0.098 (damp peak 0.82 of dry) | Persson 2004, SWOV R-73-08, Williams & Evans; Bachmann's 0.70-0.85 | owner decision 2026-11-09 |
+| Damp level `DAMP_LOSS` | 0.098 (original target 0.82 of dry) | Persson 2004, SWOV R-73-08, Williams & Evans, Bachmann's 0.70-0.85 | owner decision 2026-11-09 |
+| Full wet `tarmac_damp_adhesion_gain` | 0.075 on both axes at damp | [Rolling side and braking peaks](tyre-realism.md#speed-wetness-and-standing-water) near the saturated level at 50 km/h | guess from road tyres |
 | Hydroplaning onset and lift | `DRAIN_SPEED` 6.3 and related | Williams & Evans drum, SWOV trailer, Dijks TRR 621 | set to match (three sets) |
 | Pressure terms | MF 6.1 example set | Two other sets and three measurements as cross-checks; peak friction held because the sets disagree in sign | proxy (one set) |
 
@@ -386,7 +387,9 @@ locked, torque-biasing with preload and power and coast shares, viscous, mapped 
 
 **Engine** (`rbr-engine`, `realistic` by default): a mean-value engine with an air path, throttle, friction and
 pumping, an ECU with cuts and anti-lag, and a turbo, calibrated per car on the car's full-throttle torque curve. Its
-own note is `notes/engine-model.md`. Fiesta Rally2 bench: 4 of 12 rows in band. The misses are against road engines:
+[intake heating estimate](engine-model.md#intake-temperature) for engines without a simulated turbo agrees with
+the standard full-load temperature correction near 20 °C. Response in extreme cold is uncertain.
+The Fiesta Rally2 bench puts 4 of 12 rows in band. The misses are against road engines:
 closed-throttle braking slightly strong (−1.62 against −1.48 to −1.08 bar at 2000 rpm) and part-load torque high
 (14.0 against 7.6-9.3 bar at 100 kPa manifold pressure, 2500 rpm, a rally engine against road turbo engines). No rally
 engine's part-load map is published except one WRC pedal map, which gives more torque at 15 % pedal than ours.

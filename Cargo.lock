@@ -2962,6 +2962,7 @@ dependencies = [
  "rerbr-car-tests",
  "rerbr-contacts",
  "rerbr-tyre-model",
+ "rerbr-water",
 ]
 
 [[package]]

@@ -93,9 +93,9 @@ engine (`notes/physical-car.md`, "Alignment after slice 2").
 ## Air path (`gas.rs`, `engine.rs`)
 
 - The calibration's reference air (`P_REF` 101325 Pa, `T_REF` 293.15 K) is the physical car's at 0 m on a day of 20 °C,
-  where a car makes the curve its spec states (within 0.1 % on the cars off boost); at ISA's 288.15 K every car made 1.8 %
-  over it. Elsewhere it feeds the air at the car since 0.1.48 (`rerbr_car_physics::air`), and the target boost is a ratio over
-  that air's pressure, so a turbo engine loses power with height too.
+  where a car makes the curve its spec states (within 0.1 % on the cars off boost). The previous air model
+  gave about 1.8 % extra at ISA's 288.15 K. The car has used local air since 0.1.48 (`rerbr_car_physics::air`).
+  Target boost is a ratio over that air's pressure, so a turbo engine loses power with height too.
 - Orifice flow with Ψ choked below (2/(γ+1))^(γ/(γ−1)) = 0.528 at γ 1.4 (generic; [NASA] gives the choked flow,
   [Andersson] the Ψ); Ψ linear from Π 0.98 to 1 (inferred:
   a finite slope near equal pressures).
@@ -129,6 +129,27 @@ engine (`notes/physical-car.md`, "Alignment after slice 2").
   since the state now feeds back on the charge through p_em (0.16 % off the table otherwise).
 - No leak; idle air instead (inferred: the plate formula closes at 7°, and a sized leak idled every sample
   55–95 N·m fast).
+
+### Intake temperature
+
+Colder air takes up more heat from the intake walls. In tests on a Plymouth six and a Ford V8 at fixed
+pressures and coolant temperature, volumetric efficiency rose approximately as √T with absolute inlet
+temperature (C. F. Taylor, *The Internal-Combustion Engine in Theory and Practice*, vol. 1, fig. 6-19).
+More than 1,600 aviation engine tests also found indicated power close to 1/√T at controlled mixture
+([NACA Report 190](https://ntrs.nasa.gov/citations/19930091256)).
+
+Since Physical 0.1.62, without a simulated turbo, use η_v(T) = η_v(293.15 K) × √(T / 293.15 K).
+At fixed speed and pressures the cylinder charge then varies as 1/√T. The same charge feeds the
+manifold calculation, fuel and indicated torque. Pumping and friction still determine the difference
+between indicated and brake power. The pressure law, aerodynamic density and calibration stay as before.
+
+At fixed dry pressure the [80/1269/EEC brake power correction, §§6.3–6.4.1](https://eur-lex.europa.eu/legal-content/EN/TXT/PDF/?uri=CELEX%3A01980L1269-19991231#page=12)
+implies (303.15 / 288.15)^0.6, a 3.09% gain from 30 to 15 °C. At full throttle at the sampled power
+peak of each of six non-turbo engine models, the gain fell from 5.82–6.27% to 2.97–3.10%.
+The standard covers 288–308 K. Using the same filling law outside that range and at part throttle
+is an estimate. A fixed-jet carburettor can also change the mixture. The 037's mechanical supercharger
+is implicit in its torque curve, so it shares the estimate. Turbo engines keep their compressor and
+intercooler calculation pending matched measurements of boost, charge temperature and torque.
 
 ## Throttle (`engine.rs`, `ecu.rs`)
 

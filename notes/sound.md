@@ -1,28 +1,52 @@
 # Gameplay sound
 
-How 1.02 makes its in-race sound and how `crates/rbr-sound` reproduces it. Addresses are `RichardBurnsRally_SSE.exe`
-1.02. File layouts (`audio.dat`, audio inis, `.eng`, FMOD banks): [formats.md](formats.md). The code's doc comments
-carry formulas and constants. Detail: rbr-recomp `notes/sound.md`, `notes/marks-sound-ghost.md` section 2.
+How `crates/rbr-sound` makes the in-race sound. When a voice plays began as 1.02's; what plays is ours. Addresses are
+`RichardBurnsRally_SSE.exe` 1.02. File layouts (`audio.dat`, FMOD banks): [formats.md](formats.md). The code's doc comments
+carry formulas and constants. How 1.02 sounds: rbr-recomp `notes/sound.md`, `notes/marks-sound-ghost.md` section 2.
 
 ## Sound sources in play (2026-12-29)
 
-- `CarBank::embedded` supplies every drive, replay and video, including the mix defaults. The old partial replacements and
-  development switch are gone. Six seconds of the gravel Impreza 03 drive render byte-identically with `audio.dat` and
-  `audio.ini` present, missing or broken. Earlier comparisons below describe the banks at the time.
+- `CarBank::embedded` supplies every drive, replay and video; each voice's gain is a constant in its module. 1.02's own path
+  (the `.eng` engine, its samples and mix settings, `rbr-sound --retail` and `--no-fmod`, the listening page) is gone since
+  2026-12-29 (last in `d5ceac532`). Comparisons with it below describe the banks at the time.
 - `default_bank::for_car` tries the car's loops or optional FMOD bank, then the engine family from its spec or pack.
   Without that data the stock `Cars.ini` slots pick the MG ZR's race four (2), the Imprezas' flat four (5 and 7) or a
   two-litre turbo four. This is a guess for a replaced slot. Co-driver packs remain selectable.
-- `Player::load_school` reads the English rally school speech from `audio.dat` on a lesson only. Outside the game,
-  `CarBank::install_only` serves the listening page and explicit `rbr-sound --retail` or `--no-fmod` comparisons.
-- `mechanical.rs` builds the H-shifter grind from dog ring hits at a guessed 65 strikes/s, pitched by the shifter's
-  speed error and mixed under Gears. Old replay headers can still name an external WAV. The viewer ignores that path.
+- `Player::load_school` reads the English rally school speech from `audio.dat`, on a lesson only: all the crate reads of it.
+- `grind.rs` plays the H-shifter's missed shift under Gears: a bite as the lever meets the gear, a loop while it is held
+  and the last strikes as it lets go. All are cut from six recordings of a real gearbox spun by hand and jammed into gear
+  (Freesound, CC0), as runs of tooth strikes in their recorded order and spacing (`scripts/make-grind-set.py`). A synth and
+  ElevenLabs loops, also one moved to the tone of RSF's `Shifter_Error.wav`, sounded made (user, 2026-12-29): no equaliser
+  or limiter on these. The strikes 26 ms apart and played at 0.82 for a dog box, 13.5 ms for a synchro, the contact rate
+  moving the playback rate by its 0.4th power, the 5 kHz shell in the car and the levels are guesses.
+  Old replay headers can still name an external WAV. The viewer ignores that path.
+- [HondaPro Kevin’s Civic Type R](https://www.youtube.com/watch?v=N_L3ClZraQQ) grinding into second at 6.7 and 16.4 s
+  has peaks near 250 and 320 Hz. In the two 260 ms windows from 6.73 and 16.35 s, 700–1400 Hz sits 23 and 22 dB below
+  180–350 Hz (Hann window, power summed by band). This guides the tone only. The cabin and engine are in the recording
+  and a rally dog box may differ. No audio from it is used.
+
+## Missed shifts on real cars
+
+The cabin microphone hears the engine, lever and case together. These gaps separate audible bursts during a shift.
+The tooth rate remains unknown. `~/rerbr-dev/references/grinds/` holds the
+measurements and offline listening sketches. Their levels, decay and variation are guesses.
+
+- Dog box, [Audi S2 missing fourth](https://www.youtube.com/watch?v=mp9V3aImHKg&t=13s). A low knock then a lighter tap,
+  with 3–7.1 kHz peaks at 14.036 and 14.106 s. Use the short pair for the attack. The rev flare belongs to the engine.
+- Synchromesh, [WRX STI into fourth](https://www.youtube.com/watch?v=sc0S5hUcDkg&t=44s). A sharp crunch with 2.5–7.9 kHz
+  peaks at 45.548 and 45.602 s. The owner reports a fourth gear and synchro replacement cured it.
+- Synchromesh, [TKO-600 missing third](https://www.youtube.com/watch?v=ppGTVLpDTk4&t=54s). Two longer scrapes with
+  1.5–7.1 kHz peaks at 55.924 and 56.149 s. The peaks are 225 ms apart in this attempt.
+- Timing checks only. The [Jerico H-pattern](https://www.youtube.com/watch?v=m8kd947Xi-Q&t=39s) recording clips heavily
+  and the engine masks much of the [PPG dog box](https://www.youtube.com/watch?v=q5fV9VbeR10&t=25s). A sustained
+  dog-box grind in a rally car is still unverified.
 
 ## Architecture
 
 Layers in `lib.rs` (models, mixer, `device`, `Player`), the mixer's rules in `mixer/mod.rs` (queue, limit, master
 gain, limiter, ours-divergences), distances in `world.rs`. Ours on top: the frame's `Context` from the host, the
-extras' table and the cues that play them ("Extras, cues and the frame context"). The model is NGP 7.4.778's; FMOD banks are
-modelled only for cars that have one (`fmod`). The pipeline never writes physics or gameplay state.
+extras' table and the cues that play them ("Extras, cues and the frame context"). When a voice plays is NGP 7.4.778's unless
+named ours; every car's engine is an FMOD bank, its own or a default one (`fmod`). The pipeline never writes physics or gameplay state.
 
 **One state of the car, whatever drives it**: the sound reads CAR1 (`rbr_recording::car::CarState`), the same record the HUD, the
 picture, the telemetry and the wheel's lights read, in named values and real units. The physical car fills it from its own state
@@ -61,7 +85,7 @@ word is `0.75 * slide + 0.5`, and thresholds given in it below are kept in slide
 Always on; the player only says what they listen on (user, 2026-12-28): speakers (the default) or headphones, on the launcher's
 Sound page and the pause menu's (`spatial_sound`, `viewer --spatial speakers|headphones`; `rbr-sound --spatial` too). Speakers is
 the default because it is right on headphones as well, only flatter, while the head's filters on speakers colour the sound: the
-player's own head filters it again. `rbr-sound --retail` has none, all at the car's side as in 1.02. A replay plays with the
+player's own head filters it again. A replay plays with the
 listener's choice, not the drive's. Not judged by ear.
 
 - `places.rs`: twelve places on the car (engine, gearbox, exhaust, four wheels, rear axle, floor, the last hit, roof, windscreen), fixed in
@@ -113,8 +137,7 @@ the listener's.
 
 ## Rally cabin (ours, 2026-12-27)
 
-The car's sound, always on in the game (user decision 2026-12-28). `rbr-sound --retail` and `Models::cabin` off play the car as 1.02's
-samples do, to compare them.
+The car's sound (user decision 2026-12-28).
 
 What it is measured against: 73 onboards (gravel, tarmac, snow; Rally1 to historics; cabin, helmet and broadcast microphones), kept
 and measured in `~/rerbr-dev/references/onboards` (`corpus.tsv`; `scan.py`, `compare.py`, `orders.py`, `stones.py`, `bangs.py`, `shifts.py`), never shipped.
@@ -151,8 +174,8 @@ cars' road and wind too; the tyre loops added it again, as loud as the engine fr
   most of a car's loops say: at idle the second harmonic is the stronger.
 - Measuring: `measure.track` from 2500 rpm locks to half an engine's speed more often than not (our renders' logs show it); `rpm.py` is right 93 to 98 %
   of the time. Noise between the lines and levels do not depend on it, shares by order do.
-- The engine idles while the camera goes round the car before the countdown (`Models::step` `sent`). NGP's sound program gets no data there and
-  stops every event after 0.2 s, so the car stood silent till the count; `--retail` still does. Idle against drive: 21 to 23 dB(A) under, real 10 to 26.
+- The engine idles while the camera goes round the car before the countdown. NGP's sound program gets no data there and
+  stops every event after 0.2 s, so the car stood silent till the count. Idle against drive: 21 to 23 dB(A) under, real 10 to 26.
 - `cabin/idle.rs`: an idling engine hunts by 1 % (standard deviation) at about 0.5 Hz, only in what our loops play. Seven real waits: 0.8 to
   1.1 % in the Golf, M3 and 208, 2.6 to 3.5 % in four others (`hunt.py`); our engine model idles to the digit. A start's level under the drive was
   right already (205 22 dB; real ones 15 to 23, `starts.py`).
@@ -182,7 +205,8 @@ cars' road and wind too; the tyre loops added it again, as loud as the engine fr
   ones (`Medium_Clean` 37.5 %, `Fine_Covered` 50 %) for a coarser roll, and stages lay those over whole clean roads for their grip (Peyregrosse,
   Duesaigues, Mulholland 65; Mont Ventoux, Joux Verte 45; Cauterets, Erken 53; Bareyo 81): the cabin threw stones and a gravel road's
   noise there. The 037 on Peyregrosse now: -2.4 -5.2 -4.4 dB at 2, 4, 8 kHz, under 1.5 dB below. The tarmac levels stand, fitted on Luceram (all 37).
-- These stand for 1.02's whine, tyre loops, rumble, wheel stones and wind, which `cabin::mute` turns off; the squeal stays at a tenth,
+- These stand for 1.02's whine, which `cabin::mute` turns off in the car, tyre loops, rumble, wheel stones and wind; the sampled stones are not sent in the car (`cabin::replaces`): silent they still
+  took places under the sound limit (a squeak was refused for one); the squeal stays at a tenth of its power,
   the turbo's whistle and blow-off at a third (6 turbo cabins have a thin line over 4 kHz at most and no flutter on a lift, only
   bangs 60 to 130 ms apart). The blow-off and the dog rings come through a 900 Hz low-pass.
 - The exhaust's pops and bangs and the gear changes are hits of the same kind as a stone's (`mixer/cabin.rs` `EXHAUST`, `CASING`),
@@ -200,8 +224,7 @@ cars' road and wind too; the tyre loops added it again, as loud as the engine fr
   0.6 of the limit on a turbo car's launch, while the loops held a steady note (the Sierra's start: 3 s of it). The same share of
   firings is now taken out of our loops (at most 0.75), by the rule, not the model's own count; another's bank has its own limiter.
   No recording holds a limiter long enough to measure (11 cabins).
-- The roadside sends our cars' engine back (`mixer/mod.rs` `ECHO`): the reflections of "Engine" below hear 1.02's engine only, which is silent
-  with a bank, so a wall did nothing to them. The same probe and taps, a wall within 5 m 11 dB under the engine and heard up to 2 kHz: beside
+- The roadside sends the engine back (`mixer/mod.rs` `ECHO`; the probe and taps: "Engine" below), a wall within 5 m 11 dB under the engine and heard up to 2 kHz: beside
   Luceram's rock the echo is 12 to 17 dB under it, on Puy du Lac's open road 28 and less, on the wall's side. The level is reckoned from the
   6 m there and back; no recording tells what was beside the road.
 - The road rumbles under the engine's notes, on tarmac as on gravel (`cabin.rs` `BANDS`, `RUMBLE`). A microphone only takes low notes away, so the
@@ -231,8 +254,8 @@ cars' road and wind too; the tyre loops added it again, as loud as the engine fr
   -18 -19 -21: the `ext` loops keep less of their recording's noise from 177 Hz to 4 kHz. The notes' own levels fitted,
   and outside the cylinders hardly differ, in the clips and in ours. The thin lines round 4 kHz of three clips are a Rally2's gears (two) and
   a horn: nothing of the engine's is missing there.
-- The road from outside is our own noise too (`open.rs` `TARMAC`, `LOOSE`, `SNOW`); the tyres' loops, ours and 1.02's, are heard with `--retail` alone, but for a tenth of
-  the squeal (`cabin::mute_tyres`). They put a rumble under the car that no recorded pass has. What lies between the engine's notes, dB of the whole in the bands from 177 354
+- The road from outside is our own noise too (`open.rs` `TARMAC`, `LOOSE`, `SNOW`); of 1.02's tyre loops only the
+  squeal is left. They put a rumble under the car that no recorded pass has. What lies between the engine's notes, dB of the whole in the bands from 177 354
   707 1414 2000 2828 4000 5657 Hz (`exhaust.py`, medians):
 
   | ground | real | with the loops | now |
@@ -253,17 +276,16 @@ cars' road and wind too; the tyre loops added it again, as loud as the engine fr
 
 ## Faithful and ours
 
-Every source is faithful except the divergences documented as ours in each module (`mixer/mod.rs` lists the mixer's;
-`engine.rs`, `car.rs`, `tyre.rs`, `impact.rs`, `menu.rs` their own). Decisions kept here:
+When a voice plays, and how loud, is 1.02's except the divergences documented as ours in each module (`mixer/mod.rs` lists
+the mixer's; `car.rs`, `tyre.rs`, `impact.rs`, `menu.rs` their own). Decisions kept here:
 
 - Frame clock, resampling, stereo balance, fades, pitch/gain variation, cabin low-pass: `mixer`.
-- Realism (rally car): hotter in-car engine EQ, dog-box whine with coast whine, anti-lag crackle, sound limit 32.
-- Engine grains, whine smoothing, blow-off once per arming, software tyre path, gear-click edge, wipers per blade
-  change, impact spacing, hard reflections, late-join countdown skip, retail fallbacks, own bird timer, siren at the
-  sphere, H-shifter grind: the source's module.
+- Realism (rally car): dog-box whine with coast whine, anti-lag crackle, sound limit 32.
+- Whine smoothing, blow-off once per arming, software tyre path, gear-click edge, wipers per blade
+  change, impact spacing, late-join countdown skip, own bird timer, siren at the
+  sphere: the source's module. H-shifter grind: `grind.rs`.
 - No music (user decision).
-- Limits of 1.02 lifted (user decision 2026-11-04): the engine follows the rpm to 20 000 (`engine::RPM_CEILING`; 1.02
-  clamps at 9000, 0x731cd4), above the top bank only the firing period shortens; the co-driver speech queue is
+- Limits of 1.02 lifted (user decision 2026-11-04): the co-driver speech queue is
   unbounded (`SpInsert` 0x4dd4d0 holds 10); Doppler on the car heard from outside, the siren and the helicopter
   (`world::doppler`, 343 m/s, the camera's velocity from its motion, the car's factor smoothed over 50 ms; inside the
   car exactly 1; the helicopter is taken at rest).
@@ -272,16 +294,11 @@ Every source is faithful except the divergences documented as ours in each modul
 - Wind and birds (1.02: a replay's, `Scene.replay`, wind outside the car, birds with the car over 50 m away): a replay
   and the video export set `replay`; while driving they play from every camera outside the car (birds without the
   50 m rule); the birds never from the in-car views.
-- In-car wind while driving (`world::cabin_wind`; 1.02's `Vf08` 0x4aaf50 in-car branch, unreached in a race:
-  `a = |v| * 0.1`, gain `Wind amp * clamp(a, 0.1, 1)`, pitch `a * 0.25`): 1.02's pitch; the gain ours, 0 to 10 km/h,
-  linear to twice the `Wind` amp at 160 km/h (1.02's is full from 36 km/h), through the cabin low-pass; an FMOD bank
-  with `event:/wind` mutes it as before. Speed ramp at full throttle (Corolla, scratch render): wind 21 dB under the
-  engine at 60 km/h, 14 at 100, 11-13 from 150 (1.02's gain: 16 from 36 km/h; not in code).
 
 ## Engine
 
-Mechanics in `engine.rs` (inputs, bank, slew, crossfade, grains, `MixScale`, output filter), reflections in
-`reflections.rs`, whine/turbo/blow-off in `car.rs`.
+The engine itself is a bank's loops ("FMOD cars", "Default engine banks"); reflections in `reflections.rs`,
+whine/turbo/blow-off in `car.rs`.
 
 - Gear and diff whine (`car.rs`; levels are game feel): at 1.02's level, or half that when the spec says `gear_engagement: synchro`
   (6 dB down). Until 2026-12-26 a dog box's was 1.8 times it, level with our cars' engines in the car (-21 to -23 dBA); an RSF bank's own
@@ -291,18 +308,24 @@ Mechanics in `engine.rs` (inputs, bank, slew, crossfade, grains, `MixScale`, out
 - The final drive's teeth are its crown wheel's: they go with the driven wheels' spin (`+0x9d4`, the final drive's row's
   gear; 1.02's 9 to 35). Until 2026-12-28 the physical car sent the pinion's 8 or 9, so every car's final drive whined four to five times too
   low, at 80 to 150 Hz. The level is as it was (0.1 LU).
-- All 8 cars use `subaru.eng`; four of the other `.eng` files cannot load in 1.02 (not in code).
-- Output is `E30Engine::Vf08` (0x4cebc0; in-car filter at 0x4ced95, `mixer::INSIDE_CUTOFF`): in the car the 400 Hz low-pass at gain 2 (`InsideCutFrequency` is not read); outside the dry block plus its low-passed self above 2500 rpm.
-- Roadside reflections (ours, realism; tuning is game feel): with a stage loaded the two reflection taps follow the
-  roadside instead of 1.02's fixed 1.6/1.4 m (`rbr_render::roadside` probes it after each frame's step, `Scene.roadside`
+- Roadside reflections (ours, realism; tuning is game feel): with a stage loaded two reflection taps follow the
+  roadside (`rbr_render::roadside` probes it after each frame's step, `Scene.roadside`
   carries it, `reflections::side_gain`/`side_cutoff`/`side_delay` map it; `viewer --no-roadside` and a missing probe
-  keep 1.02's). Probe: the `.trk` scenery placements as upright cylinders (surface id sets the hardness; bushes,
+  leave them out). Probe: the `.trk` scenery placements by their boxes' footprints (surface id sets the hardness; bushes,
   `Bendable_Tree`, spectators and cones left out; the index keeps the first two for the verge) summed in a 120° lobe
   each side to 35 m, plus 4 `.col` rays a side (square of the face's cosine, so the road and gentle slopes count for
   nothing) and a ceiling segment. Delay is the round trip, gain `4.5 * size * hardness * min(1, 5 / d)` capped at 2,
-  cutoff 1.2-6 kHz by hardness halved by 40 m, under 750 Hz in the car; glides 30 ms (delay, slew 0.16 sample/sample)
+  cutoff 1.2-6 kHz by hardness halved by 40 m; glides 30 ms (delay, slew 0.16 sample/sample)
   and 25 ms (gain), a jump over 1.5 m of path crossfades in 20 ms. Outside cameras: the same from the car, sides as the
   camera faces.
+- Placements by their footprints (ours, 2026-12-29, user: missing echoes; not judged by ear yet): `Post::nearest` gives
+  a placement's distance and side, its line and thickness its cross-section, in place of the cylinder round it, which
+  put a long wall beside the road at the car (skipped) or metres too near. Along the drivelines of 242 stages the car
+  is inside a cylinder on over 1 % of the line on five (479, 480, 506, 511, 567); there placements over 1.5 m lie 0.1
+  to 0.4 m from their meshes at the median and 0.3 to 2.8 at the 90th percentile (the cylinder 0.8 to 2.6 and 6 to
+  17). In-car mean side gain on the retail stages -0.7 to +0.1 dB, so `ECHO_GAIN` stays; on the walled modded stages it
+  moves by over 0.3 on 5 to 21 % of the line (346 most). 75 s of the user's drive on 519, in the car: the mix moves
+  -0.6 to +0.4 dB in any half second, the same peak. A slab holds the car on 3 % of 479 and 480: no echo of it there.
 - Roadside evidence (scratch, not in code): probe 7-11 us mean, 13-23 us p99, under 0.1 ms worst a call over 32 000
   poses (retail, release). Along the retail drivelines at 22 m/s the in-car mean side gain is about 0.9 on forest stages
   (35_N, 22_N, 4x up to 1.2 on Mont Blanc's walls), 0.1 on 66_E (80 % open) and 0.4-0.8 elsewhere, against 1.02's 1;
@@ -343,12 +366,8 @@ Mechanics in `engine.rs` (inputs, bank, slew, crossfade, grains, `MixScale`, out
   rate follows rpm, and how long bangs last on a lift longer than the videos' (about 1.5 s), is not known.
 - Anti-lag, Fiesta Rally2 under the model, autopilot on track-11_O (90 s; `rbr-sound --log` counts): with its FMOD
   bank nothing was heard before (its backfire events are empty, so NGP's mute took every 1.02 pop); now its pops in
-  bursts of 5.8-7.2/s at 76-88 s, 6.7-8.8 dB over the 2-8 kHz median in the car, 6.7-9.4 dB in the chase view. On
-  the 1.02 voices (`--no-fmod`, inside) the lift at 56-66 s went from 7.4 pop steps/s (bursts of 39-66/s, 2.9 bangs/s)
-  to 2.3/s, the stage at 76-88 s from 15.5/s (bursts of 14-33/s, 9.8 bangs/s) to 3.2/s (bursts of 5.9-8.0/s, 0.2
-  bangs/s); 6.7-8.5 dB over in the car, 9.6-9.8 dB in the chase view (p90 15.7). Focus Mk II RS WRC 2006 (backfire on
-  its `_ext` event), chase: its backfires in bursts of 6.8-9.9/s. NGP drive (FMOD and 1.02 voices) and the Golf II GTI
-  16V under the model: byte-identical renders. Renders `/tmp/als-sound-renders/` (not kept).
+  bursts of 5.8-7.2/s at 76-88 s, 6.7-8.8 dB over the 2-8 kHz median in the car, 6.7-9.4 dB in the chase view. Focus Mk II RS WRC 2006 (backfire on
+  its `_ext` event), chase: its backfires in bursts of 6.8-9.9/s.
 - The lift's crackle (ours, 2026-12-07, branch `sound/lift-crackle`; user: too much crackling, not realistic, the
   cracks not loud enough): a lift fired 0.35-0.9 s of pops 0.03-0.12 s apart at 0.45 of the misfire pops' gain on
   every car, turbo or not. Now only a car whose turbo turns (`engine[2]` above 0) crackles on a lift, with the
@@ -373,24 +392,18 @@ wipers).
   cover; fully wet from 0.08) and dry for the rest, by equal power, so the mud-driven auto wipers on dry glass scrape.
   A slap for each puddle splat the glass landed (2026-11-05) was removed 2026-12-13 (labelled bad, 1.02 has none).
   Recordings embedded (`data::GlassBank`, `sounds/CREDITS.md`): in-car wipers (strokes and the motor from between them)
-  and a dry-glass scrape; the retail `CAR::WIPER` samples stay for 1.02's path. Levels:
+  and a dry-glass scrape; the timer takes the same recordings. Levels:
   the motor 0.5 of the `WiperEngine` amp, a stroke 1.6 of the `Wiper` amp (the recordings' loudest 50 ms at -15 and
   -18 dBFS). Autopilot on wet 52O, GC8, in the car (`/tmp/wipers-rain/`, not kept): with no rain and the wipers on
   continuous each stroke scrapes about -29 dBFS (20 ms), as loud as the whole mix at idle and 15 dB under it at speed.
 
 ## Tyres and surfaces
 
-Mechanics in `tyre.rs` (loops, rumble, gravel hits, rattles, software path, low-pass; the exe's surface table from
+The road under a rolling wheel is synthesised ("Rally cabin", from `tyre::ground`); 1.02's tyre loops, rumble and in-car
+wind went on 2026-12-29, unheard since the cabin came. Mechanics in `tyre.rs` (squeal, water, gravel hits, rattles; the exe's surface table from
 `rbr_formats::exe_data`); NGP's road list built in (`rbr_formats::world_tables::ROAD_SURFACES`, 2026-12-24: read from
 the player's NGP.dll, a retail install without it had no sound and a disc-less one rattled on every road).
 
-- In the car the road noise already follows speed and surface: the level's speed term `min(speed * 0.05 + slip *
-  0.1, 1)` (full by 72 km/h) on the surface's own loops (gravel, tarmac, snow; table pitch, cabin low-pass), and the
-  rumble off tarmac (full by 36 km/h, pitch 0.8-1.2) (`tyre.rs`; checked 2026-11-05).
-- Ours (game feel, `tyre::roll_pitch`): in the car the rolling surface loops (not the skid loops) rise in pitch from
-  the table's at 72 km/h (wheel speed) linearly to +20 % at 180 km/h, held above; level, rumble, stones and outside
-  cameras unchanged. Speed ramp (tyre layer alone, gravel and tarmac): commanded gain identical, output level -0.2 to
-  -0.3 dB from 140 km/h (the cabin low-pass), spectral centroid 717 to 823-853 Hz (scratch render, not in code).
 - Water (ours, 2026-11-05, `tyre::Water`): 1.02's splash is 0 in every drive tried, so the renderer's water per
   wheel plays instead (`wheel_spray::water`, the spray's own: puddles with `--enhance wet`, the wet tarmac film, the
   water surface; `rbr_render::sound::water`, `Player::set_water`; without it, 1.02's splash alone). The retail data
@@ -398,38 +411,24 @@ the player's NGP.dll, a retail install without it had no sound and a disc-less o
   loops; the wet-road loop we embedded (`WheelLoop::Hiss`, a CC0 pass) was removed 2026-12-14 (user), so a wet road
   only stops the squeal. Puddle depth is the spray's plume depth (`wheel_spray::puddle`, standing water 0.15 to
   0.6; a rut's 0.08 film is 0); wet tarmac's film (standing 0.5 under `--enhance wet` in wet weather) swishes by the
-  same depth. In a puddle, the swish on `water.wav` by the depth over 2 to 15 m/s, 0.78 of the pitch off tarmac. It
+  same depth. In a puddle, the swish on `wetness.wav` by the depth over 2 to 15 m/s, 0.78 of the pitch off tarmac. It
   takes the tyres' distance gain (1.02's wetness: flat) and in the car the cabin low-pass.
   Three recordings of a car through water played as a splash on running into a puddle, its gush ducking the swish and
   hiss (2026-11-05); removed 2026-12-13 (labelled bad, 1.02 has none).
   Autopilot drive on wet 54O, Corolla (`/tmp/water-sound/r6/`, not kept): the wet gravel hiss 10-13 dB under the
   tyres; without water, output identical.
-- Tarmac skid loop (ours, 2026-11-12, on trial): `TIRE::SURFACES SkidTarmac` is a 0.98 s loop at a constant level
+- The squeal's recording (ours, 2026-11-12): `TIRE::SURFACES SkidTarmac` is a 0.98 s loop at a constant level
   (50 ms envelope std 0.18 dB, a 1335 Hz tone, -7.9 dBFS RMS); in its place six seconds of a real car's squeal
   (embedded, CC0, `CREDITS.md`: 930-1100 Hz with its octave coming and going, envelope std 1.3 dB, -12 dBFS RMS, so
-  4 dB lower). Gravel and snow keep theirs. No open recording of a low sideways scrub without a squeal on top was
+  4 dB lower). No open recording of a low sideways scrub without a squeal on top was
   found. Stones tried and dropped the same day (user: keep the retail `IMPACT::GRUS`; pebbles on a metal box, branch
   `sound/stones`). Not judged by ear yet.
-- Surface shares (ours, 2026-11-13): `M7ea0` plays a surface's two voices both at the first material's share, so a
-  one-material surface doubles its loop and a mixed one loses it: snow stages run on mixed surfaces (RSF 615: 117,
-  snow 0.375 and gravel 0.625, 74 % of the wheel steps; 103, snow 0.875, 23 %), gravel and tarmac stages on
-  one-material ones (99 % on RSF 367 and 1654149). The snow tyre layer sat 6-7 dB under gravel's and tarmac's
-  (median -24.5 against -18.5 dBFS, tyres alone, at 25-35 m/s). Ours: each voice at its own share, the mixer's
-  `TYRE_TRIM` doubled, so one-material surfaces keep their level exactly and a mixed surface's two loops the same
-  power: snow +7 dB (now -18), gravel and tarmac median 0.0 dB (the loops' phase moves after a mixed patch). The
-  retail snow rolling loop is a low rumble (centroid 200 Hz, 72 % under 250 Hz, 4 dB under gravel's A-weighted at
-  the same RMS); the open recordings of cars on snow found (Freesound CC0) are street passes with the engine on top. `tyre::SKID_FADE`, `SQUEAL_*`): 1.02 swaps a wheel's rolling
-  loops for the skid loops once the grip word (`0.75 * slip phase + 0.5`, NGP's phase 1 at the friction peak, 2
-  sliding) passes the threshold (1 under NGP: two thirds of the way to the peak). Ours fades the skid loops in from
-  half way to the peak (0.875) to the peak (1.25). On tarmac the rolling loop plays on and the squeal's volume is the
-  sliding power, normal force times (contact speed + spin slip * 0.315 m), full at 150 kW, times `(1 - wet)²` with
-  the renderer's water; past the peak its pitch falls to 0.9 at a full slide. Loose rolling loops give way to their
-  skid loops at 1.02's level. RSF 1654149 replay (in the car, tyres alone, `/tmp/squeal/`, not kept): past two thirds
-  of the peak 13 % of the time; power while squealing median 55 kW, 90th percentile 185; loaded wheels near the peak
-  +2 to +3 dB, light sliding wheels quieter, the layer +0.4 dB overall. Gravel (RSF 367) +0.2 dB median. Not
-  driven by the soil flow (word 2, which follows the phase on gravel): snow's is unmeasured.
-- Lancer leaving the road at 69.9 s, in the
-  car: -22 to -17 dB over 200 ms now (evidence for the gain law, not in code).
+- Squeal (ours, `tyre::SKID_FADE`, `SQUEAL_*`): on tarmac alone, fading in from half way to the peak of the grip to the peak
+  (1.02 switches at the threshold, two thirds of the way under NGP). Its power is the sliding one, normal force times
+  (contact speed + spin slip * 0.315 m), full at 150 kW, times the surface's share of tarmac and `(1 - wet)²` with the
+  renderer's water; its level goes with the root of it, its pitch falls to 0.9 at a full slide. RSF 1654149 replay: past two
+  thirds of the peak 13 % of the time; power while squealing median 55 kW, 90th percentile 185. At full power it is 9 dB
+  under where it was as a sample beside 1.02's loops: the recorded cabins have it in a full slide only, and quiet.
 - Verge (ours, 2026-11-05, `verge.rs`): 1.02 has no grass, bush or branch sounds. The renderer's `rbr_render::verge`
   gives each frame each wheel's share on grass (the tyre payload's two surfaces' `Grass_*` blend) and the bushes and
   bendable trees the body is in (`rbr_render::sound::verge`, `Player::set_verge`; without it nothing plays): the
@@ -482,6 +481,13 @@ the player's NGP.dll, a retail install without it had no sound and a disc-less o
   contacts 1.4 m to a side of the car: in the car the near channel as before and the far one 5 to 8 dB under it,
   from the chase camera 6 m behind 2 dB (the placement is 13 degrees off the camera's axis). `--verge`'s CSV and
   `verge_probe` carry `x,y,z`.
+- Verge, a placement's own footprint (ours, 2026-12-29, user: brushing where nothing is, Bois de Bié): the body meets a
+  line with a thickness (`Post::along`, `Post::thick`, from the mesh's box as it stands), no longer the cylinder round
+  it, and hears it at the line's nearest point. Modded stages mark long thin panels `Bendable_Tree`, 2 to
+  53 m (map 519: 0.2 m thick, cylinders to 21 m, over the road). Two of the user's drives on 519: 20.0 and 23.0 s in
+  contact before, 0.6 and 0 s now; against the distance to the meshes themselves within 0.03 m. Installed `.trk`s: 4068
+  vegetation placements over 1 m are more than twice as long as thick, 11 stages have them over 3 m. The echoes take the
+  same footprint ("Roadside reflections").
 - What the stages give the verge (2026-11-12, `rbr-render` example `verge_survey`: the ground's surface every 5 m
   along the driveline at 4, 6 and 9 m to each side, and the `.trk`'s bush and bendable-tree placements within 8 m;
   one variant a map). 479 of the 501 installed classic maps read (19 `.col` encrypted): grass is 20 % or more of
@@ -490,26 +496,12 @@ the player's NGP.dll, a retail install without it had no sound and a disc-less o
   maps, 5 or more a km on 52 % and 37 %. The 97 installed BTB stages: grass 20 % or more on 68 %, and not one
   vegetation placement (their objects carry no bush or bendable-tree surface), so there the brush and the branch
   hits never play.
-- Disc-less contact voices (ours, 2026-12-02, `CarBank::without_audio_dat`, branch `sound/discless-contact`): the
-  silent contact fields play our own sounds, driven by the same model and payload as retail (no engine,
-  turbo, co-driver, physics or gameplay changes). Rolling/skid loops per surface, a rumble and a wetness loop, 7
-  off-road rattles and 14 gravel hits (28 files, 2.2 MB), mono 16-bit 44.1 kHz with equal-power loop crossfades
-  (wrap jump 0-3x the mean step, no clicks). Sources CC0 1.0 / CC BY 4.0 Freesound HQ previews only (or
-  synthesis for the rumble); builder `scripts/make-contact-sounds.py` (removed 2026-12-07 with its last files,
-  now the ElevenLabs set's; in git history), credits in `sounds/CREDITS.md`. Sources match retail `audio.dat` RMS within ~3 dB (gravel -11.6, tarmac
-  -14.9, snow -12.6, skid tarmac -7.9, rumble -9.5, wetness -9.1, offroad -14.2, grus -17.9 dBFS). With `audio.dat`
-  present the retail voices play: renders byte-identical (3 drives, SHA256). In-game (disc-less BTB autopilot
-  drives, 14-20 m/s): tyres solo -13.6 (tarmac) to -15.5 dB (gravel, snow), rumble inside -19 to -23 dB
-  (silent on tarmac and in dry by design), grus firing (~600 hits/run), off-road on surface 49; full chase mixes
-  -11.6 to -13.6 dB, engine fundamental 135-145 Hz, contact solos peak under 1.0 (no clipping). The model's speed
-  law is linear to 20 m/s then capped (synthetic speed sweep), skid/squeal engage with grip/slip as retail.
-  `rbr-sound --recording` re-steps pace each 7 ms frame over the live step (CLK1, 5.04 NGP periods by cumulative
+- `rbr-sound --recording` re-steps pace each 7 ms frame over the live step (CLK1, 5.04 NGP periods by cumulative
   rounding; the countdown is ~379 answers again): poses track the recording (map 54 launches within 10 frames of it,
   163 vs 171 m over the first 17 s of drive; map 44 the same shape). Residual NGP-against-1.02 physics drift (metres
   over tens of seconds; the car can beach later in the stage) no pacing can close: bit-exactness against a 7 ms
   recording is impossible at 1/720 s steps, the gate measures it on NGP recordings instead.
-  `rbr-sound --btb SKY --surface NAME` renders converted stages (no weather row of their own); no GPU here, so no
-  viewer replay drives and no ear check yet.
+  `rbr-sound --btb SKY --surface NAME` renders converted stages (no weather row of their own).
 
 ## Suspension and driveshaft
 
@@ -534,9 +526,8 @@ Mechanics in `impact.rs` (the step's strongest emit, the crash's layers).
 - Crash (ours, for everyone, install or not, 2026-12-28): a hit is up to three samples (`voice::Crash`,
   `sounds/crash/`): a knock, or from a force of 3000 a blow; the body crumpling after it for 1.5 s (from 2000, full at
   8000, again only after 0.5 s or for a harder hit); plastic and glass landing (from 4000, full at 15000). Louder with
-  the root of the force to 15000 (11 m/s lost in a step), lower the harder, a little to the side it hits. 1.02's ranged
-  sample plays for a hit only in the pure 1.02 bank (`CarBank::install_only`), and still joins the hard bumps
-  (`suspension.rs`). `scripts/make-crash-set.py` builds the set from free recordings (`CREDITS.md`). One of them
+  the root of the force to 15000 (11 m/s lost in a step), lower the harder, a little to the side it hits. The
+  `ranged` samples join the hard bumps only (`suspension.rs`). `scripts/make-crash-set.py` builds the set from free recordings (`CREDITS.md`). One of them
   opens with its maker announcing the take: `SPOKEN` in the script refuses a cut from there.
   Fitted to 31 onboard crash clips (about 450 hits; measured only, kept outside the repo in
   `~/rerbr-dev/references/crashes`, scripts there), against 41 crash runs over the game's driving: dB under the hit at
@@ -555,8 +546,6 @@ Mechanics in `impact.rs` (the step's strongest emit, the crash's layers).
 
 - A scrape changes the payload every step: Lancer 75-90 s, 371 impacts to 22 (evidence for the spacing rule, not in
   code).
-- Level of 1.02's ranged samples (ours, 2026-11-12): one plays at `power / 1000`, full from there (1.02: full from 100); the
-  sample follows the power as before. A body scrape holds about 765 (the Ventoux replay, not in code).
 - Contact (ours, 2026-11-12): a contact that keeps emitting (held 4 steps past the last emit) plays its first impact,
   then only one 1.5 times harder than the last; the 0.15 s gap applies between contacts. The payload gives the
   contact's point on the body ([0xc..]) but not what it touched, so the road and a bank sound alike. The Ventoux
@@ -568,8 +557,7 @@ Mechanics in `impact.rs` (the step's strongest emit, the crash's layers).
   co-driver's notes in the queue (user decision, 2026-12-24).
 - The sound's steps are 7 ms periods in the live loop whatever the physics step (`GAP_STEPS`, `HOLD_STEPS` count
   those, not 1/720 s ones). Evidence: `crash_sound` in `crash_runs.rs` (ignored; `CRASH_STAGE`, `CRASH_HIT`,
-  `CRASH_CSV`) and `examples/crash.rs` (the emits through `Impacts` and the mixer to a WAV; `--ranged`
-  with the samples from before the crash's layers).
+  `CRASH_CSV`) and `examples/crash.rs` (the emits through `Impacts` and the mixer to a WAV).
 - Body slide (ours, 2026-11-12, on trial; user: a flipped car scraping along is not believable): with no wheel on
   the ground (`Tyres::slide`) the contact holds 30 steps, and on loose ground (the wheels' last surface not
   tarmac-first) the gravel skid loop plays under it (`Loop::Slide`, level 2 by the speed, pitch 0.7-1.0; `impact.rs`
@@ -739,53 +727,30 @@ Setup while a repair stop is open and the viewer is closed (`pages.rs`, `champio
 dog ring strikes and a valve hiss. The wrench rate and mix levels are guesses. Co-driver previews share that output.
 The `menu` example renders it without an install.
 
-## Disc-less world and effects (ours, phase 4c, 2026-12-02)
-
-Superseded by the ElevenLabs set (below); kept as the record of 4c (its script went on 2026-12-29).
-
-`CarBank::without_audio_dat` fills every non-contact, non-engine voice it left silent with our own embedded
-sounds (`sounds/CREDITS.md`, built by `scripts/make-discless-world.py`): Freesound CC0 previews where the voice
-is acoustic (wind, 7 birds, siren, helicopter hover loop, bonfire fire, VW starter cranking, two grunt screams),
-seeded synthesis where it is tonal or mechanical (3 gear clunks, transmission whine and turbo whistle
-loops, blow-off, 13 driveshaft clunks, 8 dog rings, 11 + 11 exhaust pops, 6 bangs, cooler hum loop, 18 squeak
-chirps, bird-hit thump; the gravel hits are 4b's recorded 14); the wiper array reuses the glass recordings (one stroke of the motor
-whir, the two wet strokes). Counts match retail except the gravel hits (14 of 20); each file sits at its retail voice's measured RMS
-(±1 dB). The ranged crashes stay silent (no clean source, ~0.4 MB more); engine, tyre/surface voices and the
-co-driver are other phases'. With `audio.dat` present the retail path is untouched (rbr-sound render of 60 s
-of drive-tanner-damage, chase and cockpit, byte-identical base vs branch). Disc-less tanner-damage (no
-`audio.dat`): base renders digital silence both cameras; branch plays wind/whine outside, cabin wind and gear
-clicks inside, 16-18 birds and the gravel
-pops (`/tmp/discless-world/`). Loops wrap at 0.00xRMS (baked crossfades); renders are bit-reproducible.
-
-## Disc-less ElevenLabs set (ours, 2026-12-07, branch `sound/elevenlabs-set`)
+## Our recorded set (ElevenLabs, 2026-12-07)
 
 The user's ElevenLabs takes (64 in two batches, 48 kHz stereo, `~/Projects/rerbr-sound-sources/elevenlabs/`, outside
-the repo; made on a paid plan, `sounds/CREDITS.md`) replace the rejected disc-less fill. `scripts/make-elevenlabs-set.py`
-builds `sounds/elevenlabs/` (167 mono 16-bit 44.1 kHz WAVs, 7.0 MB) from `scripts/elevenlabs-set.tsv`, one row per
+the repo; made on a paid plan, `sounds/CREDITS.md`). `scripts/make-elevenlabs-set.py`
+builds `sounds/elevenlabs/` (139 mono 16-bit 44.1 kHz WAVs, 5.7 MB) from `scripts/elevenlabs-set.tsv`, one row per
 file: cut, high/low-pass, shelf, playback rate, fades, loop end searched within 40 ms for the best match and
 crossfaded, level. Deterministic (rebuilt twice, same bytes). `scripts/elevenlabs-candidates.tsv` builds the
 candidates the user has not chosen (not embedded).
 
-- Mapping (one take per voice set): tyre loops roll gravel/tarmac/snow and skid gravel (skid snow is the snow take
-  at 1.15x, +5 dB above 900 Hz); wind (outside take), helicopter, transmission (955 Hz whine moved to retail's
+- Mapping (one take per voice set): the body slide's skid gravel; wind (outside take), helicopter, transmission (955 Hz whine moved to retail's
   742 Hz) and turbo (600 Hz whistle moved to retail's 2 kHz: the mixer's pitch is a rate on the sample), cooler
-  (the steam take's hiss, 250 Hz high-pass, +6 dB above 4 kHz: retail's is a hiss, centroid 11 kHz); ignition, blow-off, bird hit, 7 birds; 3 gear changes, 13 driveshafts and 8 dog
+  (the steam take's hiss, 250 Hz high-pass, +6 dB above 4 kHz: retail's is a hiss, centroid 11 kHz); ignition, blow-off, bird hit, 7 birds; 13 driveshafts and 8 dog
   rings (one clunk / clank, pitch and sub-hit variants), 11 + 11 pops and 6 bangs (the 8 pops of the antilag take),
   18 squeaks (slices of two creaks), 20 gravel hits (stone spray: ticks and clusters, retail's count); the ranged
   crashes, silent disc-less before (01-06 light knocks, 07-20 the heavy-impact take: `ranged_index` picks light to
   heavy).
-- User's verdicts (2026-12-07, by ear): kept for every install, ours and retail, the tarmac squeal
-  (`skid_tarmac.wav`) and the water (`splash1-3.wav`, `wet_road.wav`; the splashes went 2026-12-13, below); the verge replaced for every install, not
-  behind the switch (below); no verdict yet on the scrape (removed 2026-12-13, below), the bump-stop thuds, the in-car rain and the wipers, which
-  stay as they were (candidates on the listening page).
-- Verge (every install, `verge.rs` unchanged): `grass.wav` from the long-grass take (5 s loop, 250 Hz high-pass),
+- User's verdicts (2026-12-07, by ear): kept, the tarmac squeal
+  (`skid_tarmac.wav`) and the water (`splash1-3.wav`, `wet_road.wav`; the splashes went 2026-12-13, below); the verge replaced (below); no verdict yet on the scrape (removed 2026-12-13, below), the bump-stop thuds, the in-car rain and the wipers, which
+  stay as they were.
+- Verge (`verge.rs`): `grass.wav` from the long-grass take (5 s loop, 250 Hz high-pass),
   `brush.wav` from the brush take, eight branch slaps (removed 2026-12-14) from the one branch take (two start points, the crack and the
   thud after it, rates 0.86-1.18, loudest 0.3 s at -17 to -21 dBFS; the hits take them in turn). Same levels as the
-  files they replace (-16.5 dBFS RMS loops, loudest 0.3 s around -18). The retail path changes on verge contacts
-  only.
-- Hooks of the second batch, our set only (the retail bank has neither, so nothing changes there): in the car the
-  gravel hits play our `grus_inside01-20` (cut from the cabin-stones take at the retail `Grus` lengths and levels,
-  `mixer::bank_of`), still through the shell filter (`cabin_hit`); the cockpit rattle (`cues/cabin.rs`,
+  files they replace (-16.5 dBFS RMS loops, loudest 0.3 s around -18).
+- Hook of the second batch: the cockpit rattle (`cues/cabin.rs`,
   `Extra::CabinRattle`, an extra since 2026-12-07; the cabin-rattle take, 6 s loop at -20 dBFS, 150 Hz high-pass): in the car only, 0.35 times
   linear ramps of the speed (2-20 m/s) and of the four struts' mean speed (0.04-0.25 m/s, a smooth road at
   0.3 of the level; instant rise, 0.3 s fall), pitch 0.9-1.1 to 30 m/s. Strut speeds measured in the car at speed:
@@ -795,23 +760,14 @@ candidates the user has not chosen (not embedded).
   knocks play), and by verdict wet road, skid tarmac, water splash, body scrape, cabin rain, wipers (candidates). The
   rest of the unused takes play as extras (next section).
 - Old fill kept: the shared voices above. The engine fire is a take since 2026-12-14 (below). 1.02's `siren.wav` is a
-  fan's air horn (a steady stack on 300 Hz), so ours is the crowd's (`Extra::AirHorn`), for every install (2026-12-29).
+  fan's air horn (a steady stack on 300 Hz), so ours is the crowd's (`Extra::AirHorn`, 2026-12-29).
 - Levels: loops and longer one-shots at retail's file RMS, our shared voices at the file they stand in for, all
   within 1 dB, through a look-ahead limiter (at most 8 dB by default). Retail's short effects are clipped dense
-  bursts the takes cannot reach: gear changes, pops, bangs, dog rings and driveshafts are matched by the loudest
-  10 ms (or the retail file's length) with up to 15 dB of limiting, and still land under: gear 2-3 -2.5 to -3 dB,
-  pops -1 to -5.5, bangs -4.5 to -6.5, transmission -3.5, light knocks 05 -0.7, cabin stones 13 and 16 -0.8 and -1.9
+  bursts the takes cannot reach: pops, bangs, dog rings and driveshafts are matched by the loudest
+  10 ms (or the retail file's length) with up to 15 dB of limiting, and still land under: pops -1 to -5.5, bangs -4.5 to -6.5, transmission -3.5, light knocks 05 -0.7
   (whole-file RMS lower again).
 - Loops: every seam's sample step is 0.1-2.5x the steps around it, its level step and spectral flux rank under the
   97th percentile of the loop's own (`--report`); doubled loops show no seam in a spectrogram.
-- Until 2026-12-13 ("Ours for everyone", below), with `audio.dat` and no switch the retail path was unchanged away from the verge: SHA256-identical renders main
-  against the branch (60 s each: tanner-damage chase and cockpit, gravel impreza03 chase, wet corolla cockpit; no
-  verge contacts). With nine scripted contacts (tanner-corolla, `--verge`) the renders match main up to the first
-  contact; the verge alone (the render minus the drive without contacts) sits 15 to 30 dB under the mix before and
-  after, in the car 3 to 5 dB louder now. With the switch the mixes sit within 0.3 dB of retail (the engine leads);
-  disc-less, the new set's mixes are within 1.2 dB of main's fill, snow in the car 1.7 dB quieter (the cabin stones
-  lose more to the shell filter). Listening set `/tmp/elevenlabs-set/listen/index.html` (not kept). Not judged by
-  ear yet but the user's verdicts above.
 
 ### Tone, decay and the re-cut hits (2026-12-07, branch `sound/drive-feedback`)
 
@@ -843,22 +799,20 @@ install's voices, and per file:
 ### Replaced takes (2026-12-14, branch `sound/replace-takes`)
 
 The user's new ElevenLabs takes (48 kHz stereo, `<voice>_02.wav` in `elevenlabs-set.tsv`; the source folder is the
-user's, outside the repo) in place of: gravel and snow roll and skid loops, helicopter, engine fire (was the
-Freesound bonfire), blow-off, pops, bangs, squeaks, in-car stones (`grus_inside`), wiper motor and wet strokes (were
+user's, outside the repo) in place of: the gravel skid loop, helicopter, engine fire (was the
+Freesound bonfire), blow-off, pops, bangs, squeaks, wiper motor and wet strokes (were
 domenicodr's CC0; the dry scrape stays). Rows built alone (the 2026-12-07 takes are no longer on disk).
 - No `tone`: the takes keep their own balance (the user picked them by ear); levels at the old rows' targets.
 - Misfire take: one clean bang (0.41 s); the pops are 35-45 dB under it, so bangs 1-6 are the bang at the old
   pitches and the 22 pops its attack held to retail's decay (`shape`). Pops 1.5-2.6 dB under target on 8 of 22
   (the `shape` trims the loudest 10 ms).
 - Squeaks: the take's nine creaks at 0.92 and 1.08, stored at twice the rate (`squeak` plays at 0.5).
-- `grus_inside`: the take's seven clean hits at 1, 0.9 and 1.1, at most 0.2 s; 16 and 18 stay 2.4 and 3.7 dB under
-  (single hits against retail's multi-stone files).
 - Blow-off: 1.6 s of the hiss; replaced on 2026-12-29 ("Ours for everyone").
-- At the time only the wipers of this batch played with an install. Not judged by ear.
+- Not judged by ear.
 
 ## Extras, cues and the frame context (ours, 2026-12-07, branch `sound/architecture`)
 
-The cues play in every drive. Only the offline comparison bank leaves them out.
+The cues play in every drive.
 
 - `extras.rs`: one table, a row per sound (file under `sounds/extras/`, loop or one-shot, where it is heard from, the
   volume lever). The files are embedded, so a row without its file does not build; a test holds every file to a
@@ -868,15 +822,14 @@ The cues play in every drive. Only the offline comparison bank leaves them out.
   recorded. `Car { range, shell }`: at the car's side with the distance gain of its range, in the car through a
   low-pass at `shell` Hz. `World { inside }`: the cue gives distance gain and side; in the car a 1500 Hz low-pass at
   `inside` of the level. Loops live in their own map, one-shots in their own list (8 at once, a ninth is skipped), so
-  the retail one-shots' count under the sound limit is untouched.
-- `cues/`: pure rules, one module per part of the drive, stepped by `Cues` after the retail models. They read
+  the other one-shots' count under the sound limit is untouched.
+- `cues/`: pure rules, one module per part of the drive, stepped by `Cues` after the other models. They read
   `cues::Step` (the car's state, the step's impacts, the scene, the frame's context, the sky) and keep only their own
-  state. The ones that pick have their own seeded numbers, so the shared `rng` and every retail command stay as they
-  were (test `the_cues_add_the_extras_and_change_nothing_else`). A loop is sent when it changes; `restart` clears the
+  state. The ones that pick have their own seeded numbers, apart from the shared `rng`. A loop is sent when it changes; `restart` clears the
   passes, timers and damage seen.
 - `context.rs`: `Context`, what the sound hears of the stage about the car, built once a frame by
   `rbr_render::sound::context` and handed to `Player::set_context`: water, glass, verge, the woods (`Roadside::woods`: scenery 4 m tall
-  or more within 30 m, 10 of them full) and the people. The default plays as 1.02. The car's own state is in its record ("Architecture"),
+  or more within 30 m, 10 of them full) and the people. The car's own state is in its record ("Architecture"),
   so a drive rendered offline (`rbr-sound`) has the handbrake, the brakes' squeal and the loose panels too, but nothing of the stage.
 - People (`rbr_render::people`, read at the stage's load): our figures on a 1.02 stage (`Characters::crowd`,
   marshals and photographers; track 54: 14 people in 8 groups) and a BTB stage's scenery people
@@ -892,7 +845,6 @@ The cues play in every drive. Only the offline comparison bank leaves them out.
 | `GlassCrack`, `GlassHit` | `cues::damage` | `CSigCarDamage` code 3 (windscreen), 4 (side or rear window); one per 0.4 s |
 | `LoosePanel1`-`6` | `cues::damage` | bodywork level over "light" (medium a third, lost full): a knock as a strut's jolt over 0.25 m/s stops growing, once more by the bounce, and at speed by the air (15-40 m/s, up to 1.2 a second) |
 | `Puncture`, `RimTarmac` | `cues::damage` | a tyre bursts as it is cut; on tarmac its rim by its load (full at 2 kN, as the sparks) and wheel speed 1-20 m/s ("A flat tyre") |
-| `CabinWind` (cabin) | `cues::weather` | 30-160 km/h, over 1.02's wind voice |
 | `OutsideRain` | `cues::weather` | with rain, by the square root of its amount; silent in the car |
 | `Thunder` | `cues::weather` | heavy rain only: first after 15-45 s, then every 30-90 s, seeded |
 | `Forest` | `cues::weather` | the woods measure, 2 s follow; silent in rain or snow, with the sun more than 7 degrees down and over snow (`Roadside::under`; the single birds too); 12 dB down with the car within 15 m of the camera (none from 80 m) at 20 m/s (none under 3) |
@@ -1070,8 +1022,8 @@ flag of `rbr_engine::class`, the car's turbo (a spec car's from its core: `Engin
 
 The rest: turbo three, turbo flat four, turbo five, race six, crossplane V8. They are built, fitted and played as our cars' loops are
 (below), from typical engines of each kind, all guessed: 1000 to 8000 rpm (the fours without a turbo 9000), every 500 to 4000 and every 1000
-above, 1.92 s, OGG q5, 10.8 MB in all. The embedded turbo loop and valve supply the turbo sound. The simulated compressor's whistle is filtered out. `--default-bank` forces the
-default bank on a bank car and `rbr-sound --no-fmod` plays slot 5's retail sound, both for A/B renders.
+above, 1.92 s, OGG q5, 10.8 MB in all. The embedded turbo loop and valve supply the turbo sound. The simulated compressor's whistle is filtered out. `rbr-sound --default-bank` plays the
+default bank on a bank car.
 - Measured against 140 clips from in the car and outside (never shipped, in `~/rerbr-dev/references/engines`), read as our cars' are: the
   strong orders' mean gap to the clips' median over 3000 to 8000 rpm, dB, the banks of 2026-12-23 (fitted in the car only, by third
   octaves), these, and in brackets the clips' own:
@@ -1142,30 +1094,15 @@ the viewer and `rbr-sound --car-bank` need nothing else. No turbo event: the Sie
 - Open: the noise in the car is the recordings', road and wind over 250 Hz with it, which the game plays too; under 2500 rpm no recording held an
   engine long enough, so the voice there is what it is above. Not judged by ear.
 
-## Listening page (ours, 2026-12-13, branch `sound/listening-page`)
+## What has been judged by ear
 
-`scripts/sound-listen.sh` dumps 1.02's `audio.dat` voices and ours to `$RBR_DEV/sound-listen` (`rbr-sound` example `listen`:
-`CarBank::install_only` and `CarBank::embedded`; WAVs, not in git) and serves a page on 127.0.0.1:8765 (`--port`; `--host ADDR` for another PC, no login): each voice's
-samples to play from both sets, measured level (RMS, loudest 50 ms, peak), length, centroid, dominant pitch and octave bands, a
-flag where ours is far from 1.02's, and a comment from `scripts/sound-listen-notes.tsv` with a status (not right yet, weak,
-kept by ear, not judged). The statuses are this note's verdicts and the measurements, nobody's ears beyond the dated ones. A voice
-both banks play the same (verge, water, knocks, glass, co-driver, tarmac squeal) is listed as ours only. The engine is
-1.02's `.eng` against each default bank over a sweep and a lift, in the car and outside, through the real mixer (no turbo, whine
-or tyres). `--redump` after a sound changes.
-- The user's labels (2026-12-13): each voice, and each default engine bank, takes perfect (replace the sound for everyone), ok (not
-  yet) or bad (needs a new sound), saved to `labels.json` beside the dump through the server (`POST /label`, JSON only) with a hash
-  of the sound it was given for; a label on a sound that changed since shows dashed and counts as none. `--report` lists them.
-- Measured, not heard: not right yet: fire (centroid 718 Hz against 1.02's 135), siren (587 Hz tone against 1204 and 903), squeaks
-  (20 dB more at 1 kHz than the chirps), start beep (993 Hz against 653, 4.8 dB under); weaker: gears, driveshafts, dog rings
-  and pops (ring 0.06-0.11 s against 0.02-0.05), snow roll (334 Hz against 189), stones (5.0 kHz against 3.8), grunts (0.36 s,
-  0.6 kHz against 0.95 s, 1.5 kHz), birds, bird hit, off-road knocks (2.6 dB under by RMS); the default engine banks sit 4 dB under
-  the `.eng` by RMS and darker (156-292 Hz against 419). Everything else is within the flags' limits or has no 1.02 counterpart.
-
-## Ours for everyone: the voices labelled perfect (2026-12-13)
-
-The user's labels on the listening page (37 perfect, 2 ok, 17 bad, 12 not labelled yet) once selected which
-voices replaced 1.02's in play. All surviving embedded effects play since 2026-12-29. The labels still record the
-listening verdicts.
+The user labelled 1.02's sounds against ours on a local page (2026-12-13). Perfect, and unchanged since: turbo,
+driveshafts, dog rings, ignition, cooler, squeal, puddle swish, off-road rattles, grass, brush, rain in the
+car, wind, birds, bird hit, the co-driver's numbers and damage calls, and the extras but the loose panels.
+- Not heard since they changed: gearbox and diff whine, blow-off, exhaust pops and bangs, engine fire, body slide (the gravel
+  skid), squeaks, bump-stop knocks, wipers, siren, helicopter, loose panels (cut from a take labelled perfect).
+- Known weak: the stones outside are brighter than 1.02's (centroid 5.0 kHz against 3.8; the take has nothing under 800 Hz).
+  The hard bumps' `ranged` knocks were poor (user, 2026-12-07), re-cut since and not heard again.
 - Ours too since 2026-12-29, measured against recordings (`references/world`: `heli.py`, `bov.py`; nothing of them ships):
   - Helicopter: five over rallies beat at 17-22 Hz, 0.1-0.4 deep, most of the energy at 250 Hz to 1 kHz. Ours beats at 17.8 Hz
     with that balance; 1.02's at 13 Hz with silence between the blows (1.1 deep).
@@ -1175,11 +1112,9 @@ listening verdicts.
     neither rose over the car at all from the chase camera; now 5-7 dB in the top octave on a Sierra, 1-4 dB on a Fabia Rally2.
     In the car it stays unheard, as in 17 onboards of turbo cars: no whistle, valve or flutter there tells them from the 10
     without a turbo, so the cabin keeps its turbo level.
-- Labelled bad and not in 1.02, removed (2026-12-13, user: "first of the bad ones, that aren't in the original, just remove
-  them"): puddle splashes (with the gush that ducked the swish and hiss under them), body scrape (the loop; its impacts and the
-  body slide's gravel loop stay), windscreen splats (with the glass model's `splatted` queue) and the `Mud` extra (with
-  `cues::ground`, `Context::mud` and `rbr_render::sound::mud`). Their files, rows and listening-page entries went too, so no
-  bank plays them. The wipers' glass strokes stay: 1.02 has wipers.
+- Labelled bad and not in 1.02, removed (user, 2026-12-13): puddle splashes, the body scrape's loop, windscreen splats, mud.
+- Labelled perfect and gone since (2026-12-29; in git before): the gear clunks, the tarmac roll and the cabin's air. The rally
+  cabin makes its own and had silenced them.
 
 ## Open
 

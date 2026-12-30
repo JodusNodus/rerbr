@@ -4,11 +4,12 @@
 //! for a new `PHYSICAL_VERSION` with it. A row with bounds is a decision: outside them nothing is written.
 use crate::common;
 
-use common::rig::{rig, rig_at};
+use common::pad::Pad;
+use common::rig::{self, rig};
 use rbr_car_spec::car::{Car as SpecCar, Driveline, Source};
 use rbr_car_spec::Layout;
-use rerbr_car_contract::{CarControl, CarPhysics, CarPose, GroundHit, SurfaceRead, WorldQuery};
-use rerbr_car_physics::support::{accelerate, brake_from_100, placed_pose, FlatPlane, STEP};
+use rerbr_car_contract::{CarControl, CarPhysics, CarPose};
+use rerbr_car_physics::support::{accelerate, brake_from_100, placed_pose, STEP};
 use rerbr_car_physics::{build_with, catalogue, defaults, BuildOptions, Car};
 use rerbr_tyre_model::catalogue::{by_name, of, types, Set};
 use rerbr_tyre_model::grip::Ground;
@@ -29,10 +30,16 @@ fn grip(name: &str) -> Vec<Row> {
     use Ground::*;
     let mut rows = Vec::new();
     for ground in [Tarmac, Gravel, Dirt, Grass, Rough, OtherHard, Snow, Ice] {
-        let mut tags = ground.reference().map(|r| r.id).to_vec();
-        tags.dedup();
-        for (tag, weather) in tags.iter().zip(if tags.len() > 1 { [" dry", " wet"] } else { [""; 2] }) {
-            let r = rig(name, *tag);
+        let [dry, wet] = ground.reference().map(|r| r.id);
+        let samples: &[_] = if dry == wet {
+            &[(dry, "")]
+        } else if ground == Tarmac {
+            &[(dry, " dry"), (38, " damp"), (wet, " wet")]
+        } else {
+            &[(dry, " dry"), (wet, " wet")]
+        };
+        for &(tag, weather) in samples {
+            let r = rig(name, tag);
             let what = format!("{name} on {ground:?}{weather}: side; braking; driving; locked");
             rows.push(row(what, [r.side(), r.brake(), r.drive(), r.locked()]));
         }
@@ -40,60 +47,8 @@ fn grip(name: &str) -> Vec<Row> {
     rows
 }
 
-/// How a type's force builds on its own ground, and what load, speed, lean, pressure, heat and wear do to it.
 fn shape(name: &str, tag: u32) -> Vec<Row> {
-    let r = || rig(name, tag);
-    let sides = |of: &dyn Fn(f32) -> f32, at: &[f32]| at.iter().map(|&v| of(v)).collect::<Vec<f32>>();
-    let mut lean = r();
-    lean.x.camber_sin = libm::sinf(3.0f32.to_radians());
-    let mut rows = vec![
-        ("side at 1; 2; 4; 8; 15; 30 deg", sides(&|a| r().at(a, 0.0)[0], &[1.0, 2.0, 4.0, 8.0, 15.0, 30.0])),
-        ("braking at slip 0.02; 0.05; 0.1; 0.3", sides(&|k| r().at(0.0, -k)[1], &[0.02, 0.05, 0.1, 0.3])),
-        ("side peak at 0.5; 1; 2; 6; 8 kN", sides(&|kn| r().load(1000.0 * kn).side(), &[0.5, 1.0, 2.0, 6.0, 8.0])),
-        ("braking peak at 0.5; 1; 2; 6; 8 kN", sides(&|kn| r().load(1000.0 * kn).brake(), &[0.5, 1.0, 2.0, 6.0, 8.0])),
-        ("side peak at 30; 100; 140 km/h", sides(&|v| r().kmh(v).side(), &[30.0, 100.0, 140.0])),
-        ("locked at 30; 100; 140 km/h", sides(&|v| r().kmh(v).locked(), &[30.0, 100.0, 140.0])),
-        ("side at 6 deg braking at slip 0.05; 0.1; locked", sides(&|k| r().at(6.0, -k)[0], &[0.05, 0.1, 1.0])),
-        ("aligning moment at 1; 3; 8 deg", sides(&|a| r().at(a, 0.0)[2], &[1.0, 3.0, 8.0])),
-        ("side at 2 deg and side peak leaning 3 deg", vec![lean.at(2.0, 0.0)[0], lean.side()]),
-        (
-            "side at 2 deg at 150; 280 kPa",
-            sides(&|p| rig_at(name, tag, Some(p.into()), None).at(2.0, 0.0)[0], &[150.0, 280.0]),
-        ),
-    ];
-    // A studded tyre's grip knows no temperature and no wear.
-    if by_name(name).unwrap().thermal.is_some() {
-        let from = |c: f32, worn: f64| rig_at(name, tag, None, Some((c.into(), worn)));
-        rows.extend([
-            ("side peak from 10; 35; 130 C", sides(&|c| from(c, 0.0).side(), &[10.0, 35.0, 130.0])),
-            ("side peak half worn", vec![from(60.0, 0.5).side()]),
-            ("tread in C and wear in 1/1000 after 30 s at 6 deg", from(35.0, 0.0).worked(6.0, 30.0).to_vec()),
-        ]);
-    }
-    rows.into_iter().map(|(what, v)| row(format!("{name}: {what}"), v)).collect()
-}
-
-/// A flat road of one of the world's materials.
-struct Pad(u32);
-
-impl WorldQuery for Pad {
-    fn ground(&self, from: [f32; 3], dir: [f32; 3], len: f32) -> Option<GroundHit> {
-        let m = rbr_formats::world::material(self.0);
-        let hit = FlatPlane.ground(from, dir, len)?;
-        Some(GroundHit { surface_tags: [self.0; 2], wetness: m.water_factor(), soil_depth: m.soil_thickness(), ..hit })
-    }
-
-    fn surface(&self, tag: u32) -> SurfaceRead {
-        let m = rbr_formats::world::material(tag);
-        SurfaceRead {
-            class: m.class,
-            friction_static: m.friction_static(),
-            friction_kinetic: m.friction_kinetic(),
-            wetness: m.water_factor(),
-            soil_depth: m.soil_thickness(),
-            resistance: 0.0,
-        }
-    }
+    rig::shape(by_name(name).unwrap(), tag).into_iter().map(|(what, v)| row(format!("{name}: {what}"), v)).collect()
 }
 
 /// A car on the Pro tyres of `kind` on a pad: what it does at its limits.
@@ -144,35 +99,8 @@ fn car(name: &str, spec: &SpecCar, surface: &str, kind: u32, tag: u32) -> Vec<Ro
     rows.map(|(what, v)| row(format!("{name} on {surface}: {what}"), [v])).into()
 }
 
-/// The owner's and the evidence's decisions as numbers; the file holds each one's bounds, reason and date.
 fn decisions() -> Vec<Row> {
-    let [dry, wet, gravel, damp_gravel, snow] = [37, 39, 49, 50, 101];
-    let (tarmac, stones, studs) = ("rally-tarmac-dry", "rally-gravel-hard", "rally-snow");
-    let t = rig(tarmac, dry);
-    let peak = t.side();
-    let g = rig(stones, gravel);
-    let from = |name, tag, c: f64| rig_at(name, tag, None, Some((c, 0.0))).side();
-    let wear = |name| rig_at(name, gravel, None, Some((60.0, 0.0))).worked(6.0, 30.0)[1];
-    let s = rig(studs, snow);
-    [
-        ("a dry tarmac tyre at 30 deg over its side peak", t.at(30.0, 0.0)[0] / peak),
-        ("a dry tarmac tyre at 15 deg over its side peak", t.at(15.0, 0.0)[0] / peak),
-        ("a dry tarmac tyre's side grip in the wet over the dry", rig(tarmac, wet).side() / peak),
-        ("a dry tarmac tyre's side grip at 1 kN over 4 kN", rig(tarmac, dry).load(1000.0).side() / peak),
-        ("a dry tarmac tyre's side grip at 280 kPa over 220", rig_at(tarmac, dry, Some(280.0), None).side() / peak),
-        ("a gravel tyre's side grip on gravel", g.side()),
-        ("a gravel tyre at 45 deg over its side peak", g.at(45.0, 0.0)[0] / g.side()),
-        ("a locked gravel wheel's side force at 6 deg over a rolling one's", g.at(6.0, -1.0)[0] / g.at(6.0, 0.0)[0]),
-        ("damp gravel's side grip over dry", rig(stones, damp_gravel).side() / g.side()),
-        ("a gravel tyre from 10 C over 60 C on gravel", from(stones, gravel, 10.0) / from(stones, gravel, 60.0)),
-        ("a soft gravel tyre over a hard one", rig("rally-gravel-soft", gravel).side() / g.side()),
-        ("a soft gravel tyre's wear over a hard one's", wear("rally-gravel-soft") / wear(stones)),
-        ("a studded tyre's side grip on packed snow", s.side()),
-        ("a studded tyre locked over braking on packed snow", s.locked() / s.brake()),
-        ("the share of an NGP file's downforce", defaults::NGP_DOWNFORCE_LEVEL),
-    ]
-    .map(|(what, v)| row(what, [v]))
-    .into()
+    rig::decisions(types()).into_iter().map(|(what, v)| row(what, [v])).collect()
 }
 
 fn measure() -> Vec<Row> {

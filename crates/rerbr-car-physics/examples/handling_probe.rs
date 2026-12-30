@@ -19,42 +19,11 @@ use rerbr_car_contract::worlds::Flat;
 use rerbr_car_contract::{CarPhysics, SurfaceRead};
 use rerbr_car_tests::manoeuvre::Manoeuvre;
 use rerbr_car_tests::schedules::run_pad;
-use rerbr_tyre_model::wheel::{Force, Input, Tyre};
+use rerbr_tyre_model::wheel::Tyre;
 use std::{cell::RefCell, rc::Rc};
 
-/// A tyre that logs the inclination's sine of each contact it is given (the physical car's, to the ground normal),
-/// to read the outer front wheel's camber at the peak.
-struct Spy {
-    inner: Box<dyn Tyre>,
-    log: Rc<RefCell<Vec<f32>>>,
-}
-impl Tyre for Spy {
-    fn reset(&mut self) {
-        self.inner.reset();
-    }
-    fn contact(&mut self, x: &Input) -> Force {
-        self.log.borrow_mut().push(x.camber_sin);
-        self.inner.contact(x)
-    }
-    fn loaded_radius(&self, load: f32, radius: f32) -> f32 {
-        self.inner.loaded_radius(load, radius)
-    }
-    fn vertical_force(&self, deflection: f32, radius: f32) -> f32 {
-        self.inner.vertical_force(deflection, radius)
-    }
-    fn set_vertical_spring(&mut self, stiffness: f64) {
-        self.inner.set_vertical_spring(stiffness);
-    }
-    fn tread_report(&self) -> Option<rerbr_tyre_model::tread::Report> {
-        self.inner.tread_report()
-    }
-    fn rim_heat(&mut self, watts: f64) {
-        self.inner.rim_heat(watts);
-    }
-    fn renew(&mut self) {
-        self.inner.renew();
-    }
-}
+#[path = "common/spy.rs"]
+mod spy;
 
 /// A hard plane tilted `tilt` about the world y axis (the car's roll axis when it faces -y), `mu` the friction level scale.
 fn plane(tilt: f32, mu: f32) -> Flat {
@@ -138,10 +107,11 @@ fn main() {
         return lfb(&spec, a[3].parse().unwrap(), a[4].parse().unwrap(), &list(&a[5]), &list(&a[6]));
     }
     let man: Manoeuvre = a[2..].join(",").parse().unwrap();
-    let logs: [Rc<RefCell<Vec<f32>>>; 4] = std::array::from_fn(|_| Rc::default());
-    let mut spied = catalogue(&spec, kind_of(), &surface()).into_iter().zip(&logs);
-    let tyres: [Box<dyn Tyre>; 4] = std::array::from_fn(|_| {
-        spied.next().map(|(inner, log)| Box::new(Spy { inner, log: log.clone() }) as _).unwrap()
+    let logs = Rc::new(RefCell::new([const { Vec::new() }; 4]));
+    let log = logs.clone();
+    let built = rerbr_car_physics::catalogue::sized(&spec, kind_of(), &surface(), None).unwrap();
+    let tyres = spy::observe(&built, move |i, contact| {
+        log.borrow_mut()[i].push(contact.map(|(_, x, _)| x.camber_sin));
     });
     let mut car = rerbr_car_physics::build_with(
         &spec,
@@ -172,8 +142,8 @@ fn main() {
     let mut at_peak = (0.0f64, None::<[f64; 4]>);
     for (i, s) in run.iter().enumerate() {
         let log = |w: usize| {
-            let l = logs[w].borrow();
-            l.get((l.len() + i).wrapping_sub(run.len())).map(|c| f64::from(*c).asin().to_degrees())
+            let l = &logs.borrow()[w];
+            l[l.len() - run.len() + i].map(|c| f64::from(c).asin().to_degrees())
         };
         if s.g.abs() > at_peak.0 {
             // Left turn: the right wheels are the outer ones.

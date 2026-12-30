@@ -1,8 +1,8 @@
 //! The cues (ours): the rules that play the extras (`crate::extras`), one module per part of the drive. A cue is
 //! pure: it reads a step ([`Step`]: the car, the step's impacts, the camera's scene, the frame's
 //! [`Context`] and the weather) and gives commands, keeping only its own state between steps. None of them takes a
-//! number from the models' shared random numbers (the ones that pick have their own, seeded), so the retail voices'
-//! picks and timing stay as they were with the cues running.
+//! number from the models' shared random numbers (the ones that pick have their own, seeded), so the other voices'
+//! picks do not depend on them.
 //!
 //! [`Cues`] runs them all, and sends a loop's command only when it changes.
 
@@ -126,15 +126,13 @@ pub(crate) mod tests {
         let (car, scene, context) = (CarState::default(), Scene::default(), Context::default());
         let mut cues = Cues::default();
         assert_eq!(cues.step(&step(&car, &scene, &context)), []);
-        let fast = CarState { speed: 50.0, ..CarState::default() };
-        let first = cues.step(&step(&fast, &scene, &context));
-        assert!(gain(&first, Extra::CabinWind).is_some_and(|g| g > 0.0), "{first:?}");
-        assert_eq!(cues.step(&step(&fast, &scene, &context)), []);
-        let stopped = cues.step(&step(&car, &scene, &context));
-        assert_eq!(gain(&stopped, Extra::CabinWind), Some(0.0));
-        // Silent, its pitch moving with the speed: nothing to send.
-        let slow = CarState { speed: 1.0, ..CarState::default() };
-        assert_eq!(cues.step(&step(&slow, &scene, &context)), []);
+        let wooded = Context { woods: 1.0, ..Context::default() };
+        let first = cues.step(&step(&car, &scene, &wooded));
+        assert!(gain(&first, Extra::Forest).is_some_and(|g| g > 0.0), "{first:?}");
+        for _ in 0..5000 {
+            cues.step(&step(&car, &scene, &wooded));
+        }
+        assert_eq!(cues.step(&step(&car, &scene, &wooded)), []);
     }
 
     /// No cue asks for more than twice a recording's level, whatever the step.
