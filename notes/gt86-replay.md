@@ -113,14 +113,14 @@ The last column counts spins and departures from target speed by more than 8 m/s
 | Earlier [lateral front mode](#front-bushing-trial) | 12.64 | 10.49 | 16.56 | 18.54 | 46.67 | 17.10 | 22.79 | 1 / 1 |
 | Arm for 13.1 at the same rack travel | 29.41 | 16.40 | 14.88 | 17.38 | 47.29 | 15.99 | 22.22 | 1 / 6 |
 | Rear toe-in +0.10° per 25 mm bump | 14.02 | 9.26 | 15.21 | 17.38 | 46.55 | 15.85 | 21.95 | 1 / 2 |
-| Rear toe-in −0.10° per 25 mm bump | 25.04 | 9.62 | 14.47 | 16.73 | 46.65 | 15.24 | 21.59 | 1 / 5 |
+| Rear toe-in −0.10° per 25 mm bump | 25.05 | 9.62 | 14.47 | 16.73 | 46.65 | 15.24 | 21.59 | 1 / 5 |
 
 - The hub yaw spring earns its place in gentle and medium turns. Its pooled advantage over rigid mounts
   is small and rigid mounts win outside slides on five days. Keep the GT86 estimate local.
 - The rear uses the existing wishbone approximation. Raising or lowering the rear rod's inner
   joint by about 4.12 mm changes the toe slope at rest. Holding the five lengths fixed at +25 mm
-  gave toe-in 0.208° or 0.010° against 0.109° (all 0.100° static). The lower joint setting helps
-  near the limit but loses gentle turns and saves no spins. Measure the actual toe curve before changing it.
+  gave toe-in 0.208° or 0.010° against 0.109° (all 0.100° static). Lowering the joint helps
+  direction changes on all seven days but hurts gentle turns on all six days with those turns and saves no spins. Measure the actual toe curve before changing it.
 
 ### Temperature and pressure
 
@@ -131,9 +131,9 @@ after a spin. The temperature trials were informed by earlier work on these logs
 
 - `weather` keeps the assumed 2.0 bar setting. The gas trial treats it as gauge pressure at 75 °C.
   `fill` starts both versions at each tyre's measured pressure (median over the first ten seconds
-  above the 9 m/s departure threshold, speed corrected). The initial temperature is the four-valve mean,
-  bounded below by the air temperature. Only one version then follows the carcass. Neither reads
-  later pressure samples. [Gas and leak model](tyre-catalogue.md#replay-pressure-trial).
+  after first exceeding 9 m/s, speed corrected). The initial temperature is the four-valve mean,
+  bounded below by the air temperature. The held control keeps the initial pressure as the tyre warms. The other trials follow
+  the carcass. All use later pressure readings only for scoring. [Gas and leak model](tyre-catalogue.md#replay-pressure-trial).
 - Thermal errors use minutes 5–10 from first departure on the same 27 sessions for each variant,
   including resets. Mean absolute error over time, then averaged equally per wheel and session.
   Pressure uses the 13 cold starts (valve within 12 K of ambient). The rise compares the first
@@ -147,20 +147,54 @@ after a spin. The temperature trials were informed by earlier work on these logs
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | 2.0 bar fixed | 37.80 | 17.49 | 0% | 15.85% | 21.26% | 6 / 10 |
 | 2.0 bar warm, varying | 38.73 | 20.17 | 7.51% | 16.03% | 21.37% | 10 / 5 |
+| 2.0 bar fixed, road | 24.33 | 17.49 | 0% | 15.78% | 21.22% | 7 / 6 |
 | 2.0 bar fixed, skin | 18.61 | 17.49 | 0% | 16.97% | 22.04% | 14 / 16 |
 | 2.0 bar warm, both | 20.65 | 20.36 | 7.17% | 17.75% | 22.84% | 23 / 9 |
 | Measured fill held | 39.05 | 21.23 | 0% | 16.22% | 21.50% | 14 / 4 |
-| Measured fill varying | 38.73 | 5.69 | 7.68% | 16.29% | 21.56% | 13 / 3 |
-| Measured fill, both | 20.82 | 5.82 | 7.46% | 17.78% | 22.72% | 18 / 11 |
+| Measured fill varying | 38.73 | 5.69 | 7.68% | 16.28% | 21.55% | 13 / 3 |
+| Measured fill, both | 20.82 | 5.82 | 7.46% | 17.79% | 22.72% | 18 / 11 |
 
 - With measured fill, pressure tracking improved on all 13 cold starts across nine dates. For
   the five that ran ten minutes without a reset in any fill trial, error fell from 20.90 to 5.75 kPa.
   The variation adds little to steering accuracy. Interpreting every setup as a hot pressure would
   also change the cold wheel rate, handling and pinch exposure. Keep running pressures in the game.
-- The closer surface temperature with the shorter path came with more spins. On Fuji session
+- Reducing road conduction alone cuts surface error by 36%. Yaw improves on three of six validation
+  days and one more spin occurs in development. Check road heat transfer on other tyres and surfaces
+  before adopting the estimate. The shorter path improves surface readings further but adds spins.
+  On Fuji session
   `a3985`, 254 s after departure under braking, the trial front skin reached 56 °C against 56 °C
   recorded (36 °C before), while yaw magnitude went from 31 to 33°/s against 20°/s. The driver
   steered the real car, so a replay cannot establish the cause of the loss of control.
+
+### Rally car sensitivity
+
+Nine tarmac defaults from rerbr-cars `4f8faa7`, resolved setups with the source axle bushings, dry Pro
+or Classic per car. Flat road, 10 s at constant target speed, zero pedal input before speed control
+(0.8/0.25), steer from 1 to 2 s and hold, mean final 2 s. The two trials each change one thing.
+With trials off, all 18 output traces match the fixed-pressure build with the same telemetry byte for byte.
+
+- At 9.5 m/s in second, steer 100° on reference-temperature tyres. Effective ratio is handwheel angle
+  divided by atan(wheelbase × yaw rate / speed). Replace just the front mounts with the GT86 hub yaw
+  spring for the second column of ratios. Tyre slip contributes to this ratio.
+- At 22 m/s in third, start at 35 °C, air 20 °C and road 30 °C. Steer the file ratio times
+  atan(wheelbase × 0.65 g / speed²). Compare lateral acceleration with the front spring substitution
+  and, separately, interpreting the setup as a warm pressure. Pressures are front left at departure.
+
+| Car | Effective ratio | With spring | Lateral g change, spring | Pressure, fixed → varying (bar) | Lateral g change, pressure |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Alpine A110 | 13.70 | 13.75 | −0.73% | 2.00 → 1.77 | +0.80% |
+| Saxo | 16.34 | 16.56 | −3.86% | 2.00 → 1.65 | +0.68% |
+| Escort | 14.45 | 14.57 | −2.15% | 2.00 → 1.77 | +0.44% |
+| 037 | 13.85 | 13.97 | −2.90% | 1.80 → 1.59 | +0.70% |
+| 205 T16 E2 | 16.58 | 16.73 | −2.92% | 1.80 → 1.59 | +0.05% |
+| Sierra | 14.28 | 14.47 | −4.04% | 2.00 → 1.65 | +2.36% |
+| Fabia | 11.38 | 11.58 | −5.07% | 2.00 → 1.65 | +1.05% |
+| Volvo | 17.15 | 17.31 | −3.04% | 2.00 → 1.77 | −0.09% |
+| Golf | 19.20 | 19.54 | −5.24% | 2.20 → 1.96 | +0.59% |
+
+No matching real circles establish an improvement on these cars. Check steering near centre against
+wheel-angle measurements first. The Golf's outer tie rod was located to reproduce full lock and the
+Fabia's ratio came from the Fiesta S2000 (the cars' `sources.md`).
 
 ## Original result
 
