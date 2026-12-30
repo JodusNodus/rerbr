@@ -84,9 +84,10 @@ Higher stages cost power. Cold air generally adds power, but warms up on its way
 In this [engine bench example](../notes/engine-model.md), the 1.6 turbo at 3,000 rpm takes 0.64 s
 to reach 90% torque. Partial throttle can also feel stronger. At the same speed and 40% pedal
 this sample gives 315 N·m against 136 N·m with NGP's pedal rule. At low revs, a small pedal movement can give much
-of the available torque. After a short lift at high revs, a car with anti-lag can pull abruptly as you
-pass 10% pedal. In the Fabia R5 evo this pull can fade again as you keep pressing slowly. On the
-Saxo and Sierra, fuel returns just above 2% pedal on overrun. These [pickup tests](../notes/part-throttle.md#picking-up-the-pedal-in-our-cars)
+of the available torque. After a short lift at high revs, anti-lag keeps the turbo spinning.
+Ease back onto the pedal for a gradual rise in pull or press quickly to use the available boost.
+On the Saxo and Sierra, fuel returns just above 2% pedal on overrun. These
+[pickup tests](../notes/part-throttle.md#anti-lag-release-in-0167)
 describe Physical. The response of each real car remains uncertain.
 
 On turbo cars with anti-lag, an amber **LAUNCH** outline above the gear means launch control is
@@ -156,6 +157,13 @@ If you have measurements, [tell us about them](https://github.com/JodusNodus/rer
 Knowing the tyre, load, surface, temperature and speed makes a comparison much more useful.
 
 ## Recent changes
+
+### Physical 0.1.67
+
+On cars with anti-lag, easing back onto the throttle after a short lift should feel smoother.
+In the Fabia R5 evo, try third gear at about 5000 rpm. Lift briefly, then take two seconds
+to reach 40% pedal. The old surge and loss of pull just past 10% are gone in
+[our test](../notes/part-throttle.md#anti-lag-release-in-0167). Launch control is unchanged.
 
 ### Physical 0.1.66
 

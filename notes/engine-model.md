@@ -168,7 +168,9 @@ with no compressor flow. Calibration cache version 3 discarded fits from the for
 ## Throttle (`engine.rs`, `ecu.rs`)
 
 - By default a cable gives lift = pedal, or pedal^1.6 per cylinder with no lag. The latter is a
-  guess for progressive linkages. Two [race cars' logs](#real-cars-on-track-2026-12-28-scratch-analysis-nothing-changed) give 1.55.
+  guess for progressive linkages. The [historic log fit](#real-cars-on-track-2026-12-28-scratch-analysis-nothing-changed)
+  gives 1.55 with continuous cylinder demand. [Separate runner pulses](part-throttle.md#do-separate-runners-improve-the-prediction)
+  can explain much of that progression. The recordings measure a linkage under the bonnet, leaving pedal travel unknown.
 - A nonempty `engine.cable_throttle` specifies butterflies feeding a common plenum. It overrides the
   inferred actuation, intake and `inlet_area`. Each travel curve runs from (0,0) to (1,1) with
   increasing pedal fraction and nondecreasing shaft travel fraction. A secondary can stay shut
@@ -177,7 +179,9 @@ with no compressor flow. Calibration cache version 3 discarded fits from the for
   apply once. All plates share the estimated closed angle, discharge coefficient and pressures.
   Idle and overrun switches still follow the pedal. As with other cables, a turbo gets a spring
   wastegate outside anti-lag. Cache version 4 includes the bores and linkage in the fit and its key.
-  The [Golf and Volvo trials](part-throttle.md#cable-linkage-trials) use temporary specs only.
+  The [cable trials](part-throttle.md#cable-linkage-trials) led to explicit bores and estimated
+  linkages on the source Golf, Sierra and Volvo. [Individual runners, the 037 slide and turbo
+  pickup](part-throttle.md#the-other-six-cars) remain research questions.
 - DBW: plate aim = the pedal table (`ecu::dbw_plate`: the pedal itself to 20 %, two thirds of its slope from there to 60
   % of the plate at 80 % of the pedal, the rest over the last fifth), then the ETB, 30 ms first order and 40 ms full
   travel (guess; [Gorzelic] model the throttle as a 40 ms first-order lag, "taken at 40 msec", an assumption). Race ECUs
@@ -337,7 +341,8 @@ with no compressor flow. Calibration cache version 3 discarded fits from the for
 - Shift cut keeps the share TorqueCut, airflow kept: S2000 cuts ignition or injection only [FIA 254A], and the
   throttle stays open on such cuts [CSP powertrain].
 - No combustion below 150 rpm or when stalled [turboford] (crank speeds 150–250 rpm).
-- Anti-lag: armed above 0.45·RPMLimit, active with pedal < 0.1 for at most 3 s, re-armed above 0.3 (guess). Link enables
+- Anti-lag, Physical 0.1.67. A pedal above 30% arms three seconds of control. Time counts below
+  12% pedal above 0.45·RPMLimit. The thresholds are guesses. Link enables
   it above an rpm and a throttle and holds it for a deactivation time after both fall under them [Link ALS manual], 5 s
   typical [HPA Link ALS]; [MoTeC ALS] was unreachable at the 2026-11 audit. Kick 20 % of the throttle area: a Link
   user's about 20 % [Link ALS forum]; [Link e-throttle ALS] (about 20 %, 25 % in the closed-pedal cells) was unreachable
@@ -346,7 +351,22 @@ with no compressor flow. Calibration cache version 3 discarded fits from the for
   % (guess): that user ran a cut of about 60 and fuel 0–2 % [Link ALS forum]; others keep up to 40–80 % of the fuel
   limit on the lowest throttle row [HPA ALS]. Boost aim 1.2 bar gauge (guess). 60 % of the cut firings' fuel burns in
   the manifold (guess), and the retard's lost work heats the exhaust as at idle (Turbo); the exhaust sits at the 1150 °C
-  cap within 1 s. The BOV stays shut (inferred: ALS needs the charge). As it ends the retard comes off over 0.1 s
+  cap within 1 s. At full anti-lag the BOV stays shut to keep the charge.
+- [Release in 0.1.67](part-throttle.md#anti-lag-release-in-0167). Keep the full kick through 10% pedal.
+  From 10 to 12% return the plate target, cut, fuel trim, vent and boost control linearly to normal.
+  The cable cars hand back to their spring gate. The anti-lag flag follows the extra air request.
+  Estimate the flow the driver's normal opening could pass at ambient pressure, choked. The share of
+  that flow requested for work rises from zero to one over the same interval. If cylinder flow exceeds
+  this request, invert the spark efficiency curve to retard ignition for the excess fraction. Relax this
+  limit linearly from 20 to 30% pedal. The original 0.1 s spark recovery still limits a rapid return.
+  Air and fuel still cross the same boundaries and lost work still contributes to exhaust heat.
+  The extra air request falls to zero over the timer's last 0.5 s. If overrun fuel cut is pending,
+  keep full retard until fuel stops. Only a recent air request enables the charge limit. After a
+  full kick it can act for 0.5 s and then falls to zero over the next 0.5 s. A smaller request
+  shortens that time. These bands, times and the unboosted reference
+  are estimates. [Link's example](https://forums.linkecu.com/topic/30814-g5-anti-lag-help/#comment-156082)
+  supports blending cut and spark over a short pedal range. Its map differs from ours.
+- Through 0.1.66 the extra air and cut switched off at 10% pedal and retard came off over 0.1 s
   (`ALS_FADE`, 2026-11-11, `engine/antilag-exit`; inferred: Link's retard table runs over the throttle and the rpm with
   values to about 30 % throttle and none from half [Link retard], so it blends out, and the 0.1 s is ours). Switched off
   at once, the manifold the kick kept at 1.8 bar gave 0.73 of the full torque at 10 % pedal and 0.60 / 0.46 / 0.40 over
@@ -534,7 +554,7 @@ the physics, not the calibration. "Was" is before this round (`a5ea4790`).
 Crank torque from the logged acceleration, the road load and the gear, on straights: a GT86 (`m3rlin45-gt86-track-logs-2025-26`)
 and Stanford's Corvette Grand Sport and Ferrari 250 LM (`revs-*`), a throttle per cylinder on Webers.
 
-- **Two multi-throttle linkages are consistent with an exponent near 1.6.** Share of full pull at a held throttle, 12-80 % open, 3000-7000 rpm,
+- **The continuous-flow fit gives an effective exponent near 1.6.** Share of full pull at a held throttle, 12-80 % open, 3000-7000 rpm,
   our engine given the real throttle area (12 x 38 mm; 8 x 58 mm): best 1.55 on each car (bootstrap 1.55-1.60, 28 s of held
   throttle; 1.50-1.55, 94 s). With our 4 x 45 mm for these far bigger engines it reads 1.2 and 1.0, wrongly. 250 LM real / ours:
   0.31 / 0.12 at 13 % open, 0.47 / 0.42 at 19, 0.78 / 0.85 at 31, 0.86 / 0.92 at 37, 0.95 / 0.99 at 56. The Corvette fits worse
@@ -557,7 +577,7 @@ and Stanford's Corvette Grand Sport and Ferrari 250 LM (`revs-*`), a throttle pe
 
 [Part-throttle checks](part-throttle.md) cover the fleet, hardware, pressure logs and WRC acceleration.
 [Slow pedal sweeps](part-throttle.md#picking-up-the-pedal-in-our-cars) separate overrun fuel returning
-from the torque surge on anti-lag release. [Resampling](part-throttle.md#sensitivity-to-the-same-curve-sampled-differently)
+from the earlier torque surge on anti-lag release, [addressed in 0.1.67](part-throttle.md#anti-lag-release-in-0167). [Resampling](part-throttle.md#sensitivity-to-the-same-curve-sampled-differently)
 moves some imported turbo fits much more than our cars’ fits.
 The old pack bench omitted group and year. Its unclassified turbo had a cable throttle. With the
 metadata restored, 0.1.62 also needed a rolling signal to exclude launch control. From 0.1.63 a
@@ -764,7 +784,7 @@ game").
   (655 openings, 17 rallies) the real share is 0.03 / 0.03 / 0.11 / 0.25 / 0.47 / 0.93 / 1.02 from 0.5 s before the
   first sample at 90 % to 0.1 s after it, the throttle at 8 / 14 / 25 / 43 / 70 / 98 / 98 %: under the steady map on the
   way up, no burst as the pedal leaves the stop. The model's anti-lag ended at 10 % pedal with 0.73 of the full torque
-  for 0.06 s; its retard now fades (ECU, Anti-lag). Lifts of 2 s and more are under 15 openings: the 3 s limit of the
+  for 0.06 s. The first fix faded its retard. See [0.1.67](part-throttle.md#anti-lag-release-in-0167) for slow pickup. Lifts of 2 s and more are under 15 openings: the 3 s limit of the
   anti-lag is not tested.
 - The 2017-21 World Rally Cars' idle and start line, from the same telemetry (2026-11-10, scratch; the drives begin at
   the start and end at the stop line). At rest in neutral with the throttle shut (España 2021, Deutschland 2019, Finland
