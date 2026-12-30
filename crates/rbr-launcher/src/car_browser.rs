@@ -908,7 +908,7 @@ fn facts(
         rows.row(t!("cars.drive"), |ui| _ = ui.label(row.drive.map_or(t!("browser.unknown"), Drive::label)));
         rows.row(t!("browser.source"), |ui| browser::fact_value(ui, content, &source(car)));
         if let Some(also) = car.found_in.get(1..).filter(|also| !also.is_empty()) {
-            rows.row(t!("cars.also_in"), |ui| browser::fact_value(ui, content, &also.join(", ")));
+            rows.row(t!("cars.also_in"), |ui| browser::fact_value(ui, content, &crate::catalog::source_names(also)));
         }
         rows.row(t!("cars.model"), |ui| {
             match &row.model {

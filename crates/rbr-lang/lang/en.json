@@ -40,7 +40,6 @@
     "source_install": "{source} install",
     "source_install_car": "{source} install, car {id}",
     "added": "Added",
-    "not_downloaded": "not downloaded",
     "get_more": "Get more cars…",
     "get_more_tip": "gvrc.de's cars",
     "get_more_skins": "Get more skins…",

@@ -701,6 +701,15 @@ pub fn wear_in_line(word: &str) -> &'static str {
     }
 }
 
+/// The sources of [`Catalog::found_in`] as the player reads them.
+pub fn source_names(sources: &[String]) -> String {
+    let shown = |name: &String| match name.as_str() {
+        crate::sources::PLAYER => t!("sources.yours").to_owned(),
+        _ => name.clone(),
+    };
+    sources.iter().map(shown).collect::<Vec<_>>().join(", ")
+}
+
 /// The road wetness `word` (`Weather::mat_words`) as a choice.
 pub fn wetness_label(word: &str) -> &'static str {
     match word {
@@ -832,7 +841,7 @@ impl Catalog {
     /// The stage browser's "Also in" fact for map `number`, when other sources have it too.
     pub fn also_in_fact(&self, number: u32) -> Option<(&'static str, String)> {
         let also = self.also_in(number);
-        (!also.is_empty()).then(|| (t!("catalog.also_in"), also.join(", ")))
+        (!also.is_empty()).then(|| (t!("catalog.also_in"), source_names(also)))
     }
 
     /// Moves the maps the launcher does not list ([`is_listed`]) out of `maps` into `unlisted`.

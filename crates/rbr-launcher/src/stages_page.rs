@@ -117,7 +117,9 @@ impl Form {
         let facts = |row: &StageRow| {
             let weather = |preset| {
                 let found = catalog.stage_weather(season, row.number, preset, Draws::default());
-                found.map_or(t!("stages.no_weather").to_owned(), |(_, w)| w.mat_words().1.to_owned())
+                found.map_or(t!("stages.no_weather").to_owned(), |(_, w)| {
+                    crate::catalog::wetness_word(w.mat_words().1).to_owned()
+                })
             };
             let (good, bad) = (weather(Preset::Good), weather(Preset::Bad));
             let weather = if good == bad { good } else { t!("stages.weather_good_bad", good = good, bad = bad) };
