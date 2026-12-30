@@ -60,6 +60,22 @@ fn print_figures(spec: &rbr_car_spec::car::Car) {
     )
     .unwrap();
     let f = rerbr_car_physics::figures::figures(&mut car);
+    for issue in &f.unlike_stated {
+        println!("Suspension warning: {issue}");
+    }
+    for (i, label) in ["LF", "RF", "LR", "RR"].iter().enumerate() {
+        let k = car.kinematics(i);
+        let w = f.wheels[i];
+        println!(
+            "{label} {:?}  {} extrapolated nodes  camber {:+.2}°  toe-in {:+.2}°  bump {:.1} mm  droop {:.1} mm",
+            k.source,
+            k.extrapolated,
+            w.camber.to_degrees(),
+            w.toe_in.to_degrees(),
+            w.bump_travel * 1000.0,
+            w.droop_travel * 1000.0
+        );
+    }
     let [fl, fr, rl, rr] = f.static_load;
     println!("static load N           LF {fl:.0}  RF {fr:.0}  LR {rl:.0}  RR {rr:.0}");
     println!("front weight share      {:.4}", f.front_weight_share);

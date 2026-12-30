@@ -84,6 +84,10 @@ Each `inner` is on the body and each `outer` on the upright. Order matters.
 
 Coordinates are metres forward, left and up from the ground under the rear axle centre.
 `hardpoints_origin` places that origin in the car's frame. Set static camber and toe in degrees on `axles`.
+Toe is per wheel, positive inward. Halve a symmetric axle's total toe before entering it.
+The wheel centre at the stated ride height uses half the track and the specified tyre radius.
+Translate hub-relative measurements to that centre. Put the spring-carrying lower link first.
+
 This rear `axle_geometry[1]` example uses the [synthetic test car](../crates/rerbr-car-physics/tests/multilink.rs)
 with a 0.31 m tyre radius. Use the actual car's dimensions for a pack.
 
@@ -101,6 +105,21 @@ with a 0.31 m tyre radius. Use the actual car's dimensions for a pack.
   ]
 }
 ```
+
+#### Checking a new axle
+
+Run `cargo run -p rerbr-car-physics --example handling_probe -- path/to/car.json figures` from the game
+checkout. Repeat with `SURFACE=gravel` for the gravel variant. The suspension uses the surface variant and
+its default setup when present. Check both wheels for `MultiLink` and look for suspension warnings. A count of zero
+extrapolated nodes means the linkage closed across the whole sampled range. Investigate nonzero counts
+against the stops and rack limits, since the table extends slightly beyond them.
+
+Compare the settled camber, toe, bump and droop with the source car. Check bump steer through travel
+and both wheel angles at lock against measurements in the car's own tests. The
+[published comparisons](../notes/physical-car-validation.md#published-five-link-suspensions) show how a
+reasonable static alignment can still miss the toe curve. Physical uses five rigid rods, one motion ratio
+and a fixed height for the first outer joint during steering. Bush deflection and other spring arrangements
+need separate evidence.
 
 ## ngp.json
 
