@@ -261,6 +261,45 @@ the fraction of unburnt fuel burned in the exhaust from 60% to 40% leaves all 99
 unchanged at the precision reported. The exhaust temperature cap limits the effect on skipped
 events. These are sensitivity tests. We have no measured Fabia map to choose among them.
 
+### Physical 0.1.64 and a separate anti-lag trial
+
+Physical 0.1.64 [conserves air](engine-model.md#intake-temperature) and retains the previous anti-lag control.
+Compare `c5fc56856` with `fdad200e7`, each with its own fresh calibration. For the third run,
+apply only the plate taper above to the corrected engine. Use the same cars, air and pedal inputs.
+
+- Across the seven turbos the largest absolute air discrepancy in a 50 ms window fell from
+  30.28 to 0.030 N·m before combustion. The remaining maximum was on the 205, 0.043% of
+  cylinder flow. The Fabia’s 8.59 N·m case fell below 0.00001.
+- In the 99 cases above the largest change in mean net torque over 200 ms was 2.84 N·m on
+  our Fabia, 1.54 on the Sierra, 1.56 on the 205 and 13.37 on the imported Lancer. In the
+  steady sweep the three ReRBR turbos changed by at most 0.35 N·m at full pedal and 0.61
+  across all positions. The six other ReRBR cars gave identical sweep and third-gear traces.
+- On the 230 Fabia inputs with one second of history at 5000 rpm, the correction alone changed
+  mean torque over 200 ms by a median +0.16 N·m (range −2.17 to +2.89). Both dips over
+  10 N·m remained. Adding the taper removed both, at a median cost of 9.77 N·m and a
+  maximum of 59.04. It removed all 64 dips on the 120 slower openings across the five
+  anti-lag cars. All anti-lag-off controls and direct steps from fully closed were unchanged.
+- In the Fabia [third-gear test](#picking-up-the-pedal-in-our-cars) the largest force drop
+  over the slow opening was 1102 N on 0.1.63, 1082 on 0.1.64 and 32 with the taper.
+  The fast opening gave 250, 250 and 0 N respectively.
+
+**Partial lifts expose a cost.** After full pedal, hold 9% at 5000 rpm for 0.3 s, then
+reopen fully. On the Fabia the taper lowers manifold pressure at reopening from 188 to 53 kPa
+and mean torque over the next 200 ms from 309 to 263 N·m. The 9.99 versus 10.01% step after
+0.3 s fully closed still splits by 89 N·m with the taper. It leaves the firing cut and spark
+switch intact. Across 4000, 5000 and 6000 rpm, 0–9.99% holds (0, 2, 5, 9 and 9.99%) of
+0.1, 0.3, 1, 2 and 3.2 s, the largest loss on the Fabia was 121 N·m at 4000 rpm after 2 s at 9.99%.
+These are stress cases. Validate the release against paired pedal, plate, spark and pressure
+measurements before trading away torque across ordinary pickups.
+
+**Shift check.** Start each ReRBR turbo at full pedal for six seconds at 5000 or 6000 rpm.
+Apply the shift cut for 50 or 100 ms while reducing rpm linearly by 20%, with pedal at 0, 5,
+20 or 100%. Restore full pedal at the new speed. At 101.325 kPa and 20 or 35 °C, and 80 kPa
+and 2 °C, the largest changes from the air correction in the first 200 ms after the cut
+were 3.23 N·m in mean torque and 2.41 kPa in peak pipe pressure across 144 simulated shifts. On the Fabia with
+5% pedal through the cut, the taper cost a further 13.0 N·m at the median and up to 26.5.
+Other shift pedal positions gave identical results with and without taper.
+
 ### External check on fast pickup
 
 The [Link example](https://forums.linkecu.com/topic/30814-g5-anti-lag-help/#comment-156082) distinguishes

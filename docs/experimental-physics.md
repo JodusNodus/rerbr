@@ -78,7 +78,7 @@ Higher stages cost power. Cold air generally adds power, but warms up on its way
 
 ![After a sudden full-throttle input, the non-turbo sample responds almost immediately. The turbo sample starts near half torque and builds over about a second.](images/engine-model/tip-in.png)
 
-In this [engine bench example](../notes/engine-model.md), the 1.6 turbo at 3,000 rpm takes 0.65 s
+In this [engine bench example](../notes/engine-model.md), the 1.6 turbo at 3,000 rpm takes 0.64 s
 to reach 90% torque. Partial throttle can also feel stronger. At the same speed and 40% pedal
 this sample gives 315 N·m against 136 N·m with NGP's pedal rule. At low revs, a small pedal movement can give much
 of the available torque. After a short lift at high revs, a car with anti-lag can pull abruptly as you
