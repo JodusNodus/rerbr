@@ -164,6 +164,7 @@ mod hud_page;
 mod install;
 mod job;
 mod kit;
+mod language;
 mod ngp_dll;
 mod ngp_fill;
 mod ngp_install;
@@ -377,7 +378,7 @@ fn run() -> Result<(), String> {
     }
     let (start, list, command, screenshot, rally_damage) = parse_args(std::env::args().skip(1), &here, &home)?;
     let settings = read_settings(&start.settings);
-    rbr_lang::set(settings.language);
+    rbr_lang::set(language::of(settings.language));
     if !list && !command && screenshot.is_none() {
         // A panic of the window's is shown at the next start (`crash`).
         crash::hook(home.join(home::LOGS));
@@ -679,6 +680,8 @@ struct Form {
     monitor: Option<(u32, u32)>,
     /// The viewer writes a performance log to the player's `logs` folder (`viewer --perf-log`).
     perf_log: bool,
+    /// The language picked for the texts; none follows the system's ([`language`]).
+    language: Option<&'static rbr_lang::Language>,
     /// The installed ReRBR packs, as of the load or the last car removed.
     packs: Vec<official::Manifest>,
     /// The wiper switch at the start (`viewer --wipers`).
