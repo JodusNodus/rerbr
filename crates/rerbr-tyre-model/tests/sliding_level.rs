@@ -32,7 +32,7 @@ fn settled_on(grip: f32, wetness: f32, load: f32, speed: f32, degrees: f32, brak
 }
 
 /// Xia, Lu & Tong (SAE 2020-01-0896), 4.8 kN, 60 km/h, end of the braking sweeps.
-/// Measured |Fy/Fx| bands from data/tyre-targets.csv, tarmac-slide-direction-*.
+/// Measured |Fy/Fx| bands, read off its figures 3 to 5.
 #[test]
 fn braking_in_a_turn_opposes_the_slide_in_both_directions() {
     for (degrees, band) in [(2.0, 0.10..=0.13), (5.0, 0.25..=0.31), (8.0, 0.42..=0.48)] {
@@ -45,7 +45,7 @@ fn braking_in_a_turn_opposes_the_slide_in_both_directions() {
     }
 }
 
-/// Same test tyre at 2°. Find the first crossing on the rising branch, as in the tyre lab scorecard.
+/// Same test tyre at 2°. Find the first crossing on the rising branch.
 /// The percentages refer to braking force relative to the straight-line peak, not to wheel slip.
 #[test]
 fn light_cornering_retains_side_force_under_braking() {

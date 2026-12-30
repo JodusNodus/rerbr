@@ -469,7 +469,7 @@ pub(crate) mod tests {
     /// (lateral exponent [`M_CY`]), where the NGP hook's fixed scales ([`eval`]) leave them on the level's exponent:
     /// At 6 kN against 2 kN the slope rises by 3^0.6 (Fz^M_CY), not by the levels' ratio.
     /// The exponents' evidence is `notes/tyre-evidence.md` (Krueger 2007's measured slopes on loose limestone, about
-    /// 0.65; the scorecard row `gravel-calpha-load-exponent`).
+    /// 0.65).
     #[test]
     fn physical_gravel_slopes_follow_the_load_laws() {
         let c = loose();

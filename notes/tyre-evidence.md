@@ -1964,7 +1964,7 @@ traces byte-identical). Runs and scripts outside the repository. ngp / experimen
   wheels', which takes 0.005 g off it. What is left over the game, 0.01-0.02 g, is as large as the coast-downs' whole
   gravel figure below (0.016-0.02, at low speed and without drive): recorded, no model change (no source says whether
   speed, the roughness or the drive adds it).
-- Published (`data/tyre-targets.csv`, `coast:SURFACE:crr`): road cars coasting on Swedish roads Cr = 0.00912 + 2.1e-5
+- Published: road cars coasting on Swedish roads Cr = 0.00912 + 2.1e-5
   IRI v + 0.00172 MPD at 8 °C (VTI 748A 2012 p. 60), 0.0101-0.0135 smooth to rough at 15 m/s; EU label C1 class A ≤
   0.0065 on the ISO 28580 drum; gravel 0.016 (Team O'Neil dry) and 0.018 (MPG, 0.64 cm pea stone on recycled asphalt),
   0.16 in pea stone over 20 cm (ERDC/CRREL TR-10-11, text), rolled gravel 0.02 (Bosch); fresh snow 11-22 cm, snow alone,

@@ -5,8 +5,8 @@
   python3 -I -B harness/limit_pace.py search --out DIR [--surface S] [--rsf-stage 524] [--factors 0.8,0.9,1.0,1.1]
       [--top-speed 60] [--steps N] [--max-off M] [--cars A,B] [--physics P,Q] [--jobs N]
 
-`limits` measures each car × physics on RSF 345 (gravel, `tyre_scorecard.py`'s gravel stage): the r40 circle's
-lateral g (`--circle 1051,-166,40 --circle-ramp 0.4`, car_pace.analyse_circle, the scorecard's circle key) and the
+`limits` measures each car × physics on RSF 345 (gravel): the r40 circle's
+lateral g (`--circle 1051,-166,40 --circle-ramp 0.4`, car_pace.analyse_circle) and the
 best threshold braking g from 80 km/h (brake_test.py's declutched runs, slip targets SLIPS: the shortest clean stop's
 mean decel, the road's grade in). It writes DIR/limits.json. `--surface S` measures S's limits instead (SURFACES:
 snow's circle pad-snow with the snow tyre, braking map 10; gravel-flat the circle on pad-gravel; tarmac's circle
@@ -51,7 +51,7 @@ PAD_CIRCLE = ["--circle", f"{PAD_CENTRE[0]},{PAD_CENTRE[1]},{PAD_CENTRE[2]:.0f}"
 PAD_LOOSE = [*PAD_CIRCLE, "--circle-ramp", "0.4"]
 LIMIT_STAGE = 345
 # `--surface`: the circle (stage flags, circle flags, centre and radius) and the braking stage (rsf id or stage name)
-# per surface, as tyre_scorecard.py and notes/tyre-evidence.md "Loose levels" measure them: snow's circle is pad-snow's
+# per surface, as notes/tyre-evidence.md "Loose levels" measures them: snow's circle is pad-snow's
 # (map 10's SnowOnGravel_Shallow) with the snow tyre, its braking map 10; tarmac's circle pad-tarmac's
 # (limit_recovery.py's), ramp 0.5, its braking RSF 568. RSF 345's circle lies on an 11.9° (21 %) slope
 # (z 9.6-24.5 m over the lap; plane fit, rms 0.5 m): gravel-flat is pad-gravel's (gravel 17, RSF 345's fine shallow)

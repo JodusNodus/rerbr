@@ -114,8 +114,8 @@ not in `rbr-tyre`.
   tyre difference, (2) − (1) the chassis and the known brush difference. Add an NGP car on the catalogue tyre (the `ngp-brush`
   hook given a compound, not a `Wheel` from tables) so the chassis difference reads without the tyre: not built, needs a
   hook that takes a `BrushCompound` directly.
-- Tyre-only checks need no car: sweeps of the catalogue brush against NGP's curves at the car's own Fz0 and size
-  (the `physical_scorecard` example), reported as a new row group "tyre", not as chassis rows.
+- Tyre-only checks need no car: sweeps of the catalogue brush against NGP's curves at the car's own Fz0 and size (now the
+  [locked outcomes](verification.md#locked-outcomes)).
 - Report catalogue rows with their own floors; do not move existing bands until (3) is run.
 
 ## (e) Decisions (user, 2026-12-16) and what was built
@@ -493,7 +493,7 @@ and on a hot day all of it: 2, 6 and 10 % of its grip (estimated from both table
 - Dry Fiesta probe (0.1.16, track 85, wheel 1, step 8000, static 1.290), physical reference size / NGP /
   experimental. At 60 km/h
   and 4.8 kN, 6 / 1 / 9 of the ten `tarmac-brake-in-turn-*` and `tarmac-slide-direction-*` bands
-  in `data/tyre-targets.csv` hold (5 / 1 / 9 at the scorecard's 15 m/s). At 5° and half peak
+  hold (5 / 1 / 9 at 15 m/s; the bands: `rerbr-tyre-model`'s `tests/sliding_level.rs` and the locked outcomes). At 5° and half peak
   straight braking the tyres retain 94 / 83 / 91% of their lateral force vs 89 ± 3% measured.
   [Xia, Lu & Tong](https://doi.org/10.4271/2020-01-0896) tested a road tyre on a belt.
   The ratios constrain the shape, with no direct rally calibration. See
