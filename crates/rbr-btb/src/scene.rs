@@ -656,6 +656,11 @@ fn parse_meshes<R: Read + std::io::Seek>(
     parsed.into_iter().map(|(_, mesh)| mesh).collect()
 }
 
+/// `N` numbers for each vertex: `at` gives its position's `i`th.
+fn per_vertex<const N: usize>(vertices: &[(u32, Option<u32>)], at: impl Fn(u32, usize) -> f32) -> Vec<[f32; N]> {
+    vertices.iter().map(|&(position, _)| std::array::from_fn(|i| at(position, i))).collect()
+}
+
 /// The `.x` file as a [`Mesh`].
 fn mesh_of_x(name: &str, bytes: &[u8], materials: &HashMap<String, usize>) -> Result<Mesh, String> {
     let fail = |e: xfile::Error| format!("{name}.x: {e}");
@@ -664,22 +669,31 @@ fn mesh_of_x(name: &str, bytes: &[u8], materials: &HashMap<String, usize>) -> Re
     let mesh = xfile::Mesh::decode(root, &file).map_err(fail)?;
     let count = mesh.positions.len();
 
-    // Vertices are a position and a normal index: split where the file indexes them apart.
-    let mut vertices: Vec<(u32, Option<u32>)> = Vec::new();
-    let mut seen: HashMap<(u32, Option<u32>), u32> = HashMap::new();
+    // Vertices are a position and a normal index: split where the file indexes them apart. Most positions have one
+    // normal, so the first is kept by position and only the others in a map.
+    const NONE: u32 = u32::MAX;
+    let mut vertices: Vec<(u32, Option<u32>)> = Vec::with_capacity(count);
+    let mut first = vec![NONE; count];
+    let mut others: HashMap<(u32, Option<u32>), u32> = HashMap::new();
     let mut indices = Vec::new();
     for (face, polygon) in mesh.faces.iter().enumerate() {
         let normal_face = mesh.normals.as_ref().and_then(|n| n.faces.get(face));
-        for triangle in polygon.triangles() {
-            for corner in triangle {
-                let slot = polygon.0.iter().position(|&p| p == corner).unwrap_or(0);
-                let normal = normal_face.and_then(|f| f.0.get(slot)).copied();
-                let id = *seen.entry((corner, normal)).or_insert_with(|| {
-                    vertices.push((corner, normal));
-                    vertices.len() as u32 - 1
-                });
-                indices.push(id);
+        for corner in xfile::triangulate(polygon).flatten() {
+            let slot = polygon.iter().position(|&p| p == corner).unwrap_or(0);
+            let normal = normal_face.and_then(|f| f.get(slot)).copied();
+            let next = vertices.len() as u32;
+            let at = match first.get_mut(corner as usize) {
+                Some(at) if *at == NONE => {
+                    *at = next;
+                    next
+                }
+                Some(at) if vertices[*at as usize].1 == normal => *at,
+                _ => *others.entry((corner, normal)).or_insert(next),
+            };
+            if at == next {
+                vertices.push((corner, normal));
             }
+            indices.push(at);
         }
     }
     let by_position = |data: &Vec<[f32; 2]>| -> Vec<[f32; 2]> {
@@ -708,15 +722,14 @@ fn mesh_of_x(name: &str, bytes: &[u8], materials: &HashMap<String, usize>) -> Re
         let mut offset = 0;
         for element in &decl.elements {
             let width = element.width_dwords().unwrap_or(0);
-            let at = |v: u32, i: usize| f32::from_bits(decl.data[v as usize * stride + offset + i]);
-            let per_vertex =
-                |f: &dyn Fn(u32) -> Vec<f32>| -> Vec<Vec<f32>> { vertices.iter().map(|&(p, _)| f(p)).collect() };
-            let read = |n: usize| per_vertex(&|v| (0..n).map(|i| at(v, i)).collect());
+            let at = |v: u32, i: usize| {
+                f32::from_bits(decl.data.get(v as usize * stride + offset + i).copied().unwrap_or(0))
+            };
             match (element.usage, element.ty) {
-                (6, 2) => tangents = read(3).iter().map(|v| [v[0], v[1], v[2]]).collect(),
-                (7, 2) => binormals = read(3).iter().map(|v| [v[0], v[1], v[2]]).collect(),
-                (1, 0) => blend = read(1).iter().map(|v| v[0]).collect(),
-                (5, 1) => extra_uvs.push((element.usage_index, read(2).iter().map(|v| [v[0], v[1]]).collect())),
+                (6, 2) => tangents = per_vertex(&vertices, at),
+                (7, 2) => binormals = per_vertex(&vertices, at),
+                (1, 0) => blend = per_vertex(&vertices, at).into_iter().map(|[weight]| weight).collect(),
+                (5, 1) => extra_uvs.push((element.usage_index, per_vertex(&vertices, at))),
                 _ => {}
             }
             offset += width;

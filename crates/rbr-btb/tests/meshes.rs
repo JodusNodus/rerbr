@@ -88,8 +88,8 @@ fn every_btb_mesh_and_placement_parses_and_objectlists_resolve() {
             for mesh in file.objects_of_type("Mesh") {
                 let mesh = xfile::Mesh::decode(mesh, &file).unwrap_or_else(|e| panic!("{track}/{name}: {e}"));
                 n_meshes += 1;
-                for face in &mesh.faces {
-                    *poly_sizes.entry(face.0.len()).or_default() += 1;
+                for face in mesh.faces.iter() {
+                    *poly_sizes.entry(face.len()).or_default() += 1;
                 }
                 *uv_sets.entry(mesh.uv_sets.len()).or_default() += 1;
                 if let Some(materials) = &mesh.materials {
@@ -255,7 +255,8 @@ fn synthetic_binary_template_and_data() {
     floats_token(&mut t, &[1.0, 2.0]);
     str_token(&mut t, b"hi");
     cbrace(&mut t);
-    let file = xfile::parse(&binary_file(&t)).unwrap();
+    let bytes = binary_file(&t);
+    let file = xfile::parse(&bytes).unwrap();
     assert_eq!(file.templates.len(), 1);
     assert_eq!(file.templates[0].name, "Seg");
     assert_eq!(file.templates[0].uuid, Some([1u8; 16]));
@@ -291,7 +292,8 @@ fn synthetic_binary_child_and_reference() {
     ints_token(&mut t, &[2]);
     cbrace(&mut t);
     cbrace(&mut t);
-    let file = xfile::parse(&binary_file(&t)).unwrap();
+    let bytes = binary_file(&t);
+    let file = xfile::parse(&bytes).unwrap();
     assert_eq!(file.roots[0].children.len(), 1);
     assert_eq!(file.roots[0].children[0].name.as_deref(), Some("kid"));
     xfile::decode_object(&file.roots[0], &file).unwrap();
@@ -375,12 +377,13 @@ fn synthetic_binary_mesh() {
     floats_token(&mut t, &[0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0]);
     ints_token(&mut t, &[1, 3, 0, 1, 2]);
     cbrace(&mut t);
-    let file = xfile::parse(&binary_file(&t)).unwrap();
+    let bytes = binary_file(&t);
+    let file = xfile::parse(&bytes).unwrap();
     let mesh = xfile::Mesh::decode(&file.roots[0], &file).unwrap();
     assert_eq!(mesh.positions, vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]);
-    assert_eq!(mesh.faces, vec![xfile::Face(vec![0, 1, 2])]);
+    assert_eq!(mesh.faces.iter().collect::<Vec<_>>(), [[0, 1, 2]]);
     assert_eq!(mesh.triangles(), vec![[0, 1, 2]]);
-    assert_eq!(xfile::triangulate(&[0, 1, 2, 3]), vec![[0, 1, 2], [0, 2, 3]]);
+    assert_eq!(xfile::triangulate(&[0, 1, 2, 3]).collect::<Vec<_>>(), [[0, 1, 2], [0, 2, 3]]);
 }
 
 /// Malformed inputs fail with a named error, not a panic.
@@ -401,7 +404,8 @@ fn synthetic_errors() {
     name_token(&mut t, 1, b"Nope");
     obrace(&mut t);
     cbrace(&mut t);
-    let file = xfile::parse(&binary_file(&t)).unwrap();
+    let bytes = binary_file(&t);
+    let file = xfile::parse(&bytes).unwrap();
     let object = file.roots[0].clone();
     assert!(matches!(xfile::decode_object(&object, &file), Err(xfile::Error::UnknownTemplate(_))));
 }
