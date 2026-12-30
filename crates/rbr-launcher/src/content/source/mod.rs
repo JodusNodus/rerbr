@@ -4,6 +4,8 @@
 
 use std::path::{Path, PathBuf};
 
+use rbr_lang::t;
+
 mod file;
 mod folder;
 mod nsis;
@@ -102,9 +104,9 @@ pub fn item(path: &Path) -> PathBuf {
 /// Opens `path` with the first of [`SOURCES`] that takes it, or says why it cannot be opened.
 pub fn open(path: &Path) -> Result<Box<dyn Source>, Fail> {
     if !path.exists() {
-        return Err("it doesn't exist".into());
+        return Err(t!("content.missing").into());
     }
-    SOURCES.iter().find_map(|source| source(path)).unwrap_or_else(|| Err("not recognised".into()))
+    SOURCES.iter().find_map(|source| source(path)).unwrap_or_else(|| Err(t!("content.not_recognised").into()))
 }
 
 /// One file's bytes, copied out through [`Source::extract`] into a temp folder (the containers' tests).

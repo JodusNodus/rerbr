@@ -2,6 +2,8 @@
 
 use std::path::{Path, PathBuf};
 
+use rbr_lang::t;
+
 use super::{Entry, Fail, Source, Wanted};
 
 pub struct File {
@@ -18,7 +20,7 @@ impl Source for File {
     }
 
     fn extract(&self, _: &Wanted, _: &Path, _: &mut dyn FnMut(u64) -> Result<(), Fail>) -> Result<(), Fail> {
-        Err(format!("{} holds no files to copy", self.path.display()))
+        Err(t!("content.no_files", file = self.path.display()))
     }
 }
 

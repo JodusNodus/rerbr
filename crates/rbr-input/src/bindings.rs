@@ -37,6 +37,7 @@ use crate::shifter::Shifting;
 use rbr_formats::saves::action_map::{ActionMap, Object as Target};
 use rbr_gameplay::poll::{self, Invert};
 use rbr_gameplay::steering;
+use rbr_lang::t;
 
 /// A gamepad value above this presses a gear, restart or call-for-help action, and a move this far sets a binding.
 pub const PRESS: f32 = 0.5;
@@ -118,7 +119,7 @@ impl Action {
         Action::GaugeMode,
     ];
 
-    /// The ini key and the launcher's label.
+    /// The ini key ([`Action::label`] is what the player reads).
     pub fn name(self) -> &'static str {
         match self {
             Action::Throttle => "throttle",
@@ -147,6 +148,38 @@ impl Action {
             Action::Camera => "camera",
             Action::Pause => "pause",
             Action::GaugeMode => "gauge mode",
+        }
+    }
+
+    /// What the player reads.
+    pub fn label(self) -> &'static str {
+        match self {
+            Action::Throttle => t!("input.action.throttle"),
+            Action::Brake => t!("input.action.brake"),
+            Action::SteerLeft => t!("input.action.steer_left"),
+            Action::SteerRight => t!("input.action.steer_right"),
+            Action::Handbrake => t!("input.action.handbrake"),
+            Action::Clutch => t!("input.action.clutch"),
+            Action::GearUp => t!("input.action.gear_up"),
+            Action::GearDown => t!("input.action.gear_down"),
+            Action::Restart => t!("input.action.restart"),
+            Action::CallForHelp => t!("input.action.call_for_help"),
+            Action::Wipers => t!("input.action.wipers"),
+            Action::Headlights => t!("input.action.headlights"),
+            Action::Ignition => t!("input.action.ignition"),
+            Action::Reverse => t!("input.action.reverse"),
+            Action::Neutral => t!("input.action.neutral"),
+            Action::Gear1 => t!("input.action.gear_1"),
+            Action::Gear2 => t!("input.action.gear_2"),
+            Action::Gear3 => t!("input.action.gear_3"),
+            Action::Gear4 => t!("input.action.gear_4"),
+            Action::Gear5 => t!("input.action.gear_5"),
+            Action::Gear6 => t!("input.action.gear_6"),
+            Action::Gear7 => t!("input.action.gear_7"),
+            Action::LookBack => t!("input.action.look_back"),
+            Action::Camera => t!("input.action.camera"),
+            Action::Pause => t!("input.action.pause"),
+            Action::GaugeMode => t!("input.action.gauge_mode"),
         }
     }
 
@@ -198,7 +231,7 @@ pub struct PadInput {
 }
 
 impl PadInput {
-    /// The ini value, also the launcher's label: `046d:c266/0 axis 2`, `044f:b660/0 button 3`.
+    /// The ini value: `046d:c266/0 axis 2`, `044f:b660/0 button 3`.
     pub fn format(self) -> String {
         match self.object {
             Target::Axis(n) => format!("{} axis {n}", self.device.format()),
@@ -217,6 +250,15 @@ impl PadInput {
             _ => return None,
         };
         parts.next().is_none().then_some(PadInput { device, object })
+    }
+
+    /// The axis or button as the player reads it, without its device.
+    pub fn label(self) -> String {
+        match self.object {
+            Target::Axis(n) => t!("input.axis", number = n),
+            Target::Button(n) => t!("input.button", number = n),
+            other => format!("{other:?}"),
+        }
     }
 
     pub fn is_axis(self) -> bool {
@@ -527,6 +569,60 @@ pub fn pad_presses(before: [f32; ACTIONS], now: [f32; ACTIONS]) -> impl Iterator
 /// winit's name for a bindable key (`?` for one that is not).
 pub fn key_name(key: KeyCode) -> &'static str {
     name_of(KEYS, key).unwrap_or("?")
+}
+
+/// A bindable key as the player reads it. The letters, digits and F keys are named alike in every language.
+pub fn key_label(key: KeyCode) -> String {
+    let text = match key {
+        KeyCode::ArrowUp => t!("input.key.arrow_up"),
+        KeyCode::ArrowDown => t!("input.key.arrow_down"),
+        KeyCode::ArrowLeft => t!("input.key.arrow_left"),
+        KeyCode::ArrowRight => t!("input.key.arrow_right"),
+        KeyCode::Space => t!("input.key.space"),
+        KeyCode::Enter => t!("input.key.enter"),
+        KeyCode::Escape => t!("input.key.escape"),
+        KeyCode::Tab => t!("input.key.tab"),
+        KeyCode::Backspace => t!("input.key.backspace"),
+        KeyCode::Insert => t!("input.key.insert"),
+        KeyCode::Delete => t!("input.key.delete"),
+        KeyCode::Home => t!("input.key.home"),
+        KeyCode::End => t!("input.key.end"),
+        KeyCode::PageUp => t!("input.key.page_up"),
+        KeyCode::PageDown => t!("input.key.page_down"),
+        KeyCode::ShiftLeft => t!("input.key.shift_left"),
+        KeyCode::ShiftRight => t!("input.key.shift_right"),
+        KeyCode::ControlLeft => t!("input.key.control_left"),
+        KeyCode::ControlRight => t!("input.key.control_right"),
+        KeyCode::AltLeft => t!("input.key.alt_left"),
+        KeyCode::AltRight => t!("input.key.alt_right"),
+        KeyCode::SuperLeft => t!("input.key.super_left"),
+        KeyCode::SuperRight => t!("input.key.super_right"),
+        KeyCode::Backquote => t!("input.key.backquote"),
+        KeyCode::Minus => t!("input.key.minus"),
+        KeyCode::Equal => t!("input.key.equal"),
+        KeyCode::BracketLeft => t!("input.key.bracket_left"),
+        KeyCode::BracketRight => t!("input.key.bracket_right"),
+        KeyCode::Backslash => t!("input.key.backslash"),
+        KeyCode::Semicolon => t!("input.key.semicolon"),
+        KeyCode::Quote => t!("input.key.quote"),
+        KeyCode::Comma => t!("input.key.comma"),
+        KeyCode::Period => t!("input.key.period"),
+        KeyCode::Slash => t!("input.key.slash"),
+        KeyCode::NumpadAdd => t!("input.key.numpad_add"),
+        KeyCode::NumpadSubtract => t!("input.key.numpad_subtract"),
+        KeyCode::NumpadMultiply => t!("input.key.numpad_multiply"),
+        KeyCode::NumpadDivide => t!("input.key.numpad_divide"),
+        KeyCode::NumpadDecimal => t!("input.key.numpad_decimal"),
+        KeyCode::NumpadEnter => t!("input.key.numpad_enter"),
+        _ => {
+            let name = key_name(key);
+            return match name.strip_prefix("Numpad") {
+                Some(digit) => t!("input.key.numpad_digit", digit = digit),
+                None => name.to_owned(),
+            };
+        }
+    };
+    text.to_owned()
 }
 
 /// Whether `key` can be bound (it has a name in the ini). Escape has one (the pause's default), but the launcher's

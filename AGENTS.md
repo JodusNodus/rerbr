@@ -138,6 +138,7 @@ rerbr-tracks → `publish.py` in rerbr-content → published. Publishing is alwa
 | `crates/rbr-season` | The championship (ours): built rallies and seasons on any installed stages; the 1.02 AI engine (`ai`), service park, field, tracks, standings, save |
 | `crates/rbr-car-spec` | The car description, `car.json` (ours, design `notes/car-model.md`): the core with sources, curves and per-surface values, and simulator namespaces; one version is read |
 | `crates/rbr-ngp-car` | NGP packs as car specs and back, lossless (`ngp-car`): the core where a key's meaning is clear, the rest verbatim in `ngp`; and our cars' own NGP values (`own`), made from their core and laid over an installed pack |
+| `crates/rbr-lang` | The texts a player reads (ours): one JSON per language, `t!` (`docs/development.md`, Texts) |
 | `crates/rbr-session` | Sessions (ours): course, format, timing events, lap timing and end rules over the 1.02 loop |
 | `crates/rbr-school` | Rally school: lessons, filter bank, verdict, on `rbr_gameplay::format` |
 | `crates/rbr-standalone` | The physics program (`--boot`, `--live`) |
@@ -164,6 +165,7 @@ Look here before writing one; extend it when it nearly fits.
 | Reading little-endian bytes and NUL-ended strings | `rbr_formats::le`: `Reader`, `u32_at`, `f32_at`, `c_str` |
 | INI text, a file in an `.rbz`, a DDS header | `rbr_formats::ini::{sections, read, section}`, `rbr_formats::rbz::{read, read_from}`, `rbr_image::dds_header` |
 | A reader's test against damaged files | `rbr_formats::damage`: `never_panics`, and `Capped` as the test binary's allocator (feature `fixture`) |
+| A text a player reads | `rbr_lang::t!`, its English in `crates/rbr-lang/lang/en.json` (`docs/development.md`, Texts) |
 | Vectors and triangles of a converter | `rbr_btb_writer::geometry` |
 | A game's stage written as a BTB stage: its materials, grounds, instances and picture | `rbr_btb_writer::{convert, preview}`; the game's folder in a Steam library `rbr_btb_writer::steam`; a country's code `rbr_btb_writer::ini::country_code` |
 | `smooth`, `smoothstep` | `rbr_math::math` |

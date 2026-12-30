@@ -8,4 +8,5 @@ license = "GPL-3.0-or-later"
 [dependencies]
 rbr-formats = { path = "../rbr-formats" }
 rbr-gameplay = { path = "../rbr-gameplay" }
+rbr-lang = { path = "../rbr-lang" }
 rbr-recording = { path = "../rbr-recording" }

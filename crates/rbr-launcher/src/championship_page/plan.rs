@@ -4,6 +4,7 @@
 //! build from scratch; Draw again goes back to the seed's plan.
 
 use egui::{Button, RichText, TextEdit, Ui};
+use rbr_lang::t;
 use rbr_season::config::{EventConfig, Length, StagePool, StageRef, Surfaces};
 use rbr_season::event::{rally_name, Event, RallyPlan};
 
@@ -98,7 +99,7 @@ enum Edit {
 /// The itinerary: each rally's card. The slot to pick a stage for, when the player asked for the stage browser.
 pub fn plan_ui(ui: &mut Ui, plan: &mut Plan, config: &EventConfig, stages: &[StageRef]) -> Option<Slot> {
     if let Some(e) = &plan.error {
-        ui.colored_label(WARN, format!("The stages cannot be drawn: {e}"));
+        ui.colored_label(WARN, t!("championship.plan.not_drawn", error = e));
     }
     let mut browse = None;
     let mut edit = None;
@@ -106,7 +107,11 @@ pub fn plan_ui(ui: &mut Ui, plan: &mut Plan, config: &EventConfig, stages: &[Sta
     for (r, rally) in plan.rallies.iter_mut().enumerate() {
         card(ui, |ui| {
             ui.horizontal(|ui| {
-                let name = ui.add(TextEdit::singleline(&mut rally.name).desired_width(260.0).hint_text("Rally name"));
+                let name = ui.add(
+                    TextEdit::singleline(&mut rally.name)
+                        .desired_width(260.0)
+                        .hint_text(t!("championship.plan.rally_name")),
+                );
                 if name.changed() {
                     plan.own = true;
                 }
@@ -114,11 +119,11 @@ pub fn plan_ui(ui: &mut Ui, plan: &mut Plan, config: &EventConfig, stages: &[Sta
                 let length: f32 = all.iter().map(|s| s.length).sum();
                 let mut surfaces: Vec<&str> = all.iter().map(|s| surface_word(s.surface)).collect();
                 surfaces.dedup();
-                let surface = if surfaces.len() == 1 { surfaces[0] } else { "mixed surfaces" };
-                let count = all.len();
-                let line = format!("{count} stage{} · {} · {surface}", if count == 1 { "" } else { "s" }, km(length));
+                let surface = if surfaces.len() == 1 { surfaces[0] } else { t!("championship.mixed_surfaces") };
+                let stages = t!("championship.stages", count = all.len());
+                let line = format!("{stages} · {} · {surface}", km(length));
                 ui.colored_label(GREY, line);
-                if !single && ui.link("Remove rally").clicked() {
+                if !single && ui.link(t!("championship.plan.remove_rally")).clicked() {
                     edit = Some(Edit::RemoveRally(r));
                 }
             });
@@ -128,8 +133,8 @@ pub fn plan_ui(ui: &mut Ui, plan: &mut Plan, config: &EventConfig, stages: &[Sta
             egui::Grid::new(("championship-plan", r)).num_columns(5).spacing([12.0, 4.0]).show(ui, |ui| {
                 for (l, leg) in rally.legs.iter().enumerate() {
                     if legs > 1 {
-                        ui.label(RichText::new(format!("Leg {}", l + 1)).strong());
-                        if ui.small_button("Remove leg").clicked() {
+                        ui.label(RichText::new(t!("championship.plan.leg", leg = l + 1)).strong());
+                        if ui.small_button(t!("championship.plan.remove_leg")).clicked() {
                             edit = Some(Edit::RemoveLeg(r, l));
                         }
                         ui.end_row();
@@ -141,17 +146,21 @@ pub fn plan_ui(ui: &mut Ui, plan: &mut Plan, config: &EventConfig, stages: &[Sta
                         ui.colored_label(GREY, km(stage.length));
                         ui.colored_label(GREY, surface_word(stage.surface));
                         ui.horizontal(|ui| {
-                            if ui.add_enabled(k > 0, Button::new("▲").small()).on_hover_text("Earlier").clicked() {
+                            if ui
+                                .add_enabled(k > 0, Button::new("▲").small())
+                                .on_hover_text(t!("championship.plan.earlier"))
+                                .clicked()
+                            {
                                 edit = Some(Edit::Up(r, l, k));
                             }
                             let later = ui.add_enabled(k + 1 < leg.len(), Button::new("▼").small());
-                            if later.on_hover_text("Later").clicked() {
+                            if later.on_hover_text(t!("championship.plan.later")).clicked() {
                                 edit = Some(Edit::Down(r, l, k));
                             }
-                            if ui.small_button("Change…").clicked() {
+                            if ui.small_button(t!("championship.plan.change")).clicked() {
                                 browse = Some(Slot { rally: r, leg: l, at: Some(k) });
                             }
-                            if ui.small_button("Remove").clicked() {
+                            if ui.small_button(t!("common.remove")).clicked() {
                                 edit = Some(Edit::Remove(r, l, k));
                             }
                         });
@@ -159,14 +168,14 @@ pub fn plan_ui(ui: &mut Ui, plan: &mut Plan, config: &EventConfig, stages: &[Sta
                     }
                     ui.label("");
                     ui.horizontal(|ui| {
-                        if ui.link("Add a stage…").clicked() {
+                        if ui.link(t!("championship.plan.add_stage")).clicked() {
                             browse = Some(Slot { rally: r, leg: l, at: None });
                         }
-                        if l + 1 == legs && legs < MOST_LEGS && ui.link("Add a leg").clicked() {
+                        if l + 1 == legs && legs < MOST_LEGS && ui.link(t!("championship.plan.add_leg")).clicked() {
                             edit = Some(Edit::AddLeg(r));
                         }
                         if leg.is_empty() {
-                            ui.colored_label(WARN, "A leg needs a stage.");
+                            ui.colored_label(WARN, t!("championship.plan.leg_needs_stage"));
                         }
                     });
                     ui.end_row();
@@ -176,17 +185,21 @@ pub fn plan_ui(ui: &mut Ui, plan: &mut Plan, config: &EventConfig, stages: &[Sta
         ui.add_space(8.0);
     }
     ui.horizontal(|ui| {
-        if ui.button("Add a rally").on_hover_text("Its stages from the stage browser").clicked() {
+        if ui.button(t!("championship.plan.add_rally")).on_hover_text(t!("championship.plan.add_rally_tip")).clicked() {
             edit = Some(Edit::AddRally);
         }
-        if ui.button("Start empty").on_hover_text("One empty rally, to build your own from scratch").clicked() {
+        if ui
+            .button(t!("championship.plan.start_empty"))
+            .on_hover_text(t!("championship.plan.start_empty_tip"))
+            .clicked()
+        {
             edit = Some(Edit::Clear);
         }
         if plan.own {
-            if ui.button("Draw again").clicked() {
+            if ui.button(t!("championship.plan.draw_again")).clicked() {
                 plan.draw(config, stages);
             }
-            ui.colored_label(GREY, "Your own itinerary: the length, stages and seed apply when you draw again.");
+            ui.colored_label(GREY, t!("championship.plan.own"));
         }
     });
     if let Some(edit) = edit {

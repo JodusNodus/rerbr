@@ -13,6 +13,7 @@
 
 use crate::fonts::{regular, semibold};
 use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Vec2};
+use rbr_lang::t;
 use rbr_recording::flow::MessageBox;
 use rbr_recording::splits::Splits;
 
@@ -29,9 +30,9 @@ const PAUSE: Color32 = Color32::from_rgba_premultiplied(0, 0, 0, 110);
 /// The box's text, `bstrings.eng`'s.
 pub fn message_text(message: MessageBox) -> &'static str {
     match message {
-        MessageBox::RetireBystand => "You have collided with a bystander.\nYou have been retired from this event.",
+        MessageBox::RetireBystand => t!("ingame.retire.bystander"),
         MessageBox::RetireOffstage => {
-            "You've gone off the stage and your car is un-drivable.\nYou have been retired from this event."
+            t!("ingame.retire.off_stage")
         }
     }
 }
@@ -39,9 +40,9 @@ pub fn message_text(message: MessageBox) -> &'static str {
 /// Page 0x18's text by what follows the stage.
 pub fn failed_text(service_next: bool) -> &'static str {
     if service_next {
-        "Your car is undrivable.\n\nAs you cannot get to the service park you have been retired from the rally."
+        t!("ingame.retire.no_service")
     } else {
-        "Your car is undrivable.\n\nAs you cannot get to the next stage you have been retired from the rally."
+        t!("ingame.retire.no_next_stage")
     }
 }
 
@@ -59,11 +60,18 @@ pub fn paint(ctx: &egui::Context, state: &HudView, splits: Option<&Splits>) {
     tint(state.black, [0, 0, 0]);
     if let Some(message) = state.message_box {
         veil(&painter, screen, PAUSE);
-        dialog(&painter, screen, "Retired", message_text(message), "Enter, A or a click goes on", ACCENT);
+        dialog(&painter, screen, t!("ingame.retire.title"), message_text(message), t!("ingame.retire.go_on"), ACCENT);
     }
     if state.end_page == Some(PAGE_FAILED) {
-        let time = splits.map(|s| format!("Stage time {}. It counts.", time_label(f64::from(s.race_time))));
-        dialog(&painter, screen, "Failed", failed_text(state.service_next), &time.unwrap_or_default(), LAMP_ON);
+        let time = splits.map(|s| t!("ingame.retire.stage_time", time = time_label(f64::from(s.race_time))));
+        dialog(
+            &painter,
+            screen,
+            t!("ingame.retire.failed"),
+            failed_text(state.service_next),
+            &time.unwrap_or_default(),
+            LAMP_ON,
+        );
     }
 }
 

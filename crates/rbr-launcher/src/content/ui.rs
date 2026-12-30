@@ -4,6 +4,7 @@
 use std::path::PathBuf;
 
 use egui::{Align, Color32, Layout, RichText};
+use rbr_lang::t;
 
 use super::kind::{skin, Known};
 use super::{Goto, Outcome, Refresh};
@@ -71,7 +72,7 @@ impl Form {
             return;
         }
         if self.child.is_some() {
-            self.show_import(vec![Outcome::warning("Close the drive first")]);
+            self.show_import(vec![Outcome::warning(t!("common.close_drive_first"))]);
             return;
         }
         self.content.notice.clear();
@@ -130,8 +131,8 @@ impl Form {
         car_sounds::likeliest(&sound, &mut targets);
         let left = self.content.asking.len();
         let title = match left {
-            1 => "Which car is this sound for?".to_owned(),
-            n => format!("Which car is this sound for? ({n} left)"),
+            1 => t!("content.sound.which").to_owned(),
+            n => t!("content.sound.which_left", count = n),
         };
         let query = self.content.search.to_lowercase();
         let (mut car, mut skip) = (None, false);
@@ -140,26 +141,26 @@ impl Form {
             ctx,
             "sound car",
             &title,
-            Some(&format!("{}. It becomes the car's default sound.", sound.name())),
+            Some(&t!("content.sound.about", sound = sound.name())),
             |ui| {
-                let edit = egui::TextEdit::singleline(search).hint_text("Search car");
+                let edit = egui::TextEdit::singleline(search).hint_text(t!("content.sound.search"));
                 ui.add_sized([210.0, 28.0], edit.margin(egui::Margin::symmetric(11, 6)));
                 ui.add_space(10.0);
                 let title = |t: &car_sounds::Target| t.title.to_lowercase();
                 targets.retain(|t| query.split_whitespace().all(|w| title(t).contains(w)));
                 if targets.is_empty() {
-                    ui.label(RichText::new("No car matches.").color(TEXT_2));
+                    ui.label(RichText::new(t!("content.sound.none")).color(TEXT_2));
                     return;
                 }
                 kit::panel(ui, |rows| {
                     for target in &targets {
-                        if rows.row(&target.title, |ui| ui.button("Use for this car").clicked()) {
+                        if rows.row(&target.title, |ui| ui.button(t!("content.sound.use")).clicked()) {
                             car = Some(target.clone());
                         }
                     }
                 });
             },
-            |ui| skip = ui.button("Skip").clicked(),
+            |ui| skip = ui.button(t!("content.sound.skip")).clicked(),
         )
         .closed();
         if car.is_some() || skip || closed {
@@ -284,7 +285,7 @@ impl Form {
         }
         match finished {
             Some(Ok(outcomes)) => self.content_done(outcomes),
-            Some(Err(e)) => self.show_import(vec![Outcome::warning(&format!("Adding stopped: {e}"))]),
+            Some(Err(e)) => self.show_import(vec![Outcome::warning(&t!("content.stopped", why = e))]),
             None => {}
         }
         self.poll_adding();
@@ -322,10 +323,10 @@ impl Form {
                 ui.add(egui::Label::new(line).wrap());
             }
             if toast.lines.len() > TOAST_LINES {
-                ui.label(RichText::new(format!("and {} more", toast.lines.len() - TOAST_LINES)).color(TEXT_2));
+                ui.label(RichText::new(t!("content.and_more", count = toast.lines.len() - TOAST_LINES)).color(TEXT_2));
             }
             if toast.import {
-                to_import = kit::link(ui, "Open Import").clicked();
+                to_import = kit::link(ui, t!("content.open.import")).clicked();
             }
         });
         if to_import {
@@ -352,14 +353,13 @@ impl Form {
             ui.new_child(egui::UiBuilder::new().max_rect(rect.shrink(16.0)).layout(Layout::top_down(Align::Center)));
         let drop = super::drop::drop_works();
         zone.add_space(44.0);
-        let title = if drop { "Drop files or folders here" } else { "Add files or folders" };
+        let title = if drop { t!("content.drop.title") } else { t!("content.drop.title_no_drop") };
         zone.label(RichText::new(title).size(15.0).family(semibold()).color(TEXT));
         zone.add_space(2.0);
-        let what =
-            "Stages, Assetto Corsa tracks, cars, car sounds, skins, co-drivers, pace notes, NGP or the game disc";
+        let what = t!("content.drop.what");
         zone.label(RichText::new(what).color(TEXT_2));
         zone.add_space(2.0);
-        zone.label(RichText::new("As .zip, .7z, .rar, folders or RBR Czech .exe installers").size(12.0).color(TEXT_3));
+        zone.label(RichText::new(t!("content.drop.archives")).size(12.0).color(TEXT_3));
         zone.add_space(14.0);
         if let Some(job) = &self.content.job {
             let at = zone.available_width() / 2.0 - 130.0;
@@ -377,51 +377,44 @@ impl Form {
             let size = egui::vec2(116.0, 30.0);
             let button = |label| egui::Button::new(label);
             files = ui
-                .add_enabled(idle, button("Choose files…").min_size(size))
-                .on_hover_text(
-                    "Choose downloads: stages (BTB, classic, RBR Czech .exe installers), Assetto Corsa tracks, NGP \
-                     car packs, car sounds, car skins, co-drivers, pace notes or NGP. ReRBR works out what each is and adds \
-                     it; the downloads are not changed.",
-                )
+                .add_enabled(idle, button(t!("content.drop.files")).min_size(size))
+                .on_hover_text(t!("content.drop.files_tip"))
                 .clicked();
             folder = ui
-                .add_enabled(idle, button("Choose folder…").min_size(size))
-                .on_hover_text(
-                    "Choose an extracted download: a stage's folder, a folder of stages, an Assetto Corsa track, a \
-                     car skin, a co-driver or a pace notes folder, or the disc.",
-                )
+                .add_enabled(idle, button(t!("content.drop.folder")).min_size(size))
+                .on_hover_text(t!("content.drop.folder_tip"))
                 .clicked();
         });
         if self.child.is_some() {
             zone.add_space(8.0);
-            zone.label(RichText::new("Close the drive first").color(WARN));
+            zone.label(RichText::new(t!("common.close_drive_first")).color(WARN));
         }
         if files {
-            let picked = job::pick_files("The downloads to add");
+            let picked = job::pick_files(t!("content.drop.pick_files"));
             self.add_content(picked.into_iter().map(PathBuf::from).collect());
         }
         if folder {
-            if let Some(path) = job::pick_folder("The folder to add") {
+            if let Some(path) = job::pick_folder(t!("content.drop.pick_folder")) {
                 self.add_content(vec![PathBuf::from(path)]);
             }
         }
     }
 
-    /// What the Add takes, a row for each kind, then the containers it opens and what it refuses ([`super::SUPPORTED`]).
+    /// What the Add takes, a row for each kind, then the containers it opens and what it refuses ([`super::supported`]).
     pub fn supported_ui(&self, ui: &mut egui::Ui) {
-        kit::group_label(ui, "What you can add", None);
+        kit::group_label(ui, t!("content.what_you_can_add"), None);
         kit::panel(ui, |rows| {
-            for (kind, what) in super::SUPPORTED {
+            for (kind, what) in super::supported() {
                 rows.sized(32.0, |ui| {
                     // The kinds in a column of their own, the same width on every row.
                     let (rect, _) = ui.allocate_exact_size(egui::vec2(160.0, 18.0), egui::Sense::hover());
                     let font = egui::TextStyle::Body.resolve(ui.style());
                     ui.painter().text(rect.left_center(), egui::Align2::LEFT_CENTER, kind, font, TEXT_LABEL);
-                    ui.add(egui::Label::new(RichText::new(*what).size(12.0).color(TEXT_2)).wrap());
+                    ui.add(egui::Label::new(RichText::new(what).size(12.0).color(TEXT_2)).wrap());
                 });
             }
-            rows.hint(super::ARCHIVES);
-            rows.hint(super::REFUSED);
+            rows.hint(t!("content.archives"));
+            rows.hint(t!("content.refused"));
         });
     }
 
@@ -430,7 +423,7 @@ impl Form {
         if self.content.notice.is_empty() {
             return;
         }
-        if kit::group_label(ui, "Last import", Some("Clear")) {
+        if kit::group_label(ui, t!("content.last_import"), Some(t!("content.clear"))) {
             self.content.notice.clear();
             return;
         }
@@ -447,7 +440,7 @@ impl Form {
                             }
                         }
                         if let Some(file) = outcome.open.as_ref().filter(|_| outcome.ok()) {
-                            if kit::link(ui, "Open the licence").clicked() {
+                            if kit::link(ui, t!("content.open.licence")).clicked() {
                                 crate::crash::open(file.as_os_str());
                             }
                         }
@@ -551,7 +544,7 @@ mod tests {
         form.content.notice = vec![
             ok("Autio I Gravel", "BTB stage", "it's in Stages", Goto::Stage("Autio I Gravel".into())),
             ok("Janne Laahanen V3", "co-driver", "pick it in Co-drivers", Goto::Codrivers),
-            Outcome::failed("Setup.exe", "not supported", crate::content::source::refused::INSTALLER),
+            Outcome::failed("Setup.exe", "not supported", crate::content::source::refused::installer()),
             Outcome::failed(
                 "Ford Fiesta - Model.7z",
                 "NGP car",

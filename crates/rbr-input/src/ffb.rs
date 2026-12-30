@@ -24,6 +24,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use rbr_gameplay::ffb::{self, Settings, MAX_MAGNITUDE};
+use rbr_lang::t;
 use rbr_recording::realtime::{FORCE_SURFACE, FORCE_TYRES};
 use sdl3_sys::error::SDL_GetError;
 use sdl3_sys::haptic::*;
@@ -46,6 +47,15 @@ pub const LOG_OFF: &str = "viewer: no force feedback: ";
 
 /// The surfaces of [`Options::sensitivity`], as its keys name them.
 pub const SURFACES: [&str; 3] = ["gravel", "tarmac", "snow"];
+
+/// One of [`SURFACES`] as the player reads it.
+pub fn surface_label(surface: &str) -> &'static str {
+    match surface {
+        "tarmac" => t!("input.surface.tarmac"),
+        "snow" => t!("input.surface.snow"),
+        _ => t!("input.surface.gravel"),
+    }
+}
 
 /// How the wheel is driven.
 #[derive(Debug, Clone, PartialEq)]
@@ -846,7 +856,7 @@ impl Wheel {
                 let _ = thread.join();
                 Err(e)
             }
-            Err(_) => Err("the force-feedback thread ended".into()),
+            Err(_) => Err(t!("input.ffb.thread_ended").into()),
         }
     }
 
@@ -978,10 +988,7 @@ fn run(shared: &Shared, options: &Options, ready: &mpsc::Sender<Result<String, S
             SDL_DestroyHapticEffect(haptic, id);
             close(haptic, joystick);
             SDL_QuitSubSystem(SDL_INIT_HAPTIC | SDL_INIT_JOYSTICK);
-            let _ = ready.send(Err(format!(
-                "{name} holds the wheel and its controls no longer open ({}); off, so the controls keep it",
-                lost.join(", ")
-            )));
+            let _ = ready.send(Err(t!("input.ffb.controls_lost", wheel = name, lost = lost.join(", "))));
             return;
         }
         let _ = ready.send(Ok(if shape == 0 {
@@ -1267,12 +1274,12 @@ unsafe fn open_device<T>(
         }
         let haptic = SDL_OpenHaptic(id);
         if haptic.is_null() {
-            seen.push(format!("{name} (cannot open: {})", sdl_error()));
+            seen.push(t!("input.ffb.cannot_open", device = name, error = sdl_error()));
             continue;
         }
         if SDL_GetHapticFeatures(haptic) & u32::from(SDL_HAPTIC_CONSTANT.0) == 0 {
             SDL_CloseHaptic(haptic);
-            seen.push(format!("{name} (no constant force)"));
+            seen.push(t!("input.ffb.no_constant_force", device = name));
             continue;
         }
         log_opened(haptic, &name, "on its own");
@@ -1283,14 +1290,14 @@ unsafe fn open_device<T>(
             }
             Err(e) => {
                 SDL_CloseHaptic(haptic);
-                seen.push(format!("{name} (on its own: {e})"));
+                seen.push(t!("input.ffb.on_its_own", device = name, error = e));
             }
         }
     }
     Err(if seen.is_empty() {
-        "no force-feedback device".to_owned()
+        t!("input.ffb.none").to_owned()
     } else {
-        format!("no force-feedback device fits: {}", seen.join(", "))
+        t!("input.ffb.none_fits", devices = seen.join(", "))
     })
 }
 
@@ -1323,17 +1330,17 @@ unsafe fn open_joystick_device<T>(
     for (id, joystick_name) in joysticks() {
         let joystick = SDL_OpenJoystick(id);
         if joystick.is_null() {
-            seen.push(format!("{joystick_name} (cannot open the joystick: {})", sdl_error()));
+            seen.push(t!("input.ffb.cannot_open_joystick", device = joystick_name, error = sdl_error()));
             continue;
         }
         if !SDL_IsJoystickHaptic(joystick) {
-            seen.push(format!("{joystick_name} (joystick not haptic)"));
+            seen.push(t!("input.ffb.joystick_not_haptic", device = joystick_name));
             SDL_CloseJoystick(joystick);
             continue;
         }
         let haptic = SDL_OpenHapticFromJoystick(joystick);
         if haptic.is_null() {
-            seen.push(format!("{joystick_name} (cannot open its haptic: {})", sdl_error()));
+            seen.push(t!("input.ffb.cannot_open_haptic", device = joystick_name, error = sdl_error()));
             SDL_CloseJoystick(joystick);
             continue;
         }
@@ -1342,12 +1349,12 @@ unsafe fn open_joystick_device<T>(
         if part.is_some_and(|p| !picks(p, &name)) {
             seen.push(name);
         } else if SDL_GetHapticFeatures(haptic) & u32::from(SDL_HAPTIC_CONSTANT.0) == 0 {
-            seen.push(format!("{name} (no constant force)"));
+            seen.push(t!("input.ffb.no_constant_force", device = name));
         } else {
             log_opened(haptic, &name, "through its joystick");
             match take(haptic) {
                 Ok(made) => return Some((haptic, joystick, name, made)),
-                Err(e) => seen.push(format!("{name} (through its joystick: {e})")),
+                Err(e) => seen.push(t!("input.ffb.through_joystick", device = name, error = e)),
             }
         }
         close(haptic, joystick);

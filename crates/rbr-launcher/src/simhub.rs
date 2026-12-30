@@ -4,6 +4,8 @@
 
 use std::path::Path;
 
+use rbr_lang::t;
+
 const DEFINITION: &str = include_str!("../../../data/simhub/ReRBR.simdef");
 /// The definition's `UniqueId`, which the link's name must be.
 const ID: &str = "09b81c87-e0d5-48cb-99eb-0fe935513677";
@@ -12,7 +14,7 @@ const ID: &str = "09b81c87-e0d5-48cb-99eb-0fe935513677";
 /// SimHub to tell.
 pub fn register(here: &Path) -> Result<(), String> {
     match std::env::var_os("LOCALAPPDATA").filter(|_| cfg!(windows)) {
-        Some(local) => write(here, Path::new(&local)).map_err(|e| format!("SimHub's registration: {e}")),
+        Some(local) => write(here, Path::new(&local)).map_err(|e| t!("controls.simhub_failed", error = e)),
         None => Ok(()),
     }
 }

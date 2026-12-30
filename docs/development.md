@@ -146,7 +146,34 @@ and `dist/` stay out of git.
 - Physics code names physical quantities; addresses and the original's names stay in `layout` code, the bindings and
   the CSVs ([rbr-physics README](../crates/rbr-physics/README.md#code-style)).
 - Never commit game files: no binaries, game data, NGP or community content, or anything extracted from them.
-- Portable code (CI builds on macOS, Linux and Windows); English only.
+- Portable code (CI builds on macOS, Linux and Windows); code, comments and notes in English.
+- What a player reads is in `crates/rbr-lang/lang/en.json`, not in the code ([Texts](#texts)).
+
+## Texts
+
+One JSON file per language in `crates/rbr-lang/lang/`, built in: `en.json` has every text, in groups by page. Code
+shows one with `rbr_lang::t!`:
+
+```rust
+t!("drive.stop")                                  // &'static str
+t!("drive.from_ghost", weather = label)           // String: "from the ghost: {weather}"
+t!("drive.length", km = format!("{km:.1}"))       // a number is formatted by the caller
+t!("settings.cars", count = n)                    // {"one": "{count} car", "other": "{count} cars"}
+```
+
+- A missing key or a wrong argument does not compile; a text no code uses fails `rbr-lang`'s test.
+- A text is a whole sentence or label: a sentence put together from pieces cannot be translated. A count is a plural.
+- Look the text up where it is shown, not in a `const` or a saved value. Never compare, save, parse or make a flag, an
+  egui id or a file name of a text: those keep a word of their own.
+- `common` has the labels several pages share with the same meaning.
+- Not translated: `--help`, command-line tools, logs, developer errors, names (cars, stages, people, tyre brands,
+  programs, files, keys of a file) and units. The texts of 1.02's own string table (`rbr_formats::strings`: lessons,
+  service park) are not in the JSON.
+
+**Adding a language**: copy `en.json` to `<ISO 639-1 code>.json`, set `language` to its name in itself and translate the
+values; what is left out shows in English. A language whose plurals are not English's gets an arm in
+`rbr_lang::plural`. The Settings page offers the languages there are, once there are two; the launcher's and the HUD's
+fonts must have the letters (`rbr-launcher/src/theme.rs`, `rbr-render/src/fonts.rs`).
 
 ## Checks
 

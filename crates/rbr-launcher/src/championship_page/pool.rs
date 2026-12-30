@@ -15,6 +15,7 @@ use rbr_formats::data::Data;
 use rbr_formats::le::{Reader, Truncated};
 use rbr_formats::{markers, stage_files, trk};
 use rbr_gameplay::weather::Season;
+use rbr_lang::t;
 use rbr_season::config::{StageRef, Surface};
 use rbr_season::pace::{self, ClassPace, TimedRoad};
 use rbr_season::track::StageProfile;
@@ -89,9 +90,9 @@ pub fn surface(kind: u32) -> Surface {
 /// The surface's word.
 pub fn surface_word(surface: Surface) -> &'static str {
     match surface {
-        Surface::Gravel => "gravel",
-        Surface::Tarmac => "tarmac",
-        Surface::Snow => "snow",
+        Surface::Gravel => t!("championship.surface.gravel"),
+        Surface::Tarmac => t!("championship.surface.tarmac"),
+        Surface::Snow => t!("championship.surface.snow"),
     }
 }
 

@@ -3,6 +3,8 @@
 
 use std::path::{Path, PathBuf};
 
+use rbr_lang::t;
+
 use super::{Entry, Fail, Source, Wanted};
 use crate::archive::{self, Entry as Listed};
 
@@ -42,7 +44,7 @@ fn open(
 ) -> Option<Result<Box<dyn Source>, Fail>> {
     let named = path.to_string_lossy().to_ascii_lowercase().ends_with(ending);
     named.then(|| {
-        let listed = list(path).map_err(|e| format!("can't read it: {e}"))?;
+        let listed = list(path).map_err(|e| t!("content.cant_read", why = e))?;
         let entries =
             listed.into_iter().filter(|e| !e.dir).filter_map(|e| Some(Entry { path: e.parts?, size: e.size }));
         Ok(Box::new(Packed { path: path.to_owned(), entries: entries.collect(), extract }) as Box<dyn Source>)
@@ -96,8 +98,8 @@ mod tests {
         assert!(!dir.join("out/skip.bin").exists());
         assert_eq!(bytes, (text.len() + 11) as u64);
         // A cancel stops it.
-        let stopped = source.extract(&wanted, &dir.join("out2"), &mut |_| Err("cancelled".into()));
-        assert_eq!(stopped, Err("cancelled".into()));
+        let stopped = source.extract(&wanted, &dir.join("out2"), &mut |_| Err(crate::job::CANCELLED.into()));
+        assert_eq!(stopped, Err(crate::job::CANCELLED.into()));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

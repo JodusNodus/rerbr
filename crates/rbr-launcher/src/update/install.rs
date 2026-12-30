@@ -12,6 +12,7 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use rbr_formats::rbz;
+use rbr_lang::t;
 
 use super::Release;
 use crate::job::{with_path, Counter, Report};
@@ -67,7 +68,7 @@ pub fn package(release: &Release) -> Result<Package, Fail> {
 
 /// The package of `release` that its list `text` names, signed by one of `keys`.
 fn parse(release: &Release, text: &str, keys: &[[u8; 32]]) -> Result<Package, Fail> {
-    let list = signed_json(text, keys).map_err(|e| format!("{LIST} {e}"))?;
+    let list = signed_json(LIST, text, keys)?;
     // Another release's list is signed too.
     if list["version"].as_str() != release.tag.strip_prefix('v') {
         return Err(format!("{LIST} is not {}'s", release.tag));
@@ -104,7 +105,7 @@ fn clear(dir: &Path, sha256: &str) -> Result<(), Fail> {
 /// Unpacks `zip` into the folder `to`: its files, by their paths in the zip's one folder.
 fn unpack(zip: &Path, to: &Path, report: Report<'_>, cancel: &AtomicBool) -> Result<Vec<PathBuf>, Fail> {
     let mut archive = rbz::open(zip).map_err(with_path(zip))?;
-    let mut count = Counter { step: "Unpacking", done: 0, total: 0, report, cancel };
+    let mut count = Counter { step: t!("update.unpacking"), done: 0, total: 0, report, cancel };
     for index in 0..archive.len() {
         count.total += archive.by_index_raw(index).map_err(with_path(zip))?.size();
     }
@@ -116,7 +117,7 @@ fn unpack(zip: &Path, to: &Path, report: Report<'_>, cancel: &AtomicBool) -> Res
         if name.ends_with(['/', '\\']) {
             continue;
         }
-        let file = below(&name).ok_or_else(|| format!("{}: a bad path, {name}", zip.display()))?;
+        let file = below(&name).ok_or_else(|| t!("update.bad_path", file = zip.display(), path = name))?;
         let path = to.join(&file);
         fs::create_dir_all(path.parent().unwrap_or(to)).map_err(with_path(&path))?;
         let mut out = File::create(&path).map_err(with_path(&path))?;
@@ -133,7 +134,7 @@ fn unpack(zip: &Path, to: &Path, report: Report<'_>, cancel: &AtomicBool) -> Res
         files.push(file);
     }
     if !files.iter().any(|f| f == Path::new(LAUNCHER)) {
-        return Err(format!("{}: no {LAUNCHER} in it", zip.display()));
+        return Err(t!("update.no_launcher", file = zip.display(), launcher = LAUNCHER));
     }
     Ok(files)
 }
@@ -159,8 +160,8 @@ fn swap(folder: &Path, mut files: Vec<PathBuf>) -> Result<(), Fail> {
         rename(&new.join(file), &place)
     };
     files.iter().try_for_each(one).map_err(|e| match undo(folder) {
-        Ok(()) => format!("{e}. Nothing was changed"),
-        Err(undone) => format!("{e}, then {undone}. Download ReRBR again"),
+        Ok(()) => t!("update.undone", why = e),
+        Err(undone) => t!("update.not_undone", why = e, then = undone),
     })
 }
 

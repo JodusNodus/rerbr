@@ -7,6 +7,7 @@
 //! more with its packs first.
 
 use egui::{ComboBox, DragValue, RichText};
+use rbr_lang::t;
 use rbr_sound::custom_codriver::{DEFAULT_STYLE, RETAIL_VOICE};
 use rbr_sound::preview::{self as codriver_preview, Preview};
 use rbr_sound::volumes::{Lever, CODRIVER};
@@ -85,7 +86,7 @@ fn pack_row(rows: &mut kit::Rows, name: &str, line: &str, color: egui::Color32, 
         kit::label_over(ui, name, line, color, 90.0);
         if let Some(enabled) = remove {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                clicked = ui.add_enabled(enabled, egui::Button::new("Remove")).clicked();
+                clicked = ui.add_enabled(enabled, egui::Button::new(t!("common.remove"))).clicked();
             });
         }
         clicked
@@ -121,13 +122,13 @@ pub fn show_call_file(file: &str, current: &str) -> bool {
 pub fn style_label(file: &str) -> String {
     let (stem, base) = base_stem(file);
     match base.unwrap_or(stem).to_ascii_lowercase().as_str() {
-        "numeric" => "Numbers, 1 tightest (\"one left\")".into(),
-        "numeric-swapped" => "Numbers, 1 tightest (\"left one\")".into(),
-        "numeric-descending" => "Numbers, 6 tightest (\"six left\")".into(),
-        "numeric-descending-swapped" => "Numbers, 6 tightest (\"left six\")".into(),
-        "descriptive" => "Words (\"easy left\", \"hairpin\")".into(),
-        "rbr" => "Original RBR calls".into(),
-        "rbr-enhanced" => "Original RBR calls, more of them".into(),
+        "numeric" => t!("codriver.styles.numeric").into(),
+        "numeric-swapped" => t!("codriver.styles.numeric_swapped").into(),
+        "numeric-descending" => t!("codriver.styles.numeric_descending").into(),
+        "numeric-descending-swapped" => t!("codriver.styles.numeric_descending_swapped").into(),
+        "descriptive" => t!("codriver.styles.descriptive").into(),
+        "rbr" => t!("codriver.styles.rbr").into(),
+        "rbr-enhanced" => t!("codriver.styles.rbr_enhanced").into(),
         _ => stem.to_owned(),
     }
 }
@@ -139,15 +140,15 @@ fn heading(ui: &mut egui::Ui, text: &str) {
 
 /// A dropdown entry for something a pack has that is not added: quiet, saying where it leads.
 fn to_get(ui: &mut egui::Ui, text: &str) -> egui::Response {
-    ui.selectable_label(false, RichText::new(format!("{text} · get ↗")).color(TEXT_2))
-        .on_hover_text("Not added yet: opens Get more with its pack first")
+    ui.selectable_label(false, RichText::new(t!("codriver.to_get", name = text)).color(TEXT_2))
+        .on_hover_text(t!("codriver.to_get_tip"))
 }
 
 /// A style's calls as the Calls row names them: their kind and grades, or that the pack does not name them.
 fn calls_text(ladder: Option<&Ladder>) -> String {
     match ladder {
         Some(ladder) => format!("{}: {}", ladder.kind().name(), ladder.text()),
-        None => "Not named by the pack".into(),
+        None => t!("codriver.calls_not_named").into(),
     }
 }
 
@@ -197,9 +198,9 @@ impl VoiceChoice {
     /// The dropdown's text: the voice and its source.
     fn label(&self) -> String {
         match self {
-            VoiceChoice::Off => "Off".into(),
-            VoiceChoice::Builtin => "Built-in".into(),
-            VoiceChoice::Voice { pack: None, voice } => format!("{voice} (RallySimFans install)"),
+            VoiceChoice::Off => t!("common.off").into(),
+            VoiceChoice::Builtin => t!("codriver.built_in").into(),
+            VoiceChoice::Voice { pack: None, voice } => t!("codriver.rsf_voice", voice = voice),
             VoiceChoice::Voice { pack: Some(pack), voice } => format!("{voice} ({pack})"),
         }
     }
@@ -220,17 +221,17 @@ impl Form {
     /// The page: the voice and its preview, the corner numbers (when they change anything), the call timing, what
     /// the selected stage gets, and the packs.
     pub fn codriver_section(&mut self, ui: &mut egui::Ui) {
-        kit::page_header(ui, "Co-drivers", Some("Who reads your pace notes, and how early."), |_| {});
+        kit::page_header(ui, t!("codriver.title"), Some(t!("codriver.subtitle")), |_| {});
         egui::ScrollArea::vertical().id_salt("codrivers").auto_shrink([false, false]).show(ui, |ui| {
             kit::body(ui, |ui| {
                 ui.set_max_width(PAGE_WIDTH);
-                kit::group_label(ui, "Voice", None);
+                kit::group_label(ui, t!("codriver.voice"), None);
                 let mut warn = None;
                 kit::panel(ui, |rows| {
                     warn = self.codriver_voice_row(rows);
                     self.codriver_calls_rows(rows);
-                    let tip = "How many seconds before a note the co-driver calls it, at your speed";
-                    row_tip(rows, "Call ahead", tip, |ui| {
+                    let tip = t!("codriver.call_ahead_tip");
+                    row_tip(rows, t!("codriver.call_ahead"), tip, |ui| {
                         let value = &mut self.marker.callout_distance;
                         let step = |ui: &mut egui::Ui, text| {
                             ui.add(egui::Button::new(text).min_size(egui::vec2(26.0, 0.0))).on_hover_text(tip).clicked()
@@ -242,11 +243,15 @@ impl Form {
                         *value = (*value + if plus { 0.25 } else { 0.0 } - if minus { 0.25 } else { 0.0 })
                             .clamp(0.05, CALLOUT_MAX);
                     });
-                    let tip = "The voice as the helmets' intercom carries it: thin, only the middle of the voice. For a voice \
-                               pack that already sounds like a radio, leave it off";
-                    row_tip(rows, "Over the intercom", tip, |ui| {
-                        kit::segmented(ui, "intercom", &mut self.sound.intercom, &[(false, "Off"), (true, "On")])
-                            .on_hover_text(tip);
+                    let tip = t!("codriver.intercom_tip");
+                    row_tip(rows, t!("codriver.intercom"), tip, |ui| {
+                        kit::segmented(
+                            ui,
+                            "intercom",
+                            &mut self.sound.intercom,
+                            &[(false, t!("common.off")), (true, t!("common.on"))],
+                        )
+                        .on_hover_text(tip);
                     });
                     if let Some(warn) = warn.take() {
                         note(rows, WARN, &format!("⚠ {warn}"));
@@ -265,9 +270,7 @@ impl Form {
     /// corner ladder and one distance call. An unset voice plays its source's default, so an old settings file still
     /// names the voice heard. A chosen source that is gone or broke: why.
     fn codriver_voice_row(&mut self, rows: &mut kit::Rows) -> Option<String> {
-        let tip = "Who calls the pace notes: off (no pace notes at all), or a co-driver in a language, from the RallySimFans install's Pacenote plugin (only read) or a pack you added. \
-                   Calls and Voice then pick how the corners are said and who says them. A language not added yet \
-                   opens Get more.";
+        let tip = t!("codriver.codriver_tip");
         let current = self.voice_choice();
         let now = self.current_choice().cloned();
         // Off: a language picks as close to the saved voice as it has.
@@ -276,19 +279,21 @@ impl Form {
             self.codriver_choices.iter().find(|c| c.is(self.codriver.pack.as_deref(), voice)).cloned()
         });
         let mut picked = None;
-        row_tip(rows, "Co-driver", tip, |ui| {
+        row_tip(rows, t!("codriver.codriver"), tip, |ui| {
             // The preview beside the dropdown: the corner ladder and one distance call with this voice. Built
             // on a thread, so the UI never stalls.
             let idle = self.child.is_none() && !self.content.busy();
             let preview = ui
-                .add_enabled(idle && matches!(current, VoiceChoice::Voice { .. }), egui::Button::new("▶ Preview"))
-                .on_hover_text(
-                    "Hear the corners, tightest to fastest, and one distance call with this voice and calls",
-                );
+                .add_enabled(
+                    idle && matches!(current, VoiceChoice::Voice { .. }),
+                    egui::Button::new(t!("codriver.preview")),
+                )
+                .on_hover_text(t!("codriver.preview_tip"));
             if preview.clicked() {
                 self.preview_codriver();
             }
-            let text = now.as_ref().map_or_else(|| current.label(), |c| c.language.clone());
+            let text =
+                now.as_ref().map_or_else(|| current.label(), |c| choices::language_label(&c.language).to_owned());
             ComboBox::from_id_salt("codriver voice")
                 .selected_text(text)
                 .show_ui(ui, |ui| picked = self.language_menu(ui, &current, saved.as_ref()));
@@ -299,9 +304,9 @@ impl Form {
         match pack.as_deref() {
             Some(pack) => match self.owned_voices.iter().find(|p| p.name == pack) {
                 Some(found) => found.problem.clone().map(|p| format!("{pack}: {p}")),
-                None => Some(format!("{pack}: no longer installed")),
+                None => Some(t!("codriver.no_longer_installed", pack = pack)),
             },
-            None if !self.rsf_plugin => Some("the RallySimFans install has no Pacenote plugin".to_owned()),
+            None if !self.rsf_plugin => Some(t!("codriver.no_rsf_plugin").to_owned()),
             None => None,
         }
     }
@@ -311,22 +316,23 @@ impl Form {
     fn language_menu(&self, ui: &mut egui::Ui, current: &VoiceChoice, saved: Option<&Choice>) -> Option<Pick> {
         let all = &self.codriver_choices;
         let mut picked = None;
-        if ui.selectable_label(*current == VoiceChoice::Off, "Off").clicked() && *current != VoiceChoice::Off {
+        if ui.selectable_label(*current == VoiceChoice::Off, t!("common.off")).clicked() && *current != VoiceChoice::Off
+        {
             picked = Some(Pick::Off);
         }
         let custom = matches!(current, VoiceChoice::Voice { .. });
         for language in choices::languages(all) {
             let on = custom && saved.is_some_and(|c| c.language == language);
-            if ui.selectable_label(on, language).clicked() && !on {
+            if ui.selectable_label(on, choices::language_label(language)).clicked() && !on {
                 picked = choices::closest(all, saved, |c| c.language == language).map(Pick::of);
             }
         }
         let more = choices::languages_to_get(all);
         if !more.is_empty() {
-            heading(ui, "Not added yet");
+            heading(ui, t!("codriver.not_added_yet"));
         }
         for language in more {
-            if to_get(ui, language).clicked() {
+            if to_get(ui, choices::language_label(language)).clicked() {
                 picked = Some(Pick::Get(choices::packs_in(language).iter().map(|p| p.title).collect()));
             }
         }
@@ -362,9 +368,8 @@ impl Form {
     fn codriver_calls_rows(&mut self, rows: &mut kit::Rows) {
         let Some(now) = self.current_choice().cloned() else { return };
         let mut picked = None;
-        let voice_tip = "Who says the calls: each voice plays the call style it has the most recordings for. \
-                         Incomplete: voices missing most calls. Not added yet: a pack on Luppis's list has them.";
-        row_tip(rows, "Voice", voice_tip, |ui| {
+        let voice_tip = t!("codriver.voice_tip");
+        row_tip(rows, t!("codriver.voice"), voice_tip, |ui| {
             ComboBox::from_id_salt("codriver person")
                 .selected_text(self.voice_name(&now))
                 .show_ui(ui, |ui| picked = self.voice_menu(ui, &now))
@@ -392,8 +397,8 @@ impl Form {
         orders.sort();
         let mut style = None;
         if grades.len() > 1 {
-            let tip = "How this voice says the corners, tightest to fastest: numbers or words";
-            row_tip(rows, "Calls", tip, |ui| {
+            let tip = t!("codriver.calls_tip");
+            row_tip(rows, t!("codriver.calls"), tip, |ui| {
                 ComboBox::from_id_salt("codriver calls")
                     .selected_text(calls_text(current.ladder.as_ref()))
                     .show_ui(ui, |ui| {
@@ -413,8 +418,8 @@ impl Form {
             });
         }
         if orders.len() > 1 {
-            let tip = "Whether the number or the direction comes first";
-            row_tip(rows, "Said as", tip, |ui| {
+            let tip = t!("codriver.said_as_tip");
+            row_tip(rows, t!("codriver.said_as"), tip, |ui| {
                 let options: Vec<(Option<bool>, &str)> = orders.iter().map(|(o, s)| (*o, s.as_str())).collect();
                 let mut order = current.direction_first();
                 if kit::segmented(ui, "codriver order", &mut order, &options).on_hover_text(tip).changed() {
@@ -437,8 +442,8 @@ impl Form {
     /// download added twice, a version of it, or another of their packs).
     fn voice_name(&self, c: &Choice) -> String {
         match self.voices_in(c).iter().filter(|o| o.person == c.person).count() {
-            0 | 1 => c.person.clone(),
-            _ => format!("{} ({})", c.person, source_name(c.pack.as_deref())),
+            0 | 1 => c.person_label().to_owned(),
+            _ => format!("{} ({})", c.person_label(), source_name(c.pack.as_deref())),
         }
     }
 
@@ -458,21 +463,26 @@ impl Form {
         }
         let incomplete: Vec<&&Choice> = voices.iter().filter(|c| !c.fit.good()).collect();
         if !incomplete.is_empty() {
-            egui::CollapsingHeader::new(format!("Incomplete voices ({})", incomplete.len()))
+            egui::CollapsingHeader::new(t!("codriver.incomplete_voices", count = incomplete.len()))
                 .id_salt("codriver incomplete")
                 .default_open(!now.fit.good())
                 .show(ui, |ui| {
                     for c in incomplete {
-                        let text = format!("{}: {} of {} calls", self.voice_name(c), c.fit.have, c.fit.total);
+                        let text = t!(
+                            "codriver.incomplete_voice",
+                            voice = self.voice_name(c),
+                            have = c.fit.have,
+                            total = c.fit.total
+                        );
                         item(ui, c, text);
                     }
                 })
                 .header_response
-                .on_hover_text("They lack most calls of every style: the calls they lack are skipped");
+                .on_hover_text(t!("codriver.incomplete_voices_tip"));
         }
         let more = choices::voices_to_get(&self.codriver_choices, now);
         if !more.is_empty() {
-            heading(ui, "Not added yet");
+            heading(ui, t!("codriver.not_added_yet"));
         }
         for (person, pack) in &more {
             if to_get(ui, person).clicked() {
@@ -488,14 +498,14 @@ impl Form {
         let custom = matches!(self.voice_choice(), VoiceChoice::Voice { .. });
         let Some(mods) = self.codriver_mods.as_ref().filter(|_| custom && self.codriver_styles_differ) else { return };
         ui.add_space(4.0);
-        egui::CollapsingHeader::new(RichText::new("Advanced").size(12.0).color(TEXT_2))
+        egui::CollapsingHeader::new(RichText::new(t!("codriver.advanced")).size(12.0).color(TEXT_2))
             .id_salt("codriver advanced")
             .show(ui, |ui| {
                 kit::panel(ui, |rows| {
-                    let tip = "The call style file the voice plays: the voice picks its best by itself";
+                    let tip = t!("codriver.corner_numbers_tip");
                     Self::call_file_row(
                         rows,
-                        "Corner numbers",
+                        t!("codriver.corner_numbers"),
                         tip,
                         &mods.styles,
                         &mut self.codriver.style,
@@ -516,7 +526,7 @@ impl Form {
     ) {
         row_tip(rows, name, tip, |ui| {
             let shown: Vec<String> = files.iter().filter(|f| show_call_file(f, chosen)).cloned().collect();
-            combo(ui, name, None, chosen, &shown, |file| label(&file)).on_hover_text(tip);
+            combo(ui, "corner numbers", None, chosen, &shown, |file| label(&file)).on_hover_text(tip);
         });
     }
 
@@ -525,34 +535,34 @@ impl Form {
     fn codriver_status_row(&mut self, ui: &mut egui::Ui) {
         self.refresh_notes_cache();
         let summary = &self.notes_summary;
-        let text = format!("On {}: {}", summary.stage, summary.text);
+        let text = t!("codriver.on_stage", stage = summary.stage, calls = summary.text);
         let response = ui.add(egui::Label::new(RichText::new(text).size(12.0).color(TEXT_3)).wrap());
         if let Some(file) = &summary.file {
             response.on_hover_text(file.display().to_string());
         }
-        if summary.offer_builtin && ui.button("Use the built-in voice").clicked() {
+        if summary.offer_builtin && ui.button(t!("codriver.use_built_in")).clicked() {
             self.use_builtin_voice();
         }
     }
 
     /// The packs: the voices and the pace notes, the ones ReRBR owns with Remove, and the link to Get more.
     fn codriver_packs_ui(&mut self, ui: &mut egui::Ui) {
-        kit::group_label(ui, "Installed packs", None);
+        kit::group_label(ui, t!("codriver.installed_packs"), None);
         // No removals while importing or driving.
         let idle = !self.content.busy() && self.child.is_none();
         let (mut remove_voice, mut remove_notes) = (None, None);
         kit::panel(ui, |rows| {
             if self.rsf_plugin && !self.rsf_voices.is_empty() {
                 let n = self.rsf_voices.len();
-                let line = format!("{n} voice{} · read only", if n == 1 { "" } else { "s" });
-                pack_row(rows, "RallySimFans install", &line, TEXT_2, None);
+                let line = t!("codriver.rsf_voices", count = n);
+                pack_row(rows, source_name(None), &line, TEXT_2, None);
             }
             for pack in &self.owned_voices {
                 let (line, color) = match &pack.problem {
                     Some(problem) => (problem.clone(), WARN),
                     None => {
-                        let counts = (pack.voices.len(), pack.styles.len(), pack.ranges.len());
-                        (format!("✔ {} voices, {} call styles, {} range sets", counts.0, counts.1, counts.2), GOOD)
+                        let (voices, styles, ranges) = (pack.voices.len(), pack.styles.len(), pack.ranges.len());
+                        (t!("codriver.pack_contents", voices = voices, styles = styles, ranges = ranges), GOOD)
                     }
                 };
                 if pack_row(rows, &pack.name, &line, color, Some(idle)) {
@@ -560,13 +570,13 @@ impl Form {
                 }
             }
             for pack in &self.owned_notes {
-                let line = format!("✔ {} note files", pack.files);
+                let line = t!("codriver.note_files", count = pack.files);
                 if pack_row(rows, &pack.name, &line, GOOD, Some(idle)) {
                     remove_notes = Some(pack.name.clone());
                 }
             }
             if self.owned_voices.is_empty() && self.owned_notes.is_empty() {
-                note(rows, TEXT_2, "No packs added yet.");
+                note(rows, TEXT_2, t!("codriver.no_packs"));
             }
             if let Some(Err(text)) = &self.codriver_status {
                 note(rows, WARN, &format!("⚠ {text}"));
@@ -585,19 +595,13 @@ impl Form {
         }
         if !self.owned_voices.iter().any(|p| p.name == crate::codriver_packs::BUILTIN_PACK) {
             ui.add_space(4.0);
-            if kit::link(ui, "Add the built-in co-driver")
-                .on_hover_text("English calls in Kokoro's Daniel voice (Apache-2.0), shipped with the launcher")
-                .clicked()
-            {
+            if kit::link(ui, t!("codriver.add_built_in")).on_hover_text(t!("codriver.add_built_in_tip")).clicked() {
                 self.codriver_status = crate::codriver_packs::builtin::install(&self.here()).err().map(Err);
                 self.rescan_codrivers();
             }
         }
         ui.add_space(8.0);
-        if kit::link(ui, "Get more co-drivers…")
-            .on_hover_text("Voices and pace notes, on Library > Co-drivers")
-            .clicked()
-        {
+        if kit::link(ui, t!("codriver.get_more")).on_hover_text(t!("codriver.get_more_tip")).clicked() {
             self.codriver_focus.clear();
             self.open_get_more(GetMore::Codrivers);
         }
@@ -614,11 +618,11 @@ impl Form {
                 let installed = pack.voices.iter().any(has);
                 rows.full(|ui| {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button("Open ↗").on_hover_text(pack.page).clicked() {
+                        if ui.button(t!("codriver.open")).on_hover_text(pack.page).clicked() {
                             crate::crash::open(pack.page.as_ref());
                         }
                         if installed {
-                            ui.label(RichText::new("✔ Added").color(GOOD));
+                            ui.label(RichText::new(t!("codriver.added")).color(GOOD));
                         }
                         ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
                             ui.spacing_mut().item_spacing.y = 3.0;
@@ -626,9 +630,13 @@ impl Form {
                             ui.horizontal(|ui| {
                                 let color = if focused(&pack) { LINK } else { TEXT };
                                 ui.label(RichText::new(pack.title).family(medium()).color(color));
-                                ui.label(RichText::new(pack.language).font(mono(11.5)).color(TEXT_3));
+                                ui.label(
+                                    RichText::new(choices::language_label(pack.language))
+                                        .font(mono(11.5))
+                                        .color(TEXT_3),
+                                );
                             });
-                            let line = format!("by {} · {}", pack.by, pack.calls);
+                            let line = t!("codriver.by", author = pack.by, calls = (pack.calls)());
                             ui.add(egui::Label::new(RichText::new(line).size(12.0).color(TEXT_2)).wrap());
                             ui.add_space(8.0);
                         });

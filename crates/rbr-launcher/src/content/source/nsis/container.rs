@@ -7,6 +7,7 @@ use std::path::Path;
 
 use super::Fail;
 use rbr_formats::le::u32_at;
+use rbr_lang::t;
 
 const MAGIC: &[u8; 12] = b"NullsoftInst";
 const SIGNATURE: [u8; 4] = [0xEF, 0xBE, 0xAD, 0xDE];
@@ -80,17 +81,20 @@ fn codec(peek: &[u8]) -> Codec {
     }
 }
 
-pub const UNSUPPORTED: &str = "this installer's format isn't supported";
+/// Why an installer in a format this does not read is refused.
+pub fn unsupported(why: impl std::fmt::Display) -> Fail {
+    t!("content.nsis.unsupported", why = why)
+}
 
 /// The decompressed stream of the packed bytes in `r`, its codec read from the bytes themselves.
 fn unpack<R: Read + 'static>(mut r: BufReader<R>) -> Result<Box<dyn Read>, Fail> {
     let peek = r.fill_buf().map_err(|e| e.to_string())?;
     match codec(peek) {
         Codec::Deflate => Ok(Box::new(super::inflate::Inflater::new(r))),
-        Codec::Bzip2 => Err(format!("{UNSUPPORTED}: its data is bzip2-compressed")),
+        Codec::Bzip2 => Err(unsupported(t!("content.nsis.bzip2"))),
         Codec::Lzma { flag } => {
             if flag == Some(1) {
-                return Err(format!("{UNSUPPORTED}: its LZMA data uses the BCJ filter"));
+                return Err(unsupported(t!("content.nsis.bcj")));
             }
             if flag.is_some() {
                 r.consume(1);
@@ -100,7 +104,7 @@ fn unpack<R: Read + 'static>(mut r: BufReader<R>) -> Result<Box<dyn Read>, Fail>
             let dict = u32_at(&p, 1).unwrap_or(0);
             // Unknown size: NSIS ends its LZMA streams with an end marker, and the headers are read by length.
             let lzma = lzma_rust2::LzmaReader::new_with_props(r, u64::MAX, p[0], dict, None)
-                .map_err(|e| format!("{UNSUPPORTED}: LZMA: {e}"))?;
+                .map_err(|e| unsupported(format_args!("LZMA: {e}")))?;
             Ok(Box::new(lzma))
         }
     }
@@ -122,7 +126,7 @@ impl Container {
         let mut first = [0u8; FIRST_HEADER as usize + 6];
         file.seek(SeekFrom::Start(base)).map_err(error)?;
         let got = file.read(&mut first).map_err(error)?;
-        let inflated = u32_at(&first[..got], 20).ok_or_else(|| format!("{UNSUPPORTED}: its header is cut off"))?;
+        let inflated = u32_at(&first[..got], 20).ok_or_else(|| unsupported(t!("content.nsis.header_cut")))?;
         let pos = base + FIRST_HEADER;
         let attempt = |solid: bool| {
             let mut container = Container { file: path.to_owned(), len, solid, data: pos, header: Vec::new() };
@@ -146,7 +150,7 @@ impl Container {
         let n = read_u32(&mut file)?;
         let stored = u64::from(n & !COMPRESSED);
         if self.data + 4 + stored > self.len || (n & COMPRESSED == 0 && n != inflated) {
-            return Err(format!("{UNSUPPORTED}: its header block is not where it should be"));
+            return Err(unsupported(t!("content.nsis.header_place")));
         }
         let block = BufReader::new(file.take(stored));
         let raw: Box<dyn Read> = if n & COMPRESSED != 0 { unpack(block)? } else { Box::new(block) };
@@ -159,7 +163,7 @@ impl Container {
     fn solid_header(&self, inflated: u32) -> Result<Vec<u8>, Fail> {
         let mut stream = self.stream()?;
         if read_u32(&mut stream)? != inflated {
-            return Err(format!("{UNSUPPORTED}: its header doesn't unpack to its stated size"));
+            return Err(unsupported(t!("content.nsis.header_size")));
         }
         Self::whole(stream, inflated)
     }
@@ -167,8 +171,8 @@ impl Container {
     /// Exactly `size` bytes of `r`.
     fn whole(r: Box<dyn Read>, size: u32) -> Result<Vec<u8>, Fail> {
         let mut bytes = Vec::new();
-        r.take(u64::from(size)).read_to_end(&mut bytes).map_err(|e| format!("{UNSUPPORTED}: {e}"))?;
-        (bytes.len() == size as usize).then_some(bytes).ok_or_else(|| format!("{UNSUPPORTED}: its header is cut off"))
+        r.take(u64::from(size)).read_to_end(&mut bytes).map_err(unsupported)?;
+        (bytes.len() == size as usize).then_some(bytes).ok_or_else(|| unsupported(t!("content.nsis.header_cut")))
     }
 
     /// The solid stream from its start.
@@ -194,7 +198,7 @@ impl Container {
         let n = read_u32(&mut file)?;
         let stored = n & !COMPRESSED;
         if at + 4 + u64::from(stored) > self.len {
-            return Err(format!("{UNSUPPORTED}: a file at {offset} runs past the end"));
+            return Err(unsupported(t!("content.nsis.past_end_at", offset = offset)));
         }
         let block = BufReader::new(file.take(u64::from(stored)));
         Ok((stored, if n & COMPRESSED != 0 { unpack(block)? } else { Box::new(block) }))
@@ -225,17 +229,17 @@ impl Container {
         let mut stream = self.solid_stream()?;
         let mut at = 0u64;
         for &offset in offsets {
-            let skip = u64::from(offset).checked_sub(at).ok_or("this installer's files overlap")?;
+            let skip = u64::from(offset).checked_sub(at).ok_or(t!("content.nsis.overlap"))?;
             let skipped = io::copy(&mut (&mut stream).take(skip), &mut io::sink()).map_err(|e| e.to_string())?;
             if skipped != skip {
-                return Err(format!("{UNSUPPORTED}: a file runs past the end"));
+                return Err(unsupported(t!("content.nsis.past_end")));
             }
             let size = u64::from(read_u32(&mut stream)?);
             let mut file = (&mut stream).take(size);
             each(offset, &mut file)?;
             io::copy(&mut file, &mut io::sink()).map_err(|e| e.to_string())?;
             if file.limit() != 0 {
-                return Err(format!("{UNSUPPORTED}: a file runs past the end"));
+                return Err(unsupported(t!("content.nsis.past_end")));
             }
             at = u64::from(offset) + 4 + size;
         }

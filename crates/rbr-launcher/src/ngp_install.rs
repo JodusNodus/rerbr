@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
 use rbr_formats::rbz;
+use rbr_lang::t;
 
 use crate::archive::open_seven;
 use crate::job::with_path;
@@ -59,8 +60,7 @@ fn ngp_files(path: &Path) -> Result<NgpFiles, Fail> {
             }
         }
     } else {
-        let mut archive = open_seven(path)
-            .map_err(|e| format!("{} is not the NGP package (its .7z or its folder): {e}", path.display()))?;
+        let mut archive = open_seven(path).map_err(|e| t!("ngp.not_package", file = path.display(), why = e))?;
         archive
             .for_each_entries(|entry, reader| {
                 let rel = entry.name().replace('\\', "/");
@@ -91,13 +91,12 @@ pub(crate) struct Package {
 pub(crate) fn read_ngp(path: &Path) -> Result<Package, Fail> {
     let (files, dirs) = ngp_files(path)?;
     let names = with_folders(files.iter().map(|(p, _)| p.as_str()).chain(dirs.iter().map(String::as_str)));
-    require(&names, &NGP, format!("the NGP package {}", path.display()))?;
+    require(&names, &NGP, |files| t!("ngp.lacks", package = path.display(), files = files))?;
     let (physics, files): (Vec<_>, Vec<_>) =
         files.into_iter().partition(|(p, _)| p.eq_ignore_ascii_case("physics.rbz"));
     let physics = physics.into_iter().next().map(|(_, bytes)| bytes).unwrap_or_default();
     if !is_ngp_archive(&physics) {
-        let path = path.display();
-        return Err(format!("{path}: its physics.rbz is not NGP's (no PhysicsRevision_NGP in Physics/physics.lsp)"));
+        return Err(t!("ngp.not_ngp_physics", file = path.display()));
     }
     Ok(Package { files, physics })
 }
@@ -115,7 +114,7 @@ pub fn check_game_folder(game: &Path) -> Result<(), Fail> {
 /// The package's `Plugins/NGP.dll`, when it is NGP 7.4.778's.
 pub(crate) fn supported_dll(files: &[(String, Vec<u8>)]) -> Result<&[u8], Fail> {
     let dll = files.iter().find(|(p, _)| p.eq_ignore_ascii_case("Plugins/NGP.dll")).map_or(&[][..], |(_, b)| b);
-    rbr_formats::ngp::validate(dll).map_err(|e| format!("the downloaded NGP: {e}"))?;
+    rbr_formats::ngp::validate(dll).map_err(|e| t!("ngp.bad_download", why = e))?;
     Ok(dll)
 }
 
@@ -123,11 +122,11 @@ pub(crate) fn supported_dll(files: &[(String, Vec<u8>)]) -> Result<&[u8], Fail> 
 /// 7.4.778's: the Settings page's download, which leaves the game folder (and any NGP in it) as it is.
 pub fn add_ngp_to(package: &Path, to: &Path, report: Report<'_>, cancel: &AtomicBool) -> Result<(), Fail> {
     let mut reporter = Reporter::new(report, cancel);
-    reporter.step("Reading NGP")?;
+    reporter.step(t!("ngp.reading"))?;
     let Package { files, physics, .. } = read_ngp(package)?;
     let dll = supported_dll(&files)?;
     reporter.total = (dll.len() + physics.len()) as u64;
-    reporter.step("Writing NGP")?;
+    reporter.step(t!("ngp.writing"))?;
     write_to(&to.join("NGP.dll"), dll, &reporter)?;
     write_to(&to.join("physics.rbz"), &physics, &reporter)
 }

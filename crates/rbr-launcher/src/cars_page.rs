@@ -1,6 +1,8 @@
 //! Library > Cars: every car, its details and skins, the cars added and their removal. The car browser's lists
 //! (`car_browser`, in its page mode); the skins are `car_skins`'.
 
+use rbr_lang::t;
+
 use crate::car_browser::{self, Action, CarBrowser, RemovedCar};
 use crate::get_page::GetMore;
 use crate::kit;
@@ -30,9 +32,9 @@ impl Form {
         let added = self.adding.cars.len();
         let Form { cars_page, skins, favourite_cars, recent_cars, previews, catalog, .. } = &mut *self;
         let browser = &mut cars_page.browser;
-        let cars = catalog.cars.len();
+        let cars = t!("cars.count", count = catalog.cars.len());
         let env = car_browser::Env {
-            heading: if added == 0 { format!("{cars} cars") } else { format!("{cars} cars · {added} added by you") },
+            heading: if added == 0 { cars } else { format!("{cars} · {}", t!("browser.added_count", count = added)) },
             cars: &catalog.cars,
             favourites: favourite_cars,
             recent: recent_cars,

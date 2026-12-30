@@ -9,6 +9,7 @@ use rbr_gameplay::pause_menu::{self, Item, MenuState};
 use rbr_recording::menu::Menu as Record;
 
 use rbr_input::nav::Nav;
+use rbr_lang::t;
 
 const BUTTON: Vec2 = Vec2::new(220.0, 42.0);
 const GAP: f32 = 12.0;
@@ -72,12 +73,16 @@ pub fn paint(ctx: &egui::Context, menu: &ResultsMenu, device: Device) {
     let screen = ctx.content_rect();
     for (i, &item) in menu.items.iter().enumerate() {
         let label = match item {
-            Item::Restart if menu.school => "Retry lesson".into(),
-            item => pause::label(item, "stage"),
+            Item::Restart if menu.school => t!("ingame.results.retry_lesson").into(),
+            item => pause::label(item, false),
         };
         menu::button(&painter, menu.button(screen, i), &label, i == menu.selected);
     }
-    let back = if menu.items.contains(&Item::Continue) { "On with the rally" } else { "Exit to launcher" };
+    let back = if menu.items.contains(&Item::Continue) {
+        t!("ingame.results.on_with_the_rally")
+    } else {
+        t!("ingame.pause.exit_to_launcher")
+    };
     let at = Pos2::new(screen.center().x, screen.max.y - 62.0);
     menu::button_hints(&painter, at, device, menu.items.len(), back);
 }

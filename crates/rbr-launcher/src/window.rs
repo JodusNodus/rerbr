@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use rbr_lang::t;
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
 use winit::event::{ElementState, KeyEvent, WindowEvent};
@@ -245,9 +246,7 @@ impl App {
     /// Why the list's first folder does not load.
     fn problem(list: &List) -> String {
         let first = list.game_folders().first().map(|s| s.path.clone()).unwrap_or_default();
-        sources::problem(&first).unwrap_or_else(|| {
-            format!("ReRBR can't read the game in {}: import the disc, or add another folder.", first.display())
-        })
+        sources::problem(&first).unwrap_or_else(|| t!("window.cannot_read_game", folder = first.display()))
     }
 
     /// The page without a game (`welcome`): the files' folder, then the first source; whether the list was saved, to

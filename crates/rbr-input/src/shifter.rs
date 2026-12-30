@@ -17,6 +17,7 @@
 
 use crate::bindings::Action;
 use crate::controls::{Controls, GEAR_DOWN, GEAR_UP};
+use rbr_lang::t;
 use rbr_recording::car::Ratios;
 use std::f32::consts::TAU;
 
@@ -158,8 +159,8 @@ impl Takes {
     pub fn refusal(self, action: Action) -> Option<&'static str> {
         let up_down = matches!(action, Action::GearUp | Action::GearDown);
         match self {
-            Takes::Lever if up_down => Some("H-pattern gearbox: shift with the lever"),
-            Takes::UpDown if action.gear().is_some() => Some("Sequential gearbox: shift with gear up and gear down"),
+            Takes::Lever if up_down => Some(t!("input.shifting.use_lever")),
+            Takes::UpDown if action.gear().is_some() => Some(t!("input.shifting.use_gear_up_down")),
             _ => None,
         }
     }

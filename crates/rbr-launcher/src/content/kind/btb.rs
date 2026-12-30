@@ -10,6 +10,7 @@ use std::path::Path;
 use std::sync::atomic::AtomicBool;
 
 use rbr_btb::track;
+use rbr_lang::t;
 
 use super::{wanted, Ctx, Found, Item, Kind, PROGRAMS};
 use crate::archive::{safe_folder, within};
@@ -65,21 +66,21 @@ fn stage_name(item: &str, dir: &[String]) -> String {
 impl Kind for Btb {
     fn detect(&self, src: &dyn Source) -> Option<Found> {
         let at = stage_dirs(src.entries());
-        let label = if at.len() == 1 { "BTB stage" } else { "BTB stages" };
+        let label = if at.len() == 1 { t!("content.kind.btb") } else { t!("content.kind.btb_many") };
         (!at.is_empty()).then(|| Found { at, ..Found::new(label) })
     }
 
     fn add(&self, item: &Item, ctx: &Ctx) -> Vec<Outcome> {
         let (name, tracks) = (item.src.name(), ctx.home.join(rbr_btb::player::TRACKS));
-        ctx.step("Adding BTB stage");
+        ctx.step(t!("content.step.btb"));
         let added = |dir: &Vec<String>| {
             let stage = stage_name(&name, dir);
             match add_stage(item.src, dir, &stage, &tracks, ctx.report, ctx.cancel) {
                 Ok(a) => {
                     let goto = Goto::Stage(a.folder);
-                    Outcome::added(&name, "BTB stage", &a.name, "it's in Stages", goto)
+                    Outcome::added(&name, t!("content.kind.btb"), &a.name, t!("content.in_stages"), goto)
                 }
-                Err(e) => Outcome::failed(&stage, "BTB stage", e),
+                Err(e) => Outcome::failed(&stage, t!("content.kind.btb"), e),
             }
             .refreshing(Refresh::Stages)
         };
@@ -105,9 +106,9 @@ pub fn add_stage(
     report: Report<'_>,
     cancel: &AtomicBool,
 ) -> Result<Added, Fail> {
-    let name = safe_folder(name).ok_or_else(|| format!("a bad stage folder name {name}"))?;
+    let name = safe_folder(name).ok_or_else(|| t!("content.stage.bad_folder_named", folder = name))?;
     if taken(tracks, &name) {
-        return Err("already added".into());
+        return Err(t!("content.already_added").into());
     }
     let wanted = wanted(src, dir, &PROGRAMS);
     let pairs: Vec<(Vec<String>, Vec<String>)> =
@@ -116,14 +117,14 @@ pub fn add_stage(
     let temp = Temp::create(tracks, "adding")?;
     let staged = temp.0.join(&name);
     let total = wanted.iter().map(|e| e.size).sum();
-    let mut count = Counter { step: "Adding BTB stage", done: 0, total, report, cancel };
+    let mut count = Counter { step: t!("content.step.btb"), done: 0, total, report, cancel };
     count.add(0)?;
     src.extract(&pairs, &staged, &mut |n| count.add(n))?;
     let shown = opens(&temp.0, &staged)?;
     let dest = tracks.join(&name);
     // The name could have been taken since: never over an existing stage.
     if dest.exists() {
-        return Err("already added".into());
+        return Err(t!("content.already_added").into());
     }
     fs::rename(&staged, &dest).map_err(|e| format!("{}: {e}", dest.display()))?;
     Ok(Added { folder: name, name: shown })
@@ -133,14 +134,12 @@ pub fn add_stage(
 pub(super) fn opens(dir: &Path, staged: &Path) -> Result<String, Fail> {
     fs::create_dir_all(staged).map_err(|e| format!("{}: {e}", staged.display()))?;
     if !track::is_track_folder(staged) {
-        return Err(
-            "not a BTB stage: track.ini, objectlist.ini, Objects.zip and Textures.zip were not all there".into()
-        );
+        return Err(t!("content.stage.not_btb").into());
     }
     match track::scan_dir(dir).into_iter().next() {
         Some(Ok(track)) => Ok(Some(track.info.name.trim().to_owned()).filter(|n| !n.is_empty()).unwrap_or(track.name)),
-        Some(Err((_, e))) => Err(format!("the stage doesn't open: {e}")),
-        None => Err("the stage doesn't open".into()),
+        Some(Err((_, e))) => Err(t!("content.stage.doesnt_open_why", why = e)),
+        None => Err(t!("content.stage.doesnt_open").into()),
     }
 }
 
@@ -286,7 +285,7 @@ pub(crate) mod tests {
         let tracks = dir.join("home/tracks");
         let source = source::open(&src).unwrap();
         let err = add_stage(&*source, &[], "Lappi", &tracks, &|_| {}, &AtomicBool::new(true)).unwrap_err();
-        assert!(err.ends_with("cancelled"), "{err}");
+        assert!(crate::job::cancelled(&err), "{err}");
         assert!(fs::read_dir(&tracks).unwrap().next().is_none());
         fs::remove_dir_all(&dir).unwrap();
     }

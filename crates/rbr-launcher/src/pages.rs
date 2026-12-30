@@ -4,11 +4,12 @@ use std::path::Path;
 use std::time::Duration;
 
 use egui::Id;
+use rbr_lang::t;
 use rbr_sound::menu::MenuPlayer;
 use rbr_sound::Lever;
 
 use crate::car_browser;
-use crate::catalog::{self, car_label};
+use crate::catalog::{self, shown_car_label};
 use crate::get_page::GetMore;
 use crate::kit;
 
@@ -32,40 +33,31 @@ pub enum Section {
 }
 
 impl Section {
-    /// The groups, in order, with their names.
-    pub const ALL: [(Section, &'static str); 3] =
-        [(Section::Drive, "Drive"), (Section::Library, "Library"), (Section::Settings, "Settings")];
+    /// The groups, in order.
+    pub const ALL: [Section; 3] = [Section::Drive, Section::Library, Section::Settings];
 
-    /// The group's pages, in order, with their names (the Settings group's are its tabs).
-    pub fn pages(self) -> &'static [(Page, &'static str)] {
+    pub fn name(self) -> &'static str {
         match self {
-            Section::Drive if circuit_enabled() => &[
-                (Page::Drive, "Rally"),
-                (Page::Circuit, "Circuit"),
-                (Page::Championship, "Championship"),
-                (Page::School, "School"),
-            ],
-            Section::Drive => &[(Page::Drive, "Rally"), (Page::Championship, "Championship"), (Page::School, "School")],
-            Section::Library => &[
-                (Page::Cars, "Cars"),
-                (Page::Stages, "Stages"),
-                (Page::Codrivers, "Co-drivers"),
-                (Page::Replays, "Replays"),
-                (Page::Times, "Times"),
-            ],
-            Section::Settings => &[
-                (Page::Settings, "General"),
-                (Page::Controls, "Controls"),
-                (Page::Display, "Display"),
-                (Page::Graphics, "Graphics"),
-                (Page::Hud, "HUD"),
-                (Page::Sound, "Sound"),
-            ],
+            Section::Drive => t!("nav.drive"),
+            Section::Library => t!("nav.library"),
+            Section::Settings => t!("nav.settings"),
+        }
+    }
+
+    /// The group's pages, in order (the Settings group's are its tabs).
+    pub fn pages(self) -> &'static [Page] {
+        match self {
+            Section::Drive if circuit_enabled() => &[Page::Drive, Page::Circuit, Page::Championship, Page::School],
+            Section::Drive => &[Page::Drive, Page::Championship, Page::School],
+            Section::Library => &[Page::Cars, Page::Stages, Page::Codrivers, Page::Replays, Page::Times],
+            Section::Settings => {
+                &[Page::Settings, Page::Controls, Page::Display, Page::Graphics, Page::Hud, Page::Sound]
+            }
         }
     }
 
     pub(crate) fn index(self) -> usize {
-        Self::ALL.iter().position(|(s, _)| *s == self).unwrap_or(0)
+        Self::ALL.iter().position(|s| *s == self).unwrap_or(0)
     }
 }
 
@@ -126,20 +118,30 @@ impl Page {
 impl Page {
     /// The group the page is in; none for Import and Car setup.
     pub fn section(self) -> Option<Section> {
-        Section::ALL.into_iter().map(|(s, _)| s).find(|s| s.pages().iter().any(|(p, _)| *p == self))
+        Section::ALL.into_iter().find(|s| s.pages().contains(&self))
     }
 
     /// The page's name in the sidebar and in back links.
     pub fn name(self) -> &'static str {
         match self {
-            Page::Import => "Import",
-            Page::Setup => "Car setup",
-            Page::Circuit => "Circuit",
-            _ => Section::ALL
-                .into_iter()
-                .flat_map(|(s, _)| s.pages())
-                .find(|(p, _)| *p == self)
-                .map_or("", |(_, name)| name),
+            Page::Drive => t!("nav.rally"),
+            Page::Circuit => t!("nav.circuit"),
+            Page::Championship => t!("nav.championship"),
+            Page::School => t!("nav.school"),
+            Page::Setup => t!("nav.car_setup"),
+            Page::Cars => t!("common.cars"),
+            Page::Stages => t!("common.stages"),
+            Page::Codrivers => t!("nav.codrivers"),
+            Page::Replays => t!("nav.replays"),
+            Page::Times => t!("nav.times"),
+            Page::Import => t!("common.import"),
+            Page::Settings => t!("nav.general"),
+            Page::Controls => t!("nav.controls"),
+            Page::Display => t!("nav.display"),
+            Page::Graphics => t!("nav.graphics"),
+            Page::Hud => t!("nav.hud"),
+            Page::Sound => t!("nav.sound"),
+            Page::Pick | Page::News | Page::Welcome => "",
         }
     }
 
@@ -152,7 +154,7 @@ impl Page {
         let shift_ctrl = Modifiers::CTRL | Modifiers::SHIFT;
         let within = self.section().map(|s| {
             let pages = s.pages();
-            let at = pages.iter().position(|(p, _)| *p == self).unwrap_or(0);
+            let at = pages.iter().position(|p| *p == self).unwrap_or(0);
             (pages, at)
         });
         let back = input.consume_key(shift_ctrl, Key::Tab) || input.consume_key(Modifiers::CTRL, Key::PageUp);
@@ -160,10 +162,10 @@ impl Page {
             && (input.consume_key(Modifiers::CTRL, Key::Tab) || input.consume_key(Modifiers::CTRL, Key::PageDown));
         if let Some((pages, at)) = within {
             if back {
-                return Some(pages[(at + pages.len() - 1) % pages.len()].0);
+                return Some(pages[(at + pages.len() - 1) % pages.len()]);
             }
             if next {
-                return Some(pages[(at + 1) % pages.len()].0);
+                return Some(pages[(at + 1) % pages.len()]);
             }
         }
         NUMBERS.iter().zip(last).find(|(key, _)| input.consume_key(Modifiers::COMMAND, **key)).map(|(_, p)| *p)
@@ -241,20 +243,13 @@ pub enum Fix {
 impl Fix {
     pub fn label(self) -> &'static str {
         match self {
-            Fix::Settings => "Open Settings",
-            Fix::DownloadNgp => "Download NGP 7.4.778",
-            Fix::GetCars => "Get cars…",
-            Fix::GetStages => "Get stages…",
+            Fix::Settings => t!("nav.open_settings"),
+            Fix::DownloadNgp => t!("nav.download_ngp"),
+            Fix::GetCars => t!("nav.get_cars"),
+            Fix::GetStages => t!("nav.get_stages"),
         }
     }
 }
-
-/// What the launcher says without a car or a stage.
-pub const NO_CARS: &str = "No cars yet.";
-pub const NO_STAGES: &str = "No stages yet.";
-/// What the player sees when the viewer or `rbr-standalone` is missing; the paths go to the log
-/// ([`Form::log_missing_programs`]).
-const INCOMPLETE: &str = "ReRBR is incomplete: its driving window or physics program is missing. Reinstall ReRBR.";
 
 impl Form {
     /// What there is not to drive with: a car, a stage, or NGP 7 for a session that asks for it (`--physics ngp`;
@@ -263,12 +258,12 @@ impl Form {
         let ngp = self.drive_physics() == crate::physics::PhysicsProfile::Ngp;
         if let Some(problem) = self.ngp_problem.as_ref().filter(|_| ngp) {
             let fix = Some(if self.can_download_ngp() { Fix::DownloadNgp } else { Fix::Settings });
-            return Some(Issue { text: format!("NGP 7 can't drive. {problem}"), fix });
+            return Some(Issue { text: t!("nav.ngp_cannot_drive", problem = problem), fix });
         }
         if self.catalog.cars.is_empty() {
-            return Some(Issue { text: NO_CARS.into(), fix: Some(Fix::GetCars) });
+            return Some(Issue { text: t!("nav.no_cars").into(), fix: Some(Fix::GetCars) });
         }
-        self.catalog.maps.is_empty().then(|| Issue { text: NO_STAGES.into(), fix: Some(Fix::GetStages) })
+        self.catalog.maps.is_empty().then(|| Issue { text: t!("nav.no_stages").into(), fix: Some(Fix::GetStages) })
     }
 
     /// The viewer and `rbr-standalone`, when missing.
@@ -291,7 +286,7 @@ impl Form {
     pub(crate) fn launch_blocker(&self) -> Option<Issue> {
         self.child
             .is_some()
-            .then(|| Issue { text: "the viewer is running".into(), fix: None })
+            .then(|| Issue { text: t!("nav.viewer_running").into(), fix: None })
             .or_else(|| self.readiness())
             .or_else(|| {
                 self.car().and_then(|car| {
@@ -304,7 +299,8 @@ impl Form {
     /// with the fix when there is one.
     pub fn readiness(&self) -> Option<Issue> {
         if self.missing_programs().next().is_some() {
-            return Some(Issue { text: INCOMPLETE.into(), fix: None });
+            // The paths go to the log ([`Form::log_missing_programs`]).
+            return Some(Issue { text: t!("nav.incomplete").into(), fix: None });
         }
         self.lacks()
     }
@@ -321,7 +317,7 @@ impl Form {
     /// What blocks Start: a running viewer, [`Form::readiness`], a car that cannot start, or the selection.
     pub fn blocker(&self) -> Option<Issue> {
         if self.child.is_some() {
-            return Some(Issue { text: "the viewer is running".into(), fix: None });
+            return Some(Issue { text: t!("nav.viewer_running").into(), fix: None });
         }
         if let Some(issue) = self.readiness() {
             return Some(issue);
@@ -547,7 +543,7 @@ impl Form {
             return false;
         }
         ui.add_space(8.0);
-        ui.colored_label(WARN, NO_CARS);
+        ui.colored_label(WARN, t!("nav.no_cars"));
         true
     }
 
@@ -558,8 +554,8 @@ impl Form {
         }
         let index = self.setup_car.unwrap_or(self.car);
         self.select_setup_of(index);
-        let car = self.catalog.cars.get(index).map_or_else(|| "no car".to_owned(), car_label);
-        let map = self.setup_map().map_or_else(|| "no stage".to_owned(), catalog::map_label);
+        let car = self.catalog.cars.get(index).map_or_else(|| t!("nav.no_car").to_owned(), shown_car_label);
+        let map = self.setup_map().map_or_else(|| t!("nav.no_stage").to_owned(), catalog::map_label);
         let subtitle = format!("{car} · {map}");
         self.setup.test_blocker = self.test_drive_blocker();
         if self.setup.ui(ui, self.setup_from.name(), &subtitle) {
@@ -619,10 +615,10 @@ mod tests {
     /// Every page but Import and Car setup is in one group.
     #[test]
     fn every_page_is_in_a_section() {
-        let pages: Vec<Page> = Section::ALL.iter().flat_map(|(s, _)| s.pages().iter().map(|(p, _)| *p)).collect();
+        let pages: Vec<Page> = Section::ALL.iter().flat_map(|s| s.pages().iter().copied()).collect();
         for &page in &pages {
             assert_eq!(pages.iter().filter(|p| **p == page).count(), 1, "{page:?}");
-            assert!(page.section().is_some_and(|s| s.pages().iter().any(|(p, _)| *p == page)), "{page:?}");
+            assert!(page.section().is_some_and(|s| s.pages().contains(&page)), "{page:?}");
             assert!(!page.name().is_empty());
         }
         assert_eq!((Page::Import.section(), Page::Setup.section()), (None, None));
@@ -694,16 +690,16 @@ mod tests {
         assert_eq!(page(&without), (Page::Drive, None));
         without.session_physics = Some(PhysicsProfile::Ngp);
         assert_eq!(without.readiness().unwrap().text, "NGP 7 can't drive. Not installed.");
-        assert_eq!(page(&form(&ngp, false)), (Page::Settings, Some((INCOMPLETE.to_owned(), None))));
+        assert_eq!(page(&form(&ngp, false)), (Page::Settings, Some((t!("nav.incomplete").to_owned(), None))));
         let mut no_cars = form(&ngp, true);
         no_cars.catalog.cars.clear();
-        assert_eq!(page(&no_cars), (Page::Settings, Some((NO_CARS.to_owned(), Some(Fix::GetCars)))));
+        assert_eq!(page(&no_cars), (Page::Settings, Some((t!("nav.no_cars").to_owned(), Some(Fix::GetCars)))));
         no_cars.page = Page::Drive;
         no_cars.offer_cars();
         assert_eq!((no_cars.page, no_cars.get_more), (Page::Cars, Some(GetMore::Cars)));
         let mut no_stages = form(&ngp, true);
         no_stages.catalog.maps.clear();
-        assert_eq!(page(&no_stages), (Page::Settings, Some((NO_STAGES.to_owned(), Some(Fix::GetStages)))));
+        assert_eq!(page(&no_stages), (Page::Settings, Some((t!("nav.no_stages").to_owned(), Some(Fix::GetStages)))));
         std::fs::remove_dir_all(&here).unwrap();
     }
 }

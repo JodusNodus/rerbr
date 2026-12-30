@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use rbr_formats::pacenote::{codriver, notes, notes::fold};
+use rbr_lang::t;
 
 use super::{Fail, NOTES_DIR, VOICES_DIR};
 
@@ -122,18 +123,10 @@ pub fn voice_packs(home: &Path) -> Vec<VoicePack> {
 /// is named on its own, so an audio-only download learns which definitions to add.
 fn voice_problem(voices: &[String], styles: &[String], ranges: &[String]) -> Option<String> {
     match (voices.is_empty(), styles.is_empty(), ranges.is_empty()) {
-        (true, true, true) => Some("no voices, call styles or distance calls: is it a co-driver pack?".into()),
-        (true, _, _) => Some(
-            "no voices (sounds/*/*.ogg): import the voice pack these call styles need, or pick another pack".into(),
-        ),
-        (_, true, _) => Some(
-            "no call styles (config/pacenotes/*.ini): import the style pack this voice needs, or pick another pack"
-                .into(),
-        ),
-        (_, _, true) => Some(
-            "no distance calls (config/ranges/*.ini): import the range set this voice needs, or pick another pack"
-                .into(),
-        ),
+        (true, true, true) => Some(t!("codriver.problem.nothing").into()),
+        (true, _, _) => Some(t!("codriver.problem.no_voices").into()),
+        (_, true, _) => Some(t!("codriver.problem.no_styles").into()),
+        (_, _, true) => Some(t!("codriver.problem.no_ranges").into()),
         _ => None,
     }
 }
@@ -328,10 +321,10 @@ pub(super) fn check_voice(dir: &Path) -> Result<(Vec<String>, Vec<String>), Fail
     }
     let calls = codriver::load(dir, &styles[0], &ranges[0])?;
     if calls.notes.is_empty() && calls.named.is_empty() {
-        return Err(format!("{} defines no calls", styles[0]));
+        return Err(t!("codriver.problem.no_calls_defined", file = styles[0]));
     }
     if calls.ranges.is_empty() {
-        return Err(format!("{} defines no distance calls", ranges[0]));
+        return Err(t!("codriver.problem.no_ranges_defined", file = ranges[0]));
     }
     Ok((styles, ranges))
 }

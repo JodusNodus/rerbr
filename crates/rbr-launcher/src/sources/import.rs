@@ -22,6 +22,7 @@ use std::sync::Mutex;
 
 use rbr_formats::installshield::Cabinet;
 use rbr_formats::{installshield, iso9660, rbz};
+use rbr_lang::t;
 
 use super::{Kind, List, Source};
 use crate::job::{with_path, Progress, Report, Temp};
@@ -107,10 +108,11 @@ pub(crate) fn with_folders<'a>(paths: impl IntoIterator<Item = &'a str>) -> Hash
     set
 }
 
-pub(crate) fn require(have: &HashSet<String>, wanted: &[&str], what: String) -> Result<(), Fail> {
+/// Fails with what `lacks` says of the ones of `wanted` that are not in `have`.
+pub(crate) fn require(have: &HashSet<String>, wanted: &[&str], lacks: impl FnOnce(String) -> Fail) -> Result<(), Fail> {
     match missing(have, wanted) {
-        lacks if lacks.is_empty() => Ok(()),
-        lacks => Err(format!("{what} lacks {}: is it the right file?", lacks.join(", "))),
+        none if none.is_empty() => Ok(()),
+        some => Err(lacks(some.join(", "))),
     }
 }
 
@@ -133,7 +135,7 @@ impl Tree {
     /// paths stay inside or fail, and `\` is a separator).
     fn path(&mut self, rel: &str, dir: bool) -> io::Result<PathBuf> {
         let parts = crate::archive::safe_path(rel)
-            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, format!("a bad path {rel}")))?;
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, t!("sources.bad_path", path = rel)))?;
         let mut written = String::new();
         for (k, part) in parts.iter().enumerate() {
             let folder = dir || k + 1 < parts.len();
@@ -148,8 +150,10 @@ impl Tree {
                 }
             };
             if is_dir != folder {
-                let what = if folder { "a file" } else { "a folder" };
-                return Err(io::Error::other(format!("{rel} would replace {what}, {name}")));
+                return Err(io::Error::other(match folder {
+                    true => t!("sources.replaces_file", path = rel, file = name),
+                    false => t!("sources.replaces_folder", path = rel, folder = name),
+                }));
             }
             written = name;
         }
@@ -178,7 +182,7 @@ impl Writer<'_> {
 impl Write for Writer<'_> {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
         if self.reporter.stopped() {
-            return Err(io::Error::other("cancelled"));
+            return Err(io::Error::other(crate::job::CANCELLED));
         }
         let n = self.file.write(buf)?;
         self.reporter.add(n as u64);
@@ -217,7 +221,7 @@ impl<'a> Reporter<'a> {
 
     pub(crate) fn step(&mut self, step: &'static str) -> Result<(), Fail> {
         if self.stopped() {
-            return Err("cancelled".into());
+            return Err(crate::job::CANCELLED.into());
         }
         self.step = step;
         (self.report)(&self.progress());
@@ -276,12 +280,12 @@ impl Cabinets<'_> {
         std::thread::scope(|s| {
             let threads: Vec<_> = (0..THREADS).map(|_| s.spawn(work)).collect();
             let results: Vec<_> =
-                threads.into_iter().map(|t| t.join().unwrap_or(Err("a writing thread failed".into()))).collect();
+                threads.into_iter().map(|t| t.join().unwrap_or(Err(t!("sources.writing_failed").into()))).collect();
             // The failure, not the others' stop it caused.
             let mut errors = results.into_iter().filter_map(Result::err);
             let first = errors.next();
-            match errors.find(|e| !e.ends_with("cancelled")) {
-                Some(e) if first.as_ref().is_some_and(|f| f.ends_with("cancelled")) => Err(e),
+            match errors.find(|e| !crate::job::cancelled(e)) {
+                Some(e) if first.as_ref().is_some_and(|f| crate::job::cancelled(f)) => Err(e),
                 _ => first.map_or(Ok(()), Err),
             }
         })
@@ -315,9 +319,8 @@ impl Disc {
             return Ok(Disc::Folder(path.to_owned()));
         }
         let mut image = BufReader::new(File::open(path).map_err(with_path(path))?);
-        let entries = iso9660::read_tree(&mut image).map_err(|e| {
-            format!("{} is not the Richard Burns Rally disc (its .iso or its folder): {e}", path.display())
-        })?;
+        let entries =
+            iso9660::read_tree(&mut image).map_err(|e| t!("sources.not_disc", disc = path.display(), why = e))?;
         Ok(Disc::Image(path.to_owned(), entries))
     }
 
@@ -347,20 +350,20 @@ fn disc_cabinets(disc: &Path) -> Result<Cabinets<'static>, Fail> {
     source
         .file("data1.hdr")
         .map_err(error)?
-        .ok_or_else(|| format!("{} has no data1.hdr: is it the Richard Burns Rally disc?", disc.display()))?
+        .ok_or_else(|| t!("sources.no_header", disc = disc.display()))?
         .read_to_end(&mut hdr)
         .map_err(error)?;
     let cab = Cabinet::parse(&hdr).map_err(error)?;
     let open = move |n: u16| {
-        source
-            .file(&format!("data{n}.cab"))?
-            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, format!("no data{n}.cab")))
+        source.file(&format!("data{n}.cab"))?.ok_or_else(|| {
+            io::Error::new(io::ErrorKind::NotFound, t!("sources.no_file", file = format_args!("data{n}.cab")))
+        })
     };
     Ok(Cabinets { cab, open: Box::new(open) })
 }
 
 fn no_root(disc: &Path) -> Fail {
-    format!("{}: the installer has no Root files: is it the Richard Burns Rally disc?", disc.display())
+    t!("sources.no_root", disc = disc.display())
 }
 
 /// The patch's `.exe`: from the zip, or the file.
@@ -415,7 +418,7 @@ fn free_bytes(dir: &Path) -> Option<u64> {
 
 /// The folder holding `out`, made.
 fn make_parent(out: &Path) -> Result<&Path, Fail> {
-    let parent = out.parent().ok_or_else(|| format!("{} has no parent folder", out.display()))?;
+    let parent = out.parent().ok_or_else(|| t!("sources.no_parent", folder = out.display()))?;
     fs::create_dir_all(parent).map_err(with_path(parent))?;
     Ok(parent)
 }
@@ -474,11 +477,9 @@ pub fn extract_test_data(
         let group =
             patch_cab.cab.group(PATCH_GROUP).ok_or_else(|| format!("{} has no {PATCH_GROUP}", patch.display()))?;
         let patch_files = patch_cab.files(&group.clone());
-        require(
-            &with_folders(patch_files.iter().map(|(_, p)| p.as_str())),
-            &PATCH,
-            format!("the 1.02 patch {}", patch.display()),
-        )?;
+        require(&with_folders(patch_files.iter().map(|(_, p)| p.as_str())), &PATCH, |files| {
+            format!("the 1.02 patch {} lacks {files}: is it the right file?", patch.display())
+        })?;
 
         reporter.step("Reading the retail disc")?;
         let disc_cab = disc_cabinets(&disc)?;
@@ -547,9 +548,7 @@ fn whole_set(disc: &Cabinets, files: &[(usize, String)]) -> Result<(), Fail> {
     volumes.dedup();
     for n in volumes {
         if (disc.open)(n).is_err() {
-            return Err(format!(
-                "data{n}.cab is not on this disc: it is a CD set's, and only the DVD (one disc) can be imported"
-            ));
+            return Err(t!("sources.cd_set", file = format_args!("data{n}.cab")));
         }
     }
     Ok(())
@@ -567,17 +566,15 @@ pub fn folder_for(player: &Path, image: &Path) -> PathBuf {
 /// is left as it was.
 pub fn import(image: &Path, player: &Path, report: Report<'_>, cancel: &AtomicBool) -> Result<Source, Fail> {
     if !image.exists() {
-        return Err(format!("{} does not exist", image.display()));
+        return Err(t!("sources.missing", disc = image.display()));
     }
     let mut reporter = Reporter::new(report, cancel);
-    reporter.step("Reading the disc")?;
+    reporter.step(t!("sources.reading"))?;
     let disc = disc_cabinets(image)?;
     let files = content_files(&disc, image)?;
-    require(
-        &with_folders(files.iter().map(|(_, p)| p.as_str())),
-        &RETAIL,
-        format!("the disc image {}", image.display()),
-    )?;
+    require(&with_folders(files.iter().map(|(_, p)| p.as_str())), &RETAIL, |files| {
+        t!("sources.disc_lacks", disc = image.display(), files = files)
+    })?;
     whole_set(&disc, &files)?;
     let out = folder_for(player, image);
     let parent = make_parent(&out)?;
@@ -585,11 +582,11 @@ pub fn import(image: &Path, player: &Path, report: Report<'_>, cancel: &AtomicBo
     let needed = reporter.total + SPARE_BYTES;
     if free_bytes(parent).is_some_and(|free| free < needed) {
         let gb = |n: u64| n as f64 / f64::from(1 << 30);
-        return Err(format!("{} needs {:.1} GB free: make room first", parent.display(), gb(needed)));
+        return Err(t!("sources.no_room", folder = parent.display(), gb = format_args!("{:.1}", gb(needed))));
     }
     let temp = Temp::create(parent, "importing")?;
     let mut tree = Tree::new(temp.0.join("new")).map_err(with_path(&temp.0))?;
-    reporter.step("Copying the disc's stages, cars and sounds")?;
+    reporter.step(t!("sources.copying"))?;
     disc.extract(&mut tree, &files, &reporter)?;
     // The earlier import goes into the temp folder (removed with it) only once the new one is complete.
     if out.exists() {
@@ -660,8 +657,8 @@ mod tests {
         assert!(have.contains("plugins"));
         let wanted = ["physics.rbz", "Plugins", "AudioFMOD"];
         assert_eq!(missing(&have, &wanted), ["AudioFMOD"]);
-        let err = require(&have, &wanted, "the NGP package x".into()).unwrap_err();
-        assert_eq!(err, "the NGP package x lacks AudioFMOD: is it the right file?");
+        let err = require(&have, &wanted, |files| files).unwrap_err();
+        assert_eq!(err, "AudioFMOD");
     }
 
     #[test]
@@ -806,7 +803,7 @@ TexturePath = "Cars\xsara\Textures\"
         fs::write(out.join("misc.rbz"), b"earlier").unwrap();
         let cancel = AtomicBool::new(false);
         let err = run(&|p| cancel.store(p.step.starts_with("Copying"), Ordering::Relaxed), &cancel).unwrap_err();
-        assert!(err.ends_with("cancelled"), "{err}");
+        assert!(crate::job::cancelled(&err), "{err}");
         assert_eq!(fs::read(out.join("misc.rbz")).unwrap(), b"earlier");
         assert_eq!(listing(&player.join("sources")).len(), want.len());
         // Run again: the copy is replaced.

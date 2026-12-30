@@ -9,6 +9,7 @@ use std::sync::Arc;
 use egui::{pos2, Align2, Color32, ColorImage, FontId, LayerId, Rect, TextureHandle, TextureOptions, Vec2};
 use rbr_formats::data::Data;
 use rbr_formats::stage_files;
+use rbr_lang::t;
 use rbr_render::perf_log;
 use rbr_render::playback::ChaseLook;
 use rbr_render::renderer::{Gpu, Renderer};
@@ -47,18 +48,16 @@ pub enum Step {
 impl Step {
     fn label(self) -> String {
         match self {
-            Step::Stage => "Loading the stage",
-            Step::Characters => "Placing the spectators",
-            Step::Physics => "Starting the physics",
-            Step::Car => "Loading the car",
-            Step::Particles => "Loading the particles",
-            Step::Upscale { done, total } => {
-                return format!("Upscaling textures, {} of {total} (once per car and stage)", done + 1)
-            }
-            Step::Meshes => "Preparing the stage",
-            Step::Frame => "Drawing the first frame",
-            Step::Probes => "Baking the reflections",
-            Step::Sound => "Starting the sound",
+            Step::Stage => t!("ingame.loading.stage"),
+            Step::Characters => t!("ingame.loading.spectators"),
+            Step::Physics => t!("ingame.loading.physics"),
+            Step::Car => t!("ingame.loading.car"),
+            Step::Particles => t!("ingame.loading.particles"),
+            Step::Upscale { done, total } => return t!("ingame.loading.upscaling", texture = done + 1, total = total),
+            Step::Meshes => t!("ingame.loading.preparing"),
+            Step::Frame => t!("ingame.loading.first_frame"),
+            Step::Probes => t!("ingame.loading.reflections"),
+            Step::Sound => t!("ingame.loading.sound"),
         }
         .to_owned()
     }

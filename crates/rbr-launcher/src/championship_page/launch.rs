@@ -7,6 +7,7 @@ use std::path::Path;
 use rbr_gameplay::car_damage::CarriedDamage;
 use rbr_gameplay::race_options::{DamageLevel, RaceOptions};
 use rbr_gameplay::weather::{Draws, Preset, Weather};
+use rbr_lang::t;
 use rbr_recording::physics::PhysicsId;
 use rbr_render::options::Args;
 use rbr_season::config::Damage;
@@ -74,10 +75,7 @@ impl Form {
         }
         self.select_setup();
         let blocker = if car_missing {
-            Some(Issue {
-                text: format!("the championship's car {} is not installed", event_car.unwrap_or_default()),
-                fix: None,
-            })
+            Some(Issue { text: t!("championship.car_missing", car = event_car.unwrap_or_default()), fix: None })
         } else {
             self.launch_blocker()
         };
@@ -146,7 +144,7 @@ impl Form {
         let season = self.championship.run.as_ref().map(|r| &r.event.physics);
         match season.filter(|s| s.line() != drive.on_season(s)) {
             Some(season) => Some(other_line(season, &drive.on_season(season))),
-            None => (!drive.keeps_championship()).then(|| NO_CHAMPIONSHIP.to_owned()),
+            None => (!drive.keeps_championship()).then(|| no_championship().to_owned()),
         }
     }
 
@@ -157,12 +155,12 @@ impl Form {
         map: u32,
         conditions: Conditions,
     ) -> Result<(catalog::Stage, Weather, bool), String> {
-        let entry = self.catalog.map(map).ok_or(format!("map {map}: not installed"))?;
+        let entry = self.catalog.map(map).ok_or(t!("championship.map_missing", map = map))?;
         let season = entry.season(&self.season);
         let want = wetness(conditions).1;
         let mut rows: Vec<usize> = season.rows_of(map).collect();
         rows.sort_by_key(|&k| season.rows[k].wetness.min(2).abs_diff(want));
-        let mut last = format!("map {map} has no weather row");
+        let mut last = t!("championship.no_weather_row", map = map);
         for k in rows {
             match self.catalog.stage_weather(&self.season, map, Preset::Random, Draws { row: Some(k), wear: 1 }) {
                 Ok((stage, weather)) => {
@@ -233,18 +231,14 @@ fn minutes(clock: f32) -> u32 {
 }
 
 /// Why a championship stage does not start with the experimental physics.
-pub const NO_CHAMPIONSHIP: &str = "Championship stages need NGP 7 physics (Settings page): \
-     this physics saves no championship results.";
+pub fn no_championship() -> &'static str {
+    t!("championship.wrong_physics")
+}
 
 /// Why a season of the physics line `season` is not continued on `drive`'s: a season is driven on the line it started
 /// on, never switched.
 pub fn other_line(season: &PhysicsId, drive: &PhysicsId) -> String {
-    format!(
-        "This championship runs on {}, and the Settings page drives {} now: switch the physics back to continue it, or \
-         abandon it.",
-        season.line_label(),
-        drive.line_label()
-    )
+    t!("championship.other_physics", season = season.line_label(), drive = drive.line_label())
 }
 
 /// `--screenshot`: the Championship tab on a championship built from the fixture's stages ([`super::fixture`]): the presets without and with a saved

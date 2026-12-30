@@ -4,6 +4,7 @@
 //! (`rbr_sound::Player::audition`), so every change is heard at once; it is kept for the next drives.
 
 use super::menu::{Control, Page, Row, Sheet, Slider};
+use rbr_lang::t;
 use rbr_sound::mixer::Listening;
 use rbr_sound::volumes::{Lever, Volumes, MOST, STEP};
 
@@ -26,15 +27,15 @@ impl SoundPage {
     /// What the selected row does.
     fn help(&self) -> String {
         let text = match (self.row, self.listening) {
-            (RESET, _) => "Every volume back to 100 %, the game's own balance.",
+            (RESET, _) => t!("ingame.sound.reset_help"),
             (LISTENING, Listening::Speakers) => {
-                "The car around you, left and right. For headphones too if you prefer it."
+                t!("ingame.sound.speakers_help")
             }
-            (LISTENING, Listening::Headphones) => "The car all around you. Turn off the headset's own surround sound.",
+            (LISTENING, Listening::Headphones) => t!("ingame.sound.headphones_help"),
             (row, _) => Lever::ALL.get(row).map_or("", |lever| lever.covers()),
         };
         let end = if text.is_empty() || text.ends_with('.') { "" } else { "." };
-        format!("{text}{end}\n\nYou hear the last seconds of your drive over and over.").trim_start().to_owned()
+        format!("{text}{end}\n\n{}", t!("ingame.sound.audition_help")).trim_start().to_owned()
     }
 }
 
@@ -43,17 +44,17 @@ impl Page for SoundPage {
         let share = |percent: i32| percent as f32 / MOST as f32;
         let lever = |lever: Lever| {
             let percent = self.volumes.percent(lever);
-            let value = if percent == 0 { "Off".into() } else { format!("{percent} %") };
+            let value = if percent == 0 { t!("common.off").into() } else { format!("{percent} %") };
             let slider = Slider { share: share(percent), value, mark: Some(share(100)), centred: false };
             Row::new(lever.name(), Control::Slider(slider)).apart(lever == Lever::ALL[1])
         };
         let rest = [
-            Row::new("Reset volumes", Control::Button),
-            Row::new("Listening on", Control::Choice(self.listening.label().into())).apart(true),
+            Row::new(t!("ingame.sound.reset"), Control::Button),
+            Row::new(t!("ingame.sound.listening_on"), Control::Choice(self.listening.label().into())).apart(true),
             Row::back(),
         ];
         Sheet {
-            title: "Sound".into(),
+            title: t!("ingame.sound.title").into(),
             rows: Lever::ALL.map(lever).into_iter().chain(rest).collect(),
             selected: self.row,
             help: self.help(),

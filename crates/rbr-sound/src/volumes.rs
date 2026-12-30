@@ -3,6 +3,7 @@
 //! which the co-driver's trim ([`CODRIVER`]) belongs to; the player sees percent.
 
 use crate::voice::{Loop, Shot};
+use rbr_lang::t;
 
 /// How much louder than its recordings the co-driver speaks: over the cabin of [`crate::cabin`], as loud as real onboards,
 /// a pack at its own level is hard to follow. The owner's setting by ear (1.61 on the old co-driver volume).
@@ -31,28 +32,28 @@ impl Lever {
 
     pub fn name(self) -> &'static str {
         match self {
-            Lever::Overall => "Overall",
-            Lever::CoDriver => "Co-driver",
-            Lever::Engine => "Engine",
-            Lever::Gears => "Gears",
-            Lever::Road => "Road",
-            Lever::Knocks => "Knocks and crashes",
-            Lever::Surroundings => "Surroundings",
+            Lever::Overall => t!("sound.levers.overall"),
+            Lever::CoDriver => t!("sound.levers.codriver"),
+            Lever::Engine => t!("sound.levers.engine"),
+            Lever::Gears => t!("sound.levers.gears"),
+            Lever::Road => t!("sound.levers.road"),
+            Lever::Knocks => t!("sound.levers.knocks"),
+            Lever::Surroundings => t!("sound.levers.surroundings"),
         }
     }
 
     /// What it turns up and down, in a line.
     pub fn covers(self) -> &'static str {
         match self {
-            Lever::Overall => "Everything",
-            Lever::CoDriver => "The pace notes, the countdown and the damage calls",
+            Lever::Overall => t!("sound.levers.overall_covers"),
+            Lever::CoDriver => t!("sound.levers.codriver_covers"),
             Lever::Engine => {
-                "The engine, the turbo and the exhaust's bangs. A car's own recordings can have its gears in them"
+                t!("sound.levers.engine_covers")
             }
-            Lever::Gears => "The gearbox's and the final drive's whine, and the shifts",
-            Lever::Road => "Gravel, stones and tyres",
-            Lever::Knocks => "The suspension, the body, crashes and what is broken",
-            Lever::Surroundings => "Wind, rain, people and the helicopter",
+            Lever::Gears => t!("sound.levers.gears_covers"),
+            Lever::Road => t!("sound.levers.road_covers"),
+            Lever::Knocks => t!("sound.levers.knocks_covers"),
+            Lever::Surroundings => t!("sound.levers.surroundings_covers"),
         }
     }
 
