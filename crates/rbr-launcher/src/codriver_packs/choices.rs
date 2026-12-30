@@ -12,6 +12,7 @@ use std::path::Path;
 
 use rbr_formats::pacenote::codriver;
 use rbr_formats::stage_files;
+use rbr_lang::t;
 use rbr_sound::custom_codriver::DEFAULT_STYLE;
 use rbr_sound::preview::LADDER;
 
@@ -51,9 +52,9 @@ impl Kind {
     /// Its name before a ladder.
     pub fn name(self) -> &'static str {
         match self {
-            Kind::Numbers => "Numbers",
-            Kind::Hybrid => "Hybrid",
-            Kind::Words => "Words",
+            Kind::Numbers => t!("codriver.kinds.numbers"),
+            Kind::Hybrid => t!("codriver.kinds.hybrid"),
+            Kind::Words => t!("codriver.kinds.words"),
         }
     }
 }
@@ -218,6 +219,15 @@ pub struct Choice {
 }
 
 impl Choice {
+    /// Who speaks it as the player reads it: `person` stays English for the built-in voice.
+    pub fn person_label(&self) -> &str {
+        if self.person == super::builtin::NAME {
+            super::builtin::label()
+        } else {
+            &self.person
+        }
+    }
+
     pub fn complete(&self) -> bool {
         self.corners == LADDER.len()
     }
@@ -289,6 +299,32 @@ fn language(folder: &str, install: Option<&str>) -> String {
     match letters.next() {
         Some(first) => first.to_uppercase().chain(letters).collect(),
         None => "Other".to_owned(),
+    }
+}
+
+/// A choice's or a pack's language as the player reads it: `Choice::language` and the catalogue's stay English, which
+/// they are compared by.
+pub fn language_label(language: &str) -> &str {
+    match language {
+        "Chinese" => t!("codriver.languages.chinese"),
+        "Czech" => t!("codriver.languages.czech"),
+        "Dutch" => t!("codriver.languages.dutch"),
+        "English" => t!("codriver.languages.english"),
+        "Finnish" => t!("codriver.languages.finnish"),
+        "French" => t!("codriver.languages.french"),
+        "German" => t!("codriver.languages.german"),
+        "Hungarian" => t!("codriver.languages.hungarian"),
+        "Italian" => t!("codriver.languages.italian"),
+        "Japanese" => t!("codriver.languages.japanese"),
+        "Norwegian" => t!("codriver.languages.norwegian"),
+        "Persian" => t!("codriver.languages.persian"),
+        "Polish" => t!("codriver.languages.polish"),
+        "Portuguese" => t!("codriver.languages.portuguese"),
+        "Russian" => t!("codriver.languages.russian"),
+        "Spanish" => t!("codriver.languages.spanish"),
+        "Swedish" => t!("codriver.languages.swedish"),
+        "Other" => t!("common.other"),
+        other => other,
     }
 }
 

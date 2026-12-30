@@ -22,6 +22,7 @@ use std::sync::atomic::AtomicBool;
 
 use rbr_formats::car_pack;
 use rbr_formats::rsf;
+use rbr_lang::t;
 
 use crate::archive::{safe_folder, within};
 use crate::gvrc::Entry;
@@ -103,7 +104,7 @@ impl PhysicsZip {
         let error = with_path(path);
         let mut files = Vec::new();
         for entry in crate::archive::zip_entries(path).map_err(error)? {
-            let parts = entry.parts.ok_or_else(|| error(format!("a bad entry path {}", entry.name)))?;
+            let parts = entry.parts.ok_or_else(|| error(t!("jobs.bad_entry_path", path = entry.name)))?;
             if !entry.dir {
                 files.push((parts, entry.size));
             }
@@ -115,7 +116,7 @@ impl PhysicsZip {
         };
         let download = path.file_name().and_then(|n| strip_end(n.to_str()?, PHYSICS)).unwrap_or_default();
         let folder = nested.clone().unwrap_or_else(|| download.replace(' ', "_"));
-        let folder = safe_folder(&folder).ok_or_else(|| error(format!("a bad pack folder name {folder}")))?;
+        let folder = safe_folder(&folder).ok_or_else(|| error(t!("jobs.bad_pack_folder", folder = folder)))?;
         let kept: Vec<_> = match &nested {
             Some(top) => files.into_iter().filter(|(p, _)| p.len() > 1 && p[0] == *top).collect(),
             None => files,
@@ -124,7 +125,7 @@ impl PhysicsZip {
         let below = if nested.is_some() { 1 } else { 0 };
         let entries: Vec<_> = kept.into_iter().map(|(p, _)| (p.clone(), p[below..].to_vec())).collect();
         if !entries.iter().any(|(_, p)| common(p, 1)) {
-            return Err(error("no common.lsp: is it an NGP physics pack?".into()));
+            return Err(error(t!("jobs.no_common_lsp").into()));
         }
         Ok(PhysicsZip { path: path.to_owned(), folder, entries, size })
     }
@@ -147,12 +148,12 @@ struct Archive {
 impl Archive {
     /// A model: the folder holding a `.sgc`, below the top.
     fn model(path: &Path) -> Result<Archive, Fail> {
-        Archive::open(path, ".sgc", 2, "no Cars/<model>/<model>.sgc in it")
+        Archive::open(path, ".sgc", 2, t!("jobs.no_sgc"))
     }
 
     /// Sound banks: the folder holding a `.bank` (the strings banks beside them are not one).
     fn banks(path: &Path) -> Result<Archive, Fail> {
-        Archive::open(path, ".bank", 1, "no AudioFMOD/<car>.bank in it")
+        Archive::open(path, ".bank", 1, t!("jobs.no_bank"))
     }
 
     /// The `.7z` at `path` whose main file ends `end` and lies `depth` or more names deep: the one nearest the top,
@@ -186,7 +187,7 @@ impl Archive {
     /// The model folder's name.
     fn folder(&self) -> Result<String, Fail> {
         let last = self.prefix.last().map(String::as_str).unwrap_or_default();
-        safe_folder(last).ok_or(format!("{}: a bad model folder name {last}", self.path.display()))
+        safe_folder(last).ok_or(t!("jobs.bad_model_folder", file = self.path.display(), folder = last))
     }
 
     /// Unpacks the folder into `dest`.
@@ -544,7 +545,7 @@ pub fn add_downloads(
         |a: Option<&Path>, open: fn(&Path) -> Result<Archive, Fail>| a.and_then(|a| open(a).ok()).map_or(0, |a| a.size);
     let archives = |d: &Download| size(d.model.as_deref(), Archive::model) + size(d.banks.as_deref(), Archive::banks);
     let total = downloads.iter().map(|d| physics(d) + archives(d)).sum();
-    let mut count = Counter { step: "Adding cars", done: 0, total, report, cancel };
+    let mut count = Counter { step: t!("content.step.cars"), done: 0, total, report, cancel };
     count.add(0)?;
     let mut list = list(cars_dir);
     let mut added = Vec::new();
@@ -554,7 +555,7 @@ pub fn add_downloads(
         drop(temp);
         let name = download.physics.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         match result {
-            Err(e) if e.ends_with("cancelled") => return Err(e),
+            Err(e) if crate::job::cancelled(&e) => return Err(e),
             result => added.push(Added { download: name, result }),
         }
     }
@@ -575,7 +576,7 @@ pub fn remove(cars_dir: &Path, pack: &str) -> Result<(), Fail> {
             let _ = fs::remove_file(cars_dir.join(AUDIO).join(format!("{name}{end}")));
         }
     }
-    let folder = safe_folder(pack).ok_or(format!("a bad pack folder name {pack}"))?;
+    let folder = safe_folder(pack).ok_or(t!("jobs.bad_pack_folder", folder = pack))?;
     let path = cars_dir.join("rsfdata").join("cars").join(folder);
     match path.exists() {
         true => fs::remove_dir_all(&path).map_err(with_path(&path)),
@@ -587,23 +588,21 @@ pub fn remove(cars_dir: &Path, pack: &str) -> Result<(), Fail> {
 pub fn summary(added: &[Added]) -> Result<String, String> {
     let ok: Vec<&(String, Option<String>)> = added.iter().filter_map(|a| a.result.as_ref().ok()).collect();
     let mut text = match ok.len() {
-        1 => format!("Added {}.", ok[0].0),
-        n => format!("Added {n} cars."),
+        1 => t!("jobs.car_added", car = ok[0].0),
+        n => t!("jobs.cars_added", count = n),
     };
     let bare: Vec<&str> = ok.iter().filter(|(_, m)| m.is_none()).map(|(n, _)| n.as_str()).collect();
     if !bare.is_empty() {
-        text += &format!(
-            " No model for {}: drawn as the {STAND_IN_NAME}, as RallySimFans does, until its \"<Model>{MODEL}\" is \
-             added.",
-            bare.join(", ")
-        );
+        let file = format_args!("<Model>{MODEL}");
+        text += " ";
+        text += &t!("jobs.stand_in", cars = bare.join(", "), drawn_as = STAND_IN_NAME, file = file);
     }
     let failed: Vec<String> =
         added.iter().filter_map(|a| Some(format!("{}: {}", a.download, a.result.as_ref().err()?))).collect();
     match (ok.is_empty(), failed.is_empty()) {
         (_, true) => Ok(text),
-        (true, false) => Err(format!("Nothing added. {}", failed.join("; "))),
-        (false, false) => Err(format!("{text} Not added: {}", failed.join("; "))),
+        (true, false) => Err(t!("jobs.nothing_added", why = failed.join("; "))),
+        (false, false) => Err(format!("{text} {}", t!("jobs.not_added", cars = failed.join("; ")))),
     }
 }
 
@@ -640,7 +639,7 @@ impl Form {
         let Some(result) = self.adding.job.as_mut().and_then(Job::result) else { return };
         self.adding.job = None;
         let status = match result {
-            Err(e) if e.ends_with("cancelled") => Err("Cancelled; the cars added before are kept.".into()),
+            Err(e) if crate::job::cancelled(&e) => Err(t!("jobs.cars_cancelled").into()),
             result => result.and_then(|added| summary(&added)),
         };
         if self.get_more != Some(crate::get_page::GetMore::Cars) {
@@ -911,7 +910,7 @@ mod tests {
 
         // Cancelled: nothing half-written.
         let err = add_downloads(&cars, &packs, &|_| {}, &AtomicBool::new(true)).unwrap_err();
-        assert!(err.ends_with("cancelled"));
+        assert!(crate::job::cancelled(&err));
         assert_eq!(fs::read_dir(&cars).unwrap().count(), 3);
 
         fs::remove_dir_all(&root).unwrap();

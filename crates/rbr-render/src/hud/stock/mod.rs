@@ -9,6 +9,7 @@
 
 use crate::fonts::{medium, regular, semibold};
 use egui::{Align2, Color32, FontId, Pos2, Rect, Vec2};
+use rbr_lang::t;
 
 use super::laps;
 use super::layout::Layout;
@@ -98,7 +99,7 @@ impl Hud for Stock {
         // `HUD::Update` draws nothing while the rescue helicopter flies; the caption is ours.
         if r.state.helicopter && r.state.end_page.is_none() {
             let at = Pos2::new(screen.center().x, screen.min.y + MARGIN + 17.0);
-            centre::notice(painter, at, "Rescue helicopter called", 1.0);
+            centre::notice(painter, at, t!("ingame.messages.helicopter_called"), 1.0);
             return;
         }
         part(Part::Progress, &mut || top::progress(painter, screen, r));

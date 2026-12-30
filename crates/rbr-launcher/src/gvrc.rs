@@ -25,6 +25,8 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
 
+use rbr_lang::t;
+
 use crate::car_packs::{self, Added, Download, BANKS, MODEL, PHYSICS};
 
 use crate::job::{with_path, Counter, Job, Progress, Report, Temp};
@@ -188,14 +190,14 @@ fn read_list(url: &str) -> Result<Catalog, Fail> {
         .get(url)
         .call()
         .and_then(|mut r| r.body_mut().read_to_vec())
-        .map_err(|e| format!("Could not read the car list at {url}: {e}"))?;
+        .map_err(|e| t!("get.list_unread", url = url, why = e))?;
     Ok(parse(&String::from_utf8_lossy(&bytes)))
 }
 
 /// The car list as a job for the Settings page.
 fn list_job() -> Job<Catalog> {
     Job::start(|report, _| {
-        report(&Progress { step: "Reading the car list", ..Progress::default() });
+        report(&Progress { step: t!("get.reading_list"), ..Progress::default() });
         read_list(LIST_URL)
     })
 }
@@ -228,11 +230,11 @@ pub(crate) fn fetch(agent: &ureq::Agent, url: &str, dest: &Path, count: &mut Cou
 
 /// Downloads NGP's package into the folder `dir`: its path.
 fn download_ngp_package(dir: &Path, report: Report<'_>, cancel: &AtomicBool) -> Result<PathBuf, Fail> {
-    report(&Progress { step: "Reading the car list", ..Progress::default() });
-    let url = read_list(LIST_URL)?.ngp.ok_or("gvrc.de's list names no NGP package")?;
-    let package = dir.join(file_name(&url).ok_or("a bad NGP link")?);
+    report(&Progress { step: t!("get.reading_list"), ..Progress::default() });
+    let url = read_list(LIST_URL)?.ngp.ok_or(t!("ngp.not_listed"))?;
+    let package = dir.join(file_name(&url).ok_or(t!("ngp.bad_link"))?);
     let agent = agent();
-    let mut count = Counter { step: "Downloading NGP", done: 0, total: size_of(&agent, &url), report, cancel };
+    let mut count = Counter { step: t!("ngp.downloading"), done: 0, total: size_of(&agent, &url), report, cancel };
     count.add(0)?;
     fetch(&agent, &url, &package, &mut count)?;
     Ok(package)
@@ -305,14 +307,14 @@ pub fn download_cars(
     let agent = agent();
     let urls = links(wanted);
     let total = urls.iter().map(|u| size_of(&agent, u)).sum();
-    let mut count = Counter { step: "Downloading cars", done: 0, total, report, cancel };
+    let mut count = Counter { step: t!("get.downloading_cars"), done: 0, total, report, cancel };
     count.add(0)?;
     let mut files: HashMap<&str, Result<PathBuf, Fail>> = HashMap::new();
     for (k, url) in urls.iter().enumerate() {
         let dest = temp.0.join(k.to_string()).join(file_name(url).unwrap_or_default());
         let result = fetch(&agent, url, &dest, &mut count).map(|()| dest);
-        if result.as_ref().is_err_and(|e| e.ends_with("cancelled")) {
-            return Err("cancelled".into());
+        if result.as_ref().is_err_and(|e| crate::job::cancelled(e)) {
+            return Err(crate::job::CANCELLED.into());
         }
         files.insert(url, result);
     }
@@ -467,19 +469,15 @@ impl Form {
     pub fn ngp_download_ui(&mut self, ui: &mut egui::Ui) {
         let to = self.here().join(ngp_install::KEPT);
         if self.downloads.confirm_ngp {
-            ui.label(format!(
-                "Download NGP 7.4.778 from gvrc.de and keep its NGP.dll and physics.rbz in {}? ReRBR uses them; your \
-                 game folder and any NGP in it are not changed.",
-                to.display()
-            ));
+            ui.label(t!("ngp.download_ask", folder = to.display()));
             ui.horizontal(|ui| {
-                if ui.button("Download").clicked() {
+                if ui.button(t!("common.download")).clicked() {
                     self.downloads.confirm_ngp = false;
                     let to = to.clone();
                     self.downloads.ngp_job =
                         Some(Job::start(move |report, cancel| download_ngp_to(&to, report, cancel)));
                 }
-                if ui.button("Cancel").clicked() {
+                if ui.button(t!("common.cancel")).clicked() {
                     self.downloads.confirm_ngp = false;
                 }
             });
@@ -488,13 +486,13 @@ impl Form {
             if let Some(result) = ui.horizontal_wrapped(|ui| job.ui(ui)).inner {
                 self.downloads.ngp_job = None;
                 self.downloads.ngp_status = Some(match result {
-                    Err(e) if e.ends_with("cancelled") => Err("Cancelled; nothing was changed.".into()),
+                    Err(e) if crate::job::cancelled(&e) => Err(t!("ngp.cancelled").into()),
                     Err(e) => Err(e),
                     Ok(()) => {
                         self.ngp_dll.path = to.join("NGP.dll").display().to_string();
                         self.ngp_physics = to.join("physics.rbz").display().to_string();
                         self.reload = true;
-                        Ok(format!("NGP 7.4.778's NGP.dll and physics.rbz saved in {}.", to.display()))
+                        Ok(t!("ngp.saved", folder = to.display()))
                     }
                 });
             }
@@ -525,13 +523,13 @@ impl Form {
     /// The Get more cars modal's subtitle: where the list is from and its version.
     pub fn cars_subtitle(&self) -> String {
         match &self.downloads.list {
-            Some(Ok(catalog)) => format!(
-                "NGP cars from gvrc.de's car list · version {} · {} available · {} added",
-                catalog.version,
-                catalog.cars.len(),
-                self.adding.cars.len()
+            Some(Ok(catalog)) => t!(
+                "get.cars_list_counts",
+                version = catalog.version,
+                available = catalog.cars.len(),
+                added = self.adding.cars.len()
             ),
-            _ => "NGP cars from gvrc.de's car list".into(),
+            _ => t!("get.cars_list").into(),
         }
     }
 
@@ -615,7 +613,7 @@ impl Form {
         }
         self.adding_status_ui(ui);
         if self.child.is_some() {
-            ui.label(egui::RichText::new("⚠ Close the drive to download cars.").color(WARN));
+            ui.label(egui::RichText::new(format!("⚠ {}", t!("get.close_drive"))).color(WARN));
         }
         let added = self.added_words();
         let mut reload = false;
@@ -625,7 +623,7 @@ impl Form {
             Some(Err(e)) => {
                 ui.add(egui::Label::new(egui::RichText::new(format!("⚠ {e}")).color(WARN)).wrap());
                 ui.add_space(6.0);
-                reload = ui.button("Try again").clicked();
+                reload = ui.button(t!("common.try_again")).clicked();
             }
             Some(Ok(catalog)) => {
                 let classes: std::collections::BTreeSet<String> =
@@ -634,9 +632,9 @@ impl Form {
                 let available = catalog.cars.iter().filter(|c| !added.contains(&car_packs::words(&c.name))).count();
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 10.0;
-                    let edit = egui::TextEdit::singleline(search).hint_text("Search car or class");
+                    let edit = egui::TextEdit::singleline(search).hint_text(t!("get.search"));
                     ui.add_sized([210.0, 28.0], edit.margin(egui::Margin::symmetric(11, 6)));
-                    let all = "All classes";
+                    let all = t!("get.all_classes");
                     egui::ComboBox::from_id_salt("gvrc class")
                         .selected_text(if class.is_empty() { all } else { class.as_str() })
                         .show_ui(ui, |ui| {
@@ -646,8 +644,8 @@ impl Form {
                             }
                         });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        reload = kit::link(ui, "Reload").clicked();
-                        let count = format!("{} of {available} cars", shown.len());
+                        reload = kit::link(ui, t!("get.reload")).clicked();
+                        let count = t!("get.shown", shown = shown.len(), count = available);
                         ui.label(egui::RichText::new(count).size(12.0).color(TEXT_2));
                     });
                 });
@@ -687,13 +685,16 @@ pub fn cars_footer_ui(foot: &CarsFooter, ui: &mut egui::Ui) -> Option<CarsAction
     }
     let mut action = None;
     let n = foot.wanted.len();
-    let label = format!("Download {n} car{}", if n == 1 { "" } else { "s" });
+    let label = t!("get.download_count", count = n);
     if ui.add_enabled(!foot.busy && n > 0, kit::primary_button(&label, None)).clicked() {
         action = Some(CarsAction::Download(foot.wanted.clone()));
     }
     if !foot.missing.is_empty() {
         let m = foot.missing.len();
-        let mut text = if foot.all_missing { format!("Get all {m}") } else { format!("Get all {m} not added") };
+        let mut text = match foot.all_missing {
+            true => t!("get.all", count = m),
+            false => t!("get.all_not_added", count = m),
+        };
         if let Some(size) = &foot.missing_size {
             text += &format!(" · {size}");
         }
@@ -703,12 +704,12 @@ pub fn cars_footer_ui(foot: &CarsFooter, ui: &mut egui::Ui) -> Option<CarsAction
     }
     ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
         ui.spacing_mut().item_spacing.x = 12.0;
-        let mut text = format!("{n} selected");
+        let mut text = t!("get.selected", count = n);
         if let Some(size) = foot.size.as_ref().filter(|_| n > 0) {
             text += &format!(" · {size}");
         }
         ui.label(egui::RichText::new(text).color(TEXT_2));
-        if n > 0 && kit::link(ui, "Clear").clicked() {
+        if n > 0 && kit::link(ui, t!("get.clear")).clicked() {
             action = Some(CarsAction::Clear);
         }
     });
@@ -741,11 +742,11 @@ fn cars_table(ui: &mut egui::Ui, shown: &[&Entry], picked: &mut HashSet<String>,
     let painter = ui.painter();
     let at = |x: f32| egui::pos2(head.left() + x, head.center().y);
     for (x, text, align) in [
-        (cols[0], "Car", egui::Align2::LEFT_CENTER),
-        (cols[1], "Class", egui::Align2::LEFT_CENTER),
-        (cols[2], "Year", egui::Align2::LEFT_CENTER),
-        (cols[3], "Drive", egui::Align2::LEFT_CENTER),
-        (cols[4], "Size", egui::Align2::RIGHT_CENTER),
+        (cols[0], t!("common.car"), egui::Align2::LEFT_CENTER),
+        (cols[1], t!("common.class"), egui::Align2::LEFT_CENTER),
+        (cols[2], t!("get.year"), egui::Align2::LEFT_CENTER),
+        (cols[3], t!("get.drive"), egui::Align2::LEFT_CENTER),
+        (cols[4], t!("get.size"), egui::Align2::RIGHT_CENTER),
     ] {
         let font = egui::FontId::new(11.5, medium());
         painter.text(at(x), align, text, font, TEXT_3);
@@ -765,7 +766,7 @@ fn cars_table(ui: &mut egui::Ui, shown: &[&Entry], picked: &mut HashSet<String>,
     });
     if shown.is_empty() {
         ui.add_space(8.0);
-        ui.label(egui::RichText::new("No cars match.").color(TEXT_2));
+        ui.label(egui::RichText::new(t!("get.no_match")).color(TEXT_2));
     }
 }
 
@@ -804,7 +805,7 @@ fn car_row(ui: &mut egui::Ui, car: &Entry, cols: [f32; 5], on: bool, size: &str)
     painter.text(at(cols[2]), egui::Align2::LEFT_CENTER, year, mono(11.5), dim);
     painter.text(at(cols[3]), egui::Align2::LEFT_CENTER, car.drive_train().unwrap_or_default(), mono(11.5), dim);
     painter.text(at(cols[4]), egui::Align2::RIGHT_CENTER, size, mono(11.5), dim);
-    response.on_hover_text("Tick to download").on_hover_cursor(egui::CursorIcon::PointingHand)
+    response.on_hover_text(t!("get.tick")).on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 #[cfg(test)]
@@ -954,7 +955,7 @@ mod tests {
         assert_eq!(missing, "none: http status: 404");
         cancel.store(true, Ordering::Relaxed);
         let stopped = fetch(&agent, &url, &dir.join("b.bin"), &mut count).unwrap_err();
-        assert!(stopped.ends_with("cancelled"), "{stopped}");
+        assert!(crate::job::cancelled(&stopped), "{stopped}");
         fs::remove_dir_all(&dir).unwrap();
     }
 

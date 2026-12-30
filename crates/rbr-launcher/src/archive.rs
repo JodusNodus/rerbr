@@ -7,6 +7,7 @@ use std::io::{self, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 
 use rbr_formats::rbz;
+use rbr_lang::t;
 
 /// A failed listing or extraction's message, without the archive's path (each caller names it as its messages do).
 type Fail = String;
@@ -52,7 +53,7 @@ pub struct Entry {
 pub(crate) fn open_seven(path: &Path) -> Result<sevenz_rust2::ArchiveReader<BufReader<File>>, Fail> {
     let file = File::open(path).map_err(|e| e.to_string())?;
     sevenz_rust2::ArchiveReader::new(BufReader::new(file), sevenz_rust2::Password::empty())
-        .map_err(|e| format!("not a .7z: {e}"))
+        .map_err(|e| t!("jobs.not_7z", why = e))
 }
 
 /// The zip's entries.
@@ -60,7 +61,7 @@ pub fn zip_entries(path: &Path) -> Result<Vec<Entry>, Fail> {
     let mut zip = rbz::open(path).map_err(|e| e.to_string())?;
     let mut entries = Vec::new();
     for k in 0..zip.len() {
-        let name = zip.name_for_index(k).and_then(Result::ok).ok_or("a bad entry")?.into_owned();
+        let name = zip.name_for_index(k).and_then(Result::ok).ok_or(t!("jobs.bad_entry"))?.into_owned();
         let dir = name.ends_with(['/', '\\']);
         let parts = owned_path(&name);
         let size = match dir {

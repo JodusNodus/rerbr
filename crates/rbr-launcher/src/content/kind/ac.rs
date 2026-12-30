@@ -13,6 +13,7 @@ use std::time::Duration;
 
 use rbr_ac_tracks::import::{self, Error, Layout, Request, Status};
 use rbr_btb_writer::control::Control;
+use rbr_lang::t;
 
 use super::{wanted, Ctx, Found, Item, Kind};
 use crate::archive::{safe_folder, within};
@@ -23,8 +24,6 @@ use crate::job::{Counter, Temp};
 /// File endings that are never copied: programs, and the sound banks and videos a track brings that a stage cannot use.
 const SKIPPED: [&str; 14] =
     ["exe", "dll", "msi", "bat", "cmd", "com", "scr", "sh", "so", "bank", "ogg", "wav", "mp4", "avi"];
-
-const KIND: &str = "Assetto Corsa track";
 
 pub struct Ac;
 
@@ -80,7 +79,7 @@ fn convert(layout: Layout, name: String, tracks: &Path, cancel: &AtomicBool) -> 
             }
             std::thread::sleep(Duration::from_millis(100));
         }
-        work.join().unwrap_or_else(|_| Err(Error::Failed("it stopped unexpectedly".into())))
+        work.join().unwrap_or_else(|_| Err(Error::Failed(t!("jobs.stopped").into())))
     })
     .map(|_| ())
 }
@@ -88,7 +87,7 @@ fn convert(layout: Layout, name: String, tracks: &Path, cancel: &AtomicBool) -> 
 impl Kind for Ac {
     fn detect(&self, src: &dyn Source) -> Option<Found> {
         let at = track_dirs(src.entries());
-        let label = if at.len() == 1 { KIND } else { "Assetto Corsa tracks" };
+        let label = if at.len() == 1 { t!("content.kind.ac") } else { t!("content.kind.ac_many") };
         // A track's own folders (`ai`, `data`, `extension`) look like other kinds' to them: it is all the source is.
         (!at.is_empty()).then(|| Found { at, only: true, ..Found::new(label) })
     }
@@ -102,7 +101,7 @@ impl Kind for Ac {
             .flat_map(|dir| {
                 let track = dir.last().cloned().unwrap_or_else(|| stem(&name).to_owned());
                 add_track(item.src, dir, &track, &tracks, ctx)
-                    .unwrap_or_else(|e| vec![Outcome::failed(&track, KIND, e)])
+                    .unwrap_or_else(|e| vec![Outcome::failed(&track, t!("content.kind.ac"), e)])
             })
             .map(|outcome| outcome.refreshing(Refresh::Stages))
             .collect()
@@ -111,7 +110,7 @@ impl Kind for Ac {
 
 /// Unpacks the track folder `dir` of `src` and converts each of its layouts into `tracks`: an outcome for each.
 fn add_track(src: &dyn Source, dir: &[String], track: &str, tracks: &Path, ctx: &Ctx) -> Result<Vec<Outcome>, String> {
-    let folder = safe_folder(track).ok_or_else(|| format!("a bad track folder name {track}"))?;
+    let folder = safe_folder(track).ok_or_else(|| t!("content.ac.bad_folder", folder = track))?;
     let wanted = wanted(src, dir, &SKIPPED);
     let pairs: Vec<(Vec<String>, Vec<String>)> =
         wanted.iter().map(|e| (e.path.clone(), e.path[dir.len()..].to_vec())).collect();
@@ -120,34 +119,34 @@ fn add_track(src: &dyn Source, dir: &[String], track: &str, tracks: &Path, ctx: 
     let unpacked = temp.0.join(&folder);
     let total = wanted.iter().map(|e| e.size).sum();
     let mut count =
-        Counter { step: "Unpacking Assetto Corsa track", done: 0, total, report: ctx.report, cancel: ctx.cancel };
+        Counter { step: t!("content.step.ac_unpack"), done: 0, total, report: ctx.report, cancel: ctx.cancel };
     count.add(0)?;
     src.extract(&pairs, &unpacked, &mut |n| count.add(n))?;
     fs::create_dir_all(&unpacked).map_err(|e| format!("{}: {e}", unpacked.display()))?;
     let mut outcomes = Vec::new();
     let layouts = import::layouts(&unpacked);
     if layouts.is_empty() {
-        return Err("it has no model to convert".into());
+        return Err(t!("content.ac.no_model").into());
     }
     for layout in layouts {
-        ctx.step("Converting Assetto Corsa track");
+        ctx.step(t!("content.step.ac_convert"));
         let shown = if layout.layout == "." { track.to_owned() } else { format!("{track} [{}]", layout.layout) };
         let Some(name) = stage_folder(track, &layout.layout) else {
-            outcomes.push(Outcome::failed(&shown, KIND, "a bad stage folder name"));
+            outcomes.push(Outcome::failed(&shown, t!("content.kind.ac"), t!("content.stage.bad_folder")));
             continue;
         };
         if let Status::Unsupported(why) = &layout.status {
-            outcomes.push(Outcome::failed(&shown, KIND, format!("can't be converted: {why}")));
+            outcomes.push(Outcome::failed(&shown, t!("content.kind.ac"), t!("content.cant_convert", why = why)));
             continue;
         }
         if tracks.join(&name).exists() {
-            outcomes.push(Outcome::failed(&shown, KIND, "already added"));
+            outcomes.push(Outcome::failed(&shown, t!("content.kind.ac"), t!("content.already_added")));
             continue;
         }
         outcomes.push(match convert(layout, name.clone(), tracks, ctx.cancel) {
-            Ok(()) => Outcome::added(&shown, KIND, &shown, "it's in Stages", Goto::Stage(name)),
-            Err(Error::Cancelled) => Outcome::failed(&shown, KIND, "cancelled"),
-            Err(e) => Outcome::failed(&shown, KIND, format!("can't be converted: {e}")),
+            Ok(()) => Outcome::added(&shown, t!("content.kind.ac"), &shown, t!("content.in_stages"), Goto::Stage(name)),
+            Err(Error::Cancelled) => Outcome::failed(&shown, t!("content.kind.ac"), crate::job::CANCELLED),
+            Err(e) => Outcome::failed(&shown, t!("content.kind.ac"), t!("content.cant_convert", why = e)),
         });
     }
     Ok(outcomes)

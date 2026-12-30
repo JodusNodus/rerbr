@@ -7,6 +7,7 @@
 //! 6-degree sun's.
 
 use egui::{Color32, Pos2, Sense, Stroke};
+use rbr_lang::t;
 use rbr_render::relight::solar;
 
 use crate::catalog::Map;
@@ -31,11 +32,11 @@ pub use rbr_render::relight::Moment;
 /// A moment's name in the Time of day box.
 fn label(moment: Moment) -> &'static str {
     match moment {
-        Moment::Best => "Best light",
-        Moment::Midday => "Midday",
-        Moment::Golden => "Golden hour",
-        Moment::Dusk => "Dusk",
-        Moment::Night => "Night",
+        Moment::Best => t!("conditions.moment.best"),
+        Moment::Midday => t!("conditions.moment.midday"),
+        Moment::Golden => t!("conditions.moment.golden"),
+        Moment::Dusk => t!("conditions.moment.dusk"),
+        Moment::Night => t!("conditions.moment.night"),
     }
 }
 
@@ -85,7 +86,7 @@ impl StartTime {
     pub fn label(self) -> &'static str {
         match self {
             Self::Moment(moment) => label(moment),
-            Self::Baked => "As baked",
+            Self::Baked => t!("conditions.moment.baked"),
         }
     }
 

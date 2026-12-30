@@ -5,6 +5,7 @@
 //! layout is ours.
 
 use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Vec2};
+use rbr_lang::t;
 use rbr_recording::splits::Splits;
 
 use super::{figure, figures, gain, top, ACCENT, AHEAD, ALERT, DIM, EMPTY, LAMP_ON, PANEL, RADIUS, TEXT};
@@ -39,7 +40,7 @@ pub fn page(painter: &Painter, screen: Rect, record: &Splits, page: Option<u32>)
 /// Draws the time behind the ghost (`gap`, negative ahead of it) as a row under the clock, its top left at `at`; the
 /// top of the space under it.
 pub fn ghost_gap(painter: &Painter, at: Pos2, gap: f32) -> f32 {
-    top::row(painter, at, "Ghost", &[(signed(gap), gain(gap))])
+    top::row(painter, at, t!("ingame.results.ghost"), &[(signed(gap), gain(gap))])
 }
 
 /// Draws the split `record` has just passed, when there is one, as a row with its top left at `at` (under the clock):
@@ -49,7 +50,7 @@ pub fn passed(painter: &Painter, at: Pos2, record: &Splits) {
         let time = (time(split.time), TEXT);
         let difference = difference(&split).map(|d| (signed(d), gain(d)));
         let texts: Vec<_> = difference.into_iter().chain([time]).collect();
-        top::row(painter, at, &format!("Split {number}"), &texts);
+        top::row(painter, at, &t!("ingame.results.split", number = number), &texts);
     }
 }
 
@@ -85,18 +86,20 @@ fn result(painter: &Painter, screen: Rect, record: &Splits) {
         let times = (0..n).map(splits).chain([Some(total)]);
         Line { name, of: of.to_owned(), cells: times.map(|t| (time(t), colour)).collect() }
     };
-    let mut lines = vec![line("This run", "", &|i| record.splits[i].time, record.race_time, TEXT)];
+    let mut lines = vec![line(t!("ingame.results.this_run"), "", &|i| record.splits[i].time, record.race_time, TEXT)];
     let difference_at_finish = record.reference_finish.map(|reference| record.race_time - reference);
     let differences: Vec<_> = record.splits.iter().map(difference).chain([difference_at_finish]).collect();
     if differences.iter().any(Option::is_some) {
         let cell = |d: Option<f32>| d.map_or((String::new(), DIM), |d| (signed(d), gain(d)));
         let cells = differences.into_iter().map(cell).collect();
-        lines.push(Line { name: "Difference", of: String::new(), cells });
+        lines.push(Line { name: t!("ingame.results.difference"), of: String::new(), cells });
     }
     if let Some(standing) = &record.standing {
         // A stage nobody has a record on has an infinite one.
         let (held, best) = (Some(&standing.record).filter(|r| r.time.is_finite()), &standing.personal);
-        for (name, mark) in [("Stage record", held), ("Personal best", best.as_ref())] {
+        for (name, mark) in
+            [(t!("ingame.results.stage_record"), held), (t!("ingame.results.personal_best"), best.as_ref())]
+        {
             if let Some(mark) = mark {
                 lines.push(line(name, &mark.holder, &|i| mark.splits.get(i).copied(), mark.time, DIM));
             }
@@ -104,7 +107,8 @@ fn result(painter: &Painter, screen: Rect, record: &Splits) {
     }
 
     let message = record.standing.as_ref().and_then(verdict_text);
-    let penalties = (record.penalties > 0.0).then(|| format!("+{:.0} s penalties included", record.penalties));
+    let penalties = (record.penalties > 0.0)
+        .then(|| t!("ingame.results.penalties_included", seconds = format_args!("{:.0}", record.penalties)));
     let within = NAMES + COLUMN * (n + 1) as f32;
     let width = within + 2.0 * PAD;
     let notes: Vec<_> = [(message, AHEAD), (penalties, ALERT)]
@@ -113,7 +117,7 @@ fn result(painter: &Painter, screen: Rect, record: &Splits) {
         .collect();
     let noted: f32 = notes.iter().map(|note| note.size().y + 5.0).sum();
     let height = 80.0 + 48.0 + noted + 12.0 + ROW * (lines.len() + 1) as f32 + 2.0;
-    let inner = panel(painter, screen, Vec2::new(width, height), "Stage result", ACCENT);
+    let inner = panel(painter, screen, Vec2::new(width, height), t!("ingame.results.stage_result"), ACCENT);
 
     // The time, and at its right the difference to what it is measured against.
     let text = |at: Pos2, align: Align2, text: &str, font: FontId, colour: Color32| {
@@ -125,7 +129,7 @@ fn result(painter: &Painter, screen: Rect, record: &Splits) {
     if let Some((gap, reference)) = difference_at_finish.zip(record.reference_finish) {
         let right = Pos2::new(inner.max.x, inner.min.y + 4.0);
         figure(painter, right, Align2::RIGHT_TOP, &signed(gap), "", 21.0, gain(gap));
-        let to = format!("to {}", time(Some(reference)));
+        let to = t!("ingame.results.to_reference", time = time(Some(reference)));
         text(right + Vec2::new(0.0, 26.0), Align2::RIGHT_TOP, &to, FontId::new(12.5, regular()), DIM);
     }
     let mut y = inner.min.y + 48.0;
@@ -140,7 +144,8 @@ fn result(painter: &Painter, screen: Rect, record: &Splits) {
     let cell = |k: usize| inner.max.x - COLUMN * (n - k) as f32;
     let small = FontId::new(12.5, regular());
     for k in 0..=n {
-        let name = if k == n { "Time".to_owned() } else { format!("Split {}", k + 1) };
+        let name =
+            if k == n { t!("ingame.results.time").to_owned() } else { t!("ingame.results.split", number = k + 1) };
         text(Pos2::new(cell(k), y + ROW / 2.0), Align2::RIGHT_CENTER, &name, small.clone(), DIM);
     }
     y += ROW;
@@ -162,7 +167,7 @@ fn result(painter: &Painter, screen: Rect, record: &Splits) {
 /// A retired race (DNF): the end page's title and the race time it was given up at.
 fn retired(painter: &Painter, screen: Rect, record: &Splits, page: Option<u32>) {
     let inner = panel(painter, screen, Vec2::new(380.0, 100.0), end_page_title(page), LAMP_ON);
-    let line = format!("After {}. The stage has no time.", time_label(f64::from(record.race_time)));
+    let line = t!("ingame.results.no_time", time = time_label(f64::from(record.race_time)));
     painter.text(inner.min, Align2::LEFT_TOP, line, FontId::new(15.0, regular()), DIM);
 }
 

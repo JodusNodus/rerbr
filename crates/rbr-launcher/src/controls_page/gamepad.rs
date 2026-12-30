@@ -4,8 +4,9 @@ mod charts;
 
 use egui::{Align, DragValue, Layout, RichText, Ui};
 use rbr_gameplay::steering::{self, Feel, Settings, Stick};
+use rbr_lang::t;
 
-use super::{meter, seconds_row, RETURN_HELP, TURN_HELP};
+use super::{meter, seconds_row};
 use crate::kit::{self, Rows};
 use crate::responsive;
 use crate::theme::{mono, GOOD, PROGRESS, TEXT_2, TEXT_LABEL};
@@ -15,26 +16,27 @@ fn reset_stick(settings: &mut Settings) {
 }
 
 pub(super) fn entry(ui: &mut Ui, settings: &mut Settings) -> bool {
-    if kit::group_label(ui, "Gamepad", Some("Defaults")) {
+    if kit::group_label(ui, t!("controls.gamepad.title"), Some(t!("controls.gamepad.defaults"))) {
         reset_stick(settings);
     }
     let open = kit::panel(ui, |rows| {
-        let clicked = rows.row("Stick steering", |ui| ui.button("Configure…").clicked());
-        rows.hint(&format!(
-            "{} feel · {:.0}% inner deadzone · {:.0}% outer deadzone",
-            feel_text(settings.stick.feel()).0,
-            settings.stick_dead_zone,
-            100.0 - settings.stick_saturation,
+        let clicked =
+            rows.row(t!("controls.gamepad.stick_steering"), |ui| ui.button(t!("controls.gamepad.configure")).clicked());
+        rows.hint(&t!(
+            "controls.gamepad.summary",
+            feel = feel_text(settings.stick.feel()).0,
+            inner = format_args!("{:.0}", settings.stick_dead_zone),
+            outer = format_args!("{:.0}", 100.0 - settings.stick_saturation),
         ));
         clicked
     });
     ui.add_space(14.0);
-    if kit::group_label(ui, "Keyboard steering", Some("Defaults")) {
+    if kit::group_label(ui, t!("controls.gamepad.keyboard_steering"), Some(t!("controls.gamepad.defaults"))) {
         settings.keys = Settings::default().keys;
     }
     kit::panel(ui, |rows| {
-        seconds_row(rows, "Key turn time", &mut settings.keys.rise, TURN_HELP);
-        seconds_row(rows, "Key return time", &mut settings.keys.fall, RETURN_HELP);
+        seconds_row(rows, t!("controls.gamepad.key_turn_time"), &mut settings.keys.rise, t!("controls.turn_tip"));
+        seconds_row(rows, t!("controls.gamepad.key_return_time"), &mut settings.keys.fall, t!("controls.return_tip"));
     });
     open
 }
@@ -77,12 +79,12 @@ impl Gamepad {
         let live = pad.filter(|_| !self.manual);
         ui.horizontal(|ui| {
             if live.is_some() {
-                kit::status_dot(ui, GOOD, "Gamepad · Live stick");
+                kit::status_dot(ui, GOOD, t!("controls.gamepad.live_stick"));
             } else {
-                kit::status_dot(ui, PROGRESS, "Gamepad · Manual preview");
+                kit::status_dot(ui, PROGRESS, t!("controls.gamepad.manual_preview"));
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if kit::link(ui, "Back to controls").clicked() {
+                if kit::link(ui, t!("controls.gamepad.back")).clicked() {
                     self.open = false;
                 }
             });
@@ -94,7 +96,7 @@ impl Gamepad {
         responsive::stacks(ui, 324.0, |ui, group| {
             ui.spacing_mut().item_spacing.x = gap;
             if group == 0 {
-                if kit::group_label(ui, "Gamepad steering", Some("Defaults")) {
+                if kit::group_label(ui, t!("controls.gamepad.steering"), Some(t!("controls.gamepad.defaults"))) {
                     reset_stick(settings);
                 }
                 kit::panel(ui, |rows| self.basic(rows, settings));
@@ -116,37 +118,42 @@ impl Gamepad {
         rows.full(|ui| {
             ui.vertical(|ui| {
                 ui.add_space(9.0);
-                ui.label(RichText::new("Stick response").color(TEXT_LABEL));
+                ui.label(RichText::new(t!("controls.gamepad.response")).color(TEXT_LABEL));
                 response_slider(ui, &mut settings.stick.curve);
                 let half = self.response(settings.stick).target(active(settings, 0.5)) * 100.0;
                 kit::hint(
                     ui,
-                    &format!("Half stick gives {half:.1}% lock at {:.0} km/h and {} slip.", self.speed, deg(self.slip)),
+                    &t!(
+                        "controls.gamepad.half_stick",
+                        lock = format_args!("{half:.1}"),
+                        speed = format_args!("{:.0}", self.speed),
+                        slip = deg(self.slip)
+                    ),
                 );
                 ui.add_space(10.0);
             });
         });
         percent(
             rows,
-            "Stick inner deadzone",
+            t!("controls.gamepad.inner_deadzone"),
             &mut settings.stick_dead_zone,
             50.0,
-            "How far the stick moves from centre before the wheels turn.",
+            t!("controls.gamepad.inner_deadzone_tip"),
         );
         // Keep the existing saturation field on disk and in the drive.
         let mut outer = 100.0 - settings.stick_saturation;
         if percent(
             rows,
-            "Stick outer deadzone",
+            t!("controls.gamepad.outer_deadzone"),
             &mut outer,
             50.0,
-            "The last part of travel where steering stays at its maximum.",
+            t!("controls.gamepad.outer_deadzone_tip"),
         ) {
             settings.stick_saturation = 100.0 - outer;
         }
         rows.switch_row(
-            "Advanced settings",
-            Some("Long turn times and strong speed fade can make slides harder to catch."),
+            t!("controls.gamepad.advanced"),
+            Some(t!("controls.gamepad.advanced_hint")),
             &mut self.advanced,
         );
     }
@@ -156,7 +163,7 @@ impl Gamepad {
         rows.full(|ui| {
             ui.vertical(|ui| {
                 ui.add_space(9.0);
-                ui.label(RichText::new("Steering feel").color(TEXT_LABEL));
+                ui.label(RichText::new(t!("controls.gamepad.feel")).color(TEXT_LABEL));
                 ui.add_space(4.0);
                 let now = stick.feel();
                 let mut chosen = now;
@@ -182,48 +189,49 @@ impl Gamepad {
 
     fn test_input(&mut self, ui: &mut Ui, connected: bool, live: Option<f32>) {
         ui.add_space(14.0);
-        let switch = if live.is_some() { "Use manual input" } else { "Use gamepad" };
-        if kit::group_label(ui, "Test input", connected.then_some(switch)) {
+        let switch =
+            if live.is_some() { t!("controls.gamepad.use_manual") } else { t!("controls.gamepad.use_gamepad") };
+        if kit::group_label(ui, t!("controls.gamepad.test_input"), connected.then_some(switch)) {
             self.manual = !self.manual;
         }
         kit::panel(ui, |rows| {
             if let Some(x) = live {
-                rows.row("Stick travel", |ui| {
+                rows.row(t!("controls.gamepad.stick_travel"), |ui| {
                     ui.label(RichText::new(format!("{:+.1} %", x * 100.0)).font(mono(12.0)));
                     meter(ui, Some(x), true, true);
                 });
             } else {
                 simulated(
                     rows,
-                    "Stick travel",
+                    t!("controls.gamepad.stick_travel"),
                     &mut self.travel,
                     100.0,
                     " %",
-                    "Distance from centre in either direction.",
+                    t!("controls.gamepad.stick_travel_tip"),
                 );
             }
             simulated(
                 rows,
-                "Forward speed",
+                t!("controls.gamepad.forward_speed"),
                 &mut self.speed,
                 350.0,
                 " km/h",
-                "Simulated speed along the car’s forward axis.",
+                t!("controls.gamepad.forward_speed_tip"),
             );
             simulated(
                 rows,
-                "Slip angle",
+                t!("controls.gamepad.slip_angle"),
                 &mut self.slip,
                 90.0,
                 "°",
-                "Angle between the car and its direction of travel.",
+                t!("controls.gamepad.slip_angle_tip"),
             );
             rows.hint(if live.is_some() {
-                "Move the stick to test steering. Speed and slip are simulated."
+                t!("controls.gamepad.test_live")
             } else if connected {
-                "Drag the marker or edit a value to test steering."
+                t!("controls.gamepad.test_manual")
             } else {
-                "Drag the marker to test steering. Bind a gamepad stick to Steering for live input."
+                t!("controls.gamepad.test_unbound")
             });
         });
     }
@@ -236,10 +244,10 @@ impl Gamepad {
 /// A feel's name and what it does; `None` is the player's own values.
 fn feel_text(feel: Option<Feel>) -> (&'static str, &'static str) {
     match feel {
-        Some(Feel::Direct) => ("Direct", "Follows the stick at once and keeps more lock at speed."),
-        Some(Feel::Balanced) => ("Balanced", "Eases quick stick movements and calms the steering at speed."),
-        Some(Feel::Smooth) => ("Smooth", "Turns the slowest, for the calmest steering."),
-        None => ("Custom", "Your own values, under Advanced settings."),
+        Some(Feel::Direct) => (t!("controls.gamepad.feel_direct"), t!("controls.gamepad.feel_direct_hint")),
+        Some(Feel::Balanced) => (t!("controls.gamepad.feel_balanced"), t!("controls.gamepad.feel_balanced_hint")),
+        Some(Feel::Smooth) => (t!("controls.gamepad.feel_smooth"), t!("controls.gamepad.feel_smooth_hint")),
+        None => (t!("common.custom"), t!("controls.gamepad.feel_custom_hint")),
     }
 }
 
@@ -270,8 +278,6 @@ fn percent(rows: &mut Rows, label: &str, value: &mut f32, max: f32, help: &str) 
     })
 }
 
-const RESPONSE_HELP: &str = "Linear follows the stick. Soft centre makes small corrections easier at speed.";
-
 fn deg(v: f32) -> String {
     let s = format!("{:.1}", v + 0.0);
     format!("{}°", s.strip_suffix(".0").unwrap_or(&s))
@@ -294,13 +300,13 @@ fn response_slider(ui: &mut Ui, curve: &mut f32) {
                 .handle_shape(egui::style::HandleShape::Circle)
                 .trailing_fill(true),
         )
-        .on_hover_text(RESPONSE_HELP);
+        .on_hover_text(t!("controls.gamepad.response_tip"));
         charts::icon(ui, true);
     });
     ui.horizontal(|ui| {
-        ui.label(RichText::new("Linear").size(12.0).color(TEXT_2));
+        ui.label(RichText::new(t!("controls.gamepad.linear")).size(12.0).color(TEXT_2));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            ui.label(RichText::new("Soft centre").size(12.0).color(TEXT_2));
+            ui.label(RichText::new(t!("controls.gamepad.soft_centre")).size(12.0).color(TEXT_2));
         });
     });
     ui.add_space(4.0);
@@ -308,38 +314,38 @@ fn response_slider(ui: &mut Ui, curve: &mut f32) {
 
 fn advanced(ui: &mut Ui, stick: &mut Stick) {
     ui.add_space(14.0);
-    kit::group_label(ui, "Steering time", None);
+    kit::group_label(ui, t!("controls.gamepad.steering_time"), None);
     kit::panel(ui, |rows| {
-        seconds_row(rows, "Stick turn time", &mut stick.rates.rise, TURN_HELP);
-        seconds_row(rows, "Stick return time", &mut stick.rates.fall, RETURN_HELP);
+        seconds_row(rows, t!("controls.gamepad.stick_turn_time"), &mut stick.rates.rise, t!("controls.turn_tip"));
+        seconds_row(rows, t!("controls.gamepad.stick_return_time"), &mut stick.rates.fall, t!("controls.return_tip"));
     });
     ui.add_space(14.0);
-    kit::group_label(ui, "Speed fade and slip release", None);
+    kit::group_label(ui, t!("controls.gamepad.fade_and_release"), None);
     kit::panel(ui, |rows| {
         let mut fade = stick.fade * 100.0;
         if percent(
             rows,
-            "Stick speed fade",
+            t!("controls.gamepad.speed_fade"),
             &mut fade,
             *steering::FADE_RANGE.end(),
-            "How much lock is lost at the saturation speed when driving straight.",
+            t!("controls.gamepad.speed_fade_tip"),
         ) {
             stick.fade = fade / 100.0;
         }
         rows.disabled_if(stick.fade == 0.0, |rows| {
-            rows.row("Fade saturation speed", |ui| {
+            rows.row(t!("controls.gamepad.fade_speed"), |ui| {
                 let mut speed = steering::fade_speed_kmh(stick.fade_speed);
                 let drag = DragValue::new(&mut speed)
                     .range(steering::FADE_SPEED_KMH_RANGE)
                     .speed(1.0)
                     .fixed_decimals(0)
                     .suffix(" km/h");
-                if ui.add(drag).on_hover_text("Speed where the full reduction applies in a straight line.").changed() {
+                if ui.add(drag).on_hover_text(t!("controls.gamepad.fade_speed_tip")).changed() {
                     stick.fade_speed = steering::fade_speed_mps(speed);
                 }
             });
         });
-        rows.row("Slip release angle", |ui| {
+        rows.row(t!("controls.gamepad.release_angle"), |ui| {
             ui.add(
                 DragValue::new(&mut stick.slip_angle)
                     .range(steering::SLIP_ANGLE_RANGE)
@@ -347,12 +353,12 @@ fn advanced(ui: &mut Ui, stick: &mut Stick) {
                     .max_decimals(1)
                     .suffix("°"),
             )
-            .on_hover_text("As the car slides, both speed fade and stick softening ease off.");
+            .on_hover_text(t!("controls.gamepad.release_angle_tip"));
         });
         if stick.fade == 0.0 {
-            rows.hint("Speed fade is off. The release angle still controls when steering becomes linear.");
+            rows.hint(t!("controls.gamepad.fade_off"));
         } else {
-            rows.hint(&format!("Full lock and linear steering return at {} of slip.", deg(stick.slip_angle)));
+            rows.hint(&t!("controls.gamepad.fade_on", slip = deg(stick.slip_angle)));
         }
     });
 }

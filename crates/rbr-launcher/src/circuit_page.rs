@@ -8,12 +8,13 @@
 use std::time::{Duration, Instant};
 
 use egui::RichText;
+use rbr_lang::t;
 use rbr_render::hud::time_label;
 use rbr_session::{BestLap, LapBook};
 
 use crate::browser;
 use crate::car_browser::Target;
-use crate::catalog::Map;
+use crate::catalog::{wetness_word, Map};
 use crate::drive_page::{card, labelled, CardText, Summary, DROPDOWN};
 use crate::kit;
 use crate::pages::combo;
@@ -86,9 +87,8 @@ enum Scan {
 
 pub fn laps_label(laps: u32) -> String {
     match laps {
-        0 => "Free practice".to_owned(),
-        1 => "1 lap".to_owned(),
-        n => format!("{n} laps"),
+        0 => t!("circuit.free_practice").to_owned(),
+        n => t!("circuit.laps", count = n),
     }
 }
 
@@ -202,17 +202,13 @@ impl Form {
             return self.browser_frame(ui, Form::car_browser_page);
         }
         self.poll_scan(ui.ctx());
-        kit::page_header(ui, "Circuit", Some("Drive free roam or set a best lap on a timed circuit."), |_| {});
+        kit::page_header(ui, t!("nav.circuit"), Some(t!("circuit.subtitle")), |_| {});
         let circuits = self.circuits();
         let Some(&first) = circuits.first() else {
             kit::body(ui, |ui| {
-                ui.label(RichText::new("No circuits installed").size(16.0).color(TEXT));
+                ui.label(RichText::new(t!("circuit.none_installed")).size(16.0).color(TEXT));
                 ui.add_space(6.0);
-                ui.label(
-                    "A circuit is a BTB stage whose track.ini has circuit = 1 and whose drive line is a closed ring, \
-                     or a stage that ends where it starts. Put one in ReRBR's tracks folder (or the RallySimFans \
-                     install's RX_CONTENT/Tracks) and it is listed here.",
-                );
+                ui.label(t!("circuit.how_to_add"));
             });
             return;
         };
@@ -244,7 +240,7 @@ impl Form {
             .row_of(number)
             .map_or_else(|| self.catalog.maps[self.map].name().to_owned(), |r| r.name.clone());
         let mode = if self.catalog.maps[self.map].free_roam() {
-            "Free roam".to_owned()
+            t!("drive.free_roam").to_owned()
         } else {
             laps_label(self.circuit.session.laps)
         };
@@ -258,7 +254,7 @@ impl Form {
             Err(reason) => Summary { title, sub: String::new(), problem: Some(reason), hover: None },
         };
         let blocker = self.blocker();
-        if self.launch_footer(ui, "circuit footer", summary, blocker, "Start", Some("↵")) {
+        if self.launch_footer(ui, "circuit footer", summary, blocker, t!("drive.start"), Some("↵")) {
             self.start();
         }
         kit::body(ui, |ui| {
@@ -275,33 +271,29 @@ impl Form {
 
     /// The Session column: its length and pace notes, damage, and the Drive page's conditions folded into one row.
     fn session_column(&mut self, ui: &mut egui::Ui) {
-        kit::group_label(ui, "Session", None);
+        kit::group_label(ui, t!("circuit.session"), None);
         kit::panel(ui, |rows| {
             if !self.catalog.maps[self.map].free_roam() {
-                let tip =
-                    "Free practice has no end: drive until you stop. A number of laps ends the session after the \
-                       last, with the total time. Your best lap is kept either way";
-                labelled(rows, "Length", tip, |ui| {
+                let tip = t!("circuit.length_tip");
+                labelled(rows, t!("common.length"), tip, |ui| {
                     combo(ui, "circuit laps", DROPDOWN, &mut self.circuit.session.laps, &LAPS, laps_label)
                         .on_hover_text(tip);
                 });
-                let tip =
-                    "The co-driver's calls and the note symbols. Off by default on a circuit: the notes follow a \
-                       stage's road, and a lap is driven from memory";
-                labelled(rows, "Pace notes", tip, |ui| {
+                let tip = t!("circuit.pace_notes_tip");
+                labelled(rows, t!("circuit.pace_notes"), tip, |ui| {
                     _ = kit::switch(ui, &mut self.circuit.session.pace_notes).on_hover_text(tip)
                 });
             }
             self.damage_rows(rows);
         });
-        self.conditions_column(ui, "Circuit's own", true);
+        self.conditions_column(ui, t!("conditions.circuits_own"), true);
     }
 
     /// The Circuit column: its card, the favourites and the best lap.
     fn circuit_column(&mut self, ui: &mut egui::Ui) {
         let Some(number) = self.circuit.session.map else { return };
         let position = self.circuit_browser.position(number).unwrap_or(0);
-        kit::group_label(ui, "Circuit", None);
+        kit::group_label(ui, t!("nav.circuit"), None);
         let Some(selected) = self.circuit_browser.row_of(number) else { return };
         let (name, favourite) = (selected.name.clone(), self.favourite_maps.contains(&number));
         let open = card(ui, favourite, &name, |ui, width, radius| {
@@ -309,7 +301,7 @@ impl Form {
             match self.previews.stage_picture(ui, map, width, radius) {
                 Some((meta, problem)) => CardText {
                     meta,
-                    notes: problem.map(|p| (format!("Cannot load: {p}"), ERROR)).into_iter().collect(),
+                    notes: problem.map(|p| (t!("catalog.cannot_load", error = p), ERROR)).into_iter().collect(),
                 },
                 None => CardText::default(),
             }
@@ -318,7 +310,7 @@ impl Form {
             self.circuit_browser.open_for(Target::Circuit, position, &self.favourite_maps);
         }
         if self.catalog.maps[self.map].free_roam() {
-            ui.label("Free roam · Drive in any direction. No timer, pace notes or finish line.");
+            ui.label(t!("circuit.free_roam_about"));
         } else {
             self.best_lap_panel(ui);
         }
@@ -338,18 +330,23 @@ impl Form {
         let facts = |row: &StageRow| {
             let weather = |preset| {
                 let found = catalog.stage_weather(season, row.number, preset, rbr_gameplay::weather::Draws::default());
-                found.map_or("none".to_owned(), |(_, w)| w.mat_words().1.to_owned())
+                found.map_or(t!("conditions.no_weather").to_owned(), |(_, w)| wetness_word(w.mat_words().1).to_owned())
             };
             if catalog.map(row.number).is_some_and(Map::free_roam) {
                 return vec![
-                    ("Session", "Free roam".to_owned()),
-                    ("Weather", weather(rbr_gameplay::weather::Preset::Good)),
+                    (t!("circuit.session"), t!("drive.free_roam").to_owned()),
+                    (t!("common.weather"), weather(rbr_gameplay::weather::Preset::Good)),
                 ];
             }
-            let best = book.best(row.number, &profile).map_or("none yet".to_owned(), |b| time_label(f64::from(b.lap)));
-            let mut facts = vec![("Best lap", best), ("Weather", weather(rbr_gameplay::weather::Preset::Good))];
+            let best = book
+                .best(row.number, &profile)
+                .map_or(t!("circuit.no_best_yet").to_owned(), |b| time_label(f64::from(b.lap)));
+            let mut facts = vec![
+                (t!("circuit.best_lap"), best),
+                (t!("common.weather"), weather(rbr_gameplay::weather::Preset::Good)),
+            ];
             if row.candidate {
-                facts.push(("Also", "a stage on the Drive page: it ends where it starts".to_owned()));
+                facts.push((t!("circuit.also"), t!("circuit.also_a_stage").to_owned()));
             }
             facts
         };
@@ -381,11 +378,13 @@ impl Form {
         let best = self.circuit.book.best(number, &self.championship.profile);
         kit::panel(ui, |rows| {
             let Some(best) = best else {
-                rows.row("Best lap", |ui| _ = ui.label(RichText::new("No lap yet").color(TEXT_3)));
-                rows.hint("Your best lap on this circuit is kept here.");
+                rows.row(t!("circuit.best_lap"), |ui| {
+                    _ = ui.label(RichText::new(t!("circuit.no_lap_yet")).color(TEXT_3))
+                });
+                rows.hint(t!("circuit.best_lap_kept"));
                 return;
             };
-            rows.row("Best lap", |ui| {
+            rows.row(t!("circuit.best_lap"), |ui| {
                 ui.label(RichText::new(time_label(f64::from(best.lap))).font(theme::mono(14.0)).color(TEXT));
             });
             let sectors = sector_times(best);
@@ -393,14 +392,16 @@ impl Form {
                 let text: Vec<String> = sectors
                     .iter()
                     .enumerate()
-                    .map(|(k, t)| format!("S{} {}", k + 1, time_label(f64::from(*t))))
+                    .map(|(k, t)| t!("circuit.sector", number = k + 1, time = time_label(f64::from(*t))))
                     .collect();
-                rows.row("Sectors", |ui| {
+                rows.row(t!("circuit.sectors"), |ui| {
                     _ = ui.label(RichText::new(text.join(" · ")).font(theme::mono(11.5)).color(TEXT_2))
                 });
             }
             if let Some(car) = self.catalog.cars.iter().find(|c| c.slot == best.car) {
-                rows.row("Car", |ui| _ = ui.add(egui::Label::new(RichText::new(&car.name).color(TEXT_2)).truncate()));
+                rows.row(t!("common.car"), |ui| {
+                    _ = ui.add(egui::Label::new(RichText::new(&car.name).color(TEXT_2)).truncate())
+                });
             }
         });
     }

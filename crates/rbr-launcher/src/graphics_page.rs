@@ -1,6 +1,7 @@
 //! The Graphics page: the renderer's quality, the render scale, the motion blur and the upscaled textures.
 
 use egui::ComboBox;
+use rbr_lang::t;
 use rbr_render::mirrors::Rate;
 use rbr_render::options::{named, Args};
 use rbr_render::renderer::{AntiAliasing, CockpitLighting, Detail, Enhance, ReflectionScale, Reflections};
@@ -162,9 +163,9 @@ impl Choice for Grass {
     }
     fn label(self) -> &'static str {
         match self {
-            Grass::Off => "Off",
-            Grass::Light => "Light",
-            Grass::Dense => "Dense",
+            Grass::Off => t!("common.off"),
+            Grass::Light => t!("graphics.grass.light"),
+            Grass::Dense => t!("graphics.grass.dense"),
         }
     }
 }
@@ -205,10 +206,10 @@ impl Choice for WetRoads {
     }
     fn label(self) -> &'static str {
         match self {
-            WetRoads::Off => "Off",
-            WetRoads::Low => "Low",
-            WetRoads::Medium => "Medium",
-            WetRoads::High => "High",
+            WetRoads::Off => t!("common.off"),
+            WetRoads::Low => t!("common.low"),
+            WetRoads::Medium => t!("common.medium"),
+            WetRoads::High => t!("common.high"),
         }
     }
 }
@@ -220,9 +221,9 @@ impl Choice for Detail {
     }
     fn label(self) -> &'static str {
         match self {
-            Detail::Low => "Low",
-            Detail::High => "Normal",
-            Detail::Ultra => "Sharper shadows",
+            Detail::Low => t!("common.low"),
+            Detail::High => t!("graphics.detail.normal"),
+            Detail::Ultra => t!("graphics.detail.sharper_shadows"),
         }
     }
 }
@@ -234,8 +235,8 @@ impl Choice for CockpitLighting {
     }
     fn label(self) -> &'static str {
         match self {
-            CockpitLighting::Low => "Low",
-            CockpitLighting::High => "High",
+            CockpitLighting::Low => t!("common.low"),
+            CockpitLighting::High => t!("common.high"),
         }
     }
 }
@@ -335,10 +336,10 @@ impl Quality {
 
     fn label(self) -> &'static str {
         match self {
-            Quality::Low => "Low",
-            Quality::Medium => "Medium",
-            Quality::High => "High",
-            Quality::Ultra => "Ultra",
+            Quality::Low => t!("common.low"),
+            Quality::Medium => t!("common.medium"),
+            Quality::High => t!("common.high"),
+            Quality::Ultra => t!("graphics.preset.ultra"),
         }
     }
 }
@@ -363,8 +364,8 @@ pub const RENDER_CHOICES: [(u32, AntiAliasing); 6] = [
 /// A render scale choice's label.
 fn scale_label((percent, anti_aliasing): (u32, AntiAliasing)) -> String {
     match (percent, anti_aliasing) {
-        (100, AntiAliasing::Taa) => "100% (TAA)".into(),
-        (100, AntiAliasing::Off) => "100% (no TAA)".into(),
+        (100, AntiAliasing::Taa) => t!("graphics.scale_taa").into(),
+        (100, AntiAliasing::Off) => t!("graphics.scale_no_taa").into(),
         (percent, _) => format!("{percent}%"),
     }
 }
@@ -372,10 +373,10 @@ fn scale_label((percent, anti_aliasing): (u32, AntiAliasing)) -> String {
 /// A reflection rate's label.
 fn rate_label(rate: Rate) -> &'static str {
     match rate.every() {
-        0 => "Off",
-        1 => "Every frame",
-        2 => "Every 2nd frame",
-        _ => "Every 3rd frame",
+        0 => t!("common.off"),
+        1 => t!("graphics.rate.every_frame"),
+        2 => t!("graphics.rate.every_2nd"),
+        _ => t!("graphics.rate.every_3rd"),
     }
 }
 
@@ -403,55 +404,46 @@ impl Form {
 
     /// The Rendering group, which the presets leave alone: the render scale, the motion blur and the upscaled textures.
     fn rendering(&mut self, ui: &mut egui::Ui) {
-        kit::group_label(ui, "Rendering", None);
+        kit::group_label(ui, t!("graphics.rendering"), None);
         let can_upscale = crate::upscaler::available();
         kit::panel(ui, |rows| {
-            let tip = "Draws the 3D view at this share of the window's size, which the temporal anti-aliasing \
-                       upscales to it over the frames: faster, for high refresh rates at 1440p and above; the lower, \
-                       the softer, and fast-moving edges grow rougher. 100% (no TAA) draws each pixel as it is: the \
-                       sharpest stills and cheapest frames, but jagged edges, shimmering cut-outs and no motion blur";
+            let tip = t!("graphics.render_scale_tip");
             let mut choice = (self.graphics.render_scale, self.graphics.anti_aliasing);
-            rows.row("Render scale", |ui| {
+            rows.row(t!("graphics.render_scale"), |ui| {
                 combo(ui, "render scale", None, &mut choice, &RENDER_CHOICES, scale_label).on_hover_text(tip);
             });
             (self.graphics.render_scale, self.graphics.anti_aliasing) = choice;
 
-            let tip = "Blurs what moves across the screen over a 1/120 s shutter: the road and the verges at speed, \
-                       the scenery in a fast turn of the view. The car and the cockpit stay sharp. About 0.1 ms a \
-                       frame at 1080p, 0.4 ms at 4K. The presets leave it as it is";
+            let tip = t!("graphics.motion_blur_tip");
             let taa = self.graphics.anti_aliasing == AntiAliasing::Taa;
             rows.disabled_if(!taa, |rows| {
-                rows.switch_row("Motion blur at speed", None, &mut self.graphics.motion_blur).on_hover_text(tip)
+                rows.switch_row(t!("graphics.motion_blur"), None, &mut self.graphics.motion_blur).on_hover_text(tip)
             })
-            .on_disabled_hover_text(
-                "Needs the temporal anti-aliasing (render scale 100% (TAA)): without its \
-                                       history there is nothing to gather",
-            );
+            .on_disabled_hover_text(t!("graphics.motion_blur_needs_taa"));
 
             let tip = if self.upscaler {
-                "Upscales the car's and the stage's textures 4x (to at most 4096 texels a side), so the bonnet, the \
-                 livery, the cockpit, the gravel and the signs stay sharp up close. The first drive with \
-                 a car or on a stage waits while they are made; then they are kept and load at once"
+                t!("graphics.upscaler_tip")
             } else if can_upscale {
-                "Needs the upscaler, about 50 MB: Download upscaler… gets it"
+                t!("graphics.upscaler_needed")
             } else {
-                "Needs the upscaler, which Real-ESRGAN does not build for this platform"
+                t!("graphics.upscaler_not_built")
             };
             if self.upscaler {
-                rows.switch_row("Upscaled textures", None, &mut self.graphics.upscale_textures).on_hover_text(tip);
+                rows.switch_row(t!("graphics.upscaled_textures"), None, &mut self.graphics.upscale_textures)
+                    .on_hover_text(tip);
                 if self.upscaler_cache_shown() {
                     rows.full(|ui| ui.horizontal_wrapped(|ui| self.upscaler_cache_ui(ui)).inner);
                 }
             } else if can_upscale {
                 rows.full(|ui| {
-                    label_cell(ui, 130.0, "Upscaled textures").on_hover_text(tip);
+                    label_cell(ui, 130.0, t!("graphics.upscaled_textures")).on_hover_text(tip);
                     ui.vertical(|ui| self.upscaler_download_ui(ui));
                 });
             } else {
                 rows.disabled_if(true, |rows| {
                     rows.switch_row(
-                        "Upscaled textures",
-                        Some("Not available on this platform"),
+                        t!("graphics.upscaled_textures"),
+                        Some(t!("graphics.not_available")),
                         &mut self.graphics.upscale_textures,
                     )
                     .on_disabled_hover_text(tip)
@@ -462,17 +454,13 @@ impl Form {
 
     /// The Quality section: the presets, then each choice with its tip on hover.
     fn quality(&mut self, ui: &mut egui::Ui) {
-        kit::group_label(ui, "Quality", None);
+        kit::group_label(ui, t!("graphics.quality"), None);
         let g = &mut self.graphics;
         kit::panel(ui, |rows| {
-            let tip = "Sets the choices below. Low: the sky, sun and shadows at low detail, cockpit lighting low, no live reflections, nothing else. Medium: all but Windscreen, with light grass, \
-                       wet roads at low, cockpit lighting low, the reflections every third frame at 50 %. High: all but Sharper shadows, \
-                       with light grass, the reflections every 2nd frame at 75 %. Ultra: all, with dense grass, \
-                       the reflections every frame at 100 %. The choices under Rendering stay \
-                       as they are";
-            rows.row("Preset", |ui| {
+            let tip = t!("graphics.preset.tip");
+            rows.row(t!("graphics.preset.title"), |ui| {
                 ComboBox::from_id_salt("preset")
-                    .selected_text(Quality::of(*g).map_or("Custom", Quality::label))
+                    .selected_text(Quality::of(*g).map_or(t!("common.custom"), Quality::label))
                     .show_ui(ui, |ui| {
                         for preset in Quality::ALL {
                             if ui.selectable_label(Quality::of(*g) == Some(preset), preset.label()).clicked() {
@@ -484,42 +472,29 @@ impl Form {
                     .on_hover_text(tip);
             });
 
-            let tip = "In wet weather, a film of water and puddles on the roads, the ground about them soaked. Low: \
-                       they reflect the stage's baked reflections and the sky. Medium and High: also the scenery on \
-                       screen, on the wet roads and on rivers and lakes, Medium grainier. Off: the game's wet roads. \
-                       Each step up costs more frame time in the rain";
-            rows.row("Wet roads", |ui| {
+            let tip = t!("graphics.wet_roads_tip");
+            rows.row(t!("graphics.wet_roads"), |ui| {
                 combo(ui, "wet roads", None, &mut g.wet_roads, &WetRoads::ALL, WetRoads::label).on_hover_text(tip);
             });
 
-            let tip = "Stones, grain and snow lumps on the road near the car, by its surface: lit by the sun and the \
-                       headlights, the stones hiding the gaps behind them. About 0.1 ms a frame at 1080p";
-            rows.switch_row("Road surface relief", None, &mut g.relief).on_hover_text(tip);
+            let tip = t!("graphics.relief_tip");
+            rows.switch_row(t!("graphics.relief"), None, &mut g.relief).on_hover_text(tip);
 
-            let tip = "In the cockpit: the windscreen as real glass, a faint dust film and specks the sun lights up, \
-                       wiper scratches and dried water spots. A fraction of a millisecond a frame";
-            rows.switch_row("Windscreen glass effects", None, &mut g.windscreen).on_hover_text(tip);
+            let tip = t!("graphics.windscreen_tip");
+            rows.switch_row(t!("graphics.windscreen"), None, &mut g.windscreen).on_hover_text(tip);
 
-            let tip = "A field of grass blades over the grassy ground within 40 m of the road, swaying in the wind, \
-                       made on the graphics card every frame. Light: half the blades, as thick to about 40 m of the \
-                       camera and fading out by 100 m; about 0.2 GB of video memory. Dense: all of them, as thick to \
-                       about 200 m and fading out by 300 m; about 0.25 GB. Costly, Dense the most";
-            rows.row("Grass by the road", |ui| {
+            let tip = t!("graphics.grass.tip");
+            rows.row(t!("graphics.grass.title"), |ui| {
                 combo(ui, "grass", None, &mut g.grass, Grass::ALL, Grass::label).on_hover_text(tip);
             });
 
-            let tip = "How fine the sky, sun and shadows are drawn. Low, for weak GPUs: softer sun shadows (half the \
-                       texels) and fewer steps in the clouds and the ambient occlusion. Sharper shadows, for strong \
-                       GPUs: sun shadows at twice the texels (sharper shadows of posts, cables and trunks), some more \
-                       frame time, and video memory on long stages";
-            rows.row("Lighting detail", |ui| {
+            let tip = t!("graphics.detail.tip");
+            rows.row(t!("graphics.detail.title"), |ui| {
                 combo(ui, "detail", None, &mut g.detail, &Detail::ALL, Detail::label).on_hover_text(tip);
             });
 
-            let tip = "The car's own shadow inside the cockpit: the sun patches through the windows. High: their edges \
-                       soft. Low, for weak GPUs: harder, slightly stepped edges, most seen with a low sun. About 0.25 ms \
-                       a frame at 1080p on a weak GPU, only in the cockpit view";
-            rows.row("Cockpit lighting", |ui| {
+            let tip = t!("graphics.cockpit_lighting_tip");
+            rows.row(t!("graphics.cockpit_lighting"), |ui| {
                 combo(
                     ui,
                     "cockpit lighting",
@@ -531,24 +506,17 @@ impl Form {
                 .on_hover_text(tip);
             });
 
-            let tip = "In the cockpit: the rear-view and door mirrors show the stage, the car and the cars behind. \
-                       Costly in the rain, which they draw too. Off: they only reflect the sky. How often and how \
-                       sharp: the two choices below";
-            rows.switch_row("Mirrors", None, &mut g.mirrors).on_hover_text(tip);
+            let tip = t!("graphics.mirrors_tip");
+            rows.switch_row(t!("graphics.mirrors"), None, &mut g.mirrors).on_hover_text(tip);
 
-            let tip = "How often the reflections update: the mirrors (each in turn) and the surroundings the car's \
-                       paint and glass reflect. Every frame is the smoothest and costs the most. Off: no live reflections, \
-                       the car reflects the stage as it was captured at load and the mirrors are off";
-            rows.row("Reflection updates", |ui| {
+            let tip = t!("graphics.reflection_updates_tip");
+            rows.row(t!("graphics.reflection_updates"), |ui| {
                 combo(ui, "reflection updates", None, &mut g.reflection_rate, &Rate::ALL, rate_label)
                     .on_hover_text(tip);
             });
 
-            let tip = "How sharp the reflections are: the mirrors' images, the surroundings in \
-                       the car's paint and glass (a cube of 128, 192 or 256 texels), and at 100 % the wet roads' \
-                       reflections at full size (50 and 75 %: half). At 100 % the cockpit's bonnet and chrome mirror \
-                       the surroundings as the outside view does. Costs frame time and video memory";
-            rows.row("Reflection resolution", |ui| {
+            let tip = t!("graphics.reflection_resolution_tip");
+            rows.row(t!("graphics.reflection_resolution"), |ui| {
                 combo(
                     ui,
                     "reflection resolution",
@@ -561,11 +529,7 @@ impl Form {
             });
         });
         ui.add_space(4.0);
-        kit::hint(
-            ui,
-            "Our lighting's detail and additions. The stage's own meshes and textures always draw in full; sharp \
-             distant textures, soft decals, flowing water, the soft car shadow and realistic tyre marks are always on.",
-        );
+        kit::hint(ui, t!("graphics.quality_hint"));
         // Before the next group when they are one above the other.
         ui.add_space(14.0);
     }

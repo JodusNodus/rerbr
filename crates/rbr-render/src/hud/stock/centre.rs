@@ -2,11 +2,12 @@
 //! warning) and the pace stack, and the messages.
 
 use egui::{FontId, Painter, Pos2, Rect, Vec2};
+use rbr_lang::t;
 
 use super::{countdown, pace, ALERT, LAMP_ON, MARGIN, PANEL, RADIUS, TEXT};
 use crate::fonts::{medium, semibold};
 use crate::hud::model::StackNote;
-use crate::hud::{countdown_call, Part, Readout, FALSE_START_WARNINGS, REFERENCE_HEIGHT, WRONG_WAY};
+use crate::hud::{countdown_call, false_start_warning, Part, Readout, REFERENCE_HEIGHT};
 
 /// Lines of `text` on a panel centred at `at`, a mark in the alerts' colour before them.
 pub fn notice(painter: &Painter, at: Pos2, text: &str, alpha: f32) {
@@ -40,15 +41,14 @@ pub fn calls(painter: &Painter, screen: Rect, r: &Readout) {
         }
     }
     if let Some(alpha) = s.false_start {
-        plate(painter, at(0.42), "FALSE START", alpha);
+        plate(painter, at(0.42), t!("ingame.start.false_start"), alpha);
     }
     if let Some(alpha) = s.wrong_way {
-        plate(painter, at(0.52), WRONG_WAY, alpha);
+        plate(painter, at(0.52), t!("ingame.start.wrong_way"), alpha);
     }
     if let Some((count, alpha)) = s.warning {
         // The game's own panel is never more than half opaque; its text is at the fade's full strength.
-        let text = FALSE_START_WARNINGS[usize::from(count.clamp(1, 3)) - 1];
-        notice(painter, at(0.78), text, (alpha * 2.0).min(1.0));
+        notice(painter, at(0.78), false_start_warning(count), (alpha * 2.0).min(1.0));
     }
     if !s.stack.is_empty() {
         paint_stack(painter, screen, &s.stack);

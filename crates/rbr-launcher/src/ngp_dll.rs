@@ -5,17 +5,16 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use rbr_formats::{cars, data::Data, ngp};
+use rbr_lang::t;
 
 /// What the launcher says of an `NGP.dll` it does not read, of `FileVersion` `version`, short for the status line
 /// (`pages::NGP_WHY` says why on the Settings page).
 fn unsupported(version: Option<&str>) -> String {
     match version {
-        Some(v) if v.starts_with("7.5.779") => "This NGP.dll is RallySimFans' 7.5.779; ReRBR needs NGP 7.4.778.".into(),
-        Some(v) if v.starts_with("7.4.778") => {
-            "This NGP.dll is a changed NGP 7.4.778; ReRBR needs the original.".into()
-        }
-        Some(v) => format!("This NGP.dll is NGP {v}; ReRBR needs NGP 7.4.778."),
-        None => "This file is not NGP 7.4.778's NGP.dll.".into(),
+        Some(v) if v.starts_with("7.5.779") => t!("ngp.dll.rsf").into(),
+        Some(v) if v.starts_with("7.4.778") => t!("ngp.dll.changed").into(),
+        Some(v) => t!("ngp.dll.other", version = v),
+        None => t!("ngp.dll.not_ngp").into(),
     }
 }
 
@@ -51,7 +50,7 @@ impl Choice {
     /// Hash only when the selected file or its metadata changes, rather than on every UI frame.
     pub fn problem(&self, data: &Data, root: &str) -> Option<String> {
         let Some(path) = self.resolved(data, root) else {
-            return Some("No NGP.dll found; ReRBR needs NGP 7.4.778.".into());
+            return Some(t!("ngp.dll.none").into());
         };
         let stamp = std::fs::metadata(&path).ok().map(|m| (m.len(), m.modified().ok()));
         let file = File { path, stamp };
@@ -80,15 +79,15 @@ impl Choice {
             }
             crate::settings_page::label_cell(ui, 110.0, "NGP.dll");
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button("Browse…").clicked() {
-                    if let Some(path) = crate::job::pick_file("Choose NGP 7.4.778's NGP.dll") {
+                if ui.button(t!("ngp.dll.browse")).clicked() {
+                    if let Some(path) = crate::job::pick_file(t!("ngp.dll.pick")) {
                         self.path = path;
                     }
                 }
-                if !self.path.is_empty() && automatic.is_some() && ui.button("Use installed DLL").clicked() {
+                if !self.path.is_empty() && automatic.is_some() && ui.button(t!("ngp.dll.use_installed")).clicked() {
                     self.path.clear();
                 }
-                let hint = automatic.as_ref().map_or("Choose your NGP.dll".into(), |p| p.display().to_string());
+                let hint = automatic.as_ref().map_or(t!("ngp.dll.choose").into(), |p| p.display().to_string());
                 ui.add(
                     egui::TextEdit::singleline(&mut self.path)
                         .hint_text(hint)
@@ -100,9 +99,9 @@ impl Choice {
         if let Some(problem) = self.problem(data, root) {
             crate::settings_page::note(rows, crate::theme::WARN, &problem);
         } else if self.path.trim().is_empty() {
-            rows.hint("Linked to your installed NGP.dll. The game folder is read only.");
+            rows.hint(t!("ngp.dll.linked"));
         } else {
-            rows.hint("Using your selected NGP 7.4.778 DLL.");
+            rows.hint(t!("ngp.dll.chosen"));
         }
     }
 }

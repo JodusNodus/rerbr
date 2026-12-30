@@ -28,6 +28,7 @@
 
 use rbr_formats::strings::Strings;
 use rbr_gameplay::car_damage::{self, level, CarriedDamage, Rules};
+use rbr_lang::t;
 use rbr_recording::car::{CarState, Launch, Tyre};
 use rbr_recording::course::{Course, StackKey};
 use rbr_recording::flow::{Flow, MessageBox};
@@ -139,9 +140,9 @@ pub enum LampMode {
 }
 
 /// One of the warning lamps.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy)]
 pub struct LampSpec {
-    pub name: &'static str,
+    pub name: fn() -> &'static str,
     pub mode: LampMode,
     pub lit: f32,
     pub flash: f32,
@@ -150,11 +151,11 @@ pub struct LampSpec {
 /// The lamps 0 to 4 of the table at 0x7d1900 (lamp 5, at 999 over a constant 10000, never lights). The names follow
 /// the sensor words; the engine's (its option block +0x58) is inferred.
 pub const LAMPS: [LampSpec; 5] = [
-    LampSpec { name: "Overheating", mode: LampMode::Above, lit: 120.0, flash: 130.0 },
-    LampSpec { name: "Brakes", mode: LampMode::Below, lit: 0.8, flash: 0.5 },
-    LampSpec { name: "Engine", mode: LampMode::Below, lit: 0.8, flash: 0.2 },
-    LampSpec { name: "Battery", mode: LampMode::Below, lit: 10.0, flash: 8.0 },
-    LampSpec { name: "Stalled", mode: LampMode::Zero, lit: 0.0, flash: 0.0 },
+    LampSpec { name: || t!("ingame.car.lamps.overheating"), mode: LampMode::Above, lit: 120.0, flash: 130.0 },
+    LampSpec { name: || t!("ingame.car.lamps.brakes"), mode: LampMode::Below, lit: 0.8, flash: 0.5 },
+    LampSpec { name: || t!("ingame.car.lamps.engine"), mode: LampMode::Below, lit: 0.8, flash: 0.2 },
+    LampSpec { name: || t!("ingame.car.lamps.battery"), mode: LampMode::Below, lit: 10.0, flash: 8.0 },
+    LampSpec { name: || t!("ingame.car.lamps.stalled"), mode: LampMode::Zero, lit: 0.0, flash: 0.0 },
 ];
 
 /// A lamp's state.
@@ -210,11 +211,11 @@ pub enum Message {
 impl Message {
     pub fn text(self) -> &'static str {
         match self {
-            Message::Damaged => "Your car is seriously damaged.",
-            Message::Wrecked => "Your car is wrecked.",
-            Message::Stuck => "Your car is stuck.",
-            Message::StopFirst => "You must stop the car\nbefore calling for help.",
-            Message::HopelesslyStuck => "Your car is hopelessly stuck.\nYou must retire.",
+            Message::Damaged => t!("ingame.messages.damaged"),
+            Message::Wrecked => t!("ingame.messages.wrecked"),
+            Message::Stuck => t!("ingame.messages.stuck"),
+            Message::StopFirst => t!("ingame.messages.stop_first"),
+            Message::HopelesslyStuck => t!("ingame.messages.hopelessly_stuck"),
         }
     }
 }
@@ -708,17 +709,20 @@ impl HudModel {
     }
 }
 
+/// A system's name, and the repair parts in it.
+type System = (fn() -> &'static str, &'static [u32]);
+
 /// The car's systems as the service park has them, each with its repair parts' physics ids (`repair.ini`): the radiator,
 /// water and oil pumps, oil cooler and head gasket; the turbo, its hosing and the intercooler; the gearbox, its
 /// actuator, the clutch and the three differentials; the starter, battery and electrics; the hydraulics, brake circuit
 /// and the four calipers; the bodywork.
-pub const SYSTEMS: [(&str, &[u32]); 6] = [
-    ("Engine", &[10, 11, 12, 13, 23]),
-    ("Turbo", &[20, 21, 22]),
-    ("Gearbox", &[30, 31, 32, 90, 91, 92]),
-    ("Electrics", &[33, 34, 36]),
-    ("Brakes", &[35, 37, 108, 128, 148, 168]),
-    ("Bodywork", &car_damage::BODYWORK),
+pub const SYSTEMS: [System; 6] = [
+    (|| t!("ingame.car.systems.engine"), &[10, 11, 12, 13, 23]),
+    (|| t!("ingame.car.systems.turbo"), &[20, 21, 22]),
+    (|| t!("ingame.car.systems.gearbox"), &[30, 31, 32, 90, 91, 92]),
+    (|| t!("ingame.car.systems.electrics"), &[33, 34, 36]),
+    (|| t!("ingame.car.systems.brakes"), &[35, 37, 108, 128, 148, 168]),
+    (|| t!("ingame.car.systems.bodywork"), &car_damage::BODYWORK),
 ];
 /// [`SYSTEMS`]' bodywork.
 pub const BODYWORK: usize = 5;
@@ -727,7 +731,15 @@ pub const BODYWORK: usize = 5;
 const SUSPENSION: [u32; 6] = [0, 1, 2, 3, 9, 10];
 const TYRE: [u32; 2] = [4, 5];
 /// `D_FINE` to `D_LOST` (the service park's `damage_key`: the level, at most 4).
-pub const LEVELS: [&str; 5] = ["Fine", "Light", "Medium", "Severe", "Lost"];
+pub fn level_label(level: u8) -> &'static str {
+    match level {
+        0 => t!("ingame.car.levels.fine"),
+        1 => t!("ingame.car.levels.light"),
+        2 => t!("ingame.car.levels.medium"),
+        3 => t!("ingame.car.levels.severe"),
+        _ => t!("ingame.car.levels.lost"),
+    }
+}
 
 /// The car's damage for the HUD (ours; 1.02's HUD shows none): the worst level of each system, and of each wheel's
 /// suspension and of its wheel and tyre, each repair part's level as the service park reads it
@@ -761,9 +773,12 @@ impl CarStatus {
         let worst = |levels: [u8; 4]| levels.into_iter().max().unwrap_or(0);
         SYSTEMS
             .iter()
-            .map(|(name, _)| *name)
+            .map(|(name, _)| name())
             .zip(self.systems)
-            .chain([("Suspension", worst(self.suspension)), ("Tyres", worst(self.tyres))])
+            .chain([
+                (t!("ingame.car.systems.suspension"), worst(self.suspension)),
+                (t!("ingame.car.systems.tyres"), worst(self.tyres)),
+            ])
             .filter(|(_, level)| *level > 0)
             .collect()
     }

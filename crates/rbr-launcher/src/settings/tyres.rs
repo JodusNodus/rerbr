@@ -2,6 +2,8 @@
 
 use std::collections::BTreeMap;
 
+use rbr_lang::t;
+
 use crate::catalog::{Car, TyreChoice, WEARS};
 use crate::drive_page::AIRS;
 use crate::pages::Choice;
@@ -97,8 +99,8 @@ impl Choice for TyreSet {
     }
     fn label(self) -> &'static str {
         match self {
-            Self::Pro => "Pro",
-            Self::Classic => "Classic",
+            Self::Pro => t!("conditions.tyres_pro"),
+            Self::Classic => t!("conditions.tyres_classic"),
         }
     }
 }
@@ -137,7 +139,7 @@ impl Choice for TyreStart {
     }
     fn label(self) -> &'static str {
         match self {
-            Self::Cold => "Cold",
+            Self::Cold => t!("conditions.tyres_cold"),
             Self::Heated => "35 °C",
             Self::Preheated => "60 °C",
         }

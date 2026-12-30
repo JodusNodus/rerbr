@@ -6,7 +6,7 @@ use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Vec2};
 
 use super::{EMPTY, LAMP_ON, MARGIN, PAD, PANEL, RADIUS, TEXT};
 use crate::fonts::{medium, semibold};
-use crate::hud::model::{CarStatus, HudView, Lamp, BODYWORK, LAMPS, LEVELS};
+use crate::hud::model::{level_label, CarStatus, HudView, Lamp, BODYWORK, LAMPS};
 
 /// A level's colour: yellow, orange, red, then dark red once lost.
 fn colour(level: u8) -> Color32 {
@@ -47,7 +47,7 @@ pub fn paint(painter: &Painter, screen: Rect, s: &HudView) {
                     Vec2::new(inner.width() - column, ROW),
                 );
                 painter.text(row.left_center(), Align2::LEFT_CENTER, name, FontId::new(13.5, medium()), TEXT);
-                let (word, ink) = (LEVELS[usize::from(level.min(4))], colour(level.min(3)));
+                let (word, ink) = (level_label(level), colour(level.min(3)));
                 painter.text(row.right_center(), Align2::RIGHT_CENTER, word, FontId::new(13.0, medium()), ink);
             }
             bottom = card.min.y - 4.0;
@@ -87,7 +87,7 @@ fn lamps(painter: &Painter, corner: Pos2, s: &HudView) {
             Lamp::Flashing if !s.flash_on => (PANEL, LAMP_ON),
             _ => (LAMP_ON, TEXT),
         };
-        let galley = painter.layout_no_wrap(spec.name.to_owned(), FontId::new(13.0, semibold()), ink);
+        let galley = painter.layout_no_wrap((spec.name)().to_owned(), FontId::new(13.0, semibold()), ink);
         let chip =
             Rect::from_min_max(Pos2::new(left, corner.y - 24.0), Pos2::new(left + galley.size().x + 20.0, corner.y));
         painter.rect_filled(chip, RADIUS, fill);

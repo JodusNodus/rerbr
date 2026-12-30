@@ -15,6 +15,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use rbr_lang::t;
+
 /// The bug report form.
 const NEW_ISSUE: &str = "https://github.com/JodusNodus/rerbr/issues/new?template=bug_report.yml";
 /// The drive logs kept.
@@ -42,11 +44,42 @@ pub struct Watch {
 /// What stopped, how, and the end of its log.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Report {
-    heading: String,
+    end: End,
     /// The drive's title and the exit, a line each.
     context: String,
     tail: String,
     log: PathBuf,
+}
+
+/// How the program ended.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum End {
+    Crashed,
+    Drive,
+    Replay,
+    /// The launcher, the last time it ran.
+    Launcher,
+}
+
+impl End {
+    fn heading(self) -> &'static str {
+        match self {
+            End::Crashed => t!("files.crash.crashed"),
+            End::Drive => t!("files.crash.drive"),
+            End::Replay => t!("files.crash.replay"),
+            End::Launcher => t!("files.crash.launcher"),
+        }
+    }
+
+    /// The heading in the report, which is English in every language: we read it.
+    fn reported(self) -> &'static str {
+        match self {
+            End::Crashed => "ReRBR crashed",
+            End::Drive => "The drive stopped with an error",
+            End::Replay => "The replay stopped with an error",
+            End::Launcher => "ReRBR crashed the last time it ran",
+        }
+    }
 }
 
 impl Watch {
@@ -85,13 +118,13 @@ impl Watch {
             return;
         }
         let (crashed, exit) = exit_words(status);
-        let heading = match (crashed, replay) {
-            (true, _) => "ReRBR crashed",
-            (false, false) => "The drive stopped with an error",
-            (false, true) => "The replay stopped with an error",
+        let end = match (crashed, replay) {
+            (true, _) => End::Crashed,
+            (false, false) => End::Drive,
+            (false, true) => End::Replay,
         };
         let tail = fs::read(&log).map(|bytes| tail(&String::from_utf8_lossy(&bytes))).unwrap_or_default();
-        self.report = Some(Report { heading: heading.into(), context: format!("{title}\n{exit}"), tail, log });
+        self.report = Some(Report { end, context: format!("{title}\n{exit}"), tail, log });
     }
 
     /// The panel of the report, over the page.
@@ -100,30 +133,30 @@ impl Watch {
         let mut close = false;
         let modal = egui::Modal::new(egui::Id::unique("crash report")).show(ctx, |ui| {
             ui.set_width(680.0);
-            ui.heading(&report.heading);
-            ui.label(&report.context);
+            ui.heading(report.end.heading());
+            ui.label(match report.end {
+                End::Launcher => t!("files.crash.launcher_what"),
+                _ => &report.context,
+            });
             ui.add_space(6.0);
-            ui.weak(format!("The end of {}:", report.log.display()));
+            ui.weak(t!("files.crash.log_end", log = report.log.display()));
             egui::ScrollArea::vertical().max_height(280.0).stick_to_bottom(true).show(ui, |ui| {
                 ui.add(egui::Label::new(egui::RichText::new(&report.tail).monospace().size(11.5)).wrap());
             });
             ui.add_space(6.0);
-            ui.weak(
-                "Reporting opens GitHub's bug form filled in with this; nothing is sent until you submit it there. \
-                 The log shows your file paths, which may include your user name.",
-            );
+            ui.weak(t!("files.crash.what_is_sent"));
             ui.add_space(4.0);
             ui.horizontal(|ui| {
-                if ui.button("Report on GitHub…").clicked() {
+                if ui.button(t!("files.crash.report")).clicked() {
                     open(OsStr::new(&report.issue_url()));
                 }
-                if ui.button("Copy report").clicked() {
+                if ui.button(t!("files.crash.copy")).clicked() {
                     ui.ctx().copy_text(format!("{}\n{}", report.text(&report.tail), version()));
                 }
-                if ui.button("Open the log folder").clicked() {
+                if ui.button(t!("files.crash.open_logs")).clicked() {
                     open(report.log.parent().unwrap_or(Path::new(".")).as_os_str());
                 }
-                close = ui.button("Close").clicked();
+                close = ui.button(t!("common.close")).clicked();
             });
         });
         if close || modal.should_close() {
@@ -139,14 +172,16 @@ impl Report {
         let name = self.log.file_name().unwrap_or_default().to_string_lossy();
         format!(
             "{}\n{}\n\nThe end of `{name}`:\n```text\n{tail}\n```\n\nWhat I was doing:\n",
-            self.heading, self.context
+            self.end.reported(),
+            self.context
         )
     }
 
     /// The bug form filled in: the title, what happened with the end of the log, and the version and system.
     fn issue_url(&self) -> String {
         let first = self.context.lines().next().unwrap_or_default();
-        let title = if first.is_empty() { self.heading.clone() } else { format!("{}: {first}", self.heading) };
+        let heading = self.end.reported();
+        let title = if first.is_empty() { heading.to_owned() } else { format!("{heading}: {first}") };
         // The log's first lines go until the link fits.
         let mut tail = self.tail.as_str();
         loop {
@@ -283,12 +318,7 @@ pub fn last_crash(logs: &Path) -> Option<Report> {
     let kept = logs.join(format!("launcher-crash-{}.log", stamp()));
     fs::rename(&path, &kept).ok()?;
     prune(logs, "launcher-crash-", KEEP);
-    Some(Report {
-        heading: "ReRBR crashed the last time it ran".into(),
-        context: "The launcher hit an error.".into(),
-        tail: tail(&text),
-        log: kept,
-    })
+    Some(Report { end: End::Launcher, context: "The launcher hit an error.".into(), tail: tail(&text), log: kept })
 }
 
 #[cfg(test)]
@@ -309,7 +339,7 @@ mod tests {
     fn the_form_is_filled_in_through_the_link() {
         assert_eq!(encode("a b&c=ü\n"), "a%20b%26c%3D%C3%BC%0A");
         let report = Report {
-            heading: "The drive stopped with an error".into(),
+            end: End::Drive,
             context: "Torsby 2018 · Fiesta\nExit code 1".into(),
             tail: "viewer: the physics stopped".into(),
             log: PathBuf::from("/files/logs/drive-1.log"),
@@ -335,13 +365,13 @@ mod tests {
         writeln!(file, "viewer: the physics stopped").unwrap();
         watch.finished(ExitStatus::from_raw(1 << 8));
         let report = watch.report.take().expect("a report");
-        assert_eq!(report.heading, "The drive stopped with an error");
+        assert_eq!(report.end.heading(), "The drive stopped with an error");
         assert_eq!(report.context, "Torsby 2018 · Fiesta\nExit code 1");
         assert_eq!(report.tail, "viewer: the physics stopped");
 
         watch.start(&dir, "Torsby 2018 · Fiesta").unwrap();
         watch.finished(ExitStatus::from_raw(101 << 8));
-        assert_eq!(watch.report.take().unwrap().heading, "ReRBR crashed");
+        assert_eq!(watch.report.take().unwrap().end.heading(), "ReRBR crashed");
         watch.start(&dir, "Torsby 2018 · Fiesta").unwrap();
         watch.stopped = true;
         watch.finished(ExitStatus::from_raw(9));

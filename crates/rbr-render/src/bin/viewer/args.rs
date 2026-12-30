@@ -394,7 +394,7 @@ pub const USAGE: &str = "usage: RBR_DATA=<install> [RBR_PATCH=<patch>] viewer [S
               --present mailbox|fifo|immediate  --max-fps N  --pacing on|off  --hdr  --hdr-paper-white NITS  --hdr-peak NITS
               --enhance LIST  --mirrors on|off  --reflection-rate 1|2|3|off  --reflection-res 50|75|100  --anti-aliasing taa|off  --reflections high|medium|low|off  --detail low|high|ultra  --cockpit-lighting low|high  --render-scale S  --textures DIR  --upscale-textures DIR  --cache DIR  --no-particles  --no-fences  --no-dials  --gauge-mode N  --hide-wheel  --light-pod auto|on|off
               --clock HH:MM  --sun best|golden|midday|dusk|night  --no-relight
-  sound, HUD: --no-sound  --no-roadside  --volumes O,C,E,G,R,K,S  --spatial speakers|headphones  --intercom on|off  --no-codriver  --default-bank  --no-hud  --mph  --fps
+  sound, HUD: --no-sound  --no-roadside  --volumes O,C,E,G,R,K,S  --spatial speakers|headphones  --intercom on|off  --no-codriver  --default-bank  --no-hud  --mph  --fps  --language CODE
               --codriver-mod DIR  --codriver-voice NAME  --codriver-style FILE  --codriver-ranges FILE  --pacenotes FILE
               --pace-card off|card|then  --pace-card-scale 50..200  --pace-stack N  --hud-hide clock,progress,pace,splits,dash,inputs,car,messages  --hud-show tyres,trace
               --hud-layout PART:X,Y;...  --hud-scale 50..200
@@ -451,6 +451,7 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
                 println!("viewer {}", env!("CARGO_PKG_VERSION"));
                 std::process::exit(0);
             }
+            "--language" => rbr_lang::set(flag.parsed("a language's code", rbr_lang::by_code)?),
             "--no-particles" => a.particles = false,
             "--no-fences" => a.fences = false,
             "--no-dials" => a.dials = false,

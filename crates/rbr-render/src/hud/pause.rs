@@ -15,6 +15,7 @@ use egui::{Pos2, Rect};
 use rbr_gameplay::flow::FlowMode;
 use rbr_gameplay::pause_menu::{self, Item, MenuState};
 use rbr_input::nav::Nav;
+use rbr_lang::t;
 use rbr_recording::menu::Menu as Record;
 
 /// A row of the menu's first page: the game's item, or ours, each a page.
@@ -176,37 +177,37 @@ impl PauseMenu {
             Some(Entry::ForceFeedback) => return self.ffb.as_ref().map(Page::sheet).unwrap_or_default(),
             _ => {}
         }
-        let part = if self.mode.school() { "lesson" } else { "stage" };
+        let school = self.mode.school();
         if let Some((item, yes)) = self.confirm {
-            let (title, under, act) = question(item, item.confirm(self.mode, self.done), part);
+            let (title, under, act) = question(item, item.confirm(self.mode, self.done), school);
             let act = Row { danger: item != Item::Restart, ..Row::new(act, Control::Button) };
             return Sheet {
                 title,
                 under: Some(under),
-                rows: vec![act, Row::new("Cancel", Control::Button)],
+                rows: vec![act, Row::new(t!("common.cancel"), Control::Button)],
                 selected: usize::from(!yes),
                 ..Sheet::default()
             };
         }
         let row = |entry: Entry| match entry {
-            Entry::Camera => Row::new("Camera", Control::Page).apart(true),
-            Entry::Hud => Row::new("HUD", Control::Page),
-            Entry::Sound => Row::new("Sound", Control::Page),
-            Entry::ForceFeedback => Row::new("Force feedback", Control::Page),
+            Entry::Camera => Row::new(t!("ingame.camera.title"), Control::Page).apart(true),
+            Entry::Hud => Row::new(t!("ingame.hud.title"), Control::Page),
+            Entry::Sound => Row::new(t!("ingame.sound.title"), Control::Page),
+            Entry::ForceFeedback => Row::new(t!("ingame.ffb.title"), Control::Page),
             Entry::Game(item) => {
                 let danger = matches!(item, Item::Retire | Item::Exit) && !self.done;
                 let first = item == Item::Retire || item == Item::Exit && !self.items.contains(&Item::Retire);
-                Row { danger, ..Row::new(label(item, part), Control::Button) }.apart(first)
+                Row { danger, ..Row::new(label(item, school), Control::Button) }.apart(first)
             }
         };
         let (stage, car) = self.title.split_once(" · ").unwrap_or((&self.title, ""));
         Sheet {
-            title: if stage.is_empty() { "Paused" } else { stage }.to_owned(),
+            title: if stage.is_empty() { t!("ingame.pause.paused") } else { stage }.to_owned(),
             under: Some(car.to_owned()),
             progress: self.progress.clone(),
             rows: self.entries().into_iter().map(row).collect(),
             selected: self.selected,
-            leave: Some("Resume"),
+            leave: Some(t!("ingame.pause.resume")),
             ..Sheet::default()
         }
     }
@@ -295,36 +296,47 @@ impl PauseMenu {
     }
 }
 
-/// The name of an item, `part` the stage or the lesson.
-pub(super) fn label(item: Item, part: &str) -> String {
+/// The name of an item, on a stage or in a lesson (`school`).
+pub(super) fn label(item: Item, school: bool) -> String {
     match item {
-        Item::Resume => "Resume".into(),
-        Item::CallForHelp => "Call for help".into(),
-        Item::Restart => format!("Restart {part}"),
-        Item::Retire => "Retire".into(),
-        Item::Finish => format!("Finish {part}"),
-        Item::Exit => "Exit to launcher".into(),
-        Item::Continue => "Continue".into(),
+        Item::Resume => t!("ingame.pause.resume").into(),
+        Item::CallForHelp => t!("ingame.pause.call_for_help").into(),
+        Item::Restart if school => t!("ingame.pause.restart_lesson").into(),
+        Item::Restart => t!("ingame.pause.restart_stage").into(),
+        Item::Retire => t!("ingame.pause.retire").into(),
+        Item::Finish if school => t!("ingame.pause.finish_lesson").into(),
+        Item::Finish => t!("ingame.pause.finish_stage").into(),
+        Item::Exit => t!("ingame.pause.exit_to_launcher").into(),
+        Item::Continue => t!("common.continue").into(),
     }
 }
 
 /// What the menu asks before `item` by the game's question ([`Item::confirm`]): the question, what follows and the yes.
-fn question(item: Item, game: Option<&str>, part: &str) -> (String, String, &'static str) {
+fn question(item: Item, game: Option<&str>, school: bool) -> (String, String, &'static str) {
     match (item, game) {
+        (Item::Restart, _) if school => (
+            t!("ingame.pause.restart_lesson_question").into(),
+            t!("ingame.pause.restart_lesson_note").into(),
+            t!("ingame.pause.restart"),
+        ),
         (Item::Restart, _) => (
-            format!("Restart the {part}?"),
-            format!("You go back to the start. The time so far does not count, unless the {part} is finished."),
-            "Restart",
+            t!("ingame.pause.restart_stage_question").into(),
+            t!("ingame.pause.restart_stage_note").into(),
+            t!("ingame.pause.restart"),
         ),
         (Item::Retire, Some("MSG_RET_RALLY")) => (
-            "Retire from the rally?".into(),
-            "You lose your place in this rally and get no points for it.".into(),
-            "Retire",
+            t!("ingame.pause.retire_rally_question").into(),
+            t!("ingame.pause.retire_rally_note").into(),
+            t!("ingame.pause.retire"),
         ),
         (Item::Retire, _) => {
-            (format!("Retire from the {part}?"), "The stage ends here, without a time.".into(), "Retire")
+            let question = match school {
+                true => t!("ingame.pause.retire_lesson_question"),
+                false => t!("ingame.pause.retire_stage_question"),
+            };
+            (question.into(), t!("ingame.pause.retire_note").into(), t!("ingame.pause.retire"))
         }
-        _ => ("Exit to the launcher?".into(), "This run ends without a time.".into(), "Exit"),
+        _ => (t!("ingame.pause.exit_question").into(), t!("ingame.pause.exit_note").into(), t!("ingame.pause.exit")),
     }
 }
 

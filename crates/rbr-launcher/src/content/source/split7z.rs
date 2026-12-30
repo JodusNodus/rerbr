@@ -6,6 +6,8 @@ use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
 
+use rbr_lang::t;
+
 use super::{Entry, Fail, Source, Wanted};
 use crate::job::Temp;
 
@@ -39,7 +41,7 @@ impl Split {
         let found = parts_of(stem);
         let last = found.iter().copied().max().unwrap_or(0);
         if let Some(missing) = (1..=last).find(|n| !found.contains(n)) {
-            return Err(format!("part {missing} is missing"));
+            return Err(t!("content.part_missing", part = missing));
         }
         let temp = Temp::create(&std::env::temp_dir(), "split7z")?;
         let joined = temp.0.join("joined.7z");
@@ -52,7 +54,7 @@ impl Split {
         }
         io::Write::flush(&mut out).map_err(|e| e.to_string())?;
         drop(out);
-        let inner = super::packed::open_seven(&joined).ok_or("not recognised")??;
+        let inner = super::packed::open_seven(&joined).ok_or(t!("content.not_recognised"))??;
         Ok(Split { path: path.to_owned(), inner, _temp: temp })
     }
 }

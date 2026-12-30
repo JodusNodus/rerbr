@@ -2,6 +2,7 @@
 //! (`screen_page`), which the field of view can follow.
 
 use egui::ComboBox;
+use rbr_lang::t;
 use rbr_render::camera_prefs;
 use rbr_render::coords;
 use rbr_render::hud::camera_page::percent;
@@ -20,29 +21,11 @@ use crate::{kit, responsive, Form};
 fn present_label(present: Present) -> (&'static str, &'static str) {
     let mac = cfg!(target_os = "macos");
     match present {
-        Present::Mailbox => (
-            "Fast, no tearing (recommended)",
-            "Shows the newest frame at each refresh: no tearing, and no wait for the refresh (where the system has no \
-             such mode, this is vsync)",
-        ),
-        Present::Fifo if mac => (
-            "Vsync (recommended)",
-            "Each frame waits for the display's refresh: no tearing, and no more frames drawn than the display shows \
-             (macOS has no tear-free mode without the wait)",
-        ),
-        Present::Fifo => {
-            ("Vsync", "Each frame waits for the display's refresh: a frame just too slow for one refresh waits for two")
-        }
-        Present::Immediate if mac => (
-            "Uncapped",
-            "Shows each frame as soon as it is drawn: the lowest lag, with the GPU drawing as many frames as it can \
-             (the frame cap holds it to the display's rate); fullscreen, it may tear",
-        ),
-        Present::Immediate => (
-            "Uncapped (may tear)",
-            "Shows each frame as soon as it is drawn: the lowest lag, but it tears where the compositor allows tearing \
-             (Hyprland with an immediate window rule); elsewhere it shows like the fast mode",
-        ),
+        Present::Mailbox => (t!("display.present.fast"), t!("display.present.fast_tip")),
+        Present::Fifo if mac => (t!("display.present.vsync_recommended"), t!("display.present.vsync_mac_tip")),
+        Present::Fifo => (t!("display.present.vsync"), t!("display.present.vsync_tip")),
+        Present::Immediate if mac => (t!("display.present.uncapped"), t!("display.present.uncapped_mac_tip")),
+        Present::Immediate => (t!("display.present.uncapped_may_tear"), t!("display.present.uncapped_tip")),
     }
 }
 
@@ -166,28 +149,11 @@ fn parse_size(text: &str) -> Option<(u32, u32)> {
 /// The HDR switch's hint and hover text on this platform: what it needs to show.
 fn hdr_text() -> (&'static str, &'static str) {
     if cfg!(target_os = "macos") {
-        (
-            "Highlights past the display's white",
-            "On a display with extended dynamic range (a MacBook Pro's, a Pro Display XDR, an HDR monitor with High \
-             Dynamic Range on in System Settings) the sun, the lamps and their glints show brighter than its white, \
-             as far as its brightness allows; the rest of the frame and the HUD show as without. Elsewhere the \
-             drive shows as without it",
-        )
+        (t!("display.hdr.hint_mac"), t!("display.hdr.tip_mac"))
     } else if cfg!(target_os = "windows") {
-        (
-            "Needs Use HDR on in Windows' display settings",
-            "On an HDR display the sun, the lamps and their glints show brighter than its white (HDR10); the rest \
-             of the frame and the HUD show as without. Turn on Use HDR in Settings, System, Display first: without \
-             it the drive shows SDR and its loading screen says so",
-        )
+        (t!("display.hdr.hint_windows"), t!("display.hdr.tip_windows"))
     } else {
-        (
-            "Needs a Wayland desktop with HDR on",
-            "On an HDR display the sun, the lamps and their glints show brighter than its white (HDR10); the rest \
-             of the frame and the HUD show as without. It needs a Wayland session with HDR on in the display \
-             settings (KDE Plasma 6, GNOME 48 or later) or gamescope, and a driver with HDR (a recent Mesa). \
-             Elsewhere (X11) the drive shows SDR and its loading screen says so",
-        )
+        (t!("display.hdr.hint_linux"), t!("display.hdr.tip_linux"))
     }
 }
 
@@ -202,7 +168,7 @@ fn nits_label(nits: u32, auto: &str) -> String {
 /// A frame cap's label.
 fn cap_label(fps: u32) -> String {
     match fps {
-        0 => "Off".into(),
+        0 => t!("common.off").into(),
         fps => format!("{fps} fps"),
     }
 }
@@ -224,7 +190,7 @@ pub(crate) fn slider(
 fn percent_slider(ui: &mut egui::Ui, value: &mut u8) {
     ui.spacing_mut().slider_width = (ui.available_width() - 70.0).clamp(100.0, 180.0);
     let number = |text: &str| match text.trim().trim_end_matches('%').trim_end() {
-        off if off.eq_ignore_ascii_case("off") => Some(0.0),
+        off if off.to_lowercase() == t!("common.off").to_lowercase() => Some(0.0),
         number => number.parse().ok(),
     };
     ui.add(
@@ -254,20 +220,16 @@ impl Form {
 
     /// The Display group: the window, its frames and HDR.
     fn display_fields(&mut self, ui: &mut egui::Ui) {
-        kit::group_label(ui, "Display", None);
+        kit::group_label(ui, t!("display.title"), None);
         kit::panel(ui, |rows| {
-            let tip = "Fills the monitor, borderless: the compositor can show the frames directly";
-            rows.switch_row("Fullscreen", None, &mut self.display.fullscreen).on_hover_text(tip);
+            let tip = t!("display.fullscreen_tip");
+            rows.switch_row(t!("display.fullscreen"), None, &mut self.display.fullscreen).on_hover_text(tip);
 
             let fullscreen = self.display.fullscreen;
-            let tip = if fullscreen {
-                "The frame's size, stretched to fill the monitor: below Native the frames are cheaper and softer, the \
-                 HUD stays sharp. One screen's only"
-            } else {
-                "The driving window's size"
-            };
+            let tip =
+                if fullscreen { t!("display.resolution_fullscreen_tip") } else { t!("display.resolution_window_tip") };
             let single = self.screen.screens() == Screens::Single;
-            row_tip(rows, "Resolution", tip, |ui| {
+            row_tip(rows, t!("display.resolution"), tip, |ui| {
                 if !fullscreen {
                     ComboBox::from_id_salt("size").height(320.0).selected_text(size_label(self.display.size)).show_ui(
                         ui,
@@ -282,8 +244,8 @@ impl Form {
                 ui.add_enabled_ui(single, |ui| {
                     let label = |size: Option<(u32, u32)>| match (size, self.monitor) {
                         (Some(size), _) => format!("{}p ({})", size.1, size_label(size)),
-                        (None, Some(monitor)) => format!("Native ({})", size_label(monitor)),
-                        (None, None) => "Native".to_owned(),
+                        (None, Some(monitor)) => t!("display.native_size", size = size_label(monitor)),
+                        (None, None) => t!("display.native").to_owned(),
                     };
                     let selected = label(self.display.fullscreen_size);
                     let mut chosen = self.display.fullscreen_size;
@@ -297,11 +259,10 @@ impl Form {
             });
 
             let (label, tip) = present_label(self.display.present);
-            row_tip(rows, "Frame rate", "How frames reach the display, and the most frames a second drawn", |ui| {
-                let tip_cap = "The most frames a second the driving window draws. Uncapped with the display's refresh \
-                               rate here keeps the lowest lag without the GPU drawing frames the display never shows";
+            row_tip(rows, t!("display.frame_rate"), t!("display.frame_rate_tip"), |ui| {
+                let tip_cap = t!("display.frame_cap_tip");
                 combo(ui, "frame cap", None, &mut self.display.max_fps, &FRAME_CAPS, |fps| match fps {
-                    0 => "No cap".into(),
+                    0 => t!("display.no_cap").into(),
                     fps => cap_label(fps),
                 })
                 .on_hover_text(tip_cap);
@@ -325,57 +286,49 @@ impl Form {
 
     /// The Camera group: the fields of view, the horizon lock, the shake and what the cockpit shows.
     fn camera_fields(&mut self, ui: &mut egui::Ui) {
-        kit::group_label(ui, "Camera", None);
+        kit::group_label(ui, t!("display.camera.title"), None);
         kit::panel(ui, |rows| {
-            let tip = "The horizontal field of view of the in-car views and the free camera; the chase view has its \
-                       own below. The pause menu's Camera page sets it too";
+            let tip = t!("display.camera.field_of_view_tip");
             match self.matched_fov() {
                 Some(fov) => {
-                    let tip =
-                        "Matched to your screen (Screen on this page): pick Manual there to set it here. Changing \
-                               it on the pause menu's Camera page also switches to Manual";
+                    let tip = t!("display.camera.field_of_view_matched_tip");
                     let mut shown = fov.round();
-                    rows.row("Field of view", |ui| {
+                    rows.row(t!("display.camera.field_of_view"), |ui| {
                         ui.add_enabled_ui(false, |ui| slider(ui, &mut shown, coords::FOV_RANGE_DEGREES, "°", tip));
                     });
                 }
-                None => rows
-                    .row("Field of view", |ui| slider(ui, &mut self.display.fov, coords::FOV_RANGE_DEGREES, "°", tip)),
+                None => rows.row(t!("display.camera.field_of_view"), |ui| {
+                    slider(ui, &mut self.display.fov, coords::FOV_RANGE_DEGREES, "°", tip)
+                }),
             }
 
-            let tip = "The horizontal field of view of the chase view (65 by default). The pause menu's Camera page \
-                       sets it too";
-            rows.row("Chase field of view", |ui| {
+            let tip = t!("display.camera.chase_field_of_view_tip");
+            rows.row(t!("display.camera.chase_field_of_view"), |ui| {
                 slider(ui, &mut self.display.chase_fov, coords::FOV_RANGE_DEGREES, "°", tip)
             });
 
             let mut cockpit = self.cockpit;
-            let lock =
-                "Keeps the cockpit, bonnet and bumper views level when the car leans and bounces. Turn it up if \
-                        you get motion sick. Off, the view is fixed to the car. The pause menu's Camera page sets it \
-                        too";
-            let shake = "How much bumps and braking throw your head around in the cockpit view. Turn it down if you \
-                         get motion sick. The pause menu's Camera page sets it too";
+            let lock = t!("display.camera.lock_to_horizon_tip");
+            let shake = t!("display.camera.shake_tip");
             let read_only = self.read_only;
             rows.disabled_if(read_only, |rows| {
-                for (label, value, tip) in
-                    [("Lock to horizon", &mut cockpit.lock, lock), ("Camera shake", &mut cockpit.shake, shake)]
-                {
+                for (label, value, tip) in [
+                    (t!("display.camera.lock_to_horizon"), &mut cockpit.lock, lock),
+                    (t!("display.camera.shake"), &mut cockpit.shake, shake),
+                ] {
                     rows.row(label, |ui| ui.scope(|ui| percent_slider(ui, value)).response).on_hover_text(tip);
                 }
             });
 
-            let tip = "What the cockpit view shows: the driver's arms on the wheel, the co-driver beside you, and the \
-                       car's steering wheel (leave it out when driving with a wheel of your own). The pause menu's \
-                       Camera page sets them too";
+            let tip = t!("display.camera.cockpit_shows_tip");
             rows.disabled_if(read_only, |rows| {
                 rows.full(|ui| {
-                    label_cell(ui, 110.0, "Cockpit shows").on_hover_text(tip);
+                    label_cell(ui, 110.0, t!("display.camera.cockpit_shows")).on_hover_text(tip);
                     ui.horizontal_wrapped(|ui| {
                         let choices = [
-                            (&mut cockpit.driver, "Driver's arms"),
-                            (&mut cockpit.codriver, "Co-driver"),
-                            (&mut cockpit.wheel, "Steering wheel"),
+                            (&mut cockpit.driver, t!("display.camera.drivers_arms")),
+                            (&mut cockpit.codriver, t!("display.camera.codriver")),
+                            (&mut cockpit.wheel, t!("display.camera.steering_wheel")),
                         ];
                         for (on, label) in choices {
                             ui.checkbox(on, label).on_hover_text(tip);
@@ -393,7 +346,7 @@ impl Form {
                 }
             }
 
-            rows.row("Cameras", |ui| self.camera_row(ui));
+            rows.row(t!("display.camera.cameras"), |ui| self.camera_row(ui));
         });
         // Before the next group when they are one above the other.
         ui.add_space(14.0);
@@ -403,26 +356,18 @@ impl Form {
     /// range follows the display's brightness by itself).
     fn hdr_rows(&mut self, rows: &mut kit::Rows) {
         let (hint, tip) = hdr_text();
-        rows.switch_row("HDR", Some(hint), &mut self.display.hdr).on_hover_text(tip);
+        rows.switch_row(t!("display.hdr.title"), Some(hint), &mut self.display.hdr).on_hover_text(tip);
         if !self.display.hdr || cfg!(target_os = "macos") {
             return;
         }
         let windows = cfg!(target_os = "windows");
         let standard = rbr_render::hdr_output::PAPER_WHITE;
         let (auto, tip) = if windows {
-            (
-                "Windows' SDR brightness".to_owned(),
-                "How bright white, the HUD and the menus show. Windows' SDR brightness (Settings, System, Display, \
-                 HDR) matches the desktop; raise it in a bright room, lower it in a dark one",
-            )
+            (t!("display.hdr.windows_brightness").to_owned(), t!("display.hdr.paper_white_windows_tip"))
         } else {
-            (
-                format!("Standard ({standard} nits)"),
-                "How bright white, the HUD and the menus show: HDR10's reference is 203 nits. Raise it in a bright \
-                 room, lower it in a dark one",
-            )
+            (t!("display.hdr.standard", nits = standard), t!("display.hdr.paper_white_tip"))
         };
-        row_tip(rows, "HDR paper white", tip, |ui| {
+        row_tip(rows, t!("display.hdr.paper_white"), tip, |ui| {
             combo(ui, "hdr paper white", None, &mut self.display.hdr_paper_white, &HDR_PAPER_WHITES, |n| {
                 nits_label(n, &auto)
             })
@@ -430,22 +375,11 @@ impl Form {
         });
         let peak = rbr_render::hdr_output::PEAK;
         let (auto, tip) = if windows {
-            (
-                "The display's".to_owned(),
-                "The brightest the display shows, where the sun and the lamps peak. Its DisplayHDR rating is a good \
-                 start (DisplayHDR 600: 600 nits). Too high and the brightest highlights clip to white, too low and \
-                 they look dull. The display's is what it tells Windows, which is sometimes wrong",
-            )
+            (t!("display.hdr.display_peak").to_owned(), t!("display.hdr.peak_windows_tip"))
         } else {
-            (
-                format!("Standard ({peak} nits)"),
-                "The brightest the display shows, where the sun and the lamps peak. Its DisplayHDR rating is a good \
-                 start (DisplayHDR 600: 600 nits). Too high and the brightest highlights clip to white, too low and \
-                 they look dull. Linux does not tell games the display's peak: the standard is HDR10's common \
-                 1000 nits, which the compositor fits to the display",
-            )
+            (t!("display.hdr.standard", nits = peak), t!("display.hdr.peak_tip"))
         };
-        row_tip(rows, "HDR peak brightness", tip, |ui| {
+        row_tip(rows, t!("display.hdr.peak"), tip, |ui| {
             combo(ui, "hdr peak", None, &mut self.display.hdr_peak, &HDR_PEAKS, |n| nits_label(n, &auto))
                 .on_hover_text(tip);
         });
@@ -457,8 +391,8 @@ impl Form {
         let Some(car) = self.car() else { return };
         let key = car.key.clone();
         let reset = ui
-            .add_enabled(!self.read_only, egui::Button::new("Reset this car's cameras"))
-            .on_hover_text("While driving: C changes the view (kept for the next drive); the pause menu's Camera moves it for this car");
+            .add_enabled(!self.read_only, egui::Button::new(t!("display.camera.reset")))
+            .on_hover_text(t!("display.camera.reset_tip"));
         if reset.clicked() {
             let mut had = false;
             let reset = self.edit_camera(|prefs| {
@@ -466,8 +400,8 @@ impl Form {
                 prefs.set_nudges(&key, [Default::default(); 4]);
             });
             self.status = match reset {
-                Ok(()) if had => format!("{}: cameras reset", car.name),
-                Ok(()) => format!("{}: cameras not adjusted", car.name),
+                Ok(()) if had => t!("display.camera.were_reset", car = car.name),
+                Ok(()) => t!("display.camera.not_adjusted", car = car.name),
                 Err(e) => e,
             };
         }

@@ -7,6 +7,7 @@ use std::process::Stdio;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use egui::RichText;
+use rbr_lang::t;
 use rbr_recording::physics::PhysicsId;
 use rbr_recording::replay::{self, value};
 use rbr_recording::{realtime, splits::Splits};
@@ -49,14 +50,14 @@ impl Entry {
             let mut input = BufReader::new(File::open(&path).map_err(|e| e.to_string())?);
             let args = args.insert(replay::read_args(&mut input)?);
             let mut magic = [0; 4];
-            input.read_exact(&mut magic).map_err(|_| "No drive frames saved yet")?;
+            input.read_exact(&mut magic).map_err(|_| t!("replays.no_frames"))?;
             if magic != realtime::LOG_MAGIC {
-                return Err("Invalid replay frame log".into());
+                return Err(t!("replays.invalid_log").into());
             }
             let mut first = [0; realtime::LOGGED_BYTES];
-            input.read_exact(&mut first).map_err(|_| "No complete drive frames saved yet")?;
+            input.read_exact(&mut first).map_err(|_| t!("replays.no_complete_frames"))?;
             if replay::DriveArgs::split(args).command.is_none() {
-                return Err("Missing the saved drive command".into());
+                return Err(t!("replays.no_command").into());
             }
             Ok::<_, String>(())
         })()
@@ -77,12 +78,9 @@ impl Entry {
     fn foreign(&self) -> Option<String> {
         match &self.physics {
             Some(physics) if physics.is_current() => None,
-            Some(physics) if physics.is_retired() => Some(format!(
-                "Recorded under {}, a retired physics; it plays on the ngp-frozen build.",
-                physics.label()
-            )),
-            Some(physics) => Some(format!("Recorded under {}, which this version does not run.", physics.label())),
-            None => Some("Its physics is unknown.".into()),
+            Some(physics) if physics.is_retired() => Some(t!("replays.retired_physics", physics = physics.label())),
+            Some(physics) => Some(t!("replays.other_physics", physics = physics.label())),
+            None => Some(t!("replays.unknown_physics").into()),
         }
     }
 
@@ -149,7 +147,7 @@ impl Replays {
                 .collect(),
             Err(e) => {
                 if e.kind() != std::io::ErrorKind::NotFound {
-                    self.message = format!("Cannot read saved drives: {e}");
+                    self.message = t!("replays.cannot_read", error = e);
                 }
                 Vec::new()
             }
@@ -175,7 +173,7 @@ impl Replays {
                 self.message.clear();
                 self.select(next, home);
             }
-            Err(e) => self.message = format!("Cannot delete the drive: {e}"),
+            Err(e) => self.message = t!("replays.cannot_delete", error = e),
         }
         self.confirm_delete = false;
     }
@@ -184,12 +182,12 @@ impl Replays {
     pub fn finished(&mut self, success: bool) {
         if let Some(job) = self.job.take() {
             self.message = match (success, job.video) {
-                (true, Some(path)) => format!("Video saved to {}", path.display()),
-                (true, None) => "Replay closed".into(),
-                (false, _) => format!(
-                    "Replay failed. {}\nLog: {}",
-                    log_tail(&job.log).lines().last().unwrap_or("See the log for details."),
-                    job.log.display()
+                (true, Some(path)) => t!("replays.video_saved", path = path.display()),
+                (true, None) => t!("replays.closed").into(),
+                (false, _) => t!(
+                    "replays.failed",
+                    reason = log_tail(&job.log).lines().last().unwrap_or(t!("replays.see_log")),
+                    log = job.log.display()
                 ),
             };
         }
@@ -234,10 +232,10 @@ fn log_tail(path: &Path) -> String {
 pub(crate) fn age(modified: SystemTime) -> String {
     let seconds = modified.elapsed().unwrap_or_default().as_secs();
     match seconds {
-        0..60 => "Just now".into(),
-        60..3600 => format!("{} min ago", seconds / 60),
-        3600..86400 => format!("{} h ago", seconds / 3600),
-        _ => format!("{} days ago", seconds / 86400),
+        0..60 => t!("replays.just_now").into(),
+        60..3600 => t!("replays.minutes_ago", count = seconds / 60),
+        3600..86400 => t!("replays.hours_ago", count = seconds / 3600),
+        _ => t!("replays.days_ago", count = seconds / 86400),
     }
 }
 
@@ -253,14 +251,14 @@ pub(crate) fn recorded_time(path: &Path) -> Option<SystemTime> {
 }
 
 fn result_text(result: Option<&Splits>) -> String {
-    let Some(result) = result else { return "No time".into() };
+    let Some(result) = result else { return t!("replays.no_time").into() };
     let time = rbr_render::hud::clock_label(f64::from(result.race_time));
     if result.retired {
-        format!("DNF at {time}")
+        t!("replays.dnf_at", time = time)
     } else if result.finished {
         time
     } else {
-        format!("Stopped at {time}")
+        t!("replays.stopped_at", time = time)
     }
 }
 
@@ -271,9 +269,9 @@ fn conditions(args: &[String]) -> (String, Option<String>) {
     let mut parts = Vec::new();
     if let Some(road) = value(viewer, "--weather").or_else(|| value(command, "--wetness")) {
         parts.push(match road {
-            "dry" => "Dry road".into(),
-            "damp" => "Damp road".into(),
-            "wet" => "Wet road".into(),
+            "dry" => t!("replays.dry_road").into(),
+            "damp" => t!("replays.damp_road").into(),
+            "wet" => t!("replays.wet_road").into(),
             _ => road.into(),
         });
     }
@@ -281,18 +279,24 @@ fn conditions(args: &[String]) -> (String, Option<String>) {
         parts.push(clouds.label().into());
     }
     if let Some(rain) = value(viewer, "--precipitation").and_then(Rain::parse) {
-        parts.push(if rain == Rain::None {
-            "No precipitation".into()
-        } else {
-            format!("{} precipitation", rain.label())
-        });
+        let falls = match rain {
+            Rain::None => t!("replays.precipitation.none"),
+            Rain::Light => t!("replays.precipitation.light"),
+            Rain::Moderate => t!("replays.precipitation.moderate"),
+            Rain::Heavy => t!("replays.precipitation.heavy"),
+        };
+        parts.push(falls.into());
     }
     if let Some(fog) = value(viewer, "--fog").filter(|v| *v != "off") {
-        parts.push(format!("{fog} fog"));
+        parts.push(match fog {
+            "light" => t!("replays.light_fog").into(),
+            "heavy" => t!("replays.heavy_fog").into(),
+            _ => t!("replays.fog", fog = fog),
+        });
     }
     let sun = || value(viewer, "--sun").and_then(crate::time_of_day::StartTime::parse).map(|s| s.label());
     let start = value(viewer, "--clock").or_else(sun).or_else(|| value(command, "--start-time"));
-    (if parts.is_empty() { "Stage defaults".into() } else { parts.join(" · ") }, start.map(str::to_owned))
+    (if parts.is_empty() { t!("replays.stage_defaults").into() } else { parts.join(" · ") }, start.map(str::to_owned))
 }
 
 /// Viewer options precede its saved live command, so replay expansion can override presentation settings.
@@ -326,9 +330,14 @@ fn split_title(title: &str) -> (&str, &str) {
     title.split_once(" · ").unwrap_or((title, ""))
 }
 
-fn camera_label(view: &str) -> String {
-    let mut chars = view.chars();
-    chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default()
+fn camera_label(view: &'static str) -> &'static str {
+    match view {
+        "cockpit" => t!("replays.camera.cockpit"),
+        "bonnet" => t!("replays.camera.bonnet"),
+        "bumper" => t!("replays.camera.bumper"),
+        "chase" => t!("replays.camera.chase"),
+        _ => view,
+    }
 }
 
 /// How a drive's stage time is coloured: dimmed unless the drive finished.
@@ -342,8 +351,10 @@ fn time_colour(entry: &Entry) -> egui::Color32 {
 
 fn penalties_text(result: Option<&Splits>) -> String {
     match result.filter(|r| r.penalties > 0.0 && r.penalties.is_finite()) {
-        Some(result) => format!("{} included", rbr_render::hud::clock_label(f64::from(result.penalties))),
-        None => "None".into(),
+        Some(result) => {
+            t!("times.penalties_included", time = rbr_render::hud::clock_label(f64::from(result.penalties)))
+        }
+        None => t!("common.none").into(),
     }
 }
 
@@ -407,11 +418,11 @@ impl Form {
             self.replays.refresh(&home);
         }
         let count = self.replays.entries.len();
-        let subtitle = if count == 1 { "1 saved drive".to_owned() } else { format!("{count} saved drives") };
-        kit::page_header(ui, "Replays", Some(&subtitle), |_| {});
+        let subtitle = t!("replays.saved_drives", count = count);
+        kit::page_header(ui, t!("nav.replays"), Some(&subtitle), |_| {});
         if self.replays.entries.is_empty() {
             kit::body(ui, |ui| {
-                ui.label("Your drives are saved here automatically after you start driving.");
+                ui.label(t!("replays.saved_here"));
                 ui.label(RichText::new(home.join("replays").display().to_string()).color(TEXT_2));
                 ui.label(&self.replays.message);
             });
@@ -419,12 +430,12 @@ impl Form {
         }
         browser::bar(ui, |ui| {
             ui.horizontal(|ui| {
-                browser::search_box(ui, "Search stage, car or conditions", &mut self.replays.query, &mut false, 280.0);
+                browser::search_box(ui, t!("replays.search"), &mut self.replays.query, &mut false, 280.0);
                 ui.add_space(8.0);
                 kit::switch(ui, &mut self.replays.finished_only);
-                ui.label(RichText::new("Finished drives only").color(TEXT_LABEL));
+                ui.label(RichText::new(t!("replays.finished_only")).color(TEXT_LABEL));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button("Refresh").clicked() {
+                    if ui.button(t!("replays.refresh")).clicked() {
                         self.replays.refresh(&home);
                     }
                 });
@@ -463,14 +474,15 @@ impl Form {
             |_| {},
         );
         let mut clicked = None;
-        let shown_text = format!("{} shown", shown.len());
-        let hints = [("↑↓", "Move"), ("↵", "Watch"), ("Del", "Delete")];
+        let shown_text = t!("replays.shown", count = shown.len());
+        let hints =
+            [("↑↓", t!("nav.move")), ("↵", t!("replays.watch")), (t!("replays.delete_key"), t!("replays.delete"))];
         browser::hint_bar(ui, &shown_text, &hints, |ui| {
             if shown.is_empty() {
                 ui.add_space(10.0);
                 ui.horizontal(|ui| {
                     ui.add_space(24.0);
-                    ui.label(RichText::new("No saved drives match this search.").color(TEXT_2));
+                    ui.label(RichText::new(t!("replays.none_match")).color(TEXT_2));
                 });
             }
             let (offset, visible) = self.replays.scroll;
@@ -543,22 +555,26 @@ impl Form {
         }
         ui.add_space(14.0);
         kit::panel(ui, |rows| {
-            rows.row("Stage time", |ui| {
+            rows.row(t!("replays.stage_time"), |ui| {
                 ui.label(
                     RichText::new(result_text(entry.result.as_ref())).font(theme::mono(12.0)).color(time_colour(entry)),
                 );
             });
-            rows.row("Conditions", |ui| {
+            rows.row(t!("conditions.title"), |ui| {
                 ui.add(egui::Label::new(&entry.conditions).truncate()).on_hover_text(&entry.conditions);
             });
-            rows.row("Recorded", |ui| {
-                let start =
-                    entry.start_time.as_ref().map_or("stage default start".to_owned(), |t| format!("{t} start"));
+            rows.row(t!("replays.recorded"), |ui| {
+                let start = entry
+                    .start_time
+                    .as_ref()
+                    .map_or(t!("replays.default_start").to_owned(), |t| t!("replays.start", time = t));
                 ui.label(format!("{} · {start}", age(entry.modified)));
             });
-            rows.row("Penalties", |ui| _ = ui.label(penalties_text(entry.result.as_ref())));
-            rows.row("Physics", |ui| _ = ui.label(entry.physics.as_ref().map_or("Unknown".into(), PhysicsId::label)));
-            rows.row("Camera", |ui| {
+            rows.row(t!("times.penalties"), |ui| _ = ui.label(penalties_text(entry.result.as_ref())));
+            rows.row(t!("physics.title"), |ui| {
+                _ = ui.label(entry.physics.as_ref().map_or(t!("replays.physics_unknown").into(), PhysicsId::label))
+            });
+            rows.row(t!("replays.camera_row"), |ui| {
                 let views = ["cockpit", "bonnet", "bumper", "chase"];
                 combo(ui, "replay-view", None, &mut self.replays.view, &views, camera_label);
             });
@@ -567,29 +583,30 @@ impl Form {
         let width = ui.available_width();
         ui.allocate_ui_with_layout(egui::vec2(width, 38.0), egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if self.replays.confirm_delete {
-                delete = ui.button("Yes, delete").clicked() || delete_key;
-                if ui.button("No").clicked() || keys.escape {
+                delete = ui.button(t!("replays.yes_delete")).clicked() || delete_key;
+                if ui.button(t!("replays.no")).clicked() || keys.escape {
                     self.replays.confirm_delete = false;
                 }
-                ui.label(RichText::new("Delete this drive?").color(TEXT_LABEL));
-            } else if ui.button("Delete").on_hover_text("Delete key").clicked() || delete_key {
+                ui.label(RichText::new(t!("replays.delete_question")).color(TEXT_LABEL));
+            } else if ui.button(t!("replays.delete")).on_hover_text(t!("replays.delete_tip")).clicked() || delete_key {
                 self.replays.confirm_delete = true;
             }
             // Watch stays shown, and Enter works, while the deletion waits for its confirmation.
-            let tip = "Enter. Replays use the game files, profile and setup from when you drove.";
-            watch = browser::drive_button(ui, "Watch replay", ready, tip).clicked() || (keys.enter && ready);
+            let tip = t!("replays.watch_tip");
+            watch =
+                browser::drive_button(ui, t!("replays.watch_replay"), ready, tip).clicked() || (keys.enter && ready);
         });
         ui.add_space(4.0);
-        kit::hint(ui, "Space pauses · R restarts · Esc closes");
+        kit::hint(ui, t!("replays.keys"));
         ui.add_space(18.0);
-        kit::group_label(ui, "Export to video", None);
+        kit::group_label(ui, t!("replays.export_to_video"), None);
         kit::panel(ui, |rows| {
-            rows.row("Quality", |ui| {
+            rows.row(t!("replays.quality"), |ui| {
                 combo(ui, "replay-fps", None, &mut self.replays.fps, &[30, 60], |fps| format!("{fps} fps"));
                 let sizes = [(1280, 720), (1920, 1080), (2560, 1440), (3840, 2160)];
                 combo(ui, "replay-size", None, &mut self.replays.size, &sizes, |(_, height)| format!("{height}p"));
             });
-            rows.row("Save to", |ui| {
+            rows.row(t!("replays.save_to"), |ui| {
                 let edit = egui::TextEdit::singleline(&mut self.replays.output).font(theme::mono(11.0));
                 ui.add(edit.desired_width(ui.available_width()));
             });
@@ -602,21 +619,21 @@ impl Form {
             let text = (ui.available_width() - 100.0).max(80.0);
             ui.allocate_ui(egui::vec2(text, 0.0), |ui| {
                 ui.set_width(text);
-                let note = "Includes game audio. Requires ffmpeg on your PATH.";
+                let note = t!("replays.export_note");
                 ui.add(egui::Label::new(RichText::new(note).size(12.0).color(TEXT_3)).wrap());
             });
-            export = ui.add_enabled(ready && !exists && mp4, egui::Button::new("Export MP4")).clicked();
+            export = ui.add_enabled(ready && !exists && mp4, egui::Button::new(t!("replays.export_mp4"))).clicked();
         });
         if exists {
-            ui.colored_label(WARN, "That file exists. Choose a new filename.");
+            ui.colored_label(WARN, t!("replays.file_exists"));
         } else if !mp4 {
-            kit::hint(ui, "Choose a filename ending in .mp4");
+            kit::hint(ui, t!("replays.needs_mp4"));
         }
         ui.add_space(12.0);
         if let Some(job) = &self.replays.job {
             ui.horizontal(|ui| {
                 ui.spinner();
-                ui.label(if job.video.is_some() { "Exporting video…" } else { "Watching replay…" });
+                ui.label(if job.video.is_some() { t!("replays.exporting") } else { t!("replays.watching") });
             });
             if job.video.is_some() {
                 if let Some(progress) = log_tail(&job.log).lines().rev().find(|line| line.starts_with("video:")) {
@@ -644,7 +661,7 @@ impl Form {
         let result = (|| {
             if let Some(video) = &video {
                 if video.exists() {
-                    return Err("Choose a new filename; that video already exists".into());
+                    return Err(t!("replays.video_exists").into());
                 }
                 if let Some(parent) = video.parent().filter(|p| !p.as_os_str().is_empty()) {
                     fs::create_dir_all(parent).map_err(|e| e.to_string())?;
@@ -663,15 +680,16 @@ impl Form {
             );
             let mut command = self.viewer_command(&args);
             command.stdout(Stdio::null()).stderr(stderr);
-            let child = command.spawn().map_err(|e| format!("Cannot start replay: {e}"))?;
+            let child = command.spawn().map_err(|e| t!("replays.cannot_start", error = e))?;
             Ok::<_, String>((child, log))
         })();
         match result {
             Ok((child, log)) => {
                 let title = self.replays.entries.iter().find(|e| e.path == path).map_or("", |e| e.title.as_str());
-                self.crash.watch(log.clone(), &format!("Replay of {title}"), true);
+                self.crash.watch(log.clone(), &t!("replays.replay_of", drive = title), true);
                 self.child = Some(child);
-                self.status = if export { "Exporting replay video" } else { "Watching replay" }.into();
+                self.status =
+                    if export { t!("replays.status_exporting") } else { t!("replays.status_watching") }.into();
                 self.replays.message.clear();
                 self.replays.job = Some(Job { video, log });
             }

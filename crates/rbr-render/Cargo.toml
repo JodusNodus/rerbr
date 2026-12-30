@@ -19,6 +19,7 @@ name = "rbr_render"
 path = "src/lib.rs"
 
 [dependencies]
+rbr-lang = { path = "../rbr-lang" }
 rbr-counters = { path = "../rbr-counters" }
 rbr-gameplay = { path = "../rbr-gameplay" }
 rbr-math = { path = "../rbr-math" }

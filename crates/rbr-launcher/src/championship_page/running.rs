@@ -120,7 +120,7 @@ impl ChampionshipPage {
         self.stage_times = times;
         if let Some(points) = points {
             ui.add_space(12.0);
-            kit::group_label(ui, "Season points", None);
+            kit::group_label(ui, t!("championship.season_points"), None);
             points_ui(ui, event, points);
         }
     }
@@ -140,22 +140,22 @@ impl ChampionshipPage {
         let mut request = None;
         match event.turn {
             Turn::Welcome { rally } => {
-                kit::group_label(ui, "The rally", None);
+                kit::group_label(ui, t!("championship.the_rally"), None);
                 self.welcome_ui(ui, event, rally);
             }
             Turn::Stage { rally, stage } => {
-                kit::group_label(ui, "Next stage", None);
+                kit::group_label(ui, t!("championship.next_stage"), None);
                 request = self.stage_ui(ui, env, event, rally, stage);
             }
             Turn::Service { .. } if rejoin(event).is_some() => {
-                kit::group_label(ui, "Service", None);
+                kit::group_label(ui, t!("championship.service"), None);
                 self.rejoin_ui(ui, event);
             }
             Turn::Service { stage, minutes, .. } => {
-                let title = format!("Service after SS{}", stage + 1);
+                let title = t!("championship.service_after", n = stage + 1);
                 let mut setup = false;
                 let strings = self.strings.as_ref();
-                kit::group_label(ui, "Service park", None);
+                kit::group_label(ui, t!("championship.service_park"), None);
                 let done = card(ui, |ui| {
                     let done = self
                         .park
@@ -174,11 +174,11 @@ impl ChampionshipPage {
                 }
             }
             Turn::RallyOver { rally } => {
-                kit::group_label(ui, "Your result", None);
+                kit::group_label(ui, t!("championship.your_result"), None);
                 self.rally_over_ui(ui, event, rally, standings);
             }
             Turn::EventOver => {
-                kit::group_label(ui, "Your result", None);
+                kit::group_label(ui, t!("championship.your_result"), None);
                 self.event_over_ui(ui, event, standings, points);
             }
         }
@@ -187,13 +187,16 @@ impl ChampionshipPage {
         }
         if !news.is_empty() {
             ui.add_space(10.0);
-            let title =
-                if matches!(event.turn, Turn::RallyOver { .. }) { "During the rally" } else { "Since your last stage" };
+            let title = if matches!(event.turn, Turn::RallyOver { .. }) {
+                t!("championship.news.during_rally")
+            } else {
+                t!("championship.news.since_last_stage")
+            };
             bulletins_ui(ui, title, news, &mut self.news_all);
         }
         if points.is_some() {
             ui.add_space(12.0);
-            kit::group_label(ui, "Calendar", None);
+            kit::group_label(ui, t!("championship.calendar"), None);
             calendar_ui(ui, event);
         }
         request
@@ -203,18 +206,17 @@ impl ChampionshipPage {
         let Some(r) = event.rallies.get(rally) else { return };
         let (surfaces, length) = surfaces_and_length(&r.stages);
         let services = r.stages.iter().filter(|s| s.service_after.is_some()).count();
-        let first = r.stages.first().map_or(String::new(), |s| format!(" · SS1 at {}", clock_hm(s.clock)));
         card(ui, |ui| {
-            card_title(ui, &format!("Welcome to {}", r.name));
-            let line = format!(
-                "{} stages · {} · {} · {services} service{}{first}",
-                r.stages.len(),
+            card_title(ui, &t!("championship.welcome", rally = r.name));
+            let mut parts = vec![
+                t!("championship.rally_stages", count = r.stages.len()),
                 km(length),
                 surfaces,
-                if services == 1 { "" } else { "s" }
-            );
-            ui.colored_label(TEXT_2, line);
-            ui.colored_label(TEXT_2, "The car starts new.");
+                t!("championship.services", count = services),
+            ];
+            parts.extend(r.stages.first().map(|s| t!("championship.first_start", time = clock_hm(s.clock))));
+            ui.colored_label(TEXT_2, parts.join(" · "));
+            ui.colored_label(TEXT_2, t!("championship.car_new"));
             if let Some(line) = title_line(event) {
                 ui.add_space(4.0);
                 ui.colored_label(WARN, line);
@@ -227,9 +229,9 @@ impl ChampionshipPage {
     fn rejoin_ui(&mut self, ui: &mut Ui, event: &Event) {
         let Some(next) = rejoin(event) else { return };
         card(ui, |ui| {
-            card_title(ui, "Super Rally");
-            ui.label(format!("The car is rebuilt at the end of the leg and restarts the next leg on SS{}.", next + 1));
-            ui.colored_label(TEXT_2, "Each stage not completed counts as its fastest time plus 10:00.");
+            card_title(ui, t!("championship.super_rally.label"));
+            ui.label(t!("championship.super_rally.rebuilt", n = next + 1));
+            ui.colored_label(TEXT_2, t!("championship.super_rally.charge"));
         });
     }
 
@@ -247,15 +249,16 @@ impl ChampionshipPage {
         let rivals = (stage > 0).then(|| rivals_line(event, rally)).flatten();
         let title = format!("SS{} · {}", stage + 1, next.stage.name);
         let facts = format!(
-            "{} · {} · {} road · starts {} ({})",
+            "{} · {} · {} · {}",
             km(next.stage.length),
             pool::surface_word(next.stage.surface),
-            road_word(next.conditions),
-            clock_hm(next.clock),
-            time_word(next.clock)
+            road_state(next.conditions),
+            t!("championship.starts", time = clock_hm(next.clock), part = time_word(next.clock))
         );
         let facts = match self.temperatures {
-            Some([air, road]) => format!("{facts} · air {air} °C, road {road} °C"),
+            Some([air, road]) => {
+                format!("{facts} · {}", t!("championship.temperatures", air = air, road = road))
+            }
             None => facts,
         };
         kit::panel(ui, |rows| {
@@ -268,12 +271,12 @@ impl ChampionshipPage {
                     ui.add_space(9.0);
                 });
             });
-            for (label, text) in [("Position", rivals), ("Start order", road)] {
+            for (label, text) in [(t!("championship.position"), rivals), (t!("championship.start_order"), road)] {
                 if let Some(text) = text {
                     row(rows, label, "", |ui| _ = ui.label(RichText::new(text).color(TEXT)));
                 }
             }
-            row(rows, "Tyres", "", |ui| {
+            row(rows, t!("championship.tyres"), "", |ui| {
                 if choosing {
                     ComboBox::from_id_salt("championship-tyre")
                         .width(200.0)
@@ -287,21 +290,22 @@ impl ChampionshipPage {
                             }
                         });
                 } else {
-                    let mut text = format!("{}, kept: no service before", physics.tyre_label(tyre));
+                    let mut text = t!("championship.tyres_kept", tyre = physics.tyre_label(tyre));
                     let [lf, rf, lr, rr] = self.next_wear().map(|w| 100.0 * w);
                     if lf + rf + lr + rr > 0.0 {
                         let (front, rear) = (0.5 * (lf + rf), 0.5 * (lr + rr));
-                        text.push_str(&format!(" · worn {front:.0} % front, {rear:.0} % rear"));
+                        let (front, rear) = (format!("{front:.0}"), format!("{rear:.0}"));
+                        text += &format!(" · {}", t!("championship.tyres_worn", front = front, rear = rear));
                     }
                     ui.label(RichText::new(text).color(TEXT_2));
                 }
             });
-            row(rows, "Setup", "", |ui| {
+            row(rows, t!("championship.setup"), "", |ui| {
                 if !choosing {
-                    ui.label(RichText::new(format!("Kept from SS{stage}")).color(TEXT_2));
+                    ui.label(RichText::new(t!("championship.setup_kept", n = stage)).color(TEXT_2));
                     return;
                 }
-                if ui.button("Edit…").clicked() {
+                if ui.button(t!("championship.edit_setup")).clicked() {
                     request = Some(Request::Setup);
                 }
                 let saved = (env.saved)(kind);
@@ -328,7 +332,7 @@ impl ChampionshipPage {
             });
         });
         if let Some(penalty) = self.run.as_ref().map(|r| r.penalty).filter(|p| *p > 0.0) {
-            ui.colored_label(ERROR, format!("Late from service: {penalty:.0} s go on this stage's time."));
+            ui.colored_label(ERROR, t!("championship.late", seconds = format_args!("{penalty:.0}")));
         }
         request
     }
@@ -392,24 +396,24 @@ impl ChampionshipPage {
         let mut request = None;
         match event.turn {
             Turn::Welcome { .. } => {
-                if ui.add(kit::primary_button("Start the rally", None)).clicked() {
+                if ui.add(kit::primary_button(t!("championship.start_rally"), None)).clicked() {
                     self.turn_done(env.here, env.profile);
                 }
             }
             Turn::Stage { stage, .. } => request = self.drive_button(ui, env, stage),
             Turn::Service { .. } => {
                 let next = rejoin(event).unwrap_or(0);
-                if ui.add(kit::primary_button(&format!("Restart on SS{}", next + 1), None)).clicked() {
+                if ui.add(kit::primary_button(&t!("championship.restart_on", n = next + 1), None)).clicked() {
                     self.turn_done(env.here, env.profile);
                 }
             }
             Turn::RallyOver { .. } => self.over_next(ui, env, event, rally),
             Turn::EventOver => {
                 ui.add_space(0.0);
-                if ui.add(kit::primary_button("New championship", None)).clicked() {
+                if ui.add(kit::primary_button(t!("championship.new"), None)).clicked() {
                     self.leave_event(env.here, env.profile);
                 }
-                ui.label(RichText::new("back to the presets").size(12.0).color(TEXT_3));
+                ui.label(RichText::new(t!("championship.back_to_presets")).size(12.0).color(TEXT_3));
             }
         }
         request
@@ -430,33 +434,31 @@ impl ChampionshipPage {
     fn footer_text(&self, event: &Event, rally: usize) -> (String, String) {
         let Some(r) = event.rallies.get(rally) else { return (String::new(), String::new()) };
         match event.turn {
-            Turn::Welcome { .. } => (format!("Welcome to {}", r.name), step(event)),
+            Turn::Welcome { .. } => (t!("championship.welcome", rally = r.name), step(event)),
             Turn::Stage { stage, .. } => match r.stages.get(stage) {
                 Some(s) => {
-                    let road = road_line(event, rally, stage)
-                        .map_or(String::new(), |l| format!(" · {}", l.split(" · ").next().unwrap_or("")));
-                    let line = format!(
-                        "{} · {} · {} road{road}",
+                    let mut parts = vec![
                         km(s.stage.length),
-                        pool::surface_word(s.stage.surface),
-                        road_word(s.conditions)
-                    );
-                    (format!("SS{} · {}", stage + 1, s.stage.name), line)
+                        pool::surface_word(s.stage.surface).to_owned(),
+                        road_state(s.conditions).to_owned(),
+                    ];
+                    parts.extend(road_place(event, rally, stage));
+                    (format!("SS{} · {}", stage + 1, s.stage.name), parts.join(" · "))
                 }
                 None => (String::new(), String::new()),
             },
-            Turn::Service { .. } => ("Super Rally".to_owned(), step(event)),
+            Turn::Service { .. } => (t!("championship.super_rally.label").to_owned(), step(event)),
             Turn::RallyOver { .. } => match event.rallies.get(rally + 1) {
                 Some(next) => {
                     let (surfaces, length) = surfaces_and_length(&next.stages);
                     (
-                        format!("Next: R{} · {}", rally + 2, next.name),
-                        format!("{surfaces} · {} · Practice first, not recorded", km(length)),
+                        t!("championship.next_rally_line", n = rally + 2, rally = next.name),
+                        format!("{surfaces} · {} · {}", km(length), t!("championship.practice_first")),
                     )
                 }
-                None => ("The last rally is over".to_owned(), "On to the final result".to_owned()),
+                None => (t!("championship.last_rally_over").to_owned(), t!("championship.on_to_result").to_owned()),
             },
-            Turn::EventOver => ("The championship is over".to_owned(), String::new()),
+            Turn::EventOver => (t!("championship.over").to_owned(), String::new()),
         }
     }
 
@@ -465,7 +467,8 @@ impl ChampionshipPage {
         let mut request = None;
         let refused = self.season_refusal(env);
         let enabled = !self.driving && env.blocker.is_none() && refused.is_none();
-        let go = ui.add_enabled(enabled, kit::primary_button(&format!("Drive SS{}", stage + 1), Some("↵")));
+        let go =
+            ui.add_enabled(enabled, kit::primary_button(&t!("championship.drive_stage", n = stage + 1), Some("↵")));
         // Enter on a focused control presses it instead.
         let enter = ui.memory(|m| m.focused().is_none()) && ui.input(|i| i.key_pressed(egui::Key::Enter));
         if go.clicked() || (enabled && enter) {
@@ -480,7 +483,7 @@ impl ChampionshipPage {
     /// Why the next stage cannot be driven: the dots beside the Drive button.
     fn drive_status(&self, ui: &mut Ui, env: &Env) {
         if self.driving {
-            crate::kit::status_dot(ui, TEXT_3, "The stage is being driven.");
+            crate::kit::status_dot(ui, TEXT_3, t!("championship.being_driven"));
         } else if let Some(issue) = env.blocker {
             crate::kit::status_dot(ui, WARN, &issue.text);
         } else if let Some(why) = self.season_refusal(env) {
@@ -497,8 +500,8 @@ impl ChampionshipPage {
     fn over_next(&mut self, ui: &mut Ui, env: &Env, event: &Event, rally: usize) {
         let next = event.rallies.get(rally + 1);
         let label = match next {
-            Some(next) => format!("Next rally: {}", next.name),
-            None => "To the final result".to_owned(),
+            Some(next) => t!("championship.next_rally", rally = next.name),
+            None => t!("championship.to_result").to_owned(),
         };
         if ui.add_enabled(!self.driving, kit::primary_button(&label, None)).clicked() {
             self.turn_done(env.here, env.profile);
@@ -513,12 +516,8 @@ impl ChampionshipPage {
         if next.is_some() {
             // The game's two trials (`S_YARD_TRIAL`, `S_STAGE_TRIAL`): practice that is not recorded.
             for (label, yard, tip) in [
-                (
-                    "Stage trial",
-                    false,
-                    "A practice drive on the next rally's first stage, on its surface; not recorded",
-                ),
-                ("Yard trial", true, "A practice drive in the yard; the championship does not record it"),
+                (t!("championship.stage_trial"), false, t!("championship.stage_trial_tip")),
+                (t!("championship.yard_trial"), true, t!("championship.yard_trial_tip")),
             ] {
                 let trial = ui.add_enabled(!self.driving && env.blocker.is_none(), egui::Button::new(label));
                 if trial.on_hover_text(tip).clicked() {
@@ -537,26 +536,27 @@ impl ChampionshipPage {
 
     /// The rally's result: where the player finished, the points, the podium and the season's fight.
     fn rally_over_ui(&mut self, ui: &mut Ui, event: &Event, rally: usize, lines: &[Standing]) {
-        let name = event.rallies.get(rally).map_or("The rally", |r| r.name.as_str());
+        let name = event.rallies.get(rally).map_or(t!("championship.the_rally"), |r| r.name.as_str());
         let out = place(lines).is_none();
         let retired = driven(event, rally).iter().rposition(|(p, _)| p.is_some_and(|p| p.retired)).filter(|_| out);
         let wins = stage_winners(event, rally);
         let mine = wins.iter().filter(|w| **w == Some(None)).count();
         card(ui, |ui| {
             match retired {
-                Some(stage) => card_title(ui, &format!("Out of {name} on SS{}", stage + 1)),
-                None => card_title(ui, &format!("{name} is over")),
+                Some(stage) => card_title(ui, &t!("championship.out_of_rally", rally = name, n = stage + 1)),
+                None => card_title(ui, &t!("championship.rally_is_over", rally = name)),
             }
             if let Some((at, of)) = place(lines) {
-                let points = lines[at - 1].points;
-                let text = format!("You finished {} of {of} · {points} points", ordinal(at));
+                let finish = t!("championship.finished", place = ordinal(at), drivers = of);
+                let points = t!("championship.points_long", count = lines[at - 1].points);
+                let text = format!("{finish} · {points}");
                 ui.label(RichText::new(text).size(15.0).family(semibold()).color(WARN));
             }
             if let Some(line) = title_line(event).filter(|_| rally + 1 < event.rallies.len()) {
                 ui.colored_label(TEXT_2, line);
             }
             if mine > 0 {
-                ui.colored_label(TEXT_2, format!("You won {mine} of the rally's {} stages.", wins.len()));
+                ui.colored_label(TEXT_2, t!("championship.stages_won", won = mine, count = wins.len()));
             }
         });
         podium_ui(ui, event, lines);
@@ -567,21 +567,27 @@ impl ChampionshipPage {
         let season = points.is_some();
         let lines = points.unwrap_or(rally);
         card(ui, |ui| {
-            card_title(ui, if season { "The season is over" } else { "The championship is over" });
+            card_title(ui, if season { t!("championship.season_over") } else { t!("championship.over") });
             if let Some(at) = lines.iter().position(|l| l.entrant.is_none()) {
                 let total = lines[at].points;
                 let text = match (at, season) {
-                    (0, true) => format!("Champion, with {total} points."),
-                    (0, false) => "You won.".to_owned(),
-                    (_, true) => format!("You finished {} of {} with {total} points.", ordinal(at + 1), lines.len()),
-                    (_, false) if lines[at].total.is_none() => "You retired.".to_owned(),
-                    (_, false) => format!("You finished {} of {}.", ordinal(at + 1), lines.len()),
+                    (0, true) => t!("championship.champion_with", count = total),
+                    (0, false) => t!("championship.you_won").to_owned(),
+                    (_, true) => {
+                        t!("championship.finished_with", place = ordinal(at + 1), drivers = lines.len(), count = total)
+                    }
+                    (_, false) if lines[at].total.is_none() => t!("championship.you_retired").to_owned(),
+                    (_, false) => t!("championship.finished_end", place = ordinal(at + 1), drivers = lines.len()),
                 };
                 ui.label(RichText::new(text).size(15.0).family(semibold()).color(WARN));
                 if let Some(winner) = lines.first().filter(|l| l.entrant.is_some()) {
-                    let by = if season { format!(", {} points", winner.points) } else { String::new() };
                     let who = driver(event, winner.entrant);
-                    ui.colored_label(TEXT_2, format!("{}: {who}{by}", if season { "Champion" } else { "Winner" }));
+                    let line = if season {
+                        t!("championship.champion_line", driver = who, count = winner.points)
+                    } else {
+                        t!("championship.winner_line", driver = who)
+                    };
+                    ui.colored_label(TEXT_2, line);
                 }
                 if season {
                     ui.colored_label(TEXT_2, record_line(&record(event, None)));
@@ -608,21 +614,27 @@ fn last_stage(event: &Event) -> Option<(usize, usize)> {
 /// The time of day a clock reads as.
 fn time_word(hours: f32) -> &'static str {
     match hours {
-        h if h < 5.5 => "night",
-        h if h < 10.0 => "morning",
-        h if h < 14.0 => "midday",
-        h if h < 17.5 => "afternoon",
-        h if h < 20.0 => "evening",
-        h if h < 21.5 => "dusk",
-        _ => "night",
+        h if h < 5.5 => t!("championship.time_of_day.night"),
+        h if h < 10.0 => t!("championship.time_of_day.morning"),
+        h if h < 14.0 => t!("championship.time_of_day.midday"),
+        h if h < 17.5 => t!("championship.time_of_day.afternoon"),
+        h if h < 20.0 => t!("championship.time_of_day.evening"),
+        h if h < 21.5 => t!("championship.time_of_day.dusk"),
+        _ => t!("championship.time_of_day.night"),
     }
+}
+
+/// The player's place in the start order: "14th on the road", none without a road order.
+fn road_place(event: &Event, rally: usize, stage: usize) -> Option<String> {
+    let at = event.start_order(rally, stage).iter().position(Option::is_none)?;
+    Some(t!("championship.road.place", place = ordinal(at + 1)))
 }
 
 /// The stage card's road line: "14th on the road · worn road", none without a road order.
 fn road_line(event: &Event, rally: usize, stage: usize) -> Option<String> {
-    let at = event.start_order(rally, stage).iter().position(Option::is_none)?;
-    let wear = ["fresh", "used", "worn"][event.road_wear(rally, stage) as usize % 3];
-    Some(format!("{} on the road · {wear} road", ordinal(at + 1)))
+    let place = road_place(event, rally, stage)?;
+    let wear = [t!("championship.road.fresh"), t!("championship.road.used"), t!("championship.road.worn")];
+    Some(format!("{place} · {}", wear[event.road_wear(rally, stage) as usize % 3]))
 }
 
 /// The bulletins' lines shown without "show all".
@@ -637,7 +649,10 @@ fn bulletins_ui(ui: &mut Ui, title: &str, news: &[String], all: &mut bool) {
             rows.full(|ui| _ = ui.add(egui::Label::new(RichText::new(line).color(TEXT_LIST)).wrap()));
         }
         if news.len() > NEWS_SHOWN {
-            rows.full(|ui| *all ^= kit::link(ui, if *all { "Show fewer" } else { "Show all" }).clicked());
+            rows.full(|ui| {
+                *all ^= kit::link(ui, if *all { t!("championship.news.fewer") } else { t!("championship.news.all") })
+                    .clicked()
+            });
         }
     });
 }
@@ -646,12 +661,12 @@ fn bulletins_ui(ui: &mut Ui, title: &str, news: &[String], all: &mut bool) {
 /// T. Moreau · 6.1 s ahead of D. Novak"; none while the player has no total.
 fn rivals_line(event: &Event, rally: usize) -> Option<String> {
     let r = rivals(&event.rally_standings(rally))?;
-    let mut parts = vec![if r.place == 1 { "Leading".to_owned() } else { ordinal(r.place) }];
+    let mut parts = vec![if r.place == 1 { t!("championship.leading").to_owned() } else { ordinal(r.place) }];
     if let Some((who, by)) = r.ahead {
-        parts.push(format!("{} behind {}", seconds(by), driver(event, who)));
+        parts.push(t!("championship.behind", gap = seconds(by), driver = driver(event, who)));
     }
     if let Some((who, by)) = r.behind {
-        parts.push(format!("{} ahead of {}", seconds(by), driver(event, who)));
+        parts.push(t!("championship.ahead", gap = seconds(by), driver = driver(event, who)));
     }
     Some(parts.join(" · "))
 }
@@ -684,10 +699,13 @@ fn podium_ui(ui: &mut Ui, event: &Event, lines: &[Standing]) {
 
 /// The player's season in a line: "2 rally wins · 4 podiums · 11 stage wins · 1 retirement".
 fn record_line(r: &Record) -> String {
-    let count = |n: usize, one: &str| format!("{n} {one}{}", if n == 1 { "" } else { "s" });
-    let mut parts = vec![count(r.wins, "rally win"), count(r.podiums, "podium"), count(r.stage_wins, "stage win")];
+    let mut parts = vec![
+        t!("championship.record.wins", count = r.wins),
+        t!("championship.record.podiums", count = r.podiums),
+        t!("championship.record.stage_wins", count = r.stage_wins),
+    ];
     if r.retirements > 0 {
-        parts.push(count(r.retirements, "retirement"));
+        parts.push(t!("championship.record.retirements", count = r.retirements));
     }
     parts.join(" · ")
 }
@@ -705,14 +723,18 @@ pub(super) fn title_line(event: &Event) -> Option<String> {
     let bonus = if event.config.power_stage { POWER_POINTS[0] } else { 0 };
     let still = left * (POINTS[0] + bonus);
     let (mine, leader) = (lines[at].points, lines[0].points);
-    let mut parts = vec![format!("{} in the season", ordinal(at + 1))];
+    let mut parts = vec![t!("championship.place_in_season", place = ordinal(at + 1))];
     if at > 0 {
-        parts.push(format!("{} pts behind {}", leader - mine, driver(event, lines[0].entrant)));
+        parts.push(t!("championship.points_behind", count = leader - mine, driver = driver(event, lines[0].entrant)));
     } else if let Some(second) = lines.get(1) {
-        parts.push(format!("{} pts ahead of {}", mine - second.points, driver(event, second.entrant)));
+        parts.push(t!(
+            "championship.points_ahead",
+            count = mine - second.points,
+            driver = driver(event, second.entrant)
+        ));
     }
     if left > 0 {
-        parts.push(format!("{still} pts still to win"));
+        parts.push(t!("championship.points_left", count = still));
     }
     Some(parts.join(" · "))
 }

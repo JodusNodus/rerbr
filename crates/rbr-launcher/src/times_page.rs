@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, UNIX_EPOCH};
 
 use egui::RichText;
+use rbr_lang::t;
 use rbr_recording::physics::PhysicsId;
 use rbr_recording::replay;
 
@@ -30,9 +31,9 @@ impl Sort {
 
     fn label(self) -> &'static str {
         match self {
-            Sort::Recent => "Recent",
-            Sort::Stage => "Stage",
-            Sort::Time => "Time",
+            Sort::Recent => t!("times.recent"),
+            Sort::Stage => t!("common.stage"),
+            Sort::Time => t!("times.time"),
         }
     }
 }
@@ -118,20 +119,22 @@ impl TimesPage {
         let mut classes: Vec<String> = self.runs.iter().map(|r| r.class.clone()).collect();
         classes.sort();
         classes.dedup();
-        let classes: Vec<(Option<String>, String)> = std::iter::once((None, "All classes".to_owned()))
-            .chain(classes.into_iter().map(|c| (Some(c.clone()), c)))
+        let classes: Vec<(Option<String>, String)> = std::iter::once((None, t!("times.all_classes").to_owned()))
+            .chain(classes.into_iter().map(|c| (Some(c.clone()), times::class_label(&c).to_owned())))
             .collect();
-        let roads: Vec<(Option<Road>, String)> = std::iter::once((None, "All roads".to_owned()))
+        let roads: Vec<(Option<Road>, String)> = std::iter::once((None, t!("times.all_roads").to_owned()))
             .chain(Road::ALL.map(|r| (Some(r), r.label().to_owned())))
             .collect();
-        let sorts: Vec<(Sort, String)> = Sort::ALL.map(|s| (s, format!("Sort: {}", s.label()))).to_vec();
-        let labels = ["Best per class", "Best per car"];
+        let sorts: Vec<(Sort, String)> = Sort::ALL.map(|s| (s, t!("times.sort", order = s.label()))).to_vec();
+        let labels = [t!("times.best_per_class"), t!("times.best_per_car")];
         const DROPS: [f32; 4] = [190.0, 112.0, 96.0, 112.0];
         let sizes = (browser::segmented_width(ui, &labels), DROPS.iter().sum::<f32>() + 4.0 * 8.0, (180.0, 300.0));
-        let (physics_text, class_text) =
-            (physics.line_label(), self.class.clone().unwrap_or_else(|| "All classes".into()));
-        let road_text = self.road.map_or("All roads", Road::label).to_owned();
-        let sort_text = format!("Sort: {}", self.sort.label());
+        let (physics_text, class_text) = (
+            physics.line_label(),
+            self.class.as_deref().map_or(t!("times.all_classes"), times::class_label).to_owned(),
+        );
+        let road_text = self.road.map_or(t!("times.all_roads"), Road::label).to_owned();
+        let sort_text = t!("times.sort", order = self.sort.label());
         let chosen = std::cell::RefCell::new(physics.clone());
         let before = (self.per_car, self.class.clone(), self.road);
         browser::filter_bar(
@@ -139,7 +142,7 @@ impl TimesPage {
             self,
             sizes,
             |s, ui, width| {
-                browser::search_box(ui, "Search stage or car", &mut s.query, &mut false, width);
+                browser::search_box(ui, t!("times.search"), &mut s.query, &mut false, width);
                 kit::segmented(ui, "times view", &mut s.per_car, &[(false, labels[0]), (true, labels[1])]);
             },
             |s, ui| {
@@ -189,12 +192,24 @@ fn times_list(
         return None;
     }
     if per_car {
-        let titles =
-            [("Car", false), ("Class", false), ("Road", false), ("Time", false), ("Runs", false), ("Age", false)];
-        browser::list_header(ui, "Stage", &CAR_COLUMNS, &titles);
+        let titles = [
+            (t!("common.car"), false),
+            (t!("common.class"), false),
+            (t!("times.road"), false),
+            (t!("times.time"), false),
+            (t!("times.runs"), false),
+            (t!("times.age"), false),
+        ];
+        browser::list_header(ui, t!("common.stage"), &CAR_COLUMNS, &titles);
     } else {
-        let titles = [("Class", false), ("Road", false), ("Time", false), ("Car", false), ("Age", false)];
-        browser::list_header(ui, "Stage", &CLASS_COLUMNS, &titles);
+        let titles = [
+            (t!("common.class"), false),
+            (t!("times.road"), false),
+            (t!("times.time"), false),
+            (t!("common.car"), false),
+            (t!("times.age"), false),
+        ];
+        browser::list_header(ui, t!("common.stage"), &CLASS_COLUMNS, &titles);
     }
     let (offset, visible) = state.scroll;
     let mut area = egui::ScrollArea::vertical().id_salt("times-list").auto_shrink([false, false]);
@@ -246,13 +261,13 @@ fn draw_row(ui: &egui::Ui, rect: egui::Rect, best: &Best, per_car: bool, (select
     let runs = best.runs.to_string();
     if per_car {
         cell(0, &run.car_name, &small, TEXT_2);
-        cell(1, &run.class, &small, TEXT_2);
+        cell(1, times::class_label(&run.class), &small, TEXT_2);
         cell(2, run.road.label(), &small, TEXT_2);
         cell(3, &clock(run.time), &theme::mono(12.0), TEXT);
         cell(4, &runs, &small, TEXT_3);
         cell(5, &age(run.recorded), &small, TEXT_3);
     } else {
-        cell(0, &run.class, &small, TEXT_2);
+        cell(0, times::class_label(&run.class), &small, TEXT_2);
         cell(1, run.road.label(), &small, TEXT_2);
         cell(2, &clock(run.time), &theme::mono(12.0), TEXT);
         cell(3, &run.car_name, &small, TEXT_2);
@@ -318,7 +333,7 @@ impl Form {
             // Read again when the page is next used if the log was just built from the replays.
             Ok(()) if self.times.loaded.as_ref() == Some(&home) => self.times.runs.extend(runs),
             Ok(()) => {}
-            Err(e) => self.status = format!("Cannot save the time: {e}"),
+            Err(e) => self.status = t!("times.cannot_save", error = e),
         }
     }
 
@@ -334,7 +349,12 @@ impl Form {
         let road =
             known.then(|| self.selection().ok()).flatten().and_then(|(_, weather)| Road::parse(weather.mat_words().1));
         let best = query::best_for(&self.times.runs, &self.drive_physics().id(), stage, &class, road)?;
-        Some(format!("Your best: {} · {} · {}", clock(best.time), best.class, best.road.label()))
+        Some(t!(
+            "times.your_best",
+            time = clock(best.time),
+            class = times::class_label(&best.class),
+            road = best.road.label()
+        ))
     }
 
     pub fn times_page(&mut self, ui: &mut egui::Ui) {
@@ -342,7 +362,7 @@ impl Form {
         let home = self.here();
         let (physics, options) = self.times.physics_options(&self.drive_physics().id());
         let runs = std::mem::take(&mut self.times.runs);
-        kit::page_header(ui, "Times", Some("Your best times, kept separately for each physics."), |_| {});
+        kit::page_header(ui, t!("nav.times"), Some(t!("times.subtitle")), |_| {});
         self.times.filter_bar(ui, &physics, &options);
         let shown = self.times.shown(&runs, &physics);
         let building = self.times.building.is_some();
@@ -360,19 +380,19 @@ impl Form {
         let selected = shown.iter().find(|b| Some(&b.key) == self.times.selected.as_ref());
         let ready = self.child.is_none() && self.readiness().is_none();
         let (mut watch, mut drive) = (None, None);
-        let text = format!("{} shown", shown.len());
+        let text = t!("times.shown", count = shown.len());
         // The same profile's runs on another line: where an empty view's times went.
         let earlier = runs.iter().filter(|r| r.physics.profile == physics.profile && r.physics.line() != physics);
         let earlier = earlier
             .max_by_key(|r| r.recorded)
             .map(|r| (r.physics.line_label(), runs.iter().filter(|o| o.physics.line() == r.physics.line()).count()));
         let empty = if building {
-            "Reading your saved drives…".to_owned()
+            t!("times.reading").to_owned()
         } else {
-            let none = format!("No times under {} yet", physics.line_label());
+            let physics = physics.line_label();
             match &earlier {
-                Some((label, count)) => format!("{none}.\n{count} earlier runs are under {label}."),
-                None => none,
+                Some((label, count)) => t!("times.none_but_earlier", physics = physics, count = count, earlier = label),
+                None => t!("times.none_yet", physics = physics),
             }
         };
         let can_drive = selected.is_some_and(|best| self.drive_target(best.run).is_some());
@@ -384,20 +404,19 @@ impl Form {
         let mut buttons = |ui: &mut egui::Ui| {
             let Some(best) = selected else { return };
             let replay = home.join("replays").join(&best.run.replay);
-            let tip = if can_drive { "Enter" } else { "The car or the stage is not installed" };
-            if browser::drive_button(ui, "Drive again", can_drive, tip).clicked() || (keys.enter && can_drive) {
+            let tip = if can_drive { t!("nav.enter_key") } else { t!("times.not_installed") };
+            if browser::drive_button(ui, t!("times.drive_again"), can_drive, tip).clicked() || (keys.enter && can_drive)
+            {
                 drive = Some(best.run.clone());
             }
             if !best.run.replay.is_empty() && replay.exists() {
                 ui.add_space(6.0);
                 let width = ui.available_width();
-                let button = egui::Button::new("Watch replay").min_size(egui::vec2(width, 30.0));
+                let button = egui::Button::new(t!("replays.watch_replay")).min_size(egui::vec2(width, 30.0));
                 // A replay plays only on the physics' exact version that drove it.
                 let response = ui.add_enabled(ready && best.run.physics.is_current(), button);
-                let response = response.on_disabled_hover_text(format!(
-                    "Recorded under {}, which this version does not run",
-                    best.run.physics.label()
-                ));
+                let response =
+                    response.on_disabled_hover_text(t!("times.other_physics", physics = best.run.physics.label()));
                 if response.clicked() {
                     watch = Some(replay);
                 }
@@ -407,7 +426,7 @@ impl Form {
         // The fixed columns leave no room for the stage beside the inspector on a narrow window: the list goes
         // above the inspector then, each scrolling on its own.
         if ui.available_width() < 900.0 {
-            browser::hint_bar(ui, &text, &[("↑↓", "Move"), ("↵", "Drive again")], |ui| {
+            browser::hint_bar(ui, &text, &[("↑↓", t!("nav.move")), ("↵", t!("times.drive_again"))], |ui| {
                 let list_h = (ui.available_height() * 0.5).clamp(160.0, 420.0);
                 clicked = times_list(&mut self.times, ui, &shown, per_car, &empty, moved, Some(list_h));
                 if shown.is_empty() {
@@ -422,7 +441,7 @@ impl Form {
             });
         } else {
             browser::inspector(ui, |ui| inspected(self, ui), buttons);
-            browser::hint_bar(ui, &text, &[("↑↓", "Move"), ("↵", "Drive again")], |ui| {
+            browser::hint_bar(ui, &text, &[("↑↓", t!("nav.move")), ("↵", t!("times.drive_again"))], |ui| {
                 clicked = times_list(&mut self.times, ui, &shown, per_car, &empty, moved, None);
             });
         }
@@ -457,33 +476,35 @@ impl Form {
     fn times_inspector(&self, ui: &mut egui::Ui, best: &Best, history: &[&Run]) {
         let run = best.run;
         let line = match &best.key.group {
-            Group::Class(class) => format!("Best in {class}, by {}", run.car_name),
-            Group::Car(_) => format!("{} · {}", run.car_name, run.class),
+            Group::Class(class) => t!("times.best_in_class", class = times::class_label(class), car = run.car_name),
+            Group::Car(_) => format!("{} · {}", run.car_name, times::class_label(&run.class)),
         };
         browser::title(ui, &run.stage_name, &line);
         ui.add_space(14.0);
         kit::panel(ui, |rows| {
-            rows.row("Stage", |ui| _ = ui.add(egui::Label::new(&run.stage_name).truncate()));
-            rows.row("Car", |ui| _ = ui.add(egui::Label::new(&run.car_name).truncate()));
-            rows.row("Class", |ui| _ = ui.label(&run.class));
-            rows.row("Road", |ui| _ = ui.label(run.road.label()));
-            rows.row("Physics", |ui| _ = ui.label(run.physics.label()));
-            rows.row("Time", |ui| _ = ui.label(RichText::new(clock(run.time)).font(theme::mono(12.0)).color(TEXT)));
-            rows.row("Penalties", |ui| {
+            rows.row(t!("common.stage"), |ui| _ = ui.add(egui::Label::new(&run.stage_name).truncate()));
+            rows.row(t!("common.car"), |ui| _ = ui.add(egui::Label::new(&run.car_name).truncate()));
+            rows.row(t!("common.class"), |ui| _ = ui.label(times::class_label(&run.class)));
+            rows.row(t!("times.road"), |ui| _ = ui.label(run.road.label()));
+            rows.row(t!("physics.title"), |ui| _ = ui.label(run.physics.label()));
+            rows.row(t!("times.time"), |ui| {
+                _ = ui.label(RichText::new(clock(run.time)).font(theme::mono(12.0)).color(TEXT))
+            });
+            rows.row(t!("times.penalties"), |ui| {
                 ui.label(if run.penalties == 0 {
-                    "None".to_owned()
+                    t!("common.none").to_owned()
                 } else {
-                    format!("{} included", clock(run.penalties))
+                    t!("times.penalties_included", time = clock(run.penalties))
                 })
             });
-            rows.row("Splits", |ui| {
+            rows.row(t!("times.splits"), |ui| {
                 let splits: Vec<String> = run.splits.iter().map(|&s| clock(s)).collect();
-                let text = if splits.is_empty() { "None".to_owned() } else { splits.join("  ") };
+                let text = if splits.is_empty() { t!("common.none").to_owned() } else { splits.join("  ") };
                 ui.add(egui::Label::new(RichText::new(text).font(theme::mono(11.0))).truncate())
             });
         });
         ui.add_space(14.0);
-        kit::group_label(ui, "Your runs", None);
+        kit::group_label(ui, t!("times.your_runs"), None);
         kit::panel(ui, |rows| {
             for run in history.iter().take(20) {
                 rows.row(&times::date(run.recorded), |ui| {
@@ -492,7 +513,7 @@ impl Form {
             }
         });
         if history.len() > 20 {
-            kit::hint(ui, &format!("and {} slower", history.len() - 20));
+            kit::hint(ui, &t!("times.and_slower", count = history.len() - 20));
         }
     }
 }

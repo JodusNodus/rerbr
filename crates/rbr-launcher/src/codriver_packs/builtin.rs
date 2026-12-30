@@ -13,8 +13,13 @@ static ZIP: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/builtin-pack.zip")
 /// The voice folder the zip carries: the install record (`Settings::builtin_pack`) that tells this pack from an
 /// earlier built-in one.
 pub const VOICE: &str = "kokoro-daniel";
-/// The voice's name on the page and in the summary (the folder and the settings keep [`VOICE`]).
+/// Who speaks it in the choices (the folder and the settings keep [`VOICE`]); [`label`] is what the player reads.
 pub const NAME: &str = "Daniel (built in)";
+
+/// The voice's name on the page and in the summary.
+pub fn label() -> &'static str {
+    rbr_lang::t!("codriver.built_in_voice")
+}
 
 /// Whether the player's folder has the pack installed.
 pub fn present(home: &Path) -> bool {

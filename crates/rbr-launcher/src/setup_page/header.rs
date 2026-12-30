@@ -5,7 +5,7 @@ use super::*;
 impl SetupPage {
     pub(super) fn model_name(&self) -> &'static str {
         if self.phys.is_some() {
-            "Experimental (Physical)"
+            t!("setup.model_physical")
         } else {
             "NGP 7"
         }
@@ -13,9 +13,9 @@ impl SetupPage {
 
     fn surface_name(&self) -> &'static str {
         match self.surface() {
-            "tarmac" => "Tarmac",
-            "snow" => "Snow",
-            _ => "Gravel",
+            "tarmac" => t!("common.tarmac"),
+            "snow" => t!("common.snow"),
+            _ => t!("common.gravel"),
         }
     }
 
@@ -34,16 +34,19 @@ impl SetupPage {
                 let went = kit::link(ui, &format!("‹ {back}")).clicked();
                 ui.add_space(2.0);
                 ui.horizontal_wrapped(|ui| {
-                    ui.label(RichText::new("Car setup").font(theme::title()).color(theme::TEXT));
+                    ui.label(RichText::new(t!("setup.title")).font(theme::title()).color(theme::TEXT));
                     ui.add_space(6.0);
                     ui.label(RichText::new(self.model_name()).color(theme::LINK));
-                    ui.label(RichText::new(format!("·  {} spec", self.surface_name())).color(theme::TEXT_LABEL));
+                    ui.label(
+                        RichText::new(format!("·  {}", t!("setup.spec", surface = self.surface_name())))
+                            .color(theme::TEXT_LABEL),
+                    );
                 });
                 ui.add_space(2.0);
                 ui.label(RichText::new(subtitle).color(theme::TEXT_2));
                 ui.add_space(10.0);
                 if let Some(e) = self.unavailable() {
-                    ui.colored_label(WARN, format!("No setup for this car — {e}"));
+                    ui.colored_label(WARN, t!("setup.unavailable", error = e));
                 } else {
                     self.controls(ui);
                 }
@@ -61,17 +64,16 @@ impl SetupPage {
         }
         let narrow = ui.available_width() < 980.0 || self.season;
         ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new("Setup").color(theme::TEXT_LABEL));
+            ui.label(RichText::new(t!("setup.setup")).color(theme::TEXT_LABEL));
             let width = (ui.available_width() - 70.0).clamp(110.0, 240.0);
             if let Some(name) = self.pick_ui(ui, "setup-open", width) {
                 self.drive_with(name.as_deref());
             }
-            if self.season && ui.button("Open championship setup").clicked() {
+            if self.season && ui.button(t!("setup.open_championship")).clicked() {
                 self.draft = self.setup;
             }
             if changed {
-                ui.colored_label(WARN, "Unsaved changes")
-                    .on_hover_text("Save your changes to use them on the next drive.");
+                ui.colored_label(WARN, t!("setup.unsaved")).on_hover_text(t!("setup.unsaved_tip"));
             }
             if !narrow {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| self.buttons(ui, changed));
@@ -86,21 +88,21 @@ impl SetupPage {
         }
         if changed && self.chosen() != self.opened.as_deref() {
             ui.horizontal_wrapped(|ui| {
-                let name = self.open_profile().map_or_else(|| DEFAULT.to_owned(), Profile::label);
-                ui.colored_label(WARN, format!("Still editing {name}"));
-                if ui.button("Keep editing").clicked() {
+                let name = self.open_profile().map_or_else(|| t!("setup.default_setup").to_owned(), Profile::label);
+                ui.colored_label(WARN, t!("setup.still_editing", name = name));
+                if ui.button(t!("setup.keep_editing")).clicked() {
                     let opened = self.opened.clone();
                     self.drive_with(opened.as_deref());
                 }
-                if ui.button("Discard changes").clicked() {
+                if ui.button(t!("setup.discard")).clicked() {
                     let chosen = self.chosen().map(str::to_owned);
                     self.open(chosen.as_deref());
                 }
             });
         } else if let Some(e) = &self.load_error {
-            let warning = format!("Using the {} default. {e}", self.surface());
+            let warning = t!("setup.using_default", surface = surface_label(self.surface()), error = e);
             ui.horizontal_wrapped(|ui| {
-                if ui.button("Retry").clicked() {
+                if ui.button(t!("setup.retry")).clicked() {
                     self.profiles = self.listed(self.surface());
                     self.drive_chosen();
                 }
@@ -108,21 +110,22 @@ impl SetupPage {
             });
         } else if let Some(p) = self.open_profile().filter(|p| !p.editable()) {
             let tip = if let Some(from) = p.away {
-                format!("Read-only setup · {from} values applied to the {} spec.", self.surface())
+                t!("setup.read_only_away", from = surface_label(from), surface = surface_label(self.surface()))
             } else {
-                "Read-only setup.".to_owned()
+                t!("setup.read_only").to_owned()
             };
-            ui.label(RichText::new(format!("{tip} Save as… creates your own copy.")).color(theme::TEXT_2));
+            ui.label(RichText::new(tip).color(theme::TEXT_2));
         }
         if self.confirm_delete {
             if let Some(profile) = self.open_profile() {
-                let question = format!("Delete “{}” from your {} setups?", profile.name, self.surface());
+                let question =
+                    t!("setup.delete_question", name = profile.name, surface = surface_label(self.surface()));
                 ui.horizontal_wrapped(|ui| {
                     ui.colored_label(WARN, question);
-                    if ui.button("Cancel").clicked() {
+                    if ui.button(t!("common.cancel")).clicked() {
                         self.confirm_delete = false;
                     }
-                    if ui.button(RichText::new("Delete setup").color(WARN)).clicked() {
+                    if ui.button(RichText::new(t!("setup.delete_setup")).color(WARN)).clicked() {
                         self.delete();
                     }
                 });
@@ -131,7 +134,7 @@ impl SetupPage {
         if self.naming {
             self.save_as(ui);
         }
-        if !self.status.is_empty() && !(changed && self.status.starts_with("saved ")) {
+        if !self.status.is_empty() && !(changed && self.status_saved) {
             ui.label(RichText::new(&self.status).color(theme::TEXT_2));
         }
     }
@@ -141,34 +144,30 @@ impl SetupPage {
         let editable = self.open_profile().is_some_and(Profile::editable);
         let primary =
             |label| egui::Button::new(RichText::new(label).color(egui::Color32::WHITE).strong()).fill(theme::ACCENT);
-        if editable
-            && ui
-                .add_enabled(changed, primary("Save"))
-                .on_hover_text("Replace this setup and use it on the next drive")
-                .clicked()
+        if editable && ui.add_enabled(changed, primary(t!("setup.save"))).on_hover_text(t!("setup.save_tip")).clicked()
         {
             if let Some(name) = self.opened.clone() {
                 self.save(&name, true);
             }
         }
-        let copy = if editable { egui::Button::new("Save as…") } else { primary("Save as…") };
-        if ui.add(copy).on_hover_text("Create a new setup and use it on the next drive").clicked() {
+        let copy = if editable { egui::Button::new(t!("setup.save_as")) } else { primary(t!("setup.save_as")) };
+        if ui.add(copy).on_hover_text(t!("setup.save_as_tip")).clicked() {
             self.naming = true;
             self.confirm_delete = false;
             self.name.clear();
             ui.memory_mut(|m| m.request_focus(egui::Id::unique("setup-name")));
         }
         if ui
-            .add_enabled(self.test_blocker.is_none(), egui::Button::new("Test drive"))
-            .on_hover_text("Drive these values on the Playground, without saving them")
+            .add_enabled(self.test_blocker.is_none(), egui::Button::new(t!("setup.test_drive")))
+            .on_hover_text(t!("setup.test_drive_tip"))
             .on_disabled_hover_text(self.test_blocker.as_deref().unwrap_or_default())
             .clicked()
         {
             self.test_clicked = true;
         }
         if ui
-            .add_enabled(changed, egui::Button::new("Revert"))
-            .on_hover_text("Undo all changes since opening this setup")
+            .add_enabled(changed, egui::Button::new(t!("setup.revert")))
+            .on_hover_text(t!("setup.revert_tip"))
             .clicked()
         {
             if let Some(page) = &mut self.phys {
@@ -181,10 +180,7 @@ impl SetupPage {
             Some(page) => page.model.as_ref().is_ok_and(|model| !model.is_default(&page.draft)),
             None => self.draft != self.default_values(),
         };
-        if ui
-            .add_enabled(differs, egui::Button::new("Reset to default"))
-            .on_hover_text("Reset the editor to the car’s values for this spec. Save to apply.")
-            .clicked()
+        if ui.add_enabled(differs, egui::Button::new(t!("setup.reset"))).on_hover_text(t!("setup.reset_tip")).clicked()
         {
             if let Some(page) = &mut self.phys {
                 if let Ok(model) = &page.model {
@@ -194,7 +190,7 @@ impl SetupPage {
                 self.draft = self.default_values();
             }
         }
-        if editable && ui.button("Delete…").clicked() {
+        if editable && ui.button(t!("setup.delete")).clicked() {
             self.naming = false;
             self.confirm_delete = true;
         }
@@ -202,26 +198,26 @@ impl SetupPage {
 
     fn save_as(&mut self, ui: &mut Ui) {
         ui.horizontal_wrapped(|ui| {
-            ui.label("New setup");
+            ui.label(t!("setup.new"));
             let edit = ui.add(
                 egui::TextEdit::singleline(&mut self.name)
                     .id(egui::Id::unique("setup-name"))
                     .desired_width(200.0)
-                    .hint_text("Setup name"),
+                    .hint_text(t!("setup.name")),
             );
             let enter = edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
             let name = valid_name(&self.name).and_then(|n| {
                 if self.profiles.iter().any(|p| p.editable() && p.name.eq_ignore_ascii_case(n)) {
-                    Err("You already have a setup with this name".to_owned())
+                    Err(t!("setup.name_taken").to_owned())
                 } else {
                     Ok(n.to_owned())
                 }
             });
-            let save = ui.add_enabled(name.is_ok(), egui::Button::new("Save and use")).clicked() || enter;
+            let save = ui.add_enabled(name.is_ok(), egui::Button::new(t!("setup.save_and_use"))).clicked() || enter;
             if let (true, Ok(name)) = (save, &name) {
                 self.save(name, false);
             }
-            if ui.button("Cancel").clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+            if ui.button(t!("common.cancel")).clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
                 self.naming = false;
             }
             if let Err(why) = name {
@@ -239,9 +235,9 @@ impl SetupPage {
     pub(super) fn pick_ui(&self, ui: &mut Ui, id: &str, width: f32) -> Option<Option<String>> {
         let chosen = self.chosen();
         let profile = self.profiles.iter().find(|p| Some(p.id.as_str()) == chosen);
-        let default = format!("{} default", self.surface_name());
+        let default = t!("setup.surface_default", surface = self.surface_name());
         let selected = match &self.load_error {
-            Some(_) => RichText::new("Default ⚠").color(WARN),
+            Some(_) => RichText::new(t!("setup.default_warning")).color(WARN),
             None => RichText::new(profile.map_or_else(|| default.clone(), Profile::label)),
         };
         let mut pick = None;
@@ -252,14 +248,17 @@ impl SetupPage {
             let mut last = None;
             for p in &self.profiles {
                 if last != Some(p.away) {
-                    let title = p.away.map_or("Saved setups".to_owned(), |s| format!("From {s}"));
+                    let title = p.away.map_or_else(
+                        || t!("setup.saved_setups").to_owned(),
+                        |s| t!("setup.from_surface", surface = surface_label(s)),
+                    );
                     ui.separator();
                     ui.label(RichText::new(title).color(theme::TEXT_2).size(12.0));
                     last = Some(p.away);
                 }
                 let item = ui.selectable_label(chosen == Some(&p.id), p.label());
                 let from = match p.source {
-                    Source::Car => "Comes with the car".to_owned(),
+                    Source::Car => t!("setup.from_car").to_owned(),
                     _ => p.path.display().to_string(),
                 };
                 if item.on_hover_text(from).clicked() {
@@ -268,10 +267,10 @@ impl SetupPage {
             }
         });
         let tip = if let Some(e) = &self.load_error {
-            format!("{e}\nUsing the {default}. Pick the default to forget the missing setup.")
+            t!("setup.load_error_tip", error = e, default = default)
         } else {
             let name = profile.map_or(default, Profile::label);
-            format!("{name} · {}\nRemembered separately for this car, spec and physics model.", self.model_name())
+            format!("{name} · {}\n{}", self.model_name(), t!("setup.remembered_tip"))
         };
         response.response.on_hover_text(tip);
         pick

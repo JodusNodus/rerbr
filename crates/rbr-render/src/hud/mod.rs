@@ -41,6 +41,7 @@ pub mod stock;
 pub mod telemetry;
 
 use model::HudView;
+use rbr_lang::t;
 
 /// The screen's height in points; one point is `height / REFERENCE_HEIGHT` pixels.
 pub const REFERENCE_HEIGHT: f32 = 720.0;
@@ -121,18 +122,18 @@ impl Part {
     }
 
     /// The part's name for the player (the pause menu's HUD page, the launcher's HUD parts).
-    pub const fn label(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
-            Part::Clock => "Stage clock",
-            Part::Progress => "Stage progress",
-            Part::Pace => "Pace note",
-            Part::Splits => "Split times",
-            Part::Dash => "Gear, speed, revs",
-            Part::Inputs => "Pedals, steering",
-            Part::Car => "Car state",
-            Part::Messages => "Messages",
-            Part::Tyres => "Tyres",
-            Part::Trace => "Input trace",
+            Part::Clock => t!("ingame.parts.clock"),
+            Part::Progress => t!("ingame.parts.progress"),
+            Part::Pace => t!("ingame.parts.pace"),
+            Part::Splits => t!("ingame.parts.splits"),
+            Part::Dash => t!("ingame.parts.dash"),
+            Part::Inputs => t!("ingame.parts.inputs"),
+            Part::Car => t!("ingame.parts.car"),
+            Part::Messages => t!("ingame.parts.messages"),
+            Part::Tyres => t!("ingame.parts.tyres"),
+            Part::Trace => t!("ingame.parts.trace"),
         }
     }
 
@@ -234,7 +235,7 @@ impl Readout {
     pub fn clock(&self) -> Clock {
         match &self.race {
             Some(race) => Clock::race(race),
-            None => Clock { title: "Drive time", time: clock_label(self.time), notes: Vec::new() },
+            None => Clock { title: t!("ingame.clock.drive_time"), time: clock_label(self.time), notes: Vec::new() },
         }
     }
 
@@ -263,12 +264,12 @@ impl Clock {
         let time = if !race.running && race.countdown > 0.0 { 0.0 } else { race.time };
         let mut notes = Vec::new();
         if race.penalties > 0.0 {
-            notes.push(("Penalties", format!("+{:.0} s", race.penalties)));
+            notes.push((t!("ingame.clock.penalties"), format!("+{:.0} s", race.penalties)));
         }
         if race.jump_start {
-            notes.push(("Jump start", "+10 s".to_owned()));
+            notes.push((t!("ingame.clock.jump_start"), "+10 s".to_owned()));
         }
-        Clock { title: "Race time", time: clock_label(f64::from(time)), notes }
+        Clock { title: t!("ingame.clock.race_time"), time: clock_label(f64::from(time)), notes }
     }
 }
 
@@ -284,20 +285,20 @@ pub fn time_label(seconds: f64) -> String {
     format!("{}:{:02}.{:02}", hundredths / 6000, hundredths / 100 % 60, hundredths % 100)
 }
 
-/// The 1.02 English texts (`bstrings.eng`) of the warnings.
-pub const WRONG_WAY: &str = "WRONG WAY";
-/// `FSWAR_1` to `FSWAR_3`, by the false starts so far.
-pub const FALSE_START_WARNINGS: [&str; 3] = [
-    "Three more false starts and you will be excluded from the rally.",
-    "This is your second false start, two more will lead to exclusion.",
-    "One more false start and you are excluded from the rally!",
-];
+/// The rally's warning after `count` false starts, in English the 1.02 texts (`bstrings.eng`'s `FSWAR_1` to `FSWAR_3`).
+pub fn false_start_warning(count: u8) -> &'static str {
+    match count {
+        0 | 1 => t!("ingame.start.first_warning"),
+        2 => t!("ingame.start.second_warning"),
+        _ => t!("ingame.start.third_warning"),
+    }
+}
 
 /// The countdown's big call: "3", "2", "1" in the last three seconds and "GO" for two seconds after the go (the
 /// countdown sounds' windows in `HUD::Update`); "Get ready!" before them (ours: the game's message names the profile).
 pub fn countdown_call(race: &RaceHud) -> Option<String> {
     if !race.running && race.countdown > 3.0 {
-        Some("Get ready!".to_owned())
+        Some(t!("ingame.start.get_ready").to_owned())
     } else if !race.running && race.countdown > 0.0 {
         Some(format!("{}", race.countdown.ceil() as u32))
     } else if race.running && race.countdown > -2.0 && !race.jump_start {

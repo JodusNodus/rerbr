@@ -4,6 +4,7 @@
 use egui::emath::Rot2;
 use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Sense, Shape, Stroke, Ui, Vec2};
 use rbr_gameplay::setup::{DiffMap, Range, MAP_POINTS};
+use rbr_lang::t;
 
 /// The front axle's colour.
 pub const FRONT: Color32 = Color32::from_rgb(95, 175, 235);
@@ -68,7 +69,13 @@ fn ghost(painter: &Painter, points: &[Pos2]) {
 /// A legend entry: its text, colour and whether its line is dashed.
 type Entry<'a> = (&'a str, Color32, bool);
 
-const AXLES_LEGEND: [Entry; 3] = [("Front", FRONT, false), ("Rear", REAR, false), ("Compared", BASE, true)];
+fn axles_legend() -> [Entry<'static>; 3] {
+    [
+        (t!("setup.row.front"), FRONT, false),
+        (t!("setup.row.rear"), REAR, false),
+        (t!("setup.chart.compared"), BASE, true),
+    ]
+}
 
 /// A diagram's card of `size`: its background and legend, and the plot inside the margins for the labels (`left` of
 /// it, `bottom` under it); `None` without room for a plot.
@@ -119,7 +126,7 @@ pub fn dampers(ui: &mut Ui, now: [Damper; 2], base: [Damper; 2], size: Vec2) {
         fast_from: positive(d.fast_from),
     };
     let (now, base) = (now.map(clamp), base.map(clamp));
-    let Some((painter, plot)) = card(ui, size, &AXLES_LEGEND, 42.0, 18.0) else { return };
+    let Some((painter, plot)) = card(ui, size, &axles_legend(), 42.0, 18.0) else { return };
     let all = || now.iter().chain(&base);
     let xmax = all().map(|d| 2.0 * d.fast_from).fold(0.5_f32, f32::max);
     // A tenth over the largest force, so no curve runs along the edge.
@@ -127,8 +134,8 @@ pub fn dampers(ui: &mut Ui, now: [Damper; 2], base: [Damper; 2], size: Vec2) {
     let shown = |f: f32| if ymax >= 1500.0 { format!("{:.1}k", f / 1000.0) } else { format!("{f:.0}") };
     let xs = [format!("-{xmax:.2}"), "0".to_owned(), format!("{xmax:.2} m/s")];
     axes(&painter, plot, Vec2::splat(0.5), xs, [shown(-ymax), "0".to_owned(), shown(ymax)]);
-    painter.text(plot.left_top() + Vec2::splat(3.0), Align2::LEFT_TOP, "bump", small(), LABEL);
-    painter.text(plot.right_top() + Vec2::new(-3.0, 3.0), Align2::RIGHT_TOP, "rebound", small(), LABEL);
+    painter.text(plot.left_top() + Vec2::splat(3.0), Align2::LEFT_TOP, t!("setup.chart.bump"), small(), LABEL);
+    painter.text(plot.right_top() + Vec2::new(-3.0, 3.0), Align2::RIGHT_TOP, t!("setup.chart.rebound"), small(), LABEL);
 
     let curve = |d: &Damper| -> Vec<Pos2> {
         (0..=64)
@@ -187,7 +194,7 @@ pub fn springs(ui: &mut Ui, now: [Spring; 2], base: [Spring; 2], size: Vec2) {
         helper_rate: positive(s.helper_rate),
     };
     let (now, base) = (now.map(clamp), base.map(clamp));
-    let Some((painter, plot)) = card(ui, size, &AXLES_LEGEND, 10.0, 36.0) else { return };
+    let Some((painter, plot)) = card(ui, size, &axles_legend(), 10.0, 36.0) else { return };
     let all = || now.iter().chain(&base);
     let scale = plot.height() / all().map(|s| s.length + s.helper_length).fold(0.1_f32, f32::max);
     let most = all().map(|s| s.rate.max(s.helper_rate)).fold(1.0_f32, f32::max);
@@ -223,7 +230,11 @@ pub fn springs(ui: &mut Ui, now: [Spring; 2], base: [Spring; 2], size: Vec2) {
         };
         let (mm, n_mm) = (|m: f32| m * 1e3, |rate: f32| rate * 1e-3);
         text(4.0, format!("{:.0} mm · {:.0} N/mm", mm(current.length), n_mm(current.rate)), colour);
-        let helper = format!("helper {:.0} mm · {:.0} N/mm", mm(current.helper_length), n_mm(current.helper_rate));
+        let helper = t!(
+            "setup.chart.helper",
+            length = format_args!("{:.0}", mm(current.helper_length)),
+            rate = format_args!("{:.0}", n_mm(current.helper_rate))
+        );
         text(18.0, helper, LABEL);
     }
 }
@@ -277,8 +288,13 @@ struct Tilt {
 /// The four wheels, the front pair over the rear, each turned `scale` times its angle: about the contact on a ground
 /// line seen from behind, about the centre seen from `above`.
 fn tilts(ui: &mut Ui, wheels: [Tilt; 4], scale: f32, above: bool, size: Vec2) {
-    const NAMES: [&str; 4] = ["LF", "RF", "LB", "RB"];
-    let Some((painter, plot)) = card(ui, size, &AXLES_LEGEND, 8.0, 8.0) else { return };
+    let names = [
+        t!("setup.chart.wheel_left_front"),
+        t!("setup.chart.wheel_right_front"),
+        t!("setup.chart.wheel_left_rear"),
+        t!("setup.chart.wheel_right_rear"),
+    ];
+    let Some((painter, plot)) = card(ui, size, &axles_legend(), 8.0, 8.0) else { return };
     let cell = plot.size() / 2.0;
     let (w, h) = ((cell.x * 0.30).clamp(14.0, 30.0), (cell.y - 26.0).max(20.0));
     for (i, tilt) in wheels.iter().enumerate() {
@@ -301,7 +317,7 @@ fn tilts(ui: &mut Ui, wheels: [Tilt; 4], scale: f32, above: bool, size: Vec2) {
         painter.add(Shape::convex_polygon(wheel(tilt.now), Color32::from_gray(45), Stroke::new(2.0, colour)));
         painter.add(Shape::convex_polygon(wheel(tilt.base), Color32::TRANSPARENT, Stroke::new(1.0, BASE)));
         painter.circle_filled(pivot, 2.0, colour);
-        let label = format!("{} {}", NAMES[i], tilt.label);
+        let label = format!("{} {}", names[i], tilt.label);
         let at = Pos2::new(contact.x, origin.y + cell.y - 11.0);
         painter.text(at, Align2::CENTER_TOP, label, small(), tilt.colour);
     }
@@ -352,10 +368,14 @@ fn point(plot: Rect, x: f32, value: f32) -> Pos2 {
 /// comparison's dashed. Each knot drags up and down by `lock`'s steps (`Range::toward`); its tooltip gives the lock
 /// in % and in Nm of the diff's `torque`. Whether a value changed.
 pub fn pedal_locks(ui: &mut Ui, map: &mut DiffMap, base: &DiffMap, lock: Range, torque: f32, size: Vec2) -> bool {
-    let legend = [("Throttle", THROTTLE, false), ("Brake", BRAKE, false), ("Compared", BASE, true)];
+    let legend = [
+        (t!("setup.chart.throttle"), THROTTLE, false),
+        (t!("setup.chart.brake"), BRAKE, false),
+        (t!("setup.chart.compared"), BASE, true),
+    ];
     let Some((painter, plot)) = card(ui, size, &legend, 42.0, 18.0) else { return false };
     let labels = |last: &str| ["0".to_owned(), "50".to_owned(), last.to_owned()];
-    axes(&painter, plot, Vec2::ZERO, labels("100 % pedal"), labels("100 %"));
+    axes(&painter, plot, Vec2::ZERO, labels(t!("setup.chart.full_pedal")), labels("100 %"));
     let points = |curve: &[f32; MAP_POINTS]| -> Vec<Pos2> {
         (0..MAP_POINTS).map(|n| point(plot, n as f32 / (MAP_POINTS - 1) as f32, curve[n])).collect()
     };
@@ -371,7 +391,11 @@ pub fn pedal_locks(ui: &mut Ui, map: &mut DiffMap, base: &DiffMap, lock: Range, 
         painter.add(Shape::line(line.clone(), Stroke::new(2.0, colour)));
         let curve = Curve { points: &line, values, compared, range: lock, colour, salt };
         changed |= knots(ui, &painter, plot, curve, |n, v| {
-            format!("{salt} {} %: lock {:.0} % ({:.0} Nm)", n * 10, v * 100.0, v * torque)
+            let (pedal, lock, torque) = (n * 10, format!("{:.0}", v * 100.0), format!("{:.0}", v * torque));
+            match salt {
+                "throttle" => t!("setup.chart.throttle_knot", pedal = pedal, lock = lock, torque = torque),
+                _ => t!("setup.chart.brake_knot", pedal = pedal, lock = lock, torque = torque),
+            }
         });
     }
     changed
@@ -380,7 +404,7 @@ pub fn pedal_locks(ui: &mut Ui, map: &mut DiffMap, base: &DiffMap, lock: Range, 
 /// A diff map's speed lock: its factor (0 to 1) at each knot's speed (m/s, shown in km/h), the comparison's dashed.
 /// Each knot's factor drags up and down by `factor`'s steps; the speeds are not dragged. Whether a value changed.
 pub fn speed_locks(ui: &mut Ui, map: &mut DiffMap, base: &DiffMap, factor: Range, size: Vec2) -> bool {
-    let legend = [("Lock factor", THROTTLE, false), ("Compared", BASE, true)];
+    let legend = [(t!("setup.chart.lock_factor"), THROTTLE, false), (t!("setup.chart.compared"), BASE, true)];
     let Some((painter, plot)) = card(ui, size, &legend, 42.0, 18.0) else { return false };
     let all = || map.speed.iter().chain(&base.speed).map(|&v| positive(v));
     let (lo, hi) = (all().fold(f32::INFINITY, f32::min), all().fold(0.0_f32, f32::max));
