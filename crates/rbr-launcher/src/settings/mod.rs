@@ -83,8 +83,8 @@ pub struct Settings {
     pub screen: Screen,
     /// The viewer writes a performance log (`viewer --perf-log`, in the player's `logs` folder).
     pub perf_log: bool,
-    /// The language of the texts (`viewer --language`).
-    pub language: &'static rbr_lang::Language,
+    /// The language picked for the texts; none follows the system's (`crate::language`).
+    pub language: Option<&'static rbr_lang::Language>,
     pub marker: MarkerSettings,
     /// The quick race's ghost (`off`, `best` or a `GhostCars` file name).
     pub ghost: GhostChoice,
@@ -331,7 +331,7 @@ impl Settings {
             quality_saved: Quality::saved(&keys),
             screen: self.screen.read(&keys),
             perf_log: keys.on_off("perf_log").unwrap_or(self.perf_log),
-            language: keys.parsed("language", rbr_lang::by_code).unwrap_or(self.language),
+            language: keys.parsed("language", rbr_lang::by_code).or(self.language),
             marker: MarkerSettings {
                 callout_distance: keys.number("callout_distance").unwrap_or(self.marker.callout_distance),
                 marker_threshold: keys.number("marker_threshold").unwrap_or(self.marker.marker_threshold),
@@ -409,7 +409,7 @@ impl Settings {
             self.screen.lines(),
             hdr,
             start_time,
-            vec![("perf_log", on_off(self.perf_log)), ("language", text(self.language.code))],
+            vec![("perf_log", on_off(self.perf_log)), ("language", self.language.map(|l| l.code.to_owned()))],
             additions,
         ];
         for (key, value) in lines.into_iter().flatten() {
@@ -574,7 +574,7 @@ mod tests {
                 matched: true,
             },
             perf_log: true,
-            language: Default::default(),
+            language: rbr_lang::by_code("es"),
             marker: MarkerSettings { callout_distance: 0.5, marker_threshold: 12.5 },
             ghost: GhostChoice::File("me_54.ghc".into()),
             install_folder: Some("/games/Richard Burns Rally".into()),
@@ -849,7 +849,7 @@ mod tests {
                 "hdr_peak = 0\n",
                 "start_time = baked\n",
                 "perf_log = on\n",
-                "language = en\n",
+                "language = es\n",
                 "grass = dense\n",
                 "windscreen = off\n",
                 "motion_blur = on\n",

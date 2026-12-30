@@ -804,9 +804,11 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
 
 ### Texts and languages
 
-What a player reads in the launcher, the HUD and the pause menu is in `crates/rbr-lang/lang/en.json`, one file per
-language (`docs/development.md`, Texts). `language` in the settings is the one in use, given to the viewer as
-`--language` when it is not English; a replay is watched in the watcher's. Still English in every language: 1.02's own
+What a player reads in the launcher, the HUD and the pause menu is in `crates/rbr-lang/lang/`, one file per language
+(`docs/development.md`, Texts): English and Spanish (neutral, *tú*; a stage is a *tramo*, a setup a *reglaje*). `language`
+in the settings is the player's pick in Settings > General; without it the texts are in the first of the system's
+preferred languages there is a file for, else English (`language.rs`). The viewer gets the one in use as `--language`
+when it is not English; a replay is watched in the watcher's. Still English in every language: 1.02's own
 string table (the school's lessons, the service park's damage words), errors made in the format and converter crates,
 the lines of a co-driver import (`content/kind/codriver.rs` parses them), season news and rally names already saved.
 A language with long words needs its pages looked at (`rerbr --screenshot`, which reports overflows): the Rally page's
