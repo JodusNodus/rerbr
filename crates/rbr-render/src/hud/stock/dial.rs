@@ -5,9 +5,10 @@
 //! [`Part::Inputs`].
 
 use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Vec2};
+use rbr_recording::car::Launch;
 
-use super::{figure, ACCENT, DIM, EMPTY, LAMP_ON, MARGIN, PANEL, TEXT};
-use crate::fonts::{medium, regular};
+use super::{figure, ACCENT, AHEAD, DIM, EMPTY, LAMP_ON, MARGIN, PANEL, RADIUS, TEXT};
+use crate::fonts::{medium, regular, semibold};
 use crate::hud::{Part, Readout};
 
 /// The rev limit the dial takes without the car's. Ours.
@@ -66,6 +67,7 @@ fn readouts(painter: &Painter, centre: Pos2, r: &Readout) {
         painter.line_segment([from, to], (1.5, if share < red { DIM } else { LAMP_ON }));
     }
 
+    launch_light(painter, centre, r.state.launch);
     let (gear, lit) = (r.gear.as_deref().unwrap_or("-"), if shift { ACCENT } else { TEXT });
     figure(painter, centre - Vec2::new(0.0, 17.0), Align2::CENTER_CENTER, gear, "", 50.0, lit);
     let (speed, unit) = r.speed_in_unit();
@@ -85,6 +87,23 @@ fn readouts(painter: &Painter, centre: Pos2, r: &Readout) {
             small(at + Vec2::new(0.0, 12.0), name);
         }
     }
+}
+
+/// Above the gear, inside the pedal arcs. Filling the outline distinguishes active from armed even without colour.
+fn launch_light(painter: &Painter, centre: Pos2, launch: Launch) {
+    let badge = Rect::from_center_size(centre - Vec2::new(0.0, 47.0), Vec2::new(54.0, 16.0));
+    let ink = match launch {
+        Launch::Off | Launch::Unreported => return,
+        Launch::Armed => {
+            painter.rect_stroke(badge, RADIUS, (1.0, ACCENT), egui::StrokeKind::Inside);
+            ACCENT
+        }
+        Launch::Active => {
+            painter.rect_filled(badge, RADIUS, AHEAD);
+            Color32::BLACK
+        }
+    };
+    painter.text(badge.center(), Align2::CENTER_CENTER, "LAUNCH", FontId::new(11.0, semibold()), ink);
 }
 
 /// The pedal arcs, each filling its quarter from the bottom up, and the steering bar.

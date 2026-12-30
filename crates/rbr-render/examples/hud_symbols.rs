@@ -1,7 +1,8 @@
 //! Draws HUD states that a live drive does not reach: `hud_symbols <out-dir>` writes `symbols.png`, every pace-note
 //! symbol (`rbr_render::hud::pace`) with its label and tag, `custom-symbols.png`, the custom co-driver's plugin-only
 //! symbols, and `countdown-<n>.png`, the countdown calls for typed race clocks (a live boot starts the car running,
-//! without the countdown). Drawn over the stage with an identity camera (`RBR_DATA`).
+//! without the countdown). `launch-{off,armed,active}.png` shows the dial during the countdown, at the shift light.
+//! Drawn over the stage with an identity camera (`RBR_DATA`).
 
 use std::error::Error;
 use std::fs;
@@ -10,6 +11,7 @@ use std::path::{Path, PathBuf};
 use egui::{Align2, Color32, FontId, Pos2, Rect, Vec2};
 use glam::Mat4;
 use rbr_formats::data::Data;
+use rbr_recording::car::Launch;
 use rbr_render::hud::model::HudView;
 use rbr_render::hud::{pace, stock, Overlay, Readout};
 use rbr_render::live::RaceHud;
@@ -74,6 +76,12 @@ fn main() -> Result<(), Box<dyn Error>> {
     })?;
     write(&out.join("custom-symbols.png"), &pixels)?;
 
+    let mut capture = |name: &str, readout: Readout| -> Result<(), Box<dyn Error>> {
+        let pixels = render(&mut renderer, |encoder, view| {
+            overlay.draw(&gpu.device, &gpu.queue, encoder, view, SIZE, &readout)
+        })?;
+        write(&out.join(format!("{name}.png")), &pixels)
+    };
     // Before the calls, each digit, and GO (the game's countdown starts at 7 s; the clock starts at GO).
     let clocks = [
         ("ready", RaceHud { countdown: 5.0, ..Default::default() }),
@@ -100,10 +108,20 @@ fn main() -> Result<(), Box<dyn Error>> {
             state: HudView::default(),
             ..Default::default()
         };
-        let pixels = render(&mut renderer, |encoder, view| {
-            overlay.draw(&gpu.device, &gpu.queue, encoder, view, SIZE, &readout)
-        })?;
-        write(&out.join(format!("countdown-{name}.png")), &pixels)?;
+        capture(&format!("countdown-{name}"), readout)?;
+    }
+    for (name, launch) in [("off", Launch::Off), ("armed", Launch::Armed), ("active", Launch::Active)] {
+        let readout = Readout {
+            gear: Some("1".into()),
+            rpm: Some(6100.0),
+            throttle: 1.0,
+            clutch: 1.0,
+            handbrake: 1.0,
+            race: Some(RaceHud { countdown: 1.5, ..Default::default() }),
+            state: HudView { launch, boost: Some(125_000.0), water: Some(92.0), ..Default::default() },
+            ..Default::default()
+        };
+        capture(&format!("launch-{name}"), readout)?;
     }
     Ok(())
 }

@@ -1169,6 +1169,7 @@ fn the_physical_car_s_call_for_help_raises_the_flip_spectators_words() {
             previous = now;
         }
         assert_eq!(assist(&last).countdown, 0.0, "placed");
+        assert_eq!(car(&last).launch, rbr_recording::car::Launch::Off, "assistance is not a new start");
         assert!(live.penalties > 0.0, "no penalty");
     });
 }
@@ -2579,6 +2580,7 @@ fn a_school_lesson_runs_on_the_physical_car_to_its_verdict() {
     for lesson in [0, 2] {
         let fiesta = Fiesta { school: Some(lesson), aids: true, ..Fiesta::default() };
         with_fiesta_live(fiesta, None, None, move |live| {
+            assert_eq!(live.car().launch, rbr_recording::car::Launch::Off, "no countdown at school");
             let end = drive_lesson(live, lesson, 60_000);
             eprintln!("lesson {lesson}: {}", end.line());
             assert_eq!(end.state, State::Ended, "lesson {lesson} ended in {} steps", end.steps);
@@ -2839,6 +2841,7 @@ fn a_circuit_session_completes_laps_on_the_physical_car() {
     with_fiesta_live(fiesta, None, None, |live| {
         live.pace(f64::from(rbr_recording::STEP_SECONDS));
         assert!(live.laps().is_some(), "the circuit session boots");
+        assert_eq!(live.car().launch, rbr_recording::car::Launch::Off, "no stage start on a circuit");
         let mut pilot = crate::autopilot::Pilot::new("autopilot", live.stage, live).unwrap();
         let mut last = None;
         let mut events = Vec::new();
@@ -2940,6 +2943,7 @@ fn a_championship_stage_on_the_physical_car_carries_its_damage_through_a_service
         let seen = std::sync::Arc::new(std::sync::Mutex::new(None));
         let sink = seen.clone();
         with_fiesta_live(rally(Some(file)), None, None, move |live| {
+            assert_eq!(live.car().launch, rbr_recording::car::Launch::Armed, "settled on carried damage");
             let damage = live.physical().unwrap().damage().unwrap();
             // The zones, the floats and every part's level are the words that came in (a status word of the tail, the
             // stage's end, is not).

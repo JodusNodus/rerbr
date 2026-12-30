@@ -69,6 +69,7 @@ pub fn run(
     let mut world = pad::Pad(tag);
     car.place(placed_pose(&car));
     car.settle(STEP, &mut world, 2.0);
+    car.set_launch_armed(true);
     *logs.borrow_mut() = Default::default();
     let trace = run_pad(&mut car, &mut world, STEP, man, 0.0);
     if !trace.all.iter().any(|s| s.since.is_some_and(|t| t >= 0.0)) {

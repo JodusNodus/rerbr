@@ -221,7 +221,8 @@ cars' road and wind too; the tyre loops added it again, as loud as the engine fr
   driver lifts to brake (`lifts.py`, only where the engine's lines are clear), our four drives lost 3, now 1. Not all the way, as a camera that
   levels its gain may hide some of it. The four are now 0 to 0.5 LU under the game's sound.
 - The limiter (`mixer/cuts.rs`): our engine model drops single firings over the last 200 rpm (`rbr_engine::ecu::LIMITER_RANGE`) and at
-  0.6 of the limit on a turbo car's launch, while the loops held a steady note (the Sierra's start: 3 s of it). The same share of
+  0.6 of the limit during launch control. From Physical 0.1.63 only CAR1's active mode selects the lower limit.
+  NGP and older records keep the estimate from turbo, speed and rpm. The same share of
   firings is now taken out of our loops (at most 0.75), by the rule, not the model's own count; another's bank has its own limiter.
   No recording holds a limiter long enough to measure (11 cabins).
 - The roadside sends the engine back (`mixer/mod.rs` `ECHO`; the probe and taps: "Engine" below), a wall within 5 m 11 dB under the engine and heard up to 2 kHz: beside

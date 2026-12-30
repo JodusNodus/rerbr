@@ -143,6 +143,7 @@ pub fn drive_physical(
     // car with: it works the clutch only in its launch law and has no restart for a stalled engine (its NGP stall
     // logic is off for this car), which a car with a stall rule needs once the engine dies in gear.
     car.set_aids(aids::Settings { clutch_help: true, auto_gears: false });
+    car.car.set_launch_armed(live.stage_start_pending());
     let (line, line_values) = stage.line();
     let mut driver = Driver::new(line, line_values.to_vec(), top, None)
         .with_step(step_s)

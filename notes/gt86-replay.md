@@ -9,6 +9,8 @@ its tyres' temperatures against the logged ones; and two historic race cars, on 
 published CG height, weight split, tracks, ratios and steering ratio, and a published vehicle model on the same logs to
 compare with. A road car on track tyres on tarmac: it says nothing of loose ground or rally tyres.
 
+The [Fuji pressure check](part-throttle.md#electronic-throttle-on-a-road-car) uses measured pedal, plate and manifold pressure separately from the yaw replay.
+
 ## Method
 
 - 41 dry sessions, 14 days, 4,128 turns, 2025-06 to 2026-01, four named tyres and unnamed ones; one engine, before the crash of 2026-04-06.

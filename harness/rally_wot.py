@@ -8,7 +8,11 @@ lifts, sideslip, wheel slip, the pedal map.
   python3 -I -B harness/rally_wot.py lift DIR|TRACE...
   python3 -I -B harness/rally_wot.py sideslip DIR|REPLAY_TRACE...
   python3 -I -B harness/rally_wot.py slip DIR|TRACE... --cda M2 [--mass KG] [--rho R]
-  python3 -I -B harness/rally_wot.py pedal DIR...
+  python3 -I -B harness/rally_wot.py pedal DIR... [--model CAR.csv]
+
+`pedal --model`: compare with one part_load --csv car at the observed rpm and throttle. Restrict the
+comparison to the interval between a drive's first and last sustained pulls to reduce road-section contamination.
+The original reference bins and full-file table stay the same. See notes/part-throttle.md.
 
 `fetch` asks the WRC's archive (webappsdata.wrc.com, the source of RallyDataJunkie's files) for the YEAR season's
 event whose name contains EVENT and writes every stage's merged telemetry to OUT_DIR as
@@ -517,35 +521,163 @@ def slip(args):
               for c in (deep[(deep[:, 0] >= a) & (deep[:, 0] < b), 1] for a, b in zip(BANDS, BANDS[1:]))))
 
 
+def pedal_map(path, *, by_plate=False):
+    """Interpolate the torque share between overrun and full power, each at the observed rpm."""
+    grid = {}
+    with open(path, newline="") as handle:
+        for row in csv.DictReader(handle):
+            rpm, pedal = float(row["rpm"]), float(row["pedal_pct"])
+            if by_plate:
+                pedal = 100 * float(row["plate"])
+            if pedal in grid.setdefault(rpm, {}):
+                raise ValueError(f"{path}: supply one car with distinct pedal and plate positions")
+            grid[rpm][pedal] = float(row["held_nm"])
+    speeds = sorted(grid)
+    if not speeds:
+        raise ValueError(f"{path}: empty torque map")
+    ratios = {}
+    for rpm, torques in grid.items():
+        if 0 not in torques or 100 not in torques or torques[100] <= torques[0]:
+            raise ValueError(f"{path}: missing or reversed endpoints at {rpm} rpm")
+        span = torques[100] - torques[0]
+        pedals = sorted(torques)
+        ratios[rpm] = (pedals, [(torques[p] - torques[0]) / span for p in pedals])
+
+    def prediction(rpm, pedal):
+        i = bisect.bisect_left(speeds, rpm)
+        if i == len(speeds) or rpm < speeds[0]:
+            return None
+        bounds = speeds[i:i+1] if speeds[i] == rpm else speeds[i-1:i+1]
+        return np.interp(rpm, bounds, [np.interp(pedal, *ratios[n]) for n in bounds])
+
+    return prediction
+
+
+def compare_pedal(path, points):
+    """Match each observation before averaging. A file is one driver on one stage."""
+    prediction = pedal_map(path)
+    # At steady load above the idle band, the electronic boost aim also follows the plate target.
+    # Looking up by plate approximates a 1:1 table while keeping the same boost control.
+    direct = pedal_map(path, by_plate=True)
+    print("Between sustained pulls, 5500–7499 rpm. Sample means, 90% bootstrap over drives, endpoints fixed.")
+    for lo, hi in [(5, 25), (25, 45), (45, 65), (65, 75), (75, 95), (25, 75)]:
+        drives = {}
+        for file, rpm, pct, observed in points:
+            if not (5500 <= rpm < 7500 and lo <= pct < hi):
+                continue
+            model = prediction(rpm, pct)
+            if model is not None:
+                drives.setdefault(file, []).append((observed, model, pct / 100, direct(rpm, pct)))
+        if not drives:
+            print(f"  [{lo:2},{hi:2})% no matched samples")
+            continue
+        sums = np.array([np.sum(v, axis=0) for v in drives.values()])
+        counts = np.array([len(v) for v in drives.values()])
+        real, model, linear, one_to_one = sums.sum(axis=0) / counts.sum()
+        obs, pred, raw, plate = np.concatenate(list(drives.values())).T
+        mae = np.mean(abs(obs - pred))
+        linear_mae = np.mean(abs(obs - raw))
+        rng = np.random.default_rng(1)
+        draws = rng.integers(len(counts), size=(2000, len(counts)))
+
+        def interval(totals):
+            values = totals[draws].sum(axis=1) / counts[draws].sum(axis=1)
+            low, high = np.percentile(values, (5, 95))
+            return f"({low:+.3f} to {high:+.3f})"
+
+        bias = interval(sums[:, 0] - sums[:, 1])
+        def paired(other):
+            delta = abs(obs - pred) - abs(obs - other)
+            return interval(np.add.reduceat(delta, np.r_[0, counts.cumsum()[:-1]]))
+
+        print(f"  [{lo:2},{hi:2})% {len(drives):3} drives {counts.sum():4} samples: "
+              f"observed {real:.3f}, model {model:.3f}, linear {linear:.3f}, 1:1 plate {one_to_one:.3f}, "
+              f"observed minus model {real-model:+.3f} {bias}, "
+              f"MAE model {mae:.3f}, linear {linear_mae:.3f}, 1:1 plate {np.mean(abs(obs-plate)):.3f}, "
+              f"MAE model minus linear {mae-linear_mae:+.3f} {paired(raw)}, "
+              f"minus 1:1 plate {mae-np.mean(abs(obs-plate)):+.3f} {paired(plate)}")
+
+
+def pedal_crossings(rows, t, first, last):
+    """Does the log resolve a hold near the simulated anti-lag exit? Count crossings, not drivers."""
+    total = brief = long = 0
+    for i in range(max(first, 1), last):
+        prev, r = rows[i-1:i+1]
+        if not (2 <= r["gear"] <= 5 and r["v"] >= 50 and 4500 <= r["rpm"] < 7500 and not r["brk"]):
+            continue
+        if not (prev["thr"] < 10 <= r["thr"] and t[i] - t[i-1] <= 0.21 and prev["gear"] == r["gear"]):
+            continue
+        if not any(w["thr"] >= 30 for w in rows[bisect.bisect_left(t, t[i] - 3):i]):
+            continue
+        total += 1
+        if r["thr"] > 11:
+            continue
+        j = i + 1
+        while (j <= last and rows[j]["gear"] == r["gear"] and not rows[j]["brk"]
+               and 9 <= rows[j]["thr"] <= 11 and t[j] - t[j-1] <= 0.21):
+            j += 1
+        duration = t[j-1] - t[i]
+        brief += duration >= 0.195
+        long += duration >= 0.995
+    return total, brief, long
+
+
 def pedal(args):
     shut, wide, part = {}, {}, []
+    stages = {}
+    low_rpm = low_in_stage = low_after = 0
+    crossings = np.zeros(3, dtype=int)
     files = [p for d in args.paths for p in sorted(glob.glob(os.path.join(d, "df_telemetrymergeddata_*.csv")))]
     for n, path in enumerate(files):
         rows = load_telemetry(path)
         t = [r["t"] for r in rows]
+        pulls, low = [], []
         for i, r in enumerate(rows):
+            if not 2 <= r["gear"] <= 5 or r["v"] < 30 or abs(r["lat"]) > 1:
+                continue
             win = rows[bisect.bisect_left(t, r["t"] - 0.62):i + 1]
             thr = [w["thr"] for w in win]
-            if (not 3 <= r["gear"] <= 5 or r["v"] < 70 or r["rpm"] < 4000 or abs(r["lat"]) > 0.5
-                    or r["t"] - win[0]["t"] < 0.45 or max(b["t"] - a["t"] for a, b in zip(win, win[1:])) > 0.35
+            if (r["t"] - win[0]["t"] < 0.45 or max(b["t"] - a["t"] for a, b in zip(win, win[1:])) > 0.35
                     or max(thr) - min(thr) > 6 or any(w["gear"] != r["gear"] or w["brk"] > 0 for w in win)):
+                continue
+            if r["thr"] >= 97 and r["v"] > 80 and 1800 < r["rpm"] < 8700:
+                pulls.append(i)
+            if abs(r["lat"]) > 0.5:
+                continue
+            if 2000 <= r["rpm"] < 4000 and 5 <= r["thr"] < 95:
+                low.append(i)
+            if r["gear"] < 3 or r["v"] < 70 or r["rpm"] < 4000:
                 continue
             if r["thr"] < 3:
                 shut.setdefault(r["gear"], []).append(r["long"])
             elif r["thr"] >= 97:
                 wide.setdefault((r["gear"], r["rpm"] // 250), []).append(r["long"])
             elif 5 <= r["thr"] < 95:
-                part.append((n, i, int(r["thr"] + 5) // 10 * 10, r["gear"], r["rpm"], r["long"]))
+                part.append((n, i, r["thr"], r["gear"], r["rpm"], r["long"]))
+        low_rpm += len(low)
+        if pulls:
+            stages[n] = (pulls[0], pulls[-1])
+            if args.model:
+                crossings += pedal_crossings(rows, t, *stages[n])
+            low_after += sum(i > pulls[-1] for i in low)
+            low_in_stage += sum(pulls[0] <= i <= pulls[-1] for i in low)
     shut = {k: statistics.fmean(v) for k, v in shut.items() if len(v) >= 40}
     wide = {k: statistics.fmean(v) for k, v in wide.items() if len(v) >= 40}
     runs, last = {}, {}
-    for n, i, band, gear, rpm, g in part:
+    matched = []
+    for n, i, pct, gear, rpm, g in part:
+        band = int(pct + 5) // 10 * 10
         if gear not in shut or (gear, rpm // 250) not in wide:
+            continue
+        if wide[gear, rpm // 250] <= shut[gear]:
             continue
         if band not in last or last[band][0] != n or i - last[band][1] > 3:
             runs.setdefault(band, []).append([])
         last[band] = (n, i)
-        runs[band][-1].append((g - shut[gear]) / (wide[gear, rpm // 250] - shut[gear]))
+        share = (g - shut[gear]) / (wide[gear, rpm // 250] - shut[gear])
+        runs[band][-1].append(share)
+        if n in stages and stages[n][0] <= i <= stages[n][1]:
+            matched.append((n, rpm, pct, share))
     print(f"{len(files)} drives; throttle shut, g: " + ", ".join(f"gear {k} {v:+.3f}" for k, v in sorted(shut.items())))
     print("throttle %: share of the range from shut to open, +- its standard error (runs, samples)")
     for band, r in sorted(runs.items()):
@@ -553,6 +685,12 @@ def pedal(args):
             means = [statistics.fmean(x) for x in r]
             print(f"  {band:2d}: {sum(map(sum, r)) / sum(map(len, r)):.2f} +- "
                   f"{statistics.stdev(means) / len(means) ** 0.5:.2f} ({len(r)}, {sum(map(len, r))})")
+
+    if args.model:
+        print(f"2000–3999 rpm, gears 2–5, >=30 km/h, 5–94%: {low_in_stage}/{low_rpm} samples between pulls, {low_after} after")
+        total, brief, long = crossings
+        print(f"4500–7499 rpm, {total} rises across 10%, held at 9–11% for 0.2 s: {brief}, for 1 s: {long}")
+        compare_pedal(args.model, matched)
 
 
 def main():
@@ -569,6 +707,7 @@ def main():
         p.add_argument("--mass", type=float, default=1390.0)
         p.add_argument("--rho", type=float, default=1.17)
     p.add_argument("--crr", type=float, default=0.015)
+    sub.choices["pedal"].add_argument("--model")
     sub.choices["slip"].add_argument("--cda", type=float, required=True)
     args = parser.parse_args()
     {"fetch": fetch, "launch": launch, "lift": lift, "sideslip": sideslip, "table": table, "slip": slip,
