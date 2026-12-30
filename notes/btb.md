@@ -22,6 +22,8 @@ builders, `ksh` the collision meshes, `ids` the RSF stage ids, `xfile`/`xform` t
   `SpecularPower`/`SpecularColor` with decimal commas, texture paths (absolute author paths the game never reads).
 - `mat.ini` `[MAPS]` count and `[MAP<i>]` `data0..data15` rows of 16 cells (values fit `u8`).
 - `pacenotes.ini` `[PACENOTES]` count and `[P<i>]` type, distance, flag; five folders hold more `[P<i>]` than `count`.
+- `people.ini` `[PEOPLE]` (ReRBR's own file, converted stages only): `count` and `K<i>=role, x, y, z, u, v`, the role `spectator`, `marshal` or
+  `photographer`, the feet as `driveline.ini` has its points and where the figure looks on the plan (`rbr_btb::people`).
 - Numbers are written with the author's locale (`LODOut=2679,576`, `SpecularColor=0,4235294,...`), but the plugin
   reads them in the C locale (`FUN_10008bc0`): `colBox` and `sunDirection` with `sscanf("%f, %f, %f")`, `LODIn`,
   `LODOut` and `distance` with `sscanf("%f")`, so commas separate: `colBox=0,15, 1, 0,15` is (0, 15, 1)
