@@ -118,6 +118,8 @@ pub struct Look {
     /// The layers its vertices or a mask of its own mix.
     pub mixture: Option<Mixture>,
     pub transparent: bool,
+    /// It is cut out where its alpha is under this, and has no half-clear parts.
+    pub clip: Option<f32>,
     /// Its faces are not seen from behind: a wall to be seen from both sides has them twice.
     pub one_sided: bool,
     /// It needs its own shader to make sense: a card that shows the view of a tree its shader picks.
@@ -290,6 +292,7 @@ impl Look {
             ground,
             mixture,
             transparent: m.blend != Blend::Opaque,
+            clip: (m.blend == Blend::Masked).then_some(m.clip as f32),
             one_sided: !m.two_sided,
             hidden: m.root.ends_with("/M_Impostor"),
             person: m.root.ends_with("/M_MASTER_Character"),
@@ -319,7 +322,7 @@ impl Look {
             None => None,
         };
         let plain = self.tone.plain() && hue.is_none() && !texture.raw;
-        if let Some(dds) = texture.dds().filter(|_| plain && mask.is_none()) {
+        if let Some(dds) = texture.dds().filter(|_| plain && mask.is_none() && self.clip.is_none()) {
             return Ok(Some(dds));
         }
         let mut rgba = texture.rgba();
@@ -336,6 +339,10 @@ impl Look {
         if let Some(mask) = mask {
             set_alpha(&mut rgba, texture.width, &mask, |texel| texel[0]);
         }
+        if let Some(clip) = self.clip {
+            rgba.chunks_exact_mut(4).for_each(|p| p[3] = cut(p[3], clip));
+            return Ok(Some(rbr_image::encode_cut(texture.width, texture.height, rgba)));
+        }
         Ok(Some(rbr_image::encode(self.transparent, texture.width, texture.height, rgba)))
     }
 
@@ -346,6 +353,14 @@ impl Look {
             None => Ok(None),
         }
     }
+}
+
+/// The alpha of a texel of a material cut out under `clip`, for a renderer that cuts at half: a steep edge there. With the
+/// texture's own soft one the renderer takes leaves for glass, which has no depth, and draws the haze of what is behind
+/// them over them.
+fn cut(alpha: u8, clip: f32) -> u8 {
+    const STEEP: f32 = 8.;
+    ((f32::from(alpha) / 255. - clip) * STEEP + 0.5).mul_add(255., 0.5).clamp(0., 255.) as u8
 }
 
 /// A normal map's `.dds`, red and green x and y; `None` for a flat one.
@@ -418,6 +433,22 @@ mod tests {
             let (gain, saturation) = if props { ([0.75, 0.375, 0.], 0.) } else { ([0.; 3], 0.75) };
             assert_eq!((tone.gain, tone.saturation, tone.contrast), (gain, saturation, 0.9), "{colour}");
         }
+    }
+
+    #[test]
+    fn leaves_with_a_soft_edge_are_cut_out() {
+        use rbr_btb::scene::{alpha, Alpha};
+        // A leaf that thins out over most of its card.
+        let soft = |x: i32, y: i32| (255. - 4. * f64::from(x * x + y * y).sqrt()).max(0.) as u8;
+        let card = |value: &dyn Fn(u8) -> u8| -> Vec<u8> {
+            let texels = (-64..64).flat_map(|y| (-64..64).map(move |x| [90, 120, 40, soft(x, y)]));
+            let rgba = texels.flat_map(|[r, g, b, a]| [r, g, b, value(a)]).collect();
+            rbr_image::encode(true, 128, 128, rgba)
+        };
+        assert_eq!(alpha(&card(&|a| a)), Alpha::Translucent);
+        assert_eq!(alpha(&card(&|a| cut(a, 0.3333))), Alpha::Cutout);
+        // Kept where the game keeps it.
+        assert!(cut(86, 0.3333) > 127 && cut(84, 0.3333) < 128);
     }
 
     #[test]

@@ -1318,25 +1318,9 @@ fn keep_coverage(mut bytes: Vec<u8>, width: usize, height: usize) -> Vec<u8> {
         })
         .collect();
     let mut at = bytes.len() - sizes.iter().sum::<usize>();
-    let passing = |level: &[u8], scale: f32| {
-        let cut = f32::from(OBJECT_ALPHA_REF);
-        level.chunks_exact(4).filter(|t| f32::from(t[3]) * scale > cut).count() as f32 / (level.len() / 4) as f32
-    };
-    let top = passing(&bytes[at..at + sizes[0]], 1.0);
+    let top = rbr_image::coverage(&bytes[at..at + sizes[0]], OBJECT_ALPHA_REF);
     for &size in &sizes {
-        let level = &mut bytes[at..at + size];
-        let (mut low, mut high) = (0.1f32, 8.0f32);
-        for _ in 0..20 {
-            let mid = (low + high) * 0.5;
-            if passing(level, mid) < top {
-                low = mid;
-            } else {
-                high = mid;
-            }
-        }
-        for texel in level.chunks_exact_mut(4) {
-            texel[3] = (f32::from(texel[3]) * high).min(255.0) as u8;
-        }
+        rbr_image::keep_coverage(&mut bytes[at..at + size], top, OBJECT_ALPHA_REF);
         at += size;
     }
     bytes
