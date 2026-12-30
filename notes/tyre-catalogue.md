@@ -181,9 +181,12 @@ and weather (ours: "Stage temperatures" below, with the start's).
 (`tread::Params::on_stage`), the brakes and the engine's cooling (`Car::set_air`), and since 0.1.48 the engine's power and
 the aero; the closeness tests keep 20 °C and tyres at their type's reference.
 
-- **Start** (user, 2026-12-23): 35 °C, the WRC's limit (2026 Sporting Regulations 13.1.3, heating devices above 35 °C
-  prohibited); the launcher's Tyre warmers row also has 60 °C and Cold (the air's). Never under the air's. A championship, a
-  lesson and the setup page's test drive start at 35.
+- **Start** (user, 2026-12-23). The default is 35 °C. Both the [WRC](https://www.fia.com/system/files/documents/2026_wrc_sr_2026_published_25_november_2025.pdf#page=26)
+  and [regional rally rules](https://www.fia.com/system/files/documents/251210_2026_fia_regional_rally_sporting_regulations.pdf#page=22)
+  limit artificial tyre and rim heating to 35 °C (2026, art. 13.1.3). The launcher also offers Cold
+  (ambient) and 60 °C in Rally and Circuit. A start is never cooler than the air. Championships and the
+  setup page's test drive use 35 °C. Rally school uses 60 °C to preserve lesson times
+  (`boot::SCHOOL_TYRE_TEMP`, user decision 2026-12-24). The start pressure is set after warming.
 - **Air** (`rbr-launcher` `air.rs`): the climate of the stage's nearest rally region (NASA POWER normals 2001-2025, a yearly
   cosine within 2.5 °C of every month but Mexico's), by the date and hour the sun is drawn at; heavy cloud or a damp road
   halves the day's range (G); a snow stage -2 °C at most (G). Or set by hand on the Drive page.
@@ -572,6 +575,21 @@ rolling radius and soil slip slopes. `Brush` derives stiffness and patch length 
 original calibration on each change. The crushed layer stays at its rated stiffness.
 A restart restores the fill. Snow keeps its starting pressure until a leak.
 [Stage and landing checks](gt86-replay.md#starting-pressures-for-rally-cars).
+
+On Côte d’Arbroz (41, dry, 10 °C air, 13 °C road), the installed 037 on Classic dry tyres
+started at 190 kPa all round. The 720 Hz autopilot finished with these front/rear axle means
+in gauge kPa. The runs used the same conditions, new tyres and damage off. Each touched
+a prop. Small time differences cannot establish a faster setup.
+
+| Start temperature | After 60 s | Finish | Elapsed s |
+| --- | ---: | ---: | ---: |
+| Ambient, 10 °C | 191.6 / 191.9 | 200.6 / 201.8 | 324.39 |
+| 35 °C | 189.1 / 189.5 | 187.4 / 188.6 | 322.52 |
+| 60 °C | 187.1 / 187.5 | 176.1 / 177.5 | 322.31 |
+
+At the same initial gauge reading a hotter tyre contains less air. In this model the
+carcass cooled from 60 °C to 44–46 °C on this stage. The [earlier trial](gt86-replay.md#playable-pressure-trial)
+instead began at 163/172 kPa on the 037 at 35 °C because it interpreted the old settings at 55 °C.
 
 ### Replay pressure trial
 
