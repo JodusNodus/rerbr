@@ -1,0 +1,168 @@
+"""GT86 replay checks with synthetic inputs. The driving check needs the release replay example."""
+import unittest
+
+import numpy as np
+
+from gt86_calibration import gear_delays, steering_ratio
+import gt86_replay as gt
+
+
+class ReplayTest(unittest.TestCase):
+    def circle(self, seconds, speed, gear, angle):
+        if not gt.REPLAY.exists():
+            self.skipTest("build the release replay example first")
+        t = np.arange(0., seconds, .02)
+        circle = dict(id="circle", t=t, v=np.full_like(t, speed), gear=np.full_like(t, gear),
+                      throttle=np.full_like(t, .09), brake=np.zeros_like(t),
+                      steer=np.radians(angle) * np.clip((t-3)/3, 0, 1))
+        drive, = gt.run([circle], {})
+        return t, drive
+
+    def test_rack_does_not_turn_too_tightly_at_low_speed(self):
+        # Eight development sessions at 9–10 m/s and 60–110° handwheel, notes/gt86-replay.md.
+        t, drive = self.circle(14, 9.5, 2, 100)
+        steady = t > 10
+        self.assertFalse(drive["stopped"][steady].any())
+        radius = drive["v"][steady] / drive["yaw_rate"][steady]
+        ratio = np.radians(100) / np.arctan(gt.FIXED["wheelbase"] / radius)
+        self.assertGreater(np.median(ratio), 15.2)
+        self.assertLess(np.median(ratio), 17.5)
+
+    def test_suspension_roll_stays_constant_as_the_car_circles(self):
+        t, drive = self.circle(30, 25, 3, 30)
+        steady = t > 12
+        self.assertFalse(drive["stopped"][steady].any())
+        self.assertGreater(np.trapezoid(drive["yaw_rate"][steady], t[steady]), np.pi)
+        for axle in ("front", "rear"):
+            roll = np.degrees(drive["roll_" + axle][steady])
+            self.assertGreater(roll.mean(), 0.3)
+            self.assertLess(np.ptp(roll), 0.05)
+
+    def test_slow_circles_recover_steering_despite_different_rolling_radii(self):
+        # The front wheels trace concentric circles around a point on the rear axle line.
+        length, track = gt.FIXED["wheelbase"], gt.FIXED["track"][0]
+        for direction in (1, -1):
+            radius, ratio = 18., 14.6
+
+            def measured(side, scale):
+                distance = np.hypot(radius + side * direction * track / 2, length)
+                return np.repeat([15., 4 * distance / radius], 100) * scale * 3.6
+
+            angle = direction * ratio * np.arctan(length / radius)
+            s = dict(t=np.arange(200) / 50, v=np.repeat([15., 4.], 100),
+                     steer=np.repeat([0., angle], 100), brake=np.zeros(200),
+                     wheel_speed_fl_kmh=measured(1, .98), wheel_speed_fr_kmh=measured(-1, 1.01))
+            self.assertAlmostEqual(steering_ratio(s), ratio)
+            self.assertIsNone(steering_ratio(s | {"brake": np.ones(200)}))
+            self.assertIsNone(steering_ratio(s | {"steer": -s["steer"]}))
+
+    def test_gear_requests_stay_in_the_shift_gap_and_leave_starts_alone(self):
+        # Neutral before launch, a missed reading, a brief upshift, a long downshift and a stop.
+        logged = np.r_[0, 0, 2, 0, 2, 0, 0, 3, np.zeros(100), 2, 0]
+        request = gt.shift_requests(logged, .02)
+        np.testing.assert_array_equal(request[:8], [0, 0, 2, 0, 2, 3, 3, 3])
+        self.assertEqual(request[8], 0)
+        self.assertEqual(request[-3], 2)
+        self.assertEqual(request[-1], 0)
+        self.assertTrue(np.all(logged[8:-2] == 0))
+
+    def test_gear_delay_uses_continuous_synchronisation_after_a_false_match(self):
+        # The revs cross the new gear's speed during the blip, then settle later.
+        gear = np.repeat([3, 0, 2], [100, 50, 100])
+        speed = np.linspace(95, 75, len(gear))
+        shaft = speed * 35
+        second, third = gt.FIXED["gears"]["gear_ratios"][1:3]
+        rpm = shaft * np.where((gear == 3) | (np.arange(len(gear)) == 119), third, second)
+        s = dict(t=np.arange(len(gear)) / 50, v=speed / 3.6, gear=gear, engine_rpm=rpm,
+                 wheel_speed_rl_kmh=speed - 2, wheel_speed_rr_kmh=speed + 2)
+        (direction, elapsed), = gear_delays(s)
+        self.assertEqual(direction, -1)
+        self.assertAlmostEqual(elapsed, .6)
+
+    def test_phase_score_counts_the_error_after_a_simulated_spin(self):
+        t = np.arange(100) / 50
+        s = dict(t=t, v=np.full_like(t, 20), steer=np.full_like(t, .35), yaw=np.full_like(t, .5),
+                 lat=np.ones_like(t), throttle=np.ones_like(t), brake=np.zeros_like(t))
+        prediction = s["yaw"].copy()
+        prediction[50:] = 0
+        scores = gt.phases([s], [prediction])
+        self.assertEqual(len(scores), 2)
+        for error in scores.values():
+            self.assertAlmostEqual(error, 100 / np.sqrt(2))
+
+    def test_tpms_temperature_update_cannot_hide_a_stale_fill(self):
+        from gt86_heat import first_refresh
+
+        t = np.array([0., 1., 5., 12., 25.])
+        lap, valve, bar = np.zeros(5), np.array([12., 12., 13., 13., 14.]), np.full(5, 2.)
+        self.assertTrue(np.isinf(first_refresh(t, bar, np.ones(5), lap)))
+        self.assertEqual(first_refresh(t, bar, valve, lap), 5.)
+        bar[3:] -= .03
+        self.assertEqual(first_refresh(t, bar, valve, lap), 5.)
+        bar[3:] -= .3
+        self.assertEqual(first_refresh(t, bar, valve, lap), 12.)
+        lap[3:] = 1.
+        self.assertEqual(first_refresh(t, bar, valve, lap), 5.)
+
+    def test_exit_cooling_requires_a_full_unbraked_straight_after_a_turn(self):
+        from gt86_trials import exits
+
+        lat = np.zeros(430)
+        lat[100:195] = -.95
+        s = dict(lat=lat, v=np.full_like(lat, 28.), brake=np.zeros_like(lat))
+        self.assertEqual(list(exits(s)), [slice(195, 395)])
+        s["brake"][300] = .2
+        self.assertEqual(list(exits(s)), [])
+        s["brake"][:] = 0.
+        s["lat"][:] = 0.
+        self.assertEqual(list(exits(s)), [])
+
+    def test_comparisons_require_a_common_stint_after_resets(self):
+        import gt86_heat as heat
+
+        a, b = np.zeros(60001), np.zeros(60001)
+        a[30000] = 2.
+        b[15000] = 3.
+        self.assertEqual(heat.stint({"stopped": a}, {"stopped": b}), slice(30001, 60001))
+        b[59999] = 1.
+        self.assertIsNone(heat.stint({"stopped": a}, {"stopped": b}))
+
+    def test_pressure_rise_compares_absolute_values_and_skips_standing_samples(self):
+        import gt86_heat as heat
+
+        bar = np.r_[0., np.full(500, 3.), np.full(500, 3.3)]
+        span = slice(1, len(bar))
+        self.assertAlmostEqual(heat.pressure_rise({"bar_fl": bar - .01325}, "fl", span), 10.)
+        gauge = 100 * (bar - 1.01325)
+        self.assertAlmostEqual(heat.pressure_rise({"kpa_fl": gauge}, "fl", span), 10.)
+
+    def test_gas_reference_can_reproduce_fuji_departure_without_preheating_the_tread(self):
+        if not gt.REPLAY.exists():
+            self.skipTest("build the release replay example first")
+        # Fuji a3716 reports a 2.0 bar target at 45 °C and 1.69–1.72 bar on leaving the pits.
+        t = np.arange(0., 1., .02)
+        s = dict(id="fuji", t=t, v=np.full_like(t, 12.), gear=np.full_like(t, 2),
+                 throttle=np.zeros_like(t), brake=np.zeros_like(t), steer=np.zeros_like(t),
+                 conditions=dict(air=10, road=15, start=11.75))
+        run, = gt.track_drive([s], gt.calibrated({}), inflation="carcass", gas_ref=45)
+        for w in gt.WHEELS:
+            self.assertAlmostEqual(run["kpa_" + w][1], 169., delta=3.)
+            self.assertAlmostEqual(run["tread_" + w][1], 11.75, delta=1.)
+
+    def test_replay_can_hold_or_heat_the_same_measured_fill_on_each_wheel(self):
+        if not gt.REPLAY.exists():
+            self.skipTest("build the release replay example first")
+        t = np.arange(0., 25., .02)
+        fills = dict(zip(gt.WHEELS, (174., 187., 168., 159.)))
+        conditions = dict(air=18, road=25, start=23) | {"fill_" + w: kpa for w, kpa in fills.items()}
+        s = dict(id="pressure", t=t, v=np.full_like(t, 22.), gear=np.full_like(t, 3),
+                 throttle=np.full_like(t, .1), brake=np.zeros_like(t),
+                 steer=np.radians(26.) * np.clip((t-1)/2, 0, 1), conditions=conditions)
+        held, = gt.track_drive([s], gt.calibrated({}), inflation="start")
+        varying, = gt.track_drive([s], gt.calibrated({}), inflation="carcass")
+        self.assertFalse(varying["stopped"][1:].any())
+        for w, kpa in fills.items():
+            pressure = "kpa_" + w
+            np.testing.assert_allclose(held[pressure][1:], kpa, atol=.01)
+            self.assertAlmostEqual(varying[pressure][1], kpa, delta=.02)
+            self.assertGreater(varying[pressure][-1], kpa)

@@ -1,7 +1,7 @@
 # A real GT86's track logs on the physical car
 
-The physical car from a real car's numbers alone, driven by that car's recorded steering, its yaw rate against the gyro and
-its tyres' temperatures against the logged ones; and two historic race cars, on whether the steering should give. Scripts
+The [calibrated GT86](#calibrated-track-car) follows a track car's steering and speed. Compare yaw rate
+with the gyro and tyre temperatures with the logs. Two historic race cars also test steering compliance. Scripts
 `harness/gt86_replay.py` (makes the cars, each value graded), `harness/gt86_heat.py`, `harness/revs_replay.py`; replay
 `crates/rerbr-car-physics/examples/replay.rs`.
 
@@ -16,12 +16,373 @@ The [Fuji pressure check](part-throttle.md#electronic-throttle-on-a-road-car) us
 - 41 dry sessions, 14 days, 4,128 turns, 2025-06 to 2026-01, four named tyres and unnamed ones; one engine, before the crash of 2026-04-06.
 - The steering goes in as recorded. Speed is held to the log's by the pedals, so this tests steering to yaw, not pace.
 - Tyre: the catalogue's `rally-tarmac-dry` in 255/40 R17, not adapted to the real tyres. Road: the flat plane.
+- Suspension roll uses the wheel centres' height difference in body axes. The former projection onto a world axis
+  varied by 2.7° in a steady circle. `harness/test_gt86_replay.py` checks both axles as the heading changes.
+  The correction changes only the two roll channels.
 - Roll stiffness from the damper travel of 2025-11-01, a day that is not scored.
 - Error 100 sqrt(sum of squared yaw error / sum of squared yaw) over the turns, the logs' project's measure. Its simple
   formula, fitted here to the other days' logs, and bare geometry stand beside it.
 - The gyro reads 0.874 of the truth: 471 laps, each of which turns the car 360 degrees. Steering zero is each log's own.
 
-## Result
+## Calibrated track car
+
+Physical 0.1.63. `harness/gt86_replay.py` now builds the logged car by default. This changes only
+the replay harness. `--bushing-trial` retains the earlier pair. To reproduce the calibration and yaw comparison
+with the local [session logs](https://github.com/m3rlin45/motorsports_data_notebook) and [Fuji damper log](https://github.com/m3rlin45/libxrk/blob/master/tests/test_data/86/fuji_a_2248.csv),
+use NumPy, DuckDB and, for the damper filters, SciPy.
+
+```sh
+cargo build --release -p rerbr-car-physics --example replay
+python3 harness/gt86_calibration.py
+python3 -B -m unittest discover -s harness -p test_gt86_replay.py
+scripts/heavy.sh python3 harness/gt86_replay.py --compare
+```
+
+- **Steering.** [Toyota](https://jdmfsm.info/Auto/Japan/Toyota/86/ZN6%2086%20GT86%20Scion%20FR-S%20%282012-2021%29/2012-2016%2086%20ZN6%20Service%20Manual%20Europe%20%28RM2094E%29/rm2094e/ncf/repair2/html/contents/rm000004mjr00ex.html) gives 149 mm of rack travel in 2.48 turns and an overall ratio of 13.1.
+  At walking speed the front wheels describe different radii. Their speed ratio, corrected on straights,
+  gives the path curvature independently of the gyro. At 3–6 m/s and 60–200° handwheel, the median
+  effective ratio across 18 earlier sessions (March–May 2025) was 15.12, middle half 14.87–15.56.
+  Use 15.1 to place the tie rod at the known rack travel. The estimate includes tyre scrub and steering
+  geometry. No separate column stiffness or steering delay was identified. As a cross-check at 9–10 m/s,
+  60–110° handwheel, below 20°/s and 1.6 m/s², eight development sessions with at least ten qualifying
+  samples gave median handwheel / atan(wheelbase × yaw / speed) of 15.22–17.45. At 9.5 m/s and 100°
+  the original bushing trial gave 13.53 and the calibrated car 15.45.
+- **Lift.** Mean damper travel per axle on 14 flying laps at Fuji, adjusted for motion ratio. Fit travel
+  against speed squared on smooth straights, allowing for thrust, lateral acceleration and its square,
+  and vertical acceleration. At 100 km/h the spring loads imply 33/63 N of front/rear lift
+  (odd flying laps 30/61, even 36/66), rounded to 35/65 N. The earlier 190/0 N estimate attributed
+  pitch to speed. These are equivalent loads under assumed wheel rates and drag height.
+- **Brakes and shifts.** The 76% front share is a hard-braking estimate. Around 1.15 g the front carries
+  about 72% of the weight and engine braking acts at the rear. [Toyota's electronic distribution](https://www.jdmfsm.info/Auto/Japan/Toyota/86/ZN6%2086%20GT86%20Scion%20FR-S%20%282012-2021%29/2012-2019%2086%20ZN6%20Service%20Manual%20General%20%28N00274%29/N00274/manual/ncf/contents/NM1000000011BJ9.html)
+  varies the split. During the development days the engine and driven wheels agreed within 2.2% a median
+  0.46/0.56 s before the new gear was reported (1,677 upshifts and 1,200 downshifts). Allow 0.325 s to
+  mid-engagement and request the gear 0.84 s early, bounded by the gap between distinct gears.
+  The [nominal throttle bore](part-throttle.md#electronic-throttle-on-a-road-car) is 65 mm.
+- **Estimates.** Use 230 kN/m at 2 bar for the 255/40 R17, guided by [road tyre measurements](vehicle-dynamics-evidence.md)
+  including [Lee et al., equation 5](https://doi.org/10.3390/electronics10111359) on a narrower 225/45 R17
+  (204 kN/m). This also changes how much load transfer the measured roll implies at each axle.
+  CG height 0.43 m, yaw inertia 2,300 kg m² and a front yaw spring of 30 kN m/rad per hub with 20 ms
+  damping time are guesses selected on the development days. The spring responds to hub moment, so
+  falling pneumatic trail can ease the steer loss. No individual rubber rate follows from this.
+  A 25 m/s circle at 30° handwheel still gives 1.03/1.38° per g of suspension roll against 0.95/1.29
+  inferred from the Fuji pots. The roll split is better constrained than individual spring and bar rates.
+- **Comparison.** Alternate whole dates in chronological order, 21 development sessions and 20 validation
+  sessions. Earlier work used all 41, including for the gyro scale. The validation dates were held out of
+  this parameter search. Each column uses the same recorded steering, turn boundaries and yaw targets.
+  First change only gear timing and speed control (proportional/integral gains 0.25/0.15 to 0.8/0.25),
+  then the car. The controller reads the speed error only.
+
+| Yaw error, % | Validation turns | Earlier front bushes | Same car, revised inputs | Calibrated car | Days improved vs earlier |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Gentle | 124 | 19.04 | 19.11 | 15.02 | 5/6 |
+| Medium | 309 | 13.04 | 12.98 | 9.16 | 7/7 |
+| Near the limit | 992 | 17.35 | 16.96 | 14.80 | 7/7 |
+| Direction change | 255 | 18.99 | 18.79 | 17.00 | 7/7 |
+| Slides | 80 | 47.32 | 47.07 | 46.58 | 7/7 |
+| All but slides | 1,680 | 17.82 | 17.52 | 15.46 | 7/7 |
+| All | 1,760 | 23.43 | 23.17 | 21.71 | 7/7 |
+
+- Validation speed RMS error over the turns fell from 0.96 to 0.58 to 0.52 m/s. At the same non-slide
+  moments above 0.95 g, yaw error fell from 17.49% to 15.08%, under braking from 17.15% to 14.40% and
+  at half pedal or more from 20.11% to 17.58%. These groups overlap.
+- Over all 14 days, non-slide error fell from 17.44% to 15.38% (14/14 days), all turns from 22.09%
+  to 20.79% (13/14). Slides worsened from 52.07% to 52.91%. Speed losses fell from seven to five
+  while spins rose from one to three. Both extra spins are in the development session Sodegaura
+  `a1329` at 314 and 523 s, after countersteer reaching 662 and 937°/s. The driver corrects the
+  real car's yaw while the simulated car can already be rotating the other way. Keep both in the score.
+  The setup notes suggest a front bar change but supply no rates. Rear toe with travel remains unmeasured.
+
+## Component trials
+
+Physical 0.1.63, experimental replay only. Use the same [logs and build](#calibrated-track-car).
+Any one group runs separately.
+
+```sh
+scripts/heavy.sh python3 harness/gt86_trials.py suspension tyres weather targets fill
+```
+
+### Steering and rear toe
+
+One change at a time to the calibrated car. Yaw error (%) on the same seven validation days, 1,760 turns.
+The last column counts spins and departures from target speed by more than 8 m/s.
+
+| Change | Gentle | Medium | Near limit | Direction changes | Slides | Outside slides | All | Spins / losses |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Current front hub yaw spring | 15.02 | 9.16 | 14.80 | 17.00 | 46.58 | 15.46 | 21.71 | 1 / 2 |
+| Rigid front | 27.10 | 11.12 | 15.00 | 16.72 | 46.39 | 15.59 | 21.74 | 2 / 7 |
+| Earlier [lateral front mode](#front-bushing-trial) | 12.64 | 10.49 | 16.56 | 18.54 | 46.67 | 17.10 | 22.79 | 1 / 1 |
+| Arm for 13.1 at the same rack travel | 29.41 | 16.40 | 14.88 | 17.38 | 47.29 | 15.99 | 22.22 | 1 / 6 |
+| Rear toe-in +0.10° per 25 mm bump | 14.02 | 9.26 | 15.21 | 17.38 | 46.55 | 15.85 | 21.95 | 1 / 2 |
+| Rear toe-in −0.10° per 25 mm bump | 25.05 | 9.62 | 14.47 | 16.73 | 46.65 | 15.24 | 21.59 | 1 / 5 |
+
+- The hub yaw spring earns its place in gentle and medium turns. Its pooled advantage over rigid mounts
+  is small and rigid mounts win outside slides on five days. Keep the GT86 estimate local.
+- The rear uses the existing wishbone approximation. Raising or lowering the rear rod's inner
+  joint by about 4.12 mm changes the toe slope at rest. Holding the five lengths fixed at +25 mm
+  gave toe-in 0.208° or 0.010° against 0.109° (all 0.100° static). Lowering the joint helps
+  direction changes on all seven days but hurts gentle turns on all six days with those turns and saves no spins. Measure the actual toe curve before changing it.
+
+### Temperature and pressure
+
+`tyres` starts warm at 75 °C. With variable pressure, non-slide yaw error rose on all seven validation
+days, from 15.46% to 15.96% pooled. `weather`, `targets` and `fill` use the 32 sessions with infrared, valve,
+pressure and weather data, including 16 validation sessions on six days. All 3,536 turns count even
+after a spin. The temperature trials were informed by earlier work on these logs.
+
+- `weather` keeps the assumed 2.0 bar setting. The gas trial treats it as gauge pressure at 75 °C.
+  `fill` starts each trial at the measured pressure per wheel (median over the first ten seconds
+  after first exceeding 9 m/s, speed corrected). The initial temperature is the four-valve mean,
+  bounded below by the air temperature. The held control keeps the initial pressure as the tyre warms. The other trials follow
+  the carcass. The spring stays rated at 2.0 bar. Later readings are used only for scoring. [Gas and leak model](tyre-catalogue.md#replay-pressure-trial).
+- Thermal errors use minutes 5–10 from first departure on the same 27 sessions for each variant,
+  including resets. Mean absolute error over time, then averaged equally per wheel and session.
+  Pressure uses the 13 cold starts (valve within 12 K of ambient). The rise compares the first
+  ten seconds to the 95th percentile of absolute pressure over ten minutes, median over 52 tyres.
+  The earlier [heat check](#tyre-heat) starts at the first qualifying uninterrupted stint, sometimes later.
+- `road` lowers road conduction from 12 to 1.2 kW/m²K. `skin` also shortens the effective
+  rubber conduction distance from 4 to 0.67 mm. Both are guesses from the earlier surface study.
+  `both` combines the latter with varying pressure. Grip still follows the tread.
+
+| Starting condition and trial | Skin error (K) | Pressure error (kPa) | Absolute rise (real 10.35%) | Non-slide yaw, validation | All yaw, validation | Spins / losses, 32 sessions |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 2.0 bar fixed | 37.80 | 17.49 | 0% | 15.85% | 21.26% | 6 / 10 |
+| 2.0 bar warm, varying | 38.73 | 20.17 | 7.51% | 16.03% | 21.37% | 10 / 5 |
+| 2.0 bar fixed, road | 24.33 | 17.49 | 0% | 15.78% | 21.22% | 7 / 6 |
+| 2.0 bar fixed, skin | 18.61 | 17.49 | 0% | 16.97% | 22.04% | 14 / 16 |
+| 2.0 bar warm, both | 20.65 | 20.36 | 7.17% | 17.75% | 22.84% | 23 / 9 |
+| Measured fill held | 39.07 | 21.23 | 0% | 16.02% | 21.36% | 12 / 4 |
+| Measured fill varying | 38.76 | 5.70 | 7.70% | 16.23% | 21.50% | 9 / 6 |
+| Measured fill varying, road | 26.30 | 4.81 | 8.52% | 16.34% | 21.58% | 7 / 3 |
+| Measured fill varying, both | 20.90 | 5.85 | 7.44% | 17.43% | 22.45% | 18 / 9 |
+
+- With measured fill, varying pressure and reduced road conduction improved pressure tracking
+  over holding the initial fill on all 13 cold starts across nine dates. Error fell from 21.00 to
+  5.33 kPa on the development split and from 21.42 to 4.36 on validation. For the five starts
+  that ran ten minutes without a reset in any fill trial, error fell from 20.90 to 4.78 kPa.
+  Non-slide yaw error increased on all six validation days. That trial alone did not justify changing the game.
+- As a sensitivity check, all four sensor pairs refreshed before the midpoint of the ten-second
+  window on six of those starts. Compare raw packets before speed correction or interpolation.
+  Require a pressure or temperature change, and wait for the pressure update if it first jumps
+  by at least 78 mbar within 60 s on the first lap (logger documentation §1.0a′). This screen
+  only selects a second score. Pressure error falls from 18.66 to 5.17 kPa with gas, to 4.43 kPa
+  with gas and reduced road conduction. One included front left (`a1599`) has a possible leak
+  or sensor drift flagged by the logger project. The primary score keeps all starts.
+- Front surface cooling over 779 matched exits in `fill` gives a separate check on the transient.
+  Median recorded drop 7.29 K, simulated 2.28 / 2.61 / **6.98** / 4.04 K in table order,
+  mean absolute error 4.76 / 4.44 / **1.46** / 3.11 K. Take the first four seconds above 20 m/s,
+  |lateral g| below 0.25 and brake below 2 bar following at least 0.9 g in the preceding three
+  seconds. Require no resets over those seven seconds in any trial. Compare the first and last
+  0.4 s of the two undriven tyres' mean. Gas plus reduced road conduction beats the held
+  control on all 12 days with exits. The surface still averages 26.30 K absolute error.
+- Reducing road conduction alone cuts surface error by 36%. Yaw improves on three of six validation
+  days and one more spin occurs in development. On 778 matched exits the cooling error falls
+  from 3.76 to 1.56 K. The shorter path improves absolute surface readings further but adds spins.
+  The [warm Corvette](#pressure-and-heat-on-the-revs-cars) also regresses with the road change alone.
+  On Fuji session `a3985`, 254 s after departure under braking, the trial front skin reached 56 °C against 56 °C
+  recorded (36 °C before), while yaw magnitude went from 31 to 33°/s against 20°/s. The driver
+  steered the real car, so a replay cannot establish the cause of the loss of control.
+
+### What temperature does a setup pressure mean?
+
+`targets` assumes the same 2.0 bar gauge at different gas temperatures. The tread grip curve
+and the 230 kN/m tyre spring at 2.0 bar are unchanged. Compare departure error on 16 cold
+starts, then minutes 5–10 on 13 of them (six development, seven validation). Errors in kPa.
+
+| Reference | Departure | Minutes 5–10 | Development | Validation | Non-slide yaw, validation |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Fixed | 35.37 | 17.49 | 26.51 | 9.75 | 15.85% |
+| 75 °C | 18.81 | 20.17 | 17.42 | 22.53 | 16.03% |
+| 60 °C | 17.77 | 18.81 | 22.70 | 15.47 | 16.06% |
+| 55 °C | 18.42 | 19.22 | 25.33 | 13.98 | 16.02% |
+| 45 °C | 22.49 | 22.27 | 33.20 | 12.90 | 16.15% |
+
+All four assumptions help gentle turns on all five validation days with them and hurt direction
+changes on all six. The apparent best temperature for pressure differs between splits.
+The 55 °C value is a guess in the log project's illustrative range. A Fuji note for 2026-01-05
+gives hot targets of 2.0 bar and 45 °C without identifying the temperature sensor. It also mentions
+a conflicting cold pressure of 2.13 bar. These validation days have informed the trials.
+
+Fuji `a3716` has 590 s after departure, just short of the ten-minute sample. All four sensors
+updated before departure. At 11.75 °C the 45 °C assumption predicts 168.5 kPa against 169–172
+recorded. From five minutes until the end, pressure error is 6.50 kPa fixed, 30.38 at the assumed
+75 °C, 5.24 at 45 °C and 3.25 combining 45 °C with reduced road conduction. With measured fills
+and reduced road conduction it is 3.09 kPa. Every variant spun once. This one session cannot
+justify using the driver's target across dates.
+
+Rally starting and running pressures also need separate evidence. The
+[Michelin rally catalogue](https://pneu-sport.cz/download/catalog-michelin-rallye.pdf) distinguishes
+a 1.65 bar dry tarmac start from a 2.3 bar finish maximum, and 2.2 from 2.6 on gravel. These are
+guidelines for its tyres. Neither maximum specifies a gas temperature for our [setups](physical-setup.md).
+
+### Starting pressures for rally cars
+
+Physical 0.1.65 sets [gauge pressure after warmers](tyre-catalogue.md#starting-pressure) on
+each wheel. With a measured fill, varying pressure alone cut the GT86 pressure error from
+21.23 to 5.70 kPa in the [comparison above](#temperature-and-pressure). It did not improve
+yaw consistently. Keep the existing heat transfer, friction and bushing calibrations.
+
+The [Michelin rally guide, pp. 30 and 72](https://www.ranksport.racing/WebRoot/Store25/Shops/11546804/MediaGallery/Michelin_Broschuere_2022_komplett.pdf#page=30)
+distinguishes service, stage start and hot pressures. At 15–30 °C air it suggests 170–180 kPa
+for dry asphalt and 180–190 for gravel at the line. The Classic recommendation is 180 cold.
+[Pirelli asphalt](https://www.pirelli.com/tires/en-us/motorsport/car/rally/catalog/p-zero-ra)
+and [gravel](https://www.pirelli.com/tires/en-us/motorsport/car/rally/catalog/scorpion-k)
+also distinguish cold and hot. The cars’ source sheets record model-specific evidence and
+estimates. Temperatures for period settings are uncertain.
+
+Stage checks at 7 ms, Safe damage, seed 79, new tyres on the car’s usual set, 20 °C air,
+30 °C road and 35 °C start. Per car, three starts 10 kPa apart on both axles on dry and wet
+RSF 504 (kinds 0 and 2) and dry gravel 345 (kind 3). Also checked other 037 splits, the
+Volvo at 200 dry and a slower wet Volvo. The chosen starts are front/rear gauge kPa.
+Dry finish is the axle means. Circuit uses the tarmac setup's pressures. Snow retains
+its existing values.
+
+| Car | Tarmac start | Dry finish | Gravel start |
+| --- | ---: | ---: | ---: |
+| Alpine A110 | 180/180 | 180/183 | 200/200 |
+| Saxo | 160/160 | 168/162 | 170/190 |
+| Escort Mk II | 190/190 | 195/194 | 190/190 |
+| Sierra | 190/190 | 196/195 | 200/200 |
+| 037 | 190/190 | 193/194 | 190/200 |
+| 205 T16 E2 | 180/200 | 184/205 | 200/220 |
+| Fabia | 180/180 | 187/184 | 200/200 |
+| Volvo 242 | 180/180 | 185/185 | 200/210 |
+| Golf | 190/170 | 199/170 | 210/190 |
+
+No cuts in 103 runs. All dry choices within 0.36 s of the fastest tried over 255–271 s.
+Gravel runs were limited to 364 s, within 3 m of the furthest at 4.5–4.8 km. Wet times
+include scenery contacts. The Volvo hit props at all three pressures and got stuck twice
+around 3.1 km. At a 20 m/s limit all three finished in 319.0–319.3 s. Many pressures
+finished below the manufacturers’ hot ranges at this pace. There are no matching real
+stage logs. These are starting points, with no established fastest setting for a driver.
+
+The [landing check](#rim-strikes) at 35 °C reached the nominal Realistic threshold on 232 of
+504 gravel drops against 209 on the old fixed model. Safe crossings were three on each.
+On the Volvo, 200/210 instead of 200/200 reduced the latter from eight to three of 56
+drops at all three temperatures. The first severe crossing moved from 2.30 to 2.90 m.
+
+**037 steering response.** The [Evolution 1 sheet](https://www.lanciarally037.com/corsaprova.htm)
+gives 170/190 kPa without a temperature. The former playable trial started at 163/172 kPa
+with 35 °C warmers. On a dry flat pad at 720 Hz on Classic, coast from 80 km/h with
+clutch down for 0.5 s, apply 12% of lock over 0.1 s, unwind from 1.0 to 1.1 s. Decay is
+time from starting to unwind until yaw falls to 10% of its mean over the last 0.2 s held.
+The lateral peak is a separate 12 s steering ramp at the same rate of simulation.
+
+| Starting kPa | Peak sideslip | Peak roll | Yaw decay | Peak lateral g |
+| --- | ---: | ---: | ---: | ---: |
+| Old 163/172, former spring calibration | 3.37° | 2.33° | 250 ms | 1.111 |
+| 170/190 | 3.77° | 2.42° | 281 ms | 1.115 |
+| 185/190 | 3.52° | 2.33° | 261 ms | 1.109 |
+| 190/190 | 3.44° | 2.30° | 257 ms | 1.107 |
+| 200/200 | 3.55° | 2.28° | 264 ms | 1.105 |
+
+190/190 kept the rear more settled than the period split, within 0.35 s of 185/190 on dry
+504. Braking distances from 100 km/h differed by under 0.11 m across the table.
+The old run also used a different spring calibration. The measurements do not establish
+what caused the driver's impression of a loose car.
+
+### Playable pressure trial
+
+The retired 0.1.64 trial compared fixed pressure to each running setting interpreted at the
+compound reference capped at 55 °C, a guess from [stage sensitivity](#rim-strikes). Only
+the reference was capped. The carcass stood in for the gas. Dynamic used a separate
+`-pressure1` version. [Physical 0.1.65](#starting-pressures-for-rally-cars) removes this
+switch and sets the gauge pressure at departure.
+
+Playground verification, Physical 0.1.64, installed defaults, autopilot limited to 20 m/s,
+air 20 °C, road 30 °C, start 35 °C, Safe damage. Both setups used the same mixed course.
+Gauge kPa from `RERBR_TRACE_WHEELS=1`, fixed / dynamic start → final range across the four wheels.
+
+| Car and set | Dry tarmac, kind 0 | Gravel, kind 3 |
+| --- | --- | --- |
+| Volvo 242 VOC, Classic | 200 / 181.6 → 183.7–185.0 | 200 / 181.6 → 183.6–184.3 |
+| Escort Mk II RS1800 Group 4, Classic | 200 / 181.6 → 183.4–184.4 | 190 / 172.2 → 173.9–174.6 |
+| Fabia R5 evo, Pro | 200 / 181.6 → 183.3–186.0 | 210 / 191.0 → 191.9–194.8 |
+
+All 12 drives finished. Fixed held all four pressures throughout. The starting difference
+exceeded the subsequent rise on every tyre. There are no matching real pressure traces for these cars.
+
+At the live 720 Hz (`RERBR_DRIVE_HZ=720`), same starting conditions and default autopilot
+limit of 30 m/s on dry RSF 504, all six tarmac drives finished without a cut. Paired times
+were within 0.04 s. Dynamic increased RMS steering column torque above 5 m/s by 5.5% on
+the Volvo, 6.2% on the Escort and 3.9% on the Fabia. Averaging the signed torque over
+non-overlapping 100 ms intervals wholly above 5 m/s before taking RMS gives 5.7%, 6.2%
+and 4.0%. The trace's `ffb` precedes wheel settings and clipping. The controller adjusted
+its inputs during each drive. These comparisons cannot establish a pace or realism gain.
+
+On dry gravel RSF 345 at the same rate, all six runs reached the 500,000-step limit
+(694 s, part of the stage) without a cut. RMS column torque above 5 m/s increased by
+1.7%, 1.6% and 0.5% respectively. Both rear tyres finished the sample warmer than
+the fronts on the Volvo and Escort. On the Fabia the front pair rose from 191 to
+209 kPa, the rear pair to 196 kPa. Fixed held 210 kPa on all four.
+
+### Rally car sensitivity
+
+Nine tarmac defaults from rerbr-cars `4f8faa7`, resolved setups with the source axle bushings, dry Pro
+or Classic per car. Flat road, 10 s at constant target speed, zero pedal input before speed control
+(0.8/0.25), steer from 1 to 2 s and hold, mean final 2 s. The two trials each change one thing.
+With trials off, all 18 output traces match the fixed-pressure build with the same telemetry byte for byte.
+
+- At 9.5 m/s in second, steer 100° on reference-temperature tyres. Effective ratio is handwheel angle
+  divided by atan(wheelbase × yaw rate / speed). Replace just the front mounts with the GT86 hub yaw
+  spring for the second column of ratios. Tyre slip contributes to this ratio.
+- At 22 m/s in third, start at 35 °C, air 20 °C and road 30 °C. Steer the file ratio times
+  atan(wheelbase × 0.65 g / speed²). Compare lateral acceleration with the front spring substitution
+  and, separately, interpreting the setup as a warm pressure. Pressures are front left at departure.
+
+| Car | Effective ratio | With spring | Lateral g change, spring | Pressure, fixed → varying (bar) | Lateral g change, pressure |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Alpine A110 | 13.70 | 13.75 | −0.73% | 2.00 → 1.77 | +0.80% |
+| Saxo | 16.34 | 16.56 | −3.86% | 2.00 → 1.65 | +0.68% |
+| Escort | 14.45 | 14.57 | −2.15% | 2.00 → 1.77 | +0.44% |
+| 037 | 13.85 | 13.97 | −2.90% | 1.80 → 1.59 | +0.70% |
+| 205 T16 E2 | 16.58 | 16.73 | −2.92% | 1.80 → 1.59 | +0.05% |
+| Sierra | 14.28 | 14.47 | −4.04% | 2.00 → 1.65 | +2.36% |
+| Fabia | 11.38 | 11.58 | −5.07% | 2.00 → 1.65 | +1.05% |
+| Volvo | 17.15 | 17.31 | −3.04% | 2.00 → 1.77 | −0.09% |
+| Golf | 19.20 | 19.54 | −5.24% | 2.20 → 1.96 | +0.59% |
+
+No matching real circles establish an improvement on these cars. Check steering near centre against
+wheel-angle measurements first. The Golf's outer tie rod was located to reproduce full lock and the
+Fabia's ratio came from the Fiesta S2000 (the cars' `sources.md`).
+
+### Rim strikes
+
+`cargo run --release -p rerbr-car-physics --example tyre_pinch -- CAR.json [tarmac|gravel]`
+drops the resolved car onto a rigid plane. For the GT86, use the JSON printed by
+`python3 harness/gt86_replay.py --spec`. The two surfaces select the car setup and dry or hard
+tyre. All 56 heights from 0.25 to 3 m in 5 cm steps have matched impact speeds. Count drops
+where any wheel reached the nominal [pinch energy](physical-damage.md) in the first 0.4 s.
+No random damage threshold, cuts, body strikes or terrain. Each car repeated a 2.5 m drop
+exactly after other heights. A single crossing depends on step phase.
+
+| 35 °C start | Running pressure | Gas at tread reference | Gas reference capped at 55 °C |
+| --- | ---: | ---: | ---: |
+| Nine tarmac setups, 504 drops | 298 | 305 | 305 |
+| Nine gravel setups, 504 drops | 209 | 241 | 228 |
+| GT86, 56 drops | 34 | 38 | 37 |
+
+All nine gravel setups crossed the nominal limit more often under both conversions.
+At 20 °C the gravel counts were 209 / 253 / 243, at 60 °C 209 / 211 / 207. With a 35 °C
+start the median elastic work to reach the rim fell 9.9% or 8.0% across the 18 gravel axle
+values. Only the Volvo reached the nominal Safe threshold on gravel (3 / 7 / 8).
+These are sensitivities to controlled landings. They cannot estimate stage puncture rates.
+
+A separate headless check used a locally instrumented Physical 0.1.63 Fiesta Rally2, default
+autopilot and Safe damage. RSF 504 dry at 20 and 35 °C, soft and wet at 35 °C, 179 dry, 345
+hard and soft gravel, 180 hard gravel (all 35 °C). Six trials each covered fixed pressure, gas
+at the tread reference, a 55 °C cap, treating setup as departure pressure, reduced road conduction
+alone and with the cap. No cuts in 48 runs. Only the departure interpretation got stuck on 180.
+The 55 °C cap ended 504 and 179 dry at 189 and 199 kPa mean from a 35 °C start (172 and 182
+at the tread reference, 200 fixed). The cap plus reduced road conduction cost 13.4 s on wet 504
+where every variant hit scenery. No measured stage pressures or matching real drives.
+
+On 180 the peak pinch ratios on Safe were 0 / 3.68 / 0.71 / 0.39 / 0 / 0.51 in that order.
+With Realistic damage the 75 °C trial started at 183 kPa for a 220 kPa setting, cut the front
+left tyre (peak 3.67) and finished on the rim. The other five, including the control, got stuck
+near 7,432 m after a body strike. Different trajectories and damage prevent attributing the
+outcome to the pressure alone.
+
+## Original result
 
 These original runs use rigid suspension mounts. Here “compliance” means a loss at the steering input
 in the replay harness. The [front bushing trial](#front-bushing-trial) below compares the physical
@@ -93,33 +454,36 @@ cargo run --release -p rerbr-car-physics --example handling_probe -- target/gt86
 
 ## Tyre heat
 
-`harness/gt86_heat.py`: 25 drives of ten minutes or more, 13 from cold tyres, in 7-36 °C air (the logs' weather record).
+`harness/gt86_heat.py` on the calibrated car, 27 drives of ten minutes or more, 13 from cold tyres.
+The first uninterrupted stint that qualifies depends on replay stops. The earlier car gave 25 drives,
+so the two temperature summaries cover different samples.
 Real surface: infrared on the tread's middle, 10 Hz; on cold mornings it reads the valve's temperature within 2 K. Real
 inside: the gas temperature the pressure gives. Session means after five minutes, °C:
 
 | | Front left | Front right | Rear left | Rear right |
 | --- | --- | --- | --- | --- |
-| Real surface | 71 | 72 | 76 | 76 |
-| Tread (grip, wear and the HUD read this) | 73 | 62 | 63 | 58 |
-| Skin (nothing reads this) | 36 | 34 | 32 | 32 |
-| Real inside, cold starts | 69 | 61 | 65 | 60 |
-| Carcass, cold starts | 66 | 57 | 57 | 53 |
+| Real surface | 72 | 73 | 76 | 76 |
+| Tread (grip, wear and the HUD read this) | 70 | 62 | 61 | 57 |
+| Skin (nothing reads this) | 35 | 34 | 33 | 32 |
+| Real inside, cold starts | 69 | 62 | 66 | 60 |
+| Carcass, cold starts | 64 | 57 | 55 | 52 |
 
 | Rise from a cold start, K | 1 min | 3 min | 6 min | 9.5 min |
 | --- | --- | --- | --- | --- |
-| Real surface | 11 | 16 | 25 | 27 |
-| Tread | 5 | 12 | 21 | 25 |
-| Real inside | -1 | 6 | 15 | 23 |
-| Carcass | 2 | 7 | 15 | 20 |
+| Real surface | 5 | 11 | 18 | 18 |
+| Tread | 3 | 10 | 17 | 20 |
+| Real inside | 2 | 7 | 16 | 23 |
+| Carcass | 2 | 7 | 13 | 17 |
 
-- **Warm-up holds**, tread and carcass, with nothing fitted. Front tyres' insides are 3-4 K cold, the rears' 7-8: not explained.
+- **Warm-up.** Tread and carcass rises are within 6 K of the surface and gas rises. Absolute carcass
+  temperatures are 5 K cold at the front and 8–11 K cold at the rear.
 - **The working window holds**: a lap's cornering stays within 2 % from 50 to 100 °C of surface (387 laps) and is 2-3 % less at
   40-50 (8 laps). No loss shows at 90-100 °C, where ours takes up to 3 %.
 - **The skin is wrong by 40 K.** The road takes its heat too easily and the tread gives it too little: a tenth of
   `ROAD_CONDUCTION` and 0.67 mm of rubber to the tread for 4 mm put it at 50-66 °C, its warm-up and swings nearer the real
   ones. Fitted on half the drives in a copy of the heat step, the road's coefficient alone halves the error on the others
-  (35 to 18 K). Not changed: the tread moves 0-3 K and the yaw error not at all. Do it before anything reads the skin.
-- **Real pressure rises 13 % (absolute) from cold**, about 0.35 bar. Ours stays as set, the hot value. From a stage's 35 °C to a
+  (35 to 18 K). That isolated fit missed the [cold replay regressions](#temperature-and-pressure). Keep the original heat paths pending better evidence.
+- **Real absolute pressure rises 10%** over these stints (previous sample 13%). This earlier build held the hot value. From a stage's 35 °C to a
   70 °C carcass the gas law gives 0.33 bar: by the pressure terms ([physical-setup.md](physical-setup.md)) our cold tyre's
   cornering stiffness is 7-9 % low (worked out, not measured). The carcass it would follow warms as the real gas does.
 - Track tyres on a road car: warm-up and window carry over as mechanisms, not as a rally tyre's temperatures.
@@ -247,9 +611,28 @@ deg (steering less wheelbase x yaw / speed; needs no sideslip sensor):
 - The first run had the Corvette's rear springs at 22 kN/m, stiffer than its measured roll allows; at 18 the result is the same.
 - Estimated: springs, CG height, yaw inertia, load transfer split, tyres, camber, brakes. The gear is read from engine speed.
 
+### Pressure and heat on the Revs cars
+
+`scripts/heavy.sh python3 harness/revs_replay.py --thermal` repeats the eight outings on Physical
+0.1.63. Compare with the fixed control in each row. The original steering study above used an
+earlier build. The warm start uses 60 °C, the cold one 20 °C. Both weather and setup are assumed.
+The gas trial interprets 2 bar at 60 °C. Cells give non-slide yaw error (%) and spin count.
+
+| Car, start | Fixed | Road conduction ÷ 10 | Gas | Gas and road |
+| --- | ---: | ---: | ---: | ---: |
+| Corvette, warm | 74.83 / 77 | 83.28 / 117 | 76.40 / 80 | 90.13 / 133 |
+| Corvette, cold | 77.97 / 83 | 79.32 / 91 | 75.03 / 77 | 78.37 / 89 |
+| 250 LM, warm | 50.31 / 16 | 50.33 / 18 | 50.70 / 16 | 53.87 / 22 |
+| 250 LM, cold | 50.61 / 17 | 49.62 / 16 | 47.99 / 14 | 48.31 / 14 |
+
+Lower road conduction regresses the warm Corvette severely. Gas alone helps both cold starts
+but neither warm start. At 0.8 g the warm Corvette still has too much front minus rear slip and
+the 250 LM too little across the four trials. Neither log measures temperature or pressure.
+Frequent simulated spins limit the handling comparison.
+
 ## Limits
 
-- Anti-lock and compliance were added after seeing the first results. Compliance is off in the main column.
+- Anti-lock and compliance were added after seeing the first results. The original baseline has rigid mounts.
 - Guessed, for want of data: suspension points, camber, tyre spring rate, differential, damping, mass with driver.
-- Not in the replay: banking, crests, road grip by track, tyre pressure and wear, the real car's stability control.
+- The baseline omits banking, crests, track-specific grip, measured tyre charges, initial wear and stability control.
 - The logs' project reports 14.0 % for its own fitted model on other sessions and turns: not comparable directly.

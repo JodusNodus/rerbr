@@ -33,6 +33,28 @@ Wear still matters, and the same tyre can meet hard ground on a mixed stage. Sno
 no simulated tread heat or wear. In a championship, check wear between stages before choosing
 what to replace at service.
 
+## Starting pressure
+
+In Physical, open **Car setup → Tyres**. Each wheel has a **Starting pressure** in kPa.
+Setting 180 kPa gives 1.80 bar on the start line, whether you start cold or use warmers.
+Choose **Tyres** on the HUD to see tread temperature in °C, pressure in bar and wear in percent.
+The front wheels are on top.
+
+Start with the car’s default for the surface. Run a stage at your usual pace, check front and
+rear pressure at the finish, then try changing one axle by 10 kPa (0.10 bar). Keep the weather,
+compound and warmers the same. A lower pressure lets the tyre flex more and brings the rim
+closer to the road on hard impacts. Higher pressure firms up the ride and changes how the
+steering responds. The best setting depends on the stage, tyre and driver.
+
+The air inside follows the slower heating and cooling of the tyre carcass. Pressure can fall
+after a warm start on a wet road. Switching compounds keeps the pressure you chose. A fresh
+start resets the temperature and fill. A carried puncture still loses air. Snow tyres hold
+their starting pressure unless damaged.
+
+Older Physical setups keep each wheel’s adjustment relative to the car’s old default, within
+the car’s limits. A saved +10 kPa on the left front still adds 10 kPa to its new default.
+Loading the setup leaves your original file alone. NGP keeps its own pressure settings.
+
 ## How much grip?
 
 ![Peak cornering grip for eight tyre and surface pairs. The medium leads on dry asphalt, the full wet on saturated asphalt, the gravel hard on dry gravel and the studded tyre on packed snow. The bands show how uncertain the estimates are.](images/tyre-grip.svg)

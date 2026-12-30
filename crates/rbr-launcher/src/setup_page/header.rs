@@ -21,7 +21,7 @@ impl SetupPage {
 
     pub(super) fn changed(&self) -> bool {
         match &self.phys {
-            Some(page) => page.draft != page.opened,
+            Some(page) => !physical::same_setup(&page.draft, &page.opened),
             None => self.draft != self.opened_values,
         }
     }

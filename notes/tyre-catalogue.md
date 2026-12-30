@@ -128,7 +128,7 @@ not in `rbr-tyre`.
    crossing at wetness 0.3. Changed with the wear in 0.1.33 (owner, 2026-12-24): alike on dry gravel when new, the soft ahead
    in the wet, and its faster wear costs it the dry ("Tyre wear" below). The temperature window is ("Tyre temperature" below), where soft's window is 20-60 °C and hard's 50-100 °C.
 3. Tarmac `rally-tarmac-dry` (0, 1), `rally-tarmac-wet` (2); `rally-snow` (6), studded on the ice under snow stages (`notes/physical-car.md` "Snow").
-4. Pressure is a type value (220 / 200 / 220 / 220 / 230 kPa, G; gravel inside the real hot range and at the NGP packs' median, snow a studded tyre's hot pressure): the reference at which the type's data hold. A running pressure moves the built tyre (`Type::build_at`, "Pressure" below); the spec's per-wheel `tyre_pressure` and the setup's keys feed it.
+4. Pressure is a type value (220 / 200 / 220 / 220 / 230 kPa, G; gravel inside the real hot range and at the NGP packs' median, snow a studded tyre's hot pressure): the reference at which the type's data hold. [The starting pressure](#starting-pressure) and temperature set the current pressure on each wheel.
 5. `Performance_NGP` is not used: every car grips the same.
 6. No loose-surface width term.
 7. The brush's NGP-fitted constants (`N_MU_*`, `M_CY`, the default compound's levels, loose-v1's levels from today's
@@ -181,9 +181,12 @@ and weather (ours: "Stage temperatures" below, with the start's).
 (`tread::Params::on_stage`), the brakes and the engine's cooling (`Car::set_air`), and since 0.1.48 the engine's power and
 the aero; the closeness tests keep 20 °C and tyres at their type's reference.
 
-- **Start** (user, 2026-12-23): 35 °C, the WRC's limit (2026 Sporting Regulations 13.1.3, heating devices above 35 °C
-  prohibited); the launcher's Tyre warmers row also has 60 °C and Cold (the air's). Never under the air's. A championship, a
-  lesson and the setup page's test drive start at 35.
+- **Start** (user, 2026-12-23). The default is 35 °C. Both the [WRC](https://www.fia.com/system/files/documents/2026_wrc_sr_2026_published_25_november_2025.pdf#page=26)
+  and [regional rally rules](https://www.fia.com/system/files/documents/251210_2026_fia_regional_rally_sporting_regulations.pdf#page=22)
+  limit artificial tyre and rim heating to 35 °C (2026, art. 13.1.3). The launcher also offers Cold
+  (ambient) and 60 °C in Rally and Circuit. A start is never cooler than the air. Championships and the
+  setup page's test drive use 35 °C. Rally school uses 60 °C to preserve lesson times
+  (`boot::SCHOOL_TYRE_TEMP`, user decision 2026-12-24). The start pressure is set after warming.
 - **Air** (`rbr-launcher` `air.rs`): the climate of the stage's nearest rally region (NASA POWER normals 2001-2025, a yearly
   cosine within 2.5 °C of every month but Mexico's), by the date and hour the sun is drawn at; heavy cloud or a damp road
   halves the day's range (G); a snow stage -2 °C at most (G). Or set by hand on the Drive page.
@@ -246,9 +249,9 @@ alone makes a five-minute stage warm it into the window; the window is a 10-20 m
 read at a stage's end). The missing source was the brakes. One unpublished coefficient remains, the share of the disc's
 radiation that reaches the rim (`tread::RIM_SHARE`, standing for the whole disc-to-wheel path), **set to match Pirelli's
 measured pressure rise** (gas 81 °C ± 15 after a stage from a cold start) and the window's middle: share 0: carcass 38 °C,
-tread 40; 0.5: 60 and 55; 1: 82-84 and 71-72 on RSF 159 and 179 (563 and 695 s). Also set to match a published
-measurement: the wet factor `WET_COOLING` 0.8 (Ejsmont's 6-7 K cooler on a wet road; the tyre rolling at 80 km/h is 6.7 K
-cooler; it was 2.0 and 3 K before the skin-tread conduction changed).
+tread 40; 0.5: 60 and 55; 1: 82-84 and 71-72 on RSF 159 and 179 (563 and 695 s). The wet factor
+`WET_COOLING` 0.8 fits a proxy. Ejsmont et al. measured **sidewall** cooling of about 6–7 K on a wet
+road (Figs. 14–16 at 50 km/h). The 80 km/h test gives 6.7 K in the **bulk tread**.
 
 Fiesta Rally2, `--physics physical --autopilot`, 7 ms; tread / carcass / skin °C at most, and the grip curve's factor over the
 run (min / mean; **not applied**) with the corrected heating; before in brackets:
@@ -356,7 +359,7 @@ Cross-check: NGP's tyre on the same stage, tread 46-61 °C, surface mean 48 °C 
   RSF 345 gravel soft: Fiesta fronts to 82 °C (grip mean 0.977), Lancer fronts to 89 °C (0.974), above the soft
   window's top 60 °C on a long stage (K6 20-60 °C, Pirelli gravel sheet): the compound choice's direction, kept.
 - Wet cooling: the lab rig now runs 1800 s (equilibrium), reading 6.0 K on Physical (was 8.3 K at 600 s from the
-  preheated start, still cooling faster wet than dry); Ejsmont's 6-7 K is the equilibrium difference. The road
+  preheated start, still cooling faster wet than dry). The road
   conduction on soil keeps the asphalt value (12 kW/m²K): unverified, no published gravel contact conductance found;
   on RSF 345 it holds the skin near 37 °C while the bulk reaches 82 °C.
 - Loose-surface heat partition (0.1.21 gravel-heat follow-up): on soil the shear plane is in the soil (Janosi's law
@@ -551,11 +554,69 @@ Left open: the bench's speed dependence, σ_y = -0.14 + 0.021 V + 1.9e-4 Fz - 1.
 
 ## Pressure (2026-12-17, `phys-tyre-pressure`)
 
-`Type::build_at(size, Some(p_kpa))` moves a type's tyre to a running pressure (a setup's value as NGP reads it: no gas law, no rise with temperature); `build` and `None` are the type's reference, bit-identical to before (test). MF 6.1 example set's pressure terms (`crates/rerbr-tyre-model/src/pressure.rs`, values, cross-check sets and grades per term in `data/tyres/SOURCES.md` "Running pressure"): half length ∝ 1/p, k_z `1 + 0.88 dpi`, Cα the load-dependent PPY1/PPY2 form read at the brush's fz0, Kx `1 - 0.87 dpi + 0.70 dpi²`, c_y `1 + 0.70 dpi`, the peak frictions held (the three sets disagree in sign; Goodyear no clear trend); `dpi` held to ±0.5. Tarmac dry, 4 kN, 1.6 → 2.8 bar (lab: `cargo test -p rerbr-tyre-model --test all pressure -- --ignored --nocapture lab_sweep`): Cα/Fz 23.9 → 17.9, Kx/Fz 36.3 → 24.0, peak μ_y 1.120 → 1.108 (the patch alone), half length 96 → 55 mm, k_z 278 → 454 kN/m, σ_y 0.72 → 0.35 m. +0.5 bar from 2.2: Cα -10 %, Kx -16 %, c_y +16 %, σ -22 %, peak μ_y -0.5 %, k_z +20 %, half length -18 %. Soil: the loose tyre keeps its slip stiffnesses and levels (no pressure data on soil; the vertical and lateral carcass stiffness move). Not in: the longitudinal carcass (`brush::carcass_x` is a constant, +4.2 % per PCFX3 would need a compound field), the Goodyear rise of Cα past ~150 % of nominal load. Wired (2026-12-18): the spec's `corners.<w>.tyre_pressure` (Pa) reaches `build_at` per wheel in `car_tests::catalogue_tyres` and the handling probe, and NGP's `Tyre<w> Pressure` keys fill it (`notes/physical-setup.md` gap 2); the gravel and snow types' reference pressures are 220 / 220 / 230 kPa (G: gravel inside the real hot range and at the packs' median, snow a studded tyre's hot pressure, the packs' 280 above it; a gravel patch at the reference is 27 % shorter than at the old 160, a snow patch 48 % shorter than at 120), tarmac 220 / 200 stay.
+`Type::build_at(size, Some(p_kpa))` moves a type's tyre to a running pressure for fixed-pressure rig comparisons; `build` and `None` are the type's reference, bit-identical to before (test). MF 6.1 example set's pressure terms (`crates/rerbr-tyre-model/src/pressure.rs`, values, cross-check sets and grades per term in `data/tyres/SOURCES.md` "Running pressure"): half length ∝ 1/p, k_z `1 + 0.88 dpi`, Cα the load-dependent PPY1/PPY2 form read at the brush's fz0, Kx `1 - 0.87 dpi + 0.70 dpi²`, c_y `1 + 0.70 dpi`, the peak frictions held (the three sets disagree in sign; Goodyear no clear trend); `dpi` held to ±0.5. Tarmac dry, 4 kN, 1.6 → 2.8 bar (lab: `cargo test -p rerbr-tyre-model --test all pressure -- --ignored --nocapture lab_sweep`): Cα/Fz 23.9 → 17.9, Kx/Fz 36.3 → 24.0, peak μ_y 1.120 → 1.108 (the patch alone), half length 96 → 55 mm, k_z 278 → 454 kN/m, σ_y 0.72 → 0.35 m. +0.5 bar from 2.2: Cα -10 %, Kx -16 %, c_y +16 %, σ -22 %, peak μ_y -0.5 %, k_z +20 %, half length -18 %. Soil: the loose tyre keeps its slip stiffnesses and levels (no pressure data on soil; the vertical and lateral carcass stiffness move). Not in: the longitudinal carcass (`brush::carcass_x` is a constant, +4.2 % per PCFX3 would need a compound field), the Goodyear rise of Cα past ~150 % of nominal load. Before 0.1.65 the game passed the NGP setting directly to `build_at`. Today the gravel and snow types' reference pressures are 220 / 220 / 230 kPa (G: gravel inside the real hot range and at the packs' median, snow a studded tyre's hot pressure, the packs' 280 above it; a gravel patch at the reference is 27 % shorter than at the old 160, a snow patch 48 % shorter than at 120), tarmac 220 / 200 stay.
 
 - Since 0.1.47 the cornering stiffness's factor is read at the wheel's load (`pressure::cornering_at_load`), not at `fz0` alone: 150
   against 220 kPa gives 1.25 / 1.12 / 0.99 at 4 / 6 / 8 kN, so a soft tyre no longer turns in sharper under a loaded
   outer wheel. The rolling resistance follows MF's `(p/p0)^-0.4`: +17 % at 150 kPa.
+
+### Starting pressure
+
+Physical 0.1.65 builds the sized tyre at its catalogue reference. A stated vertical rate
+is calibrated there too. The [setup](physical-setup.md) sets the wheel’s gauge pressure
+at departure after the warmer and ambient temperatures are applied. `Inflation::FromStart`
+estimates the gas temperature from the carcass and assumes constant volume. In kPa and K,
+
+`p = ((p_start + 101.325) × T_carcass / T_start − 101.325) × (1 − deflation)`.
+
+The gauge shows the resulting pressure even when the force factors reach their fit limits.
+`Flat` keeps leak progress separate from the intact pressure. Only a leak changes deflation,
+rolling radius and soil slip slopes. `Brush` derives stiffness and patch length from the
+original calibration on each change. The crushed layer stays at its rated stiffness.
+A restart restores the fill. Snow keeps its starting pressure until a leak.
+[Stage and landing checks](gt86-replay.md#starting-pressures-for-rally-cars).
+
+On Côte d’Arbroz (41, dry, 10 °C air, 13 °C road), the installed 037 on Classic dry tyres
+started at 190 kPa all round. The 720 Hz autopilot finished with these front/rear axle means
+in gauge kPa. The runs used the same conditions, new tyres and damage off. Each touched
+a prop. Small time differences cannot establish a faster setup.
+
+| Start temperature | After 60 s | Finish | Elapsed s |
+| --- | ---: | ---: | ---: |
+| Ambient, 10 °C | 191.6 / 191.9 | 200.6 / 201.8 | 324.39 |
+| 35 °C | 189.1 / 189.5 | 187.4 / 188.6 | 322.52 |
+| 60 °C | 187.1 / 187.5 | 176.1 / 177.5 | 322.31 |
+
+At the same initial gauge reading a hotter tyre contains less air. In this model the
+carcass cooled from 60 °C to 44–46 °C on this stage. The [earlier trial](gt86-replay.md#playable-pressure-trial)
+instead began at 163/172 kPa on the 037 at 35 °C because it interpreted the old settings at 55 °C.
+
+### Replay pressure trial
+
+In the [GT86 component trials](gt86-replay.md#temperature-and-pressure), `tread::Inflation` defaults to
+`Fixed` for the control. `AtStart` and `Carcass` specify the charge by a gauge pressure and a gas
+temperature. The assumed temperature for a running setting defaults to the compound reference in the
+replay and can be changed independently with `gas_ref`. The two references need not coincide. With
+measured initial pressure the charge uses the starting temperature directly. In either case the
+vertical spring stays rated at the car's setup pressure. Earlier measured-fill trials moved that
+rating as well as the charge. `AtStart` holds the initial pressure, while `Carcass` scales absolute
+pressure with absolute carcass temperature at constant volume (atmosphere 101.325 kPa).
+The carcass as gas temperature is an estimate.
+
+The [former playable trial](gt86-replay.md#playable-pressure-trial) interpreted the old setting
+at a guessed gas temperature. This sometimes increased [rim strikes](gt86-replay.md#rim-strikes).
+
+### Free rolling warm-up
+
+[TNO 2015 R10955, Appendix F.7 and F.9](https://climate.ec.europa.eu/system/files/2016-11/wltp_correction_algorithms_en.pdf)
+reports a typical 8–10% gauge pressure rise after warm-up. The rolling part is 25 min at 117 km/h.
+Using the reference 205/55 R16, 210 kPa and 1,443 kg, `tread` predicts 9.0% from the carcass
+temperature. Reducing road conduction tenfold gives 8.7%, also shortening the skin path gives 7.1%.
+The 6–12% test bounds are estimates. Equal wheel loads, 20 °C air and start, 30 °C road, 175 mm
+tread width, 8 mm depth, load divided by cold pressure for patch area and 0.0084 rolling resistance
+are guesses. At 0.011 the reduced road trial gives 11.4%. This checks the heat balance without slip,
+braking, gauge losses or pressure feedback. TNO gives a typical rise across tests, so the agreement
+cannot identify a road coefficient.
 
 ## Open
 

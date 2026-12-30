@@ -1148,6 +1148,72 @@ mod tests {
         std::fs::remove_dir_all(&root).unwrap();
     }
 
+    #[test]
+    fn an_old_pressure_edit_keeps_its_offset_when_opened_and_migrates_only_once_on_save() {
+        use rbr_car_spec::car::Setup as PhysicalSetup;
+
+        let root = crate::test_dir("setup-start-pressure");
+        let here = root.join("here");
+        let at = root.join("vehicles/golf/car.json");
+        let old = here.join("setups/golf/tarmac_Old.json");
+        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+        std::fs::create_dir_all(old.parent().unwrap()).unwrap();
+        let mut spec = small_car();
+        let mut legacy = PhysicalSetup::default();
+        for w in rbr_car_spec::car::WHEELS {
+            legacy.patch.insert(format!("corners.{w}.tyre_pressure"), 200_000.into());
+        }
+        let mut default = legacy.clone();
+        for w in rbr_car_spec::car::WHEELS {
+            default.patch.insert(format!("corners.{w}.tyre_start_pressure"), 185_000.into());
+        }
+        // A native starting range takes precedence over the old pressure range on that wheel alone.
+        let mut range = spec.setup["corners.RF.tyre_pressure"].clone();
+        range.step = Some(2_000.0);
+        range.max = Some(250_000.0);
+        spec.setup.insert("corners.RF.tyre_start_pressure".into(), range);
+        spec.setups.insert("default-tarmac".into(), default);
+        spec.write(&at).unwrap();
+        legacy.patch.insert("corners.LF.tyre_pressure".into(), 210_000.into());
+        legacy.patch.insert("corners.RR.spring_rate".into(), 44_000.into());
+        std::fs::write(&old, legacy.to_json()).unwrap();
+
+        let mut page = SetupPage::new(SetupChoices::default());
+        page.select(&here, &root, &spec_car(&at), &root.join("archive.rbz"), "tarmac", true);
+        page.drive_with(Some("Old"));
+        page.open(Some("Old"));
+        let current = |page: &SetupPage| {
+            let file = page.current_file(&here).unwrap().unwrap();
+            PhysicalSetup::from_json(&std::fs::read_to_string(file).unwrap()).unwrap()
+        };
+        let first = current(&page);
+        assert_eq!(first.patch["corners.LF.tyre_start_pressure"].as_f64(), Some(195_000.0));
+        assert_eq!(first.patch["corners.RF.tyre_start_pressure"].as_f64(), Some(185_000.0));
+        assert_eq!(first.patch["corners.RR.spring_rate"], 44_000);
+        assert_eq!(page.phys.as_ref().unwrap().draft, first);
+        assert!(!page.changed());
+        assert_eq!(std::fs::read_to_string(&old).unwrap(), legacy.to_json());
+        // Resetting each visible edit reaches the default despite the preserved legacy key.
+        let phys = page.phys.as_ref().unwrap();
+        let model = phys.model.as_ref().unwrap();
+        let mut reset = first.clone();
+        reset.patch.insert("corners.RF.tyre_start_pressure".into(), 290_000.into());
+        let limited = model.read_json(&reset.to_json()).unwrap();
+        assert_eq!(limited.patch["corners.RF.tyre_start_pressure"].as_f64(), Some(250_000.0));
+        model.reset(&mut reset, model.row("corners.RF.tyre_start_pressure").unwrap());
+        for path in ["corners.RR.spring_rate", "corners.LF.tyre_start_pressure"] {
+            model.reset(&mut reset, model.row(path).unwrap());
+        }
+        assert!(model.is_default(&reset));
+        page.physical_step("corners.RF.tyre_start_pressure", 1).unwrap();
+        page.save("New", false);
+        let saved = current(&page);
+        assert_eq!(saved.patch["corners.RF.tyre_start_pressure"].as_f64(), Some(187_000.0));
+        assert_eq!(saved.patch["corners.LF.tyre_start_pressure"], first.patch["corners.LF.tyre_start_pressure"]);
+        assert_eq!(saved.patch["corners.LF.tyre_pressure"], first.patch["corners.LF.tyre_pressure"]);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
     /// The checks' car filled from an installed pack (`RBR_RSF`, skipped without either) gets its defaults and ranges from the
     /// namespace on every surface, as a pack car does; an edited setup goes to `--setup` as `setup-current.lsp`, a saved
     /// one as its file, the default as none.

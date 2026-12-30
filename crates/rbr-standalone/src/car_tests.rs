@@ -663,7 +663,7 @@ fn run_stage_one(
     let (data2, race) = crate::race::race(args, data.clone(), stage_data, car_pack::SLOT)?;
     let live = crate::live::Live::boot(&data2, stage_name, &race, stage_data, args.marker_settings, false)?;
     // Ours first, on the unstepped boot's world.
-    let prepared = prepare_tyres(&entry.spec, &pairing.tyre, &format!("{surface}.lsp"), race.tyre)?;
+    let prepared = prepare_tyres(&entry.spec, &pairing.tyre, &format!("{surface}.lsp"), race.tyre)?.on_stage(&race);
     let mut pcar = build_physical_car(&entry.spec, &prepared, &pairing.engine, surface, None)?;
     let handle = live.runner().world_handle();
     crate::physics::physical::use_body_hull(&mut pcar, &data2, &race, &handle);

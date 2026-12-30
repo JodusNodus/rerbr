@@ -194,7 +194,7 @@ pub trait Tyre {
         200_000.0 * deflection.max(0.0)
     }
     /// Makes the tyre's vertical behaviour a plain linear spring of `stiffness` N/m (the spec's stated rate,
-    /// the whole tyre's at working pressure). The default keeps the tyre's own curve.
+    /// the whole tyre's at the calibration pressure). The default keeps the tyre's own curve.
     fn set_vertical_spring(&mut self, _stiffness: f64) {}
     /// The tread's temperatures and the grip factor they give, for presentation (none: the tyre has no temperature).
     fn tread_report(&self) -> Option<tread::Report> {
@@ -204,11 +204,12 @@ pub trait Tyre {
     fn rim_heat(&mut self, _watts: f64) {}
     /// A new tyre on the wheel: the temperatures at a stage start and no wear (a restart, or a service; none: ignored).
     fn renew(&mut self) {}
-    /// The tyre's running pressure, Pa, where it was built at one (telemetry; none: not stated).
+    /// The tyre's pressure now, Pa, where it was built at one (telemetry; none: not stated).
     fn pressure(&self) -> Option<f64> {
         None
     }
-    /// A step of `dt` s of a leak (a puncture): the pressure falls and the tyre follows it. None: no leak.
+    /// Advance the tyre's air by `dt` seconds. A leak lowers pressure and the gas
+    /// can warm or cool with the carcass.
     fn tick(&mut self, _dt: f32) {}
     /// The tyre's wall squeezed against its rim at `deflection` (m) of the unloaded outer `radius`: the energy in the
     /// crushed layer over the limit that cuts it ([`crate::flat`]; 1 cuts), held to the `energy` (J) the wheel brings to it.
@@ -429,7 +430,7 @@ pub struct Brush {
     /// The rubber-contact share of the last loaded patch (1 on a hard surface, 0 on a full loose layer): the share
     /// of the temperature's grip factor the force took, so the report shows the factor as applied.
     rubber_share: f64,
-    /// The running pressure it was built at, Pa ([`Brush::with_pressure`]), and the pressure now once it leaks.
+    /// The pressure now, Pa: the one it was built at ([`Brush::with_pressure`]) until its air warms, cools or leaks.
     pressure: Option<f64>,
     /// The rim and the air: the tyre can be cut, leak and run flat ([`Brush::with_flat`]).
     flat: Option<flat::Flat>,
@@ -477,7 +478,35 @@ impl Brush {
         if let (Some(l), Some((cy, cx))) = (self.loose.as_mut(), loose) {
             (l.cal.cy0, l.cal.cx0) = (cy, cx);
         }
-        self.pressure = Some(f.kpa * 1000.0);
+        self.pressure = Some(f.kpa() * 1000.0);
+    }
+
+    /// The carcass stands in for the gas. The initial fill is measured after the warmers
+    /// and air temperature have set the actual starting temperature.
+    fn warm_air(&mut self, start: bool) -> bool {
+        match (&mut self.flat, &self.thermal) {
+            (Some(f), Some((p, t))) => match p.inflation {
+                tread::Inflation::FromStart { kpa } => f.warm(kpa, p.start, t.carcass),
+                tread::Inflation::Fixed => false,
+                tread::Inflation::AtStart { .. } if !start => false,
+                tread::Inflation::AtStart { kpa, reference_c } | tread::Inflation::Carcass { kpa, reference_c } => {
+                    f.warm(kpa, reference_c + 273.15, t.carcass)
+                }
+            },
+            _ => false,
+        }
+    }
+
+    /// Set the pressure after fitting the tyre and any thermal model. A tyre without
+    /// temperature data holds its charge at this pressure until it leaks.
+    pub fn with_start_pressure(mut self, kpa: f64) -> Self {
+        if let Some((p, _)) = &mut self.thermal {
+            p.inflation = tread::Inflation::FromStart { kpa };
+        }
+        if self.flat.as_mut().is_some_and(|f| f.fill(kpa)) {
+            self.follow_pressure();
+        }
+        self
     }
 
     /// The hub's penetration under `load` at outer radius `outer`, with the rim's crushed layer once the tyre is squeezed
@@ -502,9 +531,14 @@ impl Brush {
         0.5 * (lo + hi)
     }
 
-    /// The tyre with a temperature at a stage start (`tread`): the tread's grip is the compound's curve of it.
+    /// The tyre with a temperature at a stage start (`tread`): the tread's grip is the compound's curve of it, and its
+    /// air can follow the carcass. Call after [`Brush::with_flat`].
     pub fn with_thermal(self, params: tread::Params) -> Brush {
-        Brush { thermal: Some((params, tread::Tread::start(&params))), ..self }
+        let mut tyre = Brush { thermal: Some((params, tread::Tread::start(&params))), ..self };
+        if tyre.warm_air(true) {
+            tyre.follow_pressure();
+        }
+        tyre
     }
 
     /// The compound this tyre runs on.
@@ -588,12 +622,17 @@ impl Tyre for Brush {
     fn set_vertical_spring(&mut self, stiffness: f64) {
         self.compound.vertical = Vertical::spring(stiffness);
         if let Some(f) = self.flat.as_mut() {
-            f.forget_base(stiffness);
+            f.set_spring(stiffness);
+            if f.kpa() != f.built_kpa {
+                self.follow_pressure();
+            }
         }
     }
 
     fn tick(&mut self, dt: f32) {
-        if self.flat.as_mut().is_some_and(|f| f.tick(f64::from(dt))) {
+        let warmed = self.warm_air(false);
+        let leaked = self.flat.as_mut().is_some_and(|f| f.tick(f64::from(dt)));
+        if warmed || leaked {
             self.follow_pressure();
         }
     }
@@ -640,7 +679,7 @@ impl Tyre for Brush {
         if let Some((p, t)) = &mut self.thermal {
             *t = tread::Tread::start(p);
         }
-        if self.flat.as_ref().is_some_and(|f| f.kpa != f.built_kpa || f.tau != 0.0) {
+        if self.warm_air(true) || self.flat.as_ref().is_some_and(|f| f.deflation() > 0.0 || f.tau != 0.0) {
             Tyre::set_deflation(self, 0.0);
         }
         // The last drive's brake heat is not the new tyre's.
@@ -1068,12 +1107,23 @@ mod tests {
         let ty = crate::catalogue::for_kind(0);
         let tyre = || {
             let built = ty.build(&ty.reference_size());
-            Brush::new(built.compound).with_thermal(built.thermal.unwrap())
+            Brush::new(built.compound)
+                .with_pressure(built.pressure_kpa)
+                .with_flat(built.rim_radius, built.reference_kpa)
+                .with_thermal({
+                    let mut p = built.thermal.unwrap().on_stage(35.0, 20.0, 30.0);
+                    p.inflation =
+                        tread::Inflation::Carcass { kpa: built.pressure_kpa, reference_c: p.data.reference_c };
+                    p
+                })
         };
         let (mut new, mut driven) = (tyre(), tyre());
         driven.rim_heat(5000.0);
         settle(&mut driven, &rolling(25.0, 0.2), 2000);
+        driven.tick(0.007);
+        assert!(driven.pressure() > new.pressure());
         driven.renew();
+        assert_eq!(new.pressure(), driven.pressure());
         for _ in 0..3 {
             let x = rolling(15.0, 0.05);
             assert_eq!(format!("{:?}", new.contact(&x)), format!("{:?}", driven.contact(&x)));
@@ -1399,6 +1449,70 @@ mod tests {
         }
         assert_eq!((rim.deflation(), rim.rolling_radius(0.315)), (0.0, plain.rolling_radius(0.315)));
         assert_eq!(plain.vertical_force(0.02, 0.315), rim.vertical_force(0.02, 0.315));
+    }
+
+    #[test]
+    fn a_cold_tyre_is_soft_and_not_damaged_and_warms_to_the_pressure_it_was_built_at() {
+        let ty = crate::catalogue::for_kind(0);
+        let mut thermal = ty.build(&ty.reference_size()).thermal.unwrap();
+        thermal.inflation = tread::Inflation::Carcass { kpa: ty.pressure_kpa, reference_c: thermal.data.reference_c };
+        let at = |c: f64| rimmed().with_thermal(thermal.on_stage(c, 20.0, 30.0));
+        let (mut cold, warm, plain) = (at(35.0), at(ty.thermal.unwrap().reference_c), rimmed());
+        assert_eq!(format!("{:?}", warm.compound), format!("{:?}", plain.compound));
+        let kpa = |t: &Brush| t.pressure().unwrap() / 1000.0;
+        assert!((kpa(&cold) - 183.0).abs() < 1.0 && kpa(&warm) == ty.pressure_kpa, "{}", kpa(&cold));
+        let k = |t: &Brush| t.vertical_force(0.02, 0.315);
+        assert!((k(&cold) / k(&warm) - 0.85).abs() < 0.01, "{}", k(&cold) / k(&warm));
+        assert_eq!((cold.deflation(), cold.leaking()), (0.0, false));
+        assert_eq!(cold.rolling_radius(0.315), plain.rolling_radius(0.315));
+        // A rate the car states is the warm tyre's, whenever it is given.
+        let mut stated = at(35.0);
+        stated.set_vertical_spring(200_000.0);
+        assert!((k(&stated) - 0.85 * 4000.0).abs() < 20.0, "{}", k(&stated));
+        // Driven, it warms; cut, it loses the air it has.
+        cold.rim_heat(20_000.0);
+        for _ in 0..50_000 {
+            if cold.tread_report().unwrap().carcass >= ty.thermal.unwrap().reference_c {
+                break;
+            }
+            cold.contact(&rolling(25.0, 0.05));
+            cold.tick(0.007);
+        }
+        assert!((kpa(&cold) - ty.pressure_kpa).abs() < 0.5 && cold.deflation() == 0.0, "{}", kpa(&cold));
+        cold.set_deflation(0.5);
+        assert!((kpa(&cold) - 0.5 * ty.pressure_kpa).abs() < 0.5 && cold.deflation() == 0.5);
+    }
+
+    #[test]
+    fn measuring_the_same_charge_cold_or_hot_preserves_the_rated_spring() {
+        let ty = crate::catalogue::for_kind(0);
+        let at = |kpa, reference_c| {
+            let mut p = ty.build(&ty.reference_size()).thermal.unwrap().on_stage(20.0, 20.0, 30.0);
+            p.inflation = tread::Inflation::Carcass { kpa, reference_c };
+            let mut tyre = rimmed().with_thermal(p);
+            tyre.set_vertical_spring(200_000.0);
+            tyre
+        };
+        // Same tyre, rated at 220 kPa. Gauge readings for one sealed charge at 20 and 60 °C.
+        let cold = at(180.0, 20.0);
+        let hot = at(218.39, 60.0);
+        let load = |t: &Brush| t.vertical_force(0.02, 0.315);
+        assert!(load(&cold) < 3600.0);
+        assert!((load(&cold) - load(&hot)).abs() < 1.0);
+        assert_eq!(cold.deflation(), 0.0);
+    }
+
+    #[test]
+    fn on_soil_a_tyres_slip_stiffness_follows_a_leak_and_not_the_heat() {
+        let ty = crate::catalogue::for_kind(3);
+        let mut thermal = ty.build(&ty.reference_size()).thermal.unwrap();
+        thermal.inflation = tread::Inflation::Carcass { kpa: ty.pressure_kpa, reference_c: thermal.data.reference_c };
+        let slip = |t: &Brush| t.loose.as_ref().map(|l| (l.cal.cy0, l.cal.cx0)).unwrap();
+        let mut cold = rally().with_thermal(thermal.on_stage(20.0, 20.0, 30.0));
+        assert!(cold.compound.vertical.stiffness < rally().compound.vertical.stiffness);
+        assert_eq!(slip(&cold), slip(&rally()));
+        cold.set_deflation(0.9);
+        assert!(slip(&cold).0 < 0.8 * slip(&rally()).0);
     }
 
     #[test]

@@ -71,6 +71,12 @@ states"). A car of ours has no such line (**checked**).
 
 A car of ours holds the core alone, no simulator namespace (**checked**).
 
+For Physical, put `corners.<wheel>.tyre_start_pressure` in the setup patch for LF, RF, LR and RR.
+Use **gauge Pa at the stage start**, including any warmers. For example, 180000 gives 180 kPa in
+the garage and 1.80 bar on the HUD. A setup range for that field takes precedence over the existing
+`tyre_pressure` range. Keep `tyre_pressure` for NGP. A stated tyre spring rate applies at the
+catalogue reference pressure. See [older cars and saved setups](../notes/physical-setup.md).
+
 ### Multilink suspension in Physical
 
 Set the axle's `kind` to `multi_link` in `axle_geometry` and use the same kind for its two `suspension` entries.

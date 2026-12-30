@@ -83,9 +83,8 @@ const TREAD_CARCASS_CONDUCTION: f64 = 218.1;
 /// "Tread deformation"). A view factor's size: the rim barrel sees part of the disc, the upright, calliper and air the rest.
 const RIM_SHARE: f64 = 0.4;
 /// A wet road's extra cooling of the tread over a dry one, per unit wetness, on both the road's conduction and the
-/// air's convection (spray and the water film). No published coefficient: set to match Ejsmont et al.'s measurement of
-/// tyres 6-7 K cooler on a wet road (J. Civ. Eng. Archit. 9 (2015) 1302): this tyre rolling at 80 km/h runs 6.7 K
-/// cooler (the test).
+/// air's convection (spray and the water film). Estimated by matching the rolling tread's
+/// cooling to Ejsmont et al.'s sidewall cooling as a proxy (notes/tyre-catalogue.md).
 const WET_COOLING: f64 = 0.8;
 /// The tread rubber's loss tangent, tan δ, at its working temperature: tread compounds are specified by it at 60 °C, the
 /// rolling-resistance indicator; 0.06-0.15 for low-rolling-resistance passenger treads, 0.23-0.29 "moderate" (US
@@ -157,12 +156,30 @@ pub fn grip_factor(d: &Data, temp_c: f64) -> f64 {
     raw_grip(d, temp_c) / raw_grip(d, d.reference_c)
 }
 
+/// Physical sets the air charge at departure. The rig and historical replay comparisons
+/// can hold pressure fixed or specify a charge at a measured temperature. All allow leaks.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Inflation {
+    /// The requested gauge pressure at the initial carcass temperature.
+    FromStart { kpa: f64 },
+    /// Hold the built pressure.
+    Fixed,
+    /// Calculate the starting pressure and hold it there.
+    AtStart { kpa: f64, reference_c: f64 },
+    /// Use the same starting pressure, then follow carcass temperature as a proxy for the gas.
+    Carcass { kpa: f64, reference_c: f64 },
+}
+
 /// A wheel's thermal parameters: the type's data on the tyre's size.
 #[derive(Clone, Copy, Debug)]
 pub struct Params {
     pub data: Data,
+    pub inflation: Inflation,
+    /// Conductance into the road (W/m²K) and effective conduction distance into the tread (m).
+    pub road_conduction: f64,
+    pub skin_path: f64,
     /// The temperature the tyre starts at, through, the air's and the road's, K.
-    start: f64,
+    pub(crate) start: f64,
     air: f64,
     road: f64,
     /// The share of the tread's depth worn off at the start (0 new).
@@ -187,6 +204,9 @@ impl Params {
         let carcass = (BAND_DENSITY * tread_area + SIDEWALL_DENSITY * sidewall_area - rubber).max(0.0);
         Params {
             data,
+            inflation: Inflation::Fixed,
+            road_conduction: ROAD_CONDUCTION,
+            skin_path: data.depth / 2.0,
             start: data.reference_c + 273.15,
             air: AMBIENT,
             road: AMBIENT + ROAD_OVER_AIR,
@@ -328,11 +348,11 @@ impl Tread {
         let (s, b, c) = (self.temps.surface, self.temps.bulk, self.carcass);
         let wet = 1.0 + WET_COOLING * x.wetness;
         let conduction = RUBBER_CONDUCTIVITY * p.tread_area;
-        let into_tread = conduction / (p.data.depth / 2.0) * (s - b);
+        let into_tread = conduction / p.skin_path * (s - b);
         let to_carcass = TREAD_CARCASS_CONDUCTION * p.tread_area * (b - c);
         let h = convection(x.speed, p.diameter, p.tread_width) * wet;
         let to_air = h * (p.tread_area - x.contact_area) * (s - p.air);
-        let to_road = ROAD_CONDUCTION * wet * ROAD_SHARE * x.contact_area * (s - p.road);
+        let to_road = p.road_conduction * wet * ROAD_SHARE * x.contact_area * (s - p.road);
         let sidewalls = h * p.sidewall_area * (c - p.air);
         let tread_share = p.tread_capacity / (p.tread_capacity + p.carcass_capacity);
         let rim = RIM_SHARE * x.rim_power;
@@ -452,20 +472,22 @@ mod tests {
             budget: Budget::default(),
             worn: 0.0,
         };
-        let n = t.step(&p, &x);
-        let stored = (n.temps.surface - t.temps.surface) * p.skin_capacity
-            + (n.temps.bulk - t.temps.bulk) * p.tread_capacity
-            + (n.carcass - t.carcass) * p.carcass_capacity;
-        let h = convection(x.speed, p.diameter, p.tread_width);
-        let out = h * (p.tread_area - x.contact_area) * (t.temps.surface - AMBIENT)
-            + ROAD_CONDUCTION * ROAD_SHARE * x.contact_area * (t.temps.surface - AMBIENT - ROAD_OVER_AIR)
-            + h * p.sidewall_area * (t.carcass - AMBIENT);
-        let slip = x.slip_long + x.slip_lat;
-        let kept = deformation_heat(x.deformation, slip);
-        let net = (kept + TYRE_SHARE * x.surface_share * (slip - kept) + x.rolling_power + RIM_SHARE * x.rim_power
-            - out)
-            * x.dt;
-        assert!((stored - net).abs() < 1e-9 * net.abs().max(1.0), "{stored} {net}");
+        for p in [p, Params { road_conduction: 1400.0, skin_path: 0.0008, ..p }] {
+            let n = t.step(&p, &x);
+            let stored = (n.temps.surface - t.temps.surface) * p.skin_capacity
+                + (n.temps.bulk - t.temps.bulk) * p.tread_capacity
+                + (n.carcass - t.carcass) * p.carcass_capacity;
+            let h = convection(x.speed, p.diameter, p.tread_width);
+            let out = h * (p.tread_area - x.contact_area) * (t.temps.surface - AMBIENT)
+                + p.road_conduction * ROAD_SHARE * x.contact_area * (t.temps.surface - AMBIENT - ROAD_OVER_AIR)
+                + h * p.sidewall_area * (t.carcass - AMBIENT);
+            let slip = x.slip_long + x.slip_lat;
+            let kept = deformation_heat(x.deformation, slip);
+            let net = (kept + TYRE_SHARE * x.surface_share * (slip - kept) + x.rolling_power + RIM_SHARE * x.rim_power
+                - out)
+                * x.dt;
+            assert!((stored - net).abs() < 1e-9 * net.abs().max(1.0), "{stored} {net}");
+        }
     }
 
     #[test]
@@ -505,7 +527,20 @@ mod tests {
     }
 
     #[test]
-    fn a_wet_road_runs_the_rolling_tread_cooler_by_the_measured_margin() {
+    fn rolling_alone_heats_the_carcass_enough_to_raise_pressure_without_overheating() {
+        // TNO 2015 R10955 Appendix F, 205/55 R16. Equal loading, weather, tread width and
+        // rolling resistance are estimates. Allow for them in a broad check of the heat balance.
+        let p = Params::new(MEDIUM, 0.31595, 0.2032, 0.175).on_stage(20.0, 20.0, 30.0);
+        let speed = 117.0 / 3.6;
+        let load = 1443.0 * 9.81 / 4.0;
+        let x = Input { rolling_power: 0.0084 * load * speed, contact_area: load / 210_000.0, ..input(0.0, speed) };
+        let t = run(Tread::start(&p), &p, &x, 25.0 * 60.0);
+        let kpa = crate::pressure::at_temperature(210.0, p.start, t.carcass);
+        assert!((1.06..1.12).contains(&(kpa / 210.0)), "{kpa} kPa");
+    }
+
+    #[test]
+    fn a_wet_road_runs_the_rolling_tread_cooler_by_the_fitted_margin() {
         // 80 km/h on a dry and a wet road, the rolling resistance's 0.012 of a 4 kN load heating it (Ejsmont: 6-7 K).
         let p = params();
         let dry = Input { rolling_power: 0.012 * 4000.0 * 22.2, ..input(0.0, 22.2) };
@@ -516,11 +551,10 @@ mod tests {
     }
 
     #[test]
-    fn a_wet_road_cools_the_preheated_scorecard_tyre_by_the_measured_margin_at_equilibrium() {
+    fn a_wet_road_cools_the_preheated_scorecard_tyre_by_the_fitted_margin_at_equilibrium() {
         // The lab rig's reading (`physical_scorecard::thermal`): the catalogue tarmac size (0.645 m across, 0.235 m
-        // wide, half-length 60 mm), from the preheated start (75 °C), 80 km/h free rolling. At 600 s the wet tyre is
-        // still cooling faster than the dry and the difference reads 8.3 K; Ejsmont's 6-7 K is the equilibrium
-        // difference, reached by 1800 s (0.1.21 review).
+        // wide, half-length 60 mm), from the preheated start (75 °C), 80 km/h free rolling.
+        // Wait for equilibrium so the preheated tyre's initial cooling does not dominate.
         let p = Params::new(MEDIUM, 0.3226, 0.2286, 0.235);
         let contact = p.patch_area(0.06);
         let dry = Input { rolling_power: 0.012 * 4000.0 * 22.2, contact_area: contact, ..input(0.0, 22.2) };

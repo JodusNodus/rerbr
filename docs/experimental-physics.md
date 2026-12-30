@@ -69,6 +69,9 @@ Those differences are estimates. We haven't found a comparable period rally tyre
 Both sets work on any Physical car. Rally school uses Pro. A championship retains its starting set
 and gives rivals the same pace on either set, making Classic more demanding.
 
+Set each wheel’s [starting pressure](tyre-model.md#starting-pressure) in the garage.
+Tarmac and gravel pressures then rise or fall as the tyres heat up or cool down.
+
 ### Engine
 
 In NGP the pedal scales the torque curve immediately. In Physical the throttle opens, the engine fills
@@ -153,6 +156,13 @@ If you have measurements, [tell us about them](https://github.com/JodusNodus/rer
 Knowing the tyre, load, surface, temperature and speed makes a comparison much more useful.
 
 ## Recent changes
+
+### Physical 0.1.65
+
+The pressure you set in **Car setup → Tyres** is what you get on the start line after any
+warmers. See all four pressures in bar on the **Tyres** HUD panel. The car can feel different
+under braking and over bumps as the pressures change. Older setups keep your adjustments
+relative to the new defaults. [Choosing a starting pressure](tyre-model.md#starting-pressure)
 
 ### Physical 0.1.64
 

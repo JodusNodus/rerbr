@@ -370,6 +370,9 @@ the five cars' pace both ways: `notes/ac-cars.md` at `02b0c491a`).
 
 ## Optional fields (`physics/car-spec-fields`, 2026-12-12; absent = the fallback)
 
+Physical 0.1.65 takes `corners.<w>.tyre_start_pressure` in gauge Pa after warmers. The NGP
+`tyre_pressure` field remains separate. [Setup ranges and migration](physical-setup.md).
+
 From the evidence round (`notes/vehicle-dynamics-evidence.md`); all `skip_serializing_if` none, so a car without them
 writes as before. A variant or setup may patch one its base leaves out: `Car::resolve` inserts a missing key and checks
 the patched car still carries it (an unknown key is refused as before).

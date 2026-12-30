@@ -261,6 +261,11 @@ pub fn pages(form: &mut Form, dir: &Path, rally_damage: Option<PathBuf>) -> Resu
         }
         form.setup.physical_wait_figures();
         shot(&dir.join("setup-physical-changed.png"), |ctx| form.ui(ctx))?;
+        if form.setup.physical_step("corners.LF.tyre_start_pressure", 1).is_ok() {
+            form.setup.show_physical_group("Tyres");
+            form.setup.physical_wait_figures();
+            shot(&dir.join("setup-physical-tyres.png"), |ctx| form.ui(ctx))?;
+        }
         form.physics = ngp;
     }
     // The Championship tab: the presets, the builder and an event's turns (with the damage file's car in its service).

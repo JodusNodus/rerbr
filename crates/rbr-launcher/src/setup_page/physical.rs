@@ -5,12 +5,13 @@
 //!
 //! The values listed are the spec's own `setup` ranges where it states them (our Golf states all of its), else those of
 //! its NGP namespace's import (`rbr_ngp_car::import` of `rbr_ngp_car::export`, which fills them; a car with no namespace
-//! has none), restricted to the paths the core has: an `ngp:<key>` is NGP's only. A value shown is the resolved car's (core, surface variant, default setup); an optional
-//! field the car does not state (`corners.<w>.tyre_pressure`) shows the tyre type's reference and is saved when edited.
+//! has none), restricted to the paths the core has: an `ngp:<key>` is NGP's only. The starting pressures use the
+//! drive's migration from earlier setups, so the page and the start line agree on each wheel's value.
 //! [`meta`] is the table that names a path: its group, label, display unit and scale.
 
 use rbr_car_spec::car::{Car, Patch, Setup};
 use rbr_lang::t;
+use rerbr_car_physics::catalogue::migrate_setup;
 use serde_json::Value;
 
 /// The groups of the page by id ([`group_label`] is what the player reads), in the order it lists them.
@@ -93,7 +94,7 @@ pub fn meta(path: &str) -> Meta {
                 "fast_rebound_damping" => ("Dampers", t!("setup.value.fast_rebound"), "N s/mm", s, 2, 3),
                 "fast_bump_threshold" => ("Dampers", t!("setup.value.fast_bump_from"), "m/s", n, 2, 4),
                 "spring_free_strut_length" => ("Ride height", t!("setup.value.spring_free_length"), "mm", mm, 1, 0),
-                "tyre_pressure" => ("Tyres", t!("setup.value.pressure"), "kPa", pa_to_kpa, 0, 0),
+                "tyre_start_pressure" => ("Tyres", t!("setup.value.starting_pressure"), "kPa", pa_to_kpa, 0, 0),
                 _ => return None,
             };
             Some((group, t!("setup.value_at", value = name, place = on), unit, scale, decimals, rank, i))
@@ -216,7 +217,7 @@ pub struct Row {
     pub min: f64,
     pub max: f64,
     pub step: f64,
-    /// The resolved car's value on the surface (the type's reference for an optional field the car leaves out).
+    /// The resolved car's value on the surface, including the starting pressure for a tyre without one.
     pub default: f64,
     /// The values a discrete field chooses among, ascending (the final drive's sets), the default among them; none for
     /// a range, where `min`, `max` and `step` rule.
@@ -289,16 +290,6 @@ pub struct Physical {
 /// The core path of the steering wheel's lock each way, rad.
 const STEERING_LOCK: &str = "steering.steering_wheel_lock_rad";
 
-/// The tyre kind a stage of `surface` runs by default (`boot::default_tyre`): the catalogue type whose reference
-/// pressure an unstated pressure shows.
-fn reference_kind(surface: &str) -> u32 {
-    match surface {
-        "gravel" => 3,
-        "snow" => 6,
-        _ => 0,
-    }
-}
-
 impl Physical {
     /// The page of `car` on `surface`: its adjustable values by core path, their ranges and defaults.
     pub fn new(car: Car, surface: &'static str) -> Result<Physical, String> {
@@ -318,8 +309,16 @@ impl Physical {
             }
         }
         params.extend(resolved.setup.clone());
+        // A pack or older car gives the range under the NGP pressure path. Only the starting
+        // pressure is adjustable here, with its own range when the car gives one.
+        for wheel in WHEELS {
+            if let Some(range) = params.remove(&format!("corners.{wheel}.tyre_pressure")) {
+                params.entry(format!("corners.{wheel}.tyre_start_pressure")).or_insert(range);
+            }
+        }
+        let mut default = car.setup_over_default(surface, Patch::new());
+        migrate_setup(&car, surface, &mut default)?;
         let json = serde_json::to_value(&resolved).map_err(|e| e.to_string())?;
-        let reference = rerbr_tyre_model::catalogue::for_kind(reference_kind(surface)).pressure_kpa * 1000.0;
         let value = |path: &str| rbr_ngp_car::player::core_value(&json, path).and_then(Value::as_f64);
         let mut rows: Vec<Row> = Vec::new();
         for (path, param) in &params {
@@ -330,10 +329,8 @@ impl Physical {
                 rows.extend(ride_height_row(path, param, &params, &value));
                 continue;
             }
-            let default = match value(path) {
-                Some(v) => v,
-                None if path.ends_with(".tyre_pressure") => reference,
-                None => continue,
+            let Some(default) = default.patch.get(path).and_then(Value::as_f64).or_else(|| value(path)) else {
+                continue;
             };
             if let Some(values) = &param.values {
                 // One set is not a choice.
@@ -362,7 +359,6 @@ impl Physical {
         add_gear_sets(&mut rows, &resolved);
         rows.sort_by(|a, b| a.meta.order.cmp(&b.meta.order).then(a.path.cmp(&b.path)));
         let steering_lock = value(STEERING_LOCK);
-        let default = car.setup_over_default(surface, Patch::new());
         Ok(Physical { car, surface, rows, default, steering_lock })
     }
 
@@ -418,18 +414,33 @@ impl Physical {
 
     /// A saved setup read from its JSON, on this surface's variant.
     pub fn read_json(&self, text: &str) -> Result<Setup, String> {
-        Ok(self.on_surface(Setup::from_json(text)?))
+        self.on_surface(Setup::from_json(text)?)
     }
 
     /// `setup` on this surface's variant (the values of another surface's setup load over this one's defaults).
-    fn on_surface(&self, setup: Setup) -> Setup {
-        Setup { variant: self.car.variant_for(self.surface).map(str::to_owned), patch: setup.patch }
+    fn on_surface(&self, mut setup: Setup) -> Result<Setup, String> {
+        setup.variant = self.car.variant_for(self.surface).map(str::to_owned);
+        migrate_setup(&self.car, self.surface, &mut setup)?;
+        Ok(setup)
     }
 
     /// Whether the car drives with `setup` as it drives with the default one.
     pub fn is_default(&self, setup: &Setup) -> bool {
-        *setup == self.default
+        same_setup(setup, &self.default)
     }
+}
+
+/// Both setups have starting pressures. A saved legacy pressure no longer changes the car,
+/// and an edit stepped back to the same number can spell an integer as a float in JSON.
+pub(super) fn same_setup(a: &Setup, b: &Setup) -> bool {
+    fn values(setup: &Setup) -> impl Iterator<Item = (&str, Result<f64, &Value>)> {
+        setup
+            .patch
+            .iter()
+            .filter(|(path, _)| !path.ends_with(".tyre_pressure"))
+            .map(|(path, value)| (path.as_str(), value.as_f64().ok_or(value)))
+    }
+    a.variant == b.variant && values(a).eq(values(b))
 }
 
 /// The row of a discrete field (the final drive's sets): the car's `values` and its own `default`, ascending.
@@ -720,7 +731,7 @@ impl SetupPage {
         let profile = self.profiles.iter().find(|p| p.id == name).ok_or_else(|| t!("setup.not_found", name = name))?;
         if profile.source == Source::Car {
             let setup = model.car.setups.get(&profile.name).ok_or_else(|| t!("setup.not_in_car", name = name))?;
-            return Ok(setup.clone());
+            return model.on_surface(setup.clone());
         }
         model.read_json(&profile.text()?).map_err(|e| format!("{}: {e}", profile.path.display()))
     }
@@ -734,6 +745,13 @@ impl SetupPage {
         model.set(&mut page.draft, row, next);
         page.drive = Some(page.draft.clone());
         Ok(())
+    }
+
+    /// Show a single group's rows for a setup capture.
+    pub fn show_physical_group(&mut self, group: &'static str) {
+        if let Some(page) = &mut self.phys {
+            page.filter = Filter::Group(group);
+        }
     }
 
     /// The steering wheel's lock each way in the setup Start drives with on the Physical page, in turns (NGP's
@@ -843,6 +861,9 @@ impl SetupPage {
     fn physical_group(ui: &mut Ui, model: &Physical, draft: &mut Setup, group: &str, rows: &[&Row]) {
         ui.add_space(8.0);
         ui.label(RichText::new(group_label(group)).font(egui::FontId::new(16.0, theme::semibold())).color(theme::TEXT));
+        if group == "Tyres" {
+            ui.label(RichText::new(t!("setup.starting_pressure_tip")).color(theme::TEXT_2));
+        }
         ui.add_space(4.0);
         kit::panel(ui, |panel| {
             for &row in rows {
@@ -973,7 +994,7 @@ pub mod tests {
             // Left and right are separate where the core has them per wheel.
             for w in WHEELS {
                 assert!(page.row(&format!("corners.{w}.spring_rate")).is_some(), "{name} {w}");
-                assert!(page.row(&format!("corners.{w}.tyre_pressure")).is_some(), "{name} {w}");
+                assert!(page.row(&format!("corners.{w}.tyre_start_pressure")).is_some(), "{name} {w}");
             }
             let row = page.row("corners.LF.spring_rate").unwrap().clone();
             let mut setup = page.default.clone();
@@ -1060,8 +1081,8 @@ pub mod tests {
                 "axles.rear.static_camber_deg",
                 "axles.front.static_toe_deg",
                 "axles.rear.static_toe_deg",
-                "corners.LF.tyre_pressure",
-                "corners.RR.tyre_pressure",
+                "corners.LF.tyre_start_pressure",
+                "corners.RR.tyre_start_pressure",
                 "brakes.front_share",
                 "driveline.diffs.front.preload_torque",
                 "driveline.diffs.front.lock_power",
@@ -1131,10 +1152,11 @@ pub mod tests {
         assert!(page.row("corners.LF.helper_spring_rate").is_none());
         // A spec with no list of sets has no final drive row (no ratios are invented).
         assert!(page.row("driveline.final_drive").is_none());
-        // An optional field left out shows the tyre type's reference (tarmac 0: kPa), and is not in the patch.
-        let pressure = page.row("corners.LF.tyre_pressure").unwrap();
-        assert!(pressure.default > 100_000.0 && pressure.default < 400_000.0, "{}", pressure.default);
-        assert!(!page.default.patch.contains_key("corners.LF.tyre_pressure"));
+        // A car without stated pressures gets the same start value in the editor and the patch sent on a drive.
+        let pressure = page.row("corners.LF.tyre_start_pressure").unwrap();
+        assert_eq!(page.default.patch[&pressure.path].as_f64(), Some(pressure.default));
+        assert_eq!(pressure.text(185_000.0), "185 kPa");
+        assert!(page.row("corners.LF.tyre_pressure").is_none());
         let groups: Vec<&str> = page.rows.iter().map(|r| r.meta.group).collect();
         let mut sorted = groups.clone();
         sorted.sort_by_key(|g| GROUPS.iter().position(|x| x == g));
@@ -1157,7 +1179,7 @@ pub mod tests {
         let mut setup = page.default.clone();
         let v = page.value(&setup, &row);
         page.set(&mut setup, &row, row.stepped(v, 1));
-        assert_eq!(setup.patch.len(), 1);
+        assert_eq!(setup.patch.len(), page.default.patch.len() + 1);
         assert_eq!(setup.patch["corners.LF.spring_rate"], 40_500.0);
         assert!(page.differs(&setup, &row));
         let v = page.value(&setup, &row);
@@ -1228,7 +1250,9 @@ pub mod tests {
         let sent = page.current_file(&here).unwrap().expect("a setup of its own has a file");
         let sent = Setup::from_json(&std::fs::read_to_string(sent).unwrap()).unwrap();
         let model = page.phys.as_ref().unwrap().model.as_ref().unwrap();
-        assert_eq!(sent, model.car.setups["Circuit"]);
+        let mut circuit = model.car.setups["Circuit"].clone();
+        migrate_setup(&model.car, model.surface, &mut circuit).unwrap();
+        assert_eq!(sent, circuit);
         let moved: Vec<&str> = model.rows.iter().filter(|r| model.differs(&sent, r)).map(|r| r.path.as_str()).collect();
         assert!(!moved.is_empty() && moved.iter().all(|p| p.starts_with("driveline.")), "{moved:?}");
         // Read-only: neither saved over nor deleted, but copied, and the copy of its name is then the one listed.
