@@ -533,6 +533,9 @@ and Stanford's Corvette Grand Sport and Ferrari 250 LM (`revs-*`), a throttle pe
 ## Part pedal at high rpm
 
 [Part-throttle checks](part-throttle.md) cover the fleet, hardware, pressure logs and WRC acceleration.
+[Slow pedal sweeps](part-throttle.md#picking-up-the-pedal-in-our-cars) separate overrun fuel returning
+from the torque surge on anti-lag release. [Resampling](part-throttle.md#sensitivity-to-the-same-curve-sampled-differently)
+moves some imported turbo fits much more than our cars’ fits.
 The old pack bench omitted group and year. Its unclassified turbo had a cable throttle. With the
 metadata restored, 0.1.62 also needed a rolling signal to exclude launch control. From 0.1.63 a
 stationary bench starts with launch control off. The engine-only reader drops trailing

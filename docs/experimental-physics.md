@@ -82,7 +82,9 @@ In this [engine bench example](../notes/engine-model.md), the 1.6 turbo at 3,000
 to reach 90% torque. Partial throttle can also feel stronger. At the same speed and 40% pedal
 this sample gives 315 N·m against 136 N·m with NGP's pedal rule. At low revs, a small pedal movement can give much
 of the available torque. After a short lift at high revs, a car with anti-lag can pull abruptly as you
-pass 10% pedal. [How closely this matches each car](../notes/part-throttle.md) is still uncertain.
+pass 10% pedal. In the Fabia R5 evo this pull can fade again as you keep pressing slowly. On the
+Saxo and Sierra, fuel returns just above 2% pedal on overrun. These [pickup tests](../notes/part-throttle.md#picking-up-the-pedal-in-our-cars)
+describe Physical. The response of each real car remains uncertain.
 
 On turbo cars with anti-lag, an amber **LAUNCH** outline above the gear means launch control is
 armed. Hold the car on the brake with the clutch down and press past 90% throttle. **LAUNCH** fills

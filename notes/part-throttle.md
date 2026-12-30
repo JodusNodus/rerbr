@@ -1,15 +1,16 @@
 # Part throttle in Physical
 
-Physical 0.1.62, 2026-12-30. **Keep the nonlinear air path. Confidence in any one car's pedal travel
+Physical 0.1.62–0.1.63, 2026-12-30. **Keep the nonlinear air path. Confidence in any one car's pedal travel
 is low.** Three things can make a car pull hard on a small input. The linkage or ECU can open the
 plate quickly, that opening can already pass most of the air at low rpm, and the engine can make too
 much torque for the measured pressure. A full-power curve alone cannot separate them.
 
 ## What the cars do
 
-The [bench](../crates/rerbr-car-physics/examples/part_load.rs) uses the car importer, gravel defaults,
-warm oil, 20 °C, 101325 Pa and a rolling signal to exclude launch control. It steps the engine at 720 Hz
-with rpm fixed. At each speed start closed for six seconds. Compare a step from there with a step after
+The original fleet survey used 0.1.62. The [bench](../crates/rerbr-car-physics/examples/part_load.rs)
+uses the car importer, gravel defaults, warm oil, 20 °C, 101325 Pa and a rolling signal to exclude
+launch control. It steps the engine at 720 Hz with rpm fixed.
+At each speed start closed for six seconds. Compare a step from there with a step after
 six seconds flat out and a half-second lift. Clone the same starting state for every pedal. Average the
 first 200 ms, first second and final half-second of a six-second hold separately. These are crank
 torques. Wheel slip, load, shifts and driver inputs can change the result in a corner.
@@ -54,6 +55,98 @@ net torque at 5000 rpm, first after a short lift and then held from closed.
 | Škoda Fabia R5 evo | 89 | 36 | 28 | 130 | 116 |
 | Volvo 242 VOC | 87 | 50 | 29 | 74 | 76 |
 | VW Golf II GTI 16V | 95 | 69 | 40 | 103 | 105 |
+
+## Picking up the pedal in our cars
+
+Physical 0.1.63 and all nine specs at `rerbr-cars` `4f8faa7`. **The steady holds missed a surge
+when easing back onto the pedal.** The [sweep](../crates/rerbr-car-physics/examples/part_load/modulation.rs)
+takes the closed and full holds above, then lifts for 0.3 or 4 s. The shorter time is one driver's median
+of 76 coasts in `rerbr-cars/docs/overrun.md`. Raise the pedal input from 0 to 40% in 2 or 0.4 s, then
+reverse. Test 2500, 3000, 4000, 5000 and 6000 rpm. The table gives the largest fall from an earlier
+peak **while pressing** after the short lift, in N·m. The control disables anti-lag before the pull
+with the same engine calibration.
+
+| Fabia R5 evo | Slow, peak → low | Drop | Fast drop | Slow drop with anti-lag off |
+| --- | ---: | ---: | ---: | ---: |
+| 4000 rpm | 150.6 → 66.4 | 84.2 | 20.3 | 0.2 |
+| 5000 rpm | 112.2 → 44.0 | 68.2 | 17.8 | 2.1 |
+| 6000 rpm | 86.3 → 28.9 | 57.4 | 14.7 | 2.9 |
+
+At 5000 rpm the slow rise leaves anti-lag at 10% pedal with 182 kPa absolute in the manifold.
+As the plate closes and spark recovers over 100 ms, torque peaks near 11% pedal at 103 kPa and
+bottoms near 15% at 41 kPa. The four-second lift lets anti-lag expire first. There is no comparable
+surge then. This is a history effect. It does not imply less settled torque at 15% than at 11%.
+
+**Fuel returning on overrun** is a separate switch. At 5000 rpm the slow rise from 2.00 to 2.03%
+takes the Saxo from −30 to +3 N·m and the Sierra from −36 to +13 in a single tick. MAP changes
+by under 0.03 kPa and fuel flow resumes. Hold 1.99 and 2.01% from identical short lifts for 200 ms
+and the means differ by 30 and 45 N·m respectively. The Fabia with anti-lag running gives no jump
+here and 39 N·m with it disabled. The six fixed-stop cars differ by under 0.1 N·m at this speed.
+[Haltech](https://support.haltech.com/portal/en/kb/articles/decel) describes spark retard to smooth
+the return from fuel cut. [Link](https://www.akao.co.uk/manuals/Link%20G4%2B%20Manual/antilagretardtable.htm)
+allows anti-lag retard to vary with actual throttle position and rpm. These are control options.
+Neither threshold nor the size of either transient is measured on these cars.
+
+**On the road** accelerate to 65 km/h on level tarmac, pull in third at 60% to at least 5200 rpm
+with the clutch locked, lift for 0.3 s and run each ramp on soft Pro tyres. Average the sum of the
+four tyres’ longitudinal forces in successive 50 ms windows from pickup. The Fabia starts at 5062 rpm.
+During the slow rise it pulls with 1890 N at 11.5% pedal and 787 N at 15.5%. Clutch torque falls
+from 93 to 43 N·m. The car keeps accelerating. The fast ramp cuts the largest force drop to 250 N.
+With anti-lag suppressed throughout a separate drive, pickup starts at 5068 rpm and neither ramp
+loses force while opening. The largest drop on any other ReRBR car is 16 N on the Sierra.
+
+### How often the pedal moves this slowly
+
+Local [replays](../crates/rbr-recording/src/replay.rs) across Physical versions give device inputs.
+Engine speed, boost and torque in this test are simulated. Of 745 files, 117 last starts on the nine
+native specs gave at least ten seconds of live analogue input. Repeat each [poll](../crates/rbr-recording/src/input.rs)
+by its logged substeps at 720 Hz. Skip the first 10 s. Count upward crossings of 10% preceded by
+100 ms below it and over 30% in the preceding second. Require 200 ms at or above 10%, no manual
+shift command and brake, clutch and handbrake ≤5% from −100 to +300 ms. Keep 500 ms of follow-up,
+spacing crossings by at least 600 ms. This misses brief corrections and hovering across 10%.
+
+- Of 3473 pickups in 114 drives, 30 took at least 50 ms to reach 15% pedal and six took at least
+  250 ms, the two ramp times. On the Fabia (441 pickups, 17 drives), nine and two respectively.
+  The Fabia median was 9.7 ms. The slow ramp is a stress test.
+- Feed the current Fabia engine the last 300 ms of each input before the crossing and the next
+  200 ms, after six seconds closed and six at full pedal. Hold 5000 rpm throughout. Of 230 inputs
+  ending over one point higher and never falling more than one point from their running maximum,
+  199 exceed 50% pedal at 100 ms. Average torque in successive 50 ms windows. Only two inputs
+  show a drop over 10 N·m from a preceding peak. The same two do at 4000 and 6000 rpm. Neither
+  does with anti-lag disabled.
+- The median paired gain from anti-lag over the first 200 ms is **83 N·m** at 5000 rpm. With
+  strictly nondecreasing input (174 pickups), 83 N·m and the same two drops. Starting the pull
+  at 60% gives 94 N·m on the 230. This compares two simulated histories. The
+  strength of ordinary pickup deserves a measured check even when the surge itself is rare.
+
+### Long coasts and steady pressure
+
+For the road columns repeat `rerbr-cars/checks/examples/pedal_response/road.rs` with the realistic
+engine only, pedal 0 to 40% in 2.5 point steps. Pull in third to 1500 rpm over target, lift to the
+target, then hold for one second on level tarmac with soft Pro tyres. The last 1000 rpm of the coast
+alone took 3.1–8.6 s. The first sampled pedal that gained speed brackets the crossover with the preceding
+sample. Speed gain rose with pedal in all 18 series (306 runs). Gearing and road load matter here.
+
+| Car | First gain at 3000 rpm | At 5000 | Speed change at 30%, 5000 rpm (km/h) | BMEP at 2500 rpm (bar) |
+| --- | ---: | ---: | ---: | ---: |
+| Alpine | 10% | 17.5% | +8.44 | 7.8 |
+| Saxo | 5% | 10% | +7.72 | 8.1 |
+| Escort | 10% | 17.5% | +6.64 | 7.4 |
+| Sierra | 5% | 12.5% | +4.97 | 12.8 |
+| 037 | 12.5% | 20% | +6.00 | 13.1 |
+| 205 | 7.5% | 17.5% | +4.65 | 12.2 |
+| Fabia | 5% | 12.5% | +4.14 | 14.1 |
+| Volvo | 12.5% | 25% | +1.38 | 9.1 |
+| Golf | 10% | 17.5% | +4.39 | 8.5 |
+
+The last column is an independent [engine scorecard](../crates/rbr-engine/examples/engine_scorecard/bench.rs)
+test at fixed pressure. At 90 kPa MAP four of the five naturally aspirated engines are close to
+the [EPA road range](engine-model.md#against-measured-engines) of 7.8–9.3 bar. The Escort is lower.
+Exclude the 037 from that comparison because the curve includes blower work and boost while the
+air path does not. At 100 kPa the three turbos all exceed the road range of 7.6–9.3 bar. Their
+50/100 kPa torque ratios (Sierra 39%, 205 36%, Fabia 41%) are within the road range of 27–42%.
+Check absolute torque per unit air before reshaping a pedal curve. The road data alone cannot
+set a rally engine's efficiency or cylinder filling.
 
 ## Two controlled checks
 
@@ -104,6 +197,36 @@ minimises variation in energy per unit charge over the supplied speeds. This dis
 that unreachable rows are harmless. Neither calibration has measured turbine area or part-load torque
 to decide which is closer to reality. The ReRBR specs had no such zeros.
 
+## Sensitivity to the same curve sampled differently
+
+The [knot check](../crates/rerbr-car-physics/examples/part_load/knots.rs) compares piecewise linear
+input curves at the union of their knots plus idle and the limiter. This bounds the difference over
+that interval, including float rounding. Refit each time. Count a car if any tested rpm changes by
+over 10 N·m. The last column requires a change under 1 N·m at full pedal at the same rpm.
+
+| Trial on 102 imports | Largest input change (N·m) | Cars at 30% | At full | At 30% with full nearly unchanged |
+| --- | ---: | ---: | ---: | ---: |
+| Shift every interior point by −0.01 or +0.01 rpm | 0.0144 or less | 8 | 1 | 8 |
+| Split each segment at its midpoint | <0.00002 | 11 | 6 | 6 |
+| Keep through the first point at or above the limit | 0 | 31 | 5 | 27 |
+
+On the nine ReRBR cars (106 speed pairs), either shift changed output by under 0.003 N·m at
+both pedals. Even the largest effects of splitting and trimming were only 1.16 and 1.21 N·m.
+The Fabia retained 1 or 14 exact knot speeds on the fitting grid depending on shift direction,
+yet its fitted turbine area barely moved. Counting missing knots alone overstates the problem.
+
+Two controls on the [calibration](../crates/rbr-engine/src/calibrate.rs) at 3000 rpm and 30% pedal
+separate different causes. Both used isolated builds with their own caches.
+
+- Fiesta Mk VIII R2, +0.01 rpm. The 250 rpm grid keeps the lower of two points less than 1 rpm
+  apart. A retained point can lose exact knot membership. In `size_turbine` alone, accept a knot
+  within 1 rpm instead. The fitted area then stays at 246 mm² and the change from 115.9 to 168.1 N·m
+  falls below 0.001 N·m. Changing only `hold_off_boost` leaves the jump intact.
+- Audi quattro A1, −0.01 rpm. Neither change, even together, prevents the shift from 92.2 to 134.1 N·m.
+  Moving **only** the knot exactly at idle just below it reproduces the shift and the change in fitted
+  turbine area from 224 to 187 mm². The fit samples from idle up. Full torque moves less than 0.03 N·m.
+  A tolerance on exact membership alone leaves this boundary sensitive.
+
 ## Mechanical throttles
 
 - **Early saturation is plausible.** [Khalaf et al., Fig. 2b](https://journal.ump.edu.my/ijame/article/download/5457/2637/32798#page=5)
@@ -118,7 +241,11 @@ to decide which is closer to reality. The ReRBR specs had no such zeros.
   61% if the secondary waits. At 30% and 4000 rpm the three results are 69, 87 and 36%.
   For the staged trial the primary followed the pedal. The secondary opened linearly from 30, 50
   or 70% pedal to fully open. Sum `plate_area` weighted by bore area and use `plate_lift` to drive
-  the combined inlet. All three schedules agree up to 30% pedal. The actual cam is unmeasured.
+  the combined inlet. All three schedules agree up to 30% pedal. [Appendix J §255.5.1.8](https://historicdb.fia.com/sites/default/files/regulations/1439544291/appendix_j_1987.pdf#page=38)
+  allowed a replacement linkage. The actual cam is unmeasured.
+- **Nominal bores.** The [Alpine's two Weber 45 DCOEs](https://historicdb.fia.com/sites/default/files/car_attachment/1759327201/homologation_form_number_624_group_4.pdf#page=16)
+  agree with four 45 mm butterflies. The [Escort BDG build](https://www.myvintage.be/wp-content/uploads/2016/03/Fiche-technique-Escort.pdf)
+  supports 48 mm instead. Neither gives the pedal linkage.
 - **Geometry errors need not point the same way.** All nine ReRBR cars default to 1800 mm² before
   the individual-throttle minimum. On temporary specs set `engine.inlet_area` to the sum of circular
   bore areas in m² and recalibrate. At 30% pedal and 4000 rpm the [Sierra 4×4, 56 mm](https://historicdb.fia.com/sites/default/files/car_attachment/1601033401/homologation_form_number_5414_group_a.pdf#page=4)
@@ -131,7 +258,28 @@ to decide which is closer to reality. The ReRBR specs had no such zeros.
   (2001 Group A7 as a proxy to select individual throttles) and one 60 mm give 79, 88 and 90%.
   The [two historic race logs](engine-model.md#real-cars-on-track-2026-12-28-scratch-analysis-nothing-changed)
   support a progressive linkage with the right area, with appreciable misses below 15%. Their sensors
-  were on the linkage. The pedal exponent remains an estimate.
+  were on the linkage. The pedal exponent remains an estimate. At 20% pedal and 4000 rpm the Saxo
+  gives 51%. Scaling effective flow area by the ratio of four 47.5 mm bores to 1800 mm² gives 95%,
+  adding the progressive cable law gives 65%, and changing only the linkage gives 5%. All three
+  controls keep the original calibration and omit the 34 mm runner restrictions.
+- **The Volvo is the closest bore test.** [VOC §3.2](https://vocautoexpertenrly.se/wp-content/uploads/2026/03/Basreglemente-VOC-Autoexperten-Rally-2026-2027-FEB-2026-WEBB2.pdf#page=11)
+  requires standard induction. [Volvo's parts list, 1-F01 item 24](https://www.volvo240-260.com/Part%20catalog/Volvo-240-260-1979-1984-parts-catalog.pdf#page=98)
+  gives B21E and B23E the same plate 419758-8. [A-5115, p. 4](https://historicdb.fia.com/sites/default/files/car_attachment/1601068501/homologation_form_number_5115_group_a.pdf#page=4)
+  lists 54 mm for the smaller engine. Refitting the B23E from 1800 to 2290 mm² with the same linkage
+  raises the 30% share at 4000 rpm from 50 to 62%. The shared plate supports the estimate of bore.
+  Effective flow and pedal travel are still unknown.
+- **The 037 needs a different opening law.** [B-210, 06/01 ET, pp. 57 and 62–65](https://historicdb.fia.com/car/lancia-lancia-rally-151-aro-1995)
+  shows two 50.9 × 57.6 mm slide openings and the belt-driven R18 blower. Physical uses four progressive
+  45 mm butterflies and includes the blower only in the full-load curve. At 20% pedal and
+  4000 rpm the current share is 23%. Scale effective area by the ratio of nominal openings alone and
+  it becomes 20%. If slide area instead follows pedal travel to the power 1.6 it becomes 80%, or 97%
+  for a direct slide. Feed the chosen fraction through `plate_lift` and undo the model’s progression.
+  These isolate geometry with the same calibration. Both slide linkages are guesses.
+- **The 205 has another air control.** B-262 pp. 58 and 63 show a regulator upstream of the compressor.
+  [André de Cortanze](https://www.motorsportmagazine.com/archive/article/february-2006/60/grand-designs-1986/)
+  describes pre-rotation with some throttle under braking and no effect with the throttle fully shut.
+  Test a partial lift separately from a full lift. The car's real response cannot be inferred by enabling
+  the generic anti-lag system.
 
 ## Electronic throttle on a road car
 
@@ -198,10 +346,11 @@ Files share roads and drivers. The lightest bin is too small to settle the 10% t
 
 ## What to resolve first
 
-1. Make the calibration insensitive to redundant trailing rows. Keep the knot needed for interpolation
-   near the limit. Check peak power, part load, spool and braking before adopting a revised fit.
-2. Record slow pedal crossings and holds near 10% after lifts at several rpm, with anti-lag state,
-   throttle position and boost. Compare acceleration over the first 200 ms and first second separately.
+1. On our Fabia measure the handover from anti-lag to normal spark and airflow. Compare both pedal
+   rates with plate, boost, manifold pressure and acceleration through 10–20%. On the Saxo and Sierra
+   check how quickly fuel returns. A smooth steady map cannot settle either transient.
+2. Make the turbo fit insensitive to sampling and redundant trailing rows. Keep the knot needed for
+   interpolation near the limit. Check peak power, part load, spool and braking before adopting a fit.
 3. For each car establish the fitted throttle count, effective area and linkage or ECU mode. A sweep on
    load with pedal, plate, rpm, MAP, boost and torque together would distinguish errors in each step.
    Include 1500–3500 rpm. The [EPA pressure comparison](engine-model.md#against-measured-engines)
@@ -214,6 +363,9 @@ Files share roads and drivers. The lightest bin is too small to settle the 10% t
 Run from the repository root in Bash with the local RSF install, ReRBR car sources, NumPy and the
 named public logs available. Each fleet CSV holds one car. `--sensitivity` recalibrates from temporary
 in-memory copies. The summary checks the original full and 30% values match across both passes.
+The other outputs are separate CSV tables. Pair each `--knots` trial with stock at matching rpm.
+For `--modulation` and `--road` tick 1 starts the pedal movement at 720 Hz. Use the first half of each
+ramp for pickup and compute the largest fall from the running maximum. Pressure is absolute.
 
 ~~~bash
 source scripts/dev-env.sh
@@ -226,6 +378,11 @@ printf '%s\0' "$RBR_RSF"/rsfdata/cars/*.zip ~/Projects/rerbr-cars/cars/*/car.jso
     if [ "$key" = car.json ]; then key=$(basename "$(dirname "$1")"); fi
     target/release/examples/part_load --csv "$1" > "$out/$key.csv"
     target/release/examples/part_load --sensitivity "$1" > "$out/$key-fit.csv"
+    target/release/examples/part_load --knots "$1" > "$out/$key.knots"
+    if [ "$(basename "$1")" = car.json ]; then
+      target/release/examples/part_load --modulation "$1" > "$out/$key.mod"
+      target/release/examples/part_load --road "$1" > "$out/$key.road"
+    fi
   ' run
 python3 -IB harness/part_load.py "$out"/*.csv
 python3 -IB harness/rally_wot.py pedal ~/rerbr-dev/wrc-telemetry/{espana-2018,espana-2019,rdj-finland-2021/x/2021_secto_Rally_Finland} \
