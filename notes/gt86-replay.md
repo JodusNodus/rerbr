@@ -92,6 +92,76 @@ scripts/heavy.sh python3 harness/gt86_replay.py --compare
   real car's yaw while the simulated car can already be rotating the other way. Keep both in the score.
   The setup notes suggest a front bar change but supply no rates. Rear toe with travel remains unmeasured.
 
+## Component trials
+
+Physical 0.1.63, experimental replay only. Use the same [logs and build](#calibrated-track-car).
+Any one group runs separately.
+
+```sh
+scripts/heavy.sh python3 harness/gt86_trials.py suspension tyres weather fill
+```
+
+### Steering and rear toe
+
+One change at a time to the calibrated car. Yaw error (%) on the same seven validation days, 1,760 turns.
+The last column counts spins and departures from target speed by more than 8 m/s.
+
+| Change | Gentle | Medium | Near limit | Direction changes | Slides | Outside slides | All | Spins / losses |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Current front hub yaw spring | 15.02 | 9.16 | 14.80 | 17.00 | 46.58 | 15.46 | 21.71 | 1 / 2 |
+| Rigid front | 27.10 | 11.12 | 15.00 | 16.72 | 46.39 | 15.59 | 21.74 | 2 / 7 |
+| Earlier [lateral front mode](#front-bushing-trial) | 12.64 | 10.49 | 16.56 | 18.54 | 46.67 | 17.10 | 22.79 | 1 / 1 |
+| Arm for 13.1 at the same rack travel | 29.41 | 16.40 | 14.88 | 17.38 | 47.29 | 15.99 | 22.22 | 1 / 6 |
+| Rear toe-in +0.10° per 25 mm bump | 14.02 | 9.26 | 15.21 | 17.38 | 46.55 | 15.85 | 21.95 | 1 / 2 |
+| Rear toe-in −0.10° per 25 mm bump | 25.04 | 9.62 | 14.47 | 16.73 | 46.65 | 15.24 | 21.59 | 1 / 5 |
+
+- The hub yaw spring earns its place in gentle and medium turns. Its pooled advantage over rigid mounts
+  is small and rigid mounts win outside slides on five days. Keep the GT86 estimate local.
+- The rear uses the existing wishbone approximation. Raising or lowering the rear rod's inner
+  joint by about 4.12 mm changes the toe slope at rest. Holding the five lengths fixed at +25 mm
+  gave toe-in 0.208° or 0.010° against 0.109° (all 0.100° static). The lower joint setting helps
+  near the limit but loses gentle turns and saves no spins. Measure the actual toe curve before changing it.
+
+### Temperature and pressure
+
+`tyres` starts warm at 75 °C. With variable pressure, non-slide yaw error rose on all seven validation
+days, from 15.46% to 15.96% pooled. `weather` and `fill` use the 32 sessions with infrared, valve,
+pressure and weather data, including 16 validation sessions on six days. All 3,536 turns count even
+after a spin. The temperature trials were informed by earlier work on these logs.
+
+- `weather` keeps the assumed 2.0 bar setting. The gas trial treats it as gauge pressure at 75 °C.
+  `fill` starts both versions at each tyre's measured pressure (median over the first ten seconds
+  above the 9 m/s departure threshold, speed corrected). The initial temperature is the four-valve mean,
+  bounded below by the air temperature. Only one version then follows the carcass. Neither reads
+  later pressure samples. [Gas and leak model](tyre-catalogue.md#replay-pressure-trial).
+- Thermal errors use minutes 5–10 from first departure on the same 27 sessions for each variant,
+  including resets. Mean absolute error over time, then averaged equally per wheel and session.
+  Pressure uses the 13 cold starts (valve within 12 K of ambient). The rise compares the first
+  ten seconds to the 95th percentile of absolute pressure over ten minutes, median over 52 tyres.
+  The earlier [heat check](#tyre-heat) starts at the first qualifying uninterrupted stint, sometimes later.
+- `road` lowers road conduction from 12 to 1.2 kW/m²K. `skin` also shortens the effective
+  rubber conduction distance from 4 to 0.67 mm. Both are guesses from the earlier surface study.
+  `both` combines the latter with varying pressure. Grip still follows the tread.
+
+| Starting condition and trial | Skin error (K) | Pressure error (kPa) | Absolute rise (real 10.35%) | Non-slide yaw, validation | All yaw, validation | Spins / losses, 32 sessions |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 2.0 bar fixed | 37.80 | 17.49 | 0% | 15.85% | 21.26% | 6 / 10 |
+| 2.0 bar warm, varying | 38.73 | 20.17 | 7.51% | 16.03% | 21.37% | 10 / 5 |
+| 2.0 bar fixed, skin | 18.61 | 17.49 | 0% | 16.97% | 22.04% | 14 / 16 |
+| 2.0 bar warm, both | 20.65 | 20.36 | 7.17% | 17.75% | 22.84% | 23 / 9 |
+| Measured fill held | 39.05 | 21.23 | 0% | 16.22% | 21.50% | 14 / 4 |
+| Measured fill varying | 38.73 | 5.69 | 7.68% | 16.29% | 21.56% | 13 / 3 |
+| Measured fill, both | 20.82 | 5.82 | 7.46% | 17.78% | 22.72% | 18 / 11 |
+
+- With measured fill, pressure tracking improved on all 13 cold starts across nine dates. For
+  the five that ran ten minutes without a reset in any fill trial, error fell from 20.90 to 5.75 kPa.
+  The variation adds little to steering accuracy. Interpreting every setup as a hot pressure would
+  also change the cold wheel rate, handling and pinch exposure. Keep running pressures in the game.
+- The closer surface temperature with the shorter path came with more spins. On Fuji session
+  `a3985`, 254 s after departure under braking, the trial front skin reached 56 °C against 56 °C
+  recorded (36 °C before), while yaw magnitude went from 31 to 33°/s against 20°/s. The driver
+  steered the real car, so a replay cannot establish the cause of the loss of control.
+
 ## Original result
 
 These original runs use rigid suspension mounts. Here “compliance” means a loss at the steering input
@@ -192,7 +262,7 @@ inside: the gas temperature the pressure gives. Session means after five minutes
 - **The skin is wrong by 40 K.** The road takes its heat too easily and the tread gives it too little: a tenth of
   `ROAD_CONDUCTION` and 0.67 mm of rubber to the tread for 4 mm put it at 50-66 °C, its warm-up and swings nearer the real
   ones. Fitted on half the drives in a copy of the heat step, the road's coefficient alone halves the error on the others
-  (35 to 18 K). Not changed: the tread moves 0-3 K and the yaw error not at all. Do it before anything reads the skin.
+  (35 to 18 K). That isolated fit missed the [cold replay regressions](#temperature-and-pressure). Keep the original heat paths pending better evidence.
 - **Real absolute pressure rises 10%** over these stints (previous sample 13%). Ours stays as set, the hot value. From a stage's 35 °C to a
   70 °C carcass the gas law gives 0.33 bar: by the pressure terms ([physical-setup.md](physical-setup.md)) our cold tyre's
   cornering stiffness is 7-9 % low (worked out, not measured). The carcass it would follow warms as the real gas does.

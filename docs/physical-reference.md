@@ -128,6 +128,7 @@ smallest relevant check. For the car tests, `scripts/checks-car.sh` supplies the
 | How closely do five links follow the rig, published curves and joint model? | `cargo test -p rerbr-car-physics --test all multilink -- --nocapture` |
 | What does bushing compliance change under braking and lateral force? | `cargo test -p rerbr-car-physics --test all bushing -- --nocapture` |
 | Does the calibrated GT86 predict yaw on held-out track days? | [Build the replay and supply the logs](../notes/gt86-replay.md#calibrated-track-car), then `scripts/heavy.sh python3 harness/gt86_replay.py --compare` |
+| How do steering, rear toe and tyre heat affect the same turns? | [GT86 component trials](../notes/gt86-replay.md#component-trials) with `scripts/heavy.sh python3 harness/gt86_trials.py suspension tyres weather fill`. The inflation and skin options are experimental and only enabled by the replay. |
 | Do driving traces still match? | `scripts/gate.sh` for Physical and `./dev ngp-gate` for NGP |
 
 A passing regression check proves repeatability against its baseline. For accuracy, identify

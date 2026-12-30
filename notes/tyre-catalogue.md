@@ -557,6 +557,21 @@ Left open: the bench's speed dependence, σ_y = -0.14 + 0.021 V + 1.9e-4 Fz - 1.
   against 220 kPa gives 1.25 / 1.12 / 0.99 at 4 / 6 / 8 kN, so a soft tyre no longer turns in sharper under a loaded
   outer wheel. The rolling resistance follows MF's `(p/p0)^-0.4`: +17 % at 150 kPa.
 
+### Replay pressure trial
+
+In the [GT86 component trials](gt86-replay.md#temperature-and-pressure), `tread::Inflation` defaults to
+`Fixed` as in the game. `AtStart` and `Carcass` convert the warm setting at the type's reference
+temperature to the starting pressure. `Carcass` then updates absolute pressure in proportion to absolute
+carcass temperature at constant volume, taking atmosphere as 101.325 kPa. The gas temperature proxy and
+the reference for a setup are estimates. The initial TPMS fill can instead specify the charge directly.
+This adapts the pressure experiment in `4c5175ce7` to the current tyre and adds the fixed cold control.
+
+`Flat` keeps the remaining pressure at the setup temperature apart from the intact tyre's pressure now.
+Only a leak changes the damage fraction and rolling radius. `Brush` scales the original compound and
+any stated spring from the setup pressure on each change. The soil slip slopes respond only to a leak.
+A cold start with a nominal hot setting also reduces rim clearance under load. Earlier stage trials
+on the pressure branch produced one extra Safe puncture in 21 paired runs. Recheck before any rollout.
+
 ## Open
 
 - The loose levels and several brush constants are NGP-derived (G, NGP-fit) until published rally-tyre load

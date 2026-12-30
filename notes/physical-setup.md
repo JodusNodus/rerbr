@@ -62,7 +62,7 @@ physical car:
    220 kPa +5.6 / +5.2 / +1.0 %, +0.3 bar -4.8 / -4.5 / -1.4 %, stop 31.6 m throughout; pack cars at their own
    pressures against none: Abarth Grande Punto S2000 (200/200 front/rear) +0.7 / +1.6 / +0.9 %, Citroen DS3 R3-MAX
    (240/220) -3.8 / -3.4 / -1.5 %, Renault Clio Rally5 (220/200) -2.6 / -2.7 / -0.9 %, Porsche 911 SC RS Gr.B
-   (200/260) +16.9 / +13.9 / +0.5 %, stops within 0.1 m. Not done: the pressure's rise with tread temperature.
+   (200/260) +16.9 / +13.9 / +0.5 %, stops within 0.1 m. The [pressure trial](gt86-replay.md#temperature-and-pressure) uses carcass temperature only in replay.
 3. Camber is modelled to first order: the peak-friction term makes -1.5 to -2.0° front the best on the Golf. The rear has
    no interior optimum, and camber does not yet move the tread's temperature across the width: three-zone tread
    temperature so camber can be set the way teams set it. One tyre set (MF 6.1 example, G), no rally tyre's data.
