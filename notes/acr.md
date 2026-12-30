@@ -215,6 +215,10 @@ its programs.
   meshes read as flat lists, 11.5 s and 3.7 GB without our grass too. A frame's drawing went from 6.0 to 5.4 ms.
 - Tossa Sud, the heaviest, by the same measure: its first frame after 77 s and 8.3 GB before, 32 s and 7.3 GB with both. A frame's
   drawing went from 8.8 to 7.9 ms. Another build ran beside part of it, so the times are rough.
+- Golden hour and best light ask which suns reach the road (`rbr-render/src/sunlit.rs`). Each placed triangle was one entry there,
+  about 50 bytes with its box: Tossa Nord has 968 million, which filled 31 GB and the swap, and the drive died with its terminal. The rays
+  now go through one tree of boxes a model and a grid of the placements. 24 suns on Lebiez and Bernieulles reach the same shares of the road
+  as before; the step went from 7.6 s and 5 GB to 0.5 s and 0.1 GB on Lebiez, and takes 1.1 s and 0.6 GB on Tossa Nord.
 
 ## Known gaps
 
