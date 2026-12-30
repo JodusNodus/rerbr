@@ -236,6 +236,20 @@ Gauge kPa from `RERBR_TRACE_WHEELS=1`, fixed / dynamic start → final range acr
 All 12 drives finished. Fixed held all four pressures throughout. The starting difference
 exceeded the subsequent rise on every tyre. There are no matching real pressure traces for these cars.
 
+At the live 720 Hz (`RERBR_DRIVE_HZ=720`), same starting conditions and default autopilot
+limit of 30 m/s on dry RSF 504, all six tarmac drives finished without a cut. Paired times
+were within 0.04 s. Dynamic increased RMS steering column torque above 5 m/s by 5.5% on
+the Volvo, 6.2% on the Escort and 3.9% on the Fabia. Averaging the signed torque over
+non-overlapping 100 ms intervals wholly above 5 m/s before taking RMS gives 5.7%, 6.2%
+and 4.0%. The trace's `ffb` precedes wheel settings and clipping. The controller adjusted
+its inputs during each drive. These comparisons cannot establish a pace or realism gain.
+
+On dry gravel RSF 345 at the same rate, all six runs reached the 500,000-step limit
+(694 s, part of the stage) without a cut. RMS column torque above 5 m/s increased by
+1.7%, 1.6% and 0.5% respectively. Both rear tyres finished the sample warmer than
+the fronts on the Volvo and Escort. On the Fabia the front pair rose from 191 to
+209 kPa, the rear pair to 196 kPa. Fixed held 210 kPa on all four.
+
 ### Rally car sensitivity
 
 Nine tarmac defaults from rerbr-cars `4f8faa7`, resolved setups with the source axle bushings, dry Pro
