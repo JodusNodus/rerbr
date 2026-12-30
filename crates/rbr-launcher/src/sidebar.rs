@@ -2,6 +2,7 @@
 //! Settings), the Settings group's header and the shortcuts.
 
 use egui::{Align, Color32, Frame, Id, Layout, Margin, RichText, Sense, Stroke, Ui, Vec2};
+use rbr_lang::t;
 
 use crate::kit;
 use crate::pages::{Fix, Page, Section};
@@ -58,7 +59,7 @@ impl Form {
         if cfg!(target_os = "macos") {
             "Cmd"
         } else {
-            "Ctrl"
+            t!("nav.ctrl_key")
         }
     }
 
@@ -98,15 +99,15 @@ impl Form {
             ui.label(RichText::new(env!("CARGO_PKG_VERSION")).font(mono(11.0)).color(TEXT_3));
         });
         let modifier = Self::modifier();
-        for (n, (section, name)) in Section::ALL.into_iter().take(2).enumerate() {
-            heading(ui, name, 20.0);
-            for &(page, label) in section.pages() {
+        for (n, section) in Section::ALL.into_iter().take(2).enumerate() {
+            heading(ui, section.name(), 20.0);
+            for &page in section.pages() {
                 // The rally school is retail-only: no School entry disc-less.
                 if self.no_install && page == Page::School {
                     continue;
                 }
-                let tip = format!("{modifier}+{}: {name}; {modifier}+Tab: the next page", n + 1);
-                if item(ui, label, self.page == page, self.count(page)).on_hover_text(tip).clicked() {
+                let tip = t!("nav.group_shortcut", modifier = modifier, number = n + 1, group = section.name());
+                if item(ui, page.name(), self.page == page, self.count(page)).on_hover_text(tip).clicked() {
                     *open = Some(page);
                 }
             }
@@ -115,11 +116,11 @@ impl Form {
         ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
             let modifier = Self::modifier();
             let settings_on = self.page.section() == Some(Section::Settings);
-            if item(ui, "Settings", settings_on, None).on_hover_text(format!("{modifier}+3")).clicked() {
+            if item(ui, Section::Settings.name(), settings_on, None).on_hover_text(format!("{modifier}+3")).clicked() {
                 *open = Some(self.last_pages[Section::Settings.index()]);
             }
-            let import = item(ui, "Import", self.page == Page::Import, None);
-            if import.on_hover_text("Add downloads or files").clicked() {
+            let import = item(ui, Page::Import.name(), self.page == Page::Import, None);
+            if import.on_hover_text(t!("nav.import_tip")).clicked() {
                 *open = Some(Page::Import);
             }
             ui.add_space(5.0);
@@ -137,7 +138,7 @@ impl Form {
             ui.set_width(ui.available_width());
             ui.spacing_mut().item_spacing.y = 7.0;
             if !self.no_install && !self.game_folder_found(ui.ctx()) {
-                kit::status_dot(ui, ERROR, "Your Richard Burns Rally folder was not found");
+                kit::status_dot(ui, ERROR, t!("nav.game_folder_gone"));
                 if self.page != Page::Settings && ui.button(Fix::Settings.label()).clicked() {
                     self.apply(Fix::Settings);
                     *open = None;
@@ -189,13 +190,14 @@ impl Form {
     /// The Settings group's header: the title and the General, Controls, Display, Graphics, HUD and Sound tabs. Returns the page
     /// a tab opens.
     pub(crate) fn settings_header(&mut self, ui: &mut Ui) -> Option<Page> {
-        kit::page_header(ui, "Settings", None, |_| {});
+        kit::page_header(ui, t!("nav.settings"), None, |_| {});
         let mut page = self.page;
+        let tabs: Vec<_> = Section::Settings.pages().iter().map(|&page| (page, page.name())).collect();
         ui.scope(|ui| {
             // Under the title, closer than the header's own bottom padding.
             ui.add_space(-8.0);
             Frame::new().inner_margin(Margin { left: kit::PAGE_LEFT, right: 0, top: 0, bottom: 10 }).show(ui, |ui| {
-                kit::segmented(ui, "settings tabs", &mut page, Section::Settings.pages());
+                kit::segmented(ui, "settings tabs", &mut page, &tabs);
             });
         });
         (page != self.page).then_some(page)

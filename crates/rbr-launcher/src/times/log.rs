@@ -161,7 +161,7 @@ impl Run {
         };
         let key = car_key(&args, drive.viewer)?;
         let key = names.aliases.get(&key).cloned().unwrap_or(key);
-        let (car_name, class) = names.cars.get(&key).cloned().unwrap_or_else(|| (key.clone(), "Other".to_owned()));
+        let (car_name, class) = names.cars.get(&key).cloned().unwrap_or_else(|| (key.clone(), class_of(None)));
         let title_stage = drive.title().and_then(|t| t.split(" · ").next()).filter(|s| !s.is_empty());
         let stage_name = names
             .stages
