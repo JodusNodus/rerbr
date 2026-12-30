@@ -9,6 +9,7 @@ use rbr_btb_writer::bank::TextureZip;
 use rbr_btb_writer::control::Control;
 use rbr_btb_writer::convert::{convert, Game, Input, Options as Writing, Report};
 use rbr_btb_writer::geometry::Triangle;
+use rbr_btb_writer::ini::country_code;
 use rbr_btb_writer::pacenotes::Note;
 use rbr_btb_writer::road::Line;
 use std::path::PathBuf;
@@ -97,21 +98,6 @@ impl Game for Source<'_> {
     }
 }
 
-/// The two-letter code of a country as the game's list names it.
-fn country(name: &str) -> Option<&'static str> {
-    Some(match name {
-        "Austria" => "AT",
-        "France" => "FR",
-        "Greece" => "GR",
-        "Italy" => "IT",
-        "Monaco" => "MC",
-        "Spain" => "ES",
-        "Sweden" => "SE",
-        "Wales" => "GB",
-        _ => return None,
-    })
-}
-
 /// The stage folder of a variant when none is given.
 pub fn default_name(variant: &Variant) -> String {
     format!("ACR_{}", variant.id)
@@ -167,7 +153,7 @@ pub fn import(content: &Content, id: &str, options: &Options) -> Result<Report, 
     };
     let input = Input {
         title: variant.title.clone(),
-        country: country(&variant.country),
+        country: country_code(&variant.country),
         place: variant.place,
         length: finish - start,
         line,

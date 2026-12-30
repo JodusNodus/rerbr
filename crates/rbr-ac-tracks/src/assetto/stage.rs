@@ -33,7 +33,7 @@ pub struct Input {
     pub splits: Vec<f64>,
     pub title: String,
     pub author: String,
-    /// `ui_track.json`'s `country` as an ISO code ([`country_code`]), for `track.ini`'s `countrycode`.
+    /// `ui_track.json`'s `country` as an ISO code ([`ini::country_code`]), for `track.ini`'s `countrycode`.
     pub country: Option<&'static str>,
     /// `ui_track.json`'s `geotags` as latitude and longitude ([`place`]), for `track.ini`'s `latitude` and `longitude`.
     pub place: Option<[f64; 2]>,
@@ -69,59 +69,6 @@ fn place(geotags: &serde_json::Value) -> Option<[f64; 2]> {
         },
         _ => None,
     }
-}
-
-/// The ISO code of an Assetto Corsa track's `country` (an English name, as Kunos's and the mods' `ui_track.json` give
-/// it), for the launcher's country and the sun's site (`relight::site`); `None` for a name not listed.
-fn country_code(name: &str) -> Option<&'static str> {
-    const CODES: [(&str, &str); 44] = [
-        ("argentina", "AR"),
-        ("australia", "AU"),
-        ("austria", "AT"),
-        ("belgium", "BE"),
-        ("brazil", "BR"),
-        ("canada", "CA"),
-        ("china", "CN"),
-        ("croatia", "HR"),
-        ("cyprus", "CY"),
-        ("czech republic", "CZ"),
-        ("czechia", "CZ"),
-        ("england", "GB"),
-        ("estonia", "EE"),
-        ("finland", "FI"),
-        ("france", "FR"),
-        ("germany", "DE"),
-        ("great britain", "GB"),
-        ("greece", "GR"),
-        ("hungary", "HU"),
-        ("ireland", "IE"),
-        ("italy", "IT"),
-        ("japan", "JP"),
-        ("kenya", "KE"),
-        ("latvia", "LV"),
-        ("lithuania", "LT"),
-        ("mexico", "MX"),
-        ("monaco", "MC"),
-        ("montenegro", "ME"),
-        ("netherlands", "NL"),
-        ("new zealand", "NZ"),
-        ("norway", "NO"),
-        ("poland", "PL"),
-        ("portugal", "PT"),
-        ("romania", "RO"),
-        ("scotland", "GB"),
-        ("slovakia", "SK"),
-        ("slovenia", "SI"),
-        ("spain", "ES"),
-        ("sweden", "SE"),
-        ("switzerland", "CH"),
-        ("uk", "GB"),
-        ("united kingdom", "GB"),
-        ("united states", "US"),
-        ("usa", "US"),
-    ];
-    let name = name.trim().to_lowercase();
-    CODES.iter().find(|(n, _)| *n == name).map(|(_, code)| *code)
 }
 
 const BACKWARDS: &str = "finish must follow start by at least 50 m on the AI line";
@@ -335,7 +282,7 @@ impl Input {
             })
             .unwrap_or("unknown")
             .replace(['\n', '\r'], " ");
-        let country = metadata.as_ref().and_then(|m| m["country"].as_str()).and_then(country_code);
+        let country = metadata.as_ref().and_then(|m| m["country"].as_str()).and_then(ini::country_code);
         let place = metadata.as_ref().and_then(|m| place(&m["geotags"]));
         let preview = source_path(&root, &format!("ui/{layout}/preview.png")).ok().filter(|p| p.is_file());
         Ok(Self {
@@ -1128,7 +1075,7 @@ mod tests {
     #[test]
     fn a_track_country_is_its_iso_code() {
         assert_eq!(
-            ["Spain", " france ", "USA", "Montenegro", "Atlantis", ""].map(country_code),
+            ["Spain", " france ", "USA", "Montenegro", "Atlantis", ""].map(ini::country_code),
             [Some("ES"), Some("FR"), Some("US"), Some("ME"), None, None]
         );
     }

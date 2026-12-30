@@ -29,7 +29,7 @@ pub struct Variant {
     pub layers: Vec<String>,
     /// The sectors' lengths, km.
     pub sectors: Vec<f64>,
-    /// Latitude and longitude of the start, degrees.
+    /// Latitude and longitude of the start, degrees, where they are its own.
     pub place: Option<[f64; 2]>,
     pub circuit: bool,
     /// What its level is built from, where the level itself is not installed.
@@ -146,7 +146,9 @@ pub fn variants(content: &Content) -> Result<Vec<Variant>, String> {
                     .filter_map(|s| s.structure())
                     .map(|s| s.number("Length", 0.))
                     .collect(),
+                // A kit's row is a copy of one of the game's, with that stage's place.
                 place: start
+                    .filter(|_| kit.is_none())
                     .map(|s| ["Latitude", "Longitude"].map(|k| s.number(k, 0.) / DEGREE))
                     .filter(|p| *p != [0., 0.]),
                 circuit: p.bool("bIsCircuit", false),

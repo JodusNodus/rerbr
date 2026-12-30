@@ -61,6 +61,62 @@ pub fn mat_ini(count: usize, maps: &str) -> String {
     format!("[MAPS]\ncount={count}\n{maps}")
 }
 
+/// The ISO code of a `country` as games and mods name it in English, for `track.ini`'s `countrycode`: the launcher's country
+/// and the sun's site (`relight::site`). `None` for a name not listed.
+pub fn country_code(name: &str) -> Option<&'static str> {
+    const CODES: [(&str, &str); 47] = [
+        ("argentina", "AR"),
+        ("australia", "AU"),
+        ("austria", "AT"),
+        ("belgium", "BE"),
+        ("brazil", "BR"),
+        ("canada", "CA"),
+        ("china", "CN"),
+        ("croatia", "HR"),
+        ("cyprus", "CY"),
+        ("czech republic", "CZ"),
+        ("czechia", "CZ"),
+        ("england", "GB"),
+        ("estonia", "EE"),
+        ("finland", "FI"),
+        ("france", "FR"),
+        ("germany", "DE"),
+        ("great britain", "GB"),
+        ("greece", "GR"),
+        ("hungary", "HU"),
+        ("ireland", "IE"),
+        ("italy", "IT"),
+        ("japan", "JP"),
+        ("kenya", "KE"),
+        ("latvia", "LV"),
+        ("lithuania", "LT"),
+        ("mexico", "MX"),
+        ("monaco", "MC"),
+        ("montenegro", "ME"),
+        ("netherlands", "NL"),
+        ("new zealand", "NZ"),
+        ("norway", "NO"),
+        ("poland", "PL"),
+        ("portugal", "PT"),
+        ("romania", "RO"),
+        ("scotland", "GB"),
+        ("slovakia", "SK"),
+        ("slovenia", "SI"),
+        ("south africa", "ZA"),
+        ("spain", "ES"),
+        ("sweden", "SE"),
+        ("switzerland", "CH"),
+        ("uae", "AE"),
+        ("uk", "GB"),
+        ("united kingdom", "GB"),
+        ("united states", "US"),
+        ("usa", "US"),
+        ("wales", "GB"),
+    ];
+    let name = name.trim().to_lowercase();
+    CODES.iter().find(|(n, _)| *n == name).map(|(_, code)| *code)
+}
+
 /// What `track.ini`'s `[INFO]` says about a stage.
 pub struct TrackInfo<'a> {
     pub name: &'a str,
