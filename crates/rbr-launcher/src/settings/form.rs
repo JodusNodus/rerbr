@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use rbr_formats::data::Data;
 use rbr_gameplay::crt::CrtRand;
 use rbr_gameplay::weather::{Preset, Season};
+use rbr_lang::t;
 use rbr_render::renderer::AntiAliasing;
 use rbr_sound::custom_codriver::DEFAULT_STYLE;
 
@@ -50,7 +51,7 @@ pub fn load(start: &Start, mut settings: Settings) -> Result<Form, String> {
             .clone()
             .or_else(|| first.clone())
             .or(no_install.then_some(game))
-            .ok_or("no game: add a source on the Settings page (or --data)")?,
+            .ok_or(t!("catalog.no_game"))?,
         patch: start.patch.clone().or_else(|| first.clone()),
         layers: folders.iter().skip(1).filter_map(listed).collect(),
         rsf: folders.iter().find(|s| s.kind == crate::sources::Kind::Rsf).and_then(listed),
@@ -100,7 +101,7 @@ pub fn load(start: &Start, mut settings: Settings) -> Result<Form, String> {
     // Without an install the form loads with an empty catalog (no maps, no cars): Start stays blocked by the
     // readiness reasons on the pages, as with any missing content. With an install, no maps is still an error.
     if catalog.maps.is_empty() && !no_install {
-        return Err(format!("no maps in {}", paths.data.display()));
+        return Err(t!("catalog.no_maps", folder = paths.data.display()));
     }
     let startable = catalog.startable_maps(&season);
     eprintln!("launcher: {} cars, {}/{} maps startable", catalog.cars.len(), startable.len(), catalog.maps.len());
@@ -168,7 +169,7 @@ fn builtin_default(home: &Path, mut codriver: Codriver) -> (Codriver, Option<Str
         Some(_) => Ok(()),
     };
     if let Err(e) = installed {
-        return (codriver, Some(format!("built-in co-driver: {e}")));
+        return (codriver, Some(t!("catalog.builtin_codriver_failed", error = e)));
     }
     let chosen = codriver.pack.is_some()
         || codriver.voice.is_some()

@@ -251,7 +251,7 @@ impl CarRow {
 
     /// Why it cannot start, shortly.
     fn reason(&self) -> Option<&str> {
-        self.problem.as_deref().map(|p| if p.starts_with("not downloaded") { "not downloaded" } else { p })
+        self.problem.as_deref().map(crate::catalog::short_reason)
     }
 }
 

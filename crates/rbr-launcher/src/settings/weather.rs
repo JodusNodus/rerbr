@@ -1,6 +1,7 @@
 //! The Drive page's weather: the stage's and the Custom one.
 
 use rbr_gameplay::weather::{self, Preset};
+use rbr_lang::t;
 use rbr_render::atmosphere::{Clouds, Fog, Rain};
 use rbr_render::options::Args;
 
@@ -101,9 +102,9 @@ impl Choice for Fog {
     }
     fn label(self) -> &'static str {
         match self {
-            Fog::Off => "Off",
-            Fog::Light => "Light",
-            Fog::Heavy => "Heavy",
+            Fog::Off => t!("common.off"),
+            Fog::Light => t!("conditions.fog_density.light"),
+            Fog::Heavy => t!("conditions.fog_density.heavy"),
         }
     }
 }
@@ -114,7 +115,13 @@ impl Choice for Clouds {
         ["clear", "dimpled", "partly", "broken", "heavy"][self as usize]
     }
     fn label(self) -> &'static str {
-        ["Clear", "Dimpled clouds", "Partly cloudy", "Broken clouds", "Overcast"][self as usize]
+        match self {
+            Clouds::Clear => t!("conditions.cloud_cover.clear"),
+            Clouds::Dimpled => t!("conditions.cloud_cover.dimpled"),
+            Clouds::Partly => t!("conditions.cloud_cover.partly"),
+            Clouds::Broken => t!("conditions.cloud_cover.broken"),
+            Clouds::Heavy => t!("conditions.cloud_cover.overcast"),
+        }
     }
     /// `light`, the word the broken cover had, still reads as it.
     fn parse(text: &str) -> Option<Self> {
@@ -128,7 +135,12 @@ impl Choice for Rain {
         ["none", "light", "moderate", "heavy"][self as usize]
     }
     fn label(self) -> &'static str {
-        ["None", "Light", "Moderate", "Heavy"][self as usize]
+        match self {
+            Rain::None => t!("common.none"),
+            Rain::Light => t!("conditions.precipitation.light"),
+            Rain::Moderate => t!("conditions.precipitation.moderate"),
+            Rain::Heavy => t!("conditions.precipitation.heavy"),
+        }
     }
 }
 

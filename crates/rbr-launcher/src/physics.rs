@@ -3,6 +3,7 @@
 //! and `rerbr --physics NAME` refuses it. Recordings keep their original profile.
 
 use egui::Ui;
+use rbr_lang::t;
 
 use crate::catalog::Car;
 use crate::kit;
@@ -30,14 +31,6 @@ pub enum PhysicsProfile {
 const DOCS: &str = "https://github.com/JodusNodus/rerbr/blob/main/";
 const PHYSICS_PAGE: &str = "docs/experimental-physics.md";
 const FFB_PAGE: &str = "docs/force-feedback.md";
-
-const PHYSICAL_HELP: &str = "ReRBR simulates the tyres, suspension, drivetrain and damage of every car. \
-                             Times, ghosts, replays and championships are kept separately from NGP.";
-const NGP_HELP: &str = "Original NGP 7.4.778 physics. Requires NGP data for the car.";
-const SUGGESTION: &str =
-    "This car is built for Experimental (Physical), not NGP. Give it a try! You can switch back in Settings.";
-/// What NGP 7 is, for a player without it.
-const NGP_WHAT: &str = "Another car model: Richard Burns Rally's physics mod, version 7.4.778.";
 
 impl PhysicsProfile {
     /// Whether it is our physical car, on either set of tyres.
@@ -124,12 +117,12 @@ impl PhysicsProfile {
     /// The name of the tyre a drive on it runs for `kind`: the physical car's are compounds (`data/tyres`).
     pub fn tyre_label(self, kind: u32) -> &'static str {
         match (self, self.tyre_kind(kind)) {
-            (PhysicsProfile::Physical, 0) => "Tarmac medium",
-            (PhysicsProfile::Physical, 1) => "Tarmac soft",
-            (PhysicsProfile::Physical, 3) => "Gravel hard",
-            (PhysicsProfile::Physical, 4) => "Gravel soft",
-            (PhysicsProfile::PhysicalClassic, 0) => "Tarmac",
-            (PhysicsProfile::PhysicalClassic, 3) => "Gravel",
+            (PhysicsProfile::Physical, 0) => t!("conditions.tyre.tarmac_medium"),
+            (PhysicsProfile::Physical, 1) => t!("conditions.tyre.tarmac_soft"),
+            (PhysicsProfile::Physical, 3) => t!("conditions.tyre.gravel_hard"),
+            (PhysicsProfile::Physical, 4) => t!("conditions.tyre.gravel_soft"),
+            (PhysicsProfile::PhysicalClassic, 0) => t!("common.tarmac"),
+            (PhysicsProfile::PhysicalClassic, 3) => t!("common.gravel"),
             (_, kind) => crate::catalog::tyre_label(kind),
         }
     }
@@ -138,8 +131,7 @@ impl PhysicsProfile {
     /// circuit, school and championship): every profile but the physical car needs the car's NGP data, which a spec
     /// car with no `ngp` namespace has none of.
     pub fn refusal(self, car: &Car) -> Option<&'static str> {
-        (!self.is_physical() && car.no_ngp)
-            .then_some("This car has no NGP data. Choose Experimental (Physical) in Settings.")
+        (!self.is_physical() && car.no_ngp).then_some(t!("physics.no_ngp_data"))
     }
 
     /// Whether to tell the player that `car` is made for our own physics: a ReRBR pack's car about to drive on NGP.
@@ -179,9 +171,9 @@ impl Choice for PhysicsProfile {
     }
     fn label(self) -> &'static str {
         match self {
-            PhysicsProfile::Ngp => "NGP 7 (original)",
-            PhysicsProfile::Physical => "Experimental (Physical)",
-            PhysicsProfile::PhysicalClassic => "Experimental (Physical), Classic tyres",
+            PhysicsProfile::Ngp => t!("physics.ngp"),
+            PhysicsProfile::Physical => t!("physics.physical"),
+            PhysicsProfile::PhysicalClassic => t!("physics.physical_classic"),
         }
     }
 }
@@ -190,9 +182,15 @@ impl Choice for PhysicsProfile {
 /// that was pressed.
 pub fn ngp_row(rows: &mut kit::Rows, problem: &str, offered: bool) -> bool {
     rows.full(|ui| {
-        kit::label_over(ui, "NGP 7 (optional)", &format!("{NGP_WHAT} {problem}"), crate::theme::TEXT_3, 170.0);
+        kit::label_over(
+            ui,
+            t!("physics.ngp_optional"),
+            &t!("physics.ngp_what", problem = problem),
+            crate::theme::TEXT_3,
+            170.0,
+        );
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            offered && ui.button("Download NGP 7…").clicked()
+            offered && ui.button(t!("physics.download_ngp")).clicked()
         })
         .inner
     })
@@ -203,9 +201,9 @@ pub fn ngp_row(rows: &mut kit::Rows, problem: &str, offered: bool) -> bool {
 pub fn suggestion(ui: &mut Ui) -> bool {
     kit::panel(ui, |rows| {
         rows.full(|ui| {
-            kit::label_over(ui, "Made for our own physics", SUGGESTION, crate::theme::TEXT_3, 80.0);
+            kit::label_over(ui, t!("physics.made_for_ours"), t!("physics.suggestion"), crate::theme::TEXT_3, 80.0);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.button("Try it").on_hover_text(PHYSICAL_HELP).clicked()
+                ui.button(t!("physics.try_it")).on_hover_text(t!("physics.physical_about")).clicked()
             })
             .inner
         })
@@ -221,35 +219,46 @@ pub fn settings_section(
     ngp_problem: Option<&str>,
     offered: bool,
 ) -> bool {
-    if kit::group_label(ui, "Physics", Some("Compare models")) {
+    if kit::group_label(ui, t!("physics.title"), Some(t!("physics.compare"))) {
         crate::crash::open(format!("{DOCS}{PHYSICS_PAGE}").as_ref());
     }
     let ours = PhysicsProfile::Physical;
     let download = kit::panel(ui, |rows| {
-        rows.row("Car model", |ui| match ngp_problem {
+        rows.row(t!("physics.car_model"), |ui| match ngp_problem {
             None => _ = kit::segmented(ui, "physics", physics, &[(PhysicsProfile::Ngp, "NGP 7"), (ours, ours.label())]),
             Some(_) => _ = ui.label(ours.label()),
         });
-        rows.hint(if ngp_problem.is_none() && *physics == PhysicsProfile::Ngp { NGP_HELP } else { PHYSICAL_HELP });
+        rows.hint(if ngp_problem.is_none() && *physics == PhysicsProfile::Ngp {
+            t!("physics.ngp_about")
+        } else {
+            t!("physics.physical_about")
+        });
         ngp_problem.is_some_and(|problem| ngp_row(rows, problem, offered))
     });
     if let Some(session) = session {
-        kit::status_dot(ui, WARN, &format!("Session override — {} (--physics {})", session.label(), session.name()));
+        kit::status_dot(ui, WARN, &t!("physics.session_override", physics = session.label(), flag = session.name()));
     }
     download
 }
 
 /// The force feedback's experiments, NGP's car's: the physical car's force is always from the tyres.
 pub fn ffb_section(ui: &mut Ui, ffb: &mut rbr_input::ffb::Options) {
-    kit::group_label(ui, "Experimental force feedback", None);
+    kit::group_label(ui, t!("physics.experimental_ffb"), None);
     kit::panel(ui, |rows| {
-        experiment(rows, "Force feedback", "From the tyres", &mut ffb.tyres, FFB_HELP, FFB_PAGE);
         experiment(
             rows,
-            "Force feedback",
-            "Road texture (with From the tyres)",
+            t!("physics.ffb"),
+            t!("physics.ffb_tyres"),
+            &mut ffb.tyres,
+            t!("physics.ffb_tyres_tip"),
+            FFB_PAGE,
+        );
+        experiment(
+            rows,
+            t!("physics.ffb"),
+            t!("physics.ffb_road"),
             &mut ffb.surface,
-            SURFACE_HELP,
+            t!("physics.ffb_road_tip"),
             FFB_PAGE,
         );
     });
@@ -264,21 +273,12 @@ fn experiment(rows: &mut kit::Rows, label: &str, hint: &str, on: &mut bool, help
             kit::switch(ui, on).on_hover_text(help);
             ui.add_space(8.0);
             let url = format!("{DOCS}{page}");
-            if kit::link(ui, "What is this?").on_hover_text(&url).clicked() {
+            if kit::link(ui, t!("physics.what_is_this")).on_hover_text(&url).clicked() {
                 crate::crash::open(url.as_ref());
             }
         });
     });
 }
-
-const FFB_HELP: &str = "The wheel's force from the front tyres' grip, as Assetto Corsa EVO's, mapped straight: it \
-                        goes light as the front lets go. Each front wheel's lever is the car's own from its steering \
-                        geometry, moving with the suspension and the steering angle, so it goes lighter at big \
-                        steering angles. Off: NGP's force and curve. Records are kept either way; the \
-                        sensitivity may want a new value.";
-const SURFACE_HELP: &str = "A trial, with From the tyres: adds the road's texture from NGP 7's physics, the bumps the \
-                            front wheels ride over: rough on gravel and grass, smooth on tarmac and snow, so it also \
-                            tells when a wheel leaves the road. Capped so a rock kicks without slamming the wheel.";
 
 #[cfg(test)]
 mod tests {

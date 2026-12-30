@@ -314,7 +314,7 @@ impl ChampionshipPage {
             });
             if env.physics.is_physical() {
                 if let Some(car) = env.cars.get(car) {
-                    row(rows, "Tyre set", crate::drive_page::TYRE_SET_HELP, |ui| {
+                    row(rows, "Tyre set", crate::drive_page::tyre_set_help(), |ui| {
                         let mut set = env.car_tyres.borrow().of(car);
                         combo(ui, "championship-tyre-set", width, &mut set, TyreSet::ALL, TyreSet::label);
                         env.car_tyres.borrow_mut().pick(car, set);

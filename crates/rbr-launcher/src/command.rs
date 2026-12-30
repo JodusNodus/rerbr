@@ -14,6 +14,7 @@ use rbr_gameplay::markers::MarkerSettings;
 use rbr_gameplay::race_options::{DriverAids, RaceOptions};
 use rbr_gameplay::weather::{self, Draws, Preset, Weather};
 use rbr_input::shifter::Shifting;
+use rbr_lang::t;
 use rbr_recording::replay;
 use rbr_render::car::LightPod;
 use rbr_render::hud;
@@ -307,8 +308,7 @@ impl Form {
     /// row runs like Random with that row (the chosen wear set after), and the Custom weather's wetness replaces its
     /// base's. A saved ghost brings its own weather, and the launch keeps the user's preset.
     fn selection_from(&self, rand: &mut CrtRand) -> Result<(catalog::Stage, Weather, Preset), String> {
-        let map =
-            self.catalog.maps.get(self.map).map(|m| m.number).ok_or("no stage yet: add one on Library > Stages")?;
+        let map = self.catalog.maps.get(self.map).map(|m| m.number).ok_or(t!("drive.add_stage_first"))?;
         if let Some((stage, weather)) = self.ghost_weather() {
             return Ok((stage, weather, self.options.weather));
         }
@@ -321,8 +321,7 @@ impl Form {
             Some(k) => (Preset::Random, Draws { row: Some(k), wear: 1 }, true),
             None if self.options.weather == Preset::Random => (
                 Preset::Random,
-                weather::random_draws(&season, map, rand)
-                    .ok_or(format!("map {map} has no season row (the original stops at its int3)"))?,
+                weather::random_draws(&season, map, rand).ok_or(t!("drive.no_season_row", map = map))?,
                 false,
             ),
             None => (self.options.weather, Draws::default(), false),
@@ -390,14 +389,14 @@ impl Form {
     pub fn tyre_id(&self, weather: &Weather) -> Result<u32, String> {
         let physical = self.drive_physics().is_physical();
         let tyre = match self.road.tyre {
-            TyreChoice::Auto => match weather::tyre_kind(self.car_surface(), weather.wetness)
-                .ok_or("the map surface and wetness have no tyre mapping")?
-            {
-                tyre if physical => self
-                    .drive_temperatures(weather, self.road.air)
-                    .map_or(tyre, |[air, road]| tyre_by_temperature(tyre, self.road.tyre_start.celsius(air), road)),
-                tyre => tyre,
-            },
+            TyreChoice::Auto => {
+                match weather::tyre_kind(self.car_surface(), weather.wetness).ok_or(t!("drive.no_tyre_mapping"))? {
+                    tyre if physical => self
+                        .drive_temperatures(weather, self.road.air)
+                        .map_or(tyre, |[air, road]| tyre_by_temperature(tyre, self.road.tyre_start.celsius(air), road)),
+                    tyre => tyre,
+                }
+            }
             TyreChoice::Fixed(id) if id <= 6 => id,
             TyreChoice::Fixed(id) => return Err(format!("tyre {id}: expected 0 through 6")),
         };
@@ -485,14 +484,14 @@ impl Form {
         }
         let tyre = self.tyre_id(&weather).ok()?;
         let Some(car) = self.car().cloned() else {
-            self.status = "no car: the game folder has none NGP drives".into();
+            self.status = t!("drive.no_ngp_cars").into();
             return None;
         };
         self.select_setup();
         let setup = match self.setup.current_file(&self.here()) {
             Ok(setup) => setup,
             Err(e) => {
-                self.status = format!("setup: {e}");
+                self.status = t!("drive.setup_problem", error = e);
                 return None;
             }
         };
@@ -520,8 +519,7 @@ impl Form {
 
     /// Why the Car setup page's Test drive cannot start.
     pub(crate) fn test_drive_blocker(&self) -> Option<String> {
-        let none =
-            || "Download the Playground on Library > Stages with Get more stages… to test a setup on it.".to_owned();
+        let none = || t!("drive.needs_playground").to_owned();
         self.launch_blocker().map(|issue| issue.text).or_else(|| self.playground().is_none().then(none))
     }
 
@@ -560,7 +558,7 @@ impl Form {
                 self.launch_with(stage, launch, options, weather, extra, Vec::new())
             }
             Err(e) => {
-                self.status = format!("setup: {e}");
+                self.status = t!("drive.setup_problem", error = e);
                 None
             }
         };
@@ -590,7 +588,7 @@ impl Form {
             }
         };
         let Some(car) = self.car().cloned() else {
-            self.status = "no car on the Drive page".into();
+            self.status = t!("nav.no_car_chosen").into();
             return None;
         };
         let extra = self.records_args().0;
@@ -660,7 +658,7 @@ impl Form {
         viewer_extra.extend(self.display_args());
         // The loading screen names the stage and the car (a school lesson: the lesson and the car).
         let map = match school {
-            Some(lesson) => format!("Rally school lesson {}", lesson.index() + 1),
+            Some(lesson) => t!("school.drive_title", number = lesson.index() + 1),
             None => self.catalog.map(stage.map).map_or(stage.name.clone(), catalog::Map::name),
         };
         viewer_extra.extend(["--title".into(), format!("{map} · {}", car.name)]);
@@ -804,8 +802,8 @@ impl Form {
         self.times_drive_started(&args);
         match command.spawn() {
             Ok(child) => {
-                let problem = problem.map(|p| format!("; sound: {p}")).unwrap_or_default();
-                self.status = format!("viewer running (pid {}){problem}", child.id());
+                let problem = problem.map(|p| t!("drive.and_sound_problem", problem = p)).unwrap_or_default();
+                self.status = t!("drive.viewer_running", pid = child.id(), problem = problem);
                 self.child = Some(child);
                 true
             }
@@ -827,8 +825,12 @@ impl Form {
                 Ok(Some(status)) => {
                     // Stop is the player's own end of the drive.
                     failed = !status.success() && !self.crash.stopped;
-                    let problem = self.sound_problem.take().map(|p| format!("; sound: {p}")).unwrap_or_default();
-                    self.status = format!("viewer exited ({status}){problem}");
+                    let problem = self
+                        .sound_problem
+                        .take()
+                        .map(|p| t!("drive.and_sound_problem", problem = p))
+                        .unwrap_or_default();
+                    self.status = t!("drive.viewer_exited", status = status, problem = problem);
                     self.crash.finished(status);
                     self.replays.finished(status.success());
                     self.child = None;
@@ -836,7 +838,7 @@ impl Form {
                 Ok(None) => {}
                 Err(e) => {
                     failed = true;
-                    self.status = format!("viewer: {e}");
+                    self.status = t!("drive.viewer_problem", error = e);
                     self.replays.finished(false);
                     self.child = None;
                 }

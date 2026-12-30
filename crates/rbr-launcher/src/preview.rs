@@ -27,6 +27,7 @@ use rbr_formats::{stage_files, trk};
 use rbr_render::stage_picture::{btb_picture, picture_sprite, rsf_picture, Pictures, Pixels};
 
 use rbr_formats::car_pack::Skin;
+use rbr_lang::t;
 
 use crate::catalog::{self, Car, Map, Origin};
 
@@ -245,7 +246,7 @@ impl Previews {
             Some((lines, problem)) => {
                 ui.label(lines);
                 if let Some(problem) = problem {
-                    ui.colored_label(Color32::from_rgb(230, 120, 80), format!("Cannot load: {problem}"));
+                    ui.colored_label(Color32::from_rgb(230, 120, 80), t!("catalog.cannot_load", error = problem));
                 }
             }
             None => _ = ui.label(""),
@@ -304,11 +305,11 @@ impl Previews {
     pub fn car_ui(&mut self, ui: &mut egui::Ui, car: &Car, skin: Option<Skin>, root: &str) {
         let width = ui.available_width().min(WIDTH);
         if let Some(e) = self.car_picture(ui, car, skin, root, width, CornerRadius::same(4)) {
-            ui.colored_label(Color32::from_rgb(230, 120, 80), format!("No car model: {e}"));
+            ui.colored_label(Color32::from_rgb(230, 120, 80), t!("catalog.no_car_model", error = e));
         }
         if let Ok(model) = &car.model {
             if let Some(stand_in) = &model.fallback {
-                ui.label(egui::RichText::new(format!("Stand-in model: {stand_in}")).color(Color32::GRAY));
+                ui.label(egui::RichText::new(t!("catalog.stand_in_model", model = stand_in)).color(Color32::GRAY));
             }
         }
     }
@@ -371,7 +372,13 @@ impl Previews {
                 self.request(car, skin, &key, root);
                 let (rect, painter) = blank(ui, size, radius);
                 let font = egui::FontId::proportional(13.0);
-                painter.text(rect.center(), egui::Align2::CENTER_CENTER, "Loading the car…", font, Color32::GRAY);
+                painter.text(
+                    rect.center(),
+                    egui::Align2::CENTER_CENTER,
+                    t!("catalog.loading_car"),
+                    font,
+                    Color32::GRAY,
+                );
                 ui.ctx().request_repaint_after(Duration::from_millis(100));
             }
         }
@@ -463,10 +470,10 @@ impl StagePictures {
         lines.push(crate::stage_browser::SURFACES[map.surface().min(2) as usize].to_owned());
         if let Origin::Community(stage) = &map.origin {
             lines.extend(stage.country.clone());
-            lines.extend(stage.author.as_ref().map(|a| format!("by {a}")));
+            lines.extend(stage.author.as_ref().map(|a| t!("catalog.by_author", author = a)));
         }
         if let Origin::Btb(btb) = &map.origin {
-            lines.extend(btb.author.as_ref().map(|a| format!("by {a}")));
+            lines.extend(btb.author.as_ref().map(|a| t!("catalog.by_author", author = a)));
         }
         let problem = map.problem().cloned();
         StageData { picture, lines, problem }
@@ -574,7 +581,7 @@ fn render_car(
     // Whole windows, as the viewer's car alone.
     car.crack(&rbr_render::damage::Cracks::new(car.windows()));
     let car = car.at_rest();
-    let (lo, hi) = car.bounds().ok_or("the car has no geometry")?;
+    let (lo, hi) = car.bounds().ok_or(t!("catalog.no_geometry"))?;
     let fov = CAR_FOV.to_radians();
     let mut orbit = Orbit::framing(lo, hi, fov);
     orbit.pitch = 0.2;

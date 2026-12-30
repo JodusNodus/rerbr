@@ -10,6 +10,7 @@ use rbr_car_spec::car::{GearEngagement, GearboxKind};
 use rbr_formats::{car_pack, cars, fmod_ini, rbz, rsf, stage_files};
 use rbr_gameplay::weather::{self, Preset, Season, Weather};
 use rbr_input::shifter::{CarBox, Engagement};
+use rbr_lang::t;
 
 use crate::car_packs::{self, StoredModel};
 use crate::settings::TyreSet;
@@ -232,10 +233,8 @@ pub fn with_player_sound(car: Car, home: &Path, game: &Path) -> Sound {
     };
     let found = asked.and_then(installed);
     let problem = match (asked, &found) {
-        (Some(name), None) => {
-            Some(format!("AudioFMOD.ini [Car05]: no {name}.bank in AudioFMOD/ of the player's cars or the game folder"))
-        }
-        (None, _) => car.missing_bank.as_ref().map(|name| format!("{name}.bank is not installed")),
+        (Some(name), None) => Some(t!("catalog.named_bank_missing", bank = name)),
+        (None, _) => car.missing_bank.as_ref().map(|name| t!("catalog.bank_not_installed", bank = name)),
         _ => None,
     };
     let volumes = slot.map(|s| s.volumes).filter(|v| *v != fmod_ini::Volumes::default());
@@ -246,9 +245,20 @@ pub fn with_player_sound(car: Car, home: &Path, game: &Path) -> Sound {
     Sound { car: Car { bank, ..car }, volumes, problem }
 }
 
+/// Why a car cannot start (`unavailable`) in the few words a list has room for.
+pub fn short_reason(reason: &str) -> &str {
+    if reason == t!("catalog.not_downloaded_in_rsf") {
+        t!("catalog.not_downloaded")
+    } else {
+        reason
+    }
+}
+
 /// Why a model-less added car cannot start without the retail install (D3): it borrows the retail Car05 model
 /// as a stand-in, which a disc-less setup has none of.
-pub(crate) const NO_INSTALL_MODEL_REASON: &str = "needs the RBR install (no model of its own)";
+pub(crate) fn no_install_model_reason() -> &'static str {
+    t!("catalog.needs_install")
+}
 
 /// The retail entries of the install at `install` (`Cars/Cars.ini`), for the models' retail stand-ins.
 fn retail_entries(install: &Path) -> Result<Vec<cars::CarEntry>, String> {
@@ -261,7 +271,7 @@ fn retail_entries(install: &Path) -> Result<Vec<cars::CarEntry>, String> {
 /// setup has none of. Other failures (encrypted files, unknown models) stay as they are.
 fn no_install_model(error: String, no_retail: bool) -> String {
     if no_retail && error.starts_with("Cars.ini:") {
-        NO_INSTALL_MODEL_REASON.into()
+        no_install_model_reason().into()
     } else {
         error
     }
@@ -269,7 +279,7 @@ fn no_install_model(error: String, no_retail: bool) -> String {
 
 /// The pack cars of RSF's cache at `root` (an RSF install), raced in slot 5, their models checked against the
 /// install's `Cars.ini` (`install`) for the retail stand-ins. Without a retail install the stand-in lookup is
-/// per car (a model-less car is unavailable with [`NO_INSTALL_MODEL_REASON`]) instead of dropping every car.
+/// per car (a model-less car is unavailable with [`no_install_model_reason`]) instead of dropping every car.
 fn rsf_cars(install: &Path, root: &Path) -> Result<Vec<Car>, String> {
     let rsf = rsf::Install::open(root)?;
     let (retail, no_retail) = match retail_entries(install) {
@@ -291,7 +301,7 @@ fn rsf_cars(install: &Path, root: &Path) -> Result<Vec<Car>, String> {
                     (path, model)
                 }
                 Err(_) => {
-                    (root.join("rsfdata").join("cars").join(&car.pack), Err("not downloaded in RallySimFans".into()))
+                    (root.join("rsfdata").join("cars").join(&car.pack), Err(t!("catalog.not_downloaded_in_rsf").into()))
                 }
             };
             let model_path = model.as_ref().ok().map(|m| car_pack::file_under(root, &m.entry.file_name));
@@ -421,17 +431,13 @@ fn spec_car(folder: &Path, retail: &[cars::CarEntry], no_retail: bool) -> Car {
             let entry = car_pack::model_entry(model_folder, file);
             match rbr_formats::cars::resolve(folder, &entry.file_name) {
                 Some(_) => Ok(car_pack::Model { entry, fallback: None }),
-                None => Err(format!("Cars/{model_folder}/{file}.sgc is not there")),
+                None => Err(t!("catalog.model_missing", folder = model_folder, file = file)),
             }
         }
-        0 if no_retail => Err(NO_INSTALL_MODEL_REASON.into()),
-        0 => car_pack::stand_in(
-            retail,
-            car_pack::SLOT as usize,
-            format!("no model of its own, retail car {}", car_pack::SLOT),
-        )
-        .map_err(|e| no_install_model(e, no_retail)),
-        _ => Err("more than one model in Cars/: a spec car folder holds exactly one".into()),
+        0 if no_retail => Err(no_install_model_reason().into()),
+        0 => car_pack::stand_in(retail, car_pack::SLOT as usize, t!("catalog.no_own_model", slot = car_pack::SLOT))
+            .map_err(|e| no_install_model(e, no_retail)),
+        _ => Err(t!("catalog.many_models").into()),
     };
     // Exactly one sound bank, when it has one.
     let banks: Vec<PathBuf> = sorted_files(&folder.join("AudioFMOD"))
@@ -444,7 +450,7 @@ fn spec_car(folder: &Path, retail: &[cars::CarEntry], no_retail: bool) -> Car {
     let (bank, bank_problem) = match banks.len() {
         0 => (Some(folder.join("Engine")).filter(|p| p.is_dir()), None),
         1 => (Some(banks[0].clone()), None),
-        _ => (None, Some("more than one sound bank in AudioFMOD/: a spec car folder holds one".to_owned())),
+        _ => (None, Some(t!("catalog.many_banks").to_owned())),
     };
     let model_path = model.as_ref().ok().map(|m| car_pack::file_under(folder, &m.entry.file_name));
     let model = match (model, bank_problem) {
@@ -478,17 +484,17 @@ fn spec_cars(dir: &Path, install: &Path) -> Vec<Car> {
 /// folder directly in `vehicles` goes, as a stage folder in `tracks/` does.
 pub fn remove_spec(vehicles: &Path, folder: &Path) -> Result<(), String> {
     if folder.parent() != Some(vehicles) {
-        return Err(format!("{}: not a folder in {}", folder.display(), vehicles.display()));
+        return Err(t!("catalog.not_in_folder", folder = folder.display(), parent = vehicles.display()));
     }
-    let id = folder.file_name().ok_or_else(|| format!("{}: no folder name", folder.display()))?;
-    crate::archive::safe_folder(id.to_str().ok_or_else(|| format!("{}: a bad folder name", folder.display()))?)
-        .ok_or_else(|| format!("{}: a bad folder name", folder.display()))?;
+    let id = folder.file_name().ok_or_else(|| t!("catalog.no_folder_name", folder = folder.display()))?;
+    crate::archive::safe_folder(id.to_str().ok_or_else(|| t!("catalog.bad_folder_name", folder = folder.display()))?)
+        .ok_or_else(|| t!("catalog.bad_folder_name", folder = folder.display()))?;
     std::fs::remove_dir_all(folder).map_err(|e| format!("{}: {e}", folder.display()))
 }
 
 /// The pack car the added row `stored` names, raced in slot 5, its model checked against the added cars' folder
 /// (`cars`) for its own model and the install's `Cars.ini` (`retail`) for the retail stand-in. Without a retail
-/// install (`no_retail`) a model-less car is unavailable with [`NO_INSTALL_MODEL_REASON`] instead of failing.
+/// install (`no_retail`) a model-less car is unavailable with [`no_install_model_reason`] instead of failing.
 fn added_car(cars: &Path, retail: &[cars::CarEntry], no_retail: bool, stored: &car_packs::StoredCar) -> Car {
     let root = cars.join("rsfdata").join("cars");
     let found = rbr_formats::cars::resolve(&root, &stored.pack)
@@ -500,7 +506,7 @@ fn added_car(cars: &Path, retail: &[cars::CarEntry], no_retail: bool, stored: &c
                 .and_then(|_| added_model(cars, retail, no_retail, stored));
             (path, model)
         }
-        None => (root.join(&stored.pack), Err("not downloaded".into())),
+        None => (root.join(&stored.pack), Err(t!("catalog.not_downloaded").into())),
     };
     let model_path = model.as_ref().ok().map(|m| car_pack::file_under(cars, &m.entry.file_name));
     let bank = stored.audio.as_deref().and_then(|a| cars::resolve(cars, &format!("AudioFMOD\\{a}.bank")));
@@ -528,7 +534,7 @@ fn added_car(cars: &Path, retail: &[cars::CarEntry], no_retail: bool, stored: &c
 
 /// The model an added car is drawn and collided with: its own folder's entry, or the retail stand-in's with the
 /// reason when its own folder is not installed. Without a retail install (`no_retail`) the stand-in is
-/// unavailable with [`NO_INSTALL_MODEL_REASON`] (D3).
+/// unavailable with [`no_install_model_reason`] (D3).
 fn added_model(
     cars: &Path,
     retail: &[cars::CarEntry],
@@ -536,23 +542,23 @@ fn added_model(
     stored: &car_packs::StoredCar,
 ) -> Result<car_pack::Model, String> {
     if no_retail && matches!(stored.model, StoredModel::StandIn { .. }) {
-        return Err(NO_INSTALL_MODEL_REASON.into());
+        return Err(no_install_model_reason().into());
     }
     let (folder, file) = match &stored.model {
         StoredModel::Files { folder, file, .. } => (folder.clone(), file.clone()),
         StoredModel::StandIn { slot } => {
-            return car_pack::stand_in(retail, *slot as usize, format!("retail car {slot}"))
+            return car_pack::stand_in(retail, *slot as usize, t!("catalog.retail_car", slot = slot))
                 .map_err(|e| no_install_model(e, no_retail));
         }
     };
     let entry = car_pack::model_entry(&folder, &file);
     match rbr_formats::cars::resolve(cars, &entry.file_name) {
         Some(_) => Ok(car_pack::Model { entry, fallback: None }),
-        None if no_retail => Err(NO_INSTALL_MODEL_REASON.into()),
+        None if no_retail => Err(no_install_model_reason().into()),
         None => car_pack::stand_in(
             retail,
             car_pack::SLOT as usize,
-            format!("Cars/{folder} not installed, retail car {}", car_pack::SLOT),
+            t!("catalog.model_not_installed", folder = folder, slot = car_pack::SLOT),
         ),
     }
 }
@@ -668,6 +674,51 @@ impl Map {
 /// The tyre wear's names, new to worn (the settings file, `rbr-standalone --wear`, the Drive page).
 pub const WEARS: [&str; 3] = ["new", "normal", "worn"];
 
+/// The wear `word` ([`WEARS`]) as a choice.
+pub fn wear_label(word: &str) -> &'static str {
+    match word {
+        "worn" => t!("conditions.wear.worn"),
+        "normal" => t!("conditions.wear.normal"),
+        _ => t!("conditions.wear.new"),
+    }
+}
+
+/// The wear `word` ([`WEARS`]) after a label.
+pub fn wear_word(word: &str) -> &'static str {
+    match word {
+        "worn" => t!("conditions.wear_word.worn"),
+        "normal" => t!("conditions.wear_word.normal"),
+        _ => t!("conditions.wear_word.new"),
+    }
+}
+
+/// The wear `word` ([`WEARS`]) among other facts, which do not say it is the wear.
+pub fn wear_in_line(word: &str) -> &'static str {
+    match word {
+        "worn" => t!("conditions.wear_in_line.worn"),
+        "normal" => t!("conditions.wear_in_line.normal"),
+        _ => t!("conditions.wear_in_line.new"),
+    }
+}
+
+/// The road wetness `word` (`Weather::mat_words`) as a choice.
+pub fn wetness_label(word: &str) -> &'static str {
+    match word {
+        "wet" => t!("conditions.wetness.wet"),
+        "damp" => t!("conditions.wetness.damp"),
+        _ => t!("conditions.wetness.dry"),
+    }
+}
+
+/// The road wetness `word` (`Weather::mat_words`) after a label or among other facts.
+pub fn wetness_word(word: &str) -> &'static str {
+    match word {
+        "wet" => t!("conditions.wetness_word.wet"),
+        "damp" => t!("conditions.wetness_word.damp"),
+        _ => t!("conditions.wetness_word.dry"),
+    }
+}
+
 /// Whether to use the game's computed tyre, or a tyre selected by the player.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum TyreChoice {
@@ -781,7 +832,7 @@ impl Catalog {
     /// The stage browser's "Also in" fact for map `number`, when other sources have it too.
     pub fn also_in_fact(&self, number: u32) -> Option<(&'static str, String)> {
         let also = self.also_in(number);
-        (!also.is_empty()).then(|| ("Also in", also.join(", ")))
+        (!also.is_empty()).then(|| (t!("catalog.also_in"), also.join(", ")))
     }
 
     /// Moves the maps the launcher does not list ([`is_listed`]) out of `maps` into `unlisted`.
@@ -1027,7 +1078,12 @@ impl Catalog {
         let season = entry.map_or(Cow::Borrowed(season), |m| m.season(season));
         let weather = weather::quick_race(&season, map, preset, draws)?;
         let stage = self.stage_of(map, &weather).ok_or_else(|| {
-            format!("{} selected by {} weather has no installed stage file", weather.stage(), weather::name(preset))
+            let stage = weather.stage();
+            match preset {
+                Preset::Good => t!("catalog.no_stage_file.good", stage = stage),
+                Preset::Random => t!("catalog.no_stage_file.random", stage = stage),
+                Preset::Bad => t!("catalog.no_stage_file.bad", stage = stage),
+            }
         })?;
         Ok((stage, weather))
     }
@@ -1122,16 +1178,16 @@ fn variant_letter(n: u32) -> char {
 /// A season row's weather word, as the Drive page labels it.
 fn preset_word(preset: u32) -> &'static str {
     match preset {
-        0 => "Crisp",
-        1 => "Hazy",
-        2 => "No rain",
-        3 => "Light rain",
-        4 => "Heavy rain",
-        5 => "No snow",
-        6 => "Light snow",
-        7 => "Heavy snow",
-        8 => "Light fog",
-        9 => "Heavy fog",
+        0 => t!("conditions.row.crisp"),
+        1 => t!("conditions.row.hazy"),
+        2 => t!("conditions.row.no_rain"),
+        3 => t!("conditions.row.light_rain"),
+        4 => t!("conditions.row.heavy_rain"),
+        5 => t!("conditions.row.no_snow"),
+        6 => t!("conditions.row.light_snow"),
+        7 => t!("conditions.row.heavy_snow"),
+        8 => t!("conditions.row.light_fog"),
+        9 => t!("conditions.row.heavy_fog"),
         _ => "?",
     }
 }
@@ -1139,10 +1195,10 @@ fn preset_word(preset: u32) -> &'static str {
 /// A season row's cloud word, as the Drive page labels it.
 fn cloud_word(cloud: u32) -> &'static str {
     match cloud {
-        0 => "clear",
-        1 => "part cloud",
-        2 => "light cloud",
-        3 => "heavy cloud",
+        0 => t!("conditions.row.clear"),
+        1 => t!("conditions.row.part_cloud"),
+        2 => t!("conditions.row.light_cloud"),
+        3 => t!("conditions.row.heavy_cloud"),
         _ => "?",
     }
 }
@@ -1151,9 +1207,9 @@ fn cloud_word(cloud: u32) -> &'static str {
 /// `rbr_gameplay::weather::start_clock`); another letter shows as itself.
 fn time_word(cloud_letter: u32) -> String {
     match cloud_letter {
-        0 => "morning".to_owned(),
-        1 => "noon".to_owned(),
-        2 => "evening".to_owned(),
+        0 => t!("conditions.row.morning").to_owned(),
+        1 => t!("conditions.row.noon").to_owned(),
+        2 => t!("conditions.row.evening").to_owned(),
         letter => variant_letter(letter).to_string(),
     }
 }
@@ -1197,14 +1253,14 @@ pub fn row_by_section(season: &weather::Season, map: u32, section: &str) -> Opti
 
 pub fn tyre_label(tyre: u32) -> &'static str {
     match tyre {
-        0 => "Tarmac dry",
-        1 => "Tarmac damp",
-        2 => "Tarmac wet",
-        3 => "Gravel dry",
-        4 => "Gravel damp",
-        5 => "Gravel wet",
-        6 => "Snow",
-        _ => "Unknown tyre",
+        0 => t!("conditions.tyre.tarmac_dry"),
+        1 => t!("conditions.tyre.tarmac_damp"),
+        2 => t!("conditions.tyre.tarmac_wet"),
+        3 => t!("conditions.tyre.gravel_dry"),
+        4 => t!("conditions.tyre.gravel_damp"),
+        5 => t!("conditions.tyre.gravel_wet"),
+        6 => t!("common.snow"),
+        _ => t!("conditions.tyre.unknown"),
     }
 }
 
@@ -1272,12 +1328,23 @@ pub fn title(map: u32) -> Option<&'static str> {
     })
 }
 
+/// The car's name with its group, as the times log keeps it and the command line prints it ([`shown_car_label`] for the
+/// player).
 pub fn car_label(car: &Car) -> String {
-    let group = car.group.as_deref().unwrap_or("no group");
+    label_with(car, ["no group", "added", "spec"])
+}
+
+/// [`car_label`] in the player's language.
+pub fn shown_car_label(car: &Car) -> String {
+    label_with(car, [t!("catalog.no_group"), t!("catalog.added"), t!("catalog.spec")])
+}
+
+fn label_with(car: &Car, [no_group, added, spec]: [&str; 3]) -> String {
+    let group = car.group.as_deref().unwrap_or(no_group);
     match &car.physics {
-        Physics::Pack(_) if car.added => format!("{} ({group}, added)", car.name),
+        Physics::Pack(_) if car.added => format!("{} ({group}, {added})", car.name),
         Physics::Pack(_) => format!("{} ({group})", car.name),
-        Physics::Spec(_) => format!("{} ({group}, spec)", car.name),
+        Physics::Spec(_) => format!("{} ({group}, {spec})", car.name),
         Physics::Archive => format!("{} ({})", car.name, car.slot),
     }
 }
@@ -1793,7 +1860,7 @@ mod tests {
         let own = catalog.all_cars.iter().find(|c| c.name == "Own Model").unwrap();
         assert!(own.unavailable().is_none(), "own model drives disc-less");
         let standin = catalog.all_cars.iter().find(|c| c.name == "Standin Car").unwrap();
-        assert_eq!(standin.unavailable().as_deref(), Some(NO_INSTALL_MODEL_REASON));
+        assert_eq!(standin.unavailable().as_deref(), Some(no_install_model_reason()));
         // With the install the stand-in drives on the retail model.
         let mut catalog = Catalog::default();
         catalog.set_community_cars(&with_retail, " ", &added);
