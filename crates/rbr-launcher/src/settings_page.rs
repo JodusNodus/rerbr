@@ -4,6 +4,7 @@
 use std::path::PathBuf;
 
 use egui::{Align, Layout, RichText};
+use rbr_lang::t;
 
 use crate::get_page::GetMore;
 use crate::kit::{self, Rows};
@@ -174,6 +175,25 @@ impl Form {
         kit::group_label(ui, if self.readiness().is_none() { "Ready to drive" } else { "Before you can drive" }, None);
         self.readiness_panel(ui);
         ui.add_space(14.0);
+        // With one language there is nothing to choose.
+        if rbr_lang::LANGUAGES.len() > 1 {
+            kit::group_label(ui, t!("settings.language"), None);
+            kit::panel(ui, |rows| {
+                rows.row(t!("settings.language"), |ui| {
+                    egui::ComboBox::from_id_salt("language").selected_text(rbr_lang::current().name).show_ui(
+                        ui,
+                        |ui| {
+                            for language in rbr_lang::LANGUAGES {
+                                if ui.selectable_label(language == rbr_lang::current(), language.name).clicked() {
+                                    rbr_lang::set(language);
+                                }
+                            }
+                        },
+                    );
+                });
+            });
+            ui.add_space(14.0);
+        }
         kit::group_label(ui, "Richard Burns Rally", None);
         self.sources_section(ui);
         let root = self.game_root();

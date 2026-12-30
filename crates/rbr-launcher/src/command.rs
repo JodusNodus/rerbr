@@ -716,10 +716,14 @@ impl Form {
         }
         let [units, shown] = hud.args();
         let silent = Args::default().switch("--no-codriver", !(self.codriver.on && notes));
+        let language = Args::default().changed("--language", rbr_lang::current(), |language| language.code);
         let wipers = Args::default().value("--wipers", Some(self.wipers.name()));
         let file = saved.then(|| self.paths.settings.display().to_string());
         let file = Args::default().value("--bindings", file.as_ref()).value("--cameras", file.as_ref());
-        [view, self.sound.args(), silent, units, wipers, shown, file, additions].into_iter().flatten().collect()
+        [view, self.sound.args(), silent, units, wipers, shown, file, additions, language]
+            .into_iter()
+            .flatten()
+            .collect()
     }
 
     /// The viewer's arguments for the frame, the window and the screens, and the folders they write to.

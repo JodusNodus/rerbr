@@ -2446,6 +2446,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "rbr-lang"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "rbr-launcher"
 version = "0.1.0-alpha.13"
 dependencies = [
@@ -2465,6 +2472,7 @@ dependencies = [
  "rbr-gameplay",
  "rbr-image",
  "rbr-input",
+ "rbr-lang",
  "rbr-ngp-car",
  "rbr-recording",
  "rbr-render",
@@ -2557,6 +2565,7 @@ dependencies = [
  "rbr-gameplay",
  "rbr-image",
  "rbr-input",
+ "rbr-lang",
  "rbr-math",
  "rbr-recording",
  "rbr-school",

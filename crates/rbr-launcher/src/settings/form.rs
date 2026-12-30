@@ -405,6 +405,7 @@ impl Form {
             quality_saved: true,
             screen: self.screen.clone(),
             perf_log: self.perf_log,
+            language: rbr_lang::current(),
             wipers: self.wipers,
             marker: self.marker,
             ghost: self.ghost.clone(),

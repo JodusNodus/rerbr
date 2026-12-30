@@ -1,0 +1,37 @@
+{
+  "language": "English",
+  "common": {
+    "auto": "Auto",
+    "back": "Back",
+    "cancel": "Cancel",
+    "car": "Car",
+    "cars": "Cars",
+    "class": "Class",
+    "close": "Close",
+    "close_drive_first": "Close the drive first",
+    "continue": "Continue",
+    "custom": "Custom",
+    "download": "Download",
+    "gravel": "Gravel",
+    "high": "High",
+    "import": "Import",
+    "length": "Length",
+    "low": "Low",
+    "medium": "Medium",
+    "none": "None",
+    "off": "Off",
+    "on": "On",
+    "other": "Other",
+    "remove": "Remove",
+    "snow": "Snow",
+    "stage": "Stage",
+    "stages": "Stages",
+    "surface": "Surface",
+    "tarmac": "Tarmac",
+    "try_again": "Try again",
+    "weather": "Weather"
+  },
+  "settings": {
+    "language": "Language"
+  }
+}
