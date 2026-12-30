@@ -10,8 +10,9 @@ Usage:
   rerbr-acr-stages import STAGE [--install INSTALL] [--mods DIR] [--name NAME] [--out DIR] [--replace]
          [--draw-corridor M] [--collision-corridor M] [--lod M] [--no-preview]
 
-import renders the stage's preview picture afterwards with the `viewer` beside this program (and the install's Maps folder,
-$RBR_DATA/Maps): a failure there is reported and does not fail the import.
+The stage's preview picture is the one its mod brings for the game's menu. Without one, import renders it afterwards with
+the `viewer` beside this program (and the install's Maps folder, $RBR_DATA/Maps): a failure there is reported and does not
+fail the import.
 
 INSTALL is the game folder; without it, the Steam libraries are searched. DIR is a folder with stage mods besides the ones
 installed in the game. The game's and the mods' files are read in place.
@@ -46,7 +47,7 @@ pub fn run(args: impl IntoIterator<Item = String>) -> Result<(), String> {
             let report = crate::import::import(&content, &id, &options)?;
             println!("{}", report.folder.display());
             println!("{report:?}");
-            if plain.is_empty() {
+            if plain.is_empty() && !report.folder.join(rbr_btb_writer::preview::FILE).is_file() {
                 let reverse = crate::import::is_reverse(&report.folder);
                 if let Err(e) = rbr_btb_writer::preview::render_here(&report.folder, reverse, None, None) {
                     eprintln!("rerbr-acr-stages: no preview picture ({e}); the launcher shows the driveline");

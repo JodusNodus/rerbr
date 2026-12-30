@@ -9,6 +9,7 @@ use crate::geometry::{Grid, Triangle, FAR_REACH, SCENERY_CELL};
 use crate::materials::{self, Extras};
 use crate::objects::Objects;
 use crate::pacenotes::{self, Note};
+use crate::preview;
 use crate::road::Line;
 use crate::stage::{publish, Destination};
 use crate::{ini, surfaces, textures};
@@ -50,6 +51,12 @@ pub trait Game {
         area: &dyn Fn() -> Option<[f64; 4]>,
         origin: [f64; 2],
     ) -> Result<String, String>;
+
+    /// The picture its menus show of the stage, a PNG file: the folder's [`preview::FILE`]. Without one the viewer can make
+    /// it ([`preview::render`]).
+    fn picture(&self) -> Option<&[u8]> {
+        None
+    }
 
     /// More of `track.ini`.
     fn track_ini(&self) -> String {
@@ -442,6 +449,11 @@ fn build(input: Input, game: &dyn Game, options: &Options, folder: &Path) -> Res
     write("objectlist.ini", objects.finish()?)?;
     write("materials.ini", ini::materials_ini(&names, &sections))?;
     write("mat.ini", ini::mat_ini(ids.len(), &maps))?;
+    let picture = game.picture();
+    if let Some(png) = picture {
+        let path = folder.join(preview::FILE);
+        std::fs::write(&path, png).map_err(|e| format!("{}: {e}", path.display()))?;
+    }
     let [author, version, comment] = game.credits();
     let info = ini::TrackInfo {
         name: &input.title,
@@ -450,7 +462,7 @@ fn build(input: Input, game: &dyn Game, options: &Options, folder: &Path) -> Res
         version: &version,
         length_km: input.length / 1000.,
         comment: &comment,
-        splashscreen: None,
+        splashscreen: picture.map(|_| preview::FILE),
         country: input.country,
         place: input.place,
         circuit: input.circuit,

@@ -16,6 +16,8 @@ pub struct Entry {
 
 pub struct Content {
     containers: Vec<Container>,
+    /// How many of them are the game's own: they come first.
+    game: usize,
     /// By lower-case path without extension, then by extension. Unreal's names have no case.
     files: HashMap<String, Files>,
     pub scripts: Scripts,
@@ -94,7 +96,7 @@ impl Content {
         let scripts = Scripts::read(&Container::open(&global)?)?;
         let mut kits = Vec::new();
         mods.iter().for_each(|folder| kit::find(folder, &mut kits));
-        let mut content = Content { containers: Vec::new(), files: HashMap::new(), scripts, kits };
+        let mut content = Content { containers: Vec::new(), game: game.len(), files: HashMap::new(), scripts, kits };
         for table in game.iter().chain(&all) {
             content.add(Container::open(table)?)?;
         }
@@ -161,6 +163,11 @@ impl Content {
         &self.containers[usize::from(entry.container)].path
     }
 
+    /// Whether the package file of `path` in force is a mod's.
+    pub fn is_mods(&self, path: &str) -> bool {
+        self.package(path).is_ok_and(|e| usize::from(e.container) >= self.game)
+    }
+
     /// The packages whose path starts with `prefix`, sorted.
     pub fn under(&self, prefix: &str) -> Vec<&str> {
         let prefix = prefix.to_lowercase();
@@ -203,6 +210,7 @@ mod tests {
         assert_eq!(content.versions("/Game/A").len(), 2);
         assert!(content.bulk("/Game/A").is_none(), "the game's pixels are not the mod's");
         assert_eq!(read("/Game/B"), Ok(b"b".to_vec()));
+        assert_eq!(["/Game/A", "/Game/B", "/Game/C"].map(|p| content.is_mods(p)), [true, false, false]);
         assert!(Content::open(&install.folder.join("acr/Content/Paks/Mods"), &[]).is_err());
     }
 }

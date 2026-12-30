@@ -2,9 +2,11 @@
 //! Nothing here prints, reads the environment or exits the process.
 use crate::content::Content;
 use crate::course::Course;
+use crate::kit::Kit;
 use crate::level::Levels;
 use crate::listing::{variants, Variant};
-use crate::{course, level, pacenotes, scenery, solid, surface};
+use crate::package::Package;
+use crate::{course, level, pacenotes, scenery, solid, surface, texture};
 use rbr_btb_writer::bank::TextureZip;
 use rbr_btb_writer::control::Control;
 use rbr_btb_writer::convert::{convert, Game, Input, Options as Writing, Report};
@@ -24,7 +26,10 @@ pub fn is_reverse(folder: &std::path::Path) -> bool {
 }
 
 /// The sun over the stage late on a summer morning and the renderer's own air; the levels lie with north at the stage's +z.
-const SETTINGS_INI: &str = "[SETTINGS]\nsunDirection=-0.30,-0.75,0.59\n\n[ReRbrAir]\nmist=0\nnorth=0, 0, 1\n";
+/// The levels place their own grass, so the renderer adds none: with `whole_track` it grows only on materials marked for
+/// it, and none are.
+const SETTINGS_INI: &str = "[SETTINGS]\nsunDirection=-0.30,-0.75,0.59\n\n[ReRbrAir]\nmist=0\nnorth=0, 0, 1\n\n\
+    [ReRbrGrass]\nwhole_track=1\n";
 
 pub struct Options {
     /// The stage folder's name; [`default_name`] when `None`.
@@ -55,6 +60,7 @@ impl Options {
 struct Source<'a> {
     variant: &'a Variant,
     calls: Vec<course::Call>,
+    picture: Option<Vec<u8>>,
 }
 
 impl Game for Source<'_> {
@@ -93,9 +99,31 @@ impl Game for Source<'_> {
         }
     }
 
+    fn picture(&self) -> Option<&[u8]> {
+        self.picture.as_deref()
+    }
+
     fn settings(&self, _: &mut TextureZip, _: &dyn Fn() -> Option<[f64; 4]>, _: [f64; 2]) -> Result<String, String> {
         Ok(SETTINGS_INI.into())
     }
+}
+
+/// The widest level of a menu's picture taken: the launcher's cards show it smaller.
+const PICTURE: u32 = 2048;
+
+/// The picture the game's menu shows of the variant, as a PNG file.
+fn picture(content: &Content, variant: &Variant) -> Result<Option<Vec<u8>>, String> {
+    let (width, height, mut rgba) = match (variant.kit.as_ref().and_then(Kit::picture), &variant.picture) {
+        (Some(own), _) => own?,
+        (None, Some(path)) => {
+            let texture = texture::read(&Package::open(content, path)?, PICTURE)?;
+            (texture.width, texture.height, texture.rgba())
+        }
+        (None, None) => return Ok(None),
+    };
+    // The menu's materials do not read it as a colour's opacity.
+    rgba.chunks_exact_mut(4).for_each(|t| t[3] = 255);
+    rbr_image::encode_png(width, height, &rgba).map(Some).map_err(|e| e.to_string())
 }
 
 /// The stage folder of a variant when none is given.
@@ -177,5 +205,9 @@ pub fn import(content: &Content, id: &str, options: &Options) -> Result<Report, 
         replace: options.replace,
         control: control.clone(),
     };
-    convert(input, &Source { variant, calls }, &writing)
+    let picture = picture(content, variant).unwrap_or_else(|e| {
+        control.say(&format!("no menu picture: {e}"));
+        None
+    });
+    convert(input, &Source { variant, calls, picture }, &writing)
 }

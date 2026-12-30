@@ -1413,6 +1413,44 @@ mod tests {
     }
 
     #[test]
+    fn a_stage_that_marks_nothing_for_whole_track_grass_grows_none() {
+        // Green ground along the drive, as an imported stage that places its own grass has it.
+        let green = TextureRef { set: TextureSet::Stage, index: 0 };
+        let state = DrawState { ground: true, textures: [Some(green), None], ..Default::default() };
+        let (a, b, c) = (Vec3::ZERO, Vec3::new(0.0, 0.0, 8.0), Vec3::new(8.0, 0.0, 0.0));
+        let dds = rbr_image::encode(true, 16, 16, [60, 120, 40, 255].repeat(16 * 16));
+        let image = StageTexture { request: "green".to_owned(), image: Some(Image::Dds(dds)), glow: None };
+        let mut ground = crate::stage::testing::flat(&[[a, b, c]], Vec3::Y, state);
+        ground.vertices.iter_mut().for_each(|v| v.edge = GROUND_MARK);
+        let stage = |whole_track: bool| Stage {
+            meshes: vec![ground.clone()],
+            textures: [(green, image.clone())].into(),
+            driveline: vec![a, b],
+            grass_fx: whole_track.then(|| crate::stage::GrassFx {
+                settings: rbr_btb::track::GrassFx {
+                    whole_track,
+                    texture: None,
+                    grid: [1, 1],
+                    base: 1.0,
+                    size: 0.0,
+                    groups: Vec::new(),
+                    luminance: [0.0, f32::INFINITY],
+                    mask: None,
+                    cover: None,
+                    tint: None,
+                    profiles: Vec::new(),
+                },
+                texture: None,
+                occluders: Vec::new(),
+                cover: None,
+            }),
+            ..Default::default()
+        };
+        assert_eq!(add(&mut stage(false), Level::Dense).map(|field| field.triangles()), Some(1));
+        assert!(add(&mut stage(true), Level::Dense).is_none());
+    }
+
+    #[test]
     fn a_compressed_atlas_keeps_its_colours_and_its_coverage() {
         // Left half: CSP's green marker blades; right half: a straw blade, which keeps its colour and is no part of
         // the mean.

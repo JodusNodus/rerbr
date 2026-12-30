@@ -25,6 +25,7 @@ DBDataLayer DBAsset Value:soft
 DBLevel DBAsset Value:soft
 DBReference - Table:name Row:name
 DBTableRowBase TableRowBase
+DBTexture DBAsset Value:soft
 DBTrack DBTableRowBase Name:text Map:struct:DBReference TrackImage:struct:DBReference LobbyTrackImage:struct:DBReference Asset:struct:DBReference Location:struct:DBReference Variants:set(struct:DBReference) RaceEventTypes:set(struct:DBReference) WeatherTypesDistribution:struct:DBReference OptimalAirTemperature:f32 FixedWeatherOptions:optional(struct:WeatherOptions)
 DBTrackLocation DBTableRowBase Name:text HistoryAndTrivia:text Logo:struct:DBReference BackgroundImage:struct:DBReference Country:struct:DBReference Discipline:struct:DBReference Tracks:set(struct:DBReference) DefaultVariant:struct:DBReference DifficultyLevelData:struct:DifficultyLevelData SurfaceTypesData:array(struct:SurfaceTypeData)
 DBTrackVariant DBTableRowBase Name:text StageName:text Track:struct:DBReference SurfaceTypes:map(struct:DBReference,f32) CarSetupDefaultSurfaceType:struct:DBReference TireCompounds:struct:DBReference Length:f32 Elevation:struct:Vector2D ElevationAtStart:optional(f32) AverageRoadWidness:f32 StartLocation:struct:GeoCoordinates VariantImage:struct:DBReference LobbyVariantImage:struct:DBReference MapSmall:struct:DBReference ElevationMap:struct:DBReference DifficultyLevel:i32 DegradationLevel:struct:DBReference DataLayers:struct:TrackVariantDataLayers Sectors:array(struct:TrackVariantSectorData) CarsData:struct:DBReference WeatherConfig:struct:DBReference bIsCircuit:bool

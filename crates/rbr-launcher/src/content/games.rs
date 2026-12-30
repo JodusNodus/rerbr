@@ -175,7 +175,8 @@ pub struct Previews {
 }
 
 /// Converts `picks` of the install at `from` into the player's `home`, in order, and says what happened to each. A
-/// stage's picture is made after it when `previews` is given; failing to make it does not fail the stage.
+/// stage that came without a picture gets one made after it when `previews` is given; failing to make it does not fail
+/// the stage.
 pub fn add(
     home: &Path,
     from: &Place,
@@ -234,9 +235,11 @@ fn add_one(
     if let Err(e) = convert(install, pick, tracks, cancel) {
         return Outcome::failed(&pick.title, kind, format!("can't be converted: {e}"));
     }
-    let picture = previews.filter(|_| !cancel.load(Ordering::Relaxed)).map(|previews| {
+    let folder = tracks.join(&pick.folder);
+    let made = cancel.load(Ordering::Relaxed) || folder.join(rbr_btb_writer::preview::FILE).is_file();
+    let picture = previews.filter(|_| !made).map(|previews| {
         report(&Progress { step: "Making the picture of", subject: pick.title.clone(), ..Progress::default() });
-        picture(game, &tracks.join(&pick.folder), previews)
+        picture(game, &folder, previews)
     });
     let note = match picture {
         Some(Err(e)) => {
@@ -419,6 +422,7 @@ mod tests {
             place: None,
             circuit: false,
             list: PathBuf::new(),
+            picture: None,
             kit: None,
         };
         let all = [

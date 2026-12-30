@@ -502,7 +502,10 @@ plans, collision, expanding, grouping, roads, textures and light; "GPU" the rend
 | same, `RBR_BTB_INSTANCE=auto` (1.0M vertices, 69k placements) | 4.5 | 0.4 | 0.4 | 0.4 | 1.6 (0.5, 0.3, 0.8) | 1.1 (0.5) | 0.89 GB |
 | AC Roure Beuil Downhill (4.8k objects, 3.5M vertices, all bumped) | 6.8 | 1.0 (0.08, 0.04, 0.9) | 1.0 | 0.7 | 1.8 (0.4, 0.6, 0.9) | 1.6 (0.7) | 2.22 GB |
 
-- Parsing the `.x` meshes takes 0.6 to 1.1 GB of resident memory (the scene's meshes, dropped when the load returns); the
+- The `.x` reader leaves the numbers in the file's bytes and decodes an array of structs as one list (`xfile::Structs`), not a
+  named value each: peak memory of `Scene::load` 0.95 to 0.30 GB on Gabiria, 2.4 to 0.8 on Spa's chevron stage, 6.1 to 1.3 on ACR's
+  Camiers, and two to three times faster on most stages; ten stages' meshes the same to the bit.
+- Parsing the `.x` meshes took 0.6 to 1.1 GB of resident memory before that (the scene's meshes, dropped when the load returns); the
   expanded vertices (about 76 bytes each) and the grass field add 0.3 to 0.5 GB; the GPU buffers are 0.15 to 0.3 GB.
 - `objectlist.ini` takes 4.2 s on Finland (5 MB, 67k sections) and 0.6 s on Greece: `Object::parse_all` finds each
   `[Object_i]` by a linear search of all sections (quadratic); the format is not the cost. Fixed (a map by name): Finland
