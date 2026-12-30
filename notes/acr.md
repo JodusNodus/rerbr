@@ -11,7 +11,8 @@ Commands: `rerbr-acr-stages list`, `import VARIANT`, each with `--install` and `
 
 An import writes the same files every time, so two builds can be compared file by file: what is read on several cores is put
 back in the order of the files, and nothing takes its number from a hash map. Tossa's 20 km (22 million drawn and 15 million
-collision triangles) peak at 10.2 GB of memory, a 9 to 13 km stage at about 5.
+collision triangles) peak at 10.2 GB of memory, a 9 to 13 km stage at about 4. Loading that Tossa stage takes a minute, 10 GB of memory and 6.4 GB
+of video memory; Goesselsberg 21 s, Lebiez - Créquy 13 s (Radeon Navi 44).
 
 ## Install and mods
 
