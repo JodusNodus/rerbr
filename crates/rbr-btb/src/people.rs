@@ -30,17 +30,7 @@ pub struct Figure {
 const ROLES: [(&str, Role); 3] =
     [("spectator", Role::Spectator), ("marshal", Role::Marshal), ("photographer", Role::Photographer)];
 
-/// [`FILE`]'s text: a `K<i>` a person, its role, its feet and where it looks.
-pub fn figures_ini(figures: &[Figure]) -> String {
-    let mut text = format!("[PEOPLE]\ncount={}\n", figures.len());
-    for (i, Figure { role, position: [x, y, z], facing: [u, v] }) in figures.iter().enumerate() {
-        let role = ROLES.iter().find(|r| r.1 == *role).map_or("", |r| r.0);
-        text += &format!("K{i}={role}, {x:.3}, {y:.3}, {z:.3}, {u:.3}, {v:.3}\n");
-    }
-    text
-}
-
-/// Reads [`FILE`].
+/// Reads [`FILE`]: `[PEOPLE]` with a `count`, and a `K<i>` a person: its role, its feet and where it looks.
 pub fn figures(sections: &[rbr_formats::ini::Section]) -> Result<Vec<Figure>, String> {
     let people = rbr_formats::ini::section(sections, "PEOPLE").ok_or("people.ini: no [PEOPLE]")?;
     let count: usize = people.get("count").and_then(|v| v.parse().ok()).ok_or("people.ini: bad count")?;
@@ -234,11 +224,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_stage_lists_its_people_and_reads_them_back() {
+    fn a_stage_lists_its_people() {
         let one = Figure { role: Role::Photographer, position: [12.5, -340.25, 8.], facing: [0., -1.] };
         let two = Figure { role: Role::Spectator, position: [0., 0.5, -2.], ..one };
+        let both = "[PEOPLE]\ncount=2\nK0=photographer, 12.5, -340.25, 8, 0, -1\nK1=spectator, 0, 0.5, -2, 0, -1\n";
         let read = |text: &str| figures(&rbr_formats::ini::sections(text));
-        assert_eq!(read(&figures_ini(&[one, two])), Ok(vec![one, two]));
+        assert_eq!(read(both), Ok(vec![one, two]));
         assert!(read("[PEOPLE]\ncount=1\nK0=horse, 1, 2, 3, 0, 1\n").is_err());
         assert!(read("[PEOPLE]\ncount=1\nK0=spectator, 1, nan, 3, 0, 1\n").is_err());
     }

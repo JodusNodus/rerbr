@@ -641,9 +641,6 @@ impl Shader {
                         Some((self.normal(library, plan.normals[layer].as_ref()?, plan.shift[layer])?, scale[layer]))
                     });
                     let layers = Layers {
-                        mask: None,
-                        plan: false,
-                        rise: None,
                         normal,
                         diffuse: diffuse.clone(),
                         details: details[&m.material].clone(),

@@ -9,11 +9,9 @@ use crate::geometry::{Grid, Triangle, FAR_REACH, SCENERY_CELL};
 use crate::materials::{self, Extras};
 use crate::objects::Objects;
 use crate::pacenotes::{self, Note};
-use crate::preview;
 use crate::road::Line;
 use crate::stage::{publish, Destination};
 use crate::{ini, surfaces, textures};
-use rbr_btb::people::{self, Figure};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -52,12 +50,6 @@ pub trait Game {
         origin: [f64; 2],
     ) -> Result<String, String>;
 
-    /// The picture its menus show of the stage, a PNG file: the folder's [`preview::FILE`]. Without one the viewer can make
-    /// it ([`preview::render`]).
-    fn picture(&self) -> Option<&[u8]> {
-        None
-    }
-
     /// More of `track.ini`.
     fn track_ini(&self) -> String {
         String::new()
@@ -69,23 +61,15 @@ pub trait Game {
 #[derive(Clone)]
 pub struct Layers {
     pub diffuse: Arc<Vec<u8>>,
-    /// The layers' weights in the mask's channels at the drawn coordinates; `None`: the vertices' ([`Input::layer`]).
-    pub mask: Option<Arc<Vec<u8>>>,
-    /// The layers lie on the ground's plan, else at the vertices' coordinates ([`Input::layer`]).
-    pub plan: bool,
     /// The layers' textures in order; the missing ones repeat the first (their weight is 0).
     pub details: [Arc<Vec<u8>>; 4],
-    /// Each detail's `(u, v)` repeats per layer unit (the first layer's own repeat is the coordinates'), a metre on the
-    /// plan.
+    /// Each detail's `(u, v)` repeats per layer unit (the first layer's own repeat is the coordinates').
     pub scale: [[f32; 2]; 4],
     /// The whole number of layer units a mesh's coordinates may be shifted by without moving any layer's tiling.
     pub period: f32,
     pub magic: f32,
     /// `DetailBlendScale` of a road whose second and third details carry their blend maps in the alpha (`ReRbrLayerBlend`).
     pub blend: Option<f32>,
-    /// How steeply the second to fourth layers rise out of those before them, their heights in the details' alpha
-    /// (`ReRbrLayerRise`).
-    pub rise: Option<[f32; 3]>,
     /// The normal map of the layer that weighs most over the material's first mesh, read at that layer's repeat
     /// (`None` where the layer has no real one).
     pub normal: Option<(Arc<Vec<u8>>, [f32; 2])>,
@@ -109,13 +93,6 @@ pub struct Material {
     /// The normal map (`TNormalMap`) and the specular map (`TSpecularMap`) of a prop, as DDS files.
     pub normal: Option<Arc<Vec<u8>>>,
     pub specular: Option<Arc<Vec<u8>>>,
-    /// Its faces are not seen from behind (`ReRbrOneSided=1`).
-    pub one_sided: bool,
-    /// Its textures hold the surfaces' real reflectance (`ReRbrMeasured=1`).
-    pub measured: bool,
-    /// Still water (`ReRbrWater`), open all over; only of what is drawn where it stands, as an instance has no
-    /// coordinates to say so.
-    pub water: bool,
     /// Ground the grass grows on (`ReRbrGrass=1`), for a stage whose [`Game::settings`] have a cover map to say where.
     pub grows: bool,
     /// The side of the tile this material's baked triangles are written in, metres (a wide ground tile is one
@@ -131,52 +108,44 @@ impl Material {
         let mut put = |dds: &Option<Arc<Vec<u8>>>| dds.as_ref().map(|d| bank.put(d.to_vec(), "dds")).transpose();
         let (normal, specular) = (put(&self.normal)?, put(&self.specular)?);
         let highlight = specular.is_some().then_some(HIGHLIGHT);
-        let (light, one_sided, measured, water) = (self.light, self.one_sided, self.measured, self.water);
-        Ok(Extras { normal, specular, highlight, light, one_sided, measured, water, ..Extras::default() })
+        Ok(Extras { normal, specular, highlight, light: self.light, ..Extras::default() })
     }
 }
 
-/// Writes the section `name` of `m`, with its layers on what is drawn where it stands, about the stage's `ground` origin:
-/// the models of the instances have no coordinates for them.
-fn section(
-    out: &mut String,
-    bank: &mut TextureZip,
-    name: &str,
-    m: &Material,
-    ground: Option<[f64; 2]>,
-) -> Result<(), String> {
-    let layers = m.layers.as_ref().zip(ground);
+/// Writes the section `name` of `m`, with its layers on what is drawn where it stands (`ground`): the models of the
+/// instances have no coordinates for them.
+fn section(out: &mut String, bank: &mut TextureZip, name: &str, m: &Material, ground: bool) -> Result<(), String> {
+    let layers = m.layers.as_ref().filter(|_| ground);
     let texture = match (&m.dds, layers) {
         (Some(dds), _) => bank.put(dds.to_vec(), "dds")?,
-        (None, Some((l, _))) => bank.put(l.details[0].to_vec(), "dds")?,
+        (None, Some(l)) => bank.put(l.details[0].to_vec(), "dds")?,
         (None, None) => bank.put(textures::flat([0.5, 0.5, 0.5, 1.]), "dds")?,
     };
     let mut extras = m.extras(bank)?;
     if m.grows {
         extras.grass = rbr_btb::scene::Grass::Grows(0);
     }
-    if let Some((l, origin)) = layers {
+    if let Some(l) = layers {
         if let Some((dds, repeat)) = &l.normal {
             (extras.normal, extras.bump_scale) = (Some(bank.put(dds.to_vec(), "dds")?), Some(*repeat));
         }
         extras.bump_uv = true;
         let mut details: [String; 4] = Default::default();
         let diffuse = bank.put(l.diffuse.to_vec(), "dds")?;
-        let mask = l.mask.as_ref().map(|mask| bank.put(mask.to_vec(), "dds")).transpose()?;
         for (slot, dds) in details.iter_mut().zip(&l.details) {
             *slot = bank.put(dds.to_vec(), "dds")?;
         }
         extras.layers = Some(materials::Layers {
             diffuse,
-            mask,
+            mask: None,
             details,
             scale: l.scale,
             magic: l.magic,
-            world: l.plan.then_some(origin),
-            uv: l.mask.is_none() || !l.plan,
+            world: None,
+            uv: true,
             blend: l.blend,
             height: None,
-            rise: l.rise,
+            rise: None,
         });
     }
     materials::section_with(out, name, &texture, m.transparent, &extras);
@@ -246,8 +215,6 @@ pub struct Input {
     pub instanced: Instanced,
     /// Collision triangles, `material` the RBR surface id.
     pub collision: Vec<Triangle>,
-    /// The people along it, drawn as ReRBR's own figures.
-    pub people: Vec<Figure>,
 }
 
 pub struct Options {
@@ -272,13 +239,6 @@ pub struct Report {
     pub collision_triangles: usize,
     pub textures: usize,
     pub max_cell_vertices: usize,
-}
-
-/// The corners of a triangle whose layers lie on the ground's plan: its metres, as the renderer reads them, and `given`'s
-/// weights.
-fn on_plan(t: &Triangle, given: Option<&Corners>) -> Corners {
-    let weights = given.map_or_else(Default::default, |c| c.weights);
-    Corners { uv: t.pos.map(|p| [p[0] as f32, -p[1] as f32]), weights }
 }
 
 /// Writes `input` to `options.out/options.name`, through a staging folder: a failed or cancelled conversion leaves
@@ -367,7 +327,7 @@ fn build(input: Input, game: &dyn Game, options: &Options, folder: &Path) -> Res
     }
     order.sort_unstable();
     let mut section_of = BTreeMap::<usize, String>::new();
-    let mut named = |bank: &mut TextureZip, material: usize, ground: Option<[f64; 2]>| -> Result<String, String> {
+    let mut named = |bank: &mut TextureZip, material: usize, ground: bool| -> Result<String, String> {
         if let Some(name) = section_of.get(&material) {
             return Ok(name.clone());
         }
@@ -396,7 +356,7 @@ fn build(input: Input, game: &dyn Game, options: &Options, folder: &Path) -> Res
         for &at in &placed.models {
             let model = &input.instanced.models[at];
             let m = &input.materials[model.material as usize];
-            let section = named(&mut bank, model.material as usize, None)?;
+            let section = named(&mut bank, model.material as usize, false)?;
             let mut builder = Builder::default();
             for t in &model.triangles {
                 builder.add(t, None, [0., 0.], true);
@@ -415,16 +375,14 @@ fn build(input: Input, game: &dyn Game, options: &Options, folder: &Path) -> Res
     for tile in order.chunk_by(|a, b| (a.0, a.1) == (b.0, b.1)) {
         control.check()?;
         let material = tile[0].0 as usize;
-        let section = named(&mut bank, material, Some(origin))?;
+        let section = named(&mut bank, material, true)?;
         let m = &input.materials[material];
         let layers = m.layers.as_ref();
-        let open = m.water.then(|| Corners { weights: [[255; 3]; 3], ..Corners::default() });
         let mut builder = Builder::shaded(layers.map_or(0., |l| l.period));
         for &(_, _, i) in tile {
             let t = &input.drawn[i as usize];
             let given = layers.and(input.layer.get(i as usize));
-            let plan = layers.filter(|l| l.plan).map(|_| on_plan(t, given));
-            builder.add(t, open.as_ref().or(plan.as_ref()).or(given), origin, true);
+            builder.add(t, given, origin, true);
         }
         // Opaque ground is drawn as far as ReRBR sees, so the valley below and the mountains around stay in view.
         let lod = m.range.unwrap_or(if m.transparent { options.lod } else { FAR_REACH });
@@ -449,11 +407,6 @@ fn build(input: Input, game: &dyn Game, options: &Options, folder: &Path) -> Res
     write("objectlist.ini", objects.finish()?)?;
     write("materials.ini", ini::materials_ini(&names, &sections))?;
     write("mat.ini", ini::mat_ini(ids.len(), &maps))?;
-    let picture = game.picture();
-    if let Some(png) = picture {
-        let path = folder.join(preview::FILE);
-        std::fs::write(&path, png).map_err(|e| format!("{}: {e}", path.display()))?;
-    }
     let [author, version, comment] = game.credits();
     let info = ini::TrackInfo {
         name: &input.title,
@@ -462,7 +415,7 @@ fn build(input: Input, game: &dyn Game, options: &Options, folder: &Path) -> Res
         version: &version,
         length_km: input.length / 1000.,
         comment: &comment,
-        splashscreen: picture.map(|_| preview::FILE),
+        splashscreen: None,
         country: input.country,
         place: input.place,
         circuit: input.circuit,
@@ -477,13 +430,6 @@ fn build(input: Input, game: &dyn Game, options: &Options, folder: &Path) -> Res
     let splits = input.splits.iter().map(|s| if input.circuit { *s } else { s - from });
     write("pacenotes.ini", ini::stage_notes(input.circuit, (start, finish, line.length()), splits, &called))?;
     write("spawn.ini", ini::spawn_ini(spawn, heading, origin))?;
-    if !input.people.is_empty() {
-        let here = |p: &Figure| Figure {
-            position: [p.position[0] - origin[0], p.position[1] - origin[1], p.position[2]],
-            ..*p
-        };
-        write(rbr_btb::people::FILE, people::figures_ini(&input.people.iter().map(here).collect::<Vec<_>>()))?;
-    }
     let mut provenance = serde_json::json!({
         "origin": origin, "physics": physics,
         "length_m": input.length, "line_length_m": input.finish - input.start, "start_m": start, "finish_m": finish,
@@ -518,33 +464,20 @@ mod tests {
         let out = std::env::temp_dir().join(format!("rbr-btb-writer-maps-{}.zip", std::process::id()));
         let mut bank = TextureZip::new(&out).unwrap();
         let flat = || Some(Arc::new(textures::flat([0.5; 4])));
-        let m = Material {
-            normal: flat(),
-            specular: flat(),
-            one_sided: true,
-            measured: true,
-            water: true,
-            ..Material::default()
-        };
+        let m = Material { normal: flat(), specular: flat(), ..Material::default() };
         let mut ini = String::new();
         // One that stands once is drawn with the ground, any other as instances.
-        for ground in [None, Some([0.; 2])] {
+        for ground in [false, true] {
             ini.clear();
             section(&mut ini, &mut bank, "p", &m, ground).unwrap();
             let has = |keys: &[&str]| keys.iter().all(|key| ini.contains(key));
             assert!(has(&["ReRbrEffect=BTB_DiffuseBumpSpecular\n", "SpecularPower=40.0\n"]), "{ini}");
-            assert!(has(&["normalTexture=", "specularTexture=", "ReRbrOneSided=1\n", "ReRbrMeasured=1\n"]), "{ini}");
-            assert!(has(&["ReRbrWater=0.0,0.0\n"]), "{ini}");
+            assert!(has(&["normalTexture=", "specularTexture="]), "{ini}");
             assert!(!ini.contains("ReRbrBump"), "{ini}");
         }
         ini.clear();
-        section(&mut ini, &mut bank, "q", &Material::default(), None).unwrap();
-        assert!(
-            !["ReRbrEffect", "normalTexture", "ReRbrOneSided", "ReRbrMeasured", "ReRbrWater"]
-                .iter()
-                .any(|key| ini.contains(key)),
-            "{ini}"
-        );
+        section(&mut ini, &mut bank, "q", &Material::default(), false).unwrap();
+        assert!(!["ReRbrEffect", "normalTexture"].iter().any(|key| ini.contains(key)), "{ini}");
         let _ = std::fs::remove_file(&out);
     }
 }

@@ -153,6 +153,9 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
 What still holds, roughly newest first. Replaced or finished ones, whole: [decisions-archive.md](decisions-archive.md).
 A decision that replaces another moves the old one there in the same change.
 
+- 2026-12-30 (user): the Assetto Corsa Rally import is dropped, a day after it came: its mods need the installed game, so it was
+  never the clean import wanted. What the renderer, the loading and the mesh reader gained for it stays, and the stages it made still
+  drive and keep their label ([btb.md](btb.md) "Stages converted from Assetto Corsa Rally").
 - 2026-12-29 (user): the checks are split by cost. Every merge runs `rust-check.sh`, never skipped; the driving gate and every
   crate's tests run once a day on main and before a release (`daily-check.sh`). A driving regression can stand on main for up
   to a day; a failed daily check is mended before anything else merges.

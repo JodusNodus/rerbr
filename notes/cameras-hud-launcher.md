@@ -348,8 +348,8 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   closing the modal leaves a progress line above the page bottom and a toast with the result. Import (`import_page`:
   drop zone with Choose files… / Choose folder… and a line each for what it takes and the containers, Last import with an
   Open link per outcome, Clear, "What you can add" (`content::SUPPORTED`, `ARCHIVES`, `REFUSED`: a row for each kind in
-  `KINDS`, so a new kind adds one), and a card for each game whose stages convert (`game_page.rs`: DiRT Rally and Assetto Corsa Rally,
-  also the top rows of Get more stages: `notes/dirt-rally.md` "Launcher import", `notes/acr.md`)) takes every drop; on another page the result is a toast (`Add::toast`, `kit::toast`) linking to Import. Open in
+  `KINDS`, so a new kind adds one), and the DiRT Rally card (`dirt_page.rs`, also the top row of Get more stages:
+  `notes/dirt-rally.md` "Launcher import")) takes every drop; on another page the result is a toast (`Add::toast`, `kit::toast`) linking to Import. Open in
   Stages shows the stage in Library › Stages (`StagesPage::show_stage`); a disc opens Settings › General's Sources list offering its import.
   Geist and Geist Mono are bundled (rbr-render's `assets/fonts`, OFL, shared with the HUD and the menus), egui's fonts stay as fallbacks for
   ★ ⚠ ▼ ↵. Default window 1280×760.
