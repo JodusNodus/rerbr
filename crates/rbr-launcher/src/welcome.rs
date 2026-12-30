@@ -6,6 +6,7 @@
 use std::path::{Path, PathBuf};
 
 use egui::{Align, Layout, RichText, Ui};
+use rbr_lang::t;
 
 use crate::data_folder::Chooser;
 use crate::kit::{self, Rows};
@@ -19,7 +20,6 @@ use crate::Form;
 /// The steps' column at most this wide, centred; the cards' step's.
 const WIDTH: f32 = 640.0;
 const PICK_WIDTH: f32 = 920.0;
-const STEPS: [&str; 4] = ["Your files", "Richard Burns Rally", "Cars and stages", "Ready to drive"];
 
 /// Steps one and two: the files' folder, then the first source.
 #[derive(Default)]
@@ -52,12 +52,7 @@ impl Welcome {
 
     fn files_step(&mut self, ui: &mut Ui, player: &Path, folder: &mut Chooser) {
         steps(ui, 0);
-        heading(
-            ui,
-            "Where should ReRBR keep your files?",
-            "Your settings, saves and replays, and what you add: cars, stages, an imported disc. They can take tens \
-             of GB, so choose a drive with room.",
-        );
+        heading(ui, t!("welcome.files.title"), t!("welcome.files.what"));
         let offered = Chooser::offered();
         kit::panel(ui, |rows| {
             rows.full(|ui| {
@@ -65,16 +60,16 @@ impl Welcome {
                     egui::Label::new(RichText::new(player.display().to_string()).font(theme::mono(12.5))).truncate(),
                 );
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if offered && ui.button("Change…").clicked() {
+                    if offered && ui.button(t!("welcome.files.change")).clicked() {
                         folder.change(player);
                     }
                 });
             });
         });
         ui.add_space(4.0);
-        kit::hint(ui, if offered { "You can move them later in Settings." } else { "RERBR_HOME sets this folder." });
+        kit::hint(ui, if offered { t!("welcome.files.later") } else { t!("welcome.files.home_set") });
         actions(ui, |ui| {
-            if ui.add(kit::primary_button("Continue", None)).clicked() {
+            if ui.add(kit::primary_button(t!("common.continue"), None)).clicked() {
                 self.game = true;
             }
         });
@@ -84,36 +79,31 @@ impl Welcome {
         let mut list = None;
         let one = |source| Some(List { sources: vec![source] });
         steps(ui, 1);
-        heading(
-            ui,
-            "Do you have Richard Burns Rally?",
-            "ReRBR drives without it, with cars, stages and physics of its own. If you have the game or RallySimFans, \
-             add it to drive its stages and cars too. You can also do that later in Settings.",
-        );
+        heading(ui, t!("welcome.game.title"), t!("welcome.game.what"));
         let busy = self.sources.busy();
         if let Some(found) = &self.found {
-            kit::group_label(ui, "Found on this computer", None);
+            kit::group_label(ui, t!("welcome.game.found"), None);
             kit::panel(ui, |rows| {
-                option(rows, "Richard Burns Rally with NGP", &found.display().to_string(), |ui| {
-                    if ui.add_enabled(!busy, kit::primary_button("Use this folder", None)).clicked() {
+                option(rows, t!("welcome.game.found_ngp"), &found.display().to_string(), |ui| {
+                    if ui.add_enabled(!busy, kit::primary_button(t!("welcome.game.use"), None)).clicked() {
                         list = one(Source::folder(found.clone()));
                     }
                 });
             });
             ui.add_space(14.0);
-            kit::group_label(ui, "Or add another", None);
+            kit::group_label(ui, t!("welcome.game.add_other"), None);
         }
         let sources = &mut self.sources;
         kit::panel(ui, |rows| {
             rows.disabled_if(busy, |rows| {
-                let folder = "Richard Burns Rally or RallySimFans. ReRBR only reads it and never changes it.";
-                option(rows, "Your game folder", folder, |ui| {
+                let folder = t!("welcome.game.folder_what");
+                option(rows, t!("welcome.game.folder"), folder, |ui| {
                     if let Some(source) = sources.add_folder_button(ui) {
                         list = one(source);
                     }
                 });
-                let disc = "An .iso of the retail DVD. What ReRBR needs is copied into your files once.";
-                option(rows, "The game's DVD image", disc, |ui| sources.import_button(ui, player));
+                let disc = t!("welcome.game.disc_what");
+                option(rows, t!("welcome.game.disc"), disc, |ui| sources.import_button(ui, player));
             });
         });
         ui.add_space(8.0);
@@ -130,11 +120,11 @@ impl Welcome {
         }
         ui.add_space(24.0);
         ui.horizontal(|ui| {
-            if ui.add_enabled(!busy, egui::Button::new("Back")).clicked() {
+            if ui.add_enabled(!busy, egui::Button::new(t!("common.back"))).clicked() {
                 self.game = false;
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let label = "Continue without it";
+                let label = t!("welcome.game.without");
                 // The primary choice is the install found, when there is one.
                 let without = match self.found {
                     Some(_) => ui.add_enabled(!busy, egui::Button::new(label)),
@@ -152,14 +142,9 @@ impl Welcome {
 impl Form {
     /// The first start's step three ([`Form::picks_ui`]); what is picked downloads while the last step shows.
     pub fn pick_page(&mut self, ui: &mut Ui) {
-        let done = self.picks_ui(ui, "Skip", |ui| {
+        let done = self.picks_ui(ui, t!("welcome.picks.skip"), |ui| {
             steps(ui, 2);
-            heading(
-                ui,
-                "Pick your cars and stages",
-                "ReRBR's own cars and a stage to drive them on are ticked for you. Change that as you like: you can get \
-                 more, or remove them, at any time.",
-            );
+            heading(ui, t!("welcome.picks.title"), t!("welcome.picks.what"));
         });
         if done.is_some() {
             catalogue::seen(&self.here(), None);
@@ -181,13 +166,8 @@ impl Form {
             self.offer_cars();
             return ui.ctx().request_repaint();
         }
-        let done = self.picks_ui(ui, "Not now", |ui| {
-            heading(
-                ui,
-                "New: ReRBR's own cars and stages",
-                "Made for ReRBR and free to download. They are ticked for you: change that as you like, or get them later \
-                 with Get more cars and Get more stages.",
-            );
+        let done = self.picks_ui(ui, t!("welcome.news.not_now"), |ui| {
+            heading(ui, t!("welcome.news.title"), t!("welcome.news.what"));
         });
         match done {
             Some(true) => catalogue::seen(&self.here(), None),
@@ -208,30 +188,32 @@ impl Form {
             centred(ui, PICK_WIDTH, |ui| {
                 right_to_left(ui, |ui| {
                     if count == 0 {
-                        on = ui.add(kit::primary_button("Continue", None)).clicked();
+                        on = ui.add(kit::primary_button(t!("common.continue"), None)).clicked();
                     } else {
-                        get = ui.add(kit::primary_button("Download and continue", None)).clicked();
-                        on = ui.button(skip).on_hover_text("Go on without downloading").clicked();
+                        get = ui.add(kit::primary_button(t!("welcome.picks.download"), None)).clicked();
+                        on = ui.button(skip).on_hover_text(t!("welcome.picks.skip_tip")).clicked();
                     }
                     ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                         let text = match (count, size) {
-                            (0, _) => "Nothing picked".to_owned(),
-                            (n, Some(size)) => format!("{n} picked · {}", size_text(size)),
-                            (n, None) => format!("{n} picked"),
+                            (0, _) => t!("welcome.picks.nothing").to_owned(),
+                            (n, Some(size)) => {
+                                format!("{} · {}", t!("welcome.picks.count", count = n), size_text(size))
+                            }
+                            (n, None) => t!("welcome.picks.count", count = n),
                         };
                         ui.label(RichText::new(text).color(TEXT_2));
-                        clear = count > 0 && kit::link(ui, "Clear").clicked();
+                        clear = count > 0 && kit::link(ui, t!("welcome.picks.clear")).clicked();
                     });
                 });
             });
         });
         column(ui, PICK_WIDTH, |ui| {
             head(ui);
-            kit::group_label(ui, "From ReRBR", None);
+            kit::group_label(ui, t!("get.from_rerbr"), None);
             self.pick_packs_ui(ui);
             ui.add_space(12.0);
-            kit::group_label(ui, "From the community", None);
-            kit::hint(ui, "Cars made for Richard Burns Rally's NGP mod, from gvrc.de. They come without pictures.");
+            kit::group_label(ui, t!("get.community"), None);
+            kit::hint(ui, t!("welcome.picks.community_what"));
             ui.add_space(8.0);
             self.cars_body(ui);
         });
@@ -255,18 +237,10 @@ impl Form {
             steps(ui, 3);
             let bare = self.catalog.cars.is_empty() || self.catalog.maps.is_empty();
             let (title, about) = match (ready, getting) {
-                (true, _) => ("Ready to drive", "You can start now, and change any of this later in Settings."),
-                (false, true) => {
-                    ("Almost ready", "What you picked is downloading. You can start driving as soon as it is in.")
-                }
-                (false, false) if bare => (
-                    "You need a car and a stage",
-                    "Go back to pick some, or get them here. You can also do this later.",
-                ),
-                (false, false) => (
-                    "Almost ready",
-                    "Each row says what is missing and how to fix it. You can also finish this later in Settings.",
-                ),
+                (true, _) => (t!("welcome.step.ready"), t!("welcome.ready.what")),
+                (false, true) => (t!("welcome.ready.almost"), t!("welcome.ready.getting")),
+                (false, false) if bare => (t!("welcome.ready.bare"), t!("welcome.ready.bare_what")),
+                (false, false) => (t!("welcome.ready.almost"), t!("welcome.ready.missing")),
             };
             heading(ui, title, about);
             self.readiness_panel(ui);
@@ -282,15 +256,16 @@ impl Form {
                 ui.add(egui::Label::new(RichText::new(format!("⚠ {}", issue.text)).color(WARN)).wrap());
             }
             actions(ui, |ui| {
-                let start = |ui: &mut Ui| ui.add_enabled(ready, kit::primary_button("Start driving", None)).clicked();
+                let start =
+                    |ui: &mut Ui| ui.add_enabled(ready, kit::primary_button(t!("welcome.ready.start"), None)).clicked();
                 if (ready || getting) && start(ui) {
                     self.page = Page::Drive;
                 }
-                if !ready && ui.button("Finish later").clicked() {
+                if !ready && ui.button(t!("welcome.ready.later")).clicked() {
                     self.page = Page::Settings;
                 }
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                    if !getting && ui.button("Back").clicked() {
+                    if !getting && ui.button(t!("common.back")).clicked() {
                         self.page = Page::Pick;
                     }
                 });
@@ -327,7 +302,9 @@ fn centred(ui: &mut Ui, width: f32, content: impl FnOnce(&mut Ui)) {
 /// The steps, the ones done ticked and step `at` lit.
 fn steps(ui: &mut Ui, at: usize) {
     ui.horizontal(|ui| {
-        for (i, name) in STEPS.iter().enumerate() {
+        let names =
+            [t!("welcome.step.files"), "Richard Burns Rally", t!("welcome.step.picks"), t!("welcome.step.ready")];
+        for (i, name) in names.iter().enumerate() {
             if i > 0 {
                 ui.label(RichText::new("—").color(TEXT_3));
             }

@@ -3,6 +3,8 @@
 
 use std::path::{Path, PathBuf};
 
+use rbr_lang::t;
+
 use super::{Entry, Fail, Source, Wanted};
 use crate::archive::{self, Entry as Listed};
 
@@ -42,7 +44,7 @@ fn open(
 ) -> Option<Result<Box<dyn Source>, Fail>> {
     let named = path.to_string_lossy().to_ascii_lowercase().ends_with(ending);
     named.then(|| {
-        let listed = list(path).map_err(|e| format!("can't read it: {e}"))?;
+        let listed = list(path).map_err(|e| t!("content.cant_read", why = e))?;
         let entries =
             listed.into_iter().filter(|e| !e.dir).filter_map(|e| Some(Entry { path: e.parts?, size: e.size }));
         Ok(Box::new(Packed { path: path.to_owned(), entries: entries.collect(), extract }) as Box<dyn Source>)

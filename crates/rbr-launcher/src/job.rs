@@ -10,6 +10,8 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
+use rbr_lang::t;
+
 /// A failed or cancelled job's message.
 type Fail = String;
 
@@ -33,10 +35,13 @@ pub struct Progress {
 
 impl Progress {
     pub fn line(&self) -> String {
-        let subject = if self.subject.is_empty() { String::new() } else { format!(" {}", self.subject) };
+        let what = match self.subject.is_empty() {
+            true => self.step.to_owned(),
+            false => t!("jobs.step_subject", step = self.step, subject = self.subject),
+        };
         match self.total {
-            0 => format!("{}{subject}…", self.step),
-            total => format!("{}{subject}… {} of {} MB", self.step, self.done >> 20, total >> 20),
+            0 => format!("{what}…"),
+            total => t!("jobs.progress", what = what, done = self.done >> 20, total = total >> 20),
         }
     }
 }
@@ -63,14 +68,14 @@ impl<T: Send + 'static> Job<T> {
         if !self.thread.as_ref()?.is_finished() {
             return None;
         }
-        Some(self.thread.take()?.join().unwrap_or_else(|_| Err("it stopped unexpectedly".into())))
+        Some(self.thread.take()?.join().unwrap_or_else(|_| Err(t!("jobs.stopped").into())))
     }
 
     /// The spinner, the progress line and Cancel, for work polled elsewhere ([`Job::result`]).
     pub fn progress_ui(&self, ui: &mut egui::Ui) {
         ui.spinner();
         ui.label(self.progress.lock().unwrap().line());
-        if ui.button("Cancel").clicked() {
+        if ui.button(t!("common.cancel")).clicked() {
             self.cancel.store(true, Ordering::Relaxed);
         }
         ui.ctx().request_repaint_after(Duration::from_millis(200));
@@ -126,6 +131,7 @@ impl Counter<'_> {
         self.done += n;
         (self.report)(&Progress { step: self.step, done: self.done, total: self.total, ..Progress::default() });
         match self.cancel.load(Ordering::Relaxed) {
+            // No text: callers know a cancel by this word (`Outcome::failed`).
             true => Err("cancelled".into()),
             false => Ok(()),
         }
@@ -171,6 +177,7 @@ fn dialog(prompt: &str, pick: Pick) -> Vec<String> {
     };
     let first = |paths: Vec<String>, other: &dyn Fn() -> Vec<String>| if paths.is_empty() { other() } else { paths };
     if cfg!(target_os = "macos") {
+        let prompt = prompt.replace('"', "\\\"");
         let script = match pick {
             Pick::Folder => format!("POSIX path of (choose folder with prompt \"{prompt}\")"),
             Pick::File => format!("POSIX path of (choose file with prompt \"{prompt}\")"),

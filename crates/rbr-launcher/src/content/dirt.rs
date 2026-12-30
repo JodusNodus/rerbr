@@ -9,14 +9,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-use rbr_btb_writer::control::Control;
+use rbr_btb_writer::control::{Control, CANCELLED};
 use rbr_dirt_rally::import::{self, Options};
 use rbr_dirt_rally::install::Install;
+use rbr_lang::t;
 
 use super::{Goto, Outcome, Refresh};
 use crate::job::{Progress, Report, Temp};
-
-pub const KIND: &str = "DiRT Rally stage";
 
 /// A route the player chose.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -56,22 +55,14 @@ pub fn add(
     for (n, pick) in picks.iter().enumerate() {
         if cancel.load(Ordering::Relaxed) {
             let left = picks.len() - n;
-            outcomes.push(Outcome::warning(&format!("Cancelled: {left} {} not added", plural(left))));
+            outcomes.push(Outcome::warning(&t!("dirt.cancelled", count = left)));
             break;
         }
-        let subject = format!("{} of {}: {}", n + 1, picks.len(), pick.title);
-        report(&Progress { step: "Adding DiRT Rally stage", subject, ..Progress::default() });
+        let subject = t!("dirt.nth", n = n + 1, total = picks.len(), stage = pick.title);
+        report(&Progress { step: t!("content.step.dirt"), subject, ..Progress::default() });
         outcomes.push(add_one(&install, &tracks, pick, previews, report, cancel).refreshing(Refresh::Stages));
     }
     outcomes
-}
-
-fn plural(n: usize) -> &'static str {
-    if n == 1 {
-        "stage"
-    } else {
-        "stages"
-    }
 }
 
 fn add_one(
@@ -82,28 +73,28 @@ fn add_one(
     report: Report<'_>,
     cancel: &AtomicBool,
 ) -> Outcome {
+    let kind = t!("content.kind.dirt");
     if tracks.join(&pick.folder).exists() {
-        return Outcome::failed(&pick.title, KIND, "already added");
+        return Outcome::failed(&pick.title, kind, t!("content.already_added"));
     }
     if let Err(e) = std::fs::create_dir_all(tracks) {
-        return Outcome::failed(&pick.title, KIND, format!("{}: {e}", tracks.display()));
+        return Outcome::failed(&pick.title, kind, format!("{}: {e}", tracks.display()));
     }
     if let Err(e) = convert(install, pick, tracks, cancel) {
-        return Outcome::failed(&pick.title, KIND, format!("can't be converted: {e}"));
+        let why = if e.ends_with(CANCELLED) { e } else { t!("content.cant_convert", why = e) };
+        return Outcome::failed(&pick.title, kind, why);
     }
     let picture = previews.filter(|_| !cancel.load(Ordering::Relaxed)).map(|previews| {
-        report(&Progress { step: "Making the picture of", subject: pick.title.clone(), ..Progress::default() });
+        report(&Progress { step: t!("content.step.dirt_picture"), subject: pick.title.clone(), ..Progress::default() });
         picture(&tracks.join(&pick.folder), previews)
     });
-    let note = match picture {
-        Some(Err(e)) => {
-            eprintln!("launcher: no picture for {}: {e}", pick.folder);
-            " (its picture couldn't be made)"
-        }
-        _ => "",
-    };
-    let text = format!("Added {} ({KIND}): it's in Stages{note}", pick.title);
-    Outcome::said(&pick.title, KIND, text, Goto::Stage(pick.folder.clone()))
+    let goto = Goto::Stage(pick.folder.clone());
+    if let Some(Err(e)) = picture {
+        eprintln!("launcher: no picture for {}: {e}", pick.folder);
+        let text = t!("dirt.added_no_picture", stage = pick.title, kind = kind);
+        return Outcome::said(&pick.title, kind, text, goto);
+    }
+    Outcome::added(&pick.title, kind, &pick.title, t!("content.in_stages"), goto)
 }
 
 /// Converts the route into `tracks`, stopping when `cancel` is set: the conversion runs on a thread of its own while
@@ -121,7 +112,7 @@ fn convert(install: &Install, pick: &Pick, tracks: &Path, cancel: &AtomicBool) -
             }
             std::thread::sleep(Duration::from_millis(100));
         }
-        work.join().unwrap_or_else(|_| Err("it stopped unexpectedly".into()))
+        work.join().unwrap_or_else(|_| Err(t!("jobs.stopped").into()))
     })
     .map(|_| ())
 }
@@ -139,6 +130,8 @@ mod tests {
     use super::*;
     use std::fs;
     use std::sync::Mutex;
+
+    const KIND: &str = "DiRT Rally stage";
 
     fn pick(id: &str, folder: &str, title: &str) -> Pick {
         Pick { id: id.into(), folder: folder.into(), title: title.into() }

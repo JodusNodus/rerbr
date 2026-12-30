@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use egui::text::{LayoutJob, TextWrapping};
 use egui::{Align, Color32, CornerRadius, Frame, Key, Layout, Margin, Modifiers, Rect, RichText, Sense, Vec2};
+use rbr_lang::t;
 
 use super::catalogue::{self, Entry, Picture, LIST, NEW, READING};
 use super::{Kind, Manifest};
@@ -92,9 +93,9 @@ fn paint(ui: &egui::Ui, home: PathBuf, picture: Option<&Picture>, whole: bool, r
         Some(Shown::Ready(texture)) => {
             egui::Image::new(&texture).corner_radius(radius).paint_at(ui, rect);
         }
-        Some(Shown::Loading) => none("Loading…"),
-        Some(Shown::Failed) => none("The picture did not load"),
-        None => none("No picture"),
+        Some(Shown::Loading) => none(t!("official.loading")),
+        Some(Shown::Failed) => none(t!("official.picture_failed")),
+        None => none(t!("official.no_picture")),
     }
 }
 
@@ -122,24 +123,26 @@ fn gettable(entry: &Entry, here: Option<&Manifest>) -> bool {
 /// Update ReRBR instead.
 fn action(ui: &mut egui::Ui, entry: &Entry, here: Option<&Manifest>, idle: bool) -> bool {
     if here.is_some_and(|here| !entry.pack.newer_than(here)) {
-        ui.label(RichText::new("✔ Installed").size(12.0).color(TEXT_2));
+        ui.label(RichText::new(format!("✔ {}", t!("official.installed"))).size(12.0).color(TEXT_2));
         return false;
     }
     if entry.pack.needs().is_some() {
-        if ui.button("Update ReRBR").clicked() {
+        if ui.button(t!("official.update_rerbr")).clicked() {
             crate::update::show();
         }
         return false;
     }
-    let what = if here.is_some() { "Update" } else { "Download" };
+    let what = if here.is_some() { t!("official.update") } else { t!("common.download") };
     ui.add_enabled(idle, egui::Button::new(format!("{what} · {}", size_text(entry.size)))).clicked()
 }
 
 /// The version, and the installed one when it is another.
 fn version(pack: &Manifest, here: Option<&Manifest>) -> String {
     match here {
-        Some(here) if here.version == super::COPY_VERSION => format!("{} · you have an earlier copy", pack.version),
-        Some(here) if here.version != pack.version => format!("{} · you have {}", pack.version, here.version),
+        Some(here) if here.version == super::COPY_VERSION => format!("{} · {}", pack.version, t!("official.have_copy")),
+        Some(here) if here.version != pack.version => {
+            format!("{} · {}", pack.version, t!("official.have", version = here.version))
+        }
         _ => pack.version.clone(),
     }
 }
@@ -196,13 +199,13 @@ fn card(
     paint(ui, home, entry.pictures.first(), false, inside, corners);
     if let Some(version) = needs {
         ui.painter().rect_filled(inside, corners, Color32::from_black_alpha(150));
-        badge(ui, picture, &format!("Needs ReRBR {version}"), BUTTON);
+        badge(ui, picture, &t!("official.needs", version = version), BUTTON);
     }
     if let Some(on) = picked {
         tick(ui, picture, on);
     }
     if look.new {
-        badge(ui, picture, "New", ACCENT);
+        badge(ui, picture, t!("official.new"), ACCENT);
     }
     let text = Rect::from_min_max(picture.left_bottom(), rect.max).shrink2(Vec2::new(12.0, 10.0));
     ui.scope_builder(egui::UiBuilder::new().max_rect(text), |ui| {
@@ -214,13 +217,13 @@ fn card(
             ui.horizontal(|ui| {
                 let left = match (picked, here, pack.kind) {
                     (None, ..) => version(pack, here),
-                    (_, Some(_), _) => format!("Update · {}", size_text(entry.size)),
-                    (_, _, Kind::Car) => format!("Car · {}", size_text(entry.size)),
-                    (_, _, Kind::Stage) => format!("Stage · {}", size_text(entry.size)),
+                    (_, Some(_), _) => format!("{} · {}", t!("official.update"), size_text(entry.size)),
+                    (_, _, Kind::Car) => format!("{} · {}", t!("common.car"), size_text(entry.size)),
+                    (_, _, Kind::Stage) => format!("{} · {}", t!("common.stage"), size_text(entry.size)),
                 };
                 ui.add(egui::Label::new(RichText::new(left).font(mono(11.5)).color(TEXT_3)).truncate());
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| match picked {
-                    Some(_) if kit::link(ui, "Pictures").clicked() => pressed = Some(Pressed::Open),
+                    Some(_) if kit::link(ui, t!("official.pictures")).clicked() => pressed = Some(Pressed::Open),
                     None if action(ui, entry, here, look.idle) => pressed = Some(Pressed::Get),
                     _ => {}
                 });
@@ -278,7 +281,7 @@ impl Form {
             None => {
                 ui.horizontal(|ui| {
                     ui.spinner();
-                    ui.label(RichText::new("Reading ReRBR's own list…").color(TEXT_2));
+                    ui.label(RichText::new(t!("official.reading")).color(TEXT_2));
                 });
                 ui.ctx().request_repaint_after(Duration::from_millis(300));
                 None
@@ -286,7 +289,7 @@ impl Form {
             Some(Err(e)) => {
                 ui.horizontal_wrapped(|ui| {
                     ui.label(RichText::new(format!("⚠ {e}")).color(WARN));
-                    if kit::link(ui, "Try again").clicked() {
+                    if kit::link(ui, t!("common.try_again")).clicked() {
                         *LIST.lock().unwrap() = None;
                         PICTURES.lock().unwrap().retain(|_, shown| !matches!(shown, Shown::Failed));
                         catalogue::read(self.here());
@@ -426,10 +429,10 @@ impl Form {
                     ui.label(RichText::new(&pack.name).size(16.0).family(medium()).color(TEXT));
                     ui.label(RichText::new(version(pack, here)).font(mono(11.5)).color(TEXT_3));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        close = ui.button("Close").clicked();
+                        close = ui.button(t!("common.close")).clicked();
                         wanted = match pick {
-                            Some(true) => ui.button("✔ Picked").clicked(),
-                            Some(false) => ui.button("Pick").clicked(),
+                            Some(true) => ui.button(format!("✔ {}", t!("official.picked"))).clicked(),
+                            Some(false) => ui.button(t!("official.pick")).clicked(),
                             None => action(ui, &entry, here, idle),
                         };
                     });
@@ -439,7 +442,7 @@ impl Form {
                 ui.add_space(4.0);
                 let licence = match pack.credits.len() {
                     0 => pack.licence.clone(),
-                    n => format!("{} · {n} credits", pack.licence),
+                    n => format!("{} · {}", pack.licence, t!("official.credits", count = n)),
                 };
                 let licence = ui.label(RichText::new(licence).size(11.5).color(TEXT_3));
                 if !pack.credits.is_empty() {
@@ -483,8 +486,11 @@ impl Form {
         self.start_run(move |report, cancel| {
             let all = packs.len() + cars.len();
             let get = |(k, entry): (usize, &Entry)| {
-                let nth = if all > 1 { format!(" ({} of {all})", k + 1) } else { String::new() };
-                let report: Report<'_> = &|p| report(&Progress { subject: format!("{}{nth}", p.subject), ..p.clone() });
+                let nth = |pack: &str| match all {
+                    0 | 1 => pack.to_owned(),
+                    _ => t!("official.nth", pack = pack, n = k + 1, total = all),
+                };
+                let report: Report<'_> = &|p| report(&Progress { subject: nth(&p.subject), ..p.clone() });
                 catalogue::get(&home, entry, report, cancel)
             };
             let going = |_: &(usize, &Entry)| !cancel.load(Ordering::Relaxed);
@@ -535,8 +541,8 @@ impl Form {
 
     fn updates_card(&mut self, ui: &mut egui::Ui, updates: Vec<Entry>) {
         let (title, button) = match updates.len() {
-            1 => ("Update available".to_owned(), "Update"),
-            n => (format!("{n} updates available"), "Update all"),
+            1 => (t!("official.update_available").to_owned(), t!("official.update")),
+            n => (t!("official.updates_available", count = n), t!("official.update_all")),
         };
         let size = size_text(updates.iter().map(|e| e.size).sum());
         let card = Frame::new().fill(ACCENT.gamma_multiply(0.16)).corner_radius(8).inner_margin(10);
@@ -551,7 +557,7 @@ impl Form {
             // Sized by the ui, which centres the label.
             ui.add_enabled_ui(self.child.is_none(), |ui| ui.add_sized([ui.available_width(), 28.0], button))
                 .inner
-                .on_disabled_hover_text("Close the drive first")
+                .on_disabled_hover_text(t!("common.close_drive_first"))
                 .clicked()
         });
         if clicked.inner {
@@ -564,11 +570,11 @@ impl Form {
     fn new_card(&mut self, ui: &mut egui::Ui, new: &[Entry], under: bool) {
         let of = |kind| new.iter().any(|e| e.pack.kind == kind);
         let (title, what) = match (of(Kind::Car), of(Kind::Stage)) {
-            (true, false) if new.len() == 1 => ("New car", GetMore::Cars),
-            (true, false) => ("New cars", GetMore::Cars),
-            (true, true) => ("New cars and stages", GetMore::Cars),
-            _ if new.len() == 1 => ("New stage", GetMore::Stages),
-            _ => ("New stages", GetMore::Stages),
+            (true, false) if new.len() == 1 => (t!("official.new_car"), GetMore::Cars),
+            (true, false) => (t!("official.new_cars"), GetMore::Cars),
+            (true, true) => (t!("official.new_both"), GetMore::Cars),
+            _ if new.len() == 1 => (t!("official.new_stage"), GetMore::Stages),
+            _ => (t!("official.new_stages"), GetMore::Stages),
         };
         let (mut show, mut close) = (false, false);
         Frame::new().fill(white(10)).corner_radius(8).inner_margin(10).show(ui, |ui| {
@@ -577,15 +583,15 @@ impl Form {
             ui.horizontal(|ui| {
                 ui.label(RichText::new(title).family(medium()).color(TEXT));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    close = kit::close_button(ui, "Dismiss");
+                    close = kit::close_button(ui, t!("official.dismiss"));
                 });
             });
             if under {
-                show = kit::link(ui, "Show").clicked();
+                show = kit::link(ui, t!("official.show")).clicked();
             } else {
                 names(ui, new.iter().map(|e| e.pack.name.clone()));
                 ui.add_space(4.0);
-                show = ui.add_sized([ui.available_width(), 28.0], egui::Button::new("Show")).clicked();
+                show = ui.add_sized([ui.available_width(), 28.0], egui::Button::new(t!("official.show"))).clicked();
             }
         });
         if show {
@@ -604,7 +610,7 @@ fn names(ui: &mut egui::Ui, names: impl ExactSizeIterator<Item = String>) {
         ui.add(egui::Label::new(RichText::new(name).size(12.0).color(TEXT_2)).wrap());
     }
     if more > 0 {
-        ui.label(RichText::new(format!("and {more} more")).size(12.0).color(TEXT_2));
+        ui.label(RichText::new(t!("content.and_more", count = more)).size(12.0).color(TEXT_2));
     }
 }
 

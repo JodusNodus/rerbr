@@ -8,6 +8,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
+use rbr_lang::t;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
@@ -75,9 +76,9 @@ impl Manifest {
     /// Reads and checks a manifest's text.
     pub fn parse(text: &str) -> Result<Manifest, Fail> {
         let value: serde_json::Value = serde_json::from_str(text).map_err(|e| format!("{MANIFEST}: {e}"))?;
-        let format = value["format"].as_u64().ok_or_else(|| format!("{MANIFEST}: no format number"))?;
+        let format = value["format"].as_u64().ok_or_else(|| t!("official.no_format", file = MANIFEST))?;
         if format > FORMAT {
-            return Err("it is made for a newer ReRBR: update ReRBR first".into());
+            return Err(t!("official.newer_format").into());
         }
         let manifest: Manifest = serde_json::from_value(value).map_err(|e| format!("{MANIFEST}: {e}"))?;
         let word = |w: &str| !w.is_empty() && w.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit());
@@ -92,7 +93,7 @@ impl Manifest {
             ("licence", manifest.licence.trim().is_empty()),
         ];
         if let Some((field, _)) = bad.iter().find(|(_, bad)| *bad) {
-            return Err(format!("{MANIFEST}: a bad {field}"));
+            return Err(t!("official.bad_field", file = MANIFEST, field = field));
         }
         Ok(manifest)
     }
@@ -106,7 +107,7 @@ impl Manifest {
     /// Itself, when this ReRBR plays it.
     fn usable(self) -> Result<Manifest, Fail> {
         match self.needs() {
-            Some(version) => Err(format!("it needs ReRBR {version} or newer: update ReRBR first")),
+            Some(version) => Err(t!("official.needs_newer", version = version)),
             None => Ok(self),
         }
     }

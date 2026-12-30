@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 
 use rbr_formats::ngp::compat::revision;
 use rbr_formats::rbz;
+use rbr_lang::t;
 
 /// What the install folder gives.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -94,7 +95,7 @@ pub fn ngp_label(revision: Option<u32>) -> String {
     match revision {
         Some(778) => "NGP 7.4.778".to_owned(),
         Some(779) => "NGP 7.5.779".to_owned(),
-        Some(n) => format!("NGP revision {n}"),
+        Some(n) => t!("ngp.revision", revision = n),
         None => "NGP".to_owned(),
     }
 }

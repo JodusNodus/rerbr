@@ -14,6 +14,7 @@
 use std::path::{Path, PathBuf};
 
 use rbr_formats::ini;
+use rbr_lang::t;
 
 use crate::settings::Settings;
 
@@ -24,7 +25,7 @@ pub mod ui;
 pub const FILE: &str = "sources.ini";
 /// The folder in the player's folder holding the imported sources, one folder each.
 pub const DIR: &str = "sources";
-/// The player's folder's row's name (the catalog's "also in" names it so too).
+/// The name the catalog knows the player's folder by (`Catalog::found_in`); its row shows the text `sources.yours`.
 pub const PLAYER: &str = "Your files";
 
 /// What a source is.
@@ -51,9 +52,9 @@ impl Kind {
 
     pub fn label(self) -> &'static str {
         match self {
-            Kind::Rbr => "RBR install",
+            Kind::Rbr => t!("sources.kind.rbr"),
             Kind::Rsf => "RallySimFans",
-            Kind::Disc => "Imported disc",
+            Kind::Disc => t!("sources.kind.disc"),
         }
     }
 
@@ -99,12 +100,10 @@ impl Source {
 /// Why `dir` is not a game folder a source can be, in the player's words; none when it is one.
 pub fn problem(dir: &Path) -> Option<String> {
     if !dir.is_dir() {
-        return Some("There is no such folder.".into());
+        return Some(t!("sources.no_folder").into());
     }
     let has = |name: &str| rbr_formats::cars::resolve(dir, name).is_some_and(|p| p.is_dir());
-    (!has("Maps") || !has("Cars")).then(|| {
-        "This is not a Richard Burns Rally folder: choose the one with Cars and Maps in it, or import the disc.".into()
-    })
+    (!has("Maps") || !has("Cars")).then(|| t!("sources.not_rbr").into())
 }
 
 /// The sources in the player's order.

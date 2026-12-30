@@ -13,6 +13,7 @@ use std::sync::atomic::AtomicBool;
 
 use egui::RichText;
 use rbr_btb::player;
+use rbr_lang::t;
 
 use crate::job::{with_path, Counter, Job, Progress, Report};
 use crate::theme::{TEXT_LABEL, WARN};
@@ -21,8 +22,6 @@ use crate::{home, kit, sources, welcome, SETTINGS_FILE};
 /// What a move leaves behind, built again where needed: the prepared stages and pads (which name the folder they were
 /// built in), the viewer's cache and the running launcher's logs.
 const LEFT: [&str; 5] = ["btb", "pad", home::CACHE, home::LOGS, rbr_render::console::LOG_FILE];
-/// The folder dialog's prompt.
-const PICK: &str = "Choose where ReRBR keeps your files";
 /// The files whose `key = value` paths into the folder follow it.
 const FOLLOW: [&str; 2] = [SETTINGS_FILE, sources::FILE];
 
@@ -41,16 +40,16 @@ pub fn plan(chosen: &Path, current: &Path) -> Result<Plan, String> {
     let to = if ours(chosen) || empty(chosen) { chosen.to_path_buf() } else { chosen.join("ReRBR") };
     let (real_to, real_current) = (real(&to), real(current));
     if real_to == real_current {
-        return Err("Your files are already in this folder.".into());
+        return Err(t!("files.already_here").into());
     }
     if ours(&to) {
         return Ok(Plan::Use(to));
     }
     if !empty(&to) {
-        return Err(format!("{} has other files in it: choose an empty folder.", to.display()));
+        return Err(t!("files.not_empty", folder = to.display()));
     }
     if real_to.starts_with(&real_current) || real_current.starts_with(&real_to) {
-        return Err("Choose a folder outside your files' folder.".into());
+        return Err(t!("files.choose_outside").into());
     }
     Ok(Plan::Move { from: current.to_path_buf(), to })
 }
@@ -107,9 +106,9 @@ fn move_files(from: &Path, to: &Path, default: &Path, report: Report, cancel: &A
         }
         copied.iter().for_each(|name| remove(&to.join(name)));
     };
-    report(&Progress { step: "Counting your files", ..Progress::default() });
+    report(&Progress { step: t!("files.counting"), ..Progress::default() });
     let total = copy.iter().map(|name| size(&from.join(name))).sum();
-    let mut counter = Counter { step: "Moving your files", done: 0, total, report, cancel };
+    let mut counter = Counter { step: t!("files.moving"), done: 0, total, report, cancel };
     for (i, name) in copy.iter().enumerate() {
         if let Err(e) = copy_tree(&from.join(name), &to.join(name), &mut counter) {
             undo(&copy[..=i]);
@@ -275,7 +274,7 @@ impl Chooser {
 
     /// Change…: the platform's folder dialog, then what the chosen folder does, to confirm.
     pub fn change(&mut self, current: &Path) {
-        let Some(chosen) = crate::job::pick_folder(PICK) else { return };
+        let Some(chosen) = crate::job::pick_folder(t!("files.pick")) else { return };
         self.state = match plan(Path::new(&chosen), current) {
             Ok(plan) => State::Confirm(plan),
             Err(e) => State::Failed(e),
@@ -303,7 +302,7 @@ impl Chooser {
                 Step::Stay
             }
             State::Ready(Plan::Use(to)) => {
-                let pointed = player::default_folder().ok_or("RERBR_HOME is set".to_owned()).and_then(|default| {
+                let pointed = player::default_folder().ok_or(t!("files.home_set").to_owned()).and_then(|default| {
                     player::point(&default, &to)
                         .map_err(|e| format!("{}: {e}", default.join(player::LOCATION).display()))
                 });
@@ -322,7 +321,8 @@ impl Chooser {
                 }
                 Some(Ok(())) => Step::Restart,
                 Some(Err(e)) => {
-                    self.state = State::Failed(format!("Your files stay where they are: {e}"));
+                    let why = if e == "cancelled" { t!("jobs.cancelled").to_owned() } else { e };
+                    self.state = State::Failed(t!("files.stay", why = why));
                     Step::Reload
                 }
             },
@@ -343,25 +343,13 @@ impl Chooser {
             State::Confirm(plan) => {
                 let (title, body, go) = match plan {
                     Plan::Move { from, to } => (
-                        "Move your files?",
-                        format!(
-                            "From {}\nTo {}\n\nYour settings, saves, times, replays, added cars, stages and the \
-                             imported disc move there, and ReRBR starts again. Prepared stages and caches are built \
-                             again when needed.",
-                            from.display(),
-                            to.display()
-                        ),
-                        "Move",
+                        t!("files.move_ask"),
+                        t!("files.move_what", from = from.display(), to = to.display()),
+                        t!("files.move"),
                     ),
-                    Plan::Use(to) => (
-                        "Use the files in this folder?",
-                        format!(
-                            "{} already has ReRBR files: ReRBR starts again with them. Your current files stay \
-                             where they are.",
-                            to.display()
-                        ),
-                        "Use them",
-                    ),
+                    Plan::Use(to) => {
+                        (t!("files.use_ask"), t!("files.use_what", folder = to.display()), t!("files.use"))
+                    }
                 };
                 let closed = dialog(
                     ctx,
@@ -371,7 +359,7 @@ impl Chooser {
                         if ui.add(kit::primary_button(go, None)).clicked() {
                             next = Some(State::Ready(plan.clone()));
                         }
-                        if ui.button("Cancel").clicked() {
+                        if ui.button(t!("common.cancel")).clicked() {
                             next = Some(State::Idle);
                         }
                     },
@@ -383,10 +371,10 @@ impl Chooser {
             State::Failed(message) => {
                 let closed = dialog(
                     ctx,
-                    "Your files' folder",
+                    t!("files.folder"),
                     |ui| _ = ui.colored_label(WARN, message),
                     |ui| {
-                        if ui.button("OK").clicked() {
+                        if ui.button(t!("files.ok")).clicked() {
                             next = Some(State::Idle);
                         }
                     },
@@ -396,34 +384,32 @@ impl Chooser {
                 }
             }
             State::Moving(job, to) => welcome::page(ctx, |ui| {
-                let about = format!("To {}. ReRBR starts again once they have moved.", to.display());
-                welcome::heading(ui, "Moving your files", &about);
+                let about = t!("files.moving_to", folder = to.display());
+                welcome::heading(ui, t!("files.moving"), &about);
                 ui.horizontal(|ui| job.progress_ui(ui));
             }),
             State::Missing(path, problem) => welcome::page(ctx, |ui| {
-                let about = format!(
-                    "ReRBR keeps your files in {}, which is not there now. If it is on a drive that is not connected, \
-                     connect it and try again.",
-                    path.display()
-                );
-                welcome::heading(ui, "Your files' folder is not there", &about);
+                let about = t!("files.gone_what", folder = path.display());
+                welcome::heading(ui, t!("files.gone"), &about);
                 if !problem.is_empty() {
                     ui.add(egui::Label::new(RichText::new(problem).color(WARN)).wrap());
                 }
                 welcome::actions(ui, |ui| {
-                    if ui.add(kit::primary_button("Try again", None)).clicked() {
+                    if ui.add(kit::primary_button(t!("common.try_again"), None)).clicked() {
                         next = Some(State::Ready(Plan::Use(path.clone())));
                     }
-                    if ui.button("Choose another folder…").clicked() {
+                    if ui.button(t!("files.choose_other")).clicked() {
                         // Nothing to move: the folder chosen (or its new ReRBR folder) is used as it is.
-                        next = crate::job::pick_folder(PICK).map(|chosen| match plan(Path::new(&chosen), path) {
-                            Ok(Plan::Use(to) | Plan::Move { to, .. }) => State::Ready(Plan::Use(to)),
-                            Err(e) => State::Missing(path.clone(), e),
+                        next = crate::job::pick_folder(t!("files.pick")).map(|chosen| {
+                            match plan(Path::new(&chosen), path) {
+                                Ok(Plan::Use(to) | Plan::Move { to, .. }) => State::Ready(Plan::Use(to)),
+                                Err(e) => State::Missing(path.clone(), e),
+                            }
                         });
                     }
                     if let Some(default) = player::default_folder() {
                         let tip = default.display().to_string();
-                        if ui.button("Use the default folder").on_hover_text(tip).clicked() {
+                        if ui.button(t!("files.use_default")).on_hover_text(tip).clicked() {
                             next = Some(State::Ready(Plan::Use(default)));
                         }
                     }
@@ -442,7 +428,7 @@ impl Chooser {
 pub fn screenshots(dir: &Path, current: &Path) -> Result<(), String> {
     let to = PathBuf::from(if cfg!(windows) { r"D:\Games\ReRBR" } else { "/mnt/games/ReRBR" });
     let mut job = Job::start(|report, _| {
-        report(&Progress { step: "Moving your files", done: 12 << 30, total: 79 << 30, ..Progress::default() });
+        report(&Progress { step: t!("files.moving"), done: 12 << 30, total: 79 << 30, ..Progress::default() });
         Ok(())
     });
     while job.result().is_none() {
