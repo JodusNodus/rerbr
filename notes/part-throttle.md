@@ -501,7 +501,8 @@ second plate in parallel and the pedal linkage have different effects. Evidence 
   are unconfirmed. This cannot set the Golf's coefficient.
 - **Volvo.** [Volvo TP 30162/2, AR1–4](https://www.240.se/litteratur/tp30162_2.pdf#page=99)
   shows a cable, drum and adjustable rod. The two stop checks and the 0.1–0.3 mm gap with a 1 mm
-  gauge at the drum constrain setup. They give no angle halfway through pedal travel.
+  gauge at the drum constrain setup. [Drawing 33396, pp. 419–421](https://www.volvo240-260.com/Part%20catalog/Volvo-240-260-1979-1984-parts-catalog.pdf#page=420)
+  shows drums 1219574 and 1306959 with the same rod 944728. Neither source gives angle halfway through pedal travel.
 - **Alpine and Escort.** [Alpine B-14](https://www.loutrel.org/Bibliographie_files/MR_Alpine_Renault_A110.pdf#page=23)
   gives 38 mm chokes for the 1596 cm³ Group IV 1600 GS, a comparison for our 45 mm Webers.
   [The works tarmac Escort](https://www.motorsportmagazine.com/archive/article/january-1976/43/timo-makinens-tarmac-devoloped-escort-rs-1800/)
@@ -509,7 +510,7 @@ second plate in parallel and the pedal linkage have different effects. Evidence 
   `rerbr-cars/cars/ford-escort-mk2-rs1800-gr4/sources.md`. Replacement
   [45 DCOE](https://www.vgs-motorsport.com/files/45-DCOE-152-2021-web.pdf#page=3) and
   [48 DCO](https://www.vgs-motorsport.com/files/48-DCO-2SP-2021-web.pdf#page=3) plates marked
-  78° suggest testing 12° from shut against our 7° assumption. Neither kit establishes a works linkage.
+  78° suggest testing a 12° closed angle in our convention against the assumed 7°. Neither kit establishes a works linkage.
 - **Saxo.** [A-5564, §327p](https://historicdb.fia.com/sites/default/files/car_attachment/1601045701/homologation_form_number_5564_group_a.pdf#page=112)
   constrains each runner to 34 mm maximum over at least 3 mm through 2001. Keep that restriction
   separate from the four 47.5 mm plates. The 2002 single plate belongs to a different kit.
@@ -518,12 +519,76 @@ second plate in parallel and the pedal linkage have different effects. Evidence 
   [Motor Sport on the 205](https://www.motorsportmagazine.com/archive/article/august-2003/84/205-t16-vs-delta-s4/)
   describes the pre-rotation regulator changing from a pedal link to electronic control by throttle
   angle and charge temperature on the E2. This does not establish an electronic main throttle.
+  [Boudy's patent](https://patents.google.com/patent/US4471616A/en) describes reducing compressor
+  work by swirling the incoming air at low load. Measure shaft speed as well as boost on a partial lift.
 - **037.** [B-210, pp. 63–67](https://www.kitsdefibra.com/pdf/ficha-homologacion-fia-lancia-037-rally-grupo-b-numero-210.pdf#page=64)
   also shows rounded 50 × 57 mm blower outlets. Keep these apart from the two slide windows and
   the later 1984 variant. Changing the opening law alone leaves the blower unmodelled.
 - **Fabia.** The [evo manual, pp. 66–67 and 85](https://www.scribd.com/document/695366440/EVO-User-Manual)
   identifies body 6VT 133 062 and warns of substitute values on sensor faults. No verified bore
   or stage pedal table. Check fault status alongside the [selected map](#what-a-real-anti-lag-comparison-can-decide).
+
+### Cable linkage trials
+
+**Measure the Golf at two loads.** At 20% pedal and 4000 rpm every staged trial keeps the second
+plate shut. At 50% and 6000 rpm the early and late trials separate, though the middle trial overlaps
+both. The table gives simulated steady manifold absolute pressure in kPa at reference conditions.
+Ranges show the spread across the assumed linkages and effective areas below.
+
+| Golf linkage | 20% at 4000 rpm | 50% at 6000 rpm |
+| --- | ---: | ---: |
+| Current 1800 mm² | 48.5 | 84.9 |
+| 35 and 52 mm together | 55.3–82.9 | 91.7–97.0 |
+| Second starts after 20° of primary travel | 23.1–38.3 | 81.0–93.3 |
+| After 35° | 23.1–38.3 | 57.4–83.5 |
+| After 50° | 23.1–38.3 | 51.5–70.7 |
+
+First record pedal and both shaft angles stop to stop, opening and closing. Check for slack and
+hysteresis. Use those curves to predict the loaded holds before inspecting pressure or torque.
+Record barometric pressure, air temperature, rpm, MAP and crank torque together. If the linkage
+matches but pressure misses, check effective area and intake losses. A torque miss with matching
+pressure points further downstream. Reserve a pickup after a lift as an independent test.
+
+On temporary copies at `rerbr-cars` `4f8faa7`, set primary travel at 30% pedal to 25, 30 or 35%
+and interpolate linearly to both stops. Assume 83° total travel. The secondary opens linearly in
+primary travel from engagement to full opening. Apply 90, 100 or 110% of nominal flow area by
+scaling every diameter by the square root of that factor. Both sweeps are guesses. The effective
+area sweep tests uncertainty in a common discharge coefficient. It cannot represent a wedge
+on the primary alone. Recalibrate each spec.
+
+At nominal area and 30% pedal, the three torque columns use the 4000 rpm bench. The 200 ms
+mean follows a half-second lift. Road force is the four tyres' longitudinal sum averaged over ticks
+199–234 of the [fast pickup](#picking-up-the-pedal-in-our-cars) in third, near 30% pedal at
+5056–5156 rpm. The Golf primary follows the pedal directly here.
+
+| Case | Held, % of full | Held, N·m | First 200 ms, N·m | Road force, N |
+| --- | ---: | ---: | ---: | ---: |
+| Golf current | 69 | 127 | 112 | 1488 |
+| Golf together | 87 | 160 | 150 | 2520 |
+| Golf after 20° | 50 | 93 | 78 | 731 |
+| Golf after 35° | 36 | 66 | 54 | 511 |
+| Golf after 50° | 36 | 66 | 54 | 506 |
+| Volvo current | 50 | 107 | 91 | 833 |
+| Volvo 54 mm, 25% travel | 47 | 101 | 85 | 756 |
+| Volvo 54 mm, 30% travel | 62 | 135 | 118 | 1228 |
+| Volvo 54 mm, 35% travel | 74 | 160 | 144 | 1714 |
+
+The Volvo's estimated bore with a slower linkage can cancel the expected gain. Measure pedal,
+drum and shaft together before changing the car. Neither car supplies a measured travel curve.
+The [trial generator](../harness/cable_throttle.py) leaves the source cars untouched.
+
+**Keep idle control fixed.** The [checks' Golf](../docs/cars.md#the-checks-car) 1.0.0 lacks the
+source Golf's `engine.idle_control = stop`. Removing only that field selects ECU control.
+At 20% pedal and 4000 rpm with the original inlet, held torque moves from 65.9 to 67.4 N·m
+but the first 200 ms after a lift move from 54.1 to 77.5 N·m. With direct primary travel and
+20° staging the same change moves that pickup from 17.0 to 40.5 N·m and reproduces the checks'
+car's staged bench CSV exactly.
+
+Across 54 trials and 10,080 holds, pressure and held, 200 ms and first-second torque rose with
+pedal at every sampled speed. Full held torque matched the original to 0.001 N·m. Closed torque
+changed by at most 0.052 N·m. Simultaneous plates and one equal-area bore gave identical bench
+and road CSVs. Without the new field all 20,112 fleet rows and 34,992 road rows for our nine
+cars matched the previous engine byte for byte.
 
 ## Electronic throttle on a road car
 
@@ -647,4 +712,17 @@ for pedal in 0.0999 0.1001; do
   target/release/examples/spin_lift "$RBR_RSF/rsfdata/cars/Ford_Fiesta_Rally2_ngp7.zip" realistic 0 "$pedal" |
     awk '$1 == 3.50 || $1 == 3.70 || $1 == 4.50'
 done
+~~~
+
+For the [linkage trials](#cable-linkage-trials) use the same release build, fresh `out` and cache
+as above. File names give area percentage, primary travel percentage at 30% pedal, and secondary
+engagement in degrees. Compare `single` with `start0` as a control.
+
+~~~bash
+python3 -IB harness/cable_throttle.py ~/Projects/rerbr-cars/cars/vw-golf-*/car.json "$out/golf" 35 52 --starts 0 20 35 50 --areas 90 100 110
+python3 -IB harness/cable_throttle.py ~/Projects/rerbr-cars/cars/volvo-*/car.json "$out/volvo" 54 --areas 90 100 110
+printf '%s\0' "$out"/{golf,volvo}/*.json | scripts/heavy.sh xargs -0 -P 8 -n 1 bash -ec '
+  target/release/examples/part_load --csv "$1" > "${1%.json}.csv"
+  target/release/examples/part_load --road "$1" > "${1%.json}.road"
+' trial
 ~~~

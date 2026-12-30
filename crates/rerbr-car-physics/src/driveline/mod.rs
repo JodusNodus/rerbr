@@ -177,6 +177,18 @@ impl Driveline {
                 .filter(|v| v.is_finite() && *v > 0.0)
                 .map(|v| v as f32)
                 .unwrap_or(defaults::FALLBACK_INLET_AREA),
+            cable_throttle: if engine.cable_throttle.is_empty() {
+                None
+            } else {
+                let plates = engine.cable_throttle.iter().map(|plate| {
+                    let travel = rbr_engine::curve::Curve(plate.travel.points.iter().map(|&[x, y]| (x, y)).collect());
+                    (plate.bore, travel)
+                });
+                Some(
+                    rbr_engine::gas::CableThrottle::new(plates)
+                        .map_err(|why| format!("engine.cable_throttle: {why}"))?,
+                )
+            },
             torque_cut: engine
                 .torque_cut
                 .filter(|v| v.is_finite())

@@ -1,6 +1,7 @@
 //! Air and exhaust gas: the constants, the compressible orifice and the throttle plate's open area
 //! (`notes/engine-model.md` "Air path").
 
+use crate::curve::Curve;
 use libm::{acos, cos, pow, sqrt};
 
 /// The gas constant of air, J/(kg·K).
@@ -90,9 +91,96 @@ pub fn plate_lift(area: f64) -> f64 {
     ((theta - THETA_CLOSED) / (90.0 - THETA_CLOSED)).clamp(0.0, 1.0)
 }
 
+/// Parallel butterflies between the same two pressures. All see the same discharge coefficient.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CableThrottle {
+    pub(crate) area: f64,
+    /// Bore area as a share of the total, and shaft travel against pedal travel.
+    pub(crate) plates: Vec<(f64, Curve)>,
+}
+
+impl CableThrottle {
+    /// Bore diameters in metres. A secondary can wait at zero lift, but all plates must reach
+    /// full travel together with the pedal, as the torque calibration uses the entire bore.
+    pub fn new(bores: impl IntoIterator<Item = (f64, Curve)>) -> Result<Self, &'static str> {
+        let mut plates = Vec::new();
+        let mut area = 0.;
+        for (bore, travel) in bores {
+            let a = std::f64::consts::FRAC_PI_4 * bore * bore;
+            if bore <= 0. || !a.is_normal() {
+                return Err("expected a positive, finite bore diameter");
+            }
+            let p = &travel.0;
+            if p.first() != Some(&(0., 0.))
+                || p.last() != Some(&(1., 1.))
+                || !p.windows(2).all(|w| w[0].0 < w[1].0 && w[0].1 <= w[1].1)
+            {
+                return Err("expected increasing pedal and nondecreasing shaft travel from (0,0) to (1,1)");
+            }
+            area += a;
+            plates.push((a, travel));
+        }
+        if !area.is_normal() {
+            return Err("expected a finite nonzero total bore area");
+        }
+        for (a, _) in &mut plates {
+            *a /= area;
+        }
+        Ok(Self { area, plates })
+    }
+
+    /// Total cross section at the plates, m².
+    pub fn area(&self) -> f64 {
+        self.area
+    }
+
+    /// Airflow adds in parallel. Convert the summed opening back to a single equivalent lift
+    /// so the idle air and anti-lag minimum still apply once to the whole throttle body.
+    pub fn lift(&self, pedal: f64) -> f64 {
+        if let [(_, travel)] = &self.plates[..] {
+            return travel.at(pedal);
+        }
+        if pedal <= 0. || pedal >= 1. {
+            return pedal.clamp(0., 1.);
+        }
+        plate_lift(self.plates.iter().map(|(share, travel)| share * plate_area(travel.at(pedal))).sum())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_bad_linkage_cannot_reverse_or_jump_or_miss_a_stop() {
+        let body = |bore, points| CableThrottle::new([(bore, Curve(points))]);
+        for bore in [0., -0.035, f64::INFINITY, f64::NAN] {
+            assert!(body(bore, vec![(0., 0.), (1., 1.)]).is_err());
+        }
+        for points in [
+            vec![],
+            vec![(0., 0.), (0.4, 0.3), (0.5, 0.2), (1., 1.)],
+            vec![(0., 0.), (0.4, 0.), (0.4, 0.5), (1., 1.)],
+            vec![(0., 0.), (0.5, f64::NAN), (1., 1.)],
+            vec![(0., 0.1), (1., 1.)],
+            vec![(0., 0.), (1., 0.9)],
+        ] {
+            assert!(body(0.035, points).is_err());
+        }
+    }
+
+    #[test]
+    fn the_combined_opening_passes_the_flow_of_the_two_plates_in_parallel() {
+        let small = (0.032, Curve(vec![(0., 0.), (1., 1.)]));
+        let large = (0.05, Curve(vec![(0., 0.), (0.4, 0.), (1., 1.)]));
+        let primary = CableThrottle::new([small.clone()]).unwrap();
+        let secondary = CableThrottle::new([large.clone()]).unwrap();
+        let pair = CableThrottle::new([small, large]).unwrap();
+        for pedal in [0.2, 0.4, 0.55, 0.85, 1.] {
+            let flow = |body: &CableThrottle| orifice(body.area() * plate_area(body.lift(pedal)), 1e5, 7e4, 300.);
+            assert!((flow(&pair) - flow(&primary) - flow(&secondary)).abs() < 1e-12);
+        }
+    }
 
     #[test]
     fn the_constants_are_their_formulas() {
