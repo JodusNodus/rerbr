@@ -323,6 +323,48 @@ fn the_turbo_spools_like_gt_power_and_anti_lag_keeps_it() {
     }
 }
 
+/// With the vent blanked, only the compressor and cylinders cross the intake boundary.
+/// Check throughout the transient so errors on cooling and reheating cannot cancel.
+#[test]
+fn a_turbo_lift_and_pickup_do_not_create_or_lose_charge_as_the_air_cools_and_reheats() {
+    use rbr_engine::engine::{step, State, Step};
+    use rbr_engine::gas::R;
+
+    let mut m = Realistic::new(&samples::turbo());
+    m.spec_mut().class.anti_lag = false;
+    let turbo = m.spec_mut().turbo.as_mut().unwrap();
+    turbo.a_bov = 0.0;
+    let pipe = turbo.v_boost;
+    let spec = m.spec();
+    let mass = |s: &State| (pipe * s.p_boost + spec.v_im * s.p_im) / (R * s.t_im);
+    let (mut s, _) = calibrate::wot(spec, 5000.);
+    let hot = s.t_im;
+    let mut coldest = hot;
+    let mut expected = mass(&s);
+    for pedal in [0., 0.2, 1.] {
+        let x = Step::at(5000. / RPM, pedal, calibrate::DT);
+        for _ in 0..360 {
+            let out = step(spec, &mut s, &x);
+            expected += (s.w_c - out.w_cyl) * x.dt;
+            coldest = coldest.min(s.t_im);
+            assert!((mass(&s) - expected).abs() < 1e-4 * expected, "stored {} kg, expected {expected}", mass(&s));
+        }
+    }
+    assert!(coldest < hot - 5. && s.t_im > coldest + 5.);
+}
+
+#[test]
+fn a_stopped_compressor_cannot_cool_a_sealed_hot_intake() {
+    use rbr_engine::engine::{step, State, Step};
+
+    let engine = Realistic::new(&samples::turbo());
+    let mut s = State { p_im: 160_000., p_boost: 160_000., t_im: 330., ..State::new() };
+    let before = s;
+    let out = step(engine.spec(), &mut s, &Step::at(0., 0., calibrate::DT));
+    assert_eq!((s.w_c, out.w_cyl, out.blow_off), (0., 0., 0.));
+    assert_eq!((s.t_im, s.p_im, s.p_boost), (before.t_im, before.p_im, before.p_boost));
+}
+
 /// A lift from steady WOT at 5000 rpm: the blow-off valve opens within 0.1 s and vents the boost to under 0.25 bar
 /// within 0.5 s, the compressor still running down (it stays open while the manifold is under vacuum, as a real one
 /// does); with anti-lag running it stays shut. The telemetry reports the air's pressure.

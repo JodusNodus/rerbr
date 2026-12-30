@@ -154,6 +154,12 @@ Knowing the tyre, load, surface, temperature and speed makes a comparison much m
 
 ## Recent changes
 
+### Physical 0.1.64
+
+Turbo cars now keep the right amount of air in the intake as its temperature changes. You may
+feel a small difference when lifting and getting back on the power. The anti-lag settings stay
+the same. [Intake air after a lift](../notes/engine-model.md#intake-temperature)
+
 ### Physical 0.1.63
 
 Launch control works once per rally stage start. Stopping after a spin or calling for help leaves

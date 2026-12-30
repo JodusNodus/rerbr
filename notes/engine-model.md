@@ -149,11 +149,20 @@ peak of each of six non-turbo engine models, the gain fell from 5.82–6.27% to 
 The standard covers 288–308 K. Using the same filling law outside that range and at part throttle
 is an estimate. A fixed-jet carburettor can also change the mixture. The 037's mechanical supercharger
 is implicit in its torque curve, so it shares the estimate. Turbo engines keep their compressor and
-intercooler calculation pending matched measurements of boost, charge temperature and torque.
-The [turbo air balance](part-throttle.md#a-mass-error-and-a-separate-control-effect) shows a
-separate problem. Updating temperature between the pipe and manifold solves changes stored
-mass without matching flow. It persists at four times the engine rate. Accounting for it in
-a trial leaves the Fabia’s slow pickup surge almost unchanged.
+intercooler calculation.
+
+Since Physical 0.1.64, each turbo air substep estimates one temperature from the compressor at
+the opening pressure and shaft speed, after intercooling. With no compressor flow or no elapsed
+time the stored charge keeps its temperature. At fixed volume the [ideal gas law](https://www.grc.nasa.gov/www/k-12/airplane/eqstat.html)
+gives mass pV/(RT). Multiply both pressures by the ratio of new to old absolute temperature
+before solving the flows. Both volumes now use the same throttle flow. Compressor work still
+uses the flow at the solved pressure. The common instantaneous temperature is a guess. Resolving
+separate heat transfer needs measurements of pressure, temperature and flow during pickup.
+
+The previous [air discrepancy](part-throttle.md#a-mass-error-and-a-separate-control-effect)
+persisted at four times the engine rate. The [engine tests](../crates/rbr-engine/tests/model.rs)
+check the stored mass against integrated flow during cooling and reheating and a sealed hot intake
+with no compressor flow. Calibration cache version 3 discards fits from the former solve.
 
 ## Throttle (`engine.rs`, `ecu.rs`)
 

@@ -28,12 +28,11 @@ fn window(m: &mut Realistic, speed: f32, pedals: &[f32]) -> Balance {
     let n = pedals.len() as f64;
     let initial = *m.state();
     for &pedal in pedals {
-        let old_t = m.state().t_im;
         m.torque(&inputs(speed, pedal));
         let (s, out) = (m.state(), m.out());
         let turbo = m.spec().turbo.as_ref().unwrap();
-        // The boost solve uses the previous charge temperature. Allow reverse flow through the valve.
-        let vent = gas::orifice(turbo.a_bov * out.blow_off, s.p_boost, out.p_a, old_t);
+        // Allow reverse flow through the valve at the charge temperature used by both volumes.
+        let vent = gas::orifice(turbo.a_bov * out.blow_off, s.p_boost, out.p_a, s.t_im);
         b.compressor += per_flow * s.w_c / n;
         b.vent -= per_flow * vent / n;
         b.residual += per_flow * out.w_cyl / n;
@@ -131,12 +130,14 @@ mod tests {
         assert!(pull.net > 0. && pull.residual.abs() < 0.01 * pull.net);
         let lift = window(&mut off, speed, &[0.; WINDOW]);
         assert!(lift.manifold > 0. && lift.vent < 0.);
+        assert!(lift.residual.abs() < 0.001 * lift.manifold);
         hold(&mut off, speed, 0., 0.25);
         hold(&mut stock, speed, 0., 0.3);
         assert!(stock.out().anti_lag && !off.out().anti_lag);
         let mut reference = off.clone();
         let pickup = window(&mut off, speed, &[1.; WINDOW]);
         assert!(pickup.manifold < 0.);
+        assert!(pickup.residual.abs() < 0.001 * pickup.manifold.abs());
         assert!((pickup.net - hold(&mut reference, speed, 1., 0.05)).abs() < 0.001);
     }
 }

@@ -1,6 +1,6 @@
 # Part throttle in Physical
 
-Physical 0.1.62–0.1.63, 2026-12-30. **Keep the nonlinear air path. Confidence in any one car's pedal travel
+Physical 0.1.62–0.1.64, 2026-12-30. **Keep the nonlinear air path. Confidence in any one car's pedal travel
 is low.** Three things can make a car pull hard on a small input. The linkage or ECU can open the
 plate quickly, that opening can already pass most of the air at low rpm, and the engine can make too
 much torque for the measured pressure. A full-power curve alone cannot separate them.
@@ -215,10 +215,10 @@ blow-off valve. The model does not simulate the FIA valve separately. These peak
 
 ### A mass error and a separate control effect
 
-**The turbo [air calculation](../crates/rbr-engine/src/engine.rs) loses or gains air as temperature
-changes.** The pipe uses the old temperature for both volumes. The manifold is then solved again at
-the new temperature. The two throttle flows can differ, and the same pressure now represents a
-different stored mass. On our Fabia at 5000 rpm after 0.3 s closed, step to 10% and the first 50 ms
+**Through 0.1.63 the turbo intake lost or gained air as temperature changed.** The pipe solve
+used the old temperature for both volumes. The engine then solved the manifold again at the
+new temperature. The two throttle flows could differ, and the same pressure now represented
+a different stored mass. On our Fabia at 5000 rpm after 0.3 s closed, step to 10% and the first 50 ms
 residual is 3.26% of cylinder flow, equivalent to +8.59 N·m before combustion. Double and quadruple
 the engine rate during lift and pickup with the same 720 Hz pedal input and it is +8.61 and +8.62.
 
@@ -484,14 +484,12 @@ Files share roads and drivers. The lightest bin is too small to settle the 10% t
 
 ## What to resolve first
 
-1. Close the [turbo air balance](#a-mass-error-and-a-separate-control-effect) independently of
-   ECU tuning. Verify the full-load calibration, response to shifts, overrun and boost control.
-2. On our Fabia measure the handover from anti-lag to normal spark and airflow. Compare both pedal
+1. On our Fabia measure the handover from anti-lag to normal spark and airflow. Compare both pedal
    rates with plate, boost, manifold pressure and acceleration through 10–20%. On the Saxo and Sierra
    check how quickly fuel returns. A smooth steady map cannot settle either transient.
-3. Make the turbo fit insensitive to sampling and redundant trailing rows. Keep the knot needed for
+2. Make the turbo fit insensitive to sampling and redundant trailing rows. Keep the knot needed for
    interpolation near the limit. Check peak power, part load, spool and braking before adopting a fit.
-4. For each car establish the fitted throttle count, effective area and linkage or ECU mode. A sweep on
+3. For each car establish the fitted throttle count, effective area and linkage or ECU mode. A sweep on
    load with pedal, plate, rpm, MAP, boost and torque together would distinguish errors in each step.
    Include 1500–3500 rpm. The [EPA pressure comparison](engine-model.md#against-measured-engines)
    flags excessive torque per unit pressure on road-turbo evidence. On the Physical Fiesta Rally2 at
@@ -511,8 +509,8 @@ For `--balance` each line gives rpm, initial pedal fraction, number of history t
 pedal fraction per tick including the history. After six seconds closed and six at the initial
 pedal, play the history, then report successive 36-tick means for stock and anti-lag off. The
 first command below the cache setup gives a 0.3 s lift then 200 ms at 10% pedal. Use the same
-input rows across cars. The experimental solver and controller changes above were isolated
-comparisons. The example runs the game's current engine.
+input rows across cars. The example uses the current engine. For the original measurements use
+`c5fc56856` with its corresponding vent temperature. The anti-lag taper was an isolated experiment.
 
 ~~~bash
 source scripts/dev-env.sh
