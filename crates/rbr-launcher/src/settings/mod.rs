@@ -510,7 +510,7 @@ mod tests {
                 gravel_maps: vec![41, 1627076],
                 wear: Some(2),
                 tyre: TyreChoice::Fixed(5),
-                tyre_start: TyreStart::Preheated,
+                tyre_start: TyreStart::Cold,
                 air: Some(-5),
             },
             display: Display {
@@ -779,7 +779,7 @@ mod tests {
                 "gravel_setup_maps = 41,1627076\n",
                 "road_wear = worn\n",
                 "tyre = 5\n",
-                "tyre_start = preheated\n",
+                "tyre_start = cold\n",
                 "air_temp = -5\n",
                 "size = 1920x1080\n",
                 "fov = 72.5\n",

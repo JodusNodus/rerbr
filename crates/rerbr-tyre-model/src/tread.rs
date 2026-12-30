@@ -46,6 +46,9 @@ pub fn wear_grip(worn: f64) -> f64 {
 pub const AMBIENT: f64 = 293.15;
 /// The road's temperature over the air's where a stage gives none, K: West & Limebeer's 35 °C track in 25 °C air (VSD 2022, Table 2).
 pub const ROAD_OVER_AIR: f64 = 10.0;
+/// Maximum artificial heating at a stage start, °C (WRC Sporting Regulations 13.1.3).
+/// Ambient heat can take the tyre above this. The research rig sets its own initial state.
+pub const START_C: f32 = 35.0;
 
 /// The tread rubber's density, kg/m³: a carbon-black filled NR/SBR tread compound 1052 (Polymers 15 (2023) 4503,
 /// recipe 1).

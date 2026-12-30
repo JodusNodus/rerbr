@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 
 use rbr_lang::t;
+use rerbr_tyre_model::tread::START_C;
 
 use crate::catalog::{Car, TyreChoice, WEARS};
 use crate::drive_page::AIRS;
@@ -110,11 +111,9 @@ impl Choice for TyreSet {
 pub enum TyreStart {
     /// No warmers: the air's.
     Cold,
-    /// 35 °C, the WRC's limit for heating (`rbr-standalone`'s own default, `boot::TYRE_TEMP`; user decision 2026-12-23).
+    /// The same warmers as the physical car uses when launched directly.
     #[default]
     Heated,
-    /// 60 °C: inside every tarmac tyre's working window.
-    Preheated,
 }
 
 impl TyreStart {
@@ -122,26 +121,30 @@ impl TyreStart {
     pub fn celsius(self, air: i32) -> i32 {
         match self {
             Self::Cold => air,
-            Self::Heated => air.max(35),
-            Self::Preheated => air.max(60),
+            Self::Heated => air.max(START_C as i32),
         }
     }
 }
 
 impl Choice for TyreStart {
-    const ALL: &[Self] = &[Self::Cold, Self::Heated, Self::Preheated];
+    const ALL: &[Self] = &[Self::Cold, Self::Heated];
     fn name(self) -> &'static str {
         match self {
             Self::Cold => "cold",
             Self::Heated => "heated",
-            Self::Preheated => "preheated",
         }
     }
     fn label(self) -> &'static str {
         match self {
             Self::Cold => t!("conditions.tyres_cold"),
             Self::Heated => "35 °C",
-            Self::Preheated => "60 °C",
+        }
+    }
+    /// A player who previously chose the hotter setting still uses warmers.
+    fn parse(text: &str) -> Option<Self> {
+        match text {
+            "preheated" => Some(Self::Heated),
+            _ => rbr_render::options::named(Self::ALL, Self::name, text),
         }
     }
 }
