@@ -92,7 +92,7 @@ Graphical fidelity: The goal isn't to make everything look the best it can, but 
 - **Assetto Corsa Rally stages** need the game installed, because its mods use its trees, houses and textures. Choose the
   game's folder on Import; the mods installed in it are listed too, and "Add a folder of mods…" takes unpacked mods from
   anywhere else. A mod that comes as an installer with its `kit` folder works unpacked as well: ReRBR reads the kit and
-  never runs the installer. Hay bales a mod puts across the road stay there. A large stage takes a lot of memory to
+  never runs the installer. Hay bales a mod puts across the road stay there. A 20 km stage takes 10 GB of memory to
   convert.
 - **RSF-encrypted stages** are not decrypted; they stay in the list, marked unavailable.
 

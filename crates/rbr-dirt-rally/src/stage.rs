@@ -127,7 +127,7 @@ impl Game for Source {
 }
 
 /// Writes `input` to `options.out/options.name` ([`convert::convert`]).
-pub fn convert(input: &Input, source: &Source, options: &Options) -> Result<Report, String> {
+pub fn convert(input: Input, source: &Source, options: &Options) -> Result<Report, String> {
     convert::convert(input, source, options)
 }
 
@@ -165,15 +165,12 @@ mod tests {
     fn a_straight_course_writes_a_stage_whose_cells_check() {
         let out = std::env::temp_dir().join(format!("rbr-dirt-rally-stage-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&out);
-        let line = Line::new((0..=60).map(|i| [0., f64::from(i) * 10., 0.]).collect(), vec![6.; 61]);
-        let mut collision = strip(-4., 4., 17);
-        collision.extend(strip(-30., -4., 113));
-        let input = Input {
+        let input = || Input {
             title: "Test".into(),
             country: Some("GR"),
             place: Some([38.5, 22.5]),
             length: 480.,
-            line,
+            line: Line::new((0..=60).map(|i| [0., f64::from(i) * 10., 0.]).collect(), vec![6.; 61]),
             start: 60.,
             finish: 540.,
             circuit: false,
@@ -182,7 +179,7 @@ mod tests {
             drawn: strip(-4., 4., 0),
             layer: Vec::new(),
             instanced: Instanced::default(),
-            collision,
+            collision: [strip(-4., 4., 17), strip(-30., -4., 113)].concat(),
             people: Vec::new(),
         };
         let options = Options {
@@ -194,7 +191,7 @@ mod tests {
             replace: false,
             control: Control::new(|_| {}, Arc::new(AtomicBool::new(false))),
         };
-        let report = convert(&input, &Source::default(), &options).unwrap();
+        let report = convert(input(), &Source::default(), &options).unwrap();
         assert_eq!(
             (report.physics, report.length, report.drawn_triangles, report.collision_triangles),
             ("gravel", 480., 64, 128)
@@ -208,8 +205,8 @@ mod tests {
         );
         assert!(read("mat.ini").contains("data0=17 17") && read("mat.ini").contains("wet0=115 115"));
         // A second conversion only replaces with --replace.
-        assert!(convert(&input, &Source::default(), &options).is_err());
-        assert!(convert(&input, &Source::default(), &Options { replace: true, ..options }).is_ok());
+        assert!(convert(input(), &Source::default(), &options).is_err());
+        assert!(convert(input(), &Source::default(), &Options { replace: true, ..options }).is_ok());
         let _ = std::fs::remove_dir_all(&out);
     }
 
@@ -250,7 +247,7 @@ mod tests {
             replace: false,
             control: Control::new(|_| {}, Arc::new(AtomicBool::new(false))),
         };
-        let report = convert(&input, &Source::default(), &options).unwrap();
+        let report = convert(input, &Source::default(), &options).unwrap();
         let read = |file: &str| std::fs::read_to_string(report.folder.join(file)).unwrap();
         assert!(read("track.ini").contains("circuit=1\n"));
         // The ring starts at the lap line, 10 m up the first strip, and ends where it began; the car stands 1 m past it.

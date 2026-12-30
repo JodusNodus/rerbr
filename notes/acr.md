@@ -9,6 +9,10 @@ and four mods: Goesselsberg, Rallye du Touquet v0.5.2, Tossa - Sant Feliu v0.9.8
 Commands: `rerbr-acr-stages list`, `import VARIANT`, each with `--install` and `--mods FOLDER`; for a look into the files
 `ls PREFIX`, `dump PACKAGE [CLASS]` and `material PACKAGE`.
 
+An import writes the same files every time, so two builds can be compared file by file: what is read on several cores is put
+back in the order of the files, and nothing takes its number from a hash map. Tossa's 20 km (22 million drawn and 15 million
+collision triangles) peak at 10.2 GB of memory, a 9 to 13 km stage at about 5.
+
 ## Install and mods
 
 - The game keeps everything in IoStore containers in `acr/Content/Paks/` (`.utoc` and `.ucas`, not encrypted). Mods are

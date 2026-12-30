@@ -60,7 +60,7 @@ impl Game {
                 none: "it has no stages",
                 takes:
                     "Each stage takes 0.3 to 1.2 GB and up to two minutes to convert, picture included. A large one \
-                        needs 14 GB of memory meanwhile.",
+                        needs 10 GB of memory meanwhile.",
                 gb: 0.5,
             },
         }

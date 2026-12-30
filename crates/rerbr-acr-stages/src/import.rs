@@ -177,5 +177,5 @@ pub fn import(content: &Content, id: &str, options: &Options) -> Result<Report, 
         replace: options.replace,
         control: control.clone(),
     };
-    convert(&input, &Source { variant, calls }, &writing)
+    convert(input, &Source { variant, calls }, &writing)
 }

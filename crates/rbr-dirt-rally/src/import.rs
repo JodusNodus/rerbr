@@ -143,7 +143,7 @@ pub fn import(install: &Install, id: &str, options: &Options) -> Result<Report, 
         replace: options.replace,
         control: options.control.clone(),
     };
-    stage::convert(&input, &source, &stage_options)
+    stage::convert(input, &source, &stage_options)
 }
 
 /// Farthest a gate's crossing may lie from the road line, metres.

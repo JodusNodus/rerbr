@@ -276,7 +276,7 @@ fn on_plan(t: &Triangle, given: Option<&Corners>) -> Corners {
 
 /// Writes `input` to `options.out/options.name`, through a staging folder: a failed or cancelled conversion leaves
 /// nothing, a replaced one is swapped in whole.
-pub fn convert(input: &Input, game: &dyn Game, options: &Options) -> Result<Report, String> {
+pub fn convert(input: Input, game: &dyn Game, options: &Options) -> Result<Report, String> {
     let name = Path::new(&options.name);
     if options.name.is_empty() || name.components().count() != 1 || name.file_name().is_none() {
         return Err("--name must be one folder name".into());
@@ -300,7 +300,8 @@ pub const GRID_BEHIND: f64 = 3.7;
 /// come out just behind it, and the next step would count a lap.
 pub const SEAM_BEHIND: f64 = 1.;
 
-fn build(input: &Input, game: &dyn Game, options: &Options, folder: &Path) -> Result<Report, String> {
+/// A large stage's triangles take gigabytes: each kind is let go once it is written.
+fn build(input: Input, game: &dyn Game, options: &Options, folder: &Path) -> Result<Report, String> {
     let control = &options.control;
     let Course { mut line, start, finish, from, origin } =
         Course::new(&input.line, input.start, input.finish, input.circuit);
@@ -345,24 +346,19 @@ fn build(input: &Input, game: &dyn Game, options: &Options, folder: &Path) -> Re
     };
     let settings = game.settings(&mut bank, &area, origin)?;
 
-    // Drawn: each material's triangles in the draw corridor, by ReRBR's scenery cell.
-    let mut tiles = BTreeMap::<(usize, (i64, i64)), Builder>::new();
+    // Drawn: each material's triangles in the draw corridor, by ReRBR's scenery cell. Their order alone is made here: each
+    // tile is built as it is written, since all of a large stage's at once take more memory than its triangles.
+    let mut order: Vec<(u32, [i32; 2], u32)> = Vec::new();
     for (i, t) in input.drawn.iter().enumerate().filter(|(_, t)| draw.contains(&t.pos)) {
-        let material = t.material.unwrap_or(0) as usize;
-        let side = match input.materials[material].cell {
+        let material = t.material.unwrap_or(0);
+        let side = match input.materials[material as usize].cell {
             side if side > 0. => side,
             _ => SCENERY_CELL,
         };
-        let cell = |k: usize| (((t.pos[0][k] + t.pos[1][k] + t.pos[2][k]) / 3. - origin[k]) / side).floor() as i64;
-        let layers = input.materials[material].layers.as_ref();
-        let tile = tiles
-            .entry((material, (cell(0), cell(1))))
-            .or_insert_with(|| Builder::shaded(layers.map_or(0., |l| l.period)));
-        let given = layers.and(input.layer.get(i));
-        let plan = layers.filter(|l| l.plan).map(|_| on_plan(t, given));
-        let open = input.materials[material].water.then(|| Corners { weights: [[255; 3]; 3], ..Corners::default() });
-        tile.add(t, open.as_ref().or(plan.as_ref()).or(given), origin, true);
+        let cell = |k: usize| (((t.pos[0][k] + t.pos[1][k] + t.pos[2][k]) / 3. - origin[k]) / side).floor() as i32;
+        order.push((material, [cell(0), cell(1)], i as u32));
     }
+    order.sort_unstable();
     let mut section_of = BTreeMap::<usize, String>::new();
     let mut named = |bank: &mut TextureZip, material: usize, ground: Option<[f64; 2]>| -> Result<String, String> {
         if let Some(name) = section_of.get(&material) {
@@ -409,17 +405,27 @@ fn build(input: &Input, game: &dyn Game, options: &Options, folder: &Path) -> Re
         }
     }
     drawn_triangles += model_triangles;
-    for ((material, _), builder) in &tiles {
+    for tile in order.chunk_by(|a, b| (a.0, a.1) == (b.0, b.1)) {
         control.check()?;
-        let section = named(&mut bank, *material, Some(origin))?;
+        let material = tile[0].0 as usize;
+        let section = named(&mut bank, material, Some(origin))?;
+        let m = &input.materials[material];
+        let layers = m.layers.as_ref();
+        let open = m.water.then(|| Corners { weights: [[255; 3]; 3], ..Corners::default() });
+        let mut builder = Builder::shaded(layers.map_or(0., |l| l.period));
+        for &(_, _, i) in tile {
+            let t = &input.drawn[i as usize];
+            let given = layers.and(input.layer.get(i as usize));
+            let plan = layers.filter(|l| l.plan).map(|_| on_plan(t, given));
+            builder.add(t, open.as_ref().or(plan.as_ref()).or(given), origin, true);
+        }
         // Opaque ground is drawn as far as ReRBR sees, so the valley below and the mountains around stay in view.
-        let m = &input.materials[*material];
         let lod = m.range.unwrap_or(if m.transparent { options.lod } else { FAR_REACH });
         let entries = format!("LODIn={}\nLODOut={lod}\nVisible=1\nShadowCaster=1\nCollisionModel=-1\n", m.lod_in);
-        mesh(&mut objects, builder, &section, "identity", &entries)?;
+        mesh(&mut objects, &builder, &section, "identity", &entries)?;
         drawn_triangles += builder.triangles.len();
     }
-    drop(tiles);
+    drop((order, input.drawn, input.layer));
     control.say(&format!("{drawn_triangles} drawn triangles in {} materials", section_of.len()));
 
     // Collision: by tile and surface, invisible, one flat texture per surface for `mat.ini`.
@@ -427,6 +433,8 @@ fn build(input: &Input, game: &dyn Game, options: &Options, folder: &Path) -> Re
         collision_meshes(&collision, origin, &mut objects, &mut bank, &mut sections, &mut names, |id| {
             game.weathers(id)
         })?;
+    drop(collision);
+    drop(input.collision);
     let textures = bank.count;
     bank.finish()?;
 
