@@ -37,6 +37,9 @@ const SCRUB: [f32; 2] = [0.05, 0.04];
 /// The most a slide makes of it: a locked wheel at speed drowned the engine, where the loudest hundredth of 31 gravel cabins
 /// is 3 to 5 dB over their middle.
 const SCRUB_MOST: f32 = 2.0;
+/// The sustained rasp of four sliding tyres on gravel, dB per band, a guess. Leave the low rumble
+/// to the rolling road and the short impacts to individual stones.
+const GRAVEL_SCRUB: [f32; 5] = [NONE, NONE, -23.0, -22.0, NONE];
 /// A tyre in rags beats the arch with every turn of the wheel, for half of it, dB per band as [`TARMAC`]. It is as loud at any
 /// speed from [`RAGS_SPEED`] m/s: the recordings have it slow and off the throttle, and at speed the car covers it.
 const RAGS: [f32; 5] = [-14.0, -24.0, -30.0, -45.0, NONE];
@@ -195,6 +198,16 @@ pub(super) fn rolled(wheel: &Wheel, band: usize) -> f32 {
     let scrub = 1.0 + slide * (SCRUB[0] * (1.0 - soft).max(0.0) + SCRUB[1] * soft);
     let rolling = |speed: f32| (speed / ROAD_SPEED).min(1.8).powf(ROAD_POWER[band]);
     (rolling(tread(wheel)) * scrub).min(rolling(speed).max(1.0) * SCRUB_MOST)
+}
+
+/// Extra power over the rolling road, inside and out. A bare rim already ploughs the ground.
+pub(super) fn scrub_power(wheel: &Wheel, band: usize) -> f32 {
+    let power = wheel.loose * wheel.scrub * (1.0 - wheel.rim);
+    if power > 0.0 {
+        power * level(GRAVEL_SCRUB[band]).powi(2)
+    } else {
+        0.0
+    }
 }
 
 /// The stones a wheel throws in a second.
@@ -447,7 +460,9 @@ impl Corner {
             let ground = power.iter().sum::<f32>().sqrt() / 2.0;
             // The four wheels are apart, so each has half the level.
             let plough = 1.0 + rim * (loose + snow) * (10f32.powf(PLOUGH[band] / 20.0) - 1.0);
-            gain.target = ground * plough * rolled(wheel, band);
+            let roll = ground * plough * rolled(wheel, band);
+            let scrub = scrub_power(wheel, band);
+            gain.target = if scrub > 0.0 { (roll * roll + scrub / 4.0).sqrt() } else { roll };
         }
         for (gain, db) in self.rags.gains.iter_mut().zip(RAGS) {
             gain.target = torn * level(db) * (speed / RAGS_SPEED).min(1.0);
@@ -555,6 +570,25 @@ mod tests {
         };
         assert!(road(2.0, 13.0) > road(2.0, 0.0) + 10.0);
         assert!(road(ROAD_SPEED, ROAD_SPEED) < road(ROAD_SPEED, 0.0) + 20.0 * SCRUB_MOST.log10() + 0.5);
+    }
+
+    #[test]
+    fn gravel_rasps_in_a_sideways_slide_without_wheelspin() {
+        use rbr_recording::car::Contact;
+
+        let road = |slide, load| {
+            let on = Contact { surfaces: [17; 2], speed: 22.0, slide, load, ..Contact::default() };
+            let wheel = crate::tyre::ground(&on, false);
+            let step = Step { wheels: [wheel; 4], ..Step::default() };
+            let mut high = Biquad::high_pass(RATE as f32, 900.0, 0.7);
+            let samples = second(step, [false, true, false, false]);
+            let hiss: Vec<_> = samples.iter().map(|&s| high.run(s)).collect();
+            db(&hiss) - db(&samples)
+        };
+        let peak = road(1.0, 3200.0);
+        let sliding = road(2.0, 3200.0);
+        assert!(sliding > peak + 5.0, "{peak} to {sliding}");
+        assert!(sliding > road(2.0, 0.0) + 4.0, "unloaded");
     }
 
     /// A tyre in rags adds to half of its wheel's turn, far more at a walk than at speed.

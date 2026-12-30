@@ -114,6 +114,10 @@ pub const OFFROAD_SAMPLES: usize = 7;
 /// ([`ground`]).
 const CABIN_SLIDE: [f32; 2] = [SKID, SKID_FULL];
 const CABIN_SLIDE_SHARE: f32 = 0.3;
+/// Guesses for the scrub's power: fade out at walking pace and cap each wheel near a loaded outside tyre
+/// so a big compression in a slide cannot drown the rest of the car.
+const SCRUB_SPEED: [f32; 2] = [2.0, 22.0];
+const SCRUB_LOAD: f32 = 4000.0;
 const FEW_STONES: f32 = 0.35;
 
 /// Bare ice, the one surface of its kind (`rbr_formats::world_tables`), and how hard a stud taps it against tarmac, a guess: it
@@ -139,13 +143,19 @@ pub(crate) fn on_tarmac(on: &Contact) -> bool {
     material(surface_row(on.surfaces[0])[1]) == Material::Tarmac
 }
 
+/// How far beyond peak grip the tyre has gone. This catches sideways slip even without wheelspin.
+fn past_peak(on: &Contact) -> f32 {
+    smoothstep([SKID_FADE[1], SKID_FULL], on.slide.max(0.0))
+}
+
 /// A wheel on the ground for the cabin's own sound (`crate::cabin`, but for its strut and what a flat tyre left of it).
 pub(crate) fn ground(on: &Contact, studded: bool) -> crate::cabin::Wheel {
     let sound = wheel(on);
     let of = |m: Material| sound.share_of(m);
+    let speed = on.speed.abs();
     // Past the friction peak the tread slides over the ground by a share of its speed.
-    let past = smoothstep(CABIN_SLIDE, on.slide) * CABIN_SLIDE_SHARE;
-    let slide = SQUEAL_RADIUS * on.spin_slip + on.speed.abs() * past;
+    let past = smoothstep(CABIN_SLIDE, on.slide.max(0.0)) * CABIN_SLIDE_SHARE;
+    let slide = SQUEAL_RADIUS * on.spin_slip + speed * past;
     // Tarmac is tarmac: 1.02's table mixes its gravel loop into all but the finest and cleanest for a coarser roll, and
     // stages lay `Medium_Clean`, `Fine_Covered` and the like over whole clean roads for their grip. The soft ground
     // beside the road throws far fewer stones than a gravel road.
@@ -166,8 +176,9 @@ pub(crate) fn ground(on: &Contact, studded: bool) -> crate::cabin::Wheel {
         0.0
     };
     crate::cabin::Wheel {
-        speed: on.speed.abs(),
+        speed,
         slide,
+        scrub: past_peak(on) * smoothstep(SCRUB_SPEED, speed) * (on.load / SCRUB_LOAD).clamp(0.0, 1.0),
         loose: if snowy { 0.0 } else { of(Material::Gravel) * few },
         snow: if snowy { 1.0 } else { of(Material::Snow) },
         studs: if studded { hard } else { 0.0 },
@@ -216,11 +227,10 @@ pub fn wheel(on: &Contact) -> WheelSound {
     let row = surface_row(surface);
     let tarmac = material(row[1]) == Material::Tarmac;
     let share = row[4] as f32 * FIXED;
-    let past = smoothstep([SKID_FADE[1], SKID_FULL], on.slide);
     let mut sound = WheelSound {
         materials: [(material(row[1]), 1.0 - share), (material(row[2]), share)],
         squeal: 0.0,
-        pitch: row[3] as f32 * FIXED * (1.0 - (1.0 - SQUEAL_SLIDE_PITCH) * past),
+        pitch: row[3] as f32 * FIXED * (1.0 - (1.0 - SQUEAL_SLIDE_PITCH) * past_peak(on)),
         off_road: !ROAD_SURFACES.contains(&surface),
         tarmac,
         grus_frames: if tarmac { 0 } else { (GRUS_RATE / (on.soil + GRUS_FORCE)) as i32 as u32 },
@@ -395,6 +405,15 @@ mod tests {
         // 1.02's Arctic road, seven eighths gravel to its own sound.
         let snow = on(101, 0.0);
         assert_eq!((snow.snow, snow.loose), (1.0, 0.0));
+    }
+
+    #[test]
+    fn scrub_builds_beyond_peak_grip_and_stays_quiet_at_a_walk() {
+        let scrub = |slide, speed| ground(&contact(17, slide, 3000.0, 0.0, speed), false).scrub;
+        let [peak, past, full] = [1.0, 1.4, 2.0].map(|slide| scrub(slide, 20.0));
+        assert!(peak == 0.0 && peak < past && past < full);
+        assert_eq!(scrub(2.0, 1.0), 0.0);
+        assert_eq!(scrub(f32::NAN, 20.0), 0.0);
     }
 
     /// Studs tap tarmac and ice, and sink into gravel and snow.
