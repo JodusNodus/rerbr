@@ -397,6 +397,9 @@ State: the puncture is the tyre part's eight floats (`0x3D04 + 0x20 w`) as the s
 them. `--damage-in`: a carried deflation starts that tyre low and leaking on at 20 s; a restart gives the stage's start state back (carried or whole); level Off leaves the words and
 the tyres whole. The sound's record carries each wheel's lost air and rim load (`notes/sound.md`, "A flat tyre").
 
+[Matched landing trials](gt86-replay.md#rim-strikes) use the peak pinch ratio before any cut.
+Changing the assumed temperature of the setup pressure changes exposure, especially on gravel.
+
 **Rim sparks** (`Car::rim_reads` -> `RimRead { load, point, velocity }`, `payload.rs` `rim_grinds`, PEV1 kind 7 `RimGrind`, `rbr-render` `particles/car.rs` `CarEffects::rim`). The wheel's rim load is the crushed layer's mean force over the step's
 hub substeps (`Tyre::rim_force`, summed only while the layer is squeezed, so a whole tyre costs nothing; capped at the wheel's normal load), 0 for a whole tyre and a wheel in the air; the contact point and its velocity over the ground
 (world, z up) come with it. The live picture sends one PEV1 event per wheel whose rim carries load (the physical car's PTC1 stays empty, so the viewer's dust and marks keep coming from the poses; NGP never emits kind 7). The renderer

@@ -196,6 +196,43 @@ No matching real circles establish an improvement on these cars. Check steering 
 wheel-angle measurements first. The Golf's outer tie rod was located to reproduce full lock and the
 Fabia's ratio came from the Fiesta S2000 (the cars' `sources.md`).
 
+### Rim strikes
+
+`cargo run --release -p rerbr-car-physics --example tyre_pinch -- CAR.json [tarmac|gravel]`
+drops the resolved car onto a rigid plane. For the GT86, use the JSON printed by
+`python3 harness/gt86_replay.py --spec`. The two surfaces select the car setup and dry or hard
+tyre. All 56 heights from 0.25 to 3 m in 5 cm steps have matched impact speeds. Count drops
+where any wheel reached the nominal [pinch energy](physical-damage.md) in the first 0.4 s.
+No random damage threshold, cuts, body strikes or terrain. Each car repeated a 2.5 m drop
+exactly after other heights. A single crossing depends on step phase.
+
+| 35 °C start | Running pressure | Gas at tread reference | Gas reference capped at 55 °C |
+| --- | ---: | ---: | ---: |
+| Nine tarmac setups, 504 drops | 298 | 305 | 305 |
+| Nine gravel setups, 504 drops | 209 | 241 | 228 |
+| GT86, 56 drops | 34 | 38 | 37 |
+
+All nine gravel setups crossed the nominal limit more often under both conversions.
+At 20 °C the gravel counts were 209 / 253 / 243, at 60 °C 209 / 211 / 207. With a 35 °C
+start the median elastic work to reach the rim fell 9.9% or 8.0% across the 18 gravel axle
+values. Only the Volvo reached the nominal Safe threshold on gravel (3 / 7 / 8).
+These are sensitivities to controlled landings. They cannot estimate stage puncture rates.
+
+A separate headless check used a locally instrumented Physical 0.1.63 Fiesta Rally2, default
+autopilot and Safe damage. RSF 504 dry at 20 and 35 °C, soft and wet at 35 °C, 179 dry, 345
+hard and soft gravel, 180 hard gravel (all 35 °C). Six trials each covered fixed pressure, gas
+at the tread reference, a 55 °C cap, treating setup as departure pressure, reduced road conduction
+alone and with the cap. No cuts in 48 runs. Only the departure interpretation got stuck on 180.
+The 55 °C cap ended 504 and 179 dry at 189 and 199 kPa mean from a 35 °C start (172 and 182
+at the tread reference, 200 fixed). The cap plus reduced road conduction cost 13.4 s on wet 504
+where every variant hit scenery. No measured stage pressures or matching real drives.
+
+On 180 the peak pinch ratios on Safe were 0 / 3.68 / 0.71 / 0.39 / 0 / 0.51 in that order.
+With Realistic damage the 75 °C trial started at 183 kPa for a 220 kPa setting, cut the front
+left tyre (peak 3.67) and finished on the rim. The other five, including the control, got stuck
+near 7,432 m after a body strike. Different trajectories and damage prevent attributing the
+outcome to the pressure alone.
+
 ## Original result
 
 These original runs use rigid suspension mounts. Here “compliance” means a loss at the steering input
