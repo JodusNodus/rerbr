@@ -6,6 +6,7 @@
 //!   disk). Positions are in DiRT Rally's frame (`frame`).
 use crate::binxml::{self, Element};
 use crate::install::Route;
+use rbr_btb_writer::ini::country_code;
 
 fn read(route: &Route, file: &str) -> Result<Element, String> {
     let bytes = route.read(file).map_err(|e| format!("{}/{file}: {e}", route.id()))?;
@@ -393,29 +394,11 @@ fn capitalise(word: &str) -> String {
 /// The ISO 3166 code of the location folder (Col de Turini is Monaco's rally, driven in France; Wales and Scotland are
 /// in `uk`).
 pub fn country(route: &Route) -> Option<&'static str> {
-    Some(match route.location.as_str() {
-        "australia" => "AU",
-        "belgium" => "BE",
-        "canada" => "CA",
-        "finland" => "FI",
-        "france" => "FR",
-        "germany" => "DE",
-        "greece" => "GR",
-        "latvia" => "LV",
-        "new_zealand" => "NZ",
-        "norway" => "NO",
-        "poland" => "PL",
-        "portugal" => "PT",
-        "south_africa" => "ZA",
+    match route.location.as_str() {
         // DiRT Rally 2.0's Argentina.
-        "south_america" => "AR",
-        "spain" => "ES",
-        "sweden" => "SE",
-        "uae" => "AE",
-        "uk" => "GB",
-        "usa" => "US",
-        _ => return None,
-    })
+        "south_america" => Some("AR"),
+        name => country_code(&name.replace('_', " ")),
+    }
 }
 
 /// Where the area's venue lies (latitude, longitude, degrees) where the country's rally region (the renderer's default

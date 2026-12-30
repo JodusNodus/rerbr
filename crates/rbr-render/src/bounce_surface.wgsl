@@ -17,6 +17,12 @@ struct Mode {
     alpha_ref: f32,
     mip_bias: f32,
     cutout: u32,
+    lit: u32,
+    water: u32,
+    specular: u32,
+    // `light` to `highlight`.
+    others: array<vec4<f32>, 9>,
+    tint: vec4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> cascade: Cascade;
@@ -83,6 +89,9 @@ fn fs_surface(v: Out) -> Light {
         discard;
     }
     let texel = textureSampleLevel(texture0, texture_sampler, v.uv0, COARSE_MIP).rgb;
-    let albedo = albedo_remap(pow(texel, vec3<f32>(2.2)));
+    var albedo = pow(texel, vec3<f32>(2.2));
+    if (mode.tint.w == 0.0) {
+        albedo = albedo_remap(albedo);
+    }
     return Light(vec4<f32>(albedo * v.sun, 1.0), vec4<f32>(albedo * v.sky, 1.0));
 }

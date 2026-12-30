@@ -152,9 +152,9 @@ mod content_pages;
 mod controls_page;
 mod crash;
 mod data_folder;
-mod dirt_page;
 mod display_page;
 mod drive_page;
+mod game_page;
 mod get_page;
 mod ghosts;
 mod graphics_page;
@@ -692,8 +692,8 @@ struct Form {
     folder: install::Folder,
     /// The Sources list's import and messages (`sources::ui`).
     sources_ui: sources::ui::Panel,
-    /// The DiRT Rally picker (`dirt_page`).
-    dirt: dirt_page::Picker,
+    /// The pickers of the games whose stages convert (`game_page`).
+    games: game_page::Pickers,
     /// "Download cars…" and the added cars (`car_packs`).
     adding: car_packs::Adding,
     /// The Settings page's downloads from gvrc.de: NGP and cars (`gvrc`).

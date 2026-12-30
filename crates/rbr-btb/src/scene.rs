@@ -144,6 +144,12 @@ pub struct Material {
     /// whatever the section's textures are, which an older ReRBR draws. The scroll of UV set 0, coordinates a second; UV
     /// set 2's u is 0 at the shore and 1 in open water ([`Mesh::uvs`]). Zeros are still water.
     pub water: Option<[f32; 2]>,
+    /// ReRBR's `ReRbrOneSided=1`: the faces are not seen from behind (a converted stage's mesh with a second copy of its
+    /// faces for the other side). The plugin draws both sides.
+    pub one_sided: bool,
+    /// ReRBR's `ReRbrMeasured=1`: the textures hold the surfaces' real reflectance (a physically lit game's), and are not
+    /// eased as those painted for a dim baked light are.
+    pub measured: bool,
     /// ReRBR's `ReRbrGrass`: what the stage's grass ([`Scene::grass`]) does on this material (converted stages).
     pub grass: Grass,
     /// ReRBR's `ReRbrLayer*` keys: the material is a multilayer sum the renderer works out per pixel. Only with
@@ -171,18 +177,18 @@ pub enum Grass {
 pub struct Layers {
     /// The `Textures.zip` file names of the diffuse, the mask and the details for the mask's R, G, B and A.
     pub diffuse: String,
-    pub mask: String,
+    /// `None` (only with `uv`): the weights are the vertex's, the second to fourth layers' in the UV sets 2 (`u`, `v`)
+    /// and 3 (`u`), the first taking the rest.
+    pub mask: Option<String>,
     pub details: [String; 4],
     /// Each detail's `(u, v)` multiplier.
     pub scale: [[f32; 2]; 4],
     pub magic: f32,
     /// `ReRbrLayerWorld=x,z`, the stage's origin in AC's frame: each detail is read at AC's `(x, z) * scale`, with
-    /// `x = stage x + origin x` and `z = -(stage z + origin z)`. `None`: at the UV set 0 times `scale`.
+    /// `x = stage x + origin x` and `z = -(stage z + origin z)`. `None`: at a UV set times `scale`, 0 or 1 (`uv`).
     pub world: Option<[f64; 2]>,
-    /// `ReRbrLayerUv=1`: the details read the mesh's UV set 1 times `scale`, and the weights are the vertex's, the second
-    /// to fourth layers' in the UV sets 2 (`u`, `v`) and 3 (`u`), the first taking the rest. There is no mask then
-    /// (`mask` is the diffuse's name, unread). DiRT Rally's terrain: its own layer coordinates beside the atlas of the
-    /// diffuse.
+    /// `ReRbrLayerUv=1`: the mesh has a UV set 1 of the layers' own, where the details without `world` are read. DiRT
+    /// Rally's terrain: its layer coordinates beside the atlas of the diffuse.
     pub uv: bool,
     /// `ReRbrLayerBlend=S` (with `uv`): DiRT Rally's road blend with `DetailBlendScale` `S`. The second and third layers' textures
     /// carry their height maps in the alpha, and the weights R and G are roughened by them (`layered` in the shader).
@@ -192,6 +198,11 @@ pub struct Layers {
     /// tints them by its ratio to the weights' mean colour of the details raised to `K` (1: the diffuse's colour on the
     /// whole, 0: the materials' own).
     pub height: Option<[f32; 2]>,
+    /// `ReRbrLayerRise=C2,C3,C4`: each layer lies over those before it, where its height rises over its paint. The
+    /// second to fourth layers' paint `a` is the vertex's weights or the mask's G, B and A, their height `h` their
+    /// texture's alpha (the second's times the first's), and the layer covers `sat(mix(-C, C + 1, sat(2a - 1 + h)))`.
+    /// Assetto Corsa Rally's painted ground, rocks and verges.
+    pub rise: Option<[f32; 3]>,
 }
 
 impl Material {
@@ -278,6 +289,8 @@ pub struct Scene {
     pub materials: Vec<Material>,
     pub meshes: Vec<Mesh>,
     pub objects: Vec<Object>,
+    /// The people our own figures stand in for ([`crate::people::FILE`]), as the file has them: height last.
+    pub figures: Vec<crate::people::Figure>,
     pub textures: TextureFiles,
 }
 
@@ -337,7 +350,7 @@ impl Scene {
 
         let m = spawn.matrix;
         Ok(Scene {
-            name: track.name,
+            name: track.name.clone(),
             spawn: Spawn { position: [m[12] as f32, m[13] as f32, m[14] as f32], yaw: spawn.angles[2] as f32 },
             driveline: driveline
                 .points
@@ -350,6 +363,7 @@ impl Scene {
             materials,
             meshes,
             objects: placed,
+            figures: track.figures()?,
             textures: files,
         })
     }
@@ -561,6 +575,8 @@ fn material(m: &track::Material, textures: &Textures) -> Material {
             Some(&[u, v]) if u.is_finite() && v.is_finite() => Some([u as f32, v as f32]),
             _ => None,
         },
+        one_sided: m.entry("ReRbrOneSided") == Some("1"),
+        measured: m.entry("ReRbrMeasured") == Some("1"),
         grass: match m.entry("ReRbrGrass") {
             Some("1") => Grass::Grows(m.entry("ReRbrGrassProfile").and_then(|p| p.trim().parse().ok()).unwrap_or(0)),
             Some("hide") => Grass::Hides,
@@ -582,10 +598,9 @@ fn layers(m: &track::Material, textures: &Textures) -> Option<Layers> {
     }
     let world = m.entry("ReRbrLayerWorld").map(track::decimal_floats);
     let uv = m.entry("ReRbrLayerUv").and_then(track::decimal_float) == Some(1.0);
-    let diffuse = file("ReRbrLayerDiffuse")?;
     Some(Layers {
-        mask: if uv { diffuse.clone() } else { file("ReRbrLayerMask")? },
-        diffuse,
+        diffuse: file("ReRbrLayerDiffuse")?,
+        mask: if uv && m.entry("ReRbrLayerMask").is_none() { None } else { Some(file("ReRbrLayerMask")?) },
         uv,
         details: details.try_into().ok()?,
         scale: std::array::from_fn(|i| [scale[2 * i] as f32, scale[2 * i + 1] as f32]),
@@ -598,6 +613,10 @@ fn layers(m: &track::Material, textures: &Textures) -> Option<Layers> {
             &[d, k] if uv && d.is_finite() && k.is_finite() && d > 0.0 && (0.0..=1.0).contains(&k) => {
                 Some([d as f32, k as f32])
             }
+            _ => None,
+        }),
+        rise: m.entry("ReRbrLayerRise").map(track::decimal_floats).and_then(|v| match v.as_slice() {
+            &[r, g, b] if [r, g, b].iter().all(|c| c.is_finite()) => Some([r, g, b].map(|c| c as f32)),
             _ => None,
         }),
         magic: m.entry("ReRbrLayerMagic").and_then(track::decimal_float).map_or(1.0, |v| v as f32),
@@ -871,6 +890,14 @@ mod tests {
         assert_eq!(read(true, &[("ReRbrSheen", "0.0")]).0, None);
         assert_eq!(read(true, &[("ReRbrSheen", "0.75,1.5")]).0, None);
         assert_eq!(read(true, &[("ReRbrSheen", "0.75,0.1,2")]).0, None);
+        // The faces' sides and what the colours are do not come with the effect: they need no `ReRbrEffect`.
+        let marks = |entries| {
+            let m = material(&section(false, entries), &textures);
+            (m.one_sided, m.measured)
+        };
+        assert_eq!(marks(&[]), (false, false));
+        assert_eq!(marks(&[("ReRbrOneSided", "1")]), (true, false));
+        assert_eq!(marks(&[("ReRbrMeasured", "1")]), (false, true));
     }
 
     #[test]
@@ -903,7 +930,10 @@ mod tests {
         let names = ["d.dds", "m.dds", "a.dds", "b.dds", "c.dds"];
         let textures = Textures(names.iter().map(|n| (n.to_string(), n.to_string())).collect());
         let uv = material(&section(true, &[]), &textures).layers.unwrap();
-        assert_eq!((uv.mask.as_str(), uv.details[2].as_str(), uv.magic, uv.world), ("m.dds", "a.dds", 1.5, None));
+        assert_eq!(
+            (uv.mask.as_deref(), uv.details[2].as_str(), uv.magic, uv.world),
+            (Some("m.dds"), "a.dds", 1.5, None)
+        );
         assert_eq!(uv.scale, [[1.0, 1.0], [2.5, 2.5], [0.0, 0.0], [4.0, 8.0]]);
         let world = material(&section(true, &[("ReRbrLayerWorld", "-1234.5,20.25")]), &textures).layers.unwrap();
         assert_eq!(world.world, Some([-1234.5, 20.25]));
@@ -917,8 +947,15 @@ mod tests {
         let mut own = section(true, &[("ReRbrLayerUv", "1")]);
         own.entries.retain(|(k, _)| k != "ReRbrLayerMask");
         let layers = material(&own, &no_mask).layers.unwrap();
-        assert!(layers.uv && layers.mask == layers.diffuse);
+        assert_eq!((layers.uv, layers.mask, layers.world), (true, None, None));
         assert!(!uv.uv);
+        // Those coordinates go with a mask too, and the vertex's weights with details on the ground's plan.
+        let both = material(&section(true, &[("ReRbrLayerUv", "1")]), &textures).layers.unwrap();
+        assert_eq!((both.uv, both.mask.as_deref()), (true, Some("m.dds")));
+        own.entries.push(("ReRbrLayerWorld".into(), "1.0,2.0".into()));
+        own.entries.push(("ReRbrLayerRise".into(), "-0.2,1.0,0.0".into()));
+        let painted = material(&own, &no_mask).layers.unwrap();
+        assert_eq!((painted.mask, painted.world, painted.rise), (None, Some([1.0, 2.0]), Some([-0.2, 1.0, 0.0])));
         // Materials by height: on the layers' own coordinates only, a band over 0 and a tint power from 0 to 1.
         let height = |value: &str, uv: bool| {
             let mut own = section(true, &[("ReRbrLayerHeight", value)]);
@@ -932,6 +969,6 @@ mod tests {
         assert_eq!(height("0.0,0.5", true), None);
         assert_eq!(height("0.15,1.5", true), None);
         assert_eq!(height("0.15", true), None);
-        assert_eq!(layers.height, None);
+        assert_eq!((layers.height, layers.rise), (None, None));
     }
 }

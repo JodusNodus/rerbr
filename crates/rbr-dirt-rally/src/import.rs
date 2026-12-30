@@ -7,9 +7,9 @@ use crate::{
 };
 use rbr_btb_writer::{
     control::Control,
+    convert::{prop_range, PROP_RANGES, PROP_REACH},
     geometry::{Grid, Triangle},
     road::Line,
-    stage::CELL_LIMIT,
 };
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
@@ -98,10 +98,22 @@ pub fn import(install: &Install, id: &str, options: &Options) -> Result<Report, 
     ));
     // Greece: the table pinks our road where DiRT's is golden before it (needs a warmer pre-grade), so no grade there yet.
     let grade = crate::grade::Grade::day(&route).filter(|_| !route.area.starts_with("ghymno"));
-    let input = stage::Input {
+    let grass = crate::grass::read(&route)?;
+    if grass.is_none() {
+        materials.iter_mut().for_each(|m| m.grows = false);
+    }
+    let source = stage::Source {
         dirt2: route.is_dirt2(),
         source: route.dir.clone(),
         route: route.id(),
+        calls: if circuit { Vec::new() } else { route::calls(&route)? },
+        collision_source: "track.jpk",
+        surface_counts,
+        lighting: crate::lighting::Lighting::day(&route).map(|l| grade.as_ref().map_or(l, |g| l.graded(g.lift))),
+        grade: grade.map(|g| g.png),
+        grass,
+    };
+    let input = stage::Input {
         title: route::title(&route),
         country: route::country(&route),
         place: route::place(&route),
@@ -110,24 +122,19 @@ pub fn import(install: &Install, id: &str, options: &Options) -> Result<Report, 
         start,
         finish,
         splits,
-        calls: if circuit { Vec::new() } else { route::calls(&route)? },
         circuit,
         materials,
         drawn,
         layer,
         instanced,
         collision,
-        collision_source: "track.jpk",
-        surface_counts,
-        lighting: crate::lighting::Lighting::day(&route).map(|l| grade.as_ref().map_or(l, |g| l.graded(g.lift))),
-        grade: grade.map(|g| g.png),
-        grass: crate::grass::read(&route)?,
+        people: Vec::new(),
     };
     let out = match &options.out {
         Some(out) => out.clone(),
         None => rbr_btb::player::tracks().ok_or("no player tracks folder; pass --out")?,
     };
-    let mut stage_options = stage::Options {
+    let stage_options = stage::Options {
         out,
         name: options.name.clone().unwrap_or_else(|| default_name(&route)),
         draw_corridor: options.draw_corridor,
@@ -136,15 +143,7 @@ pub fn import(install: &Install, id: &str, options: &Options) -> Result<Report, 
         replace: options.replace,
         control: options.control.clone(),
     };
-    match stage::convert(&input, &stage_options) {
-        // Dense collision (Panzerplatte's kerbs and walls) can pass a cell's vertex limit: once more, narrower.
-        Err(e) if e.starts_with(CELL_LIMIT) => {
-            stage_options.collision_corridor *= 0.5;
-            control.say(&format!("{e}; collision narrowed to {:.0} m", stage_options.collision_corridor));
-            stage::convert(&input, &stage_options)
-        }
-        done => done,
-    }
+    stage::convert(input, &source, &stage_options)
 }
 
 /// Farthest a gate's crossing may lie from the road line, metres.
@@ -401,7 +400,7 @@ fn terrain(route: &Route, control: &Control) -> Result<Terrain, String> {
         for (level, m) in decal_levels(shaded.meshes) {
             let low = m.node.starts_with("LOW");
             let slot = *index.entry((m.material.clone(), level, low)).or_insert_with(|| {
-                let layers = shaded.layers.get(&m.material).cloned();
+                let layers = shaded.layers.get(&m.material).map(|(_, l)| l.clone());
                 // A shaded material's fallback is its first layer, which `stage` takes from the layers.
                 let dds = if layers.is_some() {
                     None
@@ -432,7 +431,7 @@ fn terrain(route: &Route, control: &Control) -> Result<Terrain, String> {
                 };
                 materials.push(stage::Material {
                     name: format!("{file}:{}:{level}{}", m.material, if low { ":far" } else { "" }),
-                    dds,
+                    dds: dds.map(Into::into),
                     transparent,
                     range,
                     lod_in,
@@ -447,7 +446,7 @@ fn terrain(route: &Route, control: &Control) -> Result<Terrain, String> {
                 materials.len() as u32 - 1
             });
             // A shaded material draws its atlas (UV set 0) and takes the layers' coordinates and weights beside it.
-            let layers = shaded.layers.get(&m.material).map(|l| l.count);
+            let layers = shaded.layers.get(&m.material).map(|(count, _)| *count);
             for &[a, b, c] in &m.triangles {
                 // Counter-clockwise in DiRT Rally's right-handed frame; the BTB mesh's winding the other way.
                 let at = [a, c, b].map(|i| i as usize);
@@ -519,17 +518,12 @@ fn faded(texture: &texture::Texture, level: u8) -> Vec<u8> {
     rbr_image::encode(true, texture.width, texture.height, rgba)
 }
 
-/// A prop is drawn as far as this many times its size: a metre-wide rock to 100 m, a tree of ten metres to a kilometre.
-const PROP_REACH: f32 = 100.;
 /// A model of `t` triangles is drawn no farther than this over the square root of `t`: dense trees stand out to a few
 /// hundred metres, a rock to a kilometre. An instanced model costs its triangles in every view, not in memory.
 const PROP_COST: f64 = 60_000.;
 /// [`PROP_COST`] for DiRT Rally 2.0, whose props stand denser and smaller (Spain, USA): their pops showed at the
 /// shorter ranges, and the wide ground tiles paid for the longer ones.
 const PROP_COST2: f64 = 90_000.;
-/// The draw ranges a prop takes, metres, the least that holds its size ([`PROP_REACH`]) and its cost
-/// ([`PROP_COST`]); materials are split by them.
-const PROP_RANGES: [f64; 8] = [100., 150., 225., 340., 500., 750., 1000., 3000.];
 /// The distant forest: `trees.bin`'s `*_dist_*` types are tiles of 500 m of far trees (about a hundred triangles each),
 /// drawn far past where the single trees are.
 const DIST_REACH: f64 = 3000.;
@@ -639,7 +633,6 @@ struct Placer<'a> {
     index: HashMap<(String, String, u64, u64), u32>,
     /// By file, type, range and mirroring.
     groups: BTreeMap<(String, usize, u64, bool), Group>,
-    lod_in: BTreeMap<u32, f64>,
     /// How far a tree with a billboard keeps its model, by [`TREE_STRETCH`] of road ([`tree_reach`]); past the last,
     /// [`TREE_REACH`].
     tree_reach: Vec<f64>,
@@ -682,18 +675,16 @@ impl Placer<'_> {
             .map(|_| BILLBOARD_LIGHT);
         materials.push(stage::Material {
             name: format!("{file}:{material}@{}-{}", lod.0, lod.1),
-            dds,
+            dds: dds.map(Into::into),
             transparent,
+            lod_in: lod.0,
             range: Some(lod.1),
             light,
-            normal: bumped.as_ref().map(|t| t.normal_dds()),
-            specular: shiny.as_ref().map(|t| t.specular_dds()),
+            normal: bumped.as_ref().map(|t| t.normal_dds().into()),
+            specular: shiny.as_ref().map(|t| t.specular_dds().into()),
             ..stage::Material::default()
         });
         let slot = materials.len() as u32 - 1;
-        if lod.0 > 0. {
-            self.lod_in.insert(slot, lod.0);
-        }
         self.index.insert(key, slot);
         slot
     }
@@ -755,7 +746,7 @@ impl Placer<'_> {
         let reach = if tile {
             DIST_REACH
         } else {
-            f64::from(size * PROP_REACH)
+            f64::from(size * PROP_REACH as f32)
                 .min((if self.route.is_dirt2() { PROP_COST2 } else { PROP_COST }) / (triangles.max(1) as f64).sqrt())
         };
         let here = frame::world([matrix[3][0], matrix[3][1], matrix[3][2]]);
@@ -769,7 +760,7 @@ impl Placer<'_> {
         let billboarded = sprite.is_some() && !tile && distance <= BILLBOARD_REACH;
         let stretch = self.tree_reach.get((along / TREE_STRETCH) as usize).copied().unwrap_or(TREE_REACH);
         let reach = if billboarded { reach.min(stretch) } else { reach };
-        let range = PROP_RANGES.iter().copied().find(|&r| r >= reach).unwrap_or(DIST_REACH);
+        let range = prop_range(reach);
         // A tree's far level is a baked quad pair facing the road (4 triangles each: the model's own turn is the
         // placement's, the billboard's the road's), drawn from the model's range on; the tiles stay models, drawn from
         // 0, with their billboard past 8 m from the road.
@@ -826,7 +817,6 @@ impl Placer<'_> {
             self.placed += meshes.len() * group.places.len();
             instanced.placed.push(placed);
         }
-        instanced.lod_in = std::mem::take(&mut self.lod_in);
         instanced
     }
 }
@@ -1043,7 +1033,6 @@ fn props(
         sources: HashMap::new(),
         index: HashMap::new(),
         groups: BTreeMap::new(),
-        lod_in: BTreeMap::new(),
         tree_reach: Vec::new(),
         placed: 0,
         unresolved: BTreeMap::new(),

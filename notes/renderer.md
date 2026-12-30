@@ -411,6 +411,9 @@ geometry `triple::Curved`, warp `curved` (`curved.wgsl`). User doc `docs/screens
   the threads: 2.14 to 1.66 s. The grass's ground texels (`grass::add`, decoded and blurred per ground texture) are
   made over the threads before the ground triangles number them: 1.14 to 0.39 s. The bounce bake's surface maps leave
   out the grass's unfilled tile meshes, as the shadow casters do: 580's bounce 1.6 to 0.8 s.
+  Both bakes take each map's meshes from the mesh grid, as the sun's maps do (2026-12-30): a 20 km Assetto Corsa Rally
+  stage of 118,000 groups bakes its bounce in 3.3 s, was 10.7, frames byte-identical. Its sky occlusion stays at 11 s:
+  17 million draws of the nearest levels.
 - Garbage geometry (2026-11-04): what lies over 50 km from the origin (`coords::STAGE_LIMIT`, `on_stage`) is left
   out of the world shadow layer's box, the height fog's ground and the sky occlusion's tiles (boxes cut to it).
   SS Ai-Petri and Uchan-Su (325-328) hold 1224 triangles and block boxes about `f32::MAX`: the world layer spread over
@@ -966,7 +969,12 @@ probably fit the wrong hour.
   Sa Calobra scene pass (1600x900, `--profile`, 3 runs): road and rock view 1.89 ms before (and 1.91 ms for the new viewer on a stage without the keys,
   whose picture is byte-identical to the old viewer's, as is retail `track-10_O`) to 2.00 ms; road view 1.55 to 1.63 ms.
 - `layered` with `ReRbrLayerUv` (`mode.layer.x` 3, `layer_uv()`): details at `uv1 * scale` on the gradients of `uv1`, weights from the vertex (`specular` xyz,
-  chain mix), no mask sample; `shade_stage` skips `terrain_detail`, `terrain_even` and `terrain_bank` for them (they read texture 0, which is the first layer there).
+  chain mix), no mask sample.
+- `ReRbrLayerRise` (`mode.layer.z` 3, `layer_risen`): Assetto Corsa Rally's blend, each layer over the ones before it where its height
+  and weight pass theirs (`notes/btb.md` "Materials", `notes/acr.md` "Terrain").
+- `shade_stage` skips `terrain_detail`, `terrain_even` and `terrain_bank` on every draw with layers: they read texture 0, which is the first layer or the
+  small bake there, and laid it over steep triangles as flat patches (DiRT Rally's banks, then Assetto Corsa Rally's). Assetto Corsa's stages have a BC7 bake,
+  which never took part: 15 views of three stages unchanged.
   Draws without the key are unchanged (reference shots, RMSE 0, `notes/dirt-rally.md`).
 - The clock's ambient share and tint scale the stage's display colours, so its light is them to the 2.2; day frames
   byte-identical (2026-10-20).
@@ -2000,7 +2008,8 @@ toward it), so they get 180 degrees. Two items on one point (the finish walkers)
 its clip phase are drawn from the item's id. An item whose load script is missing but whose script name is a person's
 (125-Sardian's `MAPS/GENERIC OBJECTS/SCRIPTS/load_spectator_standard_NN.lua`, not installed here; its items stand
 unturned) is a figure too, facing the nearest driveline point. A stage with no hand-placed people (BTB, AC, DR, the
-rally school, 1.02's track-4 and 68-89) has no crowd. The 1.02 stages place only marshals and photographers (seed 0:
+rally school, 1.02's track-4 and 68-89) has no crowd; a converted stage can list its people in `people.ini` (`notes/btb.md`,
+Assetto Corsa Rally's do), and they are our figures too. The 1.02 stages place only marshals and photographers (seed 0:
 0-49 a stage; no spectator item is picked). Counts, before (automatic) and after: track-54_E 9 and 14, track-55_O 31
 and 49, track-34_E 22 and 39, 109-Sipirkakim II 66 and 36, 125-Sardian 108 and 99, Akina 80 and 0, Bareyo 142 and 0.
 The animals, birds and props stay retail; the people modelled in a stage's own meshes stay. The 1.02 flip scripts (`load_car_flip1..5`) are not run in
@@ -2653,7 +2662,9 @@ saturation): 41M/45O grass 0.12-0.13 (0.73), 61M dirt 0.18 (0.66), 10O snow 0.77
 32M's limestone). Commonly quoted ranges (from memory; not checked): grass visible 0.08-0.15 (sat 0.6-0.7), dry soil
 0.15-0.25, fresh snow 0.8-0.9, worn asphalt 0.05-0.2, concrete 0.3-0.5. So grass, dirt and snow are within range; only
 neutral mid-bright surfaces run 2-3x high and grass is a little over-saturated. `albedo_remap` (`shader.wgsl`):
-neutral surfaces with Y 0.2-0.6 lose up to 40% (snow over 0.7 untouched), saturation over 0.5 eased by up to 15%.
+neutral surfaces with Y 0.2-0.6 lose up to 40% (snow over 0.7 untouched), saturation over 0.5 eased by up to 15%. Not on a
+material with `ReRbrMeasured=1` (`mode.tint.w`), whose colours are measured already: it darkened Touquet's grey road dashes
+(0.31 to 0.18) and not the brownish road under them.
 Shadows are not a light fault (41M 15:30 tree shadow on grass: lit sat 0.71, shadow sat 0.56, cooler and greyer as
 expected); the shadowed grass reads more saturated on screen because AgX desaturated the bright lit grass (the curve before
 GT7), so the shared tone curve was left alone. Haze: `CLEAR_REACH` 15, 9, 4.5 to 7.7, 4.6, 2.3 km (crisp, plain, hazy) and
@@ -3194,7 +3205,7 @@ Measured and dropped:
 
 Multi-draws (2026-12-11, `Renderer::record`, `meshes::scene_args`): a stage pass's run of draws of one state (pipeline,
 draw group, buffers, layer) is one `multi_draw_indexed_indirect`, its arguments written each frame into one buffer
-(32768 draws; past it, or without `INDIRECT_FIRST_INSTANCE`, the draws go one by one as before). The prepass was sorted
+(`SCENE_ARGS`, 131072 draws; that view of Tossa takes 34,000; the occlusion cull runs over the frame's own count; past it, or without `INDIRECT_FIRST_INSTANCE`, the draws go one by one as before). The prepass was sorted
 by state already; the main view's opaque draws that test against its depth are now sorted the same way, the rest
 keep their order (runs only). A converted stage's draws are a material's cells: USA 01 4099 prepass draws of 279
 states and 4056 opaque of 260, Poland 01 6341 of 933 and 6298 of 914, RSF Gabiria 365 of 67 and 316 of 45. Offscreen
@@ -3226,7 +3237,7 @@ screen reflections 0.67 to 0.02, scene 1.68 to 1.43, surroundings cube face 0.46
   likewise. A run's state is unchanged, so the draws are too.
 - The glass's `merge` and `flow` keep their scratch vectors between steps.
 Measured and dropped: skipping whole grid cells by their union box in the main view's frustum test
-(`mesh_grid::in_frustum`): scene 1.56 to 1.79 ms on Spain 01 (the brute-force early-exit test over the still
+(`mesh_grid`, the main view's list): scene 1.56 to 1.79 ms on Spain 01 (the brute-force early-exit test over the still
 boxes is cheaper there). Left: `finish scene commands` (~1.3 ms) is the scene encoder's `finish` over its
 commands; a render bundle would only move that cost unless the draw list repeats, which a moving car's does
 not. The glass's drops layout and film corners (~0.5 ms in heavy rain) recompute per frame from the car's
@@ -3493,7 +3504,11 @@ view's 0.9 ms, and the shadow thread 1.2 ms (replay of the same drive, `--perf-l
   characters mark themselves moved and are always looked at) in 128 m ground cells by box centre, boxes over 256 m
   always looked at. The surroundings cube, the probes and the mirrors look at the cells within their reach, the sun's
   layers at those under their map's box; the main view tests the still boxes, kept side by side, against its frustum
-  before touching a mesh. The rule (every box reaching the rectangle is listed) has a unit test.
+  before touching a mesh, and first whether any of the mesh's draws shows at its distance (`Still`, `Lod::range`): a stage with
+  many plants holds a group for each level of detail in each cell. Assetto Corsa Rally's Tossa Sud, 288,000 groups, the
+  view over the valley at 2.5 km (1600x900, i9-13900HX): 118,000 in the frustum, 13,000 of them shown; 135 to 61 million
+  instructions a frame, 19.7 to about 9 ms drawn only, the same draws and triangles; the 48 reference shots unchanged (RMSE under
+  2e-5). The rule (every box reaching the rectangle is listed) has a unit test.
 - `Playback::apply` places the moving car parts (4 wheels of 6816 vertices, discs, steering wheel, hung doors: 39,000
   vertices) in parallel (rayon): `scene update` 2.28 to 1.82 ms.
 - Replay spans, before -> after: surroundings cube face 1.60 -> 0.39 ms, sun cascades (shadow thread) 1.58 -> 0.74,

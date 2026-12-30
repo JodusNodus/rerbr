@@ -2,8 +2,6 @@
 use std::path::{Path, PathBuf};
 
 pub const MAX_CELL_VERTICES: usize = 65_536;
-/// Starts the error of a collision cell over the limit, so a caller can retry with narrower collision.
-pub const CELL_LIMIT: &str = "collision cell has";
 
 #[derive(Debug)]
 pub struct CellStats {
@@ -23,7 +21,7 @@ pub fn check_cells(folder: &Path) -> Result<CellStats, String> {
         return Err("BTB collision has no cells".into());
     }
     if stats.max_vertices > MAX_CELL_VERTICES {
-        return Err(format!("{CELL_LIMIT} {} vertices; narrow --collision-corridor", stats.max_vertices));
+        return Err(format!("collision cell has {} vertices", stats.max_vertices));
     }
     Ok(stats)
 }

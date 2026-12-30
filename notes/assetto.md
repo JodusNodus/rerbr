@@ -171,7 +171,7 @@ triggers terminal AI trimming. Format, clippy and 13 tests pass, including all 1
   `surfaces.ini` and stays 37.
 - Headless dry drives, slot 2 at 25 m/s, all `finished=1`, `cause=Marker`, `false_start=0`: CréQuy 2025 786.1 s
   (784.9 before), CréQuy 2024 669.8 s, Mont Ventoux 533.2 s (532.1), Riudecanyes 1104.1 s (1103.7), Turini 259.9 s
-  (259.9). Thizy and Joux Verte SS7 2020 need `--remesh --collision-corridor 25`. Not driven: the other six.
+  (259.9). Thizy and Joux Verte SS7 2020 were converted with `--remesh --collision-corridor 25`. Not driven: the other six.
 
 ## Invisible walls, 2026-11-13
 
@@ -327,11 +327,10 @@ mirrored road is otherwise identical, and the cause was not investigated. Peyreg
   else a single layout `.`); a layout lacking `ai/fast_lane.ai` or `data/surfaces.ini` is `Unsupported` (299 layouts
   listed on the local install, nothing read). `import::import` converts one layout and reports through `btb::control::Control`
   (log lines, a cancel flag checked per model and per mesh; a cancelled import leaves no stage). Choices made for the player,
-  recorded in `Applied`: a missing `AC_AB_*` gate with a closed AI loop becomes a circuit; a collision cell over the limit
-  retries once with `--remesh` and a 25 m collision corridor.
-- Thizy through the CLI (`rbr-ac-tracks import <tracks> --track thizy`): first attempt overflows a cell, the retry gives
-  509 cells, largest 34,446 vertices, 881,912 collision and 11,158,896 drawn triangles, 18.737 km, spawn from `AC_START_0`;
-  73 s in all including the failed attempt. The stage was not driven or rendered.
+  recorded in `Imported`: a missing `AC_AB_*` gate with a closed AI loop becomes a circuit. A cell over the
+  limit is split further (`notes/btb.md`, "Collision"; 2026-12-29), so no import remeshes or narrows by itself any more.
+- Thizy through the CLI (`rbr-ac-tracks import <tracks> --track thizy`): 637 cells, largest 45,978 vertices, 1,566,736
+  collision and 11,375,400 drawn triangles, 18.737 km, 77 s and 4.1 GB (2026-12-29). Not driven or rendered so.
 - `Input::read_with_ai` still prints its two source warnings (a trimmed AI point, an ignored sector) to stderr.
 - `make check` (the old repository's) with `--locked` failed before any of this: `Cargo.lock` lacks `windows 0.62.2`, which ReRBR's
   `rbr-school` now needs. The checks above ran with `--offline`.
@@ -735,12 +734,10 @@ driveline points (`scripts/btb-shots.py`), against the previous build's stage.
   with ground within 0.3 m; now the nearest ground within 0.5 m stands in, and a gap under the spawn too); an AI line
   recorded finish to start (Akina uphill, Tsuchisaka outbound: reversed when that makes the gates follow, but not a
   closed loop, which imports as a circuit: Nordschleife `touristenfahrten`).
-- Not fixed: `ek_hakone_turnpike` (collision cells over the 1024 slots even at 25 m and with `--remesh`); Pico Veleta
-  (a collision cell of 595 000 vertices: its road mesh has 15 cm triangles, 100 per m2, and `--remesh` writes 3 300
-  faces where 215 000 level faces stay in the densest 200 m cell, cause not found); layouts with no start gate or a gate
-  49 m off the AI line (`ek_usui_circuit`, `haruna`, `ks_drag`, `santa_monica_mtns`, `simtraxx_drazgose`); a damaged
+- Not fixed: `ek_hakone_turnpike` (collision cells over the 1024 slots even at 25 m and with `--remesh`); layouts with
+  no start gate or a gate 49 m off the AI line (`ek_usui_circuit`, `haruna`, `ks_drag`, `santa_monica_mtns`, `simtraxx_drazgose`); a damaged
   install (`la_canyons`, `pacific_coast_hwy`). The `ek_*` tracks of that install carry one-pixel textures, so they
-  render grey.
+  render grey. Pico Veleta (15 cm road triangles, 100 per m2) converts since over-full cells are split (2026-12-29).
 
 
 ## SuperStage tracks, 2026-11-19

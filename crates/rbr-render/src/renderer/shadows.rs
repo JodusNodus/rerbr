@@ -225,6 +225,14 @@ impl Casting<'_> {
         }
     }
 
+    /// The meshes (slot and mesh) whose box can reach the box of the map `matrix` on the ground ([`MeshGrid::near`]), all
+    /// without a grid.
+    pub(super) fn under(&self, matrix: Mat4) -> Box<dyn Iterator<Item = (usize, &GpuMesh)> + '_> {
+        let Some(grid) = self.grid else { return Box::new(self.meshes.iter().enumerate()) };
+        let (low, high) = ground_box(matrix);
+        Box::new(grid.near(low, high).into_iter().map(|i| (i as usize, &self.meshes[i as usize])))
+    }
+
     /// Clears layer `index` of the sun's map and draws into it, through `matrix`, the stage draws that
     /// write depth (or, the backdrop's, are opaque) and do not blend, at the level of detail seen from `eye` (the
     /// nearest without one), the characters' among them, and not the car's; the backdrop's moved by `drop`.
@@ -253,16 +261,7 @@ impl Casting<'_> {
     ) {
         let frustum = Frustum::from_view_projection(matrix);
         let mut casters = Vec::new();
-        // The meshes whose box can reach the map's box on the ground ([`MeshGrid::near`]), else all.
-        let near = self.grid.map(|grid| {
-            let (low, high) = ground_box(matrix);
-            grid.near(low, high)
-        });
-        let meshes: Box<dyn Iterator<Item = (usize, &GpuMesh)>> = match &near {
-            Some(near) => Box::new(near.iter().map(|&i| (i as usize, &self.meshes[i as usize]))),
-            None => Box::new(self.meshes.iter().enumerate()),
-        };
-        for (_, mesh) in meshes.filter(|&(slot, mesh)| casts(mesh) && keep(slot, mesh)) {
+        for (_, mesh) in self.under(matrix).filter(|&(slot, mesh)| casts(mesh) && keep(slot, mesh)) {
             if mesh.bounds.is_some_and(|(centre, half)| !frustum.intersects_box(centre, half)) {
                 continue;
             }

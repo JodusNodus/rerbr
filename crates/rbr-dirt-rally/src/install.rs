@@ -400,16 +400,9 @@ impl Install {
     /// The install in a Steam library: each library of `libraryfolders.vdf` under the usual Steam roots, trying
     /// the DiRT Rally folder first, then DiRT Rally 2.0's.
     pub fn find() -> Option<Install> {
-        let home = std::env::var_os("HOME").map(PathBuf::from)?;
-        let roots = [home.join(".local/share/Steam"), home.join(".steam/steam")];
-        let libraries = roots.iter().flat_map(|root| {
-            let vdf = std::fs::read_to_string(root.join("steamapps/libraryfolders.vdf")).unwrap_or_default();
-            library_paths(&vdf).into_iter().chain([root.clone()])
-        });
-        libraries
-            .flat_map(|library| {
-                [STEAM_FOLDER, STEAM_FOLDER_2].map(|folder| library.join("steamapps/common").join(folder))
-            })
+        [STEAM_FOLDER, STEAM_FOLDER_2]
+            .iter()
+            .flat_map(|folder| rbr_btb_writer::steam::games(folder))
             .find_map(|game| Install::at(&game).ok())
     }
 
@@ -552,25 +545,9 @@ fn sorted_dirs(path: &Path) -> Vec<PathBuf> {
     dirs
 }
 
-/// The `"path"` values of Steam's `libraryfolders.vdf`.
-fn library_paths(vdf: &str) -> Vec<PathBuf> {
-    vdf.lines()
-        .filter_map(|line| {
-            let mut fields = line.split('"').skip(1).step_by(2);
-            (fields.next()? == "path").then(|| fields.next().map(|p| PathBuf::from(p.replace("\\\\", "\\"))))?
-        })
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn steam_libraries_are_read_from_their_vdf() {
-        let vdf = "\"libraryfolders\"\n{\n\t\"0\"\n\t{\n\t\t\"path\"\t\t\"/home/me/.local/share/Steam\"\n\t}\n\t\"1\"\n\t{\n\t\t\"path\"\t\t\"/mnt/data/SteamLibrary\"\n\t\t\"label\"\t\t\"\"\n\t}\n}\n";
-        assert_eq!(library_paths(vdf), [PathBuf::from("/home/me/.local/share/Steam"), "/mnt/data/SteamLibrary".into()]);
-    }
 
     #[test]
     fn routes_are_listed_by_location_area_and_index() {

@@ -16,6 +16,7 @@
 use crate::material::{self, Material};
 use crate::mesh::Mesh;
 use crate::texture::Library;
+use rbr_btb_writer::convert::Layers;
 use rbr_btb_writer::geometry::{length, sub};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
@@ -26,26 +27,6 @@ const GROW: usize = 3;
 const TINT: f32 = 0.3;
 /// The layers in the order the shader sums them.
 const LAYERS: [&str; 4] = ["TDiffuseSpecMap1", "TDiffuseSpecMap2", "TDiffuseSpecMap3", "TDiffuseSpecMap4"];
-
-/// What the renderer needs to draw a material per pixel: DDS files and numbers, shared by `Arc`.
-#[derive(Clone)]
-pub struct Layers {
-    pub diffuse: Arc<Vec<u8>>,
-    /// The layers' textures in order; the missing ones repeat the first (their weight is 0).
-    pub details: [Arc<Vec<u8>>; 4],
-    /// How many layers the material has (the weights past them are 0).
-    pub count: usize,
-    /// Each detail's `(u, v)` repeats per layer unit (the first layer's own repeat is the coordinates').
-    pub scale: [[f32; 2]; 4],
-    /// The whole number of layer units a mesh's coordinates may be shifted by without moving any layer's tiling.
-    pub period: f32,
-    pub magic: f32,
-    /// `DetailBlendScale` of a road whose second and third details carry their blend maps in the alpha (`ReRbrLayerBlend`).
-    pub blend: Option<f32>,
-    /// The normal map of the layer that weighs most over the material's first mesh, read at that layer's repeat
-    /// (`None` where the layer has no real one).
-    pub normal: Option<(Arc<Vec<u8>>, [f32; 2])>,
-}
 
 /// The shading of a file's terrain: the layers' textures shared across its materials.
 #[derive(Default)]
@@ -659,19 +640,19 @@ impl Shader {
                     let normal = Some(dominant(m, &triangles, n)).and_then(|layer| {
                         Some((self.normal(library, plan.normals[layer].as_ref()?, plan.shift[layer])?, scale[layer]))
                     });
-                    shaded.layers.insert(
-                        id.clone(),
-                        Layers {
-                            normal,
-                            diffuse: diffuse.clone(),
-                            details: details[&m.material].clone(),
-                            count: n,
-                            scale,
-                            period: period(&plan.relative),
-                            magic: plan.magic,
-                            blend: plan.blend.as_ref().map(|(scale, _)| *scale),
-                        },
-                    );
+                    let layers = Layers {
+                        mask: None,
+                        plan: false,
+                        rise: None,
+                        normal,
+                        diffuse: diffuse.clone(),
+                        details: details[&m.material].clone(),
+                        scale,
+                        period: period(&plan.relative),
+                        magic: plan.magic,
+                        blend: plan.blend.as_ref().map(|(scale, _)| *scale),
+                    };
+                    shaded.layers.insert(id.clone(), (n, layers));
                     shaded.source.insert(id.clone(), m.material.clone());
                 }
                 shaded.meshes.push(Mesh { material: id, triangles, ..m.clone() });
@@ -694,8 +675,8 @@ const SHADED: &str = "\u{1f}layers";
 /// colour (the weights), see [`Layers`].
 pub struct Shaded {
     pub meshes: Vec<Mesh>,
-    /// The layers of each shaded material, by its id here.
-    pub layers: BTreeMap<String, Layers>,
+    /// How many layers each shaded material has and how they are drawn, by its id here.
+    pub layers: BTreeMap<String, (usize, Layers)>,
     /// The source material's id of each shaded one.
     pub source: BTreeMap<String, String>,
 }

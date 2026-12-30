@@ -55,6 +55,8 @@ pub(super) struct BindKey {
     light: [u32; 2],
     /// A converted stage's grass ground ([`DrawState::grass`]): its green texels drawn warmer.
     grass: bool,
+    /// Its colours are not eased ([`DrawState::measured`]).
+    measured: bool,
     /// A BTB road's dry sheen ([`crate::stage::Surface::sheen`]).
     sheen: Option<Sheen>,
     /// A multilayer material summed per pixel ([`crate::stage::Surface::layers`]) with its diffuse's, mask's and details' textures;
@@ -168,11 +170,12 @@ pub(super) fn bind_key(state: &DrawState, views: &Views) -> BindKey {
         highlight,
         light: state.surface.map_or([1.0f32; 2], |s| s.light.0).map(f32::to_bits),
         grass: state.grass.is_some(),
+        measured: state.measured,
         sheen,
         layers: state.surface.and_then(|s| s.layers).and_then(|layers| {
             let found = |texture| loaded.contains_key(&texture).then_some(Source::Texture(texture));
-            let [r, g, b, a] = layers.details.map(found);
-            Some((layers, [found(layers.diffuse)?, found(layers.mask)?, r?, g?, b?, a?]))
+            let [diffuse, mask, r, g, b, a] = layers.textures().map(found);
+            Some((layers, [diffuse?, mask?, r?, g?, b?, a?]))
         }),
     }
 }
@@ -296,25 +299,35 @@ pub(super) fn bind_group(
             f32::from_bits(key.normal_scale[1]),
         ],
         highlight: key.highlight.map_or([0.0; 4], |h| [h.colour[0], h.colour[1], h.colour[2], h.power]),
-        tint: [f32::from_bits(key.light[0]), f32::from_bits(key.light[1]), f32::from(u8::from(key.grass)), 0.0],
+        tint: [
+            f32::from_bits(key.light[0]),
+            f32::from_bits(key.light[1]),
+            f32::from(u8::from(key.grass)),
+            f32::from(u8::from(key.measured)),
+        ],
         sheen: key.sheen.map_or([0.0; 4], |s| [s.roughness, s.strength, 0.0, 0.0]),
         finish: crate::car::finish::finish_uniform(key.shade.as_ref().and_then(|s| s.finish.as_ref())),
         layer: key.layers.map_or([0.0; 4], |(l, _)| {
+            let place = match (l.world, l.uv) {
+                (true, _) => 1.0,
+                (_, false) => 2.0,
+                (_, true) => 3.0,
+            };
+            // `layered` in the shader: z 1 DiRT Rally's road blend (w its scale), 2 materials by height (w the band, y
+            // the diffuse's tint power in place of the magic), 3 each rising over the last (`layer_rise`).
+            let mode = match (l.height, l.rise, l.blend) {
+                (Some(_), ..) => 2.0,
+                (_, Some(_), _) => 3.0,
+                (.., blend) => f32::from(u8::from(blend.is_some())),
+            };
             [
-                if l.uv {
-                    3.0
-                } else if l.world {
-                    1.0
-                } else {
-                    2.0
-                },
-                // `layered` in the shader: z 1 DiRT Rally's road blend (w its scale), 2 materials by height (w the band, y
-                // the diffuse's tint power in place of the magic).
+                if l.mask.is_some() { place } else { place + 4.0 },
                 l.height.map_or(l.magic, |h| h[1]),
-                if l.height.is_some() { 2.0 } else { f32::from(u8::from(l.blend.is_some())) },
+                mode,
                 l.height.map_or(l.blend.unwrap_or(0.0), |h| h[0]),
             ]
         }),
+        layer_rise: key.layers.and_then(|(l, _)| l.rise).map_or([0.0; 4], |[r, g, b]| [r, g, b, 0.0]),
         layer_scale: layer_pairs(key.layers.map(|(l, _)| l.scale)),
         layer_offset: layer_pairs(key.layers.map(|(l, _)| l.offset)),
     };

@@ -49,6 +49,6 @@ pub fn run(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     let out = out.or_else(rbr_btb::player::tracks).ok_or("--out required without a player folder")?;
     let control = Control::new(|message| eprintln!("rbr-ac-tracks: {message}"), Arc::new(AtomicBool::new(false)));
     let imported = import::import(&Request { layout, out, name, replace }, &control).map_err(|e| e.to_string())?;
-    println!("{}\n{:?}\n{:?}", imported.folder.display(), imported.report, imported.applied);
+    println!("{}\n{:?}\ncircuit: {}", imported.folder.display(), imported.report, imported.circuit);
     Ok(())
 }

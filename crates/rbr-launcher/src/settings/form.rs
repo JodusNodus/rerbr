@@ -330,7 +330,7 @@ impl Form {
             no_install: false,
             folder,
             sources_ui: Default::default(),
-            dirt: Default::default(),
+            games: Default::default(),
             adding,
             downloads: Default::default(),
             reload: false,

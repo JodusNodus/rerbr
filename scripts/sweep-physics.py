@@ -47,7 +47,8 @@ SURFACES = {'1': ('gravel', 0.40), '2': ('tarmac', 0.35), '3': ('snow', 0.25)}
 SETTINGS = {'fog': 'off', 'precipitation': 'none', 'wear': 'new', 'tyre': 'auto', 'start_time': '14:00',
             'auto_gears': 'off'}
 # Launcher arguments rbr-standalone's --autopilot mode does not take (the number of values each takes).
-DROP = {'--live': 0, '--saves': 1, '--profile': 1, '--callout-distance': 1, '--marker-threshold': 1}
+DROP = {'--live': 0, '--saves': 1, '--profile': 1, '--callout-distance': 1, '--marker-threshold': 1, '--stick-steering': 1,
+        '--key-steering': 1}
 # The simulation runs at 720 steps a second (NGP); the progress line is every 500 steps.
 STEP_HZ = 720
 PROGRESS = 500

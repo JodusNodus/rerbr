@@ -823,8 +823,9 @@ impl Renderer {
             }
             if occluded {
                 if let Some(occlusion) = &self.occlusion {
-                    culled =
-                        occlusion.build(encoder, depth) && occlusion.cull(encoder, (args.first + prepass_args) as u32);
+                    let most = lit.len() + opaque.len() + backdrop_items.len() + rest.len();
+                    culled = occlusion.build(encoder, depth)
+                        && occlusion.cull(encoder, (args.first + prepass_args) as u32, most);
                 }
                 next(encoder, "scene: occlusion cull");
             }
@@ -1161,7 +1162,7 @@ impl Renderer {
                 self.shown_of(near.iter().map(|&i| &self.meshes[i as usize]), view_projection, view, height, stats)
             }
             None if self.mesh_grid.ready(self.meshes.len()) => {
-                let near = self.mesh_grid.in_frustum(&Frustum::from_view_projection(view_projection));
+                let near = self.mesh_grid.in_view(eye, &Frustum::from_view_projection(view_projection));
                 self.shown_of(near.iter().map(|&i| &self.meshes[i as usize]), view_projection, view, height, stats)
             }
             None => self.shown_of(self.meshes.iter(), view_projection, view, height, stats),

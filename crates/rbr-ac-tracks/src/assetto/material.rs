@@ -328,7 +328,7 @@ impl TextureBank {
         let (diffuse, mask) = (next(), next());
         Some(Layers {
             diffuse,
-            mask,
+            mask: Some(mask),
             details: std::array::from_fn(|_| next()),
             scale,
             magic: mat.property("magicMult", 1.),
@@ -336,6 +336,7 @@ impl TextureBank {
             uv: false,
             blend: None,
             height: None,
+            rise: None,
         })
     }
     fn count(&mut self, extras: &Extras) {
@@ -965,7 +966,7 @@ mod tests {
         assert_eq!(layers.scale, [[0.5; 2], [1.5; 2], [2.5; 2], [3.5; 2]]);
         let value = |key: &str| out.lines().find_map(|l| l.strip_prefix(key)).unwrap().to_owned();
         assert!(out.contains("diffuseTexture=bake.dds\nReRbrEffect=BTB_Diffuse\n"), "{out}");
-        assert_eq!(value("ReRbrLayerMask="), layers.mask);
+        assert_eq!(Some(value("ReRbrLayerMask=")), layers.mask);
         assert_eq!(value("ReRbrLayerDetail="), layers.details.join(","));
         assert_eq!(
             rbr_btb::track::decimal_floats(&value("ReRbrLayerScale=")),

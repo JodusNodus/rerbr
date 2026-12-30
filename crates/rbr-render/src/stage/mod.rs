@@ -261,6 +261,9 @@ pub struct Stage {
     /// The people a BTB stage's author stood along it as scenery, gathered into groups (`rbr_btb::people`, stage
     /// space); empty on any other stage. Ours: the sound's crowd hears them ([`crate::people`]).
     pub people: Vec<rbr_btb::people::Group>,
+    /// The people of a converted stage our own figures stand in for ([`crate::characters`]): the feet and where each
+    /// looks, stage space.
+    pub figures: Vec<(rbr_btb::people::Role, Vec3, Vec3)>,
     /// The water map in the damp and the wet (`rerbr_water`, ours, `notes/water.md`): the map the physics reads, built
     /// from the same `.col` and `.mat`; the wet road's puddles and its film's patches lie by it
     /// (`renderer::water_map`), the spray and the sound splash by it. `None` when dry, or without road.

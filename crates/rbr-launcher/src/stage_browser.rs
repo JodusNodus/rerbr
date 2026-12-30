@@ -148,6 +148,7 @@ impl StageRow {
             Origin::Community(_) => "rsf rallysimfans",
             Origin::Btb(btb) if btb.import == Some(Import::AssettoCorsa) => "assetto corsa ac import",
             Origin::Btb(btb) if btb.import == Some(Import::DirtRally) => "dirt rally dr import",
+            Origin::Btb(btb) if btb.import == Some(Import::AssettoCorsaRally) => "assetto corsa rally acr import",
             Origin::Btb(_) => "rsf btb",
             Origin::Retail => "retail 1.02",
         };
@@ -259,10 +260,11 @@ pub enum Source {
     Pack,
     AssettoCorsa,
     DirtRally,
+    AssettoCorsaRally,
 }
 
 impl Source {
-    const ALL: [Source; 7] = [
+    const ALL: [Source; 8] = [
         Source::Pack,
         Source::Retail,
         Source::RallySimFans,
@@ -270,6 +272,7 @@ impl Source {
         Source::Added,
         Source::AssettoCorsa,
         Source::DirtRally,
+        Source::AssettoCorsaRally,
     ];
 
     /// The word for the filter bar's dropdown and the inspector's Source.
@@ -282,6 +285,7 @@ impl Source {
             Source::Added => "Added by you",
             Source::AssettoCorsa => "Assetto Corsa import",
             Source::DirtRally => "DiRT Rally import",
+            Source::AssettoCorsaRally => "Assetto Corsa Rally import",
         }
     }
 
@@ -296,6 +300,7 @@ impl Source {
             _ if row.pack => Source::Pack,
             _ if row.import == Some(Import::AssettoCorsa) => Source::AssettoCorsa,
             _ if row.import == Some(Import::DirtRally) => Source::DirtRally,
+            _ if row.import == Some(Import::AssettoCorsaRally) => Source::AssettoCorsaRally,
             (_, _, true) => Source::Added,
             (_, true, false) => Source::RallySimFansBtb,
             _ => Source::RallySimFans,
@@ -985,7 +990,9 @@ fn sources(rows: &[StageRow]) -> Vec<(Source, usize)> {
 fn kind(row: &StageRow) -> String {
     let source = Source::of(row);
     match source {
-        Source::AssettoCorsa | Source::DirtRally => format!("Added by you · {}", source.label()),
+        Source::AssettoCorsa | Source::DirtRally | Source::AssettoCorsaRally => {
+            format!("Added by you · {}", source.label())
+        }
         _ => source.label().to_owned(),
     }
 }
@@ -1402,7 +1409,7 @@ mod tests {
     #[test]
     fn the_source_filter_lists_each_source() {
         // One of every source: retail, RallySimFans, RallySimFans BTB, an added classic stage, an added BTB
-        // stage (no "Added by you · BTB": it is "Added by you"), and the two imports.
+        // stage (no "Added by you · BTB": it is "Added by you"), and the three imports.
         let maps = vec![
             Map { number: 54, stages: Vec::new(), origin: Origin::Retail },
             rsf_map(5),
@@ -1411,10 +1418,11 @@ mod tests {
             btb_map(1041, "Mine", None),
             btb_map(1042, "Lake", Some(Import::AssettoCorsa)),
             btb_map(1043, "Hill", Some(Import::DirtRally)),
+            btb_map(1044, "Pass", Some(Import::AssettoCorsaRally)),
             rsf_map(1),
         ];
         let mut rows = rows_of(&maps);
-        for k in [3, 4, 5, 6] {
+        for k in [3, 4, 5, 6, 7] {
             rows[k].added = true;
         }
         let of: Vec<Source> = rows.iter().map(Source::of).collect();
@@ -1428,6 +1436,7 @@ mod tests {
                 Source::Added,
                 Source::AssettoCorsa,
                 Source::DirtRally,
+                Source::AssettoCorsaRally,
                 Source::RallySimFans,
             ]
         );
@@ -1436,13 +1445,14 @@ mod tests {
             assert!(said.contains(source.label()), "{said} says {source:?}");
         }
         assert_eq!(
-            [kind(&rows[0]), kind(&rows[2]), kind(&rows[3]), kind(&rows[5]), kind(&rows[6])],
+            [0, 2, 3, 5, 6, 7].map(|k| kind(&rows[k])),
             [
                 "RBR 1.02",
                 "RallySimFans · BTB",
                 "Added by you",
                 "Added by you · Assetto Corsa import",
                 "Added by you · DiRT Rally import",
+                "Added by you · Assetto Corsa Rally import",
             ]
             .map(str::to_owned)
         );
@@ -1456,29 +1466,31 @@ mod tests {
                 (Source::Added, 2),
                 (Source::AssettoCorsa, 1),
                 (Source::DirtRally, 1),
+                (Source::AssettoCorsaRally, 1),
             ]
         );
         let without_imports: Vec<StageRow> = rows.iter().filter(|r| r.import.is_none()).cloned().collect();
-        assert!(sources(&without_imports).iter().all(|(s, _)| !matches!(s, Source::AssettoCorsa | Source::DirtRally)));
+        assert_eq!(sources(&without_imports).len(), 4);
         // Each source lists its own stages; all sources list everything.
         let list = |source| {
             let filter = Filter { source, ..Filter::default() };
             items(&lines(&rows, &Collection::All, &filter, Sort::Name, &[], &[])).collect::<Vec<_>>()
         };
-        assert_eq!(list(None), [6, 2, 5, 4, 1, 3, 0]);
+        assert_eq!(list(None), [6, 2, 5, 4, 7, 1, 3, 0]);
         assert_eq!(list(Some(Source::Retail)), [0]);
         assert_eq!(list(Some(Source::RallySimFans)), [1]);
         assert_eq!(list(Some(Source::RallySimFansBtb)), [2]);
         assert_eq!(list(Some(Source::Added)), [4, 3]);
         assert_eq!(list(Some(Source::AssettoCorsa)), [5]);
         assert_eq!(list(Some(Source::DirtRally)), [6]);
+        assert_eq!(list(Some(Source::AssettoCorsaRally)), [7]);
         // The blocked stages have their own collection, narrowed by source too.
         let blocked = |source| {
             let filter = Filter { source, ..Filter::default() };
             items(&lines(&rows, &Collection::CannotStart, &filter, Sort::Name, &[], &[])).collect::<Vec<_>>()
         };
-        assert_eq!(blocked(None), [7]);
-        assert_eq!(blocked(Some(Source::RallySimFans)), [7]);
+        assert_eq!(blocked(None), [8]);
+        assert_eq!(blocked(Some(Source::RallySimFans)), [8]);
         assert!(blocked(Some(Source::Retail)).is_empty());
         // A search keeps the source, like the surface and the length: "synthetic" matches the RallySimFans
         // stages and the added classic one.
@@ -1486,9 +1498,9 @@ mod tests {
             let filter = Filter { query: "synthetic".into(), source, ..Filter::default() };
             items(&lines(&rows, &Collection::All, &filter, Sort::Name, &[], &[])).collect::<Vec<_>>()
         };
-        assert_eq!(found(None), [3, 1, 7]);
+        assert_eq!(found(None), [3, 1, 8]);
         assert_eq!(found(Some(Source::Added)), [3]);
-        assert_eq!(found(Some(Source::RallySimFans)), [1, 7]);
+        assert_eq!(found(Some(Source::RallySimFans)), [1, 8]);
         assert!(found(Some(Source::Retail)).is_empty());
     }
 

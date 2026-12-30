@@ -1,8 +1,9 @@
 //! The still meshes by where their boxes' centres lie on the ground (ours), so that the passes that draw only what is
-//! near (the surroundings cube's faces, the mirrors, the sun's maps) look at the meshes near them and not at every
-//! mesh of the stage: on a DiRT Rally 2.0 stage of some 37,000 meshes the surroundings cube's face spent 1.4 ms of the
-//! frame finding its 400 draws. The main view, which reaches the horizon, tests the still meshes' boxes, kept side by
-//! side here, against its frustum before it looks at a mesh (0.9 ms of the frame over the meshes themselves).
+//! near (the surroundings cube's faces, the mirrors, the sun's maps, the load's light bakes) look at the meshes near
+//! them and not at every mesh of the stage: on a DiRT Rally 2.0 stage of some 37,000 meshes the surroundings cube's
+//! face spent 1.4 ms of the frame finding its 400 draws. The main view, which reaches the horizon, tests the still
+//! meshes' distances and boxes, kept side by side here, before it looks at a mesh: a converted stage holds hundreds of
+//! thousands of groups of plants, one for each level of detail, and shows few of them at a time (`notes/renderer.md`).
 
 use super::meshes::GpuMesh;
 use crate::camera::Frustum;
@@ -29,12 +30,39 @@ pub(super) struct MeshGrid {
     rows: usize,
     cells: Vec<Vec<u32>>,
     always: Vec<u32>,
-    /// Per mesh, its box while it is still; none for one that moves or has no box.
-    still: Vec<Option<(Vec3, Vec3)>>,
+    /// Per mesh, what tells whether a view shows it while it is still; none for one that moves or has no box.
+    still: Vec<Option<Still>>,
     /// The meshes shown, hidden or given anew since [`MeshGrid::take_touched`] (the sun's held cascades, [`super::shadows::Movers`]).
     touched: Vec<u32>,
     /// Whether one of those had stood still till then.
     began: bool,
+}
+
+/// Where a still mesh shows.
+#[derive(Debug, Clone, Copy)]
+struct Still {
+    /// Its box's centre, which its levels of detail count from.
+    centre: Vec3,
+    /// The distances outside which none of its draws shows, squared.
+    range: [f32; 2],
+    /// The box to test against a view, its centre and half extents: its placements' alone where it is instanced.
+    cull: (Vec3, Vec3),
+}
+
+impl Still {
+    fn of(mesh: &GpuMesh) -> Option<Still> {
+        let bounds = mesh.bounds?;
+        let ranges = mesh.draws.iter().map(|draw| draw.lod.range());
+        let (near, far) = ranges.reduce(|a, b| (a.0.min(b.0), a.1.max(b.1))).unwrap_or((0.0, f32::INFINITY));
+        // A hair wider, for the rounding of the square: the draws' own test tells the ends.
+        let range = [near * near * 0.999, far * far * 1.001];
+        Some(Still { centre: bounds.0, range, cull: mesh.cull_bounds.unwrap_or(bounds) })
+    }
+
+    fn shows(&self, eye: Vec3, frustum: &Frustum) -> bool {
+        let distance = self.centre.distance_squared(eye);
+        (self.range[0]..=self.range[1]).contains(&distance) && frustum.intersects_box(self.cull.0, self.cull.1)
+    }
 }
 
 impl MeshGrid {
@@ -76,13 +104,13 @@ impl MeshGrid {
         if !self.ready(meshes.len()) {
             let boxes: Vec<_> = meshes.iter().map(|mesh| mesh.bounds).collect();
             self.make(&boxes);
+            self.still = (0..meshes.len()).map(|i| Still::of(&meshes[i]).filter(|_| !self.moves(i))).collect();
         }
     }
 
     /// Makes the grid over meshes with `boxes` (centre, half extents; none without bounds).
     fn make(&mut self, boxes: &[Option<(Vec3, Vec3)>]) {
         let moved = |i: usize| self.moved.get(i).copied().unwrap_or(false);
-        let still = (0..boxes.len()).map(|i| boxes[i].filter(|_| !moved(i))).collect();
         let gridded = |i: usize| {
             boxes[i].filter(|&(_, half)| !moved(i) && half.length() <= LARGEST).map(|(centre, _)| ground(centre))
         };
@@ -114,17 +142,17 @@ impl MeshGrid {
             rows,
             cells,
             always,
-            still,
+            still: Vec::new(),
             touched: std::mem::take(&mut self.touched),
             began: self.began,
         };
     }
 
-    /// The indices, ascending, of the meshes that may touch `frustum`: the still ones whose box does, and every other.
-    pub(super) fn in_frustum(&self, frustum: &Frustum) -> Vec<u32> {
-        (0..self.still.len() as u32)
-            .filter(|&i| self.still[i as usize].is_none_or(|(centre, half)| frustum.intersects_box(centre, half)))
-            .collect()
+    /// The indices, ascending, of the meshes a view from `eye` through `frustum` may show: the still ones with a draw for
+    /// their distance and their box in it, and every other.
+    pub(super) fn in_view(&self, eye: Vec3, frustum: &Frustum) -> Vec<u32> {
+        let shows = |still: &Option<Still>| still.is_none_or(|still| still.shows(eye, frustum));
+        (0..self.still.len() as u32).filter(|&i| shows(&self.still[i as usize])).collect()
     }
 
     /// Whether the grid is made over `count` meshes and up to date.

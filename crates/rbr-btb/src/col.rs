@@ -6,7 +6,7 @@ use crate::track::Track;
 use crate::D3dx;
 use crate::{scene, xfile, xform};
 use rbr_formats::rbz;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// Triangles below which a node is a leaf (`Split` 0x10025e80).
 const LEAF_BELOW: usize = 9;
@@ -14,6 +14,8 @@ const LEAF_BELOW: usize = 9;
 const REGION_BELOW: u32 = 600;
 /// A node with both half extents (x, y) below this is a region.
 const REGION_HALF: f32 = 100.0;
+/// The corners a cell can tell apart: its triangles name them in 16 bits.
+const CELL_CORNERS: usize = 0x1_0000;
 /// The constant attribute words of every triangle record.
 const ATTRS: u16 = 0x422f;
 /// Size of a node (6 bound floats, flags, pointer).
@@ -73,6 +75,8 @@ struct Node {
     half: [f32; 3],
     faces: Vec<u32>,
     leaf: bool,
+    /// Its children are cells ([`Node::settle`]).
+    region: bool,
     /// Triangle count of a split node (`+0x24`).
     count: u32,
     children: Option<Box<[Node; 2]>>,
@@ -100,7 +104,7 @@ fn extent(points: impl Iterator<Item = [f32; 3]>, first: [f32; 3]) -> ([f32; 3],
 
 impl Node {
     fn new(faces: Vec<u32>) -> Node {
-        Node { centre: [0.0; 3], half: [0.0; 3], faces, leaf: false, count: 0, children: None }
+        Node { centre: [0.0; 3], half: [0.0; 3], faces, leaf: false, region: false, count: 0, children: None }
     }
 
     /// `Split` (0x10025e80): bounds over the vertices, a leaf below nine triangles, else the sorted halves.
@@ -132,13 +136,40 @@ impl Node {
         Ok(())
     }
 
-    /// `10025b60`; only asked of split nodes.
-    fn region(&self) -> bool {
-        if self.half[0] < REGION_HALF && self.half[1] < REGION_HALF {
-            return true;
+    /// Finds the regions, the nodes whose children are the cells (`10025b60`). With `share` (a converted stage) a region
+    /// with more corners below a child than a cell can number is none: its halves are looked at instead. Where one half
+    /// is a leaf, whose faces no cell holds, the node becomes its other half.
+    fn settle(&mut self, all: &[Face], share: bool) {
+        let Some(k) = &mut self.children else { return };
+        let leaf = k.iter().position(|kid| kid.leaf);
+        self.region =
+            leaf.is_some() || self.count < REGION_BELOW || self.half[0] < REGION_HALF && self.half[1] < REGION_HALF;
+        if self.region && !(share && k.iter().any(|kid| corners(kid, all).len() > CELL_CORNERS)) {
+            return;
         }
-        self.count < REGION_BELOW || self.children.as_ref().is_some_and(|k| k[0].leaf || k[1].leaf)
+        self.region = false;
+        if let Some(leaf) = leaf {
+            *self = std::mem::replace(&mut k[1 - leaf], Node::new(Vec::new()));
+            self.settle(all, share);
+        } else {
+            k.iter_mut().for_each(|kid| kid.settle(all, share));
+        }
     }
+}
+
+/// A corner told from others: its position and UV by their bits.
+type Corner = [u32; 5];
+
+fn corner(p: [f32; 3], uv: [f32; 2]) -> Corner {
+    let b = |v: f32| if v == 0.0 { 0 } else { v.to_bits() };
+    [b(p[0]), b(p[1]), b(p[2]), b(uv[0]), b(uv[1])]
+}
+
+/// The distinct corners of the faces below a node.
+fn corners(n: &Node, all: &[Face]) -> HashSet<Corner> {
+    let mut faces = Vec::new();
+    collect(n, &mut faces);
+    faces.iter().map(|&f| &all[f as usize]).flat_map(|f| (0..3).map(|i| corner(f.pos[i], f.uv[i]))).collect()
 }
 
 /// `SortFacesRightLeft` (0x10025650): the longest centroid axis (ties lowest), centroids below the centre left,
@@ -258,35 +289,33 @@ fn write_tree(n: &Node, at: u32, t: &mut Table, out: &mut Vec<u8>) {
 /// The plugin's table holds (position, uv) per face corner in record order, and a corner indexes its first equal
 /// entry in 16 bits: past 21845 faces a new corner's index wraps (the collision there is wrong). With `share` (a
 /// converted stage) such a cell's table holds each distinct corner once (the loader needs only the vertices'
-/// address), unless even those number over 65536.
+/// address); [`Node::settle`] keeps them within what 16 bits number.
 fn cell(root: &Node, path: u32, all: &[Face], share: bool) -> Result<Vec<u8>, String> {
     let mut order = Vec::new();
     collect(root, &mut order);
     let corners: Vec<([f32; 3], [f32; 2])> =
         order.iter().flat_map(|&f| (0..3).map(move |k| (all[f as usize].pos[k], all[f as usize].uv[k]))).collect();
-    let key = |(p, uv): &([f32; 3], [f32; 2])| {
-        let b = |v: f32| if v == 0.0 { 0 } else { v.to_bits() };
-        [b(p[0]), b(p[1]), b(p[2]), b(uv[0]), b(uv[1])]
-    };
-    let mut first: HashMap<[u32; 5], u32> = HashMap::with_capacity(corners.len());
+    let key = |(p, uv): &([f32; 3], [f32; 2])| corner(*p, *uv);
+    let mut first: HashMap<Corner, u32> = HashMap::with_capacity(corners.len());
     let index: Vec<u32> =
         corners.iter().enumerate().map(|(slot, c)| *first.entry(key(c)).or_insert(slot as u32)).collect();
-    let (table, index): (Vec<_>, Vec<u16>) = if !share || index.iter().all(|&i| i <= 0xffff) || first.len() > 0x1_0000 {
-        (corners, index.iter().map(|&i| i as u16).collect())
-    } else {
-        let mut table = Vec::with_capacity(first.len());
-        let mut rank: HashMap<[u32; 5], u16> = HashMap::with_capacity(first.len());
-        let index = corners
-            .iter()
-            .map(|c| {
-                *rank.entry(key(c)).or_insert_with(|| {
-                    table.push(*c);
-                    (table.len() - 1) as u16
+    let (table, index): (Vec<_>, Vec<u16>) =
+        if !share || index.iter().all(|&i| i <= 0xffff) || first.len() > CELL_CORNERS {
+            (corners, index.iter().map(|&i| i as u16).collect())
+        } else {
+            let mut table = Vec::with_capacity(first.len());
+            let mut rank: HashMap<Corner, u16> = HashMap::with_capacity(first.len());
+            let index = corners
+                .iter()
+                .map(|c| {
+                    *rank.entry(key(c)).or_insert_with(|| {
+                        table.push(*c);
+                        (table.len() - 1) as u16
+                    })
                 })
-            })
-            .collect();
-        (table, index)
-    };
+                .collect();
+            (table, index)
+        };
     let count = table.len() as u32;
     let mut out = Vec::new();
     for w in [0x104, path, count, 0x14, count * 12 + 0x14] {
@@ -308,7 +337,7 @@ fn cell(root: &Node, path: u32, all: &[Face], share: bool) -> Result<Vec<u8>, St
 /// The regions, in file order: the children of each region node in preorder, with their graft path.
 fn regions<'a>(n: &'a Node, depth: u32, path: u32, out: &mut Vec<(&'a Node, u32)>) {
     let Some(k) = &n.children else { return };
-    if n.region() {
+    if n.region {
         for (i, kid) in k.iter().enumerate() {
             out.push((kid, ((depth + 1) << 24) | path | ((i as u32) << depth)));
         }
@@ -322,7 +351,7 @@ fn regions<'a>(n: &'a Node, depth: u32, path: u32, out: &mut Vec<(&'a Node, u32)
 /// `maintree.col` (`100241c0`): the tree down to the region nodes, whose children are graft placeholders.
 fn main_tree(n: &Node, at: u32, out: &mut Vec<u8>) {
     let Some(k) = &n.children else { return };
-    let region = n.region();
+    let region = n.region;
     let first = at + 2 * NODE;
     let second = first + if region { 0 } else { main_size(&k[0]) };
     for (kid, ptr) in k.iter().zip([first, second]) {
@@ -343,7 +372,7 @@ fn main_tree(n: &Node, at: u32, out: &mut Vec<u8>) {
 
 fn main_size(n: &Node) -> u32 {
     match &n.children {
-        Some(k) if !n.region() => 2 * NODE + main_size(&k[0]) + main_size(&k[1]),
+        Some(k) if !n.region => 2 * NODE + main_size(&k[0]) + main_size(&k[1]),
         Some(_) => 2 * NODE,
         None => 0,
     }
@@ -491,6 +520,7 @@ fn from_faces(faces: &[Face], share: bool) -> Result<Vec<u8>, String> {
     if root.children.is_none() {
         return Err("fewer than nine collision triangles".into());
     }
+    root.settle(faces, share);
     let mut list = Vec::new();
     regions(&root, 0, 0, &mut list);
     let cells = list
@@ -571,6 +601,27 @@ mod tests {
                 .flat_map(|c| c.tree.triangles.iter().map(|t| t.vertices.map(|i| c.vertices[i as usize])));
             let same = sorted(read) == sorted(faces.iter().map(|f| f.pos));
             assert_eq!(same, n == 100 || share, "{n} {share}: the faces read back");
+        }
+    }
+
+    #[test]
+    fn a_cell_with_more_corners_than_16_bits_number_is_split_on() {
+        // 400 x 400 squares within one region: 80601 corners below each of its halves. Then the same with one square
+        // far off, a leaf beside all the others at the top of the tree.
+        let mut faces = grid(400);
+        faces.iter_mut().flat_map(|f| f.pos.iter_mut().flatten()).for_each(|v| *v *= 0.2);
+        let whole = sorted(faces.iter().map(|f| f.pos));
+        for stray in [0, 2] {
+            let mut far = grid(1);
+            far.iter_mut().flat_map(|f| f.pos.iter_mut()).for_each(|p| p[0] += 5000.);
+            faces.extend(far.into_iter().take(stray));
+            let file = rbr_formats::col::parse(&from_faces(&faces, true).unwrap()).unwrap();
+            assert!(file.cells.iter().all(|c| c.vertices.len() <= CELL_CORNERS), "{stray}");
+            let read = file
+                .cells
+                .iter()
+                .flat_map(|c| c.tree.triangles.iter().map(|t| t.vertices.map(|i| c.vertices[i as usize])));
+            assert!(sorted(read) == whole, "{stray}: the faces read back");
         }
     }
 }

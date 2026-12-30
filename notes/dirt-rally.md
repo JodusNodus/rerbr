@@ -209,8 +209,8 @@ the line (`notes/btb.md` "Generated pacenotes"). Rallycross has none.
 
 - All 72 rally routes convert (before props and shading, 9 to 34 s each). Physics by the codes under the course:
   Finland, Greece, UK gravel; Germany and Col de Turini 01 routes 0 to 3 and 02 tarmac; Sweden and Turini 01 routes
-  4 and 5 snow. Panzerplatte 01 route_0 passes a cell's vertex limit (65538) at a 75 m collision corridor: the import
-  retries once at half.
+  4 and 5 snow. Panzerplatte 01 route_0 passes a cell's vertex limit (65538) at a 75 m collision corridor: such a cell
+  is split further (`notes/btb.md`, "Collision").
 - Driven headless (btb-autopilot): Ghymno 1 long ran 5.75 of 9.75 km through both splits, off at a gravel bank (GBK).
 
 ## Cross-checks
@@ -489,9 +489,9 @@ Routes: every area has six; route_0 and route_1 are its long stage both ways (sa
 
 ## Launcher import, 2026-11-27
 
-- Where (`dirt_page.rs`): the Import page's "From a game you own" card and the top card of Get more stages open one picker. The player chooses the game folder with the file dialog; nothing is searched for (user decision, 2026-11-27: `Install::find` is the CLI's only) and the folder is not remembered between runs. `Install::at` takes the game folder, its data folder or `tracks`; anything else says so and offers another folder.
+- Where (`game_page.rs`, shared with Assetto Corsa Rally): the Import page's "From games you own" cards and the top cards of Get more stages open one picker a game. The player chooses the game folder with the file dialog; nothing is searched for (user decision, 2026-11-27: `Install::find` is the CLI's only) and the folder is not remembered between runs. `Install::at` takes the game folder, its data folder or `tracks`; anything else says so and offers another folder.
 - List (`listing::list`): the 72 rally routes and 6 Pikes Peak sections (routes 2 and 4 of each of the three areas), by location, each with `route::title` and its length (0.27 s for all). Rallycross is not offered yet (the import still converts it). Pikes Peak: route 0 is the full climb (19.5 km), 2, 4 and 6 its sections 1 to 3 (their gates lie on route 0's at 0 to 6.3, 6.3 to 12.8, 12.4 to 19.5 km). Route 0 and 6 are held back: 45 driveline points (112 m, 13.6 km up) have no road collision in `track.jpk` (the only surface under them is 4 m below, facing down), so route 6 fails the import's 1 % check and route 0 passes it (45 of 7829) but a car sinks 4 m there (autopilot, headless, finished the 19.5 km). Converted 2026-11-27, all 12: 59 to 96 s, 0.77 to 0.92 GB, sections 1 and 2 with no point missing. "Each stage's long route" ticks route_0 of every rally area. Stages already in `tracks/` show as Added and cannot be ticked. A stage is 0.4 to 0.9 GB (the footer says 0.6 GB each).
-- Run (`content::dirt::add`, started by `Form::start_run`, the Add's own run): one stage after the other into `<player folder>/tracks`, the Add's progress line (`Progress::subject` names "2 of 5: Greece, Ghymno 1, long forward"), Cancel (stops the stage running, nothing left of it; the rest are reported as not added), toast and Last import with Open in Stages. A stage that fails or is already there does not stop the others.
+- Run (`content::games`, started by `Form::start_run`, the Add's own run): one stage after the other into `<player folder>/tracks`, the Add's progress line (`Progress::subject` names "2 of 5: Greece, Ghymno 1, long forward"), Cancel (stops the stage running, nothing left of it; the rest are reported as not added), toast and Last import with Open in Stages. A stage that fails or is already there does not stop the others.
 - Picture: after each stage `preview::render` runs the `viewer` beside the launcher with the launcher's `child_env` (the game folders), about 15 s; no viewer, no picture (the card shows the driveline); a failure adds "(its picture couldn't be made)" to the line and the stage stays.
 - Checked 2026-11-27: `a_real_route_adds_and_lists` (`RBR_DIRT_RALLY`, with `RBR_VIEWER` and `RBR_DATA` also the picture): Ghymno 1 first half converts through the Add in 37 s with its picture and lists as a DiRT Rally import; `the_real_install_lists_every_rally_and_rallycross_route`; `--screenshot` `import-dirt-picker.png` (fixed listing) and `get-more-stages.png`. Not checked: a Windows install's layout, and the folder dialog on Windows or macOS (the launcher's own `job::pick_folder`).
 

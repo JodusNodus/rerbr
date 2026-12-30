@@ -1,7 +1,6 @@
-//! The preview picture of a converted stage, for the launcher's stage card: DiRT Rally's own menu pictures are not in
-//! the install, so the stage is rendered by ReRBR's `viewer` (`--camera --screenshot`) and written as the stage
-//! folder's `preview.png`, named in `track.ini`'s `splashscreen` (the Assetto Corsa importer's convention, so
-//! `rbr_render::stage_picture::btb_picture` finds it).
+//! The preview picture of a converted stage, for the launcher's stage card: the stage is rendered by ReRBR's `viewer`
+//! (`--camera --screenshot`) and written as the stage folder's `preview.png`, named in `track.ini`'s `splashscreen`
+//! (the Assetto Corsa importer's convention, so `rbr_render::stage_picture::btb_picture` finds it).
 //!
 //! The viewpoint ([`viewpoints`]) is chosen from `driveline.ini` alone: the tightest bend of the middle of the course
 //! (the second tightest on a reverse route, so a pair differs; the next one when the top third of the picture is near
@@ -153,11 +152,10 @@ fn judge(png: &Path, bend: &Bend) -> Result<(f64, f64), String> {
     Ok((dark as f64 / top.max(1) as f64, 1.0 - seen as f64 / bend.road.len().max(1) as f64))
 }
 
-/// The route's number from `dr-conversion.json` (`greece/ghymno_rally_01/route_1`): odd is the reverse.
-fn route_number(folder: &Path) -> Option<u32> {
-    let json: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(folder.join(crate::stage::CONVERSION_FILE)).ok()?).ok()?;
-    json["route"].as_str()?.rsplit("route_").next()?.parse().ok()
+/// The text `key` of a stage folder's conversion file: what its converter made it from.
+pub fn converted_from(folder: &Path, file: &str, key: &str) -> Option<String> {
+    let json: serde_json::Value = serde_json::from_slice(&std::fs::read(folder.join(file)).ok()?).ok()?;
+    json[key].as_str().map(str::to_owned)
 }
 
 /// Sets `track.ini`'s `splashscreen` to [`FILE`], leaving every other line as it is.
@@ -191,10 +189,12 @@ fn weather(ini: &str) -> Option<&str> {
 }
 
 /// Renders `folder`'s preview with `viewer` (maps from `maps`, the install's `Maps` folder), writes `<folder>/preview.png`
-/// and names it in `track.ini`; the picture's path. `scratch` holds the prepared stage and the first render, `env` is
-/// added to the viewer's environment (the launcher gives it the game folders it drives with).
+/// and names it in `track.ini`; the picture's path. A `reverse` starts at the second bend, so it does not show its
+/// forward's. `scratch` holds the prepared stage and the first render, `env` is added to the viewer's environment (the
+/// launcher gives it the game folders it drives with).
 pub fn render(
     folder: &Path,
+    reverse: bool,
     viewer: &Path,
     maps: &Path,
     scratch: &Path,
@@ -206,9 +206,8 @@ pub fn render(
     let bends = viewpoints(&driveline(&read("driveline.ini")?));
     let ini = read("track.ini")?;
     let _ = std::fs::remove_dir_all(scratch);
-    let stage = rbr_btb_writer::stage::prepare(folder, &scratch.join("prepared"), Some(maps))?;
-    // A reverse route starts at the second bend, so it does not show its forward's.
-    let first = usize::from(route_number(folder).is_some_and(|n| n % 2 == 1) && bends.len() > 1);
+    let stage = crate::stage::prepare(folder, &scratch.join("prepared"), Some(maps))?;
+    let first = usize::from(reverse && bends.len() > 1);
     let mut best: Option<(f64, PathBuf)> = None;
     for (n, bend) in bends.iter().skip(first).take(TRIES).enumerate() {
         let png = scratch.join(format!("try-{n}.png"));
@@ -227,6 +226,31 @@ pub fn render(
     std::fs::write(folder.join("track.ini"), name_in_ini(&ini)).map_err(|e| format!("track.ini: {e}"))?;
     let _ = std::fs::remove_dir_all(scratch);
     Ok(target)
+}
+
+/// [`render`] for a converter's command line: with the `viewer` beside the program and `$RBR_DATA/Maps` where none are
+/// given.
+pub fn render_here(
+    folder: &Path,
+    reverse: bool,
+    viewer: Option<&Path>,
+    maps: Option<&Path>,
+) -> Result<PathBuf, String> {
+    let viewer = match viewer {
+        Some(v) => v.to_owned(),
+        None => std::env::current_exe()
+            .map_err(|e| e.to_string())?
+            .with_file_name(format!("viewer{}", std::env::consts::EXE_SUFFIX)),
+    };
+    if !viewer.is_file() {
+        return Err(format!("no viewer at {}", viewer.display()));
+    }
+    let maps = match maps {
+        Some(m) => m.to_owned(),
+        None => std::env::var_os("RBR_DATA").map(|d| Path::new(&d).join("Maps")).ok_or("RBR_DATA is not set")?,
+    };
+    let scratch = std::env::temp_dir().join(format!("rerbr-preview-{}", std::process::id()));
+    render(folder, reverse, &viewer, &maps, &scratch, &[])
 }
 
 /// One screenshot of `stage` from `eye` looking at `target`, in `sky`, to `png`.

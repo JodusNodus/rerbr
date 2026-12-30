@@ -1,7 +1,8 @@
 //! The people a BTB stage author placed as scenery objects. A person is one
 //! visible object placement whose mesh is about as tall and narrow as someone
 //! standing. The material name words come from a survey of 159 stages
-//! (`examples/people_survey.rs`).
+//! (`examples/people_survey.rs`). A converted stage names its people instead
+//! ([`Figure`], `people.ini`, ours): they are drawn as our own figures.
 
 use crate::scene::place_point;
 
@@ -11,6 +12,46 @@ pub enum Role {
     Spectator,
     Marshal,
     Photographer,
+}
+
+/// The file of a stage folder that lists its [`Figure`]s.
+pub const FILE: &str = "people.ini";
+
+/// One person of a converted stage, for one of our own figures to stand in for.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Figure {
+    pub role: Role,
+    /// The feet, as `driveline.ini` has its points: height last.
+    pub position: [f64; 3],
+    /// Where it looks, on the plan.
+    pub facing: [f64; 2],
+}
+
+const ROLES: [(&str, Role); 3] =
+    [("spectator", Role::Spectator), ("marshal", Role::Marshal), ("photographer", Role::Photographer)];
+
+/// [`FILE`]'s text: a `K<i>` a person, its role, its feet and where it looks.
+pub fn figures_ini(figures: &[Figure]) -> String {
+    let mut text = format!("[PEOPLE]\ncount={}\n", figures.len());
+    for (i, Figure { role, position: [x, y, z], facing: [u, v] }) in figures.iter().enumerate() {
+        let role = ROLES.iter().find(|r| r.1 == *role).map_or("", |r| r.0);
+        text += &format!("K{i}={role}, {x:.3}, {y:.3}, {z:.3}, {u:.3}, {v:.3}\n");
+    }
+    text
+}
+
+/// Reads [`FILE`].
+pub fn figures(sections: &[rbr_formats::ini::Section]) -> Result<Vec<Figure>, String> {
+    let people = rbr_formats::ini::section(sections, "PEOPLE").ok_or("people.ini: no [PEOPLE]")?;
+    let count: usize = people.get("count").and_then(|v| v.parse().ok()).ok_or("people.ini: bad count")?;
+    let one = |i: usize| {
+        let mut values = people.get(&format!("K{i}"))?.split(',').map(str::trim);
+        let name = values.next()?;
+        let role = ROLES.iter().find(|r| r.0 == name)?.1;
+        let mut number = || values.next()?.parse::<f64>().ok().filter(|v| v.is_finite());
+        Some(Figure { role, position: [number()?, number()?, number()?], facing: [number()?, number()?] })
+    };
+    (0..count).map(|i| one(i).ok_or_else(|| format!("people.ini: bad K{i}"))).collect()
 }
 
 /// One standing person an author placed as a scenery object.
@@ -191,6 +232,16 @@ pub fn gather(mut members: Vec<Member>, reach: f32) -> Vec<Group> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_stage_lists_its_people_and_reads_them_back() {
+        let one = Figure { role: Role::Photographer, position: [12.5, -340.25, 8.], facing: [0., -1.] };
+        let two = Figure { role: Role::Spectator, position: [0., 0.5, -2.], ..one };
+        let read = |text: &str| figures(&rbr_formats::ini::sections(text));
+        assert_eq!(read(&figures_ini(&[one, two])), Ok(vec![one, two]));
+        assert!(read("[PEOPLE]\ncount=1\nK0=horse, 1, 2, 3, 0, 1\n").is_err());
+        assert!(read("[PEOPLE]\ncount=1\nK0=spectator, 1, nan, 3, 0, 1\n").is_err());
+    }
 
     #[test]
     fn role_names_the_people_materials() {

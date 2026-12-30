@@ -312,8 +312,8 @@ pub(super) struct DrawArgs {
 }
 
 /// The most draws of a frame that go into multi-draws (the size of [`Renderer::scene_args`]); the rest are drawn one
-/// by one.
-pub(super) const SCENE_ARGS: usize = 1 << 15;
+/// by one, which costs the CPU a call each. A view over a converted stage's valley takes 34,000.
+pub(super) const SCENE_ARGS: usize = 1 << 17;
 
 /// The buffer of a frame's multi-draw arguments, where the device can draw them: an indirect draw's first instance,
 /// which tells the car's meshes and the instanced ones' placements, is a feature.

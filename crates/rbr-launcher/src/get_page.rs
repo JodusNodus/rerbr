@@ -183,7 +183,7 @@ impl Form {
     /// The Get more modal, when open.
     pub fn get_more_modal(&mut self, ctx: &egui::Context) {
         let Some(what) = self.get_more else { return };
-        let (mut close, mut import, mut dirt) = (false, false, false);
+        let (mut close, mut import, mut game) = (false, false, None);
         let result = match what {
             GetMore::Cars => {
                 self.open_car_list();
@@ -235,7 +235,7 @@ impl Form {
                             kit::group_label(ui, "From ReRBR", None);
                             self.gallery_ui(ui, crate::official::Kind::Stage);
                             community(ui, STAGES_WHAT);
-                            dirt = self.dirt_card_ui(ui);
+                            game = self.game_cards_ui(ui);
                             ui.add_space(12.0);
                         }
                         sites_ui(ui, sites)
@@ -254,8 +254,8 @@ impl Form {
             self.page = Page::Import;
         }
         // Get more stays open when the folder dialog is cancelled.
-        let dirt = dirt && self.open_dirt();
-        if close || import || dirt || result.closed() {
+        let picking = game.is_some_and(|game| self.open_game(game));
+        if close || import || picking || result.closed() {
             self.get_more = None;
             self.gallery_closed(what);
             self.codriver_focus.clear();
@@ -285,9 +285,9 @@ impl Form {
                 }
                 self.supported_ui(ui);
                 ui.add_space(20.0);
-                kit::group_label(ui, "From a game you own", None);
-                if self.dirt_card_ui(ui) {
-                    self.open_dirt();
+                kit::group_label(ui, "From games you own", None);
+                if let Some(game) = self.game_cards_ui(ui) {
+                    self.open_game(game);
                 }
                 ui.add_space(10.0);
             });

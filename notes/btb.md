@@ -22,6 +22,8 @@ builders, `ksh` the collision meshes, `ids` the RSF stage ids, `xfile`/`xform` t
   `SpecularPower`/`SpecularColor` with decimal commas, texture paths (absolute author paths the game never reads).
 - `mat.ini` `[MAPS]` count and `[MAP<i>]` `data0..data15` rows of 16 cells (values fit `u8`).
 - `pacenotes.ini` `[PACENOTES]` count and `[P<i>]` type, distance, flag; five folders hold more `[P<i>]` than `count`.
+- `people.ini` `[PEOPLE]` (ReRBR's own file, converted stages only): `count` and `K<i>=role, x, y, z, u, v`, the role `spectator`, `marshal` or
+  `photographer`, the feet as `driveline.ini` has its points and where the figure looks on the plan (`rbr_btb::people`).
 - Numbers are written with the author's locale (`LODOut=2679,576`, `SpecularColor=0,4235294,...`), but the plugin
   reads them in the C locale (`FUN_10008bc0`): `colBox` and `sunDirection` with `sscanf("%f, %f, %f")`, `LODIn`,
   `LODOut` and `distance` with `sscanf("%f")`, so commas separate: `colBox=0,15, 1, 0,15` is (0, 15, 1)
@@ -158,6 +160,9 @@ stage, Sagen Sweden 2012 the slowest). `rbr_rx.dll` addresses are RVAs from the 
 - A converted stage (any `CollisionOnly` object) writes a cell that would wrap with each distinct (position, UV) once,
   in first-occurrence order, up to 65536 (about six times the faces of a shared mesh); the loader uses only the
   vertices' address. `col.rs` unit test; the 19 caches stay byte-identical.
+- A converted stage's region whose child holds more distinct corners than that is split further instead (`Node::settle`);
+  where one half of such a region is a leaf (stray triangles far off) the node becomes its other half, since no cell
+  holds a leaf's faces. Other stages keep the plugin's regions. Thizy converts whole at 637 cells, largest 45,978.
 - Map index (0x10021fa0): the mesh's first material name -> its `materials.ini` section -> the base name of `diffuseTexture`
   -> the first `mat.ini` `[MAP<i>]` whose `texture=` base name matches (case-insensitive). The material has no texture
   when `Textures.zip` lacks the file (Kuri Bush 1 `OBJ_RALLY`, Mattila `Blank_255_255_2555`) or it is a `.png` (Olocau
@@ -423,6 +428,12 @@ Evidence: the reverse-engineering report of `rbr_rx.dll` (Q2). Code: `rbr_btb::s
   `1,1`; `stage::Light`, `mode.tint`, `own_light`). The plain path takes their mean. Retail stages have no key.
 - `ReRbrBumpUv=1` (ReRBR's own, with `ReRbrEffect`): the normal map reads the mesh's second UV set (`scene::Material::bump_uv`;
   an `FVFData` block, `XMesh::uvs2`), for per-tile meshes whose UV set 0 is the tile texture's.
+- `ReRbrOneSided=1` (ReRBR's own; `scene::Material::one_sided`, `DrawState::cull_back`): the faces are not seen from behind.
+  The Assetto Corsa Rally import writes it for every material its game draws so: some of its walls hold each face twice, once
+  a side, and drawn from both sides the wrong one's light shows. The plugin draws both sides.
+- `ReRbrMeasured=1` (ReRBR's own; `scene::Material::measured`, `DrawState::measured`, `mode.tint.w`): the textures hold the
+  surfaces' real reflectance, and `albedo_remap`, for textures painted for a dim baked light, leaves them. The Assetto Corsa
+  Rally import writes it everywhere: with the easing a grey road line (0.31) was drawn darker than its road (0.22).
 - `ReRbrSheen=<roughness>[,<strength>]` (ReRBR's own, with `ReRbrEffect`; decimal points): the material's dry road sheen
   (`scene::Material::sheen`, `Surface::sheen`), strength 0 to 1 the share of the way from the diffuse (1 physical, as the
   retail roads); without one `LEGACY_SHEEN_STRENGTH` 0.1, what the AC import wrote before the key carried it (user
@@ -433,7 +444,8 @@ Evidence: the reverse-engineering report of `rbr_rx.dll` (Q2). Code: `rbr_btb::s
   (`scene::Material::water`, `water_flowing` in `water.wgsl`, with its reflections), in place of the section's textures, which
   a ReRBR without the key draws. The pair is UV set 0's scroll in coordinates a second (`0.0,0.0` still water); UV set 2's u
   is 0 at the shore, where the water fades out, and 1 in open water. Draw only: what a wheel meets is the collision
-  surface under it (157, `Water_Surface`, splashes). The Playground's river and pool use it.
+  surface under it (157, `Water_Surface`, splashes). The Playground's river and pool and
+  Assetto Corsa Rally's streams (still: which way they flow is not read) use it.
 - `ReRbrLayerDiffuse`, `ReRbrLayerMask` (file names), `ReRbrLayerDetail=a,b,c,d` (four names), `ReRbrLayerScale=` (eight numbers, the
   `(u, v)` multiplier of each detail, decimal points), `ReRbrLayerMagic=` and, for details in world space,
   `ReRbrLayerWorld=ox,oz` (ReRBR's own, with `ReRbrEffect`; `scene::Layers`, `stage::Layers`, `layered` in `shader.wgsl`): an Assetto Corsa
@@ -441,12 +453,17 @@ Evidence: the reverse-engineering report of `rbr_rx.dll` (Q2). Code: `rbr_btb::s
   values, the diffuse and mask at `uv0`, each detail at AC's world `(x, z) * scale` (`x` = stage x + `ox`, `z` = -(stage z +
   `oz`)) or, without `ReRbrLayerWorld`, at `uv0 * scale`. `diffuseTexture` stays the bake of the same sum (the first texture:
   the grass and ground detail read it; a reader without these keys draws it). Ignored unless every file is in `Textures.zip`.
-- `ReRbrLayerUv=1` (ReRBR's own, with the `ReRbrLayer*` keys; `scene::Layers::uv`, `stage::Layers::uv`): the layers on their own coordinates, DiRT Rally's
-  terrain. The diffuse stays at `uv0` (an atlas), each detail reads the mesh's UV set 1 times its `ReRbrLayerScale` pair, and the weights are the
-  vertex's, not a mask (no `ReRbrLayerMask`): UV set 2 holds the second and third layers' `(u, v)`, set 3 the fourth's `u`, and the colour is the chain
-  `mix(mix(mix(L1, L2, R), L3, G), L4, B)`. Written as one `FVFData` block of three sets (`rbr_btb_writer::mesh::XMesh::more`). The vertex's
-  `uv1` and `specular` carry them (`Plan::layer_uv`), and the renderer's near-ground detail and steep-bank replacement are off on such draws (the layered colour is the
-  look there). A mesh without the sets draws plain. Layer coordinates are shifted per tile by whole units that keep every layer's tiling (`f32` at kilometres).
+- `ReRbrLayerUv=1` (ReRBR's own, with the `ReRbrLayer*` keys; `scene::Layers::uv`, `stage::Layers::uv`): the mesh carries the layers' own coordinates in
+  UV set 1. A detail without `ReRbrLayerWorld` reads them times its `ReRbrLayerScale` pair; the diffuse and a mask stay at `uv0`. Without
+  `ReRbrLayerMask` (allowed only with this key) the weights are the vertex's: UV set 2 holds the second and third layers' `(u, v)`, set 3 the
+  fourth's `u`, and the colour is the chain `mix(mix(mix(L1, L2, R), L3, G), L4, B)` (DiRT Rally's terrain). So a mask goes with either place,
+  and so do the vertex's weights. Written as one `FVFData` block of three sets (`rbr_btb_writer::mesh::XMesh::more`); the vertex's `uv1` and
+  `specular` carry them (`Plan::layer_uv`). A mesh without the sets draws plain. Layer coordinates are shifted per tile by whole units that keep
+  every layer's tiling (`f32` at kilometres).
+- `ReRbrLayerRise=C2,C3,C4` (ReRBR's own; `scene::Layers::rise`, `stage::Layers::rise`, `mode.layer.z` 3, `layer_risen` in `shader.wgsl`): each layer
+  lies over those before it where its height rises over its paint, `w = sat(lerp(-C, C+1, sat(2a - 1 + h)))`, in the same chain. The paint `a` is
+  the weights above (the mask's G, B and A), the height `h` the detail's alpha, the second's times the first's; `C` is the layer's contrast.
+  Assetto Corsa Rally's painted meadows, rocks, verges and gravel roads (`notes/acr.md`, "Materials").
 - `ReRbrLayerBlend=S` (ReRBR's own, with `ReRbrLayerUv=1`; `scene::Layers::blend`, `stage::Layers::blend`, `mode.layer.zw`): DiRT Rally's road blend with
   `DetailBlendScale` `S`. The second and third details carry their blend (height) maps in the alpha, read at the layer's own uv, and the weights R and G
   become `a = sat(1-R)`, `t = sat((h2-a)/(sat(a+S)-a))`, `R' = t²(3-2t)` and `G' = h3*G`, then the same chain. A material without the key is drawn as before.

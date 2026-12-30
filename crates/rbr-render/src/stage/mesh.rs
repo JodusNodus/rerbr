@@ -156,6 +156,17 @@ impl Lod {
             Lod::Band { near, far } => distance >= f32::from(near) && distance < f32::from(far),
         }
     }
+
+    /// The distances it shows between: at none outside them ([`Lod::shows`] tells the ends).
+    pub fn range(self) -> (f32, f32) {
+        match self {
+            Lod::Always => (0.0, f32::INFINITY),
+            Lod::Near => (0.0, LOD_DISTANCE),
+            Lod::Far => (LOD_DISTANCE - LOD_BAND, f32::INFINITY),
+            Lod::Close => (0.0, CLOSE_DISTANCE),
+            Lod::Band { near, far } => (f32::from(near), f32::from(far)),
+        }
+    }
 }
 
 /// The render state of one draw. Each field's source is noted where it is set.
@@ -176,6 +187,8 @@ pub struct DrawState {
     /// A BTB material the stage's grass grows on (`ReRbrGrass`, [`crate::grass`]), at its profile (0 the stage's, `n`
     /// its `n`th, `rbr_btb::track::GrassFx::profiles`); `None` elsewhere.
     pub grass: Option<u8>,
+    /// Its textures hold the surfaces' real reflectance (`ReRbrMeasured`): `albedo_remap` leaves them.
+    pub measured: bool,
     /// Cull back faces (`D3DCULL_CCW`).
     pub cull_back: bool,
     /// Alpha blended over the frame.
@@ -200,6 +213,7 @@ impl Default for DrawState {
             mip_bias: false,
             ground: false,
             grass: None,
+            measured: false,
             cull_back: false,
             blend: false,
             depth_write: true,
@@ -246,16 +260,18 @@ pub struct Surface {
 #[derive(Debug, Clone, Copy)]
 pub struct Layers {
     pub diffuse: TextureRef,
-    pub mask: TextureRef,
+    /// `None`: the weights are the vertex's, in `specular`.
+    pub mask: Option<TextureRef>,
     pub details: [TextureRef; 4],
-    /// Details at the world position (else at `uv0`).
+    /// Details at the world position, else at `uv1` (`uv`, `rbr_btb::scene::Layers::uv`) or `uv0`.
     pub world: bool,
-    /// The details at `uv1` and the weights in `specular` (`rbr_btb::scene::Layers::uv`; the diffuse at `uv0`, no mask).
     pub uv: bool,
     /// `rbr_btb::scene::Layers::blend`: DiRT Rally's road blend with this `DetailBlendScale`.
     pub blend: Option<f32>,
     /// `rbr_btb::scene::Layers::height`: materials mixed by their heights over a band, tinted by the diffuse.
     pub height: Option<[f32; 2]>,
+    /// `rbr_btb::scene::Layers::rise`: each layer over those before it where its height rises over its paint.
+    pub rise: Option<[f32; 3]>,
     pub magic: f32,
     /// Each detail's `(u, v)` multiplier.
     pub scale: [[f32; 2]; 4],
@@ -264,16 +280,23 @@ pub struct Layers {
 }
 
 impl Layers {
+    /// The diffuse, the mask (the diffuse again where there is none: it is not read) and the details.
+    pub fn textures(&self) -> [TextureRef; 6] {
+        let [a, b, c, d] = self.details;
+        [self.diffuse, self.mask.unwrap_or(self.diffuse), a, b, c, d]
+    }
+
     #[allow(clippy::type_complexity)]
-    fn bits(&self) -> ([TextureRef; 6], [bool; 2], [u32; 17], Option<u32>, Option<[u32; 2]>) {
+    fn bits(&self) -> ([TextureRef; 6], [bool; 3], [u32; 17], Option<u32>, Option<[u32; 2]>, Option<[u32; 3]>) {
         let numbers = std::iter::once(self.magic).chain(self.scale.iter().chain(&self.offset).flatten().copied());
         let mut bits = [0; 17];
         for (slot, number) in bits.iter_mut().zip(numbers) {
             *slot = number.to_bits();
         }
-        let [a, b, c, d] = self.details;
         let height = self.height.map(|h| h.map(f32::to_bits));
-        ([self.diffuse, self.mask, a, b, c, d], [self.world, self.uv], bits, self.blend.map(f32::to_bits), height)
+        let rise = self.rise.map(|r| r.map(f32::to_bits));
+        let blend = self.blend.map(f32::to_bits);
+        (self.textures(), [self.world, self.uv, self.mask.is_some()], bits, blend, height, rise)
     }
 }
 
@@ -929,6 +952,18 @@ fn f32_at(bytes: &[u8], at: usize) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The main view leaves out what lies outside the range without a look at its draws: one that showed there would be gone.
+    #[test]
+    fn a_level_shows_nowhere_outside_its_range() {
+        for lod in [Lod::Always, Lod::Near, Lod::Far, Lod::Close, Lod::Band { near: 120, far: 340 }] {
+            let (near, far) = lod.range();
+            for distance in (0..4000).map(|d| d as f32 * 0.5) {
+                assert!(!lod.shows(distance) || (near..=far).contains(&distance), "{lod:?} at {distance}");
+            }
+            assert!(lod.shows(near + 1.0), "{lod:?} not from {near}");
+        }
+    }
 
     #[test]
     fn start_pose_reads_position_and_rotation() {

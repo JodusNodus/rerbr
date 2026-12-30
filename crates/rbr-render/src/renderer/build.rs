@@ -2,6 +2,7 @@
 
 use super::enhance::{AntiAliasing, CockpitLighting, Detail, Enhance, ReflectionScale};
 use super::gpu::Gpu;
+use super::mesh_grid::MeshGrid;
 use super::meshes::mesh_bounds;
 use super::meshes::{transformed_vertices, GpuDraw, GpuMesh, InteractiveGpu, Packing};
 use super::pipelines::{cutout, layouts, prepassed, Context, DrawPass, PipelineKey, Pool, VERTEX_ENTRY};
@@ -539,14 +540,17 @@ impl Renderer {
         let ambient = models.and_then(|m| m.finish(&device, &stage.placed, &mut buffers, &mut meshes, &placed_storage));
         pipelines.finish();
         rbr_btb::phases::mark("gpu: mesh prepare, buffer upload, pipelines");
+        let mut mesh_grid = MeshGrid::default();
+        mesh_grid.refresh(&meshes);
         let ground_light = {
             let start = std::time::Instant::now();
-            let tiles = occlusion::bake(&device, &queue, &texture_layout, &meshes, &buffers, &stage.driveline);
+            let still = (&meshes[..], &mesh_grid);
+            let tiles = occlusion::bake(&device, &queue, &texture_layout, still, &buffers, &stage.driveline);
             let _ = device.poll(wgpu::PollType::wait_indefinitely());
             eprintln!("sky occlusion: {tiles} tiles in {:.1} s", start.elapsed().as_secs_f32());
             rbr_btb::phases::mark("bake: sky occlusion");
             let toward = -stage.atmosphere.sun_direction;
-            bounce::bake(&device, &queue, &texture_layout, &meshes, &buffers, &ground_light, toward);
+            bounce::bake(&device, &queue, &texture_layout, still, &buffers, &ground_light, toward);
             rbr_btb::phases::mark("bake: bounce");
             if let Some(ambient) = ambient {
                 ambient.apply(&device, &queue, &mut buffers);
@@ -685,7 +689,7 @@ impl Renderer {
             cabin_sun: None,
             car_body: None,
             parts: Default::default(),
-            mesh_grid: Default::default(),
+            mesh_grid,
             cabin_mask: None,
             // A stage drawn without a car is seen from outside one (the car's draw sets it by its view).
             outside_view: true,

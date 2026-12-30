@@ -234,6 +234,7 @@ impl Characters {
             eprintln!("characters: no retail items ({e})");
             Loaded::empty()
         });
+        loaded.stand_in(&stage.figures);
         let road: Vec<Vec3> =
             driveline.iter().map(|r| Vec3::new(r.vectors[0].x, r.vectors[0].z, r.vectors[0].y)).collect();
         let mut minds = crowd::spawn(&mut loaded, data, stage, (probe.as_deref(), &posts, &road), options.winter);
