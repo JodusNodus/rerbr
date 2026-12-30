@@ -2581,6 +2581,9 @@ fn a_school_lesson_runs_on_the_physical_car_to_its_verdict() {
         let fiesta = Fiesta { school: Some(lesson), aids: true, ..Fiesta::default() };
         with_fiesta_live(fiesta, None, None, move |live| {
             assert_eq!(live.car().launch, rbr_recording::car::Launch::Off, "no countdown at school");
+            let temperatures = |live: &Live| live.car().wheels.map(|w| w.tyre.tread - rbr_recording::car::KELVIN);
+            let start = temperatures(live);
+            assert!(start.iter().all(|&t| (t - rerbr_tyre_model::tread::START_C).abs() < 0.01), "{start:?}");
             let end = drive_lesson(live, lesson, 60_000);
             eprintln!("lesson {lesson}: {}", end.line());
             assert_eq!(end.state, State::Ended, "lesson {lesson} ended in {} steps", end.steps);
@@ -2589,6 +2592,8 @@ fn a_school_lesson_runs_on_the_physical_car_to_its_verdict() {
                 "lesson {lesson} passes: {}",
                 end.line()
             );
+            live.restart();
+            assert_eq!(temperatures(live), start, "lesson restart changed the initial tyre temperatures");
         });
     }
 }

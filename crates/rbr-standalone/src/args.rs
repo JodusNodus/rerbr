@@ -231,7 +231,7 @@ Car
                       NGP's headGasketDurability
   --air-temp, --road-temp
                       physical: the air's temperature in degrees C, 20 unless given, and the road's, 10 over the air's
-  --tyre-temp         physical: what the tyres start at, 35 unless given, 60 in a lesson, never under the air's
+  --tyre-temp         physical: tyre warmer setting in °C, default and maximum 35. Tyres start at least as warm as the air
   --tyre-wear         physical: the shares (0 to 1) of the treads worn off at the start, 0 unless given
 
 Race

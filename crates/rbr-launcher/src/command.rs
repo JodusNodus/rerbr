@@ -1608,17 +1608,28 @@ mod tests {
     /// told follows the start, never under the air's.
     #[test]
     fn the_soft_tyre_and_the_flags_follow_the_temperatures() {
-        let picks = [(60, 33), (60, 54), (60, 15), (35, 47), (0, 15)].map(|(start, road)| soft_grips(start, road));
-        assert_eq!(picks, [false, false, true, true, true]);
+        let picks = [(35, 55), (35, 47), (0, 15)].map(|(start, road)| soft_grips(start, road));
+        assert_eq!(picks, [false, true, true]);
         // Medium to soft and hard to soft on a cool dry road only; damp, wet and snow tyres stay.
         assert_eq!([0, 1, 2, 3, 4, 5, 6].map(|tyre| tyre_by_temperature(tyre, 35, 33)), [1, 1, 2, 4, 4, 5, 6]);
         assert_eq!([0, 3].map(|tyre| tyre_by_temperature(tyre, 35, 55)), [0, 3]);
         let args = |air, start| temperature_args(Some([air, air + 12]), start).join(" ");
         assert_eq!(args(14, TyreStart::Cold), "--air-temp 14 --road-temp 26 --tyre-temp 14");
         assert_eq!(args(14, TyreStart::Heated), "--air-temp 14 --road-temp 26 --tyre-temp 35");
-        assert_eq!(args(14, TyreStart::Preheated), "--air-temp 14 --road-temp 26 --tyre-temp 60");
         assert_eq!(args(38, TyreStart::Heated), "--air-temp 38 --road-temp 50 --tyre-temp 38");
         assert!(temperature_args(None, TyreStart::Heated).is_empty());
+    }
+
+    #[test]
+    fn old_preheated_settings_use_the_same_warmers_for_auto_and_the_drive() {
+        let cold = Settings::parse("[launcher]\ntyre_start = cold\n");
+        let migrated = cold.read("[launcher]\ntyre_start = preheated\n");
+        assert!(migrated.to_text().lines().any(|line| line == "tyre_start = heated"));
+        let start = migrated.road.tyre_start;
+        // On this road the old hotter start selected the medium tyre. A rally start needs the soft.
+        assert_eq!(tyre_by_temperature(0, start.celsius(30), 37), 1);
+        assert_eq!(temperature_args(Some([30, 37]), start).join(" "), "--air-temp 30 --road-temp 37 --tyre-temp 35");
+        assert_eq!(migrated.read("[launcher]\ntyre_start = cold\n").road.tyre_start.celsius(14), 14);
     }
 
     /// The Time of day reaches a quick race's viewer (which gives the start board its clock), and not a championship stage (`launch_args`,

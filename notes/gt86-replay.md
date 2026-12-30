@@ -233,8 +233,8 @@ Stage checks at 7 ms, Safe damage, seed 79, new tyres on the car’s usual set, 
 30 °C road and 35 °C start. Per car, three starts 10 kPa apart on both axles on dry and wet
 RSF 504 (kinds 0 and 2) and dry gravel 345 (kind 3). Also checked other 037 splits, the
 Volvo at 200 dry and a slower wet Volvo. The chosen starts are front/rear gauge kPa.
-Dry finish is the axle means. Circuit uses the tarmac setup's pressures. Snow retains
-its existing values.
+Dry finish is the axle means. Circuit uses the tarmac setup's pressures. Snow retained
+its existing values in 0.1.65. See the [cooler stage comparison](#cold-and-35-c-starts) for the next revision.
 
 | Car | Tarmac start | Dry finish | Gravel start |
 | --- | ---: | ---: | ---: |
@@ -279,6 +279,55 @@ The lateral peak is a separate 12 s steering ramp at the same rate of simulation
 504. Braking distances from 100 km/h differed by under 0.11 m across the table.
 The old run also used a different spring calibration. The measurements do not establish
 what caused the driver's impression of a loose car.
+
+### Cold and 35 °C starts
+
+Physical 0.1.66, nine cars on their usual sets. Same step, seed and damage as above,
+10 °C air, 13 °C road. Pro used soft on dry roads and Classic its single dry compound.
+Pressure at the line was the same after either start. Below are front/rear gauge kPa
+for the chosen setups and the axle means at the finish on dry RSF 504.
+
+| Car | Tarmac and Circuit | Cold finish | 35 °C finish | Gravel | Snow |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Alpine A110 | 190/180 | 198/191 | 184/177 | 200/200 | 210/210 |
+| Saxo | 170/170 | 186/179 | 173/167 | 170/190 | 200/210 |
+| Escort Mk II | 190/190 | 202/202 | 189/188 | 190/190 | 190/190 |
+| Sierra | 180/180 | 193/191 | 180/179 | 200/200 | 210/210 |
+| 037 | 190/190 | 200/201 | 187/188 | 190/200 | 200/210 |
+| 205 T16 E2 | 180/200 | 191/212 | 178/199 | 200/220 | 200/220 |
+| Fabia | 180/180 | 194/190 | 182/178 | 200/200 | 210/210 |
+| Volvo 242 | 180/180 | 192/193 | 179/179 | 200/210 | 200/200 |
+| Golf | 190/170 | 207/177 | 193/165 | 210/190 | 210/190 |
+
+All 60 dry and 79 of 80 wet 504 runs finished. The pilot got stuck on the wet road at
+3.1 km in the Sierra at 170/170. All 44 wet runs limited to 20 m/s finished. No cuts on
+tarmac or in 36 partial runs on gravel 345 (364 s). Small time differences and scenery
+contacts limit the comparison. The defaults are estimates shared across weather conditions.
+
+The [Pirelli P7 Corsa Classic guide, p. 8](https://reifen-technik.eu/wp-content/uploads/2020/02/P7CorsaClassic_EN.pdf#page=8)
+lists dry starts of 170/160 for the Escort and 180/160 for the 037 with 210/210 at the
+finish. At those starts after 35 °C warmers both finished near 159 rear in the dry and
+152 on the wet tyre at the lower pace. Our sizes and heat gain differ. Keep 190/190.
+The [Saxo manual, p. 173](https://lr-competition.fr/wp-content/docs/saxo-super1600.pdf#page=173)
+gives 160 dry and 170 wet. At 170 the peak pinch ratio on dry 504 from 35 °C fell
+from 0.42 to 0.27. The Sierra at 180 retained its braking distance within 0.03 m of
+190 on the dry pad at 35 °C and reduced the [severe landing count](#rim-strikes) from two to zero.
+
+On the Alpine's equal-width Classic tyres, 190/180 gave less peak sideslip than 180/180
+in all 22 pairs with steady entry. Dry pad, 720 Hz, `lift-in-turn` at 75, 80 and 85 km/h,
+8–12% lock in 1% steps, both starts. Median reduction over the first four seconds was
+0.30°. At 80 km/h and 10% lock from 35 °C it fell from 52.3° to 4.1°, an outlier near
+the limit. Spin flags fell from seven to three of 15 warm trials, all with unstable
+entry. No spins from Cold. In the separate dry steering ramp from 35 °C the peak fell
+from 1.138 to 1.133 g. This is a handling estimate for our car.
+
+Snow holds one pressure unless damaged. On 615 at −6 °C air and −4 °C road, nine cuts in
+28 partial runs at normal pilot pace clustered at the same obstacle. None in 28 runs at a
+20 m/s limit. Compare 238 s and 336 s respectively. In the matched landings, reducing
+pressure by 10 kPa on the Saxo and Volvo left the nominal Realistic crossing counts at
+19 and 38 of 56. The Golf went from 31 to 32 at 210/190 with the same first crossing
+at 1.40 m. All three kept their severe counts. The Alpine, Sierra and Fabia had fewer
+nominal crossings at 210 than at 200. Snow settings are estimates of running pressure.
 
 ### Playable pressure trial
 

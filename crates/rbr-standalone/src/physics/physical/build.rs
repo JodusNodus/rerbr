@@ -276,15 +276,16 @@ mod tests {
         crate::boot::Race { surface: "tarmac", ..race }
     }
 
-    /// The car starts, and restarts, on tyres at the race's tyre temperature, 35 °C unless given and never colder than
-    /// its air, as worn as the race says.
+    /// Old commands cannot overheat a start and the warmer limit cannot cool a tyre
+    /// below ambient. A fresh set restores this temperature and the specified wear.
     #[test]
     fn the_race_sets_the_tyres_start_temperature_and_wear() {
         let Some(spec) = checks_spec() else { return };
         let race = tarmac_race();
-        let preheated = crate::boot::Race { tyre_temp: 60.0, ..race.clone() };
-        let hot_day = crate::boot::Race { air_temp: 38.0, tyre_wear: [0.5, 0.25, 0.125, 0.0], ..race.clone() };
-        for (race, want) in [(race, 35.0), (preheated, 60.0), (hot_day, 38.0)] {
+        let cold = crate::boot::Race { tyre_temp: -5.0, air_temp: 8.0, ..race.clone() };
+        let legacy = crate::boot::Race { tyre_temp: 60.0, ..race.clone() };
+        let hot_day = crate::boot::Race { air_temp: 38.0, tyre_wear: [0.5, 0.25, 0.125, 0.0], ..legacy.clone() };
+        for (race, want) in [(race, 35.0), (cold, 8.0), (legacy, 35.0), (hot_day, 38.0)] {
             let mut car = build(&race, &RaceCar { spec: spec.clone() }, "curve").unwrap();
             for _ in 0..2 {
                 for (tread, worn) in car.tread_reports().into_iter().zip(race.tyre_wear) {
