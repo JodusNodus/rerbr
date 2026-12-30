@@ -167,6 +167,10 @@ pub struct Engine {
     /// throttle independently of the inlet area imported from a simulator.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub cable_throttle: Vec<Butterfly>,
+    /// Bore diameter in metres of the cable-operated butterfly on each cylinder's own runner, where no plenum lies between
+    /// the throttles and the inlet valves. In place of `cable_throttle`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runner_throttle_bore: Option<f64>,
     /// The share of full torque kept while a shift cut runs, dimensionless (0..1): the cut drops the rest.
     #[serde(default)]
     pub torque_cut: Option<f64>,

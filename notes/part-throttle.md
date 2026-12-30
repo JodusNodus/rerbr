@@ -1,6 +1,6 @@
 # Part throttle in Physical
 
-Physical 0.1.62–0.1.66, 2026-12-30. **Keep the nonlinear air path. Confidence in any one car's pedal travel
+Physical 0.1.62–0.1.68, 2026-12-30. **Keep the nonlinear air path. Confidence in any one car's pedal travel
 is low.** Three things can make a car pull hard on a small input. The linkage or ECU can open the
 plate quickly, that opening can already pass most of the air at low rpm, and the engine can make too
 much torque for the measured pressure. A full-power curve alone cannot separate them.
@@ -8,11 +8,12 @@ much torque for the measured pressure. A full-power curve alone cannot separate 
 ## Decisions for the nine ReRBR cars
 
 **Keep the three cable updates. No further pedal remap is justified by these data.** Two
-model limitations stand out. The 2001 Saxo has four throttles where Physical selects one. The Fabia
+model limitations stood out. The 2001 Saxo has four throttles where Physical selected one. The Fabia
 changes retard and boost abruptly on either side of 10% pedal. Correcting either by changing the
-pedal curve would hide the cause.
+pedal curve would hide the cause. Since 0.1.68 the Saxo, Escort and Alpine have
+[their own runners](#individual-throttles-since-0168).
 
-Physical 0.1.66 (`80467cf02`), car specs `e5a8aae`. The table uses **30% pedal** throughout.
+Physical 0.1.66 (`80467cf02`), car specs `e5a8aae`. The Saxo, Escort, Alpine and 037 are at 0.1.68. The table uses **30% pedal** throughout.
 The first two numbers are simulated crank N·m at 4000 rpm [on the bench](#what-the-cars-do).
 The last two are km/h **added over continued coasting** in one second in third, from the indicated
 rpm. In `rerbr-cars` run `target/release/examples/pedal_response --road --full-approach` on each
@@ -26,10 +27,10 @@ reapply as the car crosses the target. Each car has its own gearing and time off
 | Volvo 242 VOC | 85.1 | 71.3 | 5.86 | 4.01 | Keep the 54 mm drum and rod estimate. The near-stop check supports progression. |
 | Fabia R5 evo | 150.6 | 190.4 | 9.02 | 6.96 | Retain the stage map. Reject both the taper and a two-tick activation rule. |
 | 205 T16 Evo 2 | 148.2 | 145.1 | 9.49 | 7.60 | Keep the fallback until inlet regulation is represented. Reject the bore-only change. |
-| Rally 037 Evo 1 | 171.0 | 164.5 | 12.43 | 9.62 | Keep the blower implicit in the torque curve. A slide alone cannot represent bypass flow. |
-| Saxo Super 1600 | 117.0 | 111.5 | 11.75 | 11.34 | Reject the single inlet as a description of 2001 hardware. Retain it only as a numerical fallback. |
-| Escort RS1800 | 133.8 | 128.8 | 9.63 | 9.94 | Prefer 48 mm as hardware evidence. The effective opening needs the runner and linkage together. |
-| Alpine A110 | 120.5 | 116.8 | 12.18 | 11.97 | Retain the four 45 mm estimate. The separate 38 mm chokes cannot set pedal travel. |
+| Rally 037 Evo 1 | 137.2 | 130.9 | 10.23 | 9.10 | Keep the blower implicit in the torque curve. A slide alone cannot represent bypass flow. Its class still gives it a throttle per cylinder. |
+| Saxo Super 1600 | 107.6 | 104.7 | 11.16 | 10.90 | Four 47.5 mm throttles, each on its own runner. The 34 mm restrictions are left out. |
+| Escort RS1800 | 113.2 | 107.1 | 8.65 | 8.96 | Four 48 mm throttles, each on its own runner. Direct travel is a guess. |
+| Alpine A110 | 96.9 | 92.1 | 10.53 | 10.13 | Four 45 mm throttles, each on its own runner. Direct travel is a guess. |
 
 Removing only `engine.cable_throttle` in copies with the **same current setup** gives 8.17,
 7.49 and 4.73 km/h at 5000 rpm on the Sierra, Golf and Volvo. The changes are +2.35, −2.08
@@ -37,6 +38,44 @@ and −0.72 km/h. Maximum held full-pedal difference across speeds is 0.38 N·m.
 [sampling checks](#sensitivity-to-the-same-curve-sampled-differently) on current specs move
 30% and full torque by at most 1.09 and 1.58 N·m. The larger sensitivity on imports remains
 a calibration problem. It cannot explain these three changes.
+
+### Individual throttles since 0.1.68
+
+[The model](engine-model.md#individual-throttles) lets each cylinder draw through its own throttle during its intake
+stroke and moves the shafts straight with the pedal. **Light pedal pulls more than before and the middle of the pedal less.** Full
+pedal is the same. Held crank torque in N·m from closed, before → after, at the bores above.
+
+| Car | 4000 rpm, 10% | 20% | 30% | 50% | 6000 rpm, 10% | 30% | 50% |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Saxo | 18 → 43 | 75 → 75 | 117 → 108 | 142 → 138 | −6 → 43 | 87 → 94 | 159 → 150 |
+| Escort | −1 → 44 | 66 → 77 | 134 → 113 | 162 → 152 | −22 → 48 | 106 → 105 | 216 → 172 |
+| Alpine | −1 → 39 | 59 → 66 | 121 → 97 | 145 → 134 | −17 → 35 | 96 → 79 | 158 → 129 |
+| 037 | −5 → 68 | 60 → 98 | 171 → 137 | 253 → 212 | −27 → 40 | 101 → 109 | 246 → 177 |
+
+- The Saxo went from one inlet of 1800 mm² to four throttles, the others from `pedal^1.6`. The 0.1.66 pickup figures
+  in the table above were 11.75 / 11.34 (Saxo), 9.63 / 9.94 (Escort), 12.18 / 11.97 (Alpine) and 12.43 / 9.62 (037) km/h.
+- No ramp of [the sweep](#picking-up-the-pedal-in-our-cars) or on the road loses force while pressing, before or after. The
+  Saxo's fuel still returns in one step just above 2% pedal. In the slow sweep the step grew from 36 to 46 N·m.
+- **The 037 moves without better evidence.** Its class gives it a throttle per cylinder. The car has two slides before a shared
+  plenum and a blower, so neither the old nor the new light pedal describes it. It waits for [its own intake](#the-other-six-cars).
+- Of the 102 RSF packs 19 without a turbo and with a throttle per cylinder move, the other 83 keep every figure. At 4000 rpm the
+  median share of full torque at 10, 20, 30 and 50% pedal goes from −2, 28, 72 and 97% to 25, 38, 56 and 85%. Full pedal
+  moves by at most 0.06 N·m and torque never falls as the pedal opens.
+
+#### Individual throttles against the race logs
+
+[The comparison](../harness/runner_check.py) sets the live engine against the [eight Revs files](#individual-throttles-and-restrictions-in-series),
+the recorded linkage as shaft travel. Mean absolute error in share of a full pull at 0.4 g and ±250 rpm.
+
+| Car | Windows | 0.1.66 | 0.1.68 | 12–20% open | 20–30% | 30–45% | 45–60% | 60–80% |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Corvette Grand Sport, 8 × 58 mm | 274 | .173 | .088 | .038 | .041 | .032 | .123 | .097 |
+| Ferrari 250 LM, 12 × 38 mm | 73 | .129 | .066 | .131 | .043 | .019 | .023 | .025 |
+
+Every band improved on both cars. What is left has a sign: the Corvette pulls less than ours from 45 to 80% (.69 against .81
+and .83 against .93) and the Ferrari less at 12–20% (.20 against .33). The same logs led to
+this choice of pulses and travel, so they are no independent proof, and they never saw the pedal. The bands' windows overlap
+and some hold two runs.
 
 ### What distinguishes the cable estimates
 
@@ -101,12 +140,12 @@ pulses to the current progressive law hurts the Ferrari. The same change helps t
 overall but hurts it between 20 and 45% linkage. A universal correction on top of the current
 linkage would therefore be a poor choice.
 
-[The comparison](../harness/runner_check.py) uses the [eight Revs files](#individual-throttles-and-restrictions-in-series)
+The comparison (`harness/runner_check.py` at `95f84b417`) uses the [eight Revs files](#individual-throttles-and-restrictions-in-series)
 and the existing replay specs, including their default cylinder count. Use 12 × 38 mm total
 area for the Ferrari, 8 × 58 mm for the Corvette. Keep the same full-pedal charge within each
 trial. Use the steady charge-to-torque relation at that rpm to read off torque for a given
-fraction of full charge. This estimates the effect on torque. The live engine does not simulate
-the individual pulses. Both half-sine durations and the runner volumes are guesses.
+fraction of full charge. This estimated the effect on torque before 0.1.68 took on
+[direct travel with the 180° pulse](#individual-throttles-since-0168). Both half-sine durations and the runner volumes are guesses.
 
 Mean absolute error in share of full pull. Lower is better. Current uses continuous demand and progressive linkage.
 Direct treats the recorded linkage as shaft travel.
@@ -140,16 +179,15 @@ uses the current progressive travel and continuous flow. The last column changes
 
 On the Escort and Saxo, the bore and intake trials alone increase the 5000 rpm third-gear
 gain to 10.77 and 13.32 km/h. The change of sign in the 4000 rpm estimates shows why larger
-bores alone cannot decide the correction. Preserve the 2001 Saxo's four plates and separate
-34 mm restrictions in any new representation. Fitting the 2002 single 60 mm inlet gives
+bores alone cannot decide the correction. Fitting the 2002 single 60 mm inlet gives
 106.7 N·m at 20% and 4000 rpm versus 80.1 with the 2001 plate trial. It is the wrong year.
 
-Reproduce with `cargo build --release -p rerbr-car-physics --example part_load` and
+Reproduce at `95f84b417` with `cargo build --release -p rerbr-car-physics --example part_load` and
 `scripts/heavy.sh python3 -B harness/runner_check.py` with NumPy, SciPy and the Revs logs.
-For the three source-car estimates use `part_load --runner-map` on the same temporary
+For the three source-car estimates use its `part_load --runner-map` on the same temporary
 specs as `--runner`. At 4000 rpm interpolate the pulse charge by pedal or plate, normalise
 to the steady full charge, then interpolate torque by steady charge on the fuelled branch
-(omit the zero-pedal fuel cut). No source group, driving model or production data changed.
+(omit the zero-pedal fuel cut).
 
 ## What the cars do
 
@@ -859,7 +897,8 @@ the blower's pressure ratio are needed to separate these effects.
 ## The other six cars
 
 Physical 0.1.64 at `6657bd32b`, `rerbr-cars` at `abac8b7`. All results below are experiments
-with [part_load](../crates/rerbr-car-physics/examples/part_load.rs). They leave the cars unchanged.
+with [part_load](../crates/rerbr-car-physics/examples/part_load.rs). They left the cars unchanged. Since 0.1.68
+the Alpine, Escort and Saxo have [their own runners](#individual-throttles-since-0168).
 
 ### Alpine, Escort and Saxo
 
@@ -880,9 +919,8 @@ The last two columns span a flat pulse and a half-sine. Neither is a measured va
 | Escort 48 / 42 | 87 | 61–66 | 53–56 |
 | Saxo 47.5 / 34 | 90 | 62–68 | 53–57 |
 
-For [`--runner`](../crates/rerbr-car-physics/examples/part_load/runner.rs) pass the throat/plate
-diameter ratio then the spec. Use the Alpine as supplied. In temporary copies set
-`engine.inlet_area` to π times the squared plate diameter in metres for the four bores on the other
+At `95f84b417` pass `part_load --runner` the throat/plate diameter ratio then the spec. Use the
+Alpine as supplied. In temporary copies set `engine.inlet_area` to π times the squared plate diameter in metres for the four bores on the other
 two. Set only the Saxo's group to Group A7 to select individual throttles. Keep the 2001 ECU idle.
 These [bore and choke choices](#hardware-checks-on-the-nine-rerbr-cars) are better supported
 than the assumed pedal exponent of 1.6.

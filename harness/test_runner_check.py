@@ -27,16 +27,6 @@ class Runner(unittest.TestCase):
             changed[key][5] = value
             self.assertFalse(len(check.windows(changed, p, 7000, .4)[0]))
 
-    def test_matching_charge_keeps_overrun_and_full_pull_separate_from_linkage(self):
-        rows = np.array([(4000, 0, 0, -20, 1, 1), (4000, .5, .25, 40, 3, 1), (4000, 1, 1, 100, 5, 5)],
-                        dtype=[(name, float) for name in ("rpm", "pedal", "plate", "torque_nm", "steady_g", "pulse180_g")])
-        def estimate(link, field, direct):
-            return check.predict(rows, np.array([4000]), np.array([link]), field, direct)[0]
-
-        self.assertAlmostEqual(estimate(.5, "steady_g", False), estimate(.25, "steady_g", True))
-        self.assertLess(estimate(.25, "pulse180_g", True), 0)
-        self.assertAlmostEqual(estimate(1., "pulse180_g", True), 1.)
-
 
 if __name__ == "__main__":
     unittest.main()

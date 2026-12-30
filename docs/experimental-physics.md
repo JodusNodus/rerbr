@@ -87,7 +87,8 @@ this sample gives 315 N·m against 136 N·m with NGP's pedal rule. At low revs, 
 of the available torque. After a short lift at high revs, a car with anti-lag can pull abruptly as you
 pass 10% pedal. In the Fabia R5 evo this pull can fade again as you keep pressing slowly. On the
 Saxo and Sierra, fuel returns just above 2% pedal on overrun. These [pickup tests](../notes/part-throttle.md#picking-up-the-pedal-in-our-cars)
-describe Physical. The response of each real car remains uncertain.
+describe Physical. An engine with a throttle for each cylinder picks up early in the pedal's travel,
+then builds more evenly. The response of each real car remains uncertain.
 
 On turbo cars with anti-lag, an amber **LAUNCH** outline above the gear means launch control is
 armed. Hold the car on the brake with the clutch down and press past 90% throttle. **LAUNCH** fills
@@ -156,6 +157,15 @@ If you have measurements, [tell us about them](https://github.com/JodusNodus/rer
 Knowing the tyre, load, surface, temperature and speed makes a comparison much more useful.
 
 ## Recent changes
+
+### Physical 0.1.68
+
+Cars with a throttle for each cylinder respond differently to part pedal. A light touch pulls more and
+the middle of the pedal pulls less, so there is more travel to work with when you feed the power in.
+Try the Escort RS1800, the Alpine A110 or the Saxo in third from about 4000 rpm. Imported cars without a
+turbo from Group 4, Group B, Group A8, Super 2000 and later Group A7 change too, and so does the
+Lancia 037. Full throttle is the same. [How it compares with two historic race
+cars](../notes/part-throttle.md#individual-throttles-since-0168)
 
 ### Physical 0.1.66
 

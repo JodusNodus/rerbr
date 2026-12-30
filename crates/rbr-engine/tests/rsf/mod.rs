@@ -63,6 +63,7 @@ pub fn params(root: &Path, folder: &str) -> Result<Params, String> {
         cylinder_volume: need("CylinderVolume_NGP")?,
         inlet_area: need("InletPipeArea_NGP")?,
         cable_throttle: None,
+        runner_throttle_bore: None,
         torque_cut: need("TorqueCut_NGP")?,
         inertia: need("EngineInertia")? + need("GearBoxInertiaIn")?,
         car: Car {

@@ -189,6 +189,15 @@ impl Driveline {
                         .map_err(|why| format!("engine.cable_throttle: {why}"))?,
                 )
             },
+            runner_throttle_bore: match engine.runner_throttle_bore {
+                Some(bore) if !(bore.is_normal() && bore > 0.0) => {
+                    return Err("engine.runner_throttle_bore: expected a positive, finite bore diameter".into())
+                }
+                Some(_) if engine.turbo == Some(true) || !engine.cable_throttle.is_empty() => {
+                    return Err("engine.runner_throttle_bore: not with a turbo or a cable_throttle".into())
+                }
+                bore => bore,
+            },
             torque_cut: engine
                 .torque_cut
                 .filter(|v| v.is_finite())

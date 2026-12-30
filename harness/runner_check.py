@@ -1,13 +1,14 @@
-"""Compare continuous and intermittent intake demand on the two Revs cars, at fixed linkage.
+"""Physical's part throttle against two race cars with a throttle per cylinder, Stanford's Revs logs.
 
     cargo build --release -p rerbr-car-physics --example part_load
-    scripts/heavy.sh python3 harness/runner_check.py
+    python3 harness/runner_check.py
 
-See notes/part-throttle.md. The sensor is on the linkage. These are comparisons of acceleration
-with a full pull on a different run, not pedal angles, flow measurements or crank torque.
+See notes/part-throttle.md, "Individual throttles against the race logs". The sensor is on the linkage, taken here as the
+shafts' travel. What is compared is a held linkage's acceleration over a full pull's on a different run, not pedal
+travel, flow or crank torque.
 """
 import argparse
-import io
+import csv
 import json
 import math
 import multiprocessing
@@ -23,18 +24,22 @@ import revs_replay as revs
 
 # Cylinder count, nominal plate diameter in mm, maximum speed used in the comparison.
 BORES = {"Corvette Grand Sport": (8, 58, 6500), "Ferrari 250 LM": (12, 38, 7000)}
-FLOW = ("steady_g", "pulse288_g", "pulse180_g")
+BANDS = [(0.12, 0.80), (0.12, 0.20), (0.20, 0.30), (0.30, 0.45), (0.45, 0.60), (0.60, 0.80)]
 
 
 def model(bench, p, count, mm):
+    """Held torque over full pedal's, by rpm: (pedal, share)."""
     car = revs.gt86.car(p)
     car["group"] = "Group 4"
     car["engine"]["inlet_area"] = count * math.pi * (mm / 2000) ** 2
     with TemporaryDirectory() as tmp:
         path = Path(tmp) / "car.json"
         path.write_text(json.dumps(car))
-        raw = subprocess.check_output([bench, "--runner-map", path], text=True)
-    return np.genfromtxt(io.StringIO(raw), delimiter=",", names=True)
+        raw = subprocess.check_output([bench, "--csv", path], text=True)
+    table = {}
+    for row in csv.DictReader(raw.splitlines()):
+        table.setdefault(float(row["rpm"]), []).append((float(row["pedal_pct"]) / 100, float(row["held_nm"])))
+    return {rpm: (x, y / y[-1]) for rpm, rows in table.items() for x, y in [np.array(rows).T]}
 
 
 def windows(s, p, limit, lateral):
@@ -65,51 +70,27 @@ def match(runs, tolerance=250):
                 yield i, rpm, link, pull / np.median(ref)
 
 
-def predict(table, rpm, link, field, direct):
-    # Use the same full-load calibration for every trial. Read torque at the equivalent steady
-    # cylinder charge, so only the shape of the charge curve contributes to the difference.
-    speeds = np.unique(table["rpm"])
+def predict(table, rpm, link):
+    speeds = sorted(table)
     if rpm.min() < speeds[0] or rpm.max() > speeds[-1]:
         raise ValueError("outside the bench speed range")
-    by_speed = []
-    for n in speeds:
-        row = table[table["rpm"] == n]
-        charge = row["steady_g"]
-        if not np.all(np.diff(charge) > 0):
-            raise ValueError(f"{n} rpm needs a strictly increasing steady charge")
-        mass = row[field] * (charge[-1] / row[field][-1])
-        travel = row["plate" if direct else "pedal"]
-        if not np.all(np.diff(travel) > 0) or link.min() < travel[0] or link.max() > travel[-1]:
-            raise ValueError(f"{n} rpm needs an unambiguous travel map covering the observations")
-        at = np.interp(link, travel, mass)
-        by_speed.append(np.interp(at, charge, row["torque_nm"]) / row["torque_nm"][-1])
-    return np.array([np.interp(n, speeds, y) for n, y in zip(rpm, np.array(by_speed).T, strict=True)])
+    shares = np.array([np.interp(link, *table[n]) for n in speeds])
+    return np.array([np.interp(n, speeds, y) for n, y in zip(rpm, shares.T, strict=True)])
 
 
 def compare(logs, p, limit, table):
     for lateral, tolerance in [(0.4, 250), (0.25, 250), (0.6, 250), (0.4, 125)]:
-        matched = list(match([windows(s, p, limit, lateral) for s in logs], tolerance))
+        run, rpm, link, real = np.array(list(match([windows(s, p, limit, lateral) for s in logs], tolerance))).T
+        ours = predict(table, rpm, link)
         print(f"{lateral:g} g, ±{tolerance} rpm")
-        if not matched:
-            print("no matched pulls")
-            continue
-        run, rpm, link, actual = np.array(matched).T
-        selections = {"all": np.ones(len(run), dtype=bool)}
-        if (lateral, tolerance) == (0.4, 250):
-            selections["20–45%"] = (link >= 0.2) & (link <= 0.45)
-            selections["positive pulls"] = actual > 0
-        for label, keep in selections.items():
-            runs = np.unique(run[keep])
-            print(f"{label}, {len(runs)} runs, {keep.sum()} matched centres")
-            if not len(runs):
+        for low, high in BANDS if (lateral, tolerance) == (0.4, 250) else BANDS[:1]:
+            at = (link >= low) & (link <= high)
+            if not at.any():
                 continue
-            for direct in [False, True]:
-                print("direct" if direct else "progressive", end="")
-                for field in FLOW:
-                    error = np.abs(predict(table, rpm, link, field, direct) - actual)
-                    means = [error[keep & (run == i)].mean() for i in runs]
-                    print(f"  {field} {error[keep].mean():.3f} ({np.mean(means):.3f})", end="")
-                print()
+            error = np.abs(ours - real)
+            runs = [error[at & (run == i)].mean() for i in np.unique(run[at])]
+            print(f"  linkage {low:.2f}-{high:.2f}, {at.sum():3d} windows of {len(runs)} runs: real {real[at].mean():.2f}, "
+                  f"ours {ours[at].mean():.2f}, mean miss {error[at].mean():.3f} (each run alike {np.mean(runs):.3f})")
 
 
 def main():
@@ -117,14 +98,13 @@ def main():
     parser.add_argument("--logs", type=Path, default=revs.LOGS)
     parser.add_argument("--bench", type=Path, default=Path("target/release/examples/part_load"))
     args = parser.parse_args()
-    print("Mean absolute error in share of full pull, by window (equal weight per run)")
     for name, (count, mm, limit) in BORES.items():
         p = revs.values(name, {})
         table = model(args.bench, p, count, mm)
         paths = sorted(args.logs.glob(f"revs-*/{p['files']}.mat"))
         if len(paths) < 2:
             parser.error(f"{name} needs at least two recordings")
-        print(name)
+        print(f"{name}, share of a full pull")
         with ProcessPoolExecutor(3, mp_context=multiprocessing.get_context("fork")) as pool:
             logs = list(pool.map(partial(revs.load, powertrain=True), paths))
         compare(logs, p, limit, table)

@@ -48,6 +48,41 @@ fn delaying_the_second_butterfly_limits_part_load_but_preserves_full_torque() {
     }
 }
 
+#[test]
+fn a_throttle_per_runner_fills_less_than_the_same_area_before_a_plenum_but_keeps_full_torque() {
+    use rbr_car_spec::car::{Axis, Butterfly, Car, Curve};
+    use rbr_engine::{calibrate, class::Intake, realistic::Realistic};
+    use rerbr_car_physics::driveline::Driveline;
+
+    let mut car = common::synthetic();
+    // This class would otherwise have one throttle before a plenum.
+    car.group = Some("Super 1600".into());
+    let engine = |car: &Car| {
+        Driveline::build(&Car::from_json(&car.to_json()).unwrap()).map(|d| Realistic::new(&d.engine_params))
+    };
+    let mut runners = car.clone();
+    runners.engine.runner_throttle_bore = Some(0.045);
+    let direct =
+        Curve { x: Axis::new("pedal", "1"), y: Axis::new("shaft travel", "1"), points: vec![[0., 0.], [1., 1.]] };
+    car.engine.cable_throttle = vec![Butterfly { bore: 0.045, travel: direct }; 4];
+    let (plenum, separate) = (engine(&car).unwrap(), engine(&runners).unwrap());
+    assert_eq!(separate.spec().class.intake, Intake::PerCylinder);
+    let held = |engine: &Realistic, pedal| calibrate::part(engine.spec(), 5000., pedal).1.torque;
+    for pedal in [0.2, 0.3, 0.5] {
+        assert!(held(&separate, pedal) < 0.95 * held(&plenum, pedal), "at {pedal}");
+    }
+    assert!((held(&separate, 1.) - held(&plenum, 1.)).abs() < 0.01);
+
+    // Nothing here describes both layouts at once, or a turbo's boost behind each plate.
+    car.engine.runner_throttle_bore = Some(0.045);
+    assert!(engine(&car).is_err());
+    runners.engine.turbo = Some(true);
+    assert!(engine(&runners).is_err());
+    runners.engine.turbo = Some(false);
+    runners.engine.runner_throttle_bore = Some(0.);
+    assert!(engine(&runners).is_err());
+}
+
 /// Seconds from idle to 90 % of the rev limit at full throttle, and from there (the throttle shut at the limit) to
 /// 1.2 times idle.
 fn response(engine: &str, dt: f32) -> (f32, f32) {
