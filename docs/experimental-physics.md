@@ -87,6 +87,9 @@ this sample gives 315 N·m against 136 N·m with NGP's pedal rule. Other engines
 Suspension geometry changes the direction each wheel points as the car rolls or hits a bump.
 On a car with [multilink geometry](cars.md#multilink-suspension-in-physical), five links guide each
 wheel independently. The rear toe link can turn the wheel slightly as the suspension compresses.
+Cars with [experimental bushing data](cars.md#experimental-suspension-bushings) can also change
+alignment under braking or cornering, even at the same suspension travel. Cars without those data
+keep rigid mounts.
 On a bumpy exit the inside wheel can go light and spin. The differential affects how much torque
 the other wheel can use. Cold pads bite less, repeated braking warms the discs and too much heat
 causes fade.

@@ -1726,7 +1726,7 @@ twist-beam measurement (`notes/vehicle-dynamics-suspension.md` does not cover th
 - Tests (`kinematics.rs`): arc about the pivot (radius and rise), parallel bump gives no roll steer and mirrored sides, roll gives one axle
   yaw from both wheels and flips with the roll, vanishes at the centres' height and flips across it, single-wheel bump equals the same
   difference as a roll and is linear, J against a finite difference; rerbr-cars' `golf_spec.rs` builds the Golf's rear as a twist beam.
-- Not modelled: the bushes' plan-view angle, the beam's camber change in single-wheel bump beyond the arc's, compliance.
+- Not modelled: the bushes' plan-view angle, the beam's camber change in single-wheel bump beyond the arc's, individual bush rates.
 - Golf II values (rerbr-cars' `cars/vw-golf-ii-gti-16v-gra/sources.md`): the rear has no separate bar, the beam carries the old rear roll guess
   (20 kN m/rad, G); the gravel variant no longer has its own rear bar (a beam does not change with the surface).
 
@@ -1913,7 +1913,27 @@ clutch round (plain, flat, noise 0; `911_sc_rs` for the 911), before -> after: p
 - [Published geometries, rig and joint checks](physical-car-validation.md#published-five-link-suspensions).
   A steered multilink uses 49 rack rows with four-point cubic interpolation to resolve leverage near lock.
   Hermite interpolation of the spin axis in travel uses centred slopes to keep camber rate continuous.
-  No measured compliance or individual link damage. Existing cars have no `multi_link` axles.
+  The [bushing trial](#suspension-bushings) adds elastic motion. Individual link damage is absent. Existing cars have no `multi_link` axles.
+
+## Suspension bushings
+
+- [Experimental axle data](../docs/cars.md#experimental-suspension-bushings) only. `compliance.rs` sums
+  reciprocal modes C = Σ v vᵀ/k at design height. `Car::bushing_response` holds the rack and spring,
+  takes two incremental hub forces and moments and returns hub displacements and rotations.
+  Independent wheels mirror the left model. Common axle modes use both loads about the track midpoint.
+- `compliance/links.rs` uses the five link directions and holds the first lower outer joint in z (guess).
+  Wishbone legs share a ball joint and a rigid pivot span. Both axial bushes carry a common translation.
+  Radial displacement at either pivot turns the arm. Independent rods overstate lateral steer in the
+  [reference cases](physical-car-validation.md#suspension-bushing-trial).
+- The running car uses the last step's hub balance less the nominal static sprung weight. It includes
+  contact, strikes, hub inertia, caliper and live axle reactions. The mount's own acceleration enters only
+  the implicit step. Backward Euler solves x + τ v = C (load − M a) at the step end with point hub masses
+  and τ = damping/stiffness. The hub substeps follow that displacement at the closing velocity.
+  Tyres, steering leverage, wheel momentum, obstacles and wheel poses share the motion. Placement clears it.
+- Guessed limits for impact loads scale the equilibrium target together at 20 mm or 0.08 rad at either
+  end of a shared member, separately on independent wheels. The static rig stays linear. No change of
+  compliance with travel, steering angle, damage, temperature or load history. No measured transient
+  calibration, bush torsion, independent knuckle rotational inertia or column flex.
 
 ## Double wishbone (0.1.27)
 
@@ -1995,7 +2015,7 @@ torque reacts there; the caliper's turns the arm.
 
 - Checked against the arc in closed form (`kinematics.rs`, 0 to 25 deg of sweep) and on the Sierra (rerbr-cars' `sierra_spec.rs`): 0.39 deg of
   camber a centimetre, roll centre 131 mm. NGP has no such linkage: a filled pack keeps the reference pack's rear.
-- Not done: the bushes' give (toe under braking and side force).
+- Only equivalent [wheel modes](#suspension-bushings) can supply compliance steer here. The pivots have no individual rates.
 
 ## Live axle
 

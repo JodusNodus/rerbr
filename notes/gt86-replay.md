@@ -21,6 +21,10 @@ compare with. A road car on track tyres on tarmac: it says nothing of loose grou
 
 ## Result
 
+These original runs use rigid suspension mounts. Here “compliance” means a loss at the steering input
+in the replay harness. The [front bushing trial](#front-bushing-trial) below compares the physical
+suspension response with a fresh rigid run.
+
 | Yaw error, % | Turns | Physical, from specs | Formula fitted to the logs | Geometry | Physical, compliance 0.05 |
 | --- | --- | --- | --- | --- | --- |
 | Gentle | 279 | 28.3 | 8.3 | 42.5 | 20.7 |
@@ -38,9 +42,10 @@ compare with. A road car on track tyres on tarmac: it says nothing of loose grou
 
 - **Near the limit the mechanics and the tyre hold**: as good as the fitted formula, with nothing fitted to these logs.
 - **Below 0.8 g it understeers too little: the steering gives nothing.** Real racks, columns and bushes yield to the side
-  force; ours do not. 0.05-0.075 deg of road wheel per kN of front axle force closes the gap up to 0.8 g; 0.15 is taken as
+  force. This baseline stays rigid. 0.05-0.075 deg of road wheel per kN of front axle force closes the gap up to 0.8 g; 0.15 is taken as
   typical of a small strut car (doi.org/10.3390/wevj17120668, section 2.5). A slower steering ratio (14.5 for 13.1) scores
-  the same, so the logs do not tell the two apart. Not added to the physics: [two other cars](#two-revs-cars-does-the-steering-give) disagree on it.
+  the same, so the logs do not tell the two apart. [Two other cars](#two-revs-cars-does-the-steering-give) disagree
+  on the effect of steering loss, which remains a replay-only option.
 - With compliance the car then understeers too much at 1.0-1.2 g (19 and 36 deg for 16 and 29): front grip or the front's
   share of the load transfer is a little off. Not resolved.
 - **Anti-lock matters.** Without it 38 of 39 big slides began on the brakes and the error was 19.9 %. The real
@@ -48,6 +53,39 @@ compare with. A road car on track tyres on tarmac: it says nothing of loose grou
   eases the pedal past 10 %; 5 slides are left, all on the brakes.
 - No guess carries the result: over its range each leaves the total at 18.3-20.3 % (`--sweep` on every fourth session, base
   18.8 %; CG height moves it most), but for the steering ratio's 17.5 %.
+
+## Front bushing trial
+
+`cargo build --release -p rerbr-car-physics --example replay`, then
+`scripts/heavy.sh python3 harness/gt86_replay.py --bushing-trial` with the local logs, NumPy and DuckDB.
+The two runs below use the same car and 41 sessions with the recorded steering unchanged. The earlier
+“compliance 0.05” column subtracts steering input. This trial instead uses a guessed [wheel mode](../docs/cars.md#experimental-suspension-bushings)
+on each front corner, 0.5 mm/kN and −0.10°/kN lateral at the hub, damping time constant 20 ms.
+The choice follows the earlier trial at equal wheel loads without moments. These logs informed the choice.
+
+| Yaw error, % | Turns | Rigid mounts | Front bushings |
+| --- | --- | --- | --- |
+| Gentle | 279 | 27.99 | 20.24 |
+| Medium | 711 | 19.27 | 13.58 |
+| Near the limit | 2,591 | 17.86 | 17.39 |
+| Direction change | 432 | 17.92 | 18.08 |
+| Slides | 115 | 53.15 | 52.07 |
+| All but slides | 4,013 | 18.09 | 17.44 |
+| All | 4,128 | 22.76 | 22.09 |
+
+Spins fell from 6 to 1, losses of speed from 21 to 7. Extra steering wheel angle at 0.6 g went from
+3.5° to 6.4° against 7.2° measured. At 1.0 g it went from 16.8° to 22.9° against 15.8° measured.
+The trial improves low-load understeer and overstates it at high load. It gives no independent estimate
+of the GT86's bush rates. Steering ratio, tyre response and column flexibility remain confounded.
+
+To inspect the trial's left wheel without the logs, run the following with NumPy installed.
+The inward test should give 0.5 mm inward travel and +0.10° yaw.
+
+```sh
+mkdir -p target
+python3 harness/gt86_replay.py --bushing-trial --spec > target/gt86-bushings.json
+cargo run --release -p rerbr-car-physics --example handling_probe -- target/gt86-bushings.json figures
+```
 
 ## Tyre heat
 

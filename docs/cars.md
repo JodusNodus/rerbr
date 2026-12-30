@@ -121,6 +121,42 @@ reasonable static alignment can still miss the toe curve. Physical uses five rig
 and a fixed height for the first outer joint during steering. Bush deflection and other spring arrangements
 need separate evidence.
 
+### Experimental suspension bushings
+
+Omit `axle_geometry[a].bushings` for rigid mounts. Supply it only with evidence for the axle and
+the loads of interest. Wheel alignment at design load already includes static deflection.
+All four models use ISO car axes (x forward, y left, z up) and a positive `time_constant` in
+seconds, the damping coefficient divided by stiffness. Choose one model per axle.
+
+| `model` | Inputs |
+| --- | --- |
+| `wheel` | `modes` at the left hub, mirrored automatically for the right. Loads act independently. Suitable for a measured wheel response, including a strut car. |
+| `axle` | `modes` at the axle midpoint and the axle's `track` in m. Both wheels move with the member. Use this model for a live axle. |
+| `links` | Five `stiffness` triples in `wheel_links` order, each the inner bush rates along x, y, z in N/m. Zero fixes that direction. Requires working multilink geometry. |
+| `wishbone` | Two `arms` pairs, lower then upper, each the positive axial and radial rates in N/m of each of the arm's two identical pivot bushes. Optional `ball_stiffness` in N/m at both ball joints and both tie rod ends and `bearing_compliance` in rad/(N·m) around x and z. Zero or omitted makes those parts rigid. Requires working double wishbones. |
+
+Each mode gives the hub or axle movement per metre of deflection of one spring. Give `translation`
+in m/m, `rotation` in rad/m and positive `stiffness` in N/m. A moment can then displace the hub
+just as a force can turn it. The [GT86 trial](../notes/gt86-replay.md#front-bushing-trial) uses this
+**guess** for a front axle. At the left hub, 1 kN to the left without a moment moves it 0.5 mm
+left and turns it 0.10° right.
+
+```json
+{
+  "model": "wheel",
+  "time_constant": 0.02,
+  "modes": [
+    { "translation": [0, 1, 0], "rotation": [0, 0, -3.4906585], "stiffness": 2000000 }
+  ]
+}
+```
+
+Run the [handling probe](#checking-a-new-axle) with `figures` to see the response of each equipped
+axle to 1 kN rearward and inward at the left patch. The opposite wheel stays unloaded on this rig.
+Check the [static load cases](../notes/physical-car-validation.md#suspension-bushing-trial) before
+driving. Compare toe and camber as well as displacement. Record the load application point,
+whether the brake is held, and whether the wheel is free to rise. The answers can change sign.
+
 ## ngp.json
 
 The car's values on NGP's physics (**checked**: it reads), made with the car (`rbr_ngp_car::own`, `notes/ngp-fill.md`): all of them our
