@@ -5,17 +5,13 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use rbr_formats::pacenote::notes;
+use rbr_lang::t;
 
 use super::scan::{check_voice, is_note_file, walk};
 use super::{Fail, NOTES_DIR, VOICES_DIR};
 use crate::archive::{safe_folder, within};
 use crate::content::source::{self, Source};
 use crate::job::{with_path, Temp};
-
-const NOTHING: &str =
-    "no co-driver voices, call styles or stage notes in it: choose the plugin's folder (PaceNote.ini, \
-                       sounds/, config/), a MyPacenotes folder, a whole install to copy from, or an archive of one";
-const NO_NOTES: &str = "no stage notes (*.ini with [PACENOTES]) in it: choose a MyPacenotes folder or a note pack";
 
 /// The most packs of one source that still get a line each; more get one summary line.
 const LINES_PER_SOURCE: usize = 4;
@@ -54,7 +50,7 @@ pub fn import(home: &Path, src: &dyn Source, cancel: &AtomicBool) -> Result<Vec<
     let notes = my_pacenotes.iter().flat_map(|src| src.entries()).filter(|e| is_ini(&e.path));
     let my_notes: Vec<_> = notes.map(|e| (e.path.clone(), below("notes".into(), &e.path))).collect();
     if wanted.is_empty() && my_notes.is_empty() {
-        return Err(NOTHING.into());
+        return Err(t!("codriver.import.nothing").into());
     }
     let temp = Temp::create(&home.join(VOICES_DIR), "import")?;
     src.extract(&wanted, &temp.0, &mut |_| cancelled(cancel))?;
@@ -65,7 +61,7 @@ pub fn import(home: &Path, src: &dyn Source, cancel: &AtomicBool) -> Result<Vec<
     let notes = extracted_notes(&temp.0, src.is_dir().then_some(&name), cancel)?;
     let voice = |i: usize| temp.0.join(i.to_string());
     match (&plugins[..], notes) {
-        ([], None) => Err(NO_NOTES.into()),
+        ([], None) => Err(t!("codriver.import.no_notes").into()),
         ([], notes) => publish(home, &name, None, notes, cancel),
         ([_], notes) => publish(home, &name, Some(voice(0)), notes, cancel),
         (plugins, notes) => {
@@ -78,13 +74,19 @@ pub fn import(home: &Path, src: &dyn Source, cancel: &AtomicBool) -> Result<Vec<
                     Ok(lines) => added.extend(lines),
                     Err(e) => {
                         cancelled(cancel)?;
-                        failed.push(format!("Failed {kind} {pack}: {e}"));
+                        failed.push((kind, pack, e));
                     }
                 }
             }
             if added.is_empty() {
-                return Err(failed.join("\n"));
+                let line = |(kind, pack, why): (&str, String, Fail)| match kind {
+                    "co-driver" => t!("codriver.import.failed_codriver", pack = pack, why = why),
+                    _ => t!("codriver.import.failed_notes", pack = pack, why = why),
+                };
+                return Err(failed.into_iter().map(line).collect::<Vec<_>>().join("\n"));
             }
+            // As `content` reads them.
+            let failed = failed.into_iter().map(|(kind, pack, e)| format!("Failed {kind} {pack}: {e}")).collect();
             Ok([summary(&name, added), failed].concat())
         }
     }
@@ -252,7 +254,7 @@ pub fn import_path(home: &Path, src: &Path) -> Result<Vec<String>, Fail> {
 
 /// Removes the owned pack `name` below `home/dir` (its folder when there).
 fn remove_pack(home: &Path, dir: &str, name: &str) -> Result<(), Fail> {
-    let folder = safe_folder(name).ok_or_else(|| format!("a bad pack name {name}"))?;
+    let folder = safe_folder(name).ok_or_else(|| t!("codriver.import.bad_name", name = name))?;
     let path = home.join(dir).join(folder);
     match path.is_dir() {
         true => fs::remove_dir_all(&path).map_err(with_path(&path)),

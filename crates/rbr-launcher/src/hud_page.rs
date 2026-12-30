@@ -1,6 +1,7 @@
 //! The HUD page: what shows while driving, and the pace notes on the screen.
 
 use egui::DragValue;
+use rbr_lang::t;
 use rbr_render::hud::layout::{Layout, SCALES};
 use rbr_render::hud::model::STACK_MAX;
 use rbr_render::hud::options::Options;
@@ -11,19 +12,21 @@ use crate::settings::keys::{on_off, text, Keys, Line};
 use crate::settings_page::label_cell;
 use crate::{kit, responsive, Form};
 
-/// Each HUD part's hover tip, by [`Part::ALL`].
-const PART_TIPS: [&str; Part::ALL.len()] = [
-    "The race time and its penalties",
-    "The progress bar with the splits, the distance driven and the distance to go",
-    "The symbol of each call at the top",
-    "The time and difference as each split is passed, and the running gap to the ghost",
-    "The rev dial, which flashes at the shift point, with the gear, speed, revs, water and turbo",
-    "The pedal arcs inside the dial and the steering under it",
-    "The lit warning lamps and the damaged parts at the bottom left, shown only when there are any",
-    "The stand-still and car-problem messages",
-    "Each tyre's temperature and wear beside the dial: green at its best, blue too cold for full grip, red too hot",
-    "A running chart of the pedals and the steering over the last 10 seconds",
-];
+/// A HUD part's hover tip.
+fn part_tip(part: Part) -> &'static str {
+    match part {
+        Part::Clock => t!("hud.tips.race_time"),
+        Part::Progress => t!("hud.tips.progress"),
+        Part::Pace => t!("hud.tips.pace_notes"),
+        Part::Splits => t!("hud.tips.splits"),
+        Part::Dash => t!("hud.tips.dial"),
+        Part::Inputs => t!("hud.tips.inputs"),
+        Part::Car => t!("hud.tips.car_status"),
+        Part::Messages => t!("hud.tips.messages"),
+        Part::Tyres => t!("hud.tips.tyres"),
+        Part::Trace => t!("hud.tips.trace"),
+    }
+}
 
 pub fn read(hud: &Options, keys: &Keys) -> Options {
     Options {
@@ -96,24 +99,23 @@ impl Form {
 
     /// The HUD group: the switch, the parts, the FPS counter and the speed unit.
     fn hud_parts(&mut self, ui: &mut egui::Ui) {
-        kit::group_label(ui, "HUD", None);
+        kit::group_label(ui, t!("hud.title"), None);
         kit::panel(ui, |rows| {
-            rows.switch_row("HUD", Some("Shown while driving"), &mut self.hud.show);
+            rows.switch_row(t!("hud.title"), Some(t!("hud.shown_while_driving")), &mut self.hud.show);
 
-            let tip = "The countdown, false start, wrong way and the finish and result pages always show with the HUD";
+            let tip = t!("hud.parts_tip");
             let show = self.hud.show;
             rows.full(|ui| {
-                label_cell(ui, 84.0, "Parts").on_hover_text(tip);
+                label_cell(ui, 84.0, t!("hud.parts")).on_hover_text(tip);
                 ui.add_enabled_ui(show, |ui| {
                     ui.vertical(|ui| {
-                        let parts: Vec<_> = Part::ALL.into_iter().zip(PART_TIPS).collect();
-                        for (row, parts) in self.hud.parts.0.chunks_mut(2).zip(parts.chunks(2)) {
+                        for (row, parts) in self.hud.parts.0.chunks_mut(2).zip(Part::ALL.chunks(2)) {
                             ui.horizontal(|ui| {
-                                for (shown, (part, tip)) in row.iter_mut().zip(parts) {
+                                for (shown, part) in row.iter_mut().zip(parts) {
                                     let cell = egui::Layout::left_to_right(egui::Align::Center);
                                     ui.allocate_ui_with_layout(egui::vec2(150.0, 24.0), cell, |ui| {
                                         ui.set_min_width(150.0);
-                                        ui.checkbox(shown, part.label()).on_hover_text(*tip);
+                                        ui.checkbox(shown, part.label()).on_hover_text(part_tip(*part));
                                     });
                                 }
                             });
@@ -122,9 +124,9 @@ impl Form {
                 });
             });
 
-            rows.switch_row("FPS counter", Some("At the top right"), &mut self.hud.fps);
+            rows.switch_row(t!("hud.fps_counter"), Some(t!("hud.at_the_top_right")), &mut self.hud.fps);
 
-            rows.row("Speed unit", |ui| {
+            rows.row(t!("hud.speed_unit"), |ui| {
                 kit::segmented(ui, "speed unit", &mut self.hud.mph, &[(false, "km/h"), (true, "mph")]);
             });
         });
@@ -134,20 +136,21 @@ impl Form {
 
     /// The Pace notes group: the card and the stack.
     fn hud_pace_notes(&mut self, ui: &mut egui::Ui) {
-        kit::group_label(ui, "Pace notes", None);
+        kit::group_label(ui, t!("hud.pace_notes"), None);
         kit::panel(ui, |rows| {
-            let tip =
-                "The call being driven to, in a card under the progress bar for as long as it matters: the way left \
-                       to it, and with Card + then the next note when it follows closely";
-            rows.row("Pace card", |ui| {
+            let tip = t!("hud.pace_card_tip");
+            rows.row(t!("hud.pace_card"), |ui| {
                 let modes = CardMode::ALL.map(|m| (m, m.label()));
                 kit::segmented(ui, "pace card", &mut self.hud.card.mode, &modes).on_hover_text(tip);
                 ui.add(DragValue::new(&mut self.hud.card.scale).range(CARD_SCALES).suffix(" %"));
             });
 
-            let tip = "Classic: the next notes stacked at the right of the screen (0: none)";
-            rows.row("Pace stack", |ui| {
-                ui.add(DragValue::new(&mut self.hud.stack).range(0..=STACK_MAX).prefix("stack ")).on_hover_text(tip);
+            let tip = t!("hud.pace_stack_tip");
+            rows.row(t!("hud.pace_stack"), |ui| {
+                ui.add(
+                    DragValue::new(&mut self.hud.stack).range(0..=STACK_MAX).prefix(format!("{} ", t!("hud.stack"))),
+                )
+                .on_hover_text(tip);
             });
         });
     }
