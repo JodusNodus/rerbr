@@ -464,7 +464,8 @@ Physical runs no NGP code, but these numbers came from NGP and no published repl
 6. The studded tyre's level on ice, and fresh or wet snow.
 7. Understeer gradient: 5.6 % of yaw gain unexplained; bump and roll steer unprobed.
 8. [Part throttle](part-throttle.md) depends on intake dimensions, linkage, ECU mapping and the turbo fit.
-   Anti-lag release creates a large torque step just as the driver picks up the throttle.
+   The [anti-lag release](part-throttle.md#anti-lag-release-in-0167) is smoother in 0.1.67. The real
+   pedal and spark maps, and the torque available just after the lift, remain uncertain.
 9. The trail-braking paper cannot be replayed faithfully: its surface friction and control scales differ or are
    unknown.
 10. Rolling resistance has no speed term on loose ground and the snow value is a guess.

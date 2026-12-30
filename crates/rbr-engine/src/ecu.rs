@@ -1,7 +1,8 @@
 //! The control unit: idle, overrun fuel cut, the rev limiter's firing events, the shift cut, anti-lag and the
 //! electronic throttle (sources in `notes/engine-model.md`).
 
-use libm::exp;
+use crate::gas;
+use libm::{exp, sqrt};
 
 /// Spark torque ratio η_ign = max(0, 1 − 2.8e-4·Δθ²), Δθ degrees from MBT (MIT 2.61: 1 % at 5–7°; quadratic, US
 /// 6363317).
@@ -60,14 +61,6 @@ pub const LIMITER_RANGE: f64 = 200.0;
 pub const LIMITER_FUEL: f64 = 100.0;
 /// No combustion below this speed, rpm (cranking speeds 150–250 rpm, turboford).
 pub const FIRE_RPM: f64 = 150.0;
-/// Anti-lag (MoTeC anti-lag setup, Link forum): armed above 0.45·RPMLimit, active with the pedal under 0.1 for at most
-/// 3 s, re-armed by a pedal over 0.3; the throttle open 20 % of its area (Link forum: about 20 % kick, 25 % in the
-/// closed-pedal cells), 60° retard, +20 % fuel, 30 % cut, 1.2 bar boost aim, 60 % of the cut firings' fuel burning in
-/// the manifold. The kick is an area: a 15 % lift opens 5 % of the area and lets the turbo run down. As it ends the
-/// retard comes off over `ALS_FADE` (inferred: its retard table runs over the throttle and the rpm, with values to
-/// about 30 % throttle and none from half, so it blends out, Link G4+ anti-lag retard table; switched off at once the
-/// manifold the kick kept full gave 0.7 of the full torque at 10 % pedal for 0.06 s, where the 2017-21 World Rally
-/// Cars read 0.03-0.11 of their steady full-throttle g as the pedal comes up, `notes/engine-model.md`, Open).
 /// Launch control, once armed on cars whose class ran anti-lag. With the pedal over `START_PEDAL`, every wheel at
 /// or below `START_RIM` and the body at or below `START_BODY`, the limiter sits at `START_RPM` of the rev limit.
 /// While it cuts, the fired events retard by `ALS_RETARD`, so a standing start builds boost on the line. Link's launch
@@ -79,6 +72,13 @@ pub const START_PEDAL: f64 = 0.9;
 pub const START_RPM: f64 = 0.6;
 pub const START_RIM: f64 = 0.5;
 pub const START_BODY: f64 = 1.0;
+
+/// Estimated anti-lag map (see notes/engine-model.md). Keep full air on a partial lift. On pickup,
+/// release the extra opening and cuts first, then the spark limit as the driver asks for more load.
+/// The final part of the timer uses the same order even if the driver holds the pedal still.
+const ALS_AIR_END: f64 = 0.12;
+const ALS_SPARK_FADE: f64 = 0.20;
+const ALS_RUNOUT: f64 = 0.5;
 pub const ALS_ARM: f64 = 0.45;
 pub const ALS_LIFT: f64 = 0.1;
 pub const ALS_REARM: f64 = 0.3;
@@ -181,26 +181,58 @@ impl Events {
     }
 }
 
-/// Anti-lag's timer: whether it runs this step, and the share of its retard left after it ended.
+/// Time available for anti-lag and the minimum spark retard for a sudden return to power.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct AntiLag {
     left: f64,
-    pub fade: f64,
+    recent_air: f64,
+    fade: f64,
+}
+
+/// Extra air and the ignition control of the charge already in the engine can end at different times.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct AntiLagControl {
+    pub air: f64,
+    spark: f64,
+    fade: f64,
 }
 
 impl AntiLag {
-    pub fn step(&mut self, pedal: f64, rpm: f64, rpm_limit: f64, dt: f64) -> bool {
+    pub(crate) fn step(&mut self, pedal: f64, rpm: f64, rpm_limit: f64, dt: f64) -> AntiLagControl {
         if pedal > ALS_REARM {
             self.left = ALS_TIMEOUT;
         }
-        let active = pedal < ALS_LIFT && rpm > ALS_ARM * rpm_limit && self.left > 0.0;
-        if active {
+        let mut air = 0.0;
+        if rpm > ALS_ARM * rpm_limit && pedal < ALS_AIR_END && self.left > 0.0 {
+            let time = self.left / ALS_RUNOUT;
+            air = ((ALS_AIR_END - pedal) / (ALS_AIR_END - ALS_LIFT)).min(time).clamp(0.0, 1.0);
             self.left -= dt;
-            self.fade = 1.0;
-        } else {
-            self.fade = (self.fade - dt / ALS_FADE).max(0.0);
         }
-        active
+        // Only a recent air request can leave surplus charge. Merely lifting to a normal part load
+        // must not change its steady torque. After a full kick allow one runout interval for the pipe
+        // to empty and a second to release any remaining charge limit.
+        self.recent_air = (self.recent_air - dt / ALS_RUNOUT).max(2.0 * air);
+        let spark = ((ALS_REARM - pedal) / (ALS_REARM - ALS_SPARK_FADE)).min(self.recent_air).clamp(0.0, 1.0);
+        self.fade = (self.fade - dt / ALS_FADE).max(air);
+        AntiLagControl { air, spark, fade: self.fade }
+    }
+}
+
+impl AntiLagControl {
+    /// Estimate the driver's demand from the maximum flow through the normal opening at ambient pressure.
+    /// The extra charge in the manifold still reaches the cylinders. Retard the spark to give up its work
+    /// until the driver asks for boost. This flow reference is a guess, independent of the stored boost.
+    pub fn retard(self, normal: f64, bypass: f64, cda: f64, p_a: f64, t_a: f64, cylinder_flow: f64) -> f64 {
+        let minimum = ALS_RETARD * self.fade;
+        if self.spark == 0.0 || cylinder_flow <= 0.0 {
+            return minimum;
+        }
+        let normal_cda = cda * (gas::plate_area(normal) + bypass);
+        let flow = gas::orifice(normal_cda, p_a, gas::PI_CHOKED * p_a, t_a);
+        let demand = (1.0 - self.air) * flow;
+        let excess = (1.0 - demand / cylinder_flow).max(0.0);
+        // Invert spark_efficiency so the same retard also sets the exhaust's heat input.
+        minimum.max(sqrt(self.spark * excess / SPARK_C))
     }
 }
 

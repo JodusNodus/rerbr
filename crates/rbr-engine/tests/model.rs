@@ -323,6 +323,68 @@ fn the_turbo_spools_like_gt_power_and_anti_lag_keeps_it() {
     }
 }
 
+/// A slowly opening pedal used to give a burst from the charge left by anti-lag and then lose
+/// pull as that charge ran out. Average over firings, including any ignition cuts.
+#[test]
+fn returning_from_anti_lag_builds_torque_through_a_slow_or_fast_opening() {
+    for (name, params, engine) in models().iter().filter(|(_, _, m)| m.spec().class.anti_lag) {
+        for rpm in [4000., 5000., 6000.] {
+            let mut lifted = engine.clone();
+            bench::run(&mut lifted, rpm, None, 3.3, |t| if t < 3. { 1. } else { 0. }, None);
+            assert!(lifted.telemetry().anti_lag);
+            for seconds in [8., 2., 0.4] {
+                let rows = bench::run(&mut lifted.clone(), rpm, None, seconds, |t| 0.4 * t / seconds, None);
+                let mut peak = f64::NEG_INFINITY;
+                for window in rows.chunks_exact(36) {
+                    let mean = window.iter().map(|r| r.torque).sum::<f64>() / window.len() as f64;
+                    assert!(peak - mean < 10., "{name} at {rpm} rpm, {seconds} s: {peak} to {mean} N·m");
+                    peak = peak.max(mean);
+                }
+                assert!(peak > 0.1 * f64::from(params.max_torque), "{name} at {rpm} rpm: no pickup");
+            }
+        }
+    }
+}
+
+#[test]
+fn small_pedal_changes_on_a_partial_lift_keep_engine_braking_and_boost_for_pickup() {
+    for (name, _, engine) in models().iter().filter(|(_, _, m)| m.spec().class.anti_lag) {
+        let mut loaded = engine.clone();
+        let rpm = 5000.;
+        bench::run(&mut loaded, rpm, None, 3., |_| 1., None);
+        let trial = |pedal| {
+            let mut m = loaded.clone();
+            let lift = bench::run(&mut m, rpm, None, 0.5, |_| pedal, None);
+            let back = bench::run(&mut m, rpm, None, 0.2, |_| 1., None);
+            let mean = |rows: &[Row]| rows.iter().map(|r| r.torque).sum::<f64>() / rows.len() as f64;
+            (mean(&lift), mean(&back))
+        };
+        let (braking, full) = trial(0.);
+        for pedal in [0.09, 0.0999, 0.1001] {
+            let (lift, pickup) = trial(pedal);
+            assert!(lift < 0. && (lift - braking).abs() < 5., "{name} at {pedal}: {lift} vs {braking} N·m on lift");
+            assert!((pickup - full).abs() < 5., "{name} at {pedal}: {pickup} vs {full} N·m on pickup");
+        }
+    }
+}
+
+#[test]
+fn an_expiring_anti_lag_cannot_fire_the_car_forward_on_overrun() {
+    for (name, _, engine) in models().iter().filter(|(_, _, m)| m.spec().class.anti_lag) {
+        let mut m = engine.clone();
+        let rpm = 5000.;
+        bench::run(&mut m, rpm, None, 3., |_| 1., None);
+        let closed = inputs(rpm / RPM, 0., [15.; 4], 15.);
+        let mut active = false;
+        for _ in 0..(4. / bench::DT) as usize {
+            m.torque(&closed);
+            active |= m.out().anti_lag;
+            assert!(m.out().indicated < 1., "{name} produced work before the fuel cut");
+        }
+        assert!(active && m.out().w_fuel == 0., "{name} did not hand over to the fuel cut");
+    }
+}
+
 /// With the vent blanked, only the compressor and cylinders cross the intake boundary.
 /// Check throughout the transient so errors on cooling and reheating cannot cancel.
 #[test]

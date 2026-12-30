@@ -320,7 +320,12 @@ pub fn step(spec: &Spec, s: &mut State, x: &Step) -> Out {
     let ecu_idle = spec.class.idle == Idle::Ecu;
 
     // Control unit: anti-lag, overrun cut, idle, spark, cuts.
-    let anti_lag = spec.has_anti_lag() && s.anti_lag.step(pedal, rpm, spec.rpm_limit, dt);
+    let als = if spec.has_anti_lag() {
+        s.anti_lag.step(pedal, rpm, spec.rpm_limit, dt)
+    } else {
+        ecu::AntiLagControl::default()
+    };
+    let anti_lag = als.air > 0.0;
     let start = s.launch.step(pedal, x.wheels, x.body);
     // The limiter's cap: the start speed in start mode, the rev limit otherwise.
     let cap = if start { ecu::START_RPM * spec.rpm_limit } else { spec.rpm_limit };
@@ -368,42 +373,22 @@ pub fn step(spec: &Spec, s: &mut State, x: &Step) -> Out {
         spec.idle_air + s.overrun
     };
     let limiter = if x.limiter { ((rpm - cap) / ecu::LIMITER_RANGE + 1.0).clamp(0.0, 1.0) } else { 0.0 };
-    // The start limiter retards the fired events while it cuts (Link's launch trim is gated on rpm the same way);
-    // below its band the engine fires at MBT, so it still climbs to the start speed. A retard everywhere in start
-    // mode would leave no torque to climb with (`spark_efficiency` is 0 at `ALS_RETARD`).
-    let start_cut = start && limiter > 0.0;
-    let retard = if anti_lag || start_cut {
-        ecu::ALS_RETARD
-    } else if ecu_idle {
-        let trim = if idle_loop { spec.spark_kp * error } else { 0.0 };
-        (ecu::IDLE_RETARD - trim)
-            .clamp(ecu::IDLE_RETARD - ecu::IDLE_ADVANCE_ROOM, ecu::IDLE_RETARD + ecu::IDLE_RETARD_ROOM)
-    } else {
-        0.0
-    };
-    // While the loop runs at idle the base retard holds the reserve; anti-lag's comes off over `ALS_FADE` as it ends;
-    // elsewhere (off idle) the spark is at MBT.
-    let retard = if anti_lag || start_cut || idle_loop { retard } else { ecu::ALS_RETARD * s.anti_lag.fade };
     let mut cut = limiter;
     if x.shift_cut {
         cut = cut.max(1.0 - spec.torque_cut);
     }
-    if anti_lag {
-        cut = cut.max(ecu::ALS_CUT);
-    }
+    cut = cut.max(ecu::ALS_CUT * als.air);
     let fuel = !(dfco || stalled || (x.limiter && rpm > cap + ecu::LIMITER_FUEL));
 
     // The car's linkage takes precedence over the class estimate of how the pedal moves the plate.
     let other = spec.leak + idle_air;
-    let mut target = match (&spec.cable_throttle, spec.class.actuation, spec.class.intake) {
+    let normal = match (&spec.cable_throttle, spec.class.actuation, spec.class.intake) {
         (Some(body), _, _) => body.lift(pedal),
         (_, Actuation::Dbw, _) => ecu::dbw_plate(pedal),
         (_, Actuation::Cable, Intake::PerCylinder) => pow(pedal, 1.6),
         _ => pedal,
     };
-    if anti_lag {
-        target = target.max(gas::plate_lift(ecu::ALS_AREA));
-    }
+    let target = if anti_lag { normal + als.air * (gas::plate_lift(ecu::ALS_AREA) - normal).max(0.0) } else { normal };
     s.plate = match spec.class.actuation {
         Actuation::Cable => target,
         Actuation::Dbw => ecu::etb(s.plate, target, dt),
@@ -446,11 +431,8 @@ pub fn step(spec: &Spec, s: &mut State, x: &Step) -> Out {
             })
         };
         if let Some(t) = &spec.turbo {
-            blow_off = if anti_lag {
-                0.0
-            } else {
-                ((s.p_boost - p_im - turbo::BOV_OPEN) / (turbo::BOV_FULL - turbo::BOV_OPEN)).clamp(0.0, 1.0)
-            };
+            let vent = (s.p_boost - p_im - turbo::BOV_OPEN) / (turbo::BOV_FULL - turbo::BOV_OPEN);
+            blow_off = (1.0 - als.air) * vent.clamp(0.0, 1.0);
             let bov = t.a_bov * blow_off;
             // The boost pipe and the manifold are one implicit step, the pipe's pressure the root over the manifold's
             // own step: the open throttle couples them in far less than a step, so each solved on the other's old
@@ -477,11 +459,22 @@ pub fn step(spec: &Spec, s: &mut State, x: &Step) -> Out {
     // Firing events and indicated torque.
     let fired = s.events.step(f64::from(spec.class.cylinders) * rpm / 120.0 * dt, cut);
     let combustion = fuel && !stalled && rpm >= ecu::FIRE_RPM;
+    // The start limiter retards only while cutting so the engine can still climb to the start speed.
+    // With overrun cut pending, keep the spark late until the fuel stops. Restoring it while
+    // closing the anti-lag opening would briefly drive the car on a closed pedal.
+    let retard = if (start && limiter > 0.0) || (s.dfco && anti_lag) {
+        ecu::ALS_RETARD
+    } else if idle_loop {
+        (ecu::IDLE_RETARD - spec.spark_kp * error)
+            .clamp(ecu::IDLE_RETARD - ecu::IDLE_ADVANCE_ROOM, ecu::IDLE_RETARD + ecu::IDLE_RETARD_ROOM)
+    } else {
+        als.retard(normal, other, spec.cda, x.p_a, x.t_a, w_cyl)
+    };
     let spark = ecu::spark_efficiency(retard);
     let indicated = if combustion { spec.k.at(rpm) * charge / (4.0 * PI) * spark * fired * x.damage } else { 0.0 };
 
     // Exhaust: NA back pressure, or the turbo.
-    let trim = if anti_lag { 1.0 + ecu::ALS_TRIM } else { 1.0 };
+    let trim = 1.0 + ecu::ALS_TRIM * als.air;
     let w_fuel = if fuel { w_cyl * trim / (LAMBDA * AFR) } else { 0.0 };
     let w_exhaust = if backwards { 0.0 } else { w_cyl + w_fuel };
     if let Some(t) = &spec.turbo {
@@ -501,20 +494,19 @@ pub fn step(spec: &Spec, s: &mut State, x: &Step) -> Out {
         // reach full aim before full throttle (shape inferred; the aim, not the plate, so a re-apply after anti-lag
         // does not dump the boost while the plate opens); a spring gate aims at the WOT boost whatever the pedal.
         let wot = t.pi_wot.at(rpm) * x.p_a;
-        let aim = if anti_lag {
-            x.p_a + ecu::ALS_BOOST
-        } else if spec.class.actuation == Actuation::Dbw {
-            let open = t.aim_open.at(rpm);
-            x.p_a + (wot - x.p_a) * if open > 0.0 { (target / open).min(1.0) } else { target }
-        } else {
-            wot
-        };
-        let electronic = spec.class.actuation == Actuation::Dbw || anti_lag;
-        let e = (s.p_boost - aim) / turbo::WASTEGATE_BAND;
-        let command = if electronic {
-            // The electronic gate's base opening at this speed (the steady WOT one) plus PI, as boost controllers
-            // run a base duty table with closed-loop trim; the base pre-opens the gate as the boost comes up.
-            let base = if anti_lag { 0.0 } else { t.gate_base.at(rpm) };
+        let dbw = spec.class.actuation == Actuation::Dbw;
+        let electronic = if dbw { 1.0 } else { als.air };
+        let command = if electronic > 0.0 {
+            let mut aim = x.p_a + ecu::ALS_BOOST;
+            let mut base = 0.0;
+            if dbw {
+                let open = t.aim_open.at(rpm);
+                let load = if open > 0.0 { (normal / open).min(1.0) } else { normal };
+                let normal_aim = x.p_a + (wot - x.p_a) * load;
+                aim = (1.0 - als.air) * normal_aim + als.air * aim;
+                base = (1.0 - als.air) * t.gate_base.at(rpm);
+            }
+            let e = (s.p_boost - aim) / turbo::WASTEGATE_BAND;
             // Conditional integration: the integral holds while the command is saturated the way it would grow.
             // A derivative on the boost (not the error, so no kick from the aim) opens the gate as the boost
             // rises fast, before it overshoots.
@@ -525,14 +517,16 @@ pub fn step(spec: &Spec, s: &mut State, x: &Step) -> Out {
             };
             let raw = base + e + d + s.wastegate_i;
             if !((raw <= 0.0 && e < 0.0) || (raw >= 1.0 && e > 0.0)) {
-                s.wastegate_i = (s.wastegate_i + e * dt / turbo::WASTEGATE_TI).clamp(-1.0, 1.0);
+                s.wastegate_i = (s.wastegate_i + electronic * e * dt / turbo::WASTEGATE_TI).clamp(-1.0, 1.0);
             }
             (base + e + d + s.wastegate_i).clamp(0.0, 1.0)
         } else {
-            ((s.p_boost - aim) / turbo::SPRING_BAND).clamp(0.0, 1.0)
+            0.0
         };
-        // The electronic gate moves through its actuator; the spring gate's diaphragm follows the boost directly.
-        let tau = if electronic { turbo::TAU_WASTEGATE } else { turbo::TAU_SPRING };
+        // On a cable car the spring takes over from the anti-lag solenoid as its air request falls.
+        let spring = ((s.p_boost - wot) / turbo::SPRING_BAND).clamp(0.0, 1.0);
+        let command = electronic * command + (1.0 - electronic) * spring;
+        let tau = electronic * turbo::TAU_WASTEGATE + (1.0 - electronic) * turbo::TAU_SPRING;
         s.wastegate += (command - s.wastegate) * (1.0 - exp(-dt / tau));
         let (p_em, power) = t.turbine(w_exhaust, s.t_em, s.wastegate, x.p_a);
         s.p_em = p_em;
