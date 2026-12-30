@@ -28,6 +28,10 @@ rule "Never branch on an error's text: give the error a type and match on it:" \
     "$(grep -E '(is_err_and\(|Err\((e|err|error)\) if ).*\.(contains|starts_with|ends_with)\(' <<<"$added" | grep -v 'assert')"
 rule "A shared helper has this name (AGENTS.md, Shared helpers): use it, or extend it there:" \
     "$(grep -E '\bfn (u16_at|u32_at|f32_at|c_str|smoothstep)\b' <<<"$added" | grep -vE '^crates/(rbr-formats/src/le|rbr-math/src/math/mod)\.rs:')"
+rule "A text a player reads goes in crates/rbr-lang/lang/en.json (docs/development.md, Texts): use t!:" \
+    "$(grep -E '^crates/(rbr-launcher/src|rbr-render/src/hud)/' <<<"$added" |
+        grep -E '(label|button|link|heading|hint|_text|row|RichText::new)\(([^"]*, )?"[A-Z][a-z]+[ a-z.…:]' |
+        grep -vE 'id_salt|"(ReRBR|RallySimFans|Richard Burns Rally)')"
 rule "Never commit game files:" \
     "$(grep -iE '\.(bnk|cab|col|dll|dls|exe|fnc|iso|kn5|lbs|lsp|mat|rbz|sga|sgc|sgs|trk)$' <<<"$new")"
 

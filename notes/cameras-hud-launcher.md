@@ -802,6 +802,16 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   when taken; the replay's file name is on the title's hover), audio and progress from the viewer's log (ffmpeg on
   PATH). Replay exit never advances the championship. Files are kept until removed by the player.
 
+### Texts and languages
+
+What a player reads in the launcher, the HUD and the pause menu is in `crates/rbr-lang/lang/en.json`, one file per
+language (`docs/development.md`, Texts). `language` in the settings is the one in use, given to the viewer as
+`--language` when it is not English; a replay is watched in the watcher's. Still English in every language: 1.02's own
+string table (the school's lessons, the service park's damage words), errors made in the format and converter crates,
+the lines of a co-driver import (`content/kind/codriver.rs` parses them), season news and rally names already saved.
+A language with long words needs its pages looked at (`rerbr --screenshot`, which reports overflows): the Rally page's
+Setup row and the Cars page's filters have no room to spare.
+
 ### `launcher-settings.ini`
 
 Form in `rbr-launcher/src/settings.rs`, folder in `rbr-launcher/src/home.rs`.
