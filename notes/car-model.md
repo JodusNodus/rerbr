@@ -161,7 +161,7 @@ entered the core; it stays verbatim in `ngp.*`):
 | `steering.steering_wheel_lock_rad`, `rack_travel_per_turn` | `MaxSteeringLock` (also the default setups'), `SteeringRackRatio` | turns x 2π (rad, one side); as is (m per turn) |
 | `engine.torque` (rpm, N·m, 16 knots) | `Tq_NN_RPM_NGP`, `Tq_NN_NGP` x `MaxTorque_NGP` (r_) | shape x peak; back: peak = largest knot (claimed only if the shape peaks at 1) |
 | `engine.idle_rpm`, `rev_limit_rpm`, `inertia` | `IdleRPM_NGP` (r_), `RPMLimit`, `EngineInertia` | as is |
-| `engine.idle_control` (`ecu`, `stop`) | none | ours: what holds the idle, where the car's year (an ECU from 1987) says it wrong: the K-Jetronic Golf |
+| `engine.idle_control` (`ecu`, `stop`) | none | Overrides the year estimate for idle and overrun fuel cut. The [competition Golf](part-throttle.md#the-competition-golf) uses a fixed stop as a guess. |
 | `engine.cable_throttle` | none | Optional [parallel butterflies](engine-model.md#throttle-enginers-ecurs) feeding one plenum. Each has a positive `bore` in metres and a `travel` curve from pedal fraction to shaft travel fraction. Omit for the class estimate. |
 | `engine.displacement` | `CylinderVolume_NGP` (common, `Engine`) | x4 / /4 (`Conv::Quarter`, exact in binary) |
 | `driveline.efficiency`, `gearbox_inertia` | `DriveTrainLoss_NGP` (r_), `GearBoxInertiaIn/Out` | 1 - x/100; as is |

@@ -161,7 +161,7 @@ const FACTS: [Fact; 24] = [
         idle: None,
         anti_lag: None,
     },
-    // cars.md 40: Bosch K-Jetronic, mechanical injection: a fixed idle stop.
+    // Competition guess. The Group A kit appears to omit the road KR's idle bypass (notes/part-throttle.md).
     Fact {
         folder: "VW_Golf_II_GTI_16V_GrpA",
         cylinders: None,
