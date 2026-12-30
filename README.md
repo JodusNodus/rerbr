@@ -27,6 +27,8 @@ Reimplementation of Richard Burns Rally 1.02 with NGP 7 physics. Not a mod, not 
   ([how it works](docs/assetto-tracks.md)).
 - **DiRT Rally stages too.** Own DiRT Rally 1 or 2? Import converts their rally stages (and DiRT
   Rally's Pikes Peak) from your install, with their scenery, surfaces and the co-driver's pace notes.
+- **And Assetto Corsa Rally's, mods first.** Own Assetto Corsa Rally? Import converts the stage mods made for it, and the
+  game's own stages, with the trees, houses and ground of your install.
 - **A modern look.** A physically based sky and sun, HDR, sun shadows, rain and dust, a lit
   cockpit, windscreen glass and working mirrors.
 
@@ -87,6 +89,11 @@ Graphical fidelity: The goal isn't to make everything look the best it can, but 
   DiRT Rally 2.0 folder on Import; nothing is searched for and nothing in it is changed. Tested so far: DiRT Rally's
   Linux (Feral) release and DiRT Rally 2.0's Steam release. DiRT Rally 2.0 lights its stages in-game, so their
   shading is ReRBR's and only half of its colour grade is kept. The rallycross venues aren't offered yet.
+- **Assetto Corsa Rally stages** need the game installed, because its mods use its trees, houses and textures. Choose the
+  game's folder on Import; the mods installed in it are listed too, and "Add a folder of mods…" takes unpacked mods from
+  anywhere else. A mod that comes as an installer with its `kit` folder works unpacked as well: ReRBR reads the kit and
+  never runs the installer. Hay bales a mod puts across the road stay there. A large stage takes a lot of memory to
+  convert.
 - **RSF-encrypted stages** are not decrypted; they stay in the list, marked unavailable.
 
 ## Install

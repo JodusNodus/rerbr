@@ -71,6 +71,7 @@ rerbr-tracks → `publish.py` in rerbr-content → published. Publishing is alwa
 | BTB stages (experimental) | `notes/btb.md` |
 | Assetto Corsa tracks converted to BTB stages (experimental) | `notes/assetto.md` |
 | DiRT Rally stages converted to BTB stages (experimental) | `notes/dirt-rally.md` |
+| Assetto Corsa Rally stages and stage mods converted to BTB stages (experimental) | `notes/acr.md` |
 | Real-world stages from LiDAR, orthophotos and OSM (the track maker): its own repository, rerbr-tracks, on the BTB writer | rerbr-tracks' `notes/track-maker.md` |
 | Playground (ours): the four prepared courses the driving checks use and refreshing them; the stage itself is rerbr-tracks' | `notes/playground.md` |
 | Our cars on NGP: their own NGP values (`ngp.json`), the fill they come from, the strut fit | `notes/ngp-fill.md` |
@@ -121,6 +122,7 @@ rerbr-tracks → `publish.py` in rerbr-content → published. Publishing is alwa
 | `crates/rbr-stage-edits` | Hand edits of a built stage (ours): props placed, generated objects removed or changed, in a JSON beside the stage's sources; written by the viewer's edit mode, applied by rerbr-tracks' build |
 | `crates/rbr-car-model` | The car model writer our cars' models are made with (`notes/car-model.md`): pieces, styles, the template's model and ini, the shaders file |
 | `crates/rbr-dirt-rally` | DiRT Rally stages as BTB stages (experimental): readers of the player's install (PSSG, binary XML, JPAK collision), kept in this crate, and the import on the shared BTB writer |
+| `crates/rerbr-acr-stages` | Assetto Corsa Rally stages and stage mods as BTB stages (experimental): readers of the player's install and the mods (containers, packages, meshes, materials, kits), and the import on the shared BTB writer |
 | `crates/rbr-math` | Shared vector, quaternion, matrix and x87-compatible math primitives used by physics, gameplay and rendering |
 | `crates/rbr-physics` | Physics ports (1.02 and NGP), `ports.csv` lists them; the step (the runner) on the ports and the typed state in `src/step` |
 | `crates/rbr-world` | The world (ours and the ports' shared half): stage, entities, collision solver, drive line, `WorldHandle`/`StageWorld` queries, scenery, and the foundation (`mem`, store seam, exe view, math) the ports share; `rbr-physics` depends on it, the physical glue depends on it instead of `rbr-physics` |
@@ -165,6 +167,8 @@ Look here before writing one; extend it when it nearly fits.
 | INI text, a file in an `.rbz`, a DDS header | `rbr_formats::ini::{sections, read, section}`, `rbr_formats::rbz::{read, read_from}`, `rbr_image::dds_header` |
 | A reader's test against damaged files | `rbr_formats::damage`: `never_panics`, and `Capped` as the test binary's allocator (feature `fixture`) |
 | Vectors and triangles of a converter | `rbr_btb_writer::geometry` |
+| A game's stage written as a BTB stage: its materials, grounds, instances and picture | `rbr_btb_writer::{convert, preview}`; the game's folder in a Steam library `rbr_btb_writer::steam`; a country's code `rbr_btb_writer::ini::country_code` |
+| A cut-out texture's mips | `rbr_image::encode_cut` |
 | `smooth`, `smoothstep` | `rbr_math::math` |
 | wgpu buffers, layouts, samplers, reading back | `rbr-render/src/gpu_util.rs`; in shaders `colour.wgsl`, `froxels.wgsl`, `vertex_words.wgsl` |
 | A mesh in a test | `rbr-render/src/stage/testing.rs`, and `..Default::default()` for `Mesh`, `DrawState`, `Vertex` and `Stage` |
@@ -182,7 +186,7 @@ Look here before writing one; extend it when it nearly fits.
   through `rbr_physics::step::read` (plain values; the memory image is being retired, `notes/status.md` decisions), or copies
   a payload at an existing host sink, without writing to it.
 - One module or crate per system. Shared files (`renderer.rs`, `viewer.rs`, both `live.rs`, `lib.rs`, `Cargo.toml`,
-  the README tables) get small hooks only. Data parsers go in `rbr-formats` (DiRT Rally's stay in `rbr-dirt-rally`), one module per format, with a test over
+  the README tables) get small hooks only. Data parsers go in `rbr-formats` (DiRT Rally's stay in `rbr-dirt-rally`, Assetto Corsa Rally's in `rerbr-acr-stages`), one module per format, with a test over
   every retail file it covers (`RBR_DATA`).
 - Never branch on an error's text: give the error a type.
 - A comment states the rule and why it holds. Dates, measurements and what was tried go in the area's note.

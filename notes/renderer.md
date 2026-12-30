@@ -967,6 +967,8 @@ probably fit the wrong hour.
   whose picture is byte-identical to the old viewer's, as is retail `track-10_O`) to 2.00 ms; road view 1.55 to 1.63 ms.
 - `layered` with `ReRbrLayerUv` (`mode.layer.x` 3, `layer_uv()`): details at `uv1 * scale` on the gradients of `uv1`, weights from the vertex (`specular` xyz,
   chain mix), no mask sample.
+- `ReRbrLayerRise` (`mode.layer.z` 3, `layer_risen`): Assetto Corsa Rally's blend, each layer over the ones before it where its height
+  and weight pass theirs (`notes/btb.md` "Materials", `notes/acr.md` "Terrain").
 - `shade_stage` skips `terrain_detail`, `terrain_even` and `terrain_bank` on every draw with layers: they read texture 0, which is the first layer or the
   small bake there, and laid it over steep triangles as flat patches (DiRT Rally's banks, then Assetto Corsa Rally's). Assetto Corsa's stages have a BC7 bake,
   which never took part: 15 views of three stages unchanged.
@@ -1996,7 +1998,8 @@ toward it), so they get 180 degrees. Two items on one point (the finish walkers)
 its clip phase are drawn from the item's id. An item whose load script is missing but whose script name is a person's
 (125-Sardian's `MAPS/GENERIC OBJECTS/SCRIPTS/load_spectator_standard_NN.lua`, not installed here; its items stand
 unturned) is a figure too, facing the nearest driveline point. A stage with no hand-placed people (BTB, AC, DR, the
-rally school, 1.02's track-4 and 68-89) has no crowd. The 1.02 stages place only marshals and photographers (seed 0:
+rally school, 1.02's track-4 and 68-89) has no crowd; a converted stage can list its people in `people.ini` (`notes/btb.md`,
+Assetto Corsa Rally's do), and they are our figures too. The 1.02 stages place only marshals and photographers (seed 0:
 0-49 a stage; no spectator item is picked). Counts, before (automatic) and after: track-54_E 9 and 14, track-55_O 31
 and 49, track-34_E 22 and 39, 109-Sipirkakim II 66 and 36, 125-Sardian 108 and 99, Akina 80 and 0, Bareyo 142 and 0.
 The animals, birds and props stay retail; the people modelled in a stage's own meshes stay. The 1.02 flip scripts (`load_car_flip1..5`) are not run in
@@ -2649,7 +2652,9 @@ saturation): 41M/45O grass 0.12-0.13 (0.73), 61M dirt 0.18 (0.66), 10O snow 0.77
 32M's limestone). Commonly quoted ranges (from memory; not checked): grass visible 0.08-0.15 (sat 0.6-0.7), dry soil
 0.15-0.25, fresh snow 0.8-0.9, worn asphalt 0.05-0.2, concrete 0.3-0.5. So grass, dirt and snow are within range; only
 neutral mid-bright surfaces run 2-3x high and grass is a little over-saturated. `albedo_remap` (`shader.wgsl`):
-neutral surfaces with Y 0.2-0.6 lose up to 40% (snow over 0.7 untouched), saturation over 0.5 eased by up to 15%.
+neutral surfaces with Y 0.2-0.6 lose up to 40% (snow over 0.7 untouched), saturation over 0.5 eased by up to 15%. Not on a
+material with `ReRbrMeasured=1` (`mode.tint.w`), whose colours are measured already: it darkened Touquet's grey road dashes
+(0.31 to 0.18) and not the brownish road under them.
 Shadows are not a light fault (41M 15:30 tree shadow on grass: lit sat 0.71, shadow sat 0.56, cooler and greyer as
 expected); the shadowed grass reads more saturated on screen because AgX desaturated the bright lit grass (the curve before
 GT7), so the shared tone curve was left alone. Haze: `CLEAR_REACH` 15, 9, 4.5 to 7.7, 4.6, 2.3 km (crisp, plain, hazy) and

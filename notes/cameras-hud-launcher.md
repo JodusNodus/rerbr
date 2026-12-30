@@ -348,8 +348,8 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   closing the modal leaves a progress line above the page bottom and a toast with the result. Import (`import_page`:
   drop zone with Choose files… / Choose folder… and a line each for what it takes and the containers, Last import with an
   Open link per outcome, Clear, "What you can add" (`content::SUPPORTED`, `ARCHIVES`, `REFUSED`: a row for each kind in
-  `KINDS`, so a new kind adds one), and the DiRT Rally card (`dirt_page.rs`, also the top row of Get more stages:
-  `notes/dirt-rally.md` "Launcher import")) takes every drop; on another page the result is a toast (`Add::toast`, `kit::toast`) linking to Import. Open in
+  `KINDS`, so a new kind adds one), and a card for each game whose stages convert (`game_page.rs`: DiRT Rally and Assetto Corsa Rally,
+  also the top rows of Get more stages: `notes/dirt-rally.md` "Launcher import", `notes/acr.md`)) takes every drop; on another page the result is a toast (`Add::toast`, `kit::toast`) linking to Import. Open in
   Stages shows the stage in Library › Stages (`StagesPage::show_stage`); a disc opens Settings › General's Sources list offering its import.
   Geist and Geist Mono are bundled (rbr-render's `assets/fonts`, OFL, shared with the HUD and the menus), egui's fonts stay as fallbacks for
   ★ ⚠ ▼ ↵. Default window 1280×760.
@@ -501,7 +501,7 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   save's `class:`/`country:` collection restores as the filter. Source is a filter beside them in both browsers (one
   `Source` enum each, saved as `source`; "All sources", then only the sources with rows, each with its startable
   count): stages RBR 1.02, RallySimFans, RallySimFans · BTB, Added by you (an added BTB stage too), the Assetto
-  Corsa and DiRT Rally imports; cars RBR 1.02, RallySimFans, Added by you. The inspector's Source is the same label
+  Corsa, Assetto Corsa Rally and DiRT Rally imports; cars RBR 1.02, RallySimFans, Added by you. The inspector's Source is the same label
   (an import keeps whose game it was converted from: "Added by you · Assetto Corsa import"); a search keeps the
   source the way it keeps the surface (2026-12-02). The pickers (Drive, Circuit, Championship) are the same
   browsers with Back, "Choose car/stage" and no Remove. Replays: rows of stage, time, car, conditions, age; the inspector
