@@ -149,7 +149,20 @@ peak of each of six non-turbo engine models, the gain fell from 5.82–6.27% to 
 The standard covers 288–308 K. Using the same filling law outside that range and at part throttle
 is an estimate. A fixed-jet carburettor can also change the mixture. The 037's mechanical supercharger
 is implicit in its torque curve, so it shares the estimate. Turbo engines keep their compressor and
-intercooler calculation pending matched measurements of boost, charge temperature and torque.
+intercooler calculation.
+
+Since Physical 0.1.64, each turbo air substep estimates one temperature from the compressor at
+the opening pressure and shaft speed, after intercooling. With no compressor flow or no elapsed
+time the stored charge keeps its temperature. At fixed volume the [ideal gas law](https://www.grc.nasa.gov/www/k-12/airplane/eqstat.html)
+gives mass pV/(RT). Multiply both pressures by the ratio of new to old absolute temperature
+before solving the flows. Both volumes now use the same throttle flow. Compressor work still
+uses the flow at the solved pressure. The common instantaneous temperature is a guess. Resolving
+separate heat transfer needs measurements of pressure, temperature and flow during pickup.
+
+The previous [air discrepancy](part-throttle.md#a-mass-error-and-a-separate-control-effect)
+persisted at four times the engine rate. The [engine tests](../crates/rbr-engine/tests/model.rs)
+check the stored mass against integrated flow during cooling and reheating and a sealed hot intake
+with no compressor flow. Calibration cache version 3 discards fits from the former solve.
 
 ## Throttle (`engine.rs`, `ecu.rs`)
 
@@ -533,6 +546,9 @@ and Stanford's Corvette Grand Sport and Ferrari 250 LM (`revs-*`), a throttle pe
 ## Part pedal at high rpm
 
 [Part-throttle checks](part-throttle.md) cover the fleet, hardware, pressure logs and WRC acceleration.
+[Slow pedal sweeps](part-throttle.md#picking-up-the-pedal-in-our-cars) separate overrun fuel returning
+from the torque surge on anti-lag release. [Resampling](part-throttle.md#sensitivity-to-the-same-curve-sampled-differently)
+moves some imported turbo fits much more than our cars’ fits.
 The old pack bench omitted group and year. Its unclassified turbo had a cable throttle. With the
 metadata restored, 0.1.62 also needed a rolling signal to exclude launch control. From 0.1.63 a
 stationary bench starts with launch control off. The engine-only reader drops trailing
