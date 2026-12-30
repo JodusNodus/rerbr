@@ -53,10 +53,10 @@ all-terrain tyre, so the rig rows test the model's shape and the rally telemetry
 | Tyre on gravel, level | Car 0.89-0.91 g against 0.93-1.15 g inferred | WRC Finland telemetry, stage times | Level set on the Experimental chassis, not re-derived on Physical |
 | Snow | Three-car pad comparison after 0.1.49 | [Arctic and Sweden](tyre-realism.md#studded-tyres-on-snow) | Fresh and wet snow |
 | Ice | [Reference-wheel peaks](../data/physics-outcomes.csv) vary with type and studs | Road-tyre ice rigs | Studded level 0.77 is inferred ([tyre-realism.md](tyre-realism.md)) |
-| Tyre heat | Stage tread 62-75 °C in the maker's 50-90 °C window; a real GT86's warm-up on tarmac within 6 K ([gt86-replay.md](gt86-replay.md)) | Pirelli windows, West & Limebeer, Ejsmont; 25 logged drives | Heat split between rubber and gravel unmeasured; the skin 40 K too cold (nothing reads it) |
+| Tyre heat | Stage tread 62-75 °C in the maker's 50-90 °C window; a real GT86's warm-up on tarmac within 6 K ([gt86-replay.md](gt86-replay.md)) | Pirelli windows, West & Limebeer, Ejsmont; 27 logged drives | Heat split between rubber and gravel unmeasured; the skin 40 K too cold (nothing reads it) |
 | Rolling resistance | Coast 0.0094 tarmac, 0.0176 gravel, both in band | CRREL coast-down, Bosch, HDM-4 | No speed term on loose ground; snow value a guess |
 | Statics, ride, load transfer | Within 0.03-3.6 % of theory | Gillespie, Milliken | Tested on one car (the Golf) |
-| Handling | Understeer gradient 1.02 against 0.51 deg/g from the bicycle model; a real GT86's yaw within 18 % from its steering alone, as a formula fitted to it ([gt86-replay.md](gt86-replay.md)) | ISO 4138 and 7401 forms; 4,128 logged turns | Unexplained remainder after corrections is 5.6 %; no steering compliance (of three real cars two want some, one none) |
+| Handling | Understeer gradient 1.02 against 0.51 deg/g from the bicycle model; [GT86 held-out days](gt86-replay.md#calibrated-track-car) at recorded speed and steering, 15.46% yaw error outside slides and 21.71% overall | ISO 4138 and 7401 forms; 4,128 logged turns | Unexplained remainder after corrections is 5.6 %; GT86 slides remain poorly predicted, steering losses uncertain |
 | Brakes | Torque from the spec; disc heat and pad fade modelled | Maker catalogues and pad charts | Pad curve past 800 °C; brake variant on mixed stages |
 | Driveline | Diffs by kind, clutch, phased shifts | Maker data, bench papers | Active centre capacity, viscous curve at speed |
 | Engine | Fiesta Rally2: 4 of 12 bench rows in band | Road-engine benches (proxy) | Part-load torque high against road engines |
@@ -331,8 +331,8 @@ Golf II has 2-3 deg/g, so the car is not contradicted; the simple theory is.
 form factor 0.6. Evidence and confidence per value in `notes/vehicle-dynamics-evidence.md`.
 
 **Steering:** a rack with an arm of 0.08 m where the car has no geometry. Real arms are 0.13-0.15 m on longer racks;
-the lock angle is what is kept. The column itself has no friction, compliance or assist. The [GT86 comparison](gt86-replay.md#front-bushing-trial)
-separates steering input loss from a guessed front suspension response. Force feedback is computed from the tyre
+the lock angle is what is kept. The column itself has no friction, compliance or assist. The [GT86 replay](gt86-replay.md#calibrated-track-car)
+sets the steering arm from slow turns and rack travel, then estimates front hub yaw compliance. Force feedback is computed from the tyre
 forces; the wheels' gyroscopic moment and the drive shafts' are not small (`notes/physical-car-validation.md`, "Against
 free bodies on joints"). Both were tried in it and removed
 (`notes/physical-car.md`, "Force feedback").

@@ -7,6 +7,7 @@
 //!
 //! `tyre` is the catalogue's name, `grip` times the road's. The replay's `compliance` subtracts steering wheel angle
 //! per newton of front side force (rad/N). Keep it zero to test suspension bushings from the car spec.
+//! `kp` and `ki` are the speed controller gains in pedal fraction per m/s and per metre.
 //! `air`, `road` and the initial tyre temperature `start` are in °C.
 //!
 //! Both files are rows of little-endian `f32`. `IN`: time, speed, steering wheel (rad to the right), throttle, brake (0-1)
@@ -66,6 +67,8 @@ fn main() {
     let mut car = build_with(&spec, BuildOptions { tyres, ..Default::default() }).unwrap();
     let lock = spec.steering.steering_wheel_lock_rad.unwrap() as f32;
     let mut world = Road(option("grip").unwrap_or(1.0) as f32);
+    let kp = option("kp").map_or(KP, |x| x as f32);
+    let ki = option("ki").map_or(KI, |x| x as f32);
     let compliance = option("compliance").unwrap_or(0.0) as f32;
     let mut out: Vec<f32> = Vec::with_capacity(rows.len() * 19);
     out.extend(std::array::from_fn::<f32, 19, _>(|i| if i == 6 { 1.0 } else { 0.0 }));
@@ -89,8 +92,8 @@ fn main() {
             let [_, v, steer, throttle, brake, _]: [f32; 6] = std::array::from_fn(|i| a[i] + (b[i] - a[i]) * k);
             let before = car.pose();
             let error = v - before.speed();
-            integral = (integral + KI * error * STEP).clamp(-0.5, 0.5);
-            let pedal = if brake > 0.02 { -brake } else { throttle } + KP * error + integral;
+            integral = (integral + ki * error * STEP).clamp(-0.5, 0.5);
+            let pedal = if brake > 0.02 { -brake } else { throttle } + kp * error + integral;
             let wheels = car.wheels();
             let given = compliance * -(wheels[0].lateral_force + wheels[1].lateral_force);
             let locking = wheels.iter().any(|w| w.on_ground && w.rim_speed < (1.0 - LOCKING) * w.contact_forward_speed);

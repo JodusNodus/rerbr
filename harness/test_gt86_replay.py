@@ -3,16 +3,33 @@ import unittest
 
 import numpy as np
 
+from gt86_calibration import gear_delays, steering_ratio
 import gt86_replay as gt
 
 
 class ReplayTest(unittest.TestCase):
-    @unittest.skipUnless(gt.REPLAY.exists(), "build the release replay example first")
-    def test_suspension_roll_stays_constant_as_the_car_circles(self):
-        t = np.arange(0., 30., .02)
-        circle = dict(id="circle", t=t, v=t*0+25, gear=t*0+3, throttle=t*0+.09, brake=t*0,
-                      steer=np.radians(30) * np.clip((t-3)/3, 0, 1))
+    def circle(self, seconds, speed, gear, angle):
+        if not gt.REPLAY.exists():
+            self.skipTest("build the release replay example first")
+        t = np.arange(0., seconds, .02)
+        circle = dict(id="circle", t=t, v=np.full_like(t, speed), gear=np.full_like(t, gear),
+                      throttle=np.full_like(t, .09), brake=np.zeros_like(t),
+                      steer=np.radians(angle) * np.clip((t-3)/3, 0, 1))
         drive, = gt.run([circle], {})
+        return t, drive
+
+    def test_rack_does_not_turn_too_tightly_at_low_speed(self):
+        # Eight development sessions at 9–10 m/s and 60–110° handwheel, notes/gt86-replay.md.
+        t, drive = self.circle(14, 9.5, 2, 100)
+        steady = t > 10
+        self.assertFalse(drive["stopped"][steady].any())
+        radius = drive["v"][steady] / drive["yaw_rate"][steady]
+        ratio = np.radians(100) / np.arctan(gt.FIXED["wheelbase"] / radius)
+        self.assertGreater(np.median(ratio), 15.2)
+        self.assertLess(np.median(ratio), 17.5)
+
+    def test_suspension_roll_stays_constant_as_the_car_circles(self):
+        t, drive = self.circle(30, 25, 3, 30)
         steady = t > 12
         self.assertFalse(drive["stopped"][steady].any())
         self.assertGreater(np.trapezoid(drive["yaw_rate"][steady], t[steady]), np.pi)
@@ -20,3 +37,55 @@ class ReplayTest(unittest.TestCase):
             roll = np.degrees(drive["roll_" + axle][steady])
             self.assertGreater(roll.mean(), 0.3)
             self.assertLess(np.ptp(roll), 0.05)
+
+    def test_slow_circles_recover_steering_despite_different_rolling_radii(self):
+        # The front wheels trace concentric circles around a point on the rear axle line.
+        length, track = gt.FIXED["wheelbase"], gt.FIXED["track"][0]
+        for direction in (1, -1):
+            radius, ratio = 18., 14.6
+
+            def measured(side, scale):
+                distance = np.hypot(radius + side * direction * track / 2, length)
+                return np.repeat([15., 4 * distance / radius], 100) * scale * 3.6
+
+            angle = direction * ratio * np.arctan(length / radius)
+            s = dict(t=np.arange(200) / 50, v=np.repeat([15., 4.], 100),
+                     steer=np.repeat([0., angle], 100), brake=np.zeros(200),
+                     wheel_speed_fl_kmh=measured(1, .98), wheel_speed_fr_kmh=measured(-1, 1.01))
+            self.assertAlmostEqual(steering_ratio(s), ratio)
+            self.assertIsNone(steering_ratio(s | {"brake": np.ones(200)}))
+            self.assertIsNone(steering_ratio(s | {"steer": -s["steer"]}))
+
+    def test_gear_requests_stay_in_the_shift_gap_and_leave_starts_alone(self):
+        # Neutral before launch, a missed reading, a brief upshift, a long downshift and a stop.
+        logged = np.r_[0, 0, 2, 0, 2, 0, 0, 3, np.zeros(100), 2, 0]
+        request = gt.shift_requests(logged, .02)
+        np.testing.assert_array_equal(request[:8], [0, 0, 2, 0, 2, 3, 3, 3])
+        self.assertEqual(request[8], 0)
+        self.assertEqual(request[-3], 2)
+        self.assertEqual(request[-1], 0)
+        self.assertTrue(np.all(logged[8:-2] == 0))
+
+    def test_gear_delay_uses_continuous_synchronisation_after_a_false_match(self):
+        # The revs cross the new gear's speed during the blip, then settle later.
+        gear = np.repeat([3, 0, 2], [100, 50, 100])
+        speed = np.linspace(95, 75, len(gear))
+        shaft = speed * 35
+        second, third = gt.FIXED["gears"]["gear_ratios"][1:3]
+        rpm = shaft * np.where((gear == 3) | (np.arange(len(gear)) == 119), third, second)
+        s = dict(t=np.arange(len(gear)) / 50, v=speed / 3.6, gear=gear, engine_rpm=rpm,
+                 wheel_speed_rl_kmh=speed - 2, wheel_speed_rr_kmh=speed + 2)
+        (direction, elapsed), = gear_delays(s)
+        self.assertEqual(direction, -1)
+        self.assertAlmostEqual(elapsed, .6)
+
+    def test_phase_score_counts_the_error_after_a_simulated_spin(self):
+        t = np.arange(100) / 50
+        s = dict(t=t, v=np.full_like(t, 20), steer=np.full_like(t, .35), yaw=np.full_like(t, .5),
+                 lat=np.ones_like(t), throttle=np.ones_like(t), brake=np.zeros_like(t))
+        prediction = s["yaw"].copy()
+        prediction[50:] = 0
+        scores = gt.phases([s], [prediction])
+        self.assertEqual(len(scores), 2)
+        for error in scores.values():
+            self.assertAlmostEqual(error, 100 / np.sqrt(2))

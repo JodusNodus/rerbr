@@ -4,7 +4,6 @@
     python3 harness/gt86_pressure.py [fuji_a_2248.csv]
 """
 import argparse
-import csv
 import io
 import json
 import math
@@ -14,18 +13,12 @@ import tempfile
 
 import numpy as np
 
-from gt86_replay import LOGS, ROOT, car, values
+from gt86_replay import LOGS, ROOT, car, fuji_channels, values
 
 
 def observations(path, span):
-    with path.open(newline="") as stream:
-        rows = csv.reader(stream)
-        header = next(row for row in rows if row and row[0] == "Time" and "PPS" in row)
-        next(rows)  # units
-        channels = ("Time", "PPS", "TPS", "RPM", "Gear", "MAP", "Baro", "BrakeSw", "ClutchSw")
-        indices = [header.index(c) for c in channels]
-        time, pedal, plate, rpm, gear, pressure, baro, brake, clutch = np.array(
-            [[float(row[i]) for i in indices] for row in rows if row]).T
+    _, data = fuji_channels(path, "Time", "PPS", "TPS", "RPM", "Gear", "MAP", "Baro", "BrakeSw", "ClutchSw")
+    time, pedal, plate, rpm, gear, pressure, baro, brake, clutch = data
 
     def spread(x):
         return np.ptp(np.lib.stride_tricks.sliding_window_view(x, 11), axis=1)

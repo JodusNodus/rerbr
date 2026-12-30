@@ -1,7 +1,7 @@
 # A real GT86's track logs on the physical car
 
-The physical car from a real car's numbers alone, driven by that car's recorded steering, its yaw rate against the gyro and
-its tyres' temperatures against the logged ones; and two historic race cars, on whether the steering should give. Scripts
+The [calibrated GT86](#calibrated-track-car) follows a track car's steering and speed. Compare yaw rate
+with the gyro and tyre temperatures with the logs. Two historic race cars also test steering compliance. Scripts
 `harness/gt86_replay.py` (makes the cars, each value graded), `harness/gt86_heat.py`, `harness/revs_replay.py`; replay
 `crates/rerbr-car-physics/examples/replay.rs`.
 
@@ -24,7 +24,75 @@ The [Fuji pressure check](part-throttle.md#electronic-throttle-on-a-road-car) us
   formula, fitted here to the other days' logs, and bare geometry stand beside it.
 - The gyro reads 0.874 of the truth: 471 laps, each of which turns the car 360 degrees. Steering zero is each log's own.
 
-## Result
+## Calibrated track car
+
+Physical 0.1.63. `harness/gt86_replay.py` now builds the logged car by default. This changes only
+the replay harness. `--bushing-trial` retains the earlier pair. To reproduce the calibration and yaw comparison
+with the local [session logs](https://github.com/m3rlin45/motorsports_data_notebook) and [Fuji damper log](https://github.com/m3rlin45/libxrk/blob/master/tests/test_data/86/fuji_a_2248.csv),
+use NumPy, DuckDB and, for the damper filters, SciPy.
+
+```sh
+cargo build --release -p rerbr-car-physics --example replay
+python3 harness/gt86_calibration.py
+python3 -B -m unittest discover -s harness -p test_gt86_replay.py
+scripts/heavy.sh python3 harness/gt86_replay.py --compare
+```
+
+- **Steering.** [Toyota](https://jdmfsm.info/Auto/Japan/Toyota/86/ZN6%2086%20GT86%20Scion%20FR-S%20%282012-2021%29/2012-2016%2086%20ZN6%20Service%20Manual%20Europe%20%28RM2094E%29/rm2094e/ncf/repair2/html/contents/rm000004mjr00ex.html) gives 149 mm of rack travel in 2.48 turns and an overall ratio of 13.1.
+  At walking speed the front wheels describe different radii. Their speed ratio, corrected on straights,
+  gives the path curvature independently of the gyro. At 3–6 m/s and 60–200° handwheel, the median
+  effective ratio across 18 earlier sessions (March–May 2025) was 15.12, middle half 14.87–15.56.
+  Use 15.1 to place the tie rod at the known rack travel. The estimate includes tyre scrub and steering
+  geometry. No separate column stiffness or steering delay was identified. As a cross-check at 9–10 m/s,
+  60–110° handwheel, below 20°/s and 1.6 m/s², eight development sessions with at least ten qualifying
+  samples gave median handwheel / atan(wheelbase × yaw / speed) of 15.22–17.45. At 9.5 m/s and 100°
+  the original bushing trial gave 13.53 and the calibrated car 15.45.
+- **Lift.** Mean damper travel per axle on 14 flying laps at Fuji, adjusted for motion ratio. Fit travel
+  against speed squared on smooth straights, allowing for thrust, lateral acceleration and its square,
+  and vertical acceleration. At 100 km/h the spring loads imply 33/63 N of front/rear lift
+  (odd flying laps 30/61, even 36/66), rounded to 35/65 N. The earlier 190/0 N estimate attributed
+  pitch to speed. These are equivalent loads under assumed wheel rates and drag height.
+- **Brakes and shifts.** The 76% front share is a hard-braking estimate. Around 1.15 g the front carries
+  about 72% of the weight and engine braking acts at the rear. [Toyota's electronic distribution](https://www.jdmfsm.info/Auto/Japan/Toyota/86/ZN6%2086%20GT86%20Scion%20FR-S%20%282012-2021%29/2012-2019%2086%20ZN6%20Service%20Manual%20General%20%28N00274%29/N00274/manual/ncf/contents/NM1000000011BJ9.html)
+  varies the split. During the development days the engine and driven wheels agreed within 2.2% a median
+  0.46/0.56 s before the new gear was reported (1,677 upshifts and 1,200 downshifts). Allow 0.325 s to
+  mid-engagement and request the gear 0.84 s early, bounded by the gap between distinct gears.
+  The [nominal throttle bore](part-throttle.md#electronic-throttle-on-a-road-car) is 65 mm.
+- **Estimates.** Use 230 kN/m at 2 bar for the 255/40 R17, guided by [road tyre measurements](vehicle-dynamics-evidence.md)
+  including [Lee et al., equation 5](https://doi.org/10.3390/electronics10111359) on a narrower 225/45 R17
+  (204 kN/m). This also changes how much load transfer the measured roll implies at each axle.
+  CG height 0.43 m, yaw inertia 2,300 kg m² and a front yaw spring of 30 kN m/rad per hub with 20 ms
+  damping time are guesses selected on the development days. The spring responds to hub moment, so
+  falling pneumatic trail can ease the steer loss. No individual rubber rate follows from this.
+  A 25 m/s circle at 30° handwheel still gives 1.03/1.38° per g of suspension roll against 0.95/1.29
+  inferred from the Fuji pots. The roll split is better constrained than individual spring and bar rates.
+- **Comparison.** Alternate whole dates in chronological order, 21 development sessions and 20 validation
+  sessions. Earlier work used all 41, including for the gyro scale. The validation dates were held out of
+  this parameter search. Each column uses the same recorded steering, turn boundaries and yaw targets.
+  First change only gear timing and speed control (proportional/integral gains 0.25/0.15 to 0.8/0.25),
+  then the car. The controller reads the speed error only.
+
+| Yaw error, % | Validation turns | Earlier front bushes | Same car, revised inputs | Calibrated car | Days improved vs earlier |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Gentle | 124 | 19.04 | 19.11 | 15.02 | 5/6 |
+| Medium | 309 | 13.04 | 12.98 | 9.16 | 7/7 |
+| Near the limit | 992 | 17.35 | 16.96 | 14.80 | 7/7 |
+| Direction change | 255 | 18.99 | 18.79 | 17.00 | 7/7 |
+| Slides | 80 | 47.32 | 47.07 | 46.58 | 7/7 |
+| All but slides | 1,680 | 17.82 | 17.52 | 15.46 | 7/7 |
+| All | 1,760 | 23.43 | 23.17 | 21.71 | 7/7 |
+
+- Validation speed RMS error over the turns fell from 0.96 to 0.58 to 0.52 m/s. At the same non-slide
+  moments above 0.95 g, yaw error fell from 17.49% to 15.08%, under braking from 17.15% to 14.40% and
+  at half pedal or more from 20.11% to 17.58%. These groups overlap.
+- Over all 14 days, non-slide error fell from 17.44% to 15.38% (14/14 days), all turns from 22.09%
+  to 20.79% (13/14). Slides worsened from 52.07% to 52.91%. Speed losses fell from seven to five
+  while spins rose from one to three. Both extra spins are in the development session Sodegaura
+  `a1329` at 314 and 523 s, after countersteer reaching 662 and 937°/s. The driver corrects the
+  real car's yaw while the simulated car can already be rotating the other way. Keep both in the score.
+  The setup notes suggest a front bar change but supply no rates. Rear toe with travel remains unmeasured.
+
+## Original result
 
 These original runs use rigid suspension mounts. Here “compliance” means a loss at the steering input
 in the replay harness. The [front bushing trial](#front-bushing-trial) below compares the physical
@@ -96,33 +164,36 @@ cargo run --release -p rerbr-car-physics --example handling_probe -- target/gt86
 
 ## Tyre heat
 
-`harness/gt86_heat.py`: 25 drives of ten minutes or more, 13 from cold tyres, in 7-36 °C air (the logs' weather record).
+`harness/gt86_heat.py` on the calibrated car, 27 drives of ten minutes or more, 13 from cold tyres.
+The first uninterrupted stint that qualifies depends on replay stops. The earlier car gave 25 drives,
+so the two temperature summaries cover different samples.
 Real surface: infrared on the tread's middle, 10 Hz; on cold mornings it reads the valve's temperature within 2 K. Real
 inside: the gas temperature the pressure gives. Session means after five minutes, °C:
 
 | | Front left | Front right | Rear left | Rear right |
 | --- | --- | --- | --- | --- |
-| Real surface | 71 | 72 | 76 | 76 |
-| Tread (grip, wear and the HUD read this) | 73 | 62 | 63 | 58 |
-| Skin (nothing reads this) | 36 | 34 | 32 | 32 |
-| Real inside, cold starts | 69 | 61 | 65 | 60 |
-| Carcass, cold starts | 66 | 57 | 57 | 53 |
+| Real surface | 72 | 73 | 76 | 76 |
+| Tread (grip, wear and the HUD read this) | 70 | 62 | 61 | 57 |
+| Skin (nothing reads this) | 35 | 34 | 33 | 32 |
+| Real inside, cold starts | 69 | 62 | 66 | 60 |
+| Carcass, cold starts | 64 | 57 | 55 | 52 |
 
 | Rise from a cold start, K | 1 min | 3 min | 6 min | 9.5 min |
 | --- | --- | --- | --- | --- |
-| Real surface | 11 | 16 | 25 | 27 |
-| Tread | 5 | 12 | 21 | 25 |
-| Real inside | -1 | 6 | 15 | 23 |
-| Carcass | 2 | 7 | 15 | 20 |
+| Real surface | 5 | 11 | 18 | 18 |
+| Tread | 3 | 10 | 17 | 20 |
+| Real inside | 2 | 7 | 16 | 23 |
+| Carcass | 2 | 7 | 13 | 17 |
 
-- **Warm-up holds**, tread and carcass, with nothing fitted. Front tyres' insides are 3-4 K cold, the rears' 7-8: not explained.
+- **Warm-up.** Tread and carcass rises are within 6 K of the surface and gas rises. Absolute carcass
+  temperatures are 5 K cold at the front and 8–11 K cold at the rear.
 - **The working window holds**: a lap's cornering stays within 2 % from 50 to 100 °C of surface (387 laps) and is 2-3 % less at
   40-50 (8 laps). No loss shows at 90-100 °C, where ours takes up to 3 %.
 - **The skin is wrong by 40 K.** The road takes its heat too easily and the tread gives it too little: a tenth of
   `ROAD_CONDUCTION` and 0.67 mm of rubber to the tread for 4 mm put it at 50-66 °C, its warm-up and swings nearer the real
   ones. Fitted on half the drives in a copy of the heat step, the road's coefficient alone halves the error on the others
   (35 to 18 K). Not changed: the tread moves 0-3 K and the yaw error not at all. Do it before anything reads the skin.
-- **Real pressure rises 13 % (absolute) from cold**, about 0.35 bar. Ours stays as set, the hot value. From a stage's 35 °C to a
+- **Real absolute pressure rises 10%** over these stints (previous sample 13%). Ours stays as set, the hot value. From a stage's 35 °C to a
   70 °C carcass the gas law gives 0.33 bar: by the pressure terms ([physical-setup.md](physical-setup.md)) our cold tyre's
   cornering stiffness is 7-9 % low (worked out, not measured). The carcass it would follow warms as the real gas does.
 - Track tyres on a road car: warm-up and window carry over as mechanisms, not as a rally tyre's temperatures.
@@ -252,7 +323,7 @@ deg (steering less wheelbase x yaw / speed; needs no sideslip sensor):
 
 ## Limits
 
-- Anti-lock and compliance were added after seeing the first results. Compliance is off in the main column.
+- Anti-lock and compliance were added after seeing the first results. The original baseline has rigid mounts.
 - Guessed, for want of data: suspension points, camber, tyre spring rate, differential, damping, mass with driver.
 - Not in the replay: banking, crests, road grip by track, tyre pressure and wear, the real car's stability control.
 - The logs' project reports 14.0 % for its own fitted model on other sessions and turns: not comparable directly.
