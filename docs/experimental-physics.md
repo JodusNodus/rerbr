@@ -80,7 +80,9 @@ Higher stages cost power. Cold air generally adds power, but warms up on its way
 
 In this [engine bench example](../notes/engine-model.md), the 1.6 turbo at 3,000 rpm takes 0.65 s
 to reach 90% torque. Partial throttle can also feel stronger. At the same speed and 40% pedal
-this sample gives 315 N·m against 136 N·m with NGP's pedal rule. Other engines respond differently.
+this sample gives 315 N·m against 136 N·m with NGP's pedal rule. At low revs, a small pedal movement can give much
+of the available torque. After a short lift at high revs, a car with anti-lag can pull abruptly as you
+pass 10% pedal. [How closely this matches each car](../notes/part-throttle.md) is still uncertain.
 
 ### Suspension, brakes and drivetrain
 

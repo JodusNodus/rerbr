@@ -396,8 +396,9 @@ pumping, an ECU with cuts and anti-lag, and a turbo, calibrated per car on the c
 the standard full-load temperature correction near 20 °C. Response in extreme cold is uncertain.
 The Fiesta Rally2 bench puts 4 of 12 rows in band. The misses are against road engines:
 closed-throttle braking slightly strong (−1.62 against −1.48 to −1.08 bar at 2000 rpm) and part-load torque high
-(14.0 against 7.6-9.3 bar at 100 kPa manifold pressure, 2500 rpm, a rally engine against road turbo engines). No rally
-engine's part-load map is published except one WRC pedal map, which gives more torque at 15 % pedal than ours.
+(14.0 against 7.6-9.3 bar at 100 kPa manifold pressure, 2500 rpm, a rally engine against road turbo engines). The [WRC acceleration comparison](part-throttle.md#wrc-stage-data) favours a nonlinear
+response at high rpm. Only 14 steady samples below 4000 rpm passed the stage screen in three rallies.
+The 15% pedal comparison previously quoted here had no direct measurement.
 
 Checks: 0-100 km/h Polo R WRC 4.02 s against VW's claim of about 3.9 s at 200 kg less; Sport quattro 3.05 s against
 Audi's 3.1 s. Launch runs at the traction limit with the test driver's slip guard.
@@ -454,8 +455,8 @@ Physical runs no NGP code, but these numbers came from NGP and no published repl
 5. The whole car braking and turning at once has only the crews' whole g to be held against, a lower bound.
 6. The studded tyre's level on ice, and fresh or wet snow.
 7. Understeer gradient: 5.6 % of yaw gain unexplained; bump and roll steer unprobed.
-8. Engine part-load torque against road engines; no rally map to settle it. A throttle per cylinder is checked on two race cars
-   (`notes/engine-model.md` "Real cars on track").
+8. [Part throttle](part-throttle.md) depends on intake dimensions, linkage, ECU mapping and the turbo fit.
+   Anti-lag release creates a large torque step just as the driver picks up the throttle.
 9. The trail-braking paper cannot be replayed faithfully: its surface friction and control scales differ or are
    unknown.
 10. Rolling resistance has no speed term on loose ground and the snow value is a guess.
