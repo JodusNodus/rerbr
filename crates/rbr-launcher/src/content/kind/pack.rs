@@ -6,6 +6,8 @@ use std::fs;
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
 
+use rbr_lang::t;
+
 use super::{btb, wanted, Ctx, Found, Item, Kind, PROGRAMS};
 use crate::catalog::Catalog;
 use crate::content::source::Source;
@@ -27,11 +29,11 @@ pub struct Installed {
 impl Kind for Pack {
     fn detect(&self, src: &dyn Source) -> Option<Found> {
         let at = folders(src);
-        (!at.is_empty()).then(|| Found { at, only: true, ..Found::new("ReRBR pack") })
+        (!at.is_empty()).then(|| Found { at, only: true, ..Found::new(t!("content.kind.pack")) })
     }
 
     fn add(&self, item: &Item, ctx: &Ctx) -> Vec<Outcome> {
-        ctx.step("Adding ReRBR pack");
+        ctx.step(t!("content.step.pack"));
         let name = item.src.name();
         let one = |dir: &Vec<String>| match install(item.src, dir, ctx.home, ctx.report, ctx.cancel) {
             Ok(done) => {
@@ -39,9 +41,9 @@ impl Kind for Pack {
                     official::Kind::Car => Goto::Cars,
                     official::Kind::Stage => Goto::Stage(done.now.folder.clone()),
                 };
-                Outcome::said(&name, "ReRBR pack", said(&done, ctx.home), goto).refreshing(Refresh::Packs)
+                Outcome::said(&name, t!("content.kind.pack"), said(&done, ctx.home), goto).refreshing(Refresh::Packs)
             }
-            Err(e) => Outcome::failed(&name, "ReRBR pack", e),
+            Err(e) => Outcome::failed(&name, t!("content.kind.pack"), e),
         };
         item.found.at.iter().map(one).collect()
     }
@@ -57,20 +59,26 @@ pub fn folders(src: &dyn Source) -> Vec<Vec<String>> {
 pub fn said(done: &Installed, home: &Path) -> String {
     let Manifest { name, version, folder, kind, driving, .. } = &done.now;
     let (page, own) = match kind {
-        official::Kind::Car => ("Cars", rbr_btb::player::VEHICLES),
-        official::Kind::Stage => ("Stages", rbr_btb::player::TRACKS),
+        official::Kind::Car => (t!("common.cars"), rbr_btb::player::VEHICLES),
+        official::Kind::Stage => (t!("common.stages"), rbr_btb::player::TRACKS),
     };
     let mut text = match &done.before {
-        Some(before) if before.version == *version => format!("Installed {name} {version} again: it's in {page}"),
-        Some(before) => format!("Replaced {name} {} with {version}: it's in {page}", before.version),
-        None => format!("Added {name} {version}: it's in {page}"),
+        Some(before) if before.version == *version => {
+            t!("content.pack.again", name = name, version = version, page = page)
+        }
+        Some(before) => {
+            t!("content.pack.replaced", name = name, before = before.version, version = version, page = page)
+        }
+        None => t!("content.pack.added", name = name, version = version, page = page),
     };
     if done.before.as_ref().is_some_and(|b| b.driving != *driving) {
-        text += ". It drives differently: your earlier times were set on the other version";
+        text += ". ";
+        text += t!("content.pack.drives_differently");
     }
     let own_copy = home.join(own).join(folder);
     if own_copy.exists() && !official::is_copy(&own_copy) {
-        text += &format!(". Your own copy in {own} is used until you remove it");
+        text += ". ";
+        text += &t!("content.pack.own_copy", folder = own);
     }
     text
 }
@@ -89,13 +97,14 @@ pub fn install(
     // The manifest alone first: a pack that cannot be used is refused before its files are copied.
     let files = wanted(src, dir, &PROGRAMS);
     let is_manifest = |path: &[String]| path.len() == dir.len() + 1 && path[dir.len()].eq_ignore_ascii_case(MANIFEST);
-    let manifest = files.iter().find(|e| is_manifest(&e.path)).ok_or_else(|| format!("no {MANIFEST}"))?;
+    let manifest =
+        files.iter().find(|e| is_manifest(&e.path)).ok_or_else(|| t!("content.pack.no_manifest", file = MANIFEST))?;
     src.extract(&[(manifest.path.clone(), vec![MANIFEST.to_owned()])], &temp.0, &mut |_| Ok(()))?;
     let now = Manifest::read(&temp.0)?;
     let dest = now.kind.dir(home).join(&now.folder);
     let before = Manifest::read(&dest).ok();
     if let Some(other) = before.as_ref().filter(|b| b.id != now.id) {
-        return Err(format!("the pack {} has its folder {} already", other.id, now.folder));
+        return Err(t!("content.pack.folder_taken", pack = other.id, folder = now.folder));
     }
 
     let new = temp.0.join("new");
@@ -106,7 +115,7 @@ pub fn install(
     };
     let pairs: Vec<_> = files.iter().map(|e| (e.path.clone(), below(&e.path))).collect();
     let total = files.iter().map(|e| e.size).sum();
-    let mut count = Counter { step: "Adding ReRBR pack", done: 0, total, report, cancel };
+    let mut count = Counter { step: t!("content.step.pack"), done: 0, total, report, cancel };
     count.add(0)?;
     src.extract(&pairs, &staged, &mut |n| count.add(n))?;
     match now.kind {
@@ -123,7 +132,8 @@ pub fn install(
         if old.exists() && fs::rename(&old, &dest).is_err() {
             // Not removed with the temp folder: it is the only copy left.
             std::mem::forget(temp);
-            return Err(format!("{}: {e}; the earlier version is in {}", dest.display(), old.display()));
+            let (folder, old) = (dest.display(), old.display());
+            return Err(t!("content.pack.old_kept", folder = folder, why = e, old = old));
         }
         return Err(format!("{}: {e}", dest.display()));
     }
@@ -135,8 +145,8 @@ fn car_opens(dir: &Path) -> Result<(), Fail> {
     let mut catalog = Catalog::default();
     // No game folder here: a model it lacks is not stood in for.
     catalog.add_vehicles(dir, dir);
-    let car = catalog.all_cars.first().ok_or("no car in it")?;
-    car.unavailable().map_or(Ok(()), |why| Err(format!("the car can't start: {why}")))
+    let car = catalog.all_cars.first().ok_or(t!("content.pack.no_car"))?;
+    car.unavailable().map_or(Ok(()), |why| Err(t!("content.pack.cant_start", why = why)))
 }
 
 #[cfg(test)]

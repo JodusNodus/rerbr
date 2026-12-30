@@ -18,17 +18,13 @@ use std::path::{Path, PathBuf};
 use rbr_formats::ini::{self, Section};
 use rbr_formats::rsf::{self, REQUIRED};
 use rbr_formats::stage_files;
+use rbr_lang::t;
 
 use super::{Ctx, Found, Item, Kind};
 use crate::archive::join;
 use crate::content::source::{file_lower, Entry, Source};
 use crate::content::{Goto, Outcome, Refresh};
 use crate::job::{Counter, Temp};
-
-pub const LABEL: &str = "classic stage";
-
-/// Why an encrypted stage is refused.
-pub const ENCRYPTED: &str = "this stage is encrypted for the RBR Czech plugin / RallySimFans: it can't be used";
 
 type Fail = String;
 
@@ -53,27 +49,27 @@ pub fn is_classic(src: &dyn Source) -> bool {
 impl Kind for Classic {
     fn detect(&self, src: &dyn Source) -> Option<Found> {
         let found = find::stages(src.entries()).len();
-        (found > 0 || is_classic(src)).then(|| Found::new(if found > 1 { "classic stages" } else { LABEL }))
+        (found > 0 || is_classic(src))
+            .then(|| Found::new(if found > 1 { t!("content.kind.classic_many") } else { t!("content.kind.classic") }))
     }
 
     fn add(&self, item: &Item, ctx: &Ctx) -> Vec<Outcome> {
         let (src, name) = (item.src, item.src.name());
         let stages = find::stages(src.entries());
         if stages.is_empty() {
-            let why =
-                "no stage in it: a stage needs its track-<number>_<letter>.lbs, .col, .trk, .dls, .mat and .ini files";
-            return vec![Outcome::failed(&name, LABEL, why)];
+            let why = t!("content.classic.none");
+            return vec![Outcome::failed(&name, t!("content.kind.classic"), why)];
         }
-        ctx.step("Adding classic stage");
+        ctx.step(t!("content.step.classic"));
         let texts = match read_texts(src) {
             Ok(texts) => texts,
-            Err(why) => return vec![Outcome::failed(&name, LABEL, why)],
+            Err(why) => return vec![Outcome::failed(&name, t!("content.kind.classic"), why)],
         };
         let one = |stage: &find::Found| match ctx.cancelled() {
-            true => Outcome::failed(&name, LABEL, "cancelled"),
+            true => Outcome::failed(&name, t!("content.kind.classic"), "cancelled"),
             false => match import(src, stage, &texts, ctx) {
                 Ok(done) => done.outcome(&name),
-                Err(Refused { name, why }) => Outcome::failed(&name, LABEL, why),
+                Err(Refused { name, why }) => Outcome::failed(&name, t!("content.kind.classic"), why),
             },
         };
         stages.iter().map(one).collect()
@@ -92,15 +88,20 @@ struct Added {
 
 impl Added {
     fn outcome(self, source: &str) -> Outcome {
-        let by = self.author.map(|a| format!(" by {a}")).unwrap_or_default();
-        let words: Vec<String> = self.left_out.iter().map(char::to_string).collect();
-        let left = match words.len() {
-            0 => String::new(),
-            1 => format!("; its {} variant is incomplete and was left out", words[0]),
-            _ => format!("; its {} variants are incomplete and were left out", words.join(" and ")),
+        let kind = t!("content.kind.classic");
+        let mut text = match &self.author {
+            Some(author) => t!("content.classic.added_by", stage = self.name, kind = kind, author = author),
+            None => t!("content.classic.added", stage = self.name, kind = kind),
         };
-        let text = format!("Added {} ({LABEL}){by}{left}", self.name);
-        Outcome::said(source, LABEL, text, Goto::Stage(self.folder)).opening(self.licence).refreshing(Refresh::Stages)
+        let words = self.left_out.iter().map(char::to_string);
+        if let Some(variants) = words.reduce(|a, b| t!("content.classic.and", a = a, b = b)) {
+            text += "; ";
+            text += &match self.left_out.len() {
+                1 => t!("content.classic.left_out", variant = variants),
+                _ => t!("content.classic.left_out_many", variants = variants),
+            };
+        }
+        Outcome::said(source, kind, text, Goto::Stage(self.folder)).opening(self.licence).refreshing(Refresh::Stages)
     }
 }
 
@@ -149,7 +150,7 @@ fn map_entries(src: &dyn Source, stage: &find::Found, texts: &Texts) -> Result<V
     for (path, bytes) in files {
         if stage_files::encrypted(bytes) {
             if stage.rsf && in_dir(path, &stage.dir) {
-                return Err(ENCRYPTED.into());
+                return Err(t!("content.classic.encrypted").into());
             }
             continue;
         }
@@ -301,7 +302,7 @@ fn variants(files: &[(&Entry, Vec<String>)], number: u32) -> Result<(Vec<char>, 
         return Ok((whole, partial));
     }
     let first = letters.iter().map(|&l| lacking(l)).min_by_key(Vec::len).and_then(|l| l.into_iter().next());
-    Err(format!("{} is missing", first.unwrap_or_else(|| format!("track-{number}_<letter>.lbs"))))
+    Err(t!("content.classic.missing", file = first.unwrap_or_else(|| format!("track-{number}_<letter>.lbs"))))
 }
 
 /// Whether `rel` (a stage file's path in the stage folder) belongs to variant `letter` of stage `number`.
@@ -330,7 +331,7 @@ fn check_encrypted(staged: &Path) -> Result<(), Fail> {
         }
         let first = head(&entry.path());
         if stage_files::encrypted(&first) || (ext == "col" && &first != b"OC7R") {
-            return Err(ENCRYPTED.into());
+            return Err(t!("content.classic.encrypted").into());
         }
     }
     Ok(())
@@ -389,7 +390,7 @@ fn build(src: &dyn Source, stage: &find::Found, texts: &Texts, ctx: &Ctx, label:
     let name = write::shown(get("StageName").filter(|n| !n.is_empty()).map_or_else(fallback, str::to_owned).as_str());
     *label = name.clone();
     if get("Key").is_some() {
-        return Err(ENCRYPTED.into());
+        return Err(t!("content.classic.encrypted").into());
     }
     let author = get("Author").map(write::shown).filter(|a| !a.is_empty());
 
@@ -399,7 +400,7 @@ fn build(src: &dyn Source, stage: &find::Found, texts: &Texts, ctx: &Ctx, label:
     let tracks = ctx.home.join(rbr_btb::player::TRACKS);
     let existing = folders(&tracks);
     let taken = |n: u32| ctx.known.numbers.contains(&n) || existing.iter().any(|(e, _)| *e == n);
-    let new = write::pick_number(old, &taken).ok_or("no free stage number")?;
+    let new = write::pick_number(old, &taken).ok_or(t!("content.classic.no_number"))?;
     let folder = format!("{new}-{}", write::folder_name(&name));
 
     // What is copied: the stage's files renamed, with the splash, the particle files and (loose stages) the text files.
@@ -432,8 +433,13 @@ fn build(src: &dyn Source, stage: &find::Found, texts: &Texts, ctx: &Ctx, label:
     let temp = Temp::create(&tracks, "adding")?;
     let staged = temp.0.join(&folder);
     let rbz: u64 = files.iter().filter(|(e, _)| e.file_lower().ends_with(".rbz")).map(|(e, _)| e.size).sum();
-    let mut count =
-        Counter { step: "Adding classic stage", done: 0, total: size + rbz, report: ctx.report, cancel: ctx.cancel };
+    let mut count = Counter {
+        step: t!("content.step.classic"),
+        done: 0,
+        total: size + rbz,
+        report: ctx.report,
+        cancel: ctx.cancel,
+    };
     count.add(0)?;
     src.extract(&wanted, &staged, &mut |n| count.add(n))?;
     fs::create_dir_all(&staged).map_err(|e| read_error(&staged, e))?;
@@ -468,16 +474,17 @@ fn build(src: &dyn Source, stage: &find::Found, texts: &Texts, ctx: &Ctx, label:
     // The listed sizes of an installer's files are stored sizes: the copies' own are compared.
     let copied = signature_of(&staged);
     if copied.is_some() && existing.iter().any(|(_, dir)| signature_of(dir) == copied) {
-        return Err("already added".into());
+        return Err(t!("content.already_added").into());
     }
-    let opened = rsf::Stage::open(&staged, &Default::default()).map_err(|e| format!("the stage doesn't open: {e}"))?;
+    let opened =
+        rsf::Stage::open(&staged, &Default::default()).map_err(|e| t!("content.stage.doesnt_open_why", why = e))?;
     if let Some(problem) = opened.problem {
-        return Err(format!("the stage doesn't open: {problem}"));
+        return Err(t!("content.stage.doesnt_open_why", why = problem));
     }
     let licence = licence_of(&staged);
     let dest = tracks.join(&folder);
     if dest.exists() {
-        return Err("already added".into());
+        return Err(t!("content.already_added").into());
     }
     fs::rename(&staged, &dest).map_err(|e| read_error(&dest, e))?;
     Ok(Added { name, author, folder, licence: licence.map(|l| dest.join(l)), left_out })
@@ -492,6 +499,9 @@ pub(crate) mod tests {
     use crate::content::kind::btb::tests::write;
     use crate::content::kind::Known;
     use crate::content::source::{self, IniWrite, Wanted};
+
+    const LABEL: &str = "classic stage";
+    pub const ENCRYPTED: &str = "this stage is encrypted for the RBR Czech plugin / RallySimFans: it can't be used";
 
     /// A source that adds installer INI writes to another.
     pub struct Writes(pub Box<dyn Source>, pub Vec<IniWrite>);
@@ -976,7 +986,12 @@ mod real {
             let done = add(&home, src, &Known::default());
             for outcome in &done {
                 eprintln!("{}: {}", exe.display(), outcome.line());
-                assert!(outcome.ok() || outcome.line().ends_with(ENCRYPTED), "{}: {}", exe.display(), outcome.line());
+                assert!(
+                    outcome.ok() || outcome.line().ends_with(super::tests::ENCRYPTED),
+                    "{}: {}",
+                    exe.display(),
+                    outcome.line()
+                );
             }
             assert!(!done.is_empty());
             for stage in rsf::scan_maps(&home.join(rbr_btb::player::TRACKS), &Default::default()) {

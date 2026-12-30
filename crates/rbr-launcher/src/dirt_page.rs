@@ -11,6 +11,7 @@ use std::time::Duration;
 use egui::{Align, Layout, RichText};
 use rbr_dirt_rally::install::Install;
 use rbr_dirt_rally::listing::{self, Kind, Listed};
+use rbr_lang::t;
 
 use crate::content::dirt::{self, Pick, Previews};
 use crate::job::{self, Job};
@@ -51,7 +52,7 @@ impl Picker {
             let install = Install::at(&folder)?;
             let routes = listing::list(&install);
             if routes.is_empty() {
-                return Err("it has no rally stages or Pikes Peak sections".into());
+                return Err(t!("dirt.no_stages").into());
             }
             Ok(Scanned { data: install.data, routes })
         }));
@@ -111,7 +112,7 @@ impl Picker {
         if let Some(folder) = &self.folder {
             ui.horizontal(|ui| {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    change = kit::link(ui, "Change folder…").clicked();
+                    change = kit::link(ui, t!("dirt.change_folder")).clicked();
                     ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                         let text = RichText::new(folder.display().to_string()).font(mono(11.5)).color(TEXT_3);
                         ui.add(egui::Label::new(text).truncate());
@@ -123,7 +124,7 @@ impl Picker {
         if self.scan.is_some() {
             ui.horizontal(|ui| {
                 ui.spinner();
-                ui.label("Reading the folder…");
+                ui.label(t!("dirt.reading"));
             });
             ui.ctx().request_repaint_after(Duration::from_millis(100));
             return change;
@@ -131,13 +132,13 @@ impl Picker {
         if let Some(problem) = &self.problem {
             ui.add(egui::Label::new(RichText::new(problem).color(WARN)).wrap());
             ui.add_space(4.0);
-            kit::hint(ui, "Choose the folder DiRT Rally or DiRT Rally 2.0 is installed in.");
+            kit::hint(ui, t!("dirt.which_folder"));
             return change;
         }
         let Picker { scanned: Some(scanned), picked, added, .. } = self else { return change };
         ui.horizontal(|ui| {
-            ui.label(RichText::new("Pick").size(12.0).family(medium()).color(TEXT_2));
-            if kit::link(ui, "each stage's long route").clicked() {
+            ui.label(RichText::new(t!("dirt.pick")).size(12.0).family(medium()).color(TEXT_2));
+            if kit::link(ui, t!("dirt.pick_long")).clicked() {
                 *picked = scanned
                     .routes
                     .iter()
@@ -145,17 +146,18 @@ impl Picker {
                     .map(|l| l.id.clone())
                     .collect();
             }
-            if kit::link(ui, "none").clicked() {
+            if kit::link(ui, t!("dirt.pick_none")).clicked() {
                 picked.clear();
             }
         });
         ui.add_space(8.0);
         for (at, group) in scanned.routes.chunk_by(|a, b| a.location == b.location).enumerate() {
             let ticked = group.iter().filter(|l| picked.contains(&l.id)).count();
-            let routes = if group.len() == 1 { "route" } else { "routes" };
-            let mut title = format!("{}  ·  {} {routes}", place(&group[0].location), group.len());
+            let routes = t!("dirt.routes", count = group.len());
+            let mut title = format!("{}  ·  {routes}", place(&group[0].location));
             if ticked > 0 {
-                title.push_str(&format!("  ·  {ticked} picked"));
+                title += "  ·  ";
+                title += &t!("dirt.picked", count = ticked);
             }
             let header = RichText::new(title).family(medium()).color(TEXT);
             // The first location is open, to show what a row is.
@@ -166,7 +168,7 @@ impl Picker {
             });
         }
         ui.add_space(10.0);
-        kit::hint(ui, "Each stage takes 0.4 to 0.9 GB and up to a minute and a half to convert, picture included.");
+        kit::hint(ui, t!("dirt.cost"));
         change
     }
 }
@@ -205,7 +207,7 @@ fn route_row(ui: &mut egui::Ui, route: &Listed, picked: &mut BTreeSet<String>, a
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if added {
-                ui.label(RichText::new("Added").size(12.0).color(GOOD));
+                ui.label(RichText::new(t!("dirt.added")).size(12.0).color(GOOD));
             } else if let Some(length) = route.length {
                 ui.label(RichText::new(format!("{:.1} km", length / 1000.0)).size(12.0).color(TEXT_3));
             }
@@ -227,7 +229,7 @@ impl Form {
 
     /// Asks for the DiRT Rally or DiRT Rally 2.0 folder and reads it; false when the dialog was cancelled.
     fn choose_dirt_folder(&mut self) -> bool {
-        let Some(folder) = job::pick_folder("Your DiRT Rally or DiRT Rally 2.0 folder") else { return false };
+        let Some(folder) = job::pick_folder(t!("dirt.pick_folder")) else { return false };
         self.dirt.read(PathBuf::from(folder));
         true
     }
@@ -238,19 +240,19 @@ impl Form {
         kit::panel(ui, |rows| {
             rows.full(|ui| {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    let label = if self.dirt.folder.is_some() { "Choose stages…" } else { "Choose folder…" };
-                    let hint = "Choose your DiRT Rally or DiRT Rally 2.0 folder, then the stages to convert. Nothing in it is changed.";
+                    let label =
+                        if self.dirt.folder.is_some() { t!("dirt.choose_stages") } else { t!("dirt.choose_folder") };
+                    let hint = t!("dirt.choose_tip");
                     let button = ui.add_enabled(self.child.is_none(), egui::Button::new(label));
-                    open = button.on_hover_text(hint).on_disabled_hover_text("Close the drive first").clicked();
+                    open = button.on_hover_text(hint).on_disabled_hover_text(t!("common.close_drive_first")).clicked();
                     ui.with_layout(Layout::top_down(Align::Min), |ui| {
                         ui.spacing_mut().item_spacing.y = 3.0;
                         ui.add_space(10.0);
                         ui.horizontal(|ui| {
-                            ui.label(RichText::new("DiRT Rally or DiRT Rally 2.0").family(medium()).color(TEXT));
-                            ui.label(RichText::new("your own install").font(mono(11.5)).color(TEXT_3));
+                            ui.label(RichText::new(t!("dirt.games")).family(medium()).color(TEXT));
+                            ui.label(RichText::new(t!("dirt.own_install")).font(mono(11.5)).color(TEXT_3));
                         });
-                        let what = "Rally stages and Pikes Peak, converted from your copy of the game. Choose its \
-                                    folder, then the stages.";
+                        let what = t!("dirt.what");
                         ui.add(egui::Label::new(RichText::new(what).size(12.0).color(TEXT_2)).wrap());
                         ui.add_space(10.0);
                     });
@@ -272,22 +274,22 @@ impl Form {
         let result = kit::modal(
             ctx,
             "dirt rally",
-            "Add DiRT Rally stages",
-            Some("Converted from your own install, which isn't changed."),
+            t!("dirt.title"),
+            Some(t!("dirt.subtitle")),
             |ui| change = self.dirt.body_ui(ui),
             |ui| {
                 let label = match count {
-                    0 => "Add stages".to_owned(),
-                    1 => "Add 1 stage".to_owned(),
-                    n => format!("Add {n} stages"),
+                    0 => t!("dirt.add").to_owned(),
+                    n => t!("dirt.add_count", count = n),
                 };
                 add = ui.add_enabled(count > 0 && !busy, kit::primary_button(&label, None)).clicked();
-                cancel = ui.button("Cancel").clicked();
+                cancel = ui.button(t!("common.cancel")).clicked();
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| match (busy, count) {
-                    (true, _) => _ = ui.label(RichText::new("Wait for the other add to finish").color(WARN)),
+                    (true, _) => _ = ui.label(RichText::new(t!("dirt.wait")).color(WARN)),
                     (_, 0) => {}
                     (_, n) => {
-                        _ = ui.label(RichText::new(format!("About {:.1} GB", n as f64 * GB_PER_STAGE)).color(TEXT_2))
+                        let gb = n as f64 * GB_PER_STAGE;
+                        _ = ui.label(RichText::new(t!("dirt.size", gb = format_args!("{gb:.1}"))).color(TEXT_2))
                     }
                 });
             },

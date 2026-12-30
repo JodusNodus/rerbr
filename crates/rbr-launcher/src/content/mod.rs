@@ -14,11 +14,13 @@
 //! DiRT Rally stages are the exception: they come from the player's own install, chosen in the picker (`dirt_page`), and
 //! `dirt` runs them as an Add run.
 //! Installers (other than RBR Czech's), encrypted stages and anything unknown are refused with the reason. A new kind
-//! is one module, one line in [`KINDS`] and one row in [`SUPPORTED`]; a new container is one module and one line in
-//! `source::SOURCES`, and a word in [`ARCHIVES`].
+//! is one module, one line in [`KINDS`] and one row in [`supported`]; a new container is one module and one line in
+//! `source::SOURCES`, and a word in the text `content.archives`.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
+
+use rbr_lang::t;
 
 use crate::job::Report;
 use crate::pages::Page;
@@ -49,25 +51,18 @@ const KINDS: &[&dyn Kind] = &[
 ];
 
 /// What the Import page says the Add takes, a row for each kind: its name and what it takes. Keep it with [`KINDS`].
-pub const SUPPORTED: &[(&str, &str)] = &[
-    ("ReRBR packs", "ReRBR's own cars and stages, as a .zip or folder: a newer version replaces the one you have"),
-    ("Stages", "BTB stages, RallySimFans and classic stages, RBR Czech .exe installers (read, never run)"),
-    ("Assetto Corsa tracks", "A track's folder, .zip, .7z or .rar: converted to a stage for each layout"),
-    ("Cars", "NGP car packs: the physics .zip with its model and sound-bank .7z, added together"),
-    (
-        "Car sounds",
-        "An FMOD bank (.bank with its .strings.bank), as a folder or archive: for the car it names or you pick",
-    ),
-    ("Skins", "A folder or archive with a textures folder of .dds files"),
-    ("Co-drivers, pace notes", "Voice packs and pace-note packs, as a folder or archive"),
-    ("NGP, the game disc", "NGP's package (.7z or folder); the retail disc as an .iso or a folder"),
-];
-
-/// The containers the Import page says the Add opens, and what it cannot read.
-pub const ARCHIVES: &str =
-    "Opens .zip, .7z (also split .7z.001), .rar and plain folders. Your downloads aren't changed.";
-pub const REFUSED: &str = "Can't be added: other installers (.msi, or an .exe that isn't RBR Czech's: extract it with \
-                           7-Zip first) and stages encrypted for the RBR Czech plugin or RallySimFans.";
+pub fn supported() -> [(&'static str, &'static str); 8] {
+    [
+        (t!("content.supported.packs"), t!("content.supported.packs_what")),
+        (t!("common.stages"), t!("content.supported.stages_what")),
+        (t!("content.supported.ac"), t!("content.supported.ac_what")),
+        (t!("common.cars"), t!("content.supported.cars_what")),
+        (t!("content.supported.sounds"), t!("content.supported.sounds_what")),
+        (t!("content.supported.skins"), t!("content.supported.skins_what")),
+        (t!("content.supported.codrivers"), t!("content.supported.codrivers_what")),
+        (t!("content.supported.ngp"), t!("content.supported.ngp_what")),
+    ]
+}
 
 /// A source's name without its archive end.
 pub fn stem(name: &str) -> &str {
@@ -116,12 +111,12 @@ impl Goto {
     /// The page the Open link goes to, and its label.
     pub fn page(&self) -> Option<(Page, &'static str)> {
         match self {
-            Goto::Cars | Goto::Skin { .. } => Some((Page::Cars, "Open Cars")),
-            Goto::Sound(_) => Some((Page::Import, "Choose car…")),
-            Goto::Codrivers => Some((Page::Codrivers, "Open Co-drivers")),
-            Goto::Settings => Some((Page::Settings, "Open Settings")),
-            Goto::Disc(_) => Some((Page::Settings, "Open Sources")),
-            Goto::Stage(_) => Some((Page::Stages, "Open in Stages")),
+            Goto::Cars | Goto::Skin { .. } => Some((Page::Cars, t!("content.open.cars"))),
+            Goto::Sound(_) => Some((Page::Import, t!("content.open.sound"))),
+            Goto::Codrivers => Some((Page::Codrivers, t!("content.open.codrivers"))),
+            Goto::Settings => Some((Page::Settings, t!("content.open.settings"))),
+            Goto::Disc(_) => Some((Page::Settings, t!("content.open.sources"))),
+            Goto::Stage(_) => Some((Page::Stages, t!("content.open.stages"))),
         }
     }
 }
@@ -159,12 +154,12 @@ impl Outcome {
     }
 
     pub fn added(source: &str, kind: &'static str, what: &str, place: &str, goto: Goto) -> Outcome {
-        Outcome::new(source, kind, Ok(format!("Added {what} ({kind}): {place}")), Some(goto))
+        Outcome::new(source, kind, Ok(t!("content.added", what = what, kind = kind, place = place)), Some(goto))
     }
 
     pub fn failed(source: &str, kind: &'static str, reason: impl Into<String>) -> Outcome {
         let reason = reason.into();
-        let reason = if reason.ends_with("cancelled") { "cancelled".to_owned() } else { reason };
+        let reason = if reason.ends_with("cancelled") { t!("jobs.cancelled").to_owned() } else { reason };
         Outcome::new(source, kind, Err(reason), None)
     }
 
@@ -200,7 +195,7 @@ impl Outcome {
         match (&self.result, self.source.is_empty()) {
             (Ok(text), _) => text.clone(),
             (Err(reason), true) => reason.clone(),
-            (Err(reason), false) => format!("Couldn't add {}: {reason}", self.source),
+            (Err(reason), false) => t!("content.not_added", what = self.source, why = reason),
         }
     }
 }
@@ -273,7 +268,8 @@ mod tests {
 
     #[test]
     fn what_is_refused_and_why() {
-        use kind::unknown::UNKNOWN;
+        const UNKNOWN: &str = "not recognised: ReRBR adds stages (BTB, classic, Assetto Corsa tracks), NGP car packs, \
+                               car sounds, skins, co-drivers, pace notes, NGP and the game disc";
         let why = |name: &str, dir: bool, files: &[&str]| {
             let found = detect(&Fake::new(name, dir, files));
             assert_eq!(found.len(), 1, "{name}");

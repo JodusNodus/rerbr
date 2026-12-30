@@ -31,6 +31,236 @@
     "try_again": "Try again",
     "weather": "Weather"
   },
+  "content": {
+    "ac": {
+      "bad_folder": "a bad track folder name {folder}",
+      "no_model": "it has no model to convert"
+    },
+    "added": "Added {what} ({kind}): {place}",
+    "already_added": "already added",
+    "and_more": "and {count} more",
+    "archives": "Opens .zip, .7z (also split .7z.001), .rar and plain folders. Your downloads aren't changed.",
+    "cant_convert": "can't be converted: {why}",
+    "cant_read": "can't read it: {why}",
+    "car": {
+      "added": "it's in the car picker",
+      "alone": "this is a car model; add it together with its NGP Physics zip",
+      "stand_in": "it's in the car picker, drawn with a stand-in model until its model is added"
+    },
+    "classic": {
+      "added": "Added {stage} ({kind})",
+      "added_by": "Added {stage} ({kind}) by {author}",
+      "and": "{a} and {b}",
+      "encrypted": "this stage is encrypted for the RBR Czech plugin / RallySimFans: it can't be used",
+      "left_out": "its {variant} variant is incomplete and was left out",
+      "left_out_many": "its {variants} variants are incomplete and were left out",
+      "missing": "{file} is missing",
+      "no_number": "no free stage number",
+      "none": "no stage in it: a stage needs its track-<number>_<letter>.lbs, .col, .trk, .dls, .mat and .ini files"
+    },
+    "clear": "Clear",
+    "codriver": {
+      "added": "pick it in Co-drivers",
+      "notes_added": "they play with a custom co-driver (Co-drivers)",
+      "packs": {
+        "one": "{pack} ({count} pack)",
+        "other": "{pack} ({count} packs)"
+      }
+    },
+    "disc_found": "Disc image {disc}: import it in Settings > General",
+    "drop": {
+      "again": "Then drop again",
+      "archives": "As .zip, .7z, .rar, folders or RBR Czech .exe installers",
+      "files": "Choose files…",
+      "files_tip": "Choose downloads: stages (BTB, classic, RBR Czech .exe installers), Assetto Corsa tracks, NGP car packs, car sounds, car skins, co-drivers, pace notes or NGP. ReRBR works out what each is and adds it; the downloads are not changed.",
+      "folder": "Choose folder…",
+      "folder_tip": "Choose an extracted download: a stage's folder, a folder of stages, an Assetto Corsa track, a car skin, a co-driver or a pace notes folder, or the disc.",
+      "hint": "Drop to add",
+      "hint_what": "Stages, Assetto Corsa tracks, cars, skins, co-drivers, pace notes, NGP or the game disc",
+      "pick_files": "The downloads to add",
+      "pick_folder": "The folder to add",
+      "title": "Drop files or folders here",
+      "title_no_drop": "Add files or folders",
+      "what": "Stages, Assetto Corsa tracks, cars, car sounds, skins, co-drivers, pace notes, NGP or the game disc"
+    },
+    "in_stages": "it's in Stages",
+    "installer": "installers can't be read: extract it with 7-Zip, then add the folder",
+    "kind": {
+      "ac": "Assetto Corsa track",
+      "ac_many": "Assetto Corsa tracks",
+      "btb": "BTB stage",
+      "btb_many": "BTB stages",
+      "car": "NGP car",
+      "car_model": "NGP car model",
+      "classic": "classic stage",
+      "classic_many": "classic stages",
+      "codriver": "co-driver",
+      "codriver_or_notes": "co-driver or pace notes",
+      "dirt": "DiRT Rally stage",
+      "disc": "disc image",
+      "notes": "pace notes",
+      "pack": "ReRBR pack",
+      "skin": "car skin",
+      "unsupported": "not supported"
+    },
+    "last_import": "Last import",
+    "missing": "it doesn't exist",
+    "ngp_in_use": "it's the NGP in use now",
+    "no_files": "{file} holds no files to copy",
+    "not_added": "Couldn't add {what}: {why}",
+    "not_recognised": "not recognised",
+    "nsis": {
+      "archive": "its archive {archive} can't be read",
+      "bad_script": "its script header is malformed",
+      "bcj": "its LZMA data uses the BCJ filter",
+      "bzip2": "its data is bzip2-compressed",
+      "header_cut": "its header is cut off",
+      "header_place": "its header block is not where it should be",
+      "header_size": "its header doesn't unpack to its stated size",
+      "not_in": "{file}: not in {installer}",
+      "overlap": "this installer's files overlap",
+      "past_end": "a file runs past the end",
+      "past_end_at": "a file at {offset} runs past the end",
+      "unsupported": "this installer's format isn't supported: {why}"
+    },
+    "one_disc": "one disc at a time",
+    "open": {
+      "cars": "Open Cars",
+      "codrivers": "Open Co-drivers",
+      "import": "Open Import",
+      "licence": "Open the licence",
+      "settings": "Open Settings",
+      "sound": "Choose car…",
+      "sources": "Open Sources",
+      "stages": "Open in Stages"
+    },
+    "pack": {
+      "added": "Added {name} {version}: it's in {page}",
+      "again": "Installed {name} {version} again: it's in {page}",
+      "cant_start": "the car can't start: {why}",
+      "drives_differently": "It drives differently: your earlier times were set on the other version",
+      "folder_taken": "the pack {pack} has its folder {folder} already",
+      "no_car": "no car in it",
+      "no_manifest": "no {file}",
+      "old_kept": "{folder}: {why}; the earlier version is in {old}",
+      "own_copy": "Your own copy in {folder} is used until you remove it",
+      "replaced": "Replaced {name} {before} with {version}: it's in {page}"
+    },
+    "part_missing": "part {part} is missing",
+    "refused": "Can't be added: other installers (.msi, or an .exe that isn't RBR Czech's: extract it with 7-Zip first) and stages encrypted for the RBR Czech plugin or RallySimFans.",
+    "skin": {
+      "first_worn": "the {car} wears {skin} now",
+      "no_car": "no installed car uses its textures: open the car in Cars and use Import skin…",
+      "several_cars": "it fits several cars ({cars}): open the car in Cars and use Import skin…",
+      "worn": "the {car} wears it now"
+    },
+    "sound": {
+      "about": "{sound}. It becomes the car's default sound.",
+      "none": "No car matches.",
+      "search": "Search car",
+      "skip": "Skip",
+      "use": "Use for this car",
+      "which": "Which car is this sound for?",
+      "which_left": "Which car is this sound for? ({count} left)"
+    },
+    "stage": {
+      "bad_folder": "a bad stage folder name",
+      "bad_folder_named": "a bad stage folder name {folder}",
+      "doesnt_open": "the stage doesn't open",
+      "doesnt_open_why": "the stage doesn't open: {why}",
+      "not_btb": "not a BTB stage: track.ini, objectlist.ini, Objects.zip and Textures.zip were not all there"
+    },
+    "step": {
+      "ac_convert": "Converting Assetto Corsa track",
+      "ac_unpack": "Unpacking Assetto Corsa track",
+      "btb": "Adding BTB stage",
+      "cars": "Adding cars",
+      "classic": "Adding classic stage",
+      "codriver": "Adding co-driver",
+      "dirt": "Adding DiRT Rally stage",
+      "dirt_picture": "Making the picture of",
+      "ngp": "Adding NGP",
+      "pack": "Adding ReRBR pack",
+      "skin": "Adding car skin"
+    },
+    "stopped": "Adding stopped: {why}",
+    "supported": {
+      "ac": "Assetto Corsa tracks",
+      "ac_what": "A track's folder, .zip, .7z or .rar: converted to a stage for each layout",
+      "cars_what": "NGP car packs: the physics .zip with its model and sound-bank .7z, added together",
+      "codrivers": "Co-drivers, pace notes",
+      "codrivers_what": "Voice packs and pace-note packs, as a folder or archive",
+      "ngp": "NGP, the game disc",
+      "ngp_what": "NGP's package (.7z or folder); the retail disc as an .iso or a folder",
+      "packs": "ReRBR packs",
+      "packs_what": "ReRBR's own cars and stages, as a .zip or folder: a newer version replaces the one you have",
+      "skins": "Skins",
+      "skins_what": "A folder or archive with a textures folder of .dds files",
+      "sounds": "Car sounds",
+      "sounds_what": "An FMOD bank (.bank with its .strings.bank), as a folder or archive: for the car it names or you pick",
+      "stages_what": "BTB stages, RallySimFans and classic stages, RBR Czech .exe installers (read, never run)"
+    },
+    "unknown": "not recognised: ReRBR adds stages (BTB, classic, Assetto Corsa tracks), NGP car packs, car sounds, skins, co-drivers, pace notes, NGP and the game disc",
+    "what_you_can_add": "What you can add"
+  },
+  "dirt": {
+    "add": "Add stages",
+    "add_count": {
+      "one": "Add {count} stage",
+      "other": "Add {count} stages"
+    },
+    "added": "Added",
+    "added_no_picture": "Added {stage} ({kind}): it's in Stages (its picture couldn't be made)",
+    "cancelled": {
+      "one": "Cancelled: {count} stage not added",
+      "other": "Cancelled: {count} stages not added"
+    },
+    "change_folder": "Change folder…",
+    "choose_folder": "Choose folder…",
+    "choose_stages": "Choose stages…",
+    "choose_tip": "Choose your DiRT Rally or DiRT Rally 2.0 folder, then the stages to convert. Nothing in it is changed.",
+    "cost": "Each stage takes 0.4 to 0.9 GB and up to a minute and a half to convert, picture included.",
+    "games": "DiRT Rally or DiRT Rally 2.0",
+    "no_stages": "it has no rally stages or Pikes Peak sections",
+    "nth": "{n} of {total}: {stage}",
+    "own_install": "your own install",
+    "pick": "Pick",
+    "pick_folder": "Your DiRT Rally or DiRT Rally 2.0 folder",
+    "pick_long": "each stage's long route",
+    "pick_none": "none",
+    "picked": "{count} picked",
+    "reading": "Reading the folder…",
+    "routes": {
+      "one": "{count} route",
+      "other": "{count} routes"
+    },
+    "size": "About {gb} GB",
+    "subtitle": "Converted from your own install, which isn't changed.",
+    "title": "Add DiRT Rally stages",
+    "wait": "Wait for the other add to finish",
+    "what": "Rally stages and Pikes Peak, converted from your copy of the game. Choose its folder, then the stages.",
+    "which_folder": "Choose the folder DiRT Rally or DiRT Rally 2.0 is installed in."
+  },
+  "jobs": {
+    "bad_entry": "a bad entry",
+    "bad_entry_path": "a bad entry path {path}",
+    "bad_model_folder": "{file}: a bad model folder name {folder}",
+    "bad_pack_folder": "a bad pack folder name {folder}",
+    "cancelled": "cancelled",
+    "car_added": "Added {car}.",
+    "cars_added": "Added {count} cars.",
+    "cars_cancelled": "Cancelled; the cars added before are kept.",
+    "no_bank": "no AudioFMOD/<car>.bank in it",
+    "no_common_lsp": "no common.lsp: is it an NGP physics pack?",
+    "no_sgc": "no Cars/<model>/<model>.sgc in it",
+    "not_7z": "not a .7z: {why}",
+    "not_added": "Not added: {cars}",
+    "nothing_added": "Nothing added. {why}",
+    "progress": "{what}… {done} of {total} MB",
+    "stand_in": "No model for {cars}: drawn as the {drawn_as}, as RallySimFans does, until its \"{file}\" is added.",
+    "step_subject": "{step} {subject}",
+    "stopped": "it stopped unexpectedly"
+  },
   "settings": {
     "language": "Language"
   }

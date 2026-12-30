@@ -5,6 +5,8 @@
 
 use std::path::PathBuf;
 
+use rbr_lang::t;
+
 use super::{Ctx, Found, Item, Kind};
 use crate::car_packs::{self, strip_end, Added, Download, BANKS, MODEL, PHYSICS};
 use crate::car_sounds;
@@ -29,9 +31,9 @@ impl Kind for Car {
         let any = |test: &dyn Fn(&crate::content::source::Entry) -> bool| src.entries().iter().any(test);
         let packed = |end: &str| !src.is_dir() && lower.ends_with(end);
         let (tag, label) = if packed(".zip") && any(&|e| e.path.len() <= 2 && file(e) == "common.lsp") {
-            (PHYSICS_ROLE, "NGP car")
+            (PHYSICS_ROLE, t!("content.kind.car"))
         } else if packed(".7z") && any(&|e| e.path.len() >= 2 && file(e).ends_with(".sgc")) {
-            (MODEL_ROLE, "NGP car model")
+            (MODEL_ROLE, t!("content.kind.car_model"))
         } else if !any(&|e| file(e).ends_with(".sgc") || file(e) == "common.lsp") && !car_sounds::banks(src).is_empty()
         {
             (BANKS_ROLE, car_sounds::KIND)
@@ -45,8 +47,8 @@ impl Kind for Car {
         if item.found.tag == BANKS_ROLE {
             return car_sounds::add(ctx.home, item.src, &ctx.known.sounds, ctx.report, ctx.cancel);
         }
-        let why = "this is a car model; add it together with its NGP Physics zip";
-        vec![Outcome::failed(&item.src.name(), "NGP car", why)]
+        let why = t!("content.car.alone");
+        vec![Outcome::failed(&item.src.name(), t!("content.kind.car"), why)]
     }
 
     fn add_all(&self, items: &[Item], ctx: &Ctx) -> Vec<Outcome> {
@@ -67,7 +69,7 @@ impl Kind for Car {
         if downloads.is_empty() {
             return out;
         }
-        ctx.step("Adding cars");
+        ctx.step(t!("content.step.cars"));
         let added = car_packs::add_downloads(&ctx.home.join(car_packs::DIR), &downloads, ctx.report, ctx.cancel);
         out.extend(outcomes(added, downloads.iter().map(|d| name(&d.physics))));
         out
@@ -79,16 +81,16 @@ pub fn outcomes(added: Result<Vec<Added>, String>, names: impl Iterator<Item = S
     let outcome = |a: Added| match a.result {
         Ok((car, model)) => {
             let place = match model {
-                Some(_) => "it's in the car picker",
-                None => "it's in the car picker, drawn with a stand-in model until its model is added",
+                Some(_) => t!("content.car.added"),
+                None => t!("content.car.stand_in"),
             };
-            Outcome::added(&a.download, "NGP car", &car, place, Goto::Cars)
+            Outcome::added(&a.download, t!("content.kind.car"), &car, place, Goto::Cars)
         }
-        Err(e) => Outcome::failed(&a.download, "NGP car", e),
+        Err(e) => Outcome::failed(&a.download, t!("content.kind.car"), e),
     };
     let outcomes: Vec<Outcome> = match added {
         Ok(added) => added.into_iter().map(outcome).collect(),
-        Err(e) => names.map(|name| Outcome::failed(&name, "NGP car", e.clone())).collect(),
+        Err(e) => names.map(|name| Outcome::failed(&name, t!("content.kind.car"), e.clone())).collect(),
     };
     outcomes.into_iter().map(|o| o.refreshing(Refresh::Cars)).collect()
 }

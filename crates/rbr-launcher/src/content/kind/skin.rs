@@ -7,17 +7,14 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
+use rbr_lang::t;
+
 use super::{Ctx, Found, Item, Kind};
 use crate::car_skins;
 use crate::content::source::{Entry, Source};
 use crate::content::{Goto, Outcome};
 
 pub struct Skin;
-
-const KIND: &str = "car skin";
-
-/// What to do when the car is not known.
-const BY_HAND: &str = "open the car in Cars and use Import skin…";
 
 /// A car a skin can dress (`Known::cars`).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -66,7 +63,7 @@ fn dresses<'a>(
         let score = |names: &BTreeSet<String>| dds.intersection(names).count();
         let best = cars.iter().map(|(_, names)| score(names)).max().unwrap_or(0);
         if best == 0 || best * 2 < dds.len() {
-            return Err(format!("no installed car uses its textures: {BY_HAND}"));
+            return Err(t!("content.skin.no_car").into());
         }
         cars.iter().filter(|(_, names)| score(names) == best).map(|(car, _)| car).collect()
     } else {
@@ -78,7 +75,7 @@ fn dresses<'a>(
         titles.dedup();
         let more = if titles.len() > 3 { ", …" } else { "" };
         let titles = titles[..titles.len().min(3)].join(", ");
-        return Err(format!("it fits several cars ({titles}{more}): {BY_HAND}"));
+        return Err(t!("content.skin.several_cars", cars = format_args!("{titles}{more}")));
     }
     Ok(picked)
 }
@@ -96,7 +93,7 @@ impl Kind for Skin {
             return None;
         }
         let roots = car_skins::roots(src);
-        (!dds(src.entries(), &roots).is_empty()).then(|| Found::new(KIND))
+        (!dds(src.entries(), &roots).is_empty()).then(|| Found::new(t!("content.kind.skin")))
     }
 
     fn add(&self, item: &Item, ctx: &Ctx) -> Vec<Outcome> {
@@ -106,25 +103,27 @@ impl Kind for Skin {
             ctx.known.cars.iter().map(|car| (car.clone(), names_in(car.textures.as_ref()))).collect();
         let targets = match dresses(named_model(&roots), &dds(item.src.entries(), &roots), &cars) {
             Ok(targets) => targets,
-            Err(why) => return vec![Outcome::failed(&name, KIND, why).going(Goto::Cars)],
+            Err(why) => return vec![Outcome::failed(&name, t!("content.kind.skin"), why).going(Goto::Cars)],
         };
-        ctx.step("Adding car skin");
+        ctx.step(t!("content.step.skin"));
         let add = |car: &Target| {
             let dest = ctx.home.join(car_skins::DIR).join(&car.key);
             match car_skins::import(item.src, &dest, ctx.report, ctx.cancel) {
                 Ok(skins) => {
                     let first = skins.first().cloned().unwrap_or_default();
-                    let worn = if skins.len() == 1 { "it".to_owned() } else { first.clone() };
-                    let place = format!("the {} wears {worn} now", car.title);
+                    let place = match skins.len() {
+                        1 => t!("content.skin.worn", car = car.title),
+                        _ => t!("content.skin.first_worn", car = car.title, skin = first),
+                    };
                     Outcome::added(
                         &name,
-                        KIND,
+                        t!("content.kind.skin"),
                         &skins.join(", "),
                         &place,
                         Goto::Skin { car: car.key.clone(), skin: first },
                     )
                 }
-                Err(e) => Outcome::failed(&name, KIND, e),
+                Err(e) => Outcome::failed(&name, t!("content.kind.skin"), e),
             }
         };
         targets.into_iter().map(add).collect()
@@ -155,8 +154,8 @@ mod tests {
     #[test]
     fn a_skin_is_found_by_its_textures_folder_unless_it_is_a_car_or_a_stage() {
         let kind = |files: &[&str]| Skin.detect(&Fake::new("x.zip", false, files)).map(|f| f.label);
-        assert_eq!(kind(&["Red/textures/fiesta_external.dds", "Red/readme.txt"]), Some(KIND));
-        assert_eq!(kind(&["Cars/Fiesta/Textures/a.DDS"]), Some(KIND));
+        assert_eq!(kind(&["Red/textures/fiesta_external.dds", "Red/readme.txt"]), Some("car skin"));
+        assert_eq!(kind(&["Cars/Fiesta/Textures/a.DDS"]), Some("car skin"));
         assert_eq!(kind(&["Cars/Fiesta/Textures/a.dds", "Cars/Fiesta/Fiesta.sgc"]), None);
         assert_eq!(kind(&["textures/readme.txt"]), None);
         assert_eq!(kind(&["Fiesta/a.dds"]), None);

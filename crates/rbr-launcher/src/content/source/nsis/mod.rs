@@ -21,11 +21,12 @@ use std::fs;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
+use rbr_lang::t;
+
 use super::{Entry, Fail, IniWrite, Source, Wanted};
 use crate::archive::join;
 use crate::job::Temp;
-use container::Container;
-use container::UNSUPPORTED;
+use container::{unsupported, Container};
 use script::Header;
 
 mod container;
@@ -110,7 +111,7 @@ impl Nsis {
             let file = temp.0.join(format!("{n}.7z"));
             let source = super::packed::open_seven(&file)
                 .and_then(Result::ok)
-                .ok_or_else(|| format!("{UNSUPPORTED}: its archive {} can't be read", items[*i].path.join("/")))?;
+                .ok_or_else(|| unsupported(t!("content.nsis.archive", archive = items[*i].path.join("/"))))?;
             nested.push(Nested { into: extract.into.clone(), source });
         }
         let gone: Vec<usize> = archives.iter().map(|(i, _)| *i).collect();
@@ -160,7 +161,7 @@ impl Source for Nsis {
             } else if let Some(n) = self.nested.iter().position(|n| from.starts_with(&n.into)) {
                 inner[n].push((from[self.nested[n].into.len()..].to_vec(), to.clone()));
             } else {
-                return Err(format!("{}: not in {}", from.join("/"), self.path.display()));
+                return Err(t!("content.nsis.not_in", file = from.join("/"), installer = self.path.display()));
             }
         }
         let offsets: Vec<u32> = direct.keys().copied().collect();
