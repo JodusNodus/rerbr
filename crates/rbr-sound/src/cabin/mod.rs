@@ -33,6 +33,8 @@ pub struct Wheel {
     /// Its speed over the ground and how fast its tread slides on it, m/s.
     pub speed: f32,
     pub slide: f32,
+    /// Power of the sustained scrub past peak grip, 0 to 1.
+    pub scrub: f32,
     /// The share of the ground that is loose stone and snow; the rest is tarmac.
     pub loose: f32,
     pub snow: f32,

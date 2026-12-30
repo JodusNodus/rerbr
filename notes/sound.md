@@ -429,6 +429,10 @@ the player's NGP.dll, a retail install without it had no sound and a disc-less o
   renderer's water; its level goes with the root of it, its pitch falls to 0.9 at a full slide. RSF 1654149 replay: past two
   thirds of the peak 13 % of the time; power while squealing median 55 kW, 90th percentile 185. At full power it is 9 dB
   under where it was as a sample beside 1.02's loops: the recorded cabins have it in a full slide only, and quiet.
+- Gravel scrub (`tyre::ground`, `mixer::cabin::scrub_power`): past peak grip the gravel share of the road gains noise
+  at 700 and 2100 Hz inside and out. The wheel's slide includes sideways slip and braking or spin (NGP's larger slip
+  phase, Physical's combined slip). The levels and fades over 2–22 m/s and 0–4 kN are guesses. In a synthetic cabin
+  slide at 22 m/s and 3.2 kN per tyre without wheelspin the 2 kHz octave rose 5 dB on gravel, the whole mix 0.3 dB.
 - Verge (ours, 2026-11-05, `verge.rs`): 1.02 has no grass, bush or branch sounds. The renderer's `rbr_render::verge`
   gives each frame each wheel's share on grass (the tyre payload's two surfaces' `Grass_*` blend) and the bushes and
   bendable trees the body is in (`rbr_render::sound::verge`, `Player::set_verge`; without it nothing plays): the
