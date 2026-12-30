@@ -7,11 +7,10 @@ much torque for the measured pressure. A full-power curve alone cannot separate 
 
 ## Decisions for the nine ReRBR cars
 
-**Keep the three cable updates. No further pedal remap is justified by these data.** Two
-model limitations stood out. The 2001 Saxo has four throttles where Physical selected one. The Fabia
-changes retard and boost abruptly on either side of 10% pedal. Correcting either by changing the
-pedal curve would hide the cause. Since 0.1.68 the Saxo, Escort and Alpine have
-[their own runners](#individual-throttles-since-0168).
+**Keep the three cable updates. No further pedal remap is justified by these data.**
+The 2001 Saxo has four throttles where Physical selected one. Since 0.1.68 it, the Escort and the
+Alpine have [their own runners](#individual-throttles-since-0168). The Fabia surge came from
+[anti-lag control](#anti-lag-release-in-0167), revised in 0.1.67.
 
 Physical 0.1.66 (`80467cf02`), car specs `e5a8aae`. The Saxo, Escort, Alpine and 037 are at 0.1.68. The table uses **30% pedal** throughout.
 The first two numbers are simulated crank N·m at 4000 rpm [on the bench](#what-the-cars-do).
@@ -25,7 +24,7 @@ reapply as the car crosses the target. Each car has its own gearing and time off
 | Sierra RS Cosworth | 273.7 | 189.5 | 11.93 | 10.51 | Keep 56 mm. Treat direct travel and spring-only boost control as separate estimates. |
 | Golf II GTI | 92.6 | 77.9 | 7.28 | 5.41 | Keep staged 35/52 mm. The second plate's 20° start remains an estimate. |
 | Volvo 242 VOC | 85.1 | 71.3 | 5.86 | 4.01 | Keep the 54 mm drum and rod estimate. The near-stop check supports progression. |
-| Fabia R5 evo | 150.6 | 190.4 | 9.02 | 6.96 | Retain the stage map. Reject both the taper and a two-tick activation rule. |
+| Fabia R5 evo | 150.6 | 190.4 | 9.02 | 6.96 | Keep the pedal map. Change how anti-lag releases the stored charge. |
 | 205 T16 Evo 2 | 148.2 | 145.1 | 9.49 | 7.60 | Keep the fallback until inlet regulation is represented. Reject the bore-only change. |
 | Rally 037 Evo 1 | 137.2 | 130.9 | 10.23 | 9.10 | Keep the blower implicit in the torque curve. A slide alone cannot represent bypass flow. Its class still gives it a throttle per cylinder. |
 | Saxo Super 1600 | 107.6 | 104.7 | 11.16 | 10.90 | Four 47.5 mm throttles, each on its own runner. The 34 mm restrictions are left out. |
@@ -77,6 +76,45 @@ and .83 against .93) and the Ferrari less at 12–20% (.20 against .33). The sam
 this choice of pulses and travel, so they are no independent proof, and they never saw the pedal. The bands' windows overlap
 and some hold two runs.
 
+### Anti-lag release in 0.1.67
+
+Compare 0.1.66 and 0.1.67 with the same specs and [third-gear test](#picking-up-the-pedal-in-our-cars).
+A pedal map cannot tell how much charge is left from the lift. The [controller](../crates/rbr-engine/src/ecu.rs)
+keeps the kick through 10%, hands air and cuts back over two pedal points and uses spark timing to
+limit work from surplus charge. [Control assumptions](engine-model.md#ecu-ecurs) and
+[real ECU comparisons](#what-a-real-anti-lag-comparison-can-decide) leave the actual stage map unknown.
+
+| Fabia R5 evo, simulated | 0.1.66 | 0.1.67 |
+| --- | ---: | ---: |
+| Largest loss while opening to 40% over 2 s, 50 ms mean wheel force | 1070 N | 0 N |
+| Same over 0.4 s | 241 N | 0 N |
+| Mean crank torque on [9.99 / 10.01% lifts](#a-short-lift-and-a-slow-return) | −29.5 / +51.4 N·m | −29.5 / −29.4 N·m |
+| First 200 ms returning to 40% from those lifts | 151.9 / 73.5 N·m | 147.2 / 147.1 N·m |
+| First 200 ms back at full after 0.3 s at 9%, 5000 rpm | 309 N·m | 309 N·m |
+
+The [single low sample](#a-short-lift-and-a-slow-return) changes the next 50 ms by less than
+0.01 N·m. The other eight cars give byte-identical `--road` traces. Across our Fabia and the
+imported Fabia, Fiesta Rally2, i20 Coupe WRC 2020, Celica ST185 and Lancer Evo IX N4, the
+[24 slower openings per engine](#a-mass-error-and-a-separate-control-effect) give **80 → 0** drops
+over 10 N·m in 144 cases. A wider air release to 20% added 12.2 N·m at the median on the
+recorded inputs. Limiting spark whenever armed also changed a steady 20% hold approached from
+full. Require a recent air request instead. The [regressions](../crates/rbr-engine/tests/model.rs)
+check the steady hold, a slow return, boost after a partial lift and the handover to overrun fuel cut.
+
+On [230 recorded Fabia pedal inputs](#how-often-the-pedal-moves-this-slowly) with one second of
+history at 5000 rpm, the median paired change over 200 ms is +2.3 N·m (−46.1 to +22.7).
+The two largest losses remove the old surges. The largest dip within a pickup falls from
+26.6 to 6.0 N·m. Anti-lag off gives identical results. These are simulated torques at fixed speed.
+
+**Limits.** Use `--balance` after full load at 3500–7000 rpm every 500 rpm. Hold zero for
+0.1, 0.3, 1, 2, 2.5 or 2.8 s, then open to 40% at 5, 10, 20, 40, 60, 80, 100, 150 or 200
+percentage points per second. Take whole 50 ms means starting at the first increase.
+Drops above 10 N·m fall from 309 to three in 432 runs. All three are at 6000–7000 rpm after
+2.8 s at the slowest rate. Fuel returns around 2%, followed by a loss of up to 12.53 N·m by
+6%. This separate overrun effect also occurs with anti-lag disabled. For the four shorter lifts,
+step to either side of 10, 11, 12, 20 and 30% by 0.01 percentage point. The largest split over
+200 ms falls from 134.33 to 3.04 N·m across 160 pairs.
+
 ### What distinguishes the cable estimates
 
 - **Golf.** [The staging range](#cable-linkage-trials) is easier to distinguish at the shafts.
@@ -100,8 +138,8 @@ and some hold two runs.
 
 ### A short lift and a slow return
 
-In [the third-gear ramps](#picking-up-the-pedal-in-our-cars) the largest loss of wheel force
-while pressing, from an earlier peak in successive 50 ms averages, is **1070 N slow and 241 N fast on the Fabia**.
+In 0.1.66 the Fabia loses **1070 N slow and 241 N fast** in the [third-gear ramps](#picking-up-the-pedal-in-our-cars).
+Measure the fall from the previous peak in successive 50 ms means while the pedal opens.
 Every other car loses under 5 N. The separate 1.99/2.01% fuel-return test at 5000 rpm gives
 46 N·m on the Sierra and 30 on the Saxo. These are first-200-ms differences between steps
 from the same lift. They do not measure a fall while opening.
@@ -538,15 +576,15 @@ Its release map remains unknown.
 
 ## Two controlled checks
 
-**Anti-lag release.** From the same half-second lift, compare 9.99 and 10.01% pedal. At 6000 rpm the
+**Anti-lag release before 0.1.67.** From the same half-second lift, compare 9.99 and 10.01% pedal. At 6000 rpm the
 Fiesta Rally2's mean torque over the first 200 ms changes from −52 to +47 N·m. Disable anti-lag before
 the pull and it changes from 20.38 to 20.43. On the i20 Coupe WRC 2020 the corresponding pairs are
 −46 to +61 and 32.05 to 32.11. Across 407 car/rpm pairs on 52 cars with anti-lag active before pickup
 the median jump is 24.2% of the held closed-to-full range (10th–90th percentile 17.1–31.3%).
 It rounds to 0.0% with anti-lag disabled and on the 850 inactive pairs.
 
-[The controller](../crates/rbr-engine/src/ecu.rs) ends its kick and firing cut at 10% while spark retard
-fades. The two inputs leave it in different states.
+The earlier controller ended its kick and firing cut at 10% while spark retard faded.
+The two inputs left it in different states.
 [Haltech](https://support.haltech.com/portal/en/kb/articles/anti-lag) documents configurable
 arming and air control. The threshold and size of the jump in the rally cars remain guesses. The
 [previous WRC ramp check](engine-model.md#open) crossed that region too quickly to resolve the step.

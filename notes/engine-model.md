@@ -363,7 +363,8 @@ throttle fills less than the same area before a shared plenum. Every car with `I
 - Shift cut keeps the share TorqueCut, airflow kept: S2000 cuts ignition or injection only [FIA 254A], and the
   throttle stays open on such cuts [CSP powertrain].
 - No combustion below 150 rpm or when stalled [turboford] (crank speeds 150–250 rpm).
-- Anti-lag: armed above 0.45·RPMLimit, active with pedal < 0.1 for at most 3 s, re-armed above 0.3 (guess). Link enables
+- Anti-lag, Physical 0.1.67. A pedal above 30% arms three seconds of control. Time counts below
+  12% pedal above 0.45·RPMLimit. The thresholds are guesses. Link enables
   it above an rpm and a throttle and holds it for a deactivation time after both fall under them [Link ALS manual], 5 s
   typical [HPA Link ALS]; [MoTeC ALS] was unreachable at the 2026-11 audit. Kick 20 % of the throttle area: a Link
   user's about 20 % [Link ALS forum]; [Link e-throttle ALS] (about 20 %, 25 % in the closed-pedal cells) was unreachable
@@ -372,7 +373,22 @@ throttle fills less than the same area before a shared plenum. Every car with `I
   % (guess): that user ran a cut of about 60 and fuel 0–2 % [Link ALS forum]; others keep up to 40–80 % of the fuel
   limit on the lowest throttle row [HPA ALS]. Boost aim 1.2 bar gauge (guess). 60 % of the cut firings' fuel burns in
   the manifold (guess), and the retard's lost work heats the exhaust as at idle (Turbo); the exhaust sits at the 1150 °C
-  cap within 1 s. The BOV stays shut (inferred: ALS needs the charge). As it ends the retard comes off over 0.1 s
+  cap within 1 s. At full anti-lag the BOV stays shut to keep the charge.
+- [Release in 0.1.67](part-throttle.md#anti-lag-release-in-0167). Keep the full kick through 10% pedal.
+  From 10 to 12% return the plate target, cut, fuel trim, vent and boost control linearly to normal.
+  The cable cars hand back to their spring gate. The anti-lag flag follows the extra air request.
+  Estimate the flow the driver's normal opening could pass at ambient pressure, choked. The share of
+  that flow requested for work rises from zero to one over the same interval. If cylinder flow exceeds
+  this request, invert the spark efficiency curve to retard ignition for the excess fraction. Relax this
+  limit linearly from 20 to 30% pedal. The original 0.1 s spark recovery still limits a rapid return.
+  Air and fuel still cross the same boundaries and lost work still contributes to exhaust heat.
+  The extra air request falls to zero over the timer's last 0.5 s. If overrun fuel cut is pending,
+  keep full retard until fuel stops. Only a recent air request enables the charge limit. After a
+  full kick it can act for 0.5 s and then falls to zero over the next 0.5 s. A smaller request
+  shortens that time. These bands, times and the unboosted reference
+  are estimates. [Link's example](https://forums.linkecu.com/topic/30814-g5-anti-lag-help/#comment-156082)
+  supports blending cut and spark over a short pedal range. Its map differs from ours.
+- Through 0.1.66 the extra air and cut switched off at 10% pedal and retard came off over 0.1 s
   (`ALS_FADE`, 2026-11-11, `engine/antilag-exit`; inferred: Link's retard table runs over the throttle and the rpm with
   values to about 30 % throttle and none from half [Link retard], so it blends out, and the 0.1 s is ours). Switched off
   at once, the manifold the kick kept at 1.8 bar gave 0.73 of the full torque at 10 % pedal and 0.60 / 0.46 / 0.40 over
@@ -583,7 +599,7 @@ and Stanford's Corvette Grand Sport and Ferrari 250 LM (`revs-*`), a throttle pe
 
 [Part-throttle checks](part-throttle.md) cover the fleet, hardware, pressure logs and WRC acceleration.
 [Slow pedal sweeps](part-throttle.md#picking-up-the-pedal-in-our-cars) separate overrun fuel returning
-from the torque surge on anti-lag release. [Resampling](part-throttle.md#sensitivity-to-the-same-curve-sampled-differently)
+from the earlier torque surge on anti-lag release, [addressed in 0.1.67](part-throttle.md#anti-lag-release-in-0167). [Resampling](part-throttle.md#sensitivity-to-the-same-curve-sampled-differently)
 moves some imported turbo fits much more than our cars’ fits.
 The old pack bench omitted group and year. Its unclassified turbo had a cable throttle. With the
 metadata restored, 0.1.62 also needed a rolling signal to exclude launch control. From 0.1.63 a
@@ -790,7 +806,7 @@ game").
   (655 openings, 17 rallies) the real share is 0.03 / 0.03 / 0.11 / 0.25 / 0.47 / 0.93 / 1.02 from 0.5 s before the
   first sample at 90 % to 0.1 s after it, the throttle at 8 / 14 / 25 / 43 / 70 / 98 / 98 %: under the steady map on the
   way up, no burst as the pedal leaves the stop. The model's anti-lag ended at 10 % pedal with 0.73 of the full torque
-  for 0.06 s; its retard now fades (ECU, Anti-lag). Lifts of 2 s and more are under 15 openings: the 3 s limit of the
+  for 0.06 s. The first fix faded its retard. See [0.1.67](part-throttle.md#anti-lag-release-in-0167) for slow pickup. Lifts of 2 s and more are under 15 openings: the 3 s limit of the
   anti-lag is not tested.
 - The 2017-21 World Rally Cars' idle and start line, from the same telemetry (2026-11-10, scratch; the drives begin at
   the start and end at the stop line). At rest in neutral with the throttle shut (España 2021, Deutschland 2019, Finland
