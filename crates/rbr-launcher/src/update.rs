@@ -12,6 +12,7 @@ use std::sync::OnceLock;
 use std::time::Duration;
 
 use egui::{RichText, Ui};
+use rbr_lang::t;
 
 use crate::job::{Job, Progress};
 use crate::kit;
@@ -75,7 +76,7 @@ pub fn start(here: &Path) {
 /// The link that opens the popup, when there is a newer release.
 pub fn link(ui: &mut Ui) {
     if let Some(release) = NEWER.get() {
-        if ui.link(format!("ReRBR {} is out: what's new", release.tag)).clicked() {
+        if ui.link(t!("update.whats_new", version = release.tag)).clicked() {
             OPEN.store(true, Ordering::Relaxed);
         }
     }
@@ -125,13 +126,18 @@ impl Updater {
     /// The popups `--screenshot` draws, by name: an update offered, on its way and failed.
     pub fn screenshots() -> [(&'static str, Updater); 3] {
         let job = Job::start(|report, cancel| {
-            report(&Progress { step: "Downloading", done: 72 << 20, total: 158 << 20, ..Progress::default() });
+            report(&Progress {
+                step: t!("official.downloading"),
+                done: 72 << 20,
+                total: 158 << 20,
+                ..Progress::default()
+            });
             while !cancel.load(Ordering::Relaxed) {
                 std::thread::sleep(Duration::from_millis(10));
             }
             Err("cancelled".into())
         });
-        let problem = "the download stopped: timeout: global. Start it again to go on".to_owned();
+        let problem = t!("official.download_stopped", why = "timeout: global");
         [
             ("update", Updater::default()),
             ("update-running", Updater { job: Some(job), ..Updater::default() }),
@@ -157,15 +163,15 @@ impl Updater {
     ) {
         let url = format!("{PAGE}tag/{}", release.tag);
         let (mut close, mut start) = (false, None);
-        let subtitle = format!("You have {}", env!("CARGO_PKG_VERSION"));
+        let subtitle = t!("update.you_have", version = env!("CARGO_PKG_VERSION"));
         let result = kit::modal(
             ctx,
             "update",
-            &format!("ReRBR {} is out", release.tag),
+            &t!("update.is_out", version = release.tag),
             Some(&subtitle),
             |ui| {
                 if let Some(problem) = &self.problem {
-                    let problem = format!("⚠ The update failed: {problem}.");
+                    let problem = format!("⚠ {}", t!("update.failed", why = problem));
                     ui.add(egui::Label::new(RichText::new(problem).color(WARN)).wrap());
                 }
                 markdown(ui, &release.notes);
@@ -176,22 +182,22 @@ impl Updater {
                     return;
                 }
                 if let Some(package) = package {
-                    let label = format!("Update and restart · {}", size_text(package.1.size));
+                    let label = format!("{} · {}", t!("update.restart"), size_text(package.1.size));
                     let button = ui.add_enabled(idle, kit::primary_button(&label, None));
-                    if button.on_disabled_hover_text("Once the drive is closed and nothing is being added").clicked() {
+                    if button.on_disabled_hover_text(t!("update.busy")).clicked() {
                         start = Some(package.clone());
                     }
                 }
                 // Without a package, or when it failed.
                 let page = |ui: &mut Ui| match package {
-                    None => ui.add(kit::primary_button("Download", None)),
-                    Some(_) => ui.button("Download"),
+                    None => ui.add(kit::primary_button(t!("common.download"), None)),
+                    Some(_) => ui.button(t!("common.download")),
                 };
                 if (package.is_none() || self.problem.is_some()) && page(ui).on_hover_text(&url).clicked() {
                     crate::crash::open(url.as_ref());
                     close = true;
                 }
-                close |= ui.button("Later").clicked();
+                close |= ui.button(t!("update.later")).clicked();
             },
         );
         if let Some((folder, package)) = start {
