@@ -15,7 +15,7 @@ use rbr_btb_writer::convert::{prop_range, Instanced, Material, Model, Placed, PR
 use rbr_btb_writer::geometry::Triangle;
 use rbr_btb_writer::road::Line;
 use std::collections::{BTreeMap, HashMap};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 /// The side of the tiles the ground is written in, metres: one draw a tile, not one a scenery cell (`notes/btb.md`).
 const GROUND_CELL: f64 = 512.;
@@ -418,16 +418,11 @@ impl Course {
 
 /// Everything the loaded levels draw.
 pub fn drawn(levels: &Levels, control: &Control) -> Result<Vec<Drawn>, String> {
-    let found = Mutex::new(Vec::new());
-    let (skipped, failed) = level::drawn(levels, |d| {
-        control.check()?;
-        found.lock().map_err(|e| e.to_string())?.push(d);
-        Ok(())
-    })?;
+    let (drawn, skipped, failed) = level::drawn(levels, control)?;
     let list: Vec<String> = skipped.iter().map(|(why, n)| format!("{n} {why}")).collect();
     control.say(&format!("left out: {}", list.join(", ")));
     failed.iter().take(5).for_each(|e| control.say(&format!("not drawn: {e}")));
-    found.into_inner().map_err(|e| e.to_string())
+    Ok(drawn)
 }
 
 /// What is `drawn` of the `levels`, each thing within its own range of the course.
@@ -457,7 +452,8 @@ pub fn read(
         control.check()?;
         mesh::read(&Package::open(content, path)?).map(|m| Arc::new(Shape::new(m)))
     });
-    let mut shapes = HashMap::new();
+    // In order: the materials take their numbers from it.
+    let mut shapes = BTreeMap::new();
     for (path, shape) in paths.into_iter().zip(read) {
         match shape {
             Ok(shape) => drop(shapes.insert(path, shape)),

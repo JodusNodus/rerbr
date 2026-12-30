@@ -6,6 +6,7 @@ use crate::package::{Object, Package};
 use crate::props::{Props, Value, Vertex};
 use crate::schema::is_a;
 use rbr_btb::people::Role;
+use rbr_btb_writer::control::Control;
 use rbr_formats::le::Reader;
 use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
@@ -378,31 +379,23 @@ fn component(
     Ok(Some(Ok(Drawn::Mesh(Box::new(Mesh { mesh, materials, places, bend, cull, level })))))
 }
 
-/// Calls `take` with every drawn component of the loaded levels, on every core; returns what was left out, and the
-/// components that could not be read.
-pub fn drawn(
-    levels: &Levels,
-    take: impl Fn(Drawn) -> Result<(), String> + Sync,
-) -> Result<(Skipped, Vec<String>), String> {
-    let mut skipped = Skipped::new();
-    let mut failed = Vec::new();
+/// Every drawn component of the loaded levels in the order of the levels' files, read on every core; what was left out,
+/// and the components that could not be read.
+pub fn drawn(levels: &Levels, control: &Control) -> Result<(Vec<Drawn>, Skipped, Vec<String>), String> {
+    let (mut drawn, mut skipped, mut failed) = (Vec::new(), Skipped::new(), Vec::new());
     for (level, of) in levels.loaded.iter().enumerate() {
         let chain = Chain::new(&of.package);
         let exports: Vec<usize> = (0..of.package.exports().len()).collect();
-        for result in crate::parallel(&exports, |&at| match component(of, &chain, level, at) {
-            Ok(Some(Ok(drawn))) => take(drawn).map(|()| None),
-            Ok(Some(Err(why))) => Ok(Some(Ok(why))),
-            Ok(None) => Ok(None),
-            Err(e) => Ok(Some(Err(e))),
-        }) {
-            match result? {
-                Some(Ok(why)) => *skipped.entry(why).or_default() += 1,
-                Some(Err(e)) => failed.push(e),
-                None => {}
+        for found in crate::parallel(&exports, |&at| control.check().map(|()| component(of, &chain, level, at))) {
+            match found? {
+                Ok(Some(Ok(d))) => drawn.push(d),
+                Ok(Some(Err(why))) => *skipped.entry(why).or_default() += 1,
+                Ok(None) => {}
+                Err(e) => failed.push(e),
             }
         }
     }
-    Ok((skipped, failed))
+    Ok((drawn, skipped, failed))
 }
 
 #[cfg(test)]
