@@ -12,7 +12,7 @@ use std::sync::Arc;
 /// A call of the codriver.
 #[derive(Clone, Debug)]
 pub struct Call {
-    /// Metres along [`Course::line`].
+    /// Metres past the start gate, before it negative: the stage's own line begins somewhere else than [`Course::line`].
     pub at: f64,
     /// What is said (`Left3`, `Tightens`), in the game's own words.
     pub tokens: Vec<Arc<str>>,
@@ -99,8 +99,8 @@ fn sectors(level: &Loaded) -> Result<Option<Vec<[f64; 3]>>, String> {
     Ok((!out.is_empty()).then(|| out.into_iter().map(|(_, p)| p).collect()))
 }
 
-/// The calls of the level's pacenote table.
-fn calls(content: &Content, level: &Loaded) -> Result<Option<Vec<Call>>, String> {
+/// The calls of the level's pacenote table, which counts along the centre line: `start` is the start gate's place on it.
+fn calls(content: &Content, level: &Loaded, start: f64) -> Result<Option<Vec<Call>>, String> {
     let package = &level.package;
     let Some(at) = level.first("PacenoteSetupActor") else { return Ok(None) };
     let data = package.data(at)?;
@@ -112,7 +112,7 @@ fn calls(content: &Content, level: &Loaded) -> Result<Option<Vec<Call>>, String>
     table::rows(&Package::open(content, path)?, "PacenoteSplineEntry", |_, row: Props| {
         let tokens = row.structure("TokenList").map_or(&[][..], |l| l.items("Tokens"));
         out.push(Call {
-            at: row.number("SplineDistanceM", 0.),
+            at: row.number("SplineDistanceM", 0.) - start,
             tokens: tokens.iter().map(|t| t.text().into()).collect(),
             into: row.bool("LinkToNext", false),
         });
@@ -153,7 +153,7 @@ pub fn read(content: &Content, levels: &Levels) -> Result<Course, String> {
         return Err(format!("the finish ({finish:.0} m) lies before the start ({start:.0} m)"));
     }
     let (start, finish, splits) = (*start, *finish, splits.to_vec());
-    let calls = first(levels, |level| calls(content, level))?.unwrap_or_default();
+    let calls = first(levels, |level| calls(content, level, start))?.unwrap_or_default();
     Ok(Course { line, start, finish, splits, calls })
 }
 

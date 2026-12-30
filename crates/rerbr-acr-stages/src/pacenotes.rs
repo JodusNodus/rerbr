@@ -55,21 +55,22 @@ fn alone(token: &str) -> Option<u32> {
     })
 }
 
-/// The notes of the calls between `from` and `to` on the stage's line. A call may hold several corners (`Left3 Into
+/// The notes of the calls between the start gate and the finish, `from` and `to` on the stage's line. A call may hold several corners (`Left3 Into
 /// Right4`): each is a note, and what follows a corner in it belongs to it.
 pub fn notes(calls: &[Call], from: f64, to: f64) -> Vec<Note> {
     let mut out: Vec<Note> = Vec::new();
-    for call in calls.iter().filter(|c| (from..to).contains(&c.at)) {
+    for call in calls.iter().filter(|c| (0. ..to - from).contains(&c.at)) {
+        let distance = from + call.at;
         let first = out.len();
         let mut turn = None;
         for token in &call.tokens {
             if let Some(tag) = corner(token) {
                 turn = Some(out.len());
-                out.push(Note { tag, flags: 0, distance: call.at });
+                out.push(Note { tag, flags: 0, distance });
             } else if let Some(at) = turn.filter(|_| flag(token) != 0) {
                 out[at].flags |= flag(token);
             } else if let Some(tag) = alone(token).filter(|tag| out[first..].iter().all(|n| n.tag != *tag)) {
-                out.push(Note { tag, flags: 0, distance: call.at });
+                out.push(Note { tag, flags: 0, distance });
             }
         }
     }
@@ -85,9 +86,10 @@ mod tests {
         let tokens = ["OverCrest", "Left3", "Long", "Into", "RightHP", "DontCut", "Dist40"].map(Into::into).to_vec();
         let calls =
             [Call { at: 100., tokens, into: false }, Call { at: 900., tokens: vec!["Left1".into()], into: false }];
-        let notes = notes(&calls, 0., 500.);
+        let notes = notes(&calls, 50., 550.);
         let said: Vec<_> = notes.iter().map(|n| (n.tag, n.flags)).take(3).collect();
         assert_eq!(said, [(TAG_CREST, 0), (3, FLAG_LONG), (11, FLAG_DONT_CUT)]);
-        assert!(notes.iter().all(|n| n.distance < 500.), "a call after the finish");
+        assert!(notes.iter().take(3).all(|n| n.distance == 150.), "a call not counted from the start gate");
+        assert!(notes.iter().all(|n| n.distance < 550.), "a call after the finish");
     }
 }

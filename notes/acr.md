@@ -164,7 +164,9 @@ mod's own menu pictures do not show it, and why is not found.
 
 - The road's centre is the level's `DMSplineComponent` with a width at each point. `RaceSector` actors are the gates: the first is the
   start, the last the finish, those between are splits.
-- Calls are distances along the centre line with the game's words (`Left3`, `Tightens`). Both games number corners by the gear, so
+- Calls are distances along the centre line, whose first point lies 50 to 350 m before the start gate, with the game's words (`Left3`,
+  `Tightens`). The import counts them from the gate, as the stage's own line begins 50 m before it. Goesselsberg: each of 132 corner
+  calls has a bend its way within 90 m; counted from the line's first point, 32 have none. Both games number corners by the gear, so
   the numbers carry over. Words RBR's codriver does not have are dropped.
 - The six Touquet courses come out at the lengths its own stage list gives.
 
