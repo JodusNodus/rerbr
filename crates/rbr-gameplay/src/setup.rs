@@ -19,6 +19,7 @@
 //! tweak of the tree; its spacing is not matched); the game's loader takes it.
 
 use rbr_formats::lsp::{self, atof, Node};
+use rbr_lang::t;
 
 /// The wheels, in the setup's key order.
 pub const WHEELS: [&str; 4] = ["LF", "RF", "LB", "RB"];
@@ -111,14 +112,14 @@ impl Area {
 
     pub fn name(self) -> &'static str {
         match self {
-            Area::Tyres => "Tyres",
-            Area::Springs => "Springs",
-            Area::Dampers => "Dampers",
-            Area::Geometry => "Geometry",
-            Area::RollBars => "Anti-roll bars and steering",
-            Area::Brakes => "Brakes",
-            Area::Differentials => "Differentials",
-            Area::Gears => "Gears",
+            Area::Tyres => t!("setup.area.tyres"),
+            Area::Springs => t!("setup.area.springs"),
+            Area::Dampers => t!("setup.area.dampers"),
+            Area::Geometry => t!("setup.area.geometry"),
+            Area::RollBars => t!("setup.area.anti_roll_bars_and_steering"),
+            Area::Brakes => t!("setup.area.brakes"),
+            Area::Differentials => t!("setup.area.differentials"),
+            Area::Gears => t!("setup.area.gears"),
         }
     }
 }
@@ -164,7 +165,6 @@ pub enum Bounds {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Spec {
     pub area: Area,
-    pub label: &'static str,
     /// The wheel (index into [`WHEELS`]) or differential map (into [`DIFF_MAPS`]) it belongs to.
     pub index: Option<usize>,
     pub group: String,
@@ -234,10 +234,9 @@ impl Range {
     }
 }
 
-fn triple(area: Area, label: &'static str, group: &str, key: &str, options: &str, prefix: &'static str) -> Spec {
+fn triple(area: Area, group: &str, key: &str, options: &str, prefix: &'static str) -> Spec {
     Spec {
         area,
-        label,
         index: None,
         group: group.to_owned(),
         key: key.to_owned(),
@@ -249,6 +248,37 @@ fn triple(area: Area, label: &'static str, group: &str, key: &str, options: &str
 }
 
 impl Spec {
+    /// What the player reads, by the key: the specs are kept while the language may change.
+    pub fn label(&self) -> &'static str {
+        match self.key.as_str() {
+            "MaxSteeringLock" => t!("setup.value.steering_lock"),
+            "FrontRollBarStiffness" => t!("setup.value.front_anti_roll_bar"),
+            "RearRollBarStiffness" => t!("setup.value.rear_anti_roll_bar"),
+            "CenterDiffMaxTorque" => t!("setup.value.centre_diff_torque"),
+            "FrontDiffMaxTorque" => t!("setup.value.front_diff_torque"),
+            "RearDiffMaxTorque" => t!("setup.value.rear_diff_torque"),
+            "MaxBrakePressureFront" => t!("setup.value.front_brake_pressure"),
+            "MaxBrakePressureRear" => t!("setup.value.rear_brake_pressure"),
+            "DropGearId" => t!("setup.value.drop_gear"),
+            "CenterDiffHandbrakeRelease" => t!("setup.value.handbrake_release"),
+            "LeftFootBrakeThreshold" => t!("setup.value.left_foot_brake_threshold"),
+            "TopMountSlot" => t!("setup.value.top_mount"),
+            "SteeringRodLength" => t!("setup.value.toe_rod"),
+            "StrutPlatformHeight" => t!("setup.value.platform_height"),
+            "WheelAxisInclination" => t!("setup.value.axis_inclination"),
+            "SpringLength" => t!("setup.value.spring_length"),
+            "SpringStiffness" => t!("setup.value.spring_rate"),
+            "HelperSpringLength" => t!("setup.value.helper_spring_length"),
+            "HelperSpringStiffness" => t!("setup.value.helper_spring_rate"),
+            "DampingBump" => t!("setup.value.slow_bump"),
+            "DampingRebound" => t!("setup.value.rebound"),
+            "DampingBumpHighSpeed" => t!("setup.value.fast_bump"),
+            "BumpHighSpeedBreak" => t!("setup.value.fast_bump_from"),
+            "Pressure" => t!("setup.value.pressure"),
+            _ => t!("setup.value.diff_map"),
+        }
+    }
+
     fn at(self, index: usize) -> Spec {
         Spec { index: Some(index), ..self }
     }
@@ -266,59 +296,39 @@ impl Setup {
     /// Every value with its spec, in the setup file's group order.
     pub fn visit(&mut self, f: &mut dyn FnMut(Spec, Slot<'_>)) {
         use Area::*;
-        let car = |label, key, prefix| triple(RollBars, label, "Car", key, "CarOptions", prefix);
-        f(
-            car("Steering lock", "MaxSteeringLock", "MaxSteeringLockRange").unit(DEG),
-            Slot::Real(&mut self.steering_lock),
-        );
-        f(
-            car("Front anti-roll bar", "FrontRollBarStiffness", "FrontRollBarStiffness").unit(ROLL_BAR),
-            Slot::Real(&mut self.front_roll_bar),
-        );
-        f(
-            car("Rear anti-roll bar", "RearRollBarStiffness", "RearRollBarStiffness").unit(ROLL_BAR),
-            Slot::Real(&mut self.rear_roll_bar),
-        );
+        let car = |key, prefix| triple(RollBars, "Car", key, "CarOptions", prefix);
+        f(car("MaxSteeringLock", "MaxSteeringLockRange").unit(DEG), Slot::Real(&mut self.steering_lock));
+        f(car("FrontRollBarStiffness", "FrontRollBarStiffness").unit(ROLL_BAR), Slot::Real(&mut self.front_roll_bar));
+        f(car("RearRollBarStiffness", "RearRollBarStiffness").unit(ROLL_BAR), Slot::Real(&mut self.rear_roll_bar));
 
-        let drive = |area, label, key, prefix| triple(area, label, "Drive", key, "DriveOptions", prefix);
+        let drive = |area, key, prefix| triple(area, "Drive", key, "DriveOptions", prefix);
         f(
-            drive(Differentials, "Centre diff torque", "CenterDiffMaxTorque", "CenterDiffTorque").unit(NM),
+            drive(Differentials, "CenterDiffMaxTorque", "CenterDiffTorque").unit(NM),
             Slot::Real(&mut self.center_diff_torque),
         );
         f(
-            drive(Differentials, "Front diff torque", "FrontDiffMaxTorque", "FrontDiffTorque").unit(NM),
+            drive(Differentials, "FrontDiffMaxTorque", "FrontDiffTorque").unit(NM),
             Slot::Real(&mut self.front_diff_torque),
         );
+        f(drive(Differentials, "RearDiffMaxTorque", "RearDiffTorque").unit(NM), Slot::Real(&mut self.rear_diff_torque));
         f(
-            drive(Differentials, "Rear diff torque", "RearDiffMaxTorque", "RearDiffTorque").unit(NM),
-            Slot::Real(&mut self.rear_diff_torque),
-        );
-        f(
-            drive(Brakes, "Front brake pressure", "MaxBrakePressureFront", "FrontBrakePressure").unit(BAR).wrapping(),
+            drive(Brakes, "MaxBrakePressureFront", "FrontBrakePressure").unit(BAR).wrapping(),
             Slot::Real(&mut self.front_brake_pressure),
         );
         f(
-            drive(Brakes, "Rear brake pressure", "MaxBrakePressureRear", "RearBrakePressure").unit(BAR).wrapping(),
+            drive(Brakes, "MaxBrakePressureRear", "RearBrakePressure").unit(BAR).wrapping(),
             Slot::Real(&mut self.rear_brake_pressure),
         );
-        let drop = Spec { bounds: Bounds::DropGear, ..drive(Gears, "Drop gear", "DropGearId", "") };
+        let drop = Spec { bounds: Bounds::DropGear, ..drive(Gears, "DropGearId", "") };
         f(drop, Slot::Unsigned(&mut self.drop_gear));
 
-        let vcu =
-            |area, label, key: &str, prefix| triple(area, label, "VehicleControlUnit", key, "ControlOptions", prefix);
+        let vcu = |area, key: &str, prefix| triple(area, "VehicleControlUnit", key, "ControlOptions", prefix);
         f(
-            vcu(
-                Brakes,
-                "Handbrake centre-diff release",
-                "CenterDiffHandbrakeRelease",
-                "CenterDiffHandbrakeReleaseRange",
-            )
-            .unit(PERCENT),
+            vcu(Brakes, "CenterDiffHandbrakeRelease", "CenterDiffHandbrakeReleaseRange").unit(PERCENT),
             Slot::Real(&mut self.handbrake_release),
         );
         f(
-            vcu(Differentials, "Left-foot brake threshold", "LeftFootBrakeThreshold", "LeftFootBrakeThresholdRange")
-                .unit(PERCENT),
+            vcu(Differentials, "LeftFootBrakeThreshold", "LeftFootBrakeThresholdRange").unit(PERCENT),
             Slot::Real(&mut self.left_foot_brake_threshold),
         );
         for (m, (map, prefix)) in self.diff_maps.iter_mut().zip(DIFF_MAPS).enumerate() {
@@ -329,7 +339,7 @@ impl Setup {
                 (&mut map.speed_factor, format!("{prefix}SpeedMapFactor"), "DiffMapLockRange", PERCENT),
             ] {
                 for (n, value) in curve.iter_mut().enumerate() {
-                    let spec = vcu(Differentials, "Diff map", &format!("{key}_{n:02}"), range).unit(unit).at(m);
+                    let spec = vcu(Differentials, &format!("{key}_{n:02}"), range).unit(unit).at(m);
                     f(spec, Slot::Real(value));
                 }
             }
@@ -337,61 +347,39 @@ impl Setup {
 
         for (w, (corner, wheel)) in self.corners.iter_mut().zip(WHEELS).enumerate() {
             let (group, options) = (format!("Wheel{wheel}"), format!("WheelOptions{wheel}"));
-            let geometry = |label, key, prefix| triple(Geometry, label, &group, key, &options, prefix).at(w);
-            let top = Spec { bounds: Bounds::TopMount, ..geometry("Top mount", "TopMountSlot", "") };
+            let geometry = |key, prefix| triple(Geometry, &group, key, &options, prefix).at(w);
+            let top = Spec { bounds: Bounds::TopMount, ..geometry("TopMountSlot", "") };
             f(top, Slot::Real(&mut corner.top_mount_slot));
-            f(
-                geometry("Toe (steering rod)", "SteeringRodLength", "SteeringRod").unit(MM),
-                Slot::Real(&mut corner.steering_rod_length),
-            );
-            f(
-                geometry("Ride height (platform)", "StrutPlatformHeight", "PlatformHeight").unit(MM),
-                Slot::Real(&mut corner.platform_height),
-            );
-            f(
-                geometry("Camber (axis inclination)", "WheelAxisInclination", "WheelAxisIncl").unit(DEG),
-                Slot::Real(&mut corner.axis_inclination),
-            );
+            f(geometry("SteeringRodLength", "SteeringRod").unit(MM), Slot::Real(&mut corner.steering_rod_length));
+            f(geometry("StrutPlatformHeight", "PlatformHeight").unit(MM), Slot::Real(&mut corner.platform_height));
+            f(geometry("WheelAxisInclination", "WheelAxisIncl").unit(DEG), Slot::Real(&mut corner.axis_inclination));
         }
         for (w, (corner, wheel)) in self.corners.iter_mut().zip(WHEELS).enumerate() {
             let (group, options) = (format!("SpringDamper{wheel}"), format!("SpringDamperOptions{wheel}"));
-            let spring = |area, label, key, prefix| triple(area, label, &group, key, &options, prefix).at(w);
+            let spring = |area, key, prefix| triple(area, &group, key, &options, prefix).at(w);
+            f(spring(Springs, "SpringLength", "SpringLength").unit(MM), Slot::Real(&mut corner.spring_length));
             f(
-                spring(Springs, "Spring length", "SpringLength", "SpringLength").unit(MM),
-                Slot::Real(&mut corner.spring_length),
-            );
-            f(
-                spring(Springs, "Spring rate", "SpringStiffness", "SpringStiffness").unit(N_MM),
+                spring(Springs, "SpringStiffness", "SpringStiffness").unit(N_MM),
                 Slot::Real(&mut corner.spring_stiffness),
             );
             f(
-                spring(Springs, "Helper spring length", "HelperSpringLength", "HelperSpringLength").unit(MM),
+                spring(Springs, "HelperSpringLength", "HelperSpringLength").unit(MM),
                 Slot::Real(&mut corner.helper_spring_length),
             );
             f(
-                spring(Springs, "Helper spring rate", "HelperSpringStiffness", "HelperSpringStiffness").unit(N_MM),
+                spring(Springs, "HelperSpringStiffness", "HelperSpringStiffness").unit(N_MM),
                 Slot::Real(&mut corner.helper_spring_stiffness),
             );
-            f(spring(Dampers, "Bump (slow)", "DampingBump", "DampBump").unit(NS_M), Slot::Real(&mut corner.bump));
-            f(spring(Dampers, "Rebound", "DampingRebound", "DampRebound").unit(NS_M), Slot::Real(&mut corner.rebound));
+            f(spring(Dampers, "DampingBump", "DampBump").unit(NS_M), Slot::Real(&mut corner.bump));
+            f(spring(Dampers, "DampingRebound", "DampRebound").unit(NS_M), Slot::Real(&mut corner.rebound));
+            f(spring(Dampers, "DampingBumpHighSpeed", "DampBumpHiSpeed").unit(NS_M), Slot::Real(&mut corner.fast_bump));
             f(
-                spring(Dampers, "Bump (fast)", "DampingBumpHighSpeed", "DampBumpHiSpeed").unit(NS_M),
-                Slot::Real(&mut corner.fast_bump),
-            );
-            f(
-                spring(Dampers, "Fast bump from", "BumpHighSpeedBreak", "DampSpeedBrake").unit(M_S),
+                spring(Dampers, "BumpHighSpeedBreak", "DampSpeedBrake").unit(M_S),
                 Slot::Real(&mut corner.fast_bump_threshold),
             );
         }
         for (w, (corner, wheel)) in self.corners.iter_mut().zip(WHEELS).enumerate() {
-            let spec = triple(
-                Tyres,
-                "Pressure",
-                &format!("Tyre{wheel}"),
-                "Pressure",
-                &format!("TyreOptions{wheel}"),
-                "Pressure",
-            );
+            let spec = triple(Tyres, &format!("Tyre{wheel}"), "Pressure", &format!("TyreOptions{wheel}"), "Pressure");
             f(spec.unit(BAR).wrapping().at(w), Slot::Real(&mut corner.tyre_pressure));
         }
     }
@@ -595,8 +583,8 @@ impl SeasonSetup {
 
     pub fn label(&self) -> String {
         match self {
-            SeasonSetup::Default => "Default".into(),
-            SeasonSetup::Current => "Current".into(),
+            SeasonSetup::Default => t!("setup.default").into(),
+            SeasonSetup::Current => t!("setup.current").into(),
             SeasonSetup::Saved(name) => name.clone(),
         }
     }

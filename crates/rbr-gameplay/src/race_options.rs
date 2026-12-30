@@ -14,6 +14,8 @@
 //! `0x1660c70`). New season stores the skill in the season daemon's +0x8e84 (`E13MenuInitA` 0x47c7f0 →
 //! `E60Flow::M566990` → `DaemonInit` 0x5d34b0), which sets the penalty and the assistance gate in mode 3.
 
+use rbr_lang::t;
+
 use crate::flow::FlowMode;
 use crate::race_clock::AssistSettings;
 use crate::weather::Preset;
@@ -159,9 +161,13 @@ impl Skill {
         Skill::ALL.into_iter().find(|skill| skill.name() == name)
     }
 
-    /// The English label (`bstrings.eng`).
+    /// What the player reads (English: `bstrings.eng`'s).
     pub fn label(self) -> &'static str {
-        ["Rookie", "Professional", "Champion"][self as usize]
+        match self {
+            Skill::Rookie => t!("race.skill.rookie"),
+            Skill::Professional => t!("race.skill.professional"),
+            Skill::Champion => t!("race.skill.champion"),
+        }
     }
 }
 

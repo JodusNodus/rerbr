@@ -10,9 +10,10 @@
 //! [`meta`] is the table that names a path: its group, label, display unit and scale.
 
 use rbr_car_spec::car::{Car, Patch, Setup};
+use rbr_lang::t;
 use serde_json::Value;
 
-/// The groups of the page, in the order it lists them.
+/// The groups of the page by id ([`group_label`] is what the player reads), in the order it lists them.
 pub const GROUPS: [&str; 9] = [
     "Springs",
     "Dampers",
@@ -24,6 +25,22 @@ pub const GROUPS: [&str; 9] = [
     "Differentials",
     "Steering and gearing",
 ];
+
+/// The group of id `group` ([`GROUPS`]) as the player reads it.
+fn group_label(group: &str) -> &'static str {
+    match group {
+        "Springs" => t!("setup.area.springs"),
+        "Dampers" => t!("setup.area.dampers"),
+        "Anti-roll bars" => t!("setup.area.anti_roll_bars"),
+        "Ride height" => t!("setup.area.ride_height"),
+        "Alignment" => t!("setup.area.alignment"),
+        "Tyres" => t!("setup.area.tyres"),
+        "Brakes" => t!("setup.area.brakes"),
+        "Differentials" => t!("setup.area.differentials"),
+        "Steering and gearing" => t!("setup.area.steering_and_gearing"),
+        _ => t!("common.other"),
+    }
+}
 
 /// How a path is shown: its group, label and unit, the display value per SI unit, its decimals and the display step
 /// where the car's range has none.
@@ -41,13 +58,17 @@ pub struct Meta {
     pub names: Vec<String>,
 }
 
-const WHEEL_LABELS: [&str; 4] = ["front left", "front right", "rear left", "rear right"];
+/// The axles and the diffs in the core's paths.
 const AXLE_NAMES: [&str; 2] = ["front", "rear"];
 const DIFF_NAMES: [&str; 3] = ["centre", "front", "rear"];
 
-fn capital(text: &str) -> String {
-    let mut chars = text.chars();
-    chars.next().map_or_else(String::new, |c| c.to_uppercase().chain(chars).collect())
+fn wheel_label(wheel: usize) -> &'static str {
+    match wheel {
+        0 => t!("setup.place.front_left"),
+        1 => t!("setup.place.front_right"),
+        2 => t!("setup.place.rear_left"),
+        _ => t!("setup.place.rear_right"),
+    }
 }
 
 /// What the page shows of the core path `path`. A path the table does not know shows raw, in its SI unit.
@@ -59,65 +80,105 @@ pub fn meta(path: &str) -> Meta {
     // `(group, label, unit, scale, decimals, field rank)` of the field, and the index of its wheel or axle.
     let known: Option<(&'static str, String, &'static str, f64, usize, usize, usize)> = match segs.as_slice() {
         ["corners", w, field] => wheel(w).and_then(|i| {
-            let on = WHEEL_LABELS[i];
+            let on = wheel_label(i);
             let (group, name, unit, scale, decimals, rank) = match *field {
-                "spring_rate" => ("Springs", "Spring rate", "N/mm", s, 1, 0),
-                "helper_spring_rate" => ("Springs", "Helper spring rate", "N/mm", s, 1, 1),
-                "helper_spring_span" => ("Springs", "Helper spring span", "mm", mm, 1, 2),
-                "bump_stop_rate" => ("Springs", "Bump stop rate", "N/mm", s, 1, 3),
-                "bump_stop_packers" => ("Springs", "Bump stop packers", "mm", mm, 0, 4),
-                "bump_damping" => ("Dampers", "Bump", "N s/mm", s, 2, 0),
-                "rebound_damping" => ("Dampers", "Rebound", "N s/mm", s, 2, 1),
-                "fast_bump_damping" => ("Dampers", "Fast bump", "N s/mm", s, 2, 2),
-                "fast_rebound_damping" => ("Dampers", "Fast rebound", "N s/mm", s, 2, 3),
-                "fast_bump_threshold" => ("Dampers", "Fast bump from", "m/s", n, 2, 4),
-                "spring_free_strut_length" => ("Ride height", "Spring free length (ride height)", "mm", mm, 1, 0),
-                "tyre_pressure" => ("Tyres", "Pressure", "kPa", pa_to_kpa, 0, 0),
+                "spring_rate" => ("Springs", t!("setup.value.spring_rate"), "N/mm", s, 1, 0),
+                "helper_spring_rate" => ("Springs", t!("setup.value.helper_spring_rate"), "N/mm", s, 1, 1),
+                "helper_spring_span" => ("Springs", t!("setup.value.helper_spring_span"), "mm", mm, 1, 2),
+                "bump_stop_rate" => ("Springs", t!("setup.value.bump_stop_rate"), "N/mm", s, 1, 3),
+                "bump_stop_packers" => ("Springs", t!("setup.value.bump_stop_packers"), "mm", mm, 0, 4),
+                "bump_damping" => ("Dampers", t!("setup.value.bump"), "N s/mm", s, 2, 0),
+                "rebound_damping" => ("Dampers", t!("setup.value.rebound"), "N s/mm", s, 2, 1),
+                "fast_bump_damping" => ("Dampers", t!("setup.value.wheel_fast_bump"), "N s/mm", s, 2, 2),
+                "fast_rebound_damping" => ("Dampers", t!("setup.value.fast_rebound"), "N s/mm", s, 2, 3),
+                "fast_bump_threshold" => ("Dampers", t!("setup.value.fast_bump_from"), "m/s", n, 2, 4),
+                "spring_free_strut_length" => ("Ride height", t!("setup.value.spring_free_length"), "mm", mm, 1, 0),
+                "tyre_pressure" => ("Tyres", t!("setup.value.pressure"), "kPa", pa_to_kpa, 0, 0),
                 _ => return None,
             };
-            Some((group, format!("{name}, {on}"), unit, scale, decimals, rank, i))
+            Some((group, t!("setup.value_at", value = name, place = on), unit, scale, decimals, rank, i))
         }),
         ["axles", a, field] => axle(a).and_then(|i| {
-            let on = AXLE_NAMES[i];
+            let on = axle_name(i);
             let (group, name, unit, scale, decimals, rank) = match *field {
-                "anti_roll_bar" => ("Anti-roll bars", "Anti-roll bar", "N/mm", s, 1, 0),
-                "static_camber_deg" => ("Alignment", "Camber", "°", n, 2, 0),
-                "static_toe_deg" => ("Alignment", "Toe", "°", n, 2, 2),
+                "anti_roll_bar" => ("Anti-roll bars", t!("setup.value.anti_roll_bar"), "N/mm", s, 1, 0),
+                "static_camber_deg" => ("Alignment", t!("setup.value.camber"), "°", n, 2, 0),
+                "static_toe_deg" => ("Alignment", t!("setup.value.toe"), "°", n, 2, 2),
                 _ => return None,
             };
-            Some((group, format!("{name}, {on}"), unit, scale, decimals, rank, i))
+            Some((group, t!("setup.value_at", value = name, place = on), unit, scale, decimals, rank, i))
         }),
         ["suspension", w, field] => wheel(w).and_then(|i| {
-            let on = WHEEL_LABELS[i];
+            let on = wheel_label(i);
             let (group, name, unit, scale, decimals, rank) = match *field {
-                "axle_inclination" => ("Alignment", "Camber (axle tilt)", "°", deg, 2, 1),
-                "tie_rod_length" => ("Alignment", "Toe rod length", "mm", mm, 2, 3),
-                "top_mount_choice" => ("Alignment", "Top mount", "", n, 0, 4),
+                "axle_inclination" => ("Alignment", t!("setup.value.axle_tilt"), "°", deg, 2, 1),
+                "tie_rod_length" => ("Alignment", t!("setup.value.toe_rod_length"), "mm", mm, 2, 3),
+                "top_mount_choice" => ("Alignment", t!("setup.value.top_mount"), "", n, 0, 4),
                 _ => return None,
             };
-            Some((group, format!("{name}, {on}"), unit, scale, decimals, rank, i))
+            Some((group, t!("setup.value_at", value = name, place = on), unit, scale, decimals, rank, i))
         }),
-        ["brakes", "max_pressure", a] => {
-            axle(a).map(|i| ("Brakes", format!("Brake pressure, {}", AXLE_NAMES[i]), "bar", 1e-5, 1, 0, i))
+        ["brakes", "max_pressure", a] => axle(a).map(|i| {
+            (
+                "Brakes",
+                t!("setup.value_at", value = t!("setup.value.brake_pressure"), place = axle_name(i)),
+                "bar",
+                1e-5,
+                1,
+                0,
+                i,
+            )
+        }),
+        ["brakes", "front_share"] => {
+            Some(("Brakes", t!("setup.value.front_brake_share").to_owned(), "%", 100.0, 1, 1, 0))
         }
-        ["brakes", "front_share"] => Some(("Brakes", "Front brake share".to_owned(), "%", 100.0, 1, 1, 0)),
         ["driveline", "diffs", d, field] => DIFF_NAMES.iter().position(|x| x == d).and_then(|i| {
-            let (name, rank) = match *field {
-                "preload_torque" => ("preload", 0),
-                "scale_torque" => ("torque", 1),
-                "viscous_torque" => ("viscous torque at 100 rpm", 1),
-                "lock_power" => ("power lock", 2),
-                "lock_coast" => ("coast lock", 3),
+            let (labels, rank) = match *field {
+                "preload_torque" => (
+                    [t!("setup.diff.centre_preload"), t!("setup.diff.front_preload"), t!("setup.diff.rear_preload")],
+                    0,
+                ),
+                "scale_torque" => {
+                    ([t!("setup.diff.centre_torque"), t!("setup.diff.front_torque"), t!("setup.diff.rear_torque")], 1)
+                }
+                "viscous_torque" => (
+                    [
+                        t!("setup.diff.centre_viscous_torque"),
+                        t!("setup.diff.front_viscous_torque"),
+                        t!("setup.diff.rear_viscous_torque"),
+                    ],
+                    1,
+                ),
+                "lock_power" => (
+                    [
+                        t!("setup.diff.centre_power_lock"),
+                        t!("setup.diff.front_power_lock"),
+                        t!("setup.diff.rear_power_lock"),
+                    ],
+                    2,
+                ),
+                "lock_coast" => (
+                    [
+                        t!("setup.diff.centre_coast_lock"),
+                        t!("setup.diff.front_coast_lock"),
+                        t!("setup.diff.rear_coast_lock"),
+                    ],
+                    3,
+                ),
                 _ => return None,
             };
             let (unit, scale, decimals) = if rank >= 2 { ("%", 100.0, 1) } else { ("N m", n, 0) };
-            Some(("Differentials", format!("{} diff {name}", capital(DIFF_NAMES[i])), unit, scale, decimals, rank, i))
+            Some(("Differentials", labels[i].to_owned(), unit, scale, decimals, rank, i))
         }),
         ["steering", "steering_wheel_lock_rad"] => {
-            Some(("Steering and gearing", "Steering wheel lock".to_owned(), "°", deg, 0, 0, 0))
+            Some(("Steering and gearing", t!("setup.value.steering_wheel_lock").to_owned(), "°", deg, 0, 0, 0))
         }
-        ["driveline", "gear_set_choice"] => Some(("Steering and gearing", "Gear set".to_owned(), "", n, 0, 1, 0)),
-        ["driveline", "final_drive"] => Some(("Steering and gearing", "Final drive ratio".to_owned(), "", n, 3, 2, 0)),
+        ["driveline", "gear_set_choice"] => {
+            Some(("Steering and gearing", t!("setup.value.gear_set").to_owned(), "", n, 0, 1, 0))
+        }
+        ["driveline", "final_drive"] => {
+            Some(("Steering and gearing", t!("setup.value.final_drive_ratio").to_owned(), "", n, 3, 2, 0))
+        }
         _ => None,
     };
     match known {
@@ -163,6 +224,11 @@ pub struct Row {
 }
 
 impl Row {
+    /// What the player reads, made anew: the rows are kept while the language may change.
+    fn label(&self) -> String {
+        meta(&self.path).label
+    }
+
     /// `si` as the page shows it.
     pub fn shown(&self, si: f64) -> f64 {
         si * self.meta.scale
@@ -519,10 +585,10 @@ impl Filter {
 
     fn label(self) -> &'static str {
         match self {
-            Self::All => "All settings",
-            Self::Changes => "Changes",
-            Self::Group("Steering and gearing") => "Steering & gearing",
-            Self::Group(group) => group,
+            Self::All => t!("setup.all_settings"),
+            Self::Changes => t!("setup.changes"),
+            Self::Group("Steering and gearing") => t!("setup.area.steering_and_gearing_short"),
+            Self::Group(group) => group_label(group),
         }
     }
 
@@ -574,7 +640,7 @@ impl Filter {
                     }
                 }
                 if option == Self::Changes {
-                    response.on_hover_text("Show values that differ from this car’s default setup");
+                    response.on_hover_text(t!("setup.changes_tip"));
                     ui.separator();
                 }
             }
@@ -641,6 +707,7 @@ impl Page {
 /// The width of the figures' column.
 const FIGURES: f32 = 290.0;
 
+use super::values::axle_name;
 use super::{SetupPage, Source};
 use crate::{kit, theme};
 use egui::{Align, Frame, Layout, Margin, RichText, Ui};
@@ -650,9 +717,9 @@ impl SetupPage {
     /// Reads the saved setup `name` on the Physical page.
     pub(super) fn read_physical(&self, name: &str) -> Result<Setup, String> {
         let model = self.phys.as_ref().ok_or("no physical page")?.model.as_ref().map_err(Clone::clone)?;
-        let profile = self.profiles.iter().find(|p| p.id == name).ok_or(format!("{name}: not found"))?;
+        let profile = self.profiles.iter().find(|p| p.id == name).ok_or_else(|| t!("setup.not_found", name = name))?;
         if profile.source == Source::Car {
-            let setup = model.car.setups.get(&profile.name).ok_or(format!("{name}: the car has none"))?;
+            let setup = model.car.setups.get(&profile.name).ok_or_else(|| t!("setup.not_in_car", name = name))?;
             return Ok(setup.clone());
         }
         model.read_json(&profile.text()?).map_err(|e| format!("{}: {e}", profile.path.display()))
@@ -702,7 +769,7 @@ impl SetupPage {
         let setup = match name.map(|n| self.read_physical(n)) {
             Some(Ok(setup)) => Some(setup),
             Some(Err(e)) => {
-                self.status = e;
+                self.say(e);
                 return;
             }
             None => None,
@@ -749,12 +816,14 @@ impl SetupPage {
             Frame::new().inner_margin(Margin { left: 16, right: 16, top: 12, bottom: 12 }).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 if narrow {
-                    ui.collapsing("Car figures", |ui| figures.ui(ui));
+                    egui::CollapsingHeader::new(t!("setup.figures.title"))
+                        .id_salt("car-figures")
+                        .show(ui, |ui| figures.ui(ui));
                 }
                 if model.rows.is_empty() {
-                    ui.label(RichText::new("This car states no adjustable values.").color(theme::TEXT_2));
+                    ui.label(RichText::new(t!("setup.no_values")).color(theme::TEXT_2));
                 } else if *filter == Filter::Changes && !model.rows.iter().any(|r| model.differs(draft, r)) {
-                    ui.label(RichText::new("No differences from the default setup.").color(theme::TEXT_2));
+                    ui.label(RichText::new(t!("setup.no_changes")).color(theme::TEXT_2));
                 }
                 for group in GROUPS.into_iter().chain(["Other"]) {
                     let rows: Vec<_> = model
@@ -773,7 +842,7 @@ impl SetupPage {
     /// One group's rows: the name, a stepper and the number per value, its default beside it and a way back.
     fn physical_group(ui: &mut Ui, model: &Physical, draft: &mut Setup, group: &str, rows: &[&Row]) {
         ui.add_space(8.0);
-        ui.label(RichText::new(group).font(egui::FontId::new(16.0, theme::semibold())).color(theme::TEXT));
+        ui.label(RichText::new(group_label(group)).font(egui::FontId::new(16.0, theme::semibold())).color(theme::TEXT));
         ui.add_space(4.0);
         kit::panel(ui, |panel| {
             for &row in rows {
@@ -783,7 +852,7 @@ impl SetupPage {
                 panel.sized(34.0, |ui| {
                     ui.push_id(&row.path, |ui| {
                         let color = if differs { super::charts::DIFF } else { theme::TEXT_LABEL };
-                        ui.label(RichText::new(&row.meta.label).color(color));
+                        ui.label(RichText::new(row.label()).color(color));
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             if ui.add_enabled(now < row.max, egui::Button::new("+")).clicked() {
                                 next = Some(row.stepped(now, 1));
@@ -808,12 +877,14 @@ impl SetupPage {
                                 next = Some(row.stepped(now, -1));
                             }
                             if differs {
-                                if ui.small_button("↺").on_hover_text("Back to the default setup's value").clicked() {
+                                if ui.small_button("↺").on_hover_text(t!("setup.back_to_default_tip")).clicked() {
                                     model.reset(draft, row);
                                 }
                                 let was = model.value(&model.default, row);
                                 ui.label(
-                                    RichText::new(format!("default {}", row.text(was))).size(12.0).color(theme::TEXT_2),
+                                    RichText::new(t!("setup.default_value", value = row.text(was)))
+                                        .size(12.0)
+                                        .color(theme::TEXT_2),
                                 );
                             }
                         });
