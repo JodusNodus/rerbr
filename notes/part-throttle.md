@@ -578,7 +578,8 @@ drum and shaft together before changing the car. Neither car supplies a measured
 The [trial generator](../harness/cable_throttle.py) leaves the source cars untouched.
 
 **Keep idle control fixed.** The [checks' Golf](../docs/cars.md#the-checks-car) 1.0.0 lacks the
-source Golf's `engine.idle_control = stop`. Removing only that field selects ECU control.
+source Golf's `engine.idle_control = stop`. Removing only that field selects ECU control on
+our car. The imported Golf has a separate [folder rule](../crates/rbr-engine/src/class.rs).
 At 20% pedal and 4000 rpm with the original inlet, held torque moves from 65.9 to 67.4 N·m
 but the first 200 ms after a lift move from 54.1 to 77.5 N·m. With direct primary travel and
 20° staging the same change moves that pickup from 17.0 to 40.5 N·m and reproduces the checks'
@@ -589,6 +590,121 @@ pedal at every sampled speed. Full held torque matched the original to 0.001 N·
 changed by at most 0.052 N·m. Simultaneous plates and one equal-area bore gave identical bench
 and road CSVs. Without the new field all 20,112 fleet rows and 34,992 road rows for our nine
 cars matched the previous engine byte for byte.
+
+### The competition Golf
+
+The [VW Motorsport Group A kit, pp. 20–21](https://www.type17.net/type17_infos/doc/golf_2/Golf_2_Group_A.pdf#page=20)
+lists a lever 532 250 00 and a twin cable bracket 027 103 573 SP, items 14–15. Two cable seats
+do not establish independent operation of the butterflies. The [1986 road KR catalogue](https://oemwolf.com/volkswagen/local_market/golf/1986/engine/intake_system_and_fuel_rail_page_3.html)
+lists body 027 133 063 BA and switch 027 133 061 A. Neither source gives secondary engagement.
+
+Mechanical injection alone cannot decide idle control. [Haynes 1081, 4C fig. 1.0b and §§3–6](https://files.samantaz.fr/useful_knowledge/car_repair_manuals/VW/revue-technique-volkswagen-golf-jetta.pdf#page=123)
+shows both overrun valve 18 and idle stabiliser 20 on the road KR. The idle hose goes to the
+cold-start injector adapter. In the competition kit the injector remains but flange 26 has no
+visible hose branch. A fixed stop is plausible. This later kit, with 1989 technical memos, cannot
+confirm deletion of either valve on the 1987 car. Keep the two questions separate.
+
+Repeat the [linkage trials](#cable-linkage-trials) with both `engine.idle_control` settings on
+the source Golf. Across 37 matched pairs both pressure tests still separate the extremes.
+At 4000 rpm and 20% pedal the staged bodies give 23.05–39.02 kPa, original 48.46–49.15
+and simultaneous 55.28–83.15. At 6000 rpm and 50%, the 20° and 50° schedules still differ
+by at least 10.0 kPa.
+Check the last 50 ms of the 0.3 s lift too. In third near 5050 rpm with the original inlet,
+`stop` gives 6.8 kPa with fuel and `ecu` 20.3 kPa with fuel cut. The two simulated modes combine
+idle, fuel and bypass behaviour. Log pressure and fuelling independently before attributing a
+pickup error to the linkage.
+
+### Volvo drum and rod
+
+[Volvo AR4, p. 98](https://www.240.se/litteratur/tp30162_2.pdf#page=100) shows the drum pivot,
+drum pin, throttle pin and shaft in one elevation. With `pdftoppm -scale-to 5000 -x 315 -y 455
+-W 1450 -H 925 -f 100 -l 100`, centres in pixels right and down are approximately A (305,385),
+B (406,493), C (928,766), D (880,605). Rotate B clockwise about A. Locate C by intersecting
+circles about B and D with radii BC and DC, following the lower intersection continuously.
+An assumed 83° shaft sweep needs 103.1° drum rotation. Assuming pedal drives drum linearly,
+sample shaft travel every 1% of pedal. At 10/20/30/40/50% it gives 6.1/14.0/23.0/32.8/43.2%.
+
+With the estimated 54 mm bore at 4000 rpm and 30% pedal, this gives 39% of full torque, against
+62% with direct travel and 50% on today's car. Fast pickup force falls from 833 to 546 N.
+Varying all eight coordinates independently by ±5 pixels gives 19.7–26.2% shaft travel over
+256 combinations. The two extreme curves give 28 and 51% of full torque. The illustration has
+no scale and shows a 1 mm service gap. Starting the drum 3° earlier as a sensitivity check gives
+36%. The [B23E bulletin](https://www.240.se/litteratur/sm20-10-1.pdf#page=1) also distinguishes
+its air metering cone from the B21E's. Confirm drum travel and metering losses before changing the Volvo.
+
+### Individual throttles and restrictions in series
+
+**Start with the linkage and closed angle at small openings.** Compare four butterflies per
+car at 20% pedal, 4000 rpm, same `pedal^1.6` linkage. All torques in N·m. The last column changes
+only the angle in the opening law using the [replacement Weber indication](#hardware-checks-on-the-nine-rerbr-cars).
+The Saxo has no such angle evidence.
+
+| Car | Plate / restriction, mm | Current | Plate alone, 7° | Add restriction, 7° | Plate alone, 12° |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Alpine | 45 / 38 | 58.7 | 58.7 | 58.5–58.7 | 85.6 |
+| Escort | 48 / 42 | 65.9 | 77.5 | 77.2–77.4 | 105.8 |
+| Saxo 2001 | 47.5 / 34 | 75.2 | 80.1 | 79.6–80.0 | — |
+
+Temporary specs as [above](#mechanical-throttles), using Group A7 to select individual throttles
+on the Saxo. Calibrate once per plate size. At each held point solve for pressure between two
+[orifices](../crates/rbr-engine/src/gas.rs) passing equal mass flow at 293.15 K. Match that flow
+by varying the engine's effective area at the resulting steady MAP. Include idle air in the
+plate opening. Try both orders and fixed restriction coefficients 0.6, 0.85 and 1.0 as guesses.
+At 10, 15, 20, 25 and 30% pedal at 3000, 4000 and 6000 rpm the largest loss is 1.4 N·m.
+As a sensitivity check reduce both open areas and the plate-only control to ½ or ¼ to stand in
+for fewer runners flowing at once. Loss through 30% stays below 1.1 N·m but at full pedal and
+6000 rpm can reach 26.6 N·m on the Saxo. This steady calculation misses pressure recovery,
+runner pulses and fuel metering. Full-load losses would also affect calibration.
+
+**The historic logs cannot select the closed angle.** Compare [three Ferrari 250 LM](https://purl.stanford.edu/hd122pw0365)
+and five Corvette Grand Sport runs ([Florida](https://purl.stanford.edu/yf219gg2055),
+[California](https://purl.stanford.edu/tt103jr6546)). The [sensor](https://ddl.stanford.edu/sites/g/files/sbiybj25996/files/media/file/kegelman_harbott_gerdes_2017_0.pdf#page=5)
+measured the linkage. Use the [replay specs](../harness/revs_replay.py) with Group 4 and the
+same total areas as the [earlier comparison](engine-model.md#real-cars-on-track-2026-12-28-scratch-analysis-nothing-changed).
+These are proxies, including the default cylinder count. Keep the 1.6 exponent fixed.
+
+Smooth 100 ms and sample at 20 Hz. Across seven samples require linkage span under three
+percentage points, brake below 3%, lateral acceleration below 0.4 g in magnitude and one
+gear from second up within 6% of the speed ratio. Use 12–80% linkage above 10 m/s from 3000
+to 7000 rpm (6500 Corvette). Add rolling resistance of 0.015 g and the replay's aero drag to
+longitudinal acceleration. Divide by the median from other files at over 90% throughout,
+same gear within 250 rpm, at least ten samples. Compare to simulated held torque divided by
+full at that rpm. At 7° vs 12° mean absolute errors are 0.135 vs 0.125 (Ferrari, 1.8 s)
+and 0.169 vs 0.175 (Corvette, 26.4 s). The Ferrari ordering reverses with a 0.25 g limit.
+Only one second combined lies below 20%. The samples overlap and the force sensors can miss
+braking. These logs give no reason to adopt 12° across cars.
+
+### Separating opening from boost and pickup
+
+At 4000 rpm and 30% pedal, refit the [nominal bores](#mechanical-throttles) with the same
+direct linkage. Then use `plate_lift(old_cda / new_cda × plate_area(pedal))` on that refit
+at pickup and during the hold. Keep the prior full pull and half-second lift unchanged.
+This last control matches effective opening at each test point. It is a calculated control,
+with no evidence that either cable follows that curve.
+
+| Net torque, N·m | Current | Nominal | Matched opening |
+| --- | ---: | ---: | ---: |
+| Sierra held | 155 | 274 | 154 |
+| Sierra first 200 ms | 156 | 189 | 155 |
+| 205 held | 148 | 236 | 147 |
+| 205 first 200 ms | 145 | 191 | 144 |
+
+Matched shaft travel is 24.6% and 22.5% respectively. At 20, 30 and 50% pedal every 1000 rpm
+from 3000 to 6000, matching area keeps held torque within 3.1 N·m and the first 200 ms within
+1.6 N·m of current. The apparent gains from bore alone mainly reflect assumed opening. For
+the 205 the real pre-rotation mechanism remains an additional unknown.
+
+On the **Fabia**, independently vary target and anti-lag at the same point. For a direct
+30% plate target supply 35% pedal to the present table, leaving its actuator and boost control
+intact. Held torque increases from 151 to 208 N·m with either anti-lag setting. First 200 ms
+torque goes from 190 to 216 N·m after a lift with anti-lag and from 101 to 113 N·m with
+anti-lag disabled throughout. Record both pressures and ECU mode before changing either control.
+
+On the **037**, repeat the [slide trial](#mechanical-throttles) at 20% pedal and 4000 rpm
+with the idle passage held constant in m². First 200 ms torque goes from 57 N·m today to
+50 with only the nominal opening area, 206 with a progressive slide and 253 with a direct
+slide. Full held torque changes by under 0.2 N·m here. A real slide travel curve and
+the blower's pressure ratio are needed to separate these effects.
 
 ## Electronic throttle on a road car
 
