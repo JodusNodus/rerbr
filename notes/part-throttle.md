@@ -99,7 +99,8 @@ loses force while opening. The largest drop on any other ReRBR car is 16 N on th
 
 Local [replays](../crates/rbr-recording/src/replay.rs) across Physical versions give device inputs.
 Engine speed, boost and torque in this test are simulated. Of 745 files, 117 last starts on the nine
-native specs gave at least ten seconds of live analogue input. Repeat each [poll](../crates/rbr-recording/src/input.rs)
+native specs had at least 7200 recorded polls and ten seconds of live analogue input.
+Repeat each [poll](../crates/rbr-recording/src/input.rs)
 by its logged substeps at 720 Hz. Skip the first 10 s. Count upward crossings of 10% preceded by
 100 ms below it and over 30% in the preceding second. Require 200 ms at or above 10%, no manual
 shift command and brake, clutch and handbrake ≤5% from −100 to +300 ms. Keep 500 ms of follow-up,
@@ -118,6 +119,10 @@ spacing crossings by at least 600 ms. This misses brief corrections and hovering
   strictly nondecreasing input (174 pickups), 83 N·m and the same two drops. Starting the pull
   at 60% gives 94 N·m on the 230. This compares two simulated histories. The
   strength of ordinary pickup deserves a measured check even when the surge itself is rare.
+- Among the original 3473 pickups, require 100 ms below 2% before the last upward
+  crossing of 2%. The median time from there to 10% was 15.3 ms on the Saxo (182 cases) and
+  13.9 ms on the Sierra (259). Only two on each took at least 50 ms. This selection misses
+  feathering that stays below 10% and cannot tell us whether fuel cut was active.
 
 ### Long coasts and steady pressure
 
@@ -147,6 +152,139 @@ air path does not. At 100 kPa the three turbos all exceed the road range of 7.6�
 50/100 kPa torque ratios (Sierra 39%, 205 36%, Fabia 41%) are within the road range of 27–42%.
 Check absolute torque per unit air before reshaping a pedal curve. The road data alone cannot
 set a rally engine's efficiency or cylinder filling.
+
+## What supplies the torque after a lift
+
+The [air balance](../crates/rerbr-car-physics/examples/part_load/balance.rs) compares stock with
+anti-lag disabled before the pull. Both use the same calibration, rpm and pedal samples. At fixed
+speed, K (J/kg of fresh air) times air flow (kg/s) divided by crank speed (rad/s) gives potential
+indicated torque. Measure the compressor inflow and signed blow-off flow. Add the decrease in
+[stored air mass](https://www.grc.nasa.gov/www/k-12/airplane/eqstat.html) in each volume, pV/(RT),
+divided by elapsed time. Flow through the throttle cancels. Compare the sum to cylinder flow.
+The residual is the discrepancy in equivalent N·m before combustion. The remaining columns account
+for spark retard, cut or absent fuel, pumping and friction. Only their sum with the air terms gives
+net torque.
+
+**The 83 N·m depends on how much driving precedes the pickup.** On the same 230 inputs at
+5000 rpm the median paired gain over 200 ms is 83.0, 96.8, 97.3 and 97.2 N·m using the last
+0.3, 1, 3 and 6 s respectively after the full pull. Two drops exceed 10 N·m in every case.
+With one second of history, mean manifold pressure at pickup is 169 kPa against 25 with
+anti-lag disabled. Mean crank torque is 202.9 N·m against 113.1. The components below are
+differences of means in N·m, so they add. Most of the advantage over 200 ms comes from continuing to move air
+through the compressor. The stored air matters most in the first 50 ms.
+
+| Interval | Compressor | Vent | Pipe | Manifold | Residual | Combustion | Pumping | Friction | Net |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0–50 ms | 227.5 | −115.5 | 27.2 | 61.5 | 5.0 | −155.3 | 3.0 | −1.8 | 51.6 |
+| 0–200 ms | 176.0 | −56.8 | 1.6 | 16.2 | −0.2 | −43.5 | −2.2 | −1.3 | 89.8 |
+
+**Check against ten local Fabia drives on five stages.** Replay Physical 0.1.59 (`bbb4ee092`)
+with each saved setup. Six runs on one stage warned of changed car files. All 1,818,695 frame
+checks matched. Three independent engines followed the same inputs as the car after shift handling,
+including speed, oil temperature and air conditions, with the same resets. The stock copy matched
+torque on every one of 1,857,310 engine calls. The others disabled anti-lag or used the alternative
+air calculation below. Only the original engine drove the car. This isolates torque at a given speed.
+It cannot predict how the driver or the car would respond to a different engine.
+
+Match 200 ms of rising pedal input exactly to the 230 traces above, requiring anti-lag active before
+the crossing. From −100 to +300 ms require one gear (2–5), speed ≥10 m/s, clutch engagement ≥98%,
+no shift cut and engine throttle within 0.1 percentage point of the pedal. 119 qualify.
+
+- The median gain in the first 200 ms is **90.4 N·m** (10th–90th percentile 38–122). Omit one
+  drive at a time and the median spans 86–92. Exclude the six with file warnings and the other
+  58 pickups give 96.9. The alternative air calculation changes stock torque by a median −0.3 N·m,
+  at most 3.5 either way.
+- At fixed 5000 rpm on 0.1.63 with one second of input history the same 119 give 98.9 N·m.
+  For the 57 starting at 4500–5499 rpm the replay gives 96.8 against 99.9 fixed. Above that
+  band the 48 give 76.0 against 93.3. Holding 5000 rpm can overstate pickup at high revs.
+- Seven lose more than 10 N·m in the 50 ms averages while pressing. Four of eight that reach
+  the limiter band (7300 rpm) do so with or without anti-lag. Of 111 below it, three lose 31.4,
+  26.2 and 10.3 N·m. None of those three loses torque with anti-lag off. The air trial leaves
+  the two large drops intact. At 4792–5050 rpm, for instance, mean pedal rises from 14.5 to
+  19.5% and torque falls from 114 to 88 N·m. Without anti-lag torque rises from 31 to 43.
+
+**Boost limit.** On those drives above 10 m/s in gear 2 or higher, with ≥98% clutch engagement
+and no shift cut, manifold pressure peaked at 249.97 kPa absolute. Pressure before the plate
+peaked at 253.9 kPa and exceeded 250 for at most 303 ms continuously. The
+[calibration](../crates/rbr-engine/src/calibrate.rs) caps a pressure ratio at 2.5. At reference
+pressure that already allows 253.3 kPa. The [FIA Rally2 rule, art. 261](https://www.fia.com/sites/default/files/261_2024.pdf#page=4)
+specifies 250 kPa absolute and a pop-off valve on the FIA pipe. Its
+[1.65 bar opening test, §5–6](https://www.rfeda.es/docs/2026/reglamentos/00_PCCCTCE/12.1.%20SP_Pop-Off%20valve_V00.pdf#page=4)
+uses gauge pressure with tolerance included. The model has a wastegate and a throttle differential
+blow-off valve. The model does not simulate the FIA valve separately. These peaks alone cannot validate the control.
+
+### A mass error and a separate control effect
+
+**The turbo [air calculation](../crates/rbr-engine/src/engine.rs) loses or gains air as temperature
+changes.** The pipe uses the old temperature for both volumes. The manifold is then solved again at
+the new temperature. The two throttle flows can differ, and the same pressure now represents a
+different stored mass. On our Fabia at 5000 rpm after 0.3 s closed, step to 10% and the first 50 ms
+residual is 3.26% of cylinder flow, equivalent to +8.59 N·m before combustion. Double and quadruple
+the engine rate during lift and pickup with the same 720 Hz pedal input and it is +8.61 and +8.62.
+
+In an isolated trial, take the intercooled temperature from the shaft speed and pressure at the
+start of the step, multiply both pressures by new / old absolute temperature to preserve mass,
+then use one temperature throughout the solve. Keep the calibration. The absolute residual falls below
+0.02 N·m across seven turbos. Net torque in those first 50 ms changes from 75.1 to 74.2 N·m.
+This trial also changes temperature timing and the pressures seen by the valves. The net torque
+difference measures sensitivity to that choice. It does not measure error against a real engine.
+
+**Controls.** At 4000, 5000 and 6000 rpm, lift from full for 0.1, 0.3, 1 or 2 s. Step to 10, 15, 30
+or 100%, or open at 20, 100, 500 or 1000 percentage points/s. Include a lift alone at each speed.
+The mass column is the largest absolute change in mean torque in the first 200 ms of these 99 cases
+per car, from the step or the upward crossing of 10%. For dips, use the 24 slower openings that
+keep rising throughout the next 400 ms. Count falls over 10 N·m from a previous peak in successive
+50 ms means. No dip qualifies with anti-lag off.
+
+| Turbo | Mass trial, N·m | Dips, stock | Dips, mass trial | Dips, taper | Fast pickup change with taper, N·m |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| ReRBR Fabia R5 evo | 2.8 | 20 | 20 | 0 | −7.2 |
+| ReRBR Sierra Cosworth | 1.5 | 0 | 0 | 0 | 0 |
+| ReRBR 205 T16 Evo 2 | 3.5 | 0 | 0 | 0 | 0 |
+| Imported Fabia R5 evo | 3.2 | 19 | 20 | 0 | −7.6 |
+| i20 Coupe WRC 2020 | 2.4 | 15 | 15 | 0 | −8.5 |
+| Lancer Evo IX N4 | 13.4 | 5 | 5 | 0 | −5.0 |
+| Celica ST185 | 1.9 | 4 | 4 | 0 | −4.2 |
+
+**Taper** is a test of the extra throttle opening alone. Multiply the positive difference between
+the anti-lag plate minimum and the normal plate target by a fraction falling linearly from one at
+closed pedal to zero at 10%. Leave the cut, boost target and spark schedule alone. The last column
+gives the median paired change over 200 ms on the 24 faster openings. The Sierra and 205 have
+no anti-lag in Physical. On the Lancer the mass trial matters most at 4000 rpm, a 2 s lift and the fastest
+opening. Its later overshoot at full pedal survives the taper.
+
+On the 230 Fabia inputs with one second of history the taper removes both dips. The loss of mean
+torque over 200 ms ranges from 4.0 to 61.2 N·m with a median of 9.7. The mass trial leaves both
+dips and changes torque by a median +0.2 N·m. Doubling spark recovery to 200 ms removes both
+but costs 43.0 N·m at the median. Reducing the minimum to 20% of plate travel costs 50.8 N·m. Reducing
+the fraction of unburnt fuel burned in the exhaust from 60% to 40% leaves all 99 Fabia outputs
+unchanged at the precision reported. The exhaust temperature cap limits the effect on skipped
+events. These are sensitivity tests. We have no measured Fabia map to choose among them.
+
+### External check on fast pickup
+
+The [Link example](https://forums.linkecu.com/topic/30814-g5-anti-lag-help/#comment-156082) distinguishes
+pedal travel from plate position and blends cut and retard over a short pedal range. A quoted 20–50%
+rally throttle position cannot validate a 20% **area** minimum. Our minimum corresponds to 36.7%
+of plate travel. A [Volvo S80 study, §6.2 Fig. 27](https://publications.lib.chalmers.se/records/fulltext/143275.pdf#page=52)
+found at least 160 kPa absolute before the plate and 0.3 s earlier pressure recovery with torque
+reserve during an upshift. Neither gives the Fabia’s calibration or time to torque.
+
+Use the three [WRC archives](#wrc-stage-data) below. Between sustained pulls, require two readings
+below 10%, a prior reading over 30% in the second before the lift, 90% within 0.55 s of the last low,
+then four readings ≥90% at roughly 100 ms spacing. Require 5000–7499 rpm at pickup, one gear (3–5),
+no brake, at least 60 km/h, gaps ≤210 ms and lateral acceleration ≤1.3 g from the last two low readings
+through the fourth high. The low spell may span at most 1.5 s. Only **16** qualify on 11 stages,
+none below 0.8 g throughout. The separate Finland and Portugal 2016 set yields just one after rejecting
+drives whose 16 longest brake events averaged under 0.3 g.
+
+Subtract mean longitudinal g at the last two low readings. Across the 16, divide the mean rise in
+the first two high readings by that in the last two. The share is 0.95 (90% interval 0.68–1.45
+resampling whole stages). Feed linearly interpolated throttle through the 2020 i20 Coupe WRC at
+pickup rpm rounded to 250, using 50 ms averages centred on those readings. The corresponding
+torque share is 0.84, 0.69 with anti-lag disabled. Move the model windows by ±100 ms and stock
+spans 0.62–0.91. Timing uncertainty exceeds the differences between release strategies. The stage
+data cannot establish the strategy or whether the throttle channel reports pedal travel or plate angle.
 
 ## Two controlled checks
 
@@ -346,12 +484,14 @@ Files share roads and drivers. The lightest bin is too small to settle the 10% t
 
 ## What to resolve first
 
-1. On our Fabia measure the handover from anti-lag to normal spark and airflow. Compare both pedal
+1. Close the [turbo air balance](#a-mass-error-and-a-separate-control-effect) independently of
+   ECU tuning. Verify the full-load calibration, response to shifts, overrun and boost control.
+2. On our Fabia measure the handover from anti-lag to normal spark and airflow. Compare both pedal
    rates with plate, boost, manifold pressure and acceleration through 10–20%. On the Saxo and Sierra
    check how quickly fuel returns. A smooth steady map cannot settle either transient.
-2. Make the turbo fit insensitive to sampling and redundant trailing rows. Keep the knot needed for
+3. Make the turbo fit insensitive to sampling and redundant trailing rows. Keep the knot needed for
    interpolation near the limit. Check peak power, part load, spool and braking before adopting a fit.
-3. For each car establish the fitted throttle count, effective area and linkage or ECU mode. A sweep on
+4. For each car establish the fitted throttle count, effective area and linkage or ECU mode. A sweep on
    load with pedal, plate, rpm, MAP, boost and torque together would distinguish errors in each step.
    Include 1500–3500 rpm. The [EPA pressure comparison](engine-model.md#against-measured-engines)
    flags excessive torque per unit pressure on road-turbo evidence. On the Physical Fiesta Rally2 at
@@ -367,11 +507,20 @@ The other outputs are separate CSV tables. Pair each `--knots` trial with stock 
 For `--modulation` and `--road` tick 1 starts the pedal movement at 720 Hz. Use the first half of each
 ramp for pickup and compute the largest fall from the running maximum. Pressure is absolute.
 
+For `--balance` each line gives rpm, initial pedal fraction, number of history ticks, then one
+pedal fraction per tick including the history. After six seconds closed and six at the initial
+pedal, play the history, then report successive 36-tick means for stock and anti-lag off. The
+first command below the cache setup gives a 0.3 s lift then 200 ms at 10% pedal. Use the same
+input rows across cars. The experimental solver and controller changes above were isolated
+comparisons. The example runs the game's current engine.
+
 ~~~bash
 source scripts/dev-env.sh
 cargo build --release -p rerbr-car-physics --example part_load --example spin_lift
 export out=$(mktemp -d /tmp/rerbr-pedal-XXXXXX)
 export RBR_ENGINE_CACHE="$out/cache"
+python3 -c 'print(5000, 1, 216, *([0]*216 + [0.1]*144))' |
+  target/release/examples/part_load --balance ~/Projects/rerbr-cars/cars/skoda-*/car.json
 printf '%s\0' "$RBR_RSF"/rsfdata/cars/*.zip ~/Projects/rerbr-cars/cars/*/car.json |
   scripts/heavy.sh xargs -0 -P 8 -n 1 bash -ec '
     key=$(basename "$1")

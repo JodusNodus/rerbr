@@ -1,7 +1,10 @@
 //! Net torque at fixed rpm, free-rev decay and pickup after a lift. See notes/part-throttle.md.
 //!   part_load [--csv|--sensitivity|--knots|--modulation|--road] PACK_OR_CAR_JSON...
+//!   part_load --balance TURBO_CAR   (stdin: rpm initial_pedal history_ticks pedals... at 720 Hz)
 //!   part_load --pressure CAR_JSON   (stdin: rpm pedal plate, fractions, one observation per line)
 //! An RSF folder or zip needs its install or RBR_RSF for class and year.
+#[path = "part_load/balance.rs"]
+mod balance;
 #[path = "common/engine_car.rs"]
 mod engine_car;
 #[path = "part_load/knots.rs"]
@@ -208,7 +211,7 @@ fn main() -> Result<(), String> {
     let mut args = std::env::args().skip(1).peekable();
     let flag = args.next_if(|a| a.starts_with("--"));
     let mode = flag.as_deref();
-    let usage = "usage: part_load [--csv|--sensitivity|--knots|--modulation|--road] PACK_OR_CAR_JSON... or part_load --pressure CAR_JSON";
+    let usage = "usage: part_load [--csv|--sensitivity|--knots|--modulation|--road] PACK_OR_CAR_JSON... or part_load --pressure CAR_JSON or part_load --balance TURBO_CAR";
     if args.peek().is_none() {
         return Err(usage.into());
     }
@@ -218,7 +221,7 @@ fn main() -> Result<(), String> {
         Some("--knots") => println!("{}", knots::HEADER),
         Some("--sensitivity") => println!("car,rpm,zeros_removed,turbine_mm2,refit_mm2,part30_nm,refit30_nm,full_nm,refit_full_nm,als_at_pickup,below_nm,above_nm,off_below_nm,off_above_nm,keep_first_mm2,keep_first30_nm,keep_first_full_nm"),
         Some("--csv") => println!("car,group,year,turbo,actuation,intake,als,inlet_mm2,cda_mm2,rpm,pedal_pct,plate,map_kpa,held_nm,als_at_pickup,first_200ms_nm,first_second_nm,after_lift_nm"),
-        Some("--pressure") if args.len() == 1 => (),
+        Some("--pressure" | "--balance") if args.len() == 1 => (),
         None => (),
         _ => return Err(usage.into()),
     }
@@ -234,6 +237,7 @@ fn main() -> Result<(), String> {
         match mode {
             Some("--modulation") => modulation::survey(&d),
             Some("--knots") => knots::survey(&d)?,
+            Some("--balance") => return balance::survey(&d),
             Some("--pressure") => return pressure(&d),
             Some("--sensitivity") => sensitivity(&d),
             Some("--csv") => survey(&d),

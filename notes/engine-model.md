@@ -150,6 +150,10 @@ The standard covers 288–308 K. Using the same filling law outside that range a
 is an estimate. A fixed-jet carburettor can also change the mixture. The 037's mechanical supercharger
 is implicit in its torque curve, so it shares the estimate. Turbo engines keep their compressor and
 intercooler calculation pending matched measurements of boost, charge temperature and torque.
+The [turbo air balance](part-throttle.md#a-mass-error-and-a-separate-control-effect) shows a
+separate problem. Updating temperature between the pipe and manifold solves changes stored
+mass without matching flow. It persists at four times the engine rate. Accounting for it in
+a trial leaves the Fabia’s slow pickup surge almost unchanged.
 
 ## Throttle (`engine.rs`, `ecu.rs`)
 
