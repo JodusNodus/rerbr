@@ -608,8 +608,8 @@ impl Car {
         }
     }
 
-    /// The tyres' running pressures, Pa, `[left front, right front, left rear, right rear]` (telemetry; the pressure each
-    /// was built at, cold: none rises with the heat; 0 for a tyre built without one).
+    /// Gauge pressures, Pa, `[left front, right front, left rear, right rear]`, including any
+    /// pressure lost through a leak. Zero for a tyre built without a pressure.
     pub fn tyre_pressures(&self) -> [f32; 4] {
         std::array::from_fn(|i| self.tyres[i].pressure().map_or(0.0, |p| p as f32))
     }

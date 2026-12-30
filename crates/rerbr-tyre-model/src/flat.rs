@@ -16,15 +16,15 @@
 //! the least, a rim-edge pinch of the wall is a harsher loading than the plunger's into the tread). The tyre reports
 //! `E / PINCH_ENERGY` ([`crate::wheel::Tyre::pinch`]); the damage rules decide whether it cuts.
 //!
-//! **The leak.** Once cut, the gauge pressure falls exponentially, `p = p0 exp(-t / tau)`: a hole smaller than the
-//! tyre's volume over its area chokes the flow while the gauge pressure is above 0.9 bar, and the mass flow is then
-//! proportional to the pressure (isothermal). `tau` runs from [`LEAK_TAU_SLOW`] for a pinch just over the limit to
-//! [`LEAK_TAU_FAST`] for a large cut (G: a slit of a few millimetres loses a tyre in tens of seconds, one of centimetres
-//! in a few seconds: a pinch is a slow-to-medium leak).
+//! **The leak.** Once cut, the gauge pressure falls exponentially from the whole tyre's, `p = p0 exp(-t / tau)`: a hole
+//! smaller than the tyre's volume over its area chokes the flow while the gauge pressure is above 0.9 bar, and the mass
+//! flow is then proportional to the pressure (isothermal). `tau` runs from [`LEAK_TAU_SLOW`] for a pinch just over the
+//! limit to [`LEAK_TAU_FAST`] for a large cut (G: a slit of a few millimetres loses a tyre in tens of seconds, one of
+//! centimetres in a few seconds: a pinch is a slow-to-medium leak).
 
 use crate::loose::Loose;
-use crate::pressure::Factors;
-use crate::wheel::{rolling_pressure, BrushCompound, Surface};
+use crate::pressure::{at_temperature, Factors};
+use crate::wheel::{rolling_pressure, BrushCompound, Surface, Vertical};
 
 /// The height of a rim's flange over its bead seat, m ("rims have a constant flange height of 17.5mm", `gent-walter-2006`
 /// ch. 5).
@@ -61,11 +61,14 @@ const MIN_SECTION: f64 = 0.01;
 pub struct Flat {
     /// The rim's radius, m.
     pub rim_radius: f64,
-    /// The type's reference pressure, kPa (where the pressure factors are 1), the pressure the tyre was built at, and
-    /// the pressure now.
+    /// Catalogue reference pressure and the setup's running pressure in kPa. The gas trial
+    /// interprets the latter at the compound's reference temperature.
     pub reference_kpa: f64,
     pub built_kpa: f64,
-    pub kpa: f64,
+    /// Intact pressure at the current gas temperature and remaining pressure at the setup
+    /// temperature, kPa. Cooling alone must never register as damage or change a leak's progress.
+    whole_kpa: f64,
+    remaining_kpa: f64,
     /// The leak's time constant, s; 0 where the tyre does not leak.
     pub tau: f64,
     /// The tyre's vertical stiffness at its built pressure, N/m (the crushed layer's is a multiple of it).
@@ -76,7 +79,34 @@ pub struct Flat {
 
 impl Flat {
     pub fn new(rim_radius: f64, reference_kpa: f64, built_kpa: f64, k_ref: f64) -> Flat {
-        Flat { rim_radius, reference_kpa, built_kpa, kpa: built_kpa, tau: 0.0, k_ref, base: None }
+        Flat {
+            rim_radius,
+            reference_kpa,
+            built_kpa,
+            whole_kpa: built_kpa,
+            remaining_kpa: built_kpa,
+            tau: 0.0,
+            k_ref,
+            base: None,
+        }
+    }
+
+    /// The pressure now, kPa.
+    pub fn kpa(&self) -> f64 {
+        if self.whole_kpa == self.built_kpa {
+            self.remaining_kpa
+        } else {
+            self.whole_kpa * (self.remaining_kpa / self.built_kpa)
+        }
+    }
+
+    /// The gas at `gas` K in a tyre built at its pressure at `built_at` K; true when the pressure moved.
+    pub fn warm(&mut self, built_at: f64, gas: f64) -> bool {
+        let was = self.whole_kpa;
+        if self.built_kpa > 0.0 {
+            self.whole_kpa = at_temperature(self.built_kpa, built_at, gas).max(0.0);
+        }
+        self.whole_kpa != was
     }
 
     fn section(&self, radius: f64) -> f64 {
@@ -112,7 +142,7 @@ impl Flat {
     /// The share of the pressure lost, 0 whole to 1 flat.
     pub fn deflation(&self) -> f64 {
         if self.built_kpa > 0.0 {
-            (1.0 - self.kpa / self.built_kpa).clamp(0.0, 1.0)
+            (1.0 - self.remaining_kpa / self.built_kpa).clamp(0.0, 1.0)
         } else {
             0.0
         }
@@ -132,12 +162,12 @@ impl Flat {
 
     /// The pressure after `dt` s of the leak; true when it moved.
     pub fn tick(&mut self, dt: f64) -> bool {
-        if self.tau <= 0.0 || self.kpa <= 0.0 {
+        if self.tau <= 0.0 || self.remaining_kpa <= 0.0 {
             return false;
         }
-        self.kpa *= libm::exp(-dt / self.tau);
-        if self.kpa < 1e-3 * self.built_kpa {
-            self.kpa = 0.0;
+        self.remaining_kpa *= libm::exp(-dt / self.tau);
+        if self.remaining_kpa < 1e-3 * self.built_kpa {
+            self.remaining_kpa = 0.0;
         }
         true
     }
@@ -145,33 +175,47 @@ impl Flat {
     /// The tyre carried at `deflation` (0 to 1): the pressure that much lower, leaking on while it is lower.
     pub fn set_deflation(&mut self, deflation: f64) {
         let d = if deflation.is_finite() { deflation.clamp(0.0, 1.0) } else { 0.0 };
-        self.kpa = self.built_kpa * (1.0 - d);
+        self.remaining_kpa = self.built_kpa * (1.0 - d);
         self.tau = if d > 0.0 { CARRIED_TAU } else { 0.0 };
     }
 
-    /// The compound at the pressure now, from the one built: the vertical stiffness, the slip stiffnesses (the loose
-    /// tyre's with them, G: no published term is for soil, the same carcass argument), the lateral carcass stiffness and the
-    /// patch's half length, each by the ratio of [`Factors::flat`] now to the built pressure's.
+    /// The compound at the pressure now, from the one built: the vertical stiffness, the slip stiffnesses, the lateral
+    /// carcass stiffness and the patch's half length, each by the ratio of [`Factors::flat`] now to the built
+    /// pressure's. The loose tyre's slip stiffnesses follow a leak only (G: no published term is for soil, the same
+    /// carcass argument), as they stay at a setup's pressure ([`crate::catalogue::Type::build_at`]).
     pub fn compound_now(&mut self, now: &BrushCompound, loose: Option<&Loose>) -> (BrushCompound, Option<(f64, f64)>) {
+        let kpa = self.kpa();
         let (base, base_loose) = self.base.get_or_insert_with(|| (*now, loose.map(|l| (l.cal.cy0, l.cal.cx0))));
-        let (was, is) =
-            (Factors::flat(self.reference_kpa, self.built_kpa), Factors::flat(self.reference_kpa, self.kpa));
+        let (was, is) = (Factors::flat(self.reference_kpa, self.built_kpa), Factors::flat(self.reference_kpa, kpa));
         let mut c = *base;
         c.calibration.cy0 = base.calibration.cy0 * is.cy / was.cy;
         c.calibration.cx0 = base.calibration.cx0 * is.cx / was.cx;
         c.carcass_y = base.carcass_y * is.carcass_y / was.carcass_y;
         c.half_length = base.half_length * was.pressure_kpa / is.pressure_kpa;
         c.dpi = is.dpi;
-        c.rolling_pressure = rolling_pressure(self.reference_kpa, self.kpa);
+        c.rolling_pressure = rolling_pressure(self.reference_kpa, kpa);
         c.vertical.stiffness = base.vertical.stiffness * is.vertical / was.vertical;
-        let loose = base_loose.map(|(cy, cx)| (cy * is.cy / was.cy, cx * is.cx / was.cx));
+        let loose = if self.whole_kpa != self.built_kpa && self.remaining_kpa == self.built_kpa {
+            *base_loose
+        } else {
+            base_loose.map(|(cy, cx)| {
+                let whole = if self.whole_kpa == self.built_kpa {
+                    was
+                } else {
+                    Factors::flat(self.reference_kpa, self.whole_kpa)
+                };
+                (cy * is.cy / whole.cy, cx * is.cx / whole.cx)
+            })
+        };
         (c, loose)
     }
 
-    /// The vertical stiffness is set by the car (a spec states one): the compound built is not the one to scale from.
-    pub fn forget_base(&mut self, k_ref: f64) {
-        self.base = None;
-        self.k_ref = k_ref;
+    /// The vertical stiffness is set by the car (a spec states one), at the pressure the tyre was built at.
+    pub fn set_spring(&mut self, stiffness: f64) {
+        self.k_ref = stiffness;
+        if let Some((compound, _)) = self.base.as_mut() {
+            compound.vertical = Vertical::spring(stiffness);
+        }
     }
 }
 
@@ -232,12 +276,31 @@ mod tests {
         for _ in 0..2000 {
             f.tick(0.01);
         }
-        assert!((f.kpa - 220.0 * (-1.0f64).exp()).abs() < 1e-6, "{}", f.kpa);
+        assert!((f.kpa() - 220.0 * (-1.0f64).exp()).abs() < 1e-6, "{}", f.kpa());
         assert!(leak_time_constant(2.0) < leak_time_constant(1.2) && leak_time_constant(100.0) == LEAK_TAU_FAST);
         assert!(f.deflation() > 0.6 && f.rolling_share() < 1.0);
         let mut flat = flat();
         flat.set_deflation(1.0);
         assert_eq!(flat.rolling_share(), 1.0 - ROLLING_LOSS);
+    }
+
+    #[test]
+    fn reheating_keeps_a_leaks_progress_and_cannot_reinflate_a_flat() {
+        let mut hot = flat();
+        hot.leak(leak_time_constant(1.5));
+        let mut cold = hot.clone();
+        cold.warm(348.15, 283.15);
+        for _ in 0..100 {
+            hot.tick(0.01);
+            cold.tick(0.01);
+        }
+        assert!(cold.kpa() < hot.kpa());
+        assert_eq!(cold.deflation(), hot.deflation());
+        cold.warm(348.15, 348.15);
+        assert_eq!(cold.kpa(), hot.kpa());
+        cold.set_deflation(1.0);
+        cold.warm(348.15, 383.15);
+        assert_eq!(cold.kpa(), 0.0);
     }
 
     #[test]

@@ -89,3 +89,40 @@ class ReplayTest(unittest.TestCase):
         self.assertEqual(len(scores), 2)
         for error in scores.values():
             self.assertAlmostEqual(error, 100 / np.sqrt(2))
+
+    def test_comparisons_require_a_common_stint_after_resets(self):
+        import gt86_heat as heat
+
+        a, b = np.zeros(60001), np.zeros(60001)
+        a[30000] = 2.
+        b[15000] = 3.
+        self.assertEqual(heat.stint({"stopped": a}, {"stopped": b}), slice(30001, 60001))
+        b[59999] = 1.
+        self.assertIsNone(heat.stint({"stopped": a}, {"stopped": b}))
+
+    def test_pressure_rise_compares_absolute_values_and_skips_standing_samples(self):
+        import gt86_heat as heat
+
+        bar = np.r_[0., np.full(500, 3.), np.full(500, 3.3)]
+        span = slice(1, len(bar))
+        self.assertAlmostEqual(heat.pressure_rise({"bar_fl": bar - .01325}, "fl", span), 10.)
+        gauge = 100 * (bar - 1.01325)
+        self.assertAlmostEqual(heat.pressure_rise({"kpa_fl": gauge}, "fl", span), 10.)
+
+    def test_replay_can_hold_or_heat_the_same_measured_fill_on_each_wheel(self):
+        if not gt.REPLAY.exists():
+            self.skipTest("build the release replay example first")
+        t = np.arange(0., 25., .02)
+        fills = dict(zip(gt.WHEELS, (174., 187., 168., 159.)))
+        conditions = dict(air=18, road=25, start=23) | {"fill_" + w: kpa for w, kpa in fills.items()}
+        s = dict(id="pressure", t=t, v=np.full_like(t, 22.), gear=np.full_like(t, 3),
+                 throttle=np.full_like(t, .1), brake=np.zeros_like(t),
+                 steer=np.radians(26.) * np.clip((t-1)/2, 0, 1), conditions=conditions)
+        held, = gt.track_drive([s], gt.calibrated({}), inflation="start")
+        varying, = gt.track_drive([s], gt.calibrated({}), inflation="carcass")
+        self.assertFalse(varying["stopped"][1:].any())
+        for w, kpa in fills.items():
+            pressure = "kpa_" + w
+            np.testing.assert_allclose(held[pressure][1:], kpa, atol=.01)
+            self.assertAlmostEqual(varying[pressure][1], kpa, delta=.02)
+            self.assertGreater(varying[pressure][-1], kpa)

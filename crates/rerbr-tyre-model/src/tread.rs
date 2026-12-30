@@ -157,10 +157,25 @@ pub fn grip_factor(d: &Data, temp_c: f64) -> f64 {
     raw_grip(d, temp_c) / raw_grip(d, d.reference_c)
 }
 
+/// Experimental pressure comparisons for the replay. Punctures apply in all three cases.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Inflation {
+    /// The setup specifies running pressure directly.
+    Fixed,
+    /// Convert a warm setup to the starting temperature and hold it there.
+    AtStart,
+    /// Use the same starting pressure, then follow carcass temperature as a proxy for the gas.
+    Carcass,
+}
+
 /// A wheel's thermal parameters: the type's data on the tyre's size.
 #[derive(Clone, Copy, Debug)]
 pub struct Params {
     pub data: Data,
+    pub inflation: Inflation,
+    /// Conductance into the road (W/m²K) and effective conduction distance into the tread (m).
+    pub road_conduction: f64,
+    pub skin_path: f64,
     /// The temperature the tyre starts at, through, the air's and the road's, K.
     start: f64,
     air: f64,
@@ -187,6 +202,9 @@ impl Params {
         let carcass = (BAND_DENSITY * tread_area + SIDEWALL_DENSITY * sidewall_area - rubber).max(0.0);
         Params {
             data,
+            inflation: Inflation::Fixed,
+            road_conduction: ROAD_CONDUCTION,
+            skin_path: data.depth / 2.0,
             start: data.reference_c + 273.15,
             air: AMBIENT,
             road: AMBIENT + ROAD_OVER_AIR,
@@ -328,11 +346,11 @@ impl Tread {
         let (s, b, c) = (self.temps.surface, self.temps.bulk, self.carcass);
         let wet = 1.0 + WET_COOLING * x.wetness;
         let conduction = RUBBER_CONDUCTIVITY * p.tread_area;
-        let into_tread = conduction / (p.data.depth / 2.0) * (s - b);
+        let into_tread = conduction / p.skin_path * (s - b);
         let to_carcass = TREAD_CARCASS_CONDUCTION * p.tread_area * (b - c);
         let h = convection(x.speed, p.diameter, p.tread_width) * wet;
         let to_air = h * (p.tread_area - x.contact_area) * (s - p.air);
-        let to_road = ROAD_CONDUCTION * wet * ROAD_SHARE * x.contact_area * (s - p.road);
+        let to_road = p.road_conduction * wet * ROAD_SHARE * x.contact_area * (s - p.road);
         let sidewalls = h * p.sidewall_area * (c - p.air);
         let tread_share = p.tread_capacity / (p.tread_capacity + p.carcass_capacity);
         let rim = RIM_SHARE * x.rim_power;
@@ -452,20 +470,22 @@ mod tests {
             budget: Budget::default(),
             worn: 0.0,
         };
-        let n = t.step(&p, &x);
-        let stored = (n.temps.surface - t.temps.surface) * p.skin_capacity
-            + (n.temps.bulk - t.temps.bulk) * p.tread_capacity
-            + (n.carcass - t.carcass) * p.carcass_capacity;
-        let h = convection(x.speed, p.diameter, p.tread_width);
-        let out = h * (p.tread_area - x.contact_area) * (t.temps.surface - AMBIENT)
-            + ROAD_CONDUCTION * ROAD_SHARE * x.contact_area * (t.temps.surface - AMBIENT - ROAD_OVER_AIR)
-            + h * p.sidewall_area * (t.carcass - AMBIENT);
-        let slip = x.slip_long + x.slip_lat;
-        let kept = deformation_heat(x.deformation, slip);
-        let net = (kept + TYRE_SHARE * x.surface_share * (slip - kept) + x.rolling_power + RIM_SHARE * x.rim_power
-            - out)
-            * x.dt;
-        assert!((stored - net).abs() < 1e-9 * net.abs().max(1.0), "{stored} {net}");
+        for p in [p, Params { road_conduction: 1400.0, skin_path: 0.0008, ..p }] {
+            let n = t.step(&p, &x);
+            let stored = (n.temps.surface - t.temps.surface) * p.skin_capacity
+                + (n.temps.bulk - t.temps.bulk) * p.tread_capacity
+                + (n.carcass - t.carcass) * p.carcass_capacity;
+            let h = convection(x.speed, p.diameter, p.tread_width);
+            let out = h * (p.tread_area - x.contact_area) * (t.temps.surface - AMBIENT)
+                + p.road_conduction * ROAD_SHARE * x.contact_area * (t.temps.surface - AMBIENT - ROAD_OVER_AIR)
+                + h * p.sidewall_area * (t.carcass - AMBIENT);
+            let slip = x.slip_long + x.slip_lat;
+            let kept = deformation_heat(x.deformation, slip);
+            let net = (kept + TYRE_SHARE * x.surface_share * (slip - kept) + x.rolling_power + RIM_SHARE * x.rim_power
+                - out)
+                * x.dt;
+            assert!((stored - net).abs() < 1e-9 * net.abs().max(1.0), "{stored} {net}");
+        }
     }
 
     #[test]
