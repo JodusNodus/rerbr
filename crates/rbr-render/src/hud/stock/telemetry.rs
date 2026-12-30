@@ -3,6 +3,7 @@
 //! from above, and at the bottom left the trace of the pedals and the steering, the newest at the right. Ours.
 
 use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Vec2};
+use rbr_lang::t;
 
 use super::dial::{BRAKE, CLUTCH, HANDBRAKE, THROTTLE};
 use super::{caption, DIM, EMPTY, MARGIN, PANEL, RADIUS, TEXT};
@@ -34,7 +35,7 @@ pub fn tyres(painter: &Painter, screen: Rect, dial: f32, r: &Readout) {
     let Some(tyres) = r.state.tyres.filter(|_| r.parts.shows(Part::Tyres)) else { return };
     let right = dial.min(screen.max.x - MARGIN + GAP) - GAP;
     let inner = card(painter, screen, right, TYRES);
-    caption(painter, inner.min - Vec2::new(0.0, TOP / 2.0), Align2::LEFT_CENTER, "Tyres °C");
+    caption(painter, inner.min - Vec2::new(0.0, TOP / 2.0), Align2::LEFT_CENTER, t!("ingame.telemetry.tyres"));
     let small = Color32::from_white_alpha(215);
     let size = (inner.size() - Vec2::splat(4.0)) / 2.0;
     for (w, tyre) in tyres.iter().enumerate() {
@@ -62,15 +63,22 @@ pub fn trace(painter: &Painter, screen: Rect, r: &Readout) -> f32 {
     lines(painter, inner, &r.trace);
     // Each line by its name in its colour, in the caption's place.
     let mut at = inner.min - Vec2::new(0.0, TOP / 2.0);
-    for (name, colour) in NAMES {
+    for (name, colour) in names() {
         at.x = painter.text(at, Align2::LEFT_CENTER, name, FontId::new(11.5, regular()), colour).max.x + 11.0;
     }
     inner.min.y - TOP - GAP + MARGIN
 }
 
 /// The trace's lines and their colours.
-const NAMES: [(&str, Color32); 5] =
-    [("Throttle", THROTTLE), ("Brake", BRAKE), ("Handbrake", HANDBRAKE), ("Clutch", CLUTCH), ("Steering", DIM)];
+fn names() -> [(&'static str, Color32); 5] {
+    [
+        (t!("ingame.telemetry.throttle"), THROTTLE),
+        (t!("ingame.telemetry.brake"), BRAKE),
+        (t!("ingame.telemetry.handbrake"), HANDBRAKE),
+        (t!("ingame.telemetry.clutch"), CLUTCH),
+        (t!("ingame.telemetry.steering"), DIM),
+    ]
+}
 
 /// The trace in `rect`: the pedals from its bottom to its top, the steering about its middle.
 fn lines(painter: &Painter, rect: Rect, points: &[TracePoint]) {

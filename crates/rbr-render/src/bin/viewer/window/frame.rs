@@ -9,6 +9,7 @@ use rbr_input::bindings::{self, Action};
 use rbr_input::controls;
 use rbr_input::nav::Nav;
 use rbr_input::shifter;
+use rbr_lang::t;
 use rbr_recording::pose::CarPose;
 use rbr_render::hud::hud_page;
 use rbr_render::hud::menu::Device;
@@ -476,7 +477,7 @@ impl App {
                     draw::notice(ctx, text, None);
                 }
                 if let Some(share) = restarting {
-                    draw::notice(ctx, "Keep holding to restart the stage", Some(share));
+                    draw::notice(ctx, t!("ingame.restart.keep_holding"), Some(share));
                 }
                 menu.iter().for_each(|m| pause::paint(ctx, menu_screen, hud, m, self.device));
                 self.results.iter().for_each(|m| result_actions::paint(ctx, m, self.device));

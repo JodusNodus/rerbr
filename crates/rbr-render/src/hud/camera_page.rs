@@ -10,6 +10,7 @@ use crate::camera_prefs::{Cockpit, Nudges, CHASE_STEP, FOV_STEP, PERCENT_STEP, R
 use crate::coords::FOV_RANGE_DEGREES;
 use crate::game_camera::Settings;
 use crate::views::{CarView, Nudge};
+use rbr_lang::t;
 
 /// A row of the page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,20 +39,20 @@ pub enum Row {
 impl Row {
     fn label(self) -> &'static str {
         match self {
-            Row::View => "View",
-            Row::Fov => "Field of view",
-            Row::Lock => "Lock to horizon",
-            Row::Shake => "Camera shake",
-            Row::Sideways => "Sideways",
-            Row::Height => "Height",
-            Row::Forward => "Forward",
-            Row::Tilt => "Tilt",
-            Row::Distance => "Distance",
-            Row::Driver => "Driver's arms",
-            Row::CoDriver => "Co-driver",
-            Row::Wheel => "Steering wheel",
-            Row::Reset => "Reset this view",
-            Row::Back => "Back",
+            Row::View => t!("ingame.camera.view"),
+            Row::Fov => t!("ingame.camera.fov"),
+            Row::Lock => t!("ingame.camera.lock"),
+            Row::Shake => t!("ingame.camera.shake"),
+            Row::Sideways => t!("ingame.camera.sideways"),
+            Row::Height => t!("ingame.camera.height"),
+            Row::Forward => t!("ingame.camera.forward"),
+            Row::Tilt => t!("ingame.camera.tilt"),
+            Row::Distance => t!("ingame.camera.distance"),
+            Row::Driver => t!("ingame.camera.driver"),
+            Row::CoDriver => t!("ingame.camera.codriver"),
+            Row::Wheel => t!("ingame.camera.wheel"),
+            Row::Reset => t!("ingame.camera.reset"),
+            Row::Back => t!("common.back"),
         }
     }
 }
@@ -59,28 +60,26 @@ impl Row {
 impl Row {
     fn help(self, view: CarView) -> &'static str {
         match self {
-            Row::View => "The camera key changes it while you drive too.",
+            Row::View => t!("ingame.camera.view_help"),
             Row::Fov if view == CarView::Chase => {
-                "How much you see at once. Wider feels faster; narrower shows more ahead."
+                t!("ingame.camera.fov_chase_help")
             }
             Row::Fov => {
-                "How much you see at once. Wider feels faster; narrower shows more ahead. The cockpit, bonnet and \
-                 bumper share it."
+                t!("ingame.camera.fov_help")
             }
             Row::Lock => {
-                "Keeps the view level when the car leans and bounces. Turn it up if you get motion sick. The cockpit, \
-                 bonnet and bumper share it."
+                t!("ingame.camera.lock_help")
             }
-            Row::Shake => "How much bumps and braking throw your head around. Turn it down if you get motion sick.",
-            Row::Sideways => "Moves your eyes to the left or the right.",
-            Row::Height => "Moves your eyes down or up.",
-            Row::Forward => "Moves your eyes back or forward.",
-            Row::Tilt => "Looks down or up.",
-            Row::Distance => "How far behind the car you are.",
-            Row::Driver => "Shows the driver's arms on the wheel.",
-            Row::CoDriver => "Shows the co-driver.",
-            Row::Wheel => "Shows the car's own steering wheel. Turn it off if yours stands in front of the screen.",
-            Row::Reset => "Puts this view back to the car's own place. The field of view and what shows stay.",
+            Row::Shake => t!("ingame.camera.shake_help"),
+            Row::Sideways => t!("ingame.camera.sideways_help"),
+            Row::Height => t!("ingame.camera.height_help"),
+            Row::Forward => t!("ingame.camera.forward_help"),
+            Row::Tilt => t!("ingame.camera.tilt_help"),
+            Row::Distance => t!("ingame.camera.distance_help"),
+            Row::Driver => t!("ingame.camera.driver_help"),
+            Row::CoDriver => t!("ingame.camera.codriver_help"),
+            Row::Wheel => t!("ingame.camera.wheel_help"),
+            Row::Reset => t!("ingame.camera.reset_help"),
             Row::Back => "",
         }
     }
@@ -255,7 +254,7 @@ impl Page for CameraPage {
             Line::new(row.label(), control).apart(matches!(row, Row::Driver | Row::Reset) || row == first_own)
         };
         Sheet {
-            title: "Camera".into(),
+            title: t!("ingame.camera.title").into(),
             rows: rows(self.view).iter().map(line).collect(),
             selected: self.row,
             help: self.row().help(self.view).into(),
@@ -342,7 +341,7 @@ fn signed(value: f32, decimals: usize, unit: &str) -> String {
 /// A percentage as the page and the launcher show it: off without any.
 pub fn percent(value: u8) -> String {
     match value {
-        0 => "Off".into(),
+        0 => t!("common.off").into(),
         _ => format!("{value}%"),
     }
 }
@@ -352,10 +351,13 @@ fn value(page: &CameraPage, row: Row) -> String {
     let Nudge { shift, tilt } = page.nudges[page.view.index()];
     let chase = page.view == CarView::Chase;
     match row {
-        Row::View => {
-            let name = page.view.name();
-            name[..1].to_ascii_uppercase() + &name[1..]
+        Row::View => match page.view {
+            CarView::Cockpit => t!("ingame.camera.views.cockpit"),
+            CarView::Bonnet => t!("ingame.camera.views.bonnet"),
+            CarView::Bumper => t!("ingame.camera.views.bumper"),
+            CarView::Chase => t!("ingame.camera.views.chase"),
         }
+        .into(),
         Row::Height if chase => signed(shift.y, 1, " m"),
         Row::Distance => signed(-shift.z, 1, " m"),
         Row::Sideways => signed(shift.x * 100.0, 0, " cm"),

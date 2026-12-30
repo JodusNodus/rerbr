@@ -411,5 +411,379 @@
     "close_esc": "Close (Esc)",
     "cannot_read_game": "ReRBR can't read the game in {folder}: import the disc, or add another folder.",
     "ngp_not_installed": "Not installed."
+  },
+  "ingame": {
+    "camera": {
+      "view": "View",
+      "fov": "Field of view",
+      "lock": "Lock to horizon",
+      "shake": "Camera shake",
+      "sideways": "Sideways",
+      "height": "Height",
+      "forward": "Forward",
+      "tilt": "Tilt",
+      "distance": "Distance",
+      "driver": "Driver's arms",
+      "codriver": "Co-driver",
+      "wheel": "Steering wheel",
+      "reset": "Reset this view",
+      "view_help": "The camera key changes it while you drive too.",
+      "fov_chase_help": "How much you see at once. Wider feels faster; narrower shows more ahead.",
+      "fov_help": "How much you see at once. Wider feels faster; narrower shows more ahead. The cockpit, bonnet and bumper share it.",
+      "lock_help": "Keeps the view level when the car leans and bounces. Turn it up if you get motion sick. The cockpit, bonnet and bumper share it.",
+      "shake_help": "How much bumps and braking throw your head around. Turn it down if you get motion sick.",
+      "sideways_help": "Moves your eyes to the left or the right.",
+      "height_help": "Moves your eyes down or up.",
+      "forward_help": "Moves your eyes back or forward.",
+      "tilt_help": "Looks down or up.",
+      "distance_help": "How far behind the car you are.",
+      "driver_help": "Shows the driver's arms on the wheel.",
+      "codriver_help": "Shows the co-driver.",
+      "wheel_help": "Shows the car's own steering wheel. Turn it off if yours stands in front of the screen.",
+      "reset_help": "Puts this view back to the car's own place. The field of view and what shows stay.",
+      "title": "Camera",
+      "views": {
+        "cockpit": "Cockpit",
+        "bonnet": "Bonnet",
+        "bumper": "Bumper",
+        "chase": "Chase"
+      }
+    },
+    "ffb": {
+      "from_the_tyres": "From the tyres",
+      "title": "Force feedback",
+      "strength": "Strength",
+      "smoothing": "Smoothing",
+      "force": "Force",
+      "texture": "Road texture",
+      "use_suggested_most": "Use suggested ({percent} %, the most)",
+      "use_suggested": "Use suggested ({percent} %)",
+      "reset": "Reset sensitivity",
+      "sensitivity_help": "Higher feels lighter, lower feels heavier. Set it for each car until the wheel rarely maxes out.",
+      "strength_help": "How strong the wheel is, for every car. Set it once for your wheel.",
+      "force_help": "NGP 7's force through its curve, or the front tyres' grip in a straight line: it goes light as the front lets go. From the next moment you drive; records are kept either way.",
+      "texture_help": "Adds the bumps the front wheels ride over: rough on gravel and grass, smooth on tarmac and snow.",
+      "use_suggested_help": "Sets Sensitivity to the suggestion. You can change it again.",
+      "reset_help": "Drops this car's own sensitivity: it takes every car's again, {percent} %.",
+      "smoothing_help": "Takes the rattle out of the wheel, for every car. Higher: quieter, and the force follows the car that many ms later. Off: NGP's force as it is.",
+      "advice": {
+        "raise": "The wheel maxes out often ({maxed} % of your driving): raise Sensitivity to about {percent} %",
+        "high": "Your usual cornering sits high in the wheel's range (maxed out {maxed} %): raise Sensitivity to about {percent} %",
+        "lower": "Your cornering uses little of the wheel's range: lower Sensitivity to about {percent} %, or raise Strength",
+        "good": "Good: your usual cornering sits mid-range (maxed out {maxed} %)",
+        "drive_more": {
+          "gravel": "Drive a bit more on gravel to see your steering load ({driven}/{needed} s)",
+          "tarmac": "Drive a bit more on tarmac to see your steering load ({driven}/{needed} s)",
+          "snow": "Drive a bit more on snow to see your steering load ({driven}/{needed} s)"
+        }
+      },
+      "maxed_out": "maxed out",
+      "wheel_force": "wheel force",
+      "steering_load": "steering load",
+      "bars": "bars: your driving",
+      "line": "line: wheel force",
+      "sensitivity": {
+        "gravel": "Sensitivity, gravel",
+        "tarmac": "Sensitivity, tarmac",
+        "snow": "Sensitivity, snow"
+      }
+    },
+    "hud": {
+      "size": "Size",
+      "part": "Part",
+      "show": "Show this part",
+      "reset": "Reset size and places",
+      "size_help": "How large every part is.",
+      "part_help": "The part with the yellow frame. Drag any part with the mouse to move it.",
+      "reset_help": "Every part back in its place, at 100 %. What shows stays.",
+      "back_help": "Drag any part with the mouse to move it.",
+      "title": "HUD"
+    },
+    "laps": {
+      "finished": "Finished",
+      "lap": "Lap {lap}",
+      "lap_of": "Lap {lap} / {laps}",
+      "sector": "Sector {number}",
+      "last": "Last lap",
+      "best": "Best lap"
+    },
+    "menu": {
+      "enter": "Enter",
+      "esc": "Esc",
+      "gear_up": "Gear up",
+      "gear_down": "Gear down",
+      "paused_mark": "PAUSED",
+      "driven": "{percent} % driven",
+      "choose": "Choose",
+      "change": "Change",
+      "switch": "Switch",
+      "select": "Select"
+    },
+    "car": {
+      "lamps": {
+        "overheating": "Overheating",
+        "brakes": "Brakes",
+        "engine": "Engine",
+        "battery": "Battery",
+        "stalled": "Stalled"
+      },
+      "systems": {
+        "engine": "Engine",
+        "turbo": "Turbo",
+        "gearbox": "Gearbox",
+        "electrics": "Electrics",
+        "brakes": "Brakes",
+        "bodywork": "Bodywork",
+        "suspension": "Suspension",
+        "tyres": "Tyres"
+      },
+      "levels": {
+        "fine": "Fine",
+        "light": "Light",
+        "medium": "Medium",
+        "severe": "Severe",
+        "lost": "Lost"
+      }
+    },
+    "messages": {
+      "damaged": "Your car is seriously damaged.",
+      "wrecked": "Your car is wrecked.",
+      "stuck": "Your car is stuck.",
+      "stop_first": "You must stop the car\nbefore calling for help.",
+      "hopelessly_stuck": "Your car is hopelessly stuck.\nYou must retire.",
+      "helicopter_called": "Rescue helicopter called"
+    },
+    "parts": {
+      "clock": "Stage clock",
+      "progress": "Stage progress",
+      "pace": "Pace note",
+      "splits": "Split times",
+      "dash": "Gear, speed, revs",
+      "inputs": "Pedals, steering",
+      "car": "Car state",
+      "messages": "Messages",
+      "tyres": "Tyres",
+      "trace": "Input trace"
+    },
+    "clock": {
+      "drive_time": "Drive time",
+      "penalties": "Penalties",
+      "jump_start": "Jump start",
+      "race_time": "Race time"
+    },
+    "start": {
+      "wrong_way": "WRONG WAY",
+      "first_warning": "Three more false starts and you will be excluded from the rally.",
+      "second_warning": "This is your second false start, two more will lead to exclusion.",
+      "third_warning": "One more false start and you are excluded from the rally!",
+      "get_ready": "Get ready!",
+      "false_start": "FALSE START"
+    },
+    "pace_card": {
+      "card": "Card",
+      "card_then": "Card + then"
+    },
+    "sound": {
+      "title": "Sound",
+      "reset_help": "Every volume back to 100 %, the game's own balance.",
+      "speakers_help": "The car around you, left and right. For headphones too if you prefer it.",
+      "headphones_help": "The car all around you. Turn off the headset's own surround sound.",
+      "reset": "Reset volumes",
+      "listening_on": "Listening on",
+      "audition_help": "You hear the last seconds of your drive over and over."
+    },
+    "pause": {
+      "paused": "Paused",
+      "resume": "Resume",
+      "call_for_help": "Call for help",
+      "exit_to_launcher": "Exit to launcher",
+      "retire": "Retire",
+      "restart": "Restart",
+      "retire_rally_question": "Retire from the rally?",
+      "retire_rally_note": "You lose your place in this rally and get no points for it.",
+      "retire_note": "The stage ends here, without a time.",
+      "exit_question": "Exit to the launcher?",
+      "exit_note": "This run ends without a time.",
+      "exit": "Exit",
+      "restart_stage": "Restart stage",
+      "restart_lesson": "Restart lesson",
+      "finish_stage": "Finish stage",
+      "finish_lesson": "Finish lesson",
+      "restart_stage_question": "Restart the stage?",
+      "restart_lesson_question": "Restart the lesson?",
+      "restart_stage_note": "You go back to the start. The time so far does not count, unless the stage is finished.",
+      "restart_lesson_note": "You go back to the start. The time so far does not count, unless the lesson is finished.",
+      "retire_stage_question": "Retire from the stage?",
+      "retire_lesson_question": "Retire from the lesson?"
+    },
+    "results": {
+      "retry_lesson": "Retry lesson",
+      "on_with_the_rally": "On with the rally",
+      "ghost": "Ghost",
+      "split": "Split {number}",
+      "this_run": "This run",
+      "difference": "Difference",
+      "stage_record": "Stage record",
+      "personal_best": "Personal best",
+      "penalties_included": "+{seconds} s penalties included",
+      "stage_result": "Stage result",
+      "to_reference": "to {time}",
+      "time": "Time",
+      "no_time": "After {time}. The stage has no time.",
+      "new_record": "Congratulations {driver}! You have set a new record time for this stage.",
+      "new_personal_best": "Great drive! You've set a new personal record for this stage!"
+    },
+    "retire": {
+      "bystander": "You have collided with a bystander.\nYou have been retired from this event.",
+      "off_stage": "You've gone off the stage and your car is un-drivable.\nYou have been retired from this event.",
+      "no_service": "Your car is undrivable.\n\nAs you cannot get to the service park you have been retired from the rally.",
+      "no_next_stage": "Your car is undrivable.\n\nAs you cannot get to the next stage you have been retired from the rally.",
+      "title": "Retired",
+      "go_on": "Enter, A or a click goes on",
+      "stage_time": "Stage time {time}. It counts.",
+      "failed": "Failed",
+      "from_rally": "Retired from the rally"
+    },
+    "school": {
+      "too_slow": "Too slow",
+      "too_fast": "Too fast",
+      "perfect": "Perfect",
+      "passed": "Passed",
+      "failed": "Failed",
+      "pass": "Pass",
+      "start_lesson": "Enter or A: start the lesson",
+      "lesson_title": "LESSON {number} · {title}",
+      "lessons": {
+        "basic_controls": {
+          "title": "Start Up And Basic Controls",
+          "instruction": "Learn the basics of rally driving.",
+          "cones": "Yellow rectangle - End lesson"
+        },
+        "gears": {
+          "title": "Basic Driving and Changing Gear",
+          "instruction": "Practice basic car handling at lower speeds."
+        },
+        "brakes_gravel": {
+          "title": "Brake Test: Gravel",
+          "instruction": "Practice controlled braking on gravel.",
+          "cones": "Green cones - Brake"
+        },
+        "road_position": {
+          "title": "Road Positioning and Gears",
+          "instruction": "Practice basic driving and sound race line positioning.",
+          "cones": "Red cones - Brake\nGreen cones - Throttle\nBlue cones - Guidance"
+        },
+        "qualification": {
+          "title": "Qualification Trial",
+          "instruction": "Take the basic rally school graduation test.",
+          "cones": "Red cones - Brake\nGreen cones - Throttle\nBlue cones - Guidance"
+        },
+        "passenger_ride": {
+          "title": "High Speed Passenger Ride",
+          "instruction": "Richard Burns shows you how it's really done!"
+        },
+        "handbrake_gravel": {
+          "title": "Handbrake Turn: Gravel",
+          "instruction": "Learn the handbrake turn technique on gravel.",
+          "cones": "Green cones - Handbrake corner"
+        },
+        "left_foot_braking": {
+          "title": "Oversteer: Left Foot Braking",
+          "instruction": "Learn to create oversteer using left-foot braking.",
+          "cones": "Red brake cones.\nGreen throttle cones."
+        },
+        "throttle_control": {
+          "title": "Oversteer: Throttle Control",
+          "instruction": "Learn to create oversteer by lifting off the throttle.",
+          "cones": "Red cones - Lift off throttle\nGreen cones - Apply throttle"
+        },
+        "powerslide": {
+          "title": "Powerslide",
+          "instruction": "Learn to use the powerslide technique.",
+          "cones": "Blue cones - Initiate the powerslide"
+        },
+        "handling_tarmac": {
+          "title": "Basic Handling: Tarmac",
+          "instruction": "Learn to handle a rally car on tarmac surfaces.",
+          "cones": "Yellow rectangle - End lesson"
+        },
+        "brakes_tarmac": {
+          "title": "Brake Test: Tarmac",
+          "instruction": "Learn to brake efficiently and safely on tarmac.",
+          "cones": "Green cones - Brake"
+        },
+        "handbrake_tarmac": {
+          "title": "Handbrake Turn: Tarmac",
+          "instruction": "Learn to apply the handbrake turn technique on tarmac.",
+          "cones": "Green cones - Handbrake corners"
+        },
+        "soft_suspension": {
+          "title": "Soft Suspension",
+          "instruction": "Try driving with soft suspension."
+        },
+        "hard_suspension": {
+          "title": "Hard Suspension",
+          "instruction": "Try driving with hard suspension."
+        },
+        "scandinavian_flick": {
+          "title": "Scandinavian Flick",
+          "instruction": "Learn to use the Scandinavian Flick technique.",
+          "cones": "Blue cones - Initiate flick\nGreen cones - Accelerate"
+        },
+        "special_stage": {
+          "title": "Special Stage Trial",
+          "instruction": "Put all you have learned to the final test!",
+          "cones": "Regular Pacenotes"
+        }
+      },
+      "lesson_basic": "LESSON {number} · BASIC",
+      "lesson_advanced": "LESSON {number} · ADVANCED"
+    },
+    "dial": {
+      "water": "water",
+      "launch": "LAUNCH"
+    },
+    "telemetry": {
+      "tyres": "Tyres °C",
+      "throttle": "Throttle",
+      "brake": "Brake",
+      "handbrake": "Handbrake",
+      "clutch": "Clutch",
+      "steering": "Steering"
+    },
+    "hdr": {
+      "use_hdr": "HDR is off: turn on Use HDR for this display in Windows' Settings, System, Display",
+      "none_offered": "HDR is off: this display or its driver offers no HDR",
+      "no_extended_range": "HDR is off: this display has no extended dynamic range",
+      "turn_on": "HDR is off: the display is not in HDR. Turn HDR on in the desktop's display settings",
+      "needs_wayland": "HDR is off: it needs a Wayland desktop with HDR on in its display settings (KDE Plasma 6, GNOME 48 or later) or gamescope, and a driver with HDR (a recent Mesa)"
+    },
+    "loading": {
+      "stage": "Loading the stage",
+      "spectators": "Placing the spectators",
+      "physics": "Starting the physics",
+      "car": "Loading the car",
+      "particles": "Loading the particles",
+      "upscaling": "Upscaling textures, {texture} of {total} (once per car and stage)",
+      "preparing": "Preparing the stage",
+      "first_frame": "Drawing the first frame",
+      "reflections": "Baking the reflections",
+      "sound": "Starting the sound"
+    },
+    "demo": {
+      "ride": "Ride with Richard Burns · Enter or A: skip",
+      "demonstration": "Demonstration · Enter or A: skip"
+    },
+    "not_connected": "Not connected: {controllers}",
+    "restart": {
+      "keep_holding": "Keep holding to restart the stage",
+      "hold_it": "Hold it to restart the stage"
+    },
+    "wipers": {
+      "off": "Wipers: off",
+      "intermittent": "Wipers: intermittent",
+      "continuous": "Wipers: continuous",
+      "auto": "Wipers: auto"
+    }
   }
 }

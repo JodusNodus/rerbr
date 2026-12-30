@@ -2,6 +2,7 @@
 
 use crate::scene::{take_damage, Scene};
 use glam::{Mat4, Vec3};
+use rbr_lang::t;
 use rbr_render::camera::{FreeFly, Lens};
 use rbr_render::characters::incar::Crew;
 use rbr_render::characters::scripted::Event;
@@ -316,7 +317,7 @@ fn draw_demo(scene: &mut Scene, renderer: &mut Renderer, ride: bool, car: &rbr_r
 /// The brief's panel stays hidden while the demo plays (the viewer clears the school record before painting it);
 /// at the demo's end, or on Enter, the scene returns to the player's car at the start and the brief shows.
 pub fn demo_hint(ctx: &egui::Context, ride: bool) {
-    let text = if ride { "Ride with Richard Burns · Enter or A: skip" } else { "Demonstration · Enter or A: skip" };
+    let text = if ride { t!("ingame.demo.ride") } else { t!("ingame.demo.demonstration") };
     let at = egui::Pos2::new(ctx.content_rect().center().x, ctx.content_rect().min.y + 96.0);
     hint(ctx, egui::Order::Foreground, at, if ride { 430.0 } else { 340.0 }, text);
 }
@@ -343,7 +344,7 @@ pub fn notice(ctx: &egui::Context, text: &str, share: Option<f32>) {
 pub fn lost_notice(ctx: &egui::Context, names: &str) {
     let screen = ctx.content_rect();
     let at = egui::Pos2::new(screen.center().x, screen.min.y + 40.0);
-    hint(ctx, egui::Order::Tooltip, at, 260.0, &format!("Not connected: {names}"));
+    hint(ctx, egui::Order::Tooltip, at, 260.0, &t!("ingame.not_connected", controllers = names));
 }
 
 /// A line of `text` on a panel centred `at`, `width` wide or as wide as the text needs, in the layers of `order` (the
