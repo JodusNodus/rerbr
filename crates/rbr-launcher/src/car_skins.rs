@@ -15,6 +15,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use rbr_formats::{car_pack, cars, rsf};
+use rbr_lang::t;
 use rbr_render::car::LightPod;
 
 use crate::archive;
@@ -113,12 +114,14 @@ fn heritage(car: &Car) -> bool {
 fn paints(car: &Car, skins: &[Skin]) -> Vec<(Option<String>, String)> {
     let heritage = heritage(car);
     let mut paints = match car.physics {
-        _ if heritage => vec![(None, "Heritage")],
-        Physics::Archive => vec![(None, "Original")],
-        Physics::Pack(_) | Physics::Spec(_) => vec![(None, "Default"), (Some(ORIGINAL), "Original textures")],
+        _ if heritage => vec![(None, t!("cars.skin.heritage"))],
+        Physics::Archive => vec![(None, t!("cars.skin.original"))],
+        Physics::Pack(_) | Physics::Spec(_) => {
+            vec![(None, t!("cars.skin.default")), (Some(ORIGINAL), t!("cars.skin.original_textures"))]
+        }
     };
     let is_stock = |s: &&Skin| heritage && s.name.eq_ignore_ascii_case(STOCK);
-    paints.extend(skins.iter().filter(is_stock).map(|s| (Some(s.name.as_str()), "Stock")));
+    paints.extend(skins.iter().filter(is_stock).map(|s| (Some(s.name.as_str()), t!("cars.skin.stock"))));
     paints.extend(skins.iter().filter(|s| !is_stock(s)).map(|s| (Some(s.name.as_str()), s.name.as_str())));
     paints.into_iter().map(|(choice, name)| (choice.map(str::to_owned), name.to_owned())).collect()
 }
@@ -139,9 +142,9 @@ impl Choice for LightPod {
     }
     fn label(self) -> &'static str {
         match self {
-            LightPod::Auto => "At dusk",
-            LightPod::On => "Always",
-            LightPod::Off => "Never",
+            LightPod::Auto => t!("cars.lamp_pod.dusk"),
+            LightPod::On => t!("cars.lamp_pod.always"),
+            LightPod::Off => t!("cars.lamp_pod.never"),
         }
     }
 }
@@ -201,11 +204,11 @@ impl Skins {
         let (options, names): (Vec<_>, Vec<_>) = paints(car, &installed(&self.home, car)).into_iter().unzip();
         let mut picked = self.offered(car, &options);
         let label = |value| options.iter().position(|o| *o == value).map(|k| names[k].clone()).unwrap_or_default();
-        rows.row("Skin", |ui| {
+        rows.row(t!("cars.skin.label"), |ui| {
             let idle = self.job.is_none();
-            let import = ui.add_enabled(idle, egui::Button::new("Import…"));
-            if import.on_hover_text("A .zip or .7z skin, as RBR Skins Center's").clicked() {
-                if let Some(path) = job::pick_file("Choose a skin archive (.zip or .7z)") {
+            let import = ui.add_enabled(idle, egui::Button::new(t!("cars.skin.import")));
+            if import.on_hover_text(t!("cars.skin.import_tip")).clicked() {
+                if let Some(path) = job::pick_file(t!("cars.skin.choose_archive")) {
                     self.start(PathBuf::from(path), &car.key);
                 }
             }
@@ -219,7 +222,7 @@ impl Skins {
         if let Some((key, result)) = finished {
             self.job = None;
             self.status = Some(result.map(|names| {
-                let text = format!("Imported {}", names.join(", "));
+                let text = t!("cars.skin.imported", names = names.join(", "));
                 self.chosen.extend(names.into_iter().next().map(|first| (key, first)));
                 text
             }));
@@ -239,9 +242,8 @@ impl Skins {
         }
         if self.pod.as_ref().is_some_and(|(_, has)| *has) {
             let options = LightPod::ALL.map(|pod| (pod, pod.label()));
-            let tip = "The pod and extra lamps of every car that has them. The headlight key switches them.";
-            rows.row("Lamp pod", |ui| kit::segmented(ui, "light-pod", &mut self.light_pod, &options))
-                .on_hover_text(tip);
+            rows.row(t!("cars.lamp_pod.label"), |ui| kit::segmented(ui, "light-pod", &mut self.light_pod, &options))
+                .on_hover_text(t!("cars.lamp_pod.tip"));
         }
     }
 
@@ -308,7 +310,7 @@ pub fn import(
 ) -> Result<Vec<String>, Fail> {
     let roots = roots(src);
     if roots.is_empty() {
-        return Err(format!("{}: no textures folder in it", src.name()));
+        return Err(t!("cars.skin.no_textures", name = src.name()));
     }
     let stem = crate::content::stem(&src.name()).to_owned();
     let name_of = |root: &[String]| match (roots.len(), root.last()) {
@@ -318,7 +320,7 @@ pub fn import(
     let mut names: Vec<String> = roots.iter().map(|r| name_of(r)).collect();
     let entries = src.entries();
     let total = entries.iter().filter(|e| roots.iter().any(|r| e.path.starts_with(r))).map(|e| e.size).sum();
-    let mut count = Counter { step: "Importing skin", done: 0, total, report, cancel };
+    let mut count = Counter { step: t!("cars.skin.importing"), done: 0, total, report, cancel };
     count.add(0)?;
     fs::create_dir_all(dest).map_err(with_path(dest))?;
     for (root, name) in roots.iter().zip(&names) {
