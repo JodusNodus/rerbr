@@ -63,16 +63,18 @@ The two runs below use the same car and 41 sessions with the recorded steering u
 on each front corner, 0.5 mm/kN and −0.10°/kN lateral at the hub, damping time constant 20 ms.
 The choice follows the earlier trial at equal wheel loads without moments. These logs informed the choice.
 
-| Yaw error, % | Turns | Rigid mounts | Front bushings |
-| --- | --- | --- | --- |
-| Gentle | 279 | 27.99 | 20.24 |
-| Medium | 711 | 19.27 | 13.58 |
-| Near the limit | 2,591 | 17.86 | 17.39 |
-| Direction change | 432 | 17.92 | 18.08 |
-| Slides | 115 | 53.15 | 52.07 |
-| All but slides | 4,013 | 18.09 | 17.44 |
-| All | 4,128 | 22.76 | 22.09 |
+| Yaw error, % | Turns | Rigid mounts | Front bushings | Days improved |
+| --- | --- | --- | --- | --- |
+| Gentle | 279 | 27.99 | 20.24 | 12/12 |
+| Medium | 711 | 19.27 | 13.58 | 12/14 |
+| Near the limit | 2,591 | 17.86 | 17.39 | 7/14 |
+| Direction change | 432 | 17.92 | 18.08 | 5/14 |
+| Slides | 115 | 53.15 | 52.07 | 9/12 |
+| All but slides | 4,013 | 18.09 | 17.44 | 8/14 |
+| All | 4,128 | 22.76 | 22.09 | 9/14 |
 
+The last column counts days with lower error among days containing that type of turn. Both
+runs use the same turns. The improvement is most consistent in gentle and medium turns.
 Spins fell from 6 to 1, losses of speed from 21 to 7. Extra steering wheel angle at 0.6 g went from
 3.5° to 6.4° against 7.2° measured. At 1.0 g it went from 16.8° to 22.9° against 15.8° measured.
 The trial improves low-load understeer and overstates it at high load. It gives no independent estimate

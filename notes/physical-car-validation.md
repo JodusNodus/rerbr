@@ -521,6 +521,21 @@ A brake force at the patch and a traction force at the hub give different moment
   at 1/720 s. [GT86 track logs](gt86-replay.md#front-bushing-trial) check the handling sensitivity.
   No measured bushing rates were available for the GT86.
 
+### How far a guessed front response carries
+
+On temporary copies of the nine car specs, `handling_probe` with `step-steer 80 0.06` on tarmac
+gave 6.5–10.9% less peak lateral acceleration at the same steering input with the GT86 trial
+front mode. A milder mode gave 1.4–2.3% less. With the gravel variant on the hard pad the respective
+ranges were 6.5–10.4% and 1.4–2.2%. These compare steering response, not maximum available grip.
+No car has a matching measured curve.
+
+The mild trial sets the left wheel's lateral mode to 6.25 MN/m with −2.2 rad/m yaw and a guessed
+20 ms time constant. This gives 0.16 mm and −0.020° per kN applied to the left at the hub.
+[Jing et al., Figs. 9, 11 and 15](https://iopscience.iop.org/article/10.1088/1757-899X/231/1/012186)
+report about 0.16 mm/kN and show why the toe response depends on steering assistance and test conditions.
+The yaw magnitude is within [DYNATUNE's suggested lateral toe range](https://www.dynatune-xl.com/uploads/1/2/6/7/12673370/dynatune-xl_10_step_suspension_design_1.pdf#page=8).
+Both are general references. The mode is a sensitivity test only.
+
 ## Against free bodies on joints (`physics/multibody-check`, 2026-12-27)
 
 `tests/validation_multibody.rs`: the car against itself in maximal coordinates (`tests/joints`): each wheel carrier a free

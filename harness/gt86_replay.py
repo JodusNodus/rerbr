@@ -423,16 +423,22 @@ def bushing_trial(logs, changes):
     for bushings in (False, True):
         out = drive(logs, params, bushings=bushings)
         yaw = [p["yaw_rate"] for p in out]
-        results.append((score(logs, yaw), balance(logs, yaw, [p["lat_g"] for p in out]), stops(out)))
-    (rigid, base, stops_a), (elastic, trial, stops_b) = results
+        # A long session can dominate the pooled error. Compare matched days as well.
+        days = {}
+        for s, y in zip(logs, yaw):
+            days.setdefault(s["id"][:10], []).append((s, y))
+        daily = [score(*zip(*day)) for day in days.values()]
+        results.append((score(logs, yaw), balance(logs, yaw, [p["lat_g"] for p in out]), stops(out), daily))
+    (rigid, base, stops_a, days_a), (elastic, trial, stops_b, days_b) = results
     if not rigid:
         raise SystemExit("No turns to compare in the selected logs.")
     if rigid == elastic:
         raise SystemExit("Identical yaw errors in both runs. Check that the release replay supports bushings.")
-    print(f"{'yaw error, %':18s} {'turns':>6s} {'rigid':>9s} {'bushings':>9s} {'change, pp':>11s}")
+    print(f"{'yaw error, %':18s} {'turns':>6s} {'rigid':>9s} {'bushings':>9s} {'change, pp':>11s}  days improved")
     for kind, (error, count) in rigid.items():
         other = elastic[kind][0]
-        print(f"{kind:18s} {count:6d} {error:9.2f} {other:9.2f} {other - error:+11.2f}")
+        better = [b[kind][0] < a[kind][0] for a, b in zip(days_a, days_b) if kind in a]
+        print(f"{kind:18s} {count:6d} {error:9.2f} {other:9.2f} {other - error:+11.2f}  {sum(better)}/{len(better)}")
     print(f"spins / speed losses    rigid {stops_a[0]} / {stops_a[1]}    bushings {stops_b[0]} / {stops_b[1]}")
     real = balance(logs, [s["yaw"] for s in logs], [s["lat"] for s in logs])
     print(f"{'extra steer, deg':18s} {'real':>6s} {'rigid':>9s} {'bushings':>9s}")
