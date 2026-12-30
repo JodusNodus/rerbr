@@ -60,8 +60,9 @@ engine (`notes/physical-car.md`, "Alignment after slice 2").
   Rally3, Rally3 Evo, Rally4, 208 Rally4, GR Yaris Rally2 3 [Fiesta Rally3], [Fiesta Rally4], [208 Rally4],
   [GR Yaris]); Evo IX N4 cable (Group N keeps the series accelerator cable [FIA 254] 6.1; the road Evo VIII and IX
   share cable MN100169 [Evo cable]); Clio III R3 DBW (inferred: the road Clio 3 RS has a motorised throttle
-  [Clio 3 RS throttle]; nothing public on the R3); Golf II GTI 16V K-Jetronic, fixed stop (inferred from the
-  mechanical injection) [tech-racingcars Golf]; Fiesta R2 NA [Group R], so no anti-lag.
+  [Clio 3 RS throttle], nothing public on the R3). The K-Jetronic Golf II GTI 16V [tech-racingcars Golf]
+  uses a fixed stop as a [competition assumption](part-throttle.md#the-competition-golf). The road KR
+  also controls idle air. Fiesta R2 NA [Group R], so no anti-lag.
 - Rally2 boost 2.5 bar abs with the FIA pop-off valve [FIA 261] ("The maximum boost pressure is 2.5 barA"). Rally3
   and Rally4 have a restrictor (31 and 30 mm) and no boost limit [FIA 260] art. 304, Group N a 33 mm restrictor and
   none [FIA 254] (read 2026-11-10): a class without a rule has no cap, and the calibration's bound for it is 3.5 bar
@@ -315,8 +316,8 @@ with no compressor flow. Calibration cache version 3 discarded fits from the for
   Honda 1.5T 25–43 kPa at 1000–5000 rpm [EPA]), at every speed (inferred: area in proportion
   to the cylinders' flow, as a throttle-aim-by-rpm table). The s_f point uses it.
 - When the fuel returns, the overrun air decays to the idle feed-forward with τ 0.5 s (guess), so no air step.
-- Fixed-stop cars have no DFCO (inferred: carbs and mechanical injection keep fuelling through the idle circuit;
-  the decel cut-off solenoids were for road emissions).
+- Physical couples fixed idle to no overrun fuel cut. This is an assumption. Check for separate
+  idle and overrun valves even on mechanical injection, as on the [road KR](part-throttle.md#the-competition-golf).
 - Limiter, Link's convention: ignition cut 0→100 % from RPMLimit − 200 rpm to RPMLimit, fuel cut from RPMLimit +
   100 [HPA 084], [HPA 171] (Link G4+: 200 rpm control range settling 100–150 rpm under the limit, hard cut +50 to
   +200), so RPMLimit is the cap as NGP and the class rules read it (MoTeC's ramp above the limit [HPA M1 limits] let
