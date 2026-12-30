@@ -325,6 +325,33 @@ torque share is 0.84, 0.69 with anti-lag disabled. Move the model windows by ±1
 spans 0.62–0.91. Timing uncertainty exceeds the differences between release strategies. The stage
 data cannot establish the strategy or whether the throttle channel reports pedal travel or plate angle.
 
+### What a real anti-lag comparison can decide
+
+**A dip alone cannot decide it.** [Urbański, pp. 48, 60–61 and 82–85](https://bip.polsl.pl/nadania_dr/bartlomiej-urbanski/rozprawa-doktorska_b-urbanski_2024-09-30#page=82)
+averaged ten dyno cycles on a Fiesta ST Rally3 engine. Compare the baseline and anti-lag alone,
+with the electric compressor off. At 2 s **into the cycle** torque was 206 and 276 N·m respectively,
+both peaking at 320 (table 27). At about 1.56 and 1.77 s the orange curves in figures 33–34 give
+roughly 283 → 249 N·m as manifold pressure **rises** from 205 to 220 kPa. In our
+[slow Fabia pickup](#picking-up-the-pedal-in-our-cars) pressure **falls** through the dip.
+The dyno cycle approximates figure 14's rapid opening to full throttle and 3000–5000 rpm rise.
+It gives no paired pedal and plate trace through a partial lift.
+
+**Keep the engine map in the comparison.** The [2021 Fabia evo manual, pp. 20, 49 and 52–53](https://www.scribd.com/document/695366440/EVO-User-Manual)
+lists sensors for both pressures and turbo speed. In stage mode MAP SW 1 disables anti-lag and
+2–5 increase its strength. Hold the separate boost setting fixed. Road mode also changes the pedal
+map, fuelling and boost. Check for changes even within stage mode. On the
+[i20 N Rally2, pp. 62 and 90](https://hyundairacingparts.com/wp-content/uploads/2026/01/User-Manual-v4-v2-i20n-Rally2.pdf#page=63)
+maps 2 and 3 share the stated pedal and cut-off settings with anti-lag off and gentle respectively.
+Maps 4 and 5 also change both settings.
+
+**Airflow and delivered torque can be controlled separately.**
+[MoTeC GPRP Pro, pp. 59–62](https://assets.motec.com.au/strapi/GPRP_Pro_Setup_and_Tuning_Guide_V1_4_309021de69.pdf#page=60)
+can keep enough air flowing for a quick return to power while using cut and ignition timing to
+follow pedal demand. [MoTeC GPRP-DI Pro 01.06.1182](https://moteconline.motec.com.au/package/ViewVariant?PackageVariantId=3514&ShowReleaseNotes=False&version=01.06.1182)
+can retain more reserve on a short partial lift than on a full lift. This is a strategy to test.
+The [Fabia uses Magneti Marelli](https://cdn.skoda-storyboard.com/2019/12/05_Press_Kit_SKODA_Motorsport_SKODA_FABIA_R5_EVO.pdf#page=2).
+Its release map remains unknown.
+
 ## Two controlled checks
 
 **Anti-lag release.** From the same half-second lift, compare 9.99 and 10.01% pedal. At 6000 rpm the
@@ -523,9 +550,10 @@ Files share roads and drivers. The lightest bin is too small to settle the 10% t
 
 ## What to resolve first
 
-1. On our Fabia measure the handover from anti-lag to normal spark and airflow. Compare both pedal
-   rates with plate, boost, manifold pressure and acceleration through 10–20%. On the Saxo and Sierra
-   check how quickly fuel returns. A smooth steady map cannot settle either transient.
+1. For the [Fabia comparison](#what-a-real-anti-lag-comparison-can-decide), match full and partial
+   lifts by initial load, rpm, duration and gear. Check engine braking during the lift and the first
+   200 ms of pickup together. For slow openings through 10–20%, compare pedal, plate, both pressures,
+   spark, cut and acceleration on the same clock. On the Saxo and Sierra check how quickly fuel returns.
 2. Make the turbo fit insensitive to sampling and redundant trailing rows. Keep the knot needed for
    interpolation near the limit. Check peak power, part load, spool and braking before adopting a fit.
 3. For each car establish the fitted throttle count, effective area and linkage or ECU mode. A sweep on
