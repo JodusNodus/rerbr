@@ -443,10 +443,12 @@ mod tests {
         let card = |value: &dyn Fn(u8) -> u8| -> Vec<u8> {
             let texels = (-64..64).flat_map(|y| (-64..64).map(move |x| [90, 120, 40, soft(x, y)]));
             let rgba = texels.flat_map(|[r, g, b, a]| [r, g, b, value(a)]).collect();
-            rbr_image::encode(true, 128, 128, rgba)
+            rgba
         };
-        assert_eq!(alpha(&card(&|a| a)), Alpha::Translucent);
-        assert_eq!(alpha(&card(&|a| cut(a, 0.3333))), Alpha::Cutout);
+        assert_eq!(alpha(&rbr_image::encode(true, 128, 128, card(&|a| a))), Alpha::Translucent);
+        assert_eq!(alpha(&rbr_image::encode_cut(128, 128, card(&|a| cut(a, 0.3333)))), Alpha::Cutout);
+        // The bark, in the same master, is solid.
+        assert_eq!(alpha(&rbr_image::encode_cut(128, 128, card(&|_| 255))), Alpha::Opaque);
         // Kept where the game keeps it.
         assert!(cut(86, 0.3333) > 127 && cut(84, 0.3333) < 128);
     }

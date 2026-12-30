@@ -133,13 +133,16 @@ pub fn encode(alpha: bool, width: u32, height: u32, rgba: Vec<u8>) -> Vec<u8> {
 }
 
 /// [`encode`] with alpha, of a picture that is cut out at half of it: leaves, wire. Each level keeps the share of its texels
-/// that passes the cut, so that a crown does not thin away with its distance ([`keep_coverage`]).
+/// that passes the cut, so that a crown does not thin away with its distance ([`keep_coverage`]). A level that does as it is
+/// keeps its alpha: the least that passes would be half clear all over, and a trunk drawn as glass.
 pub fn encode_cut(width: u32, height: u32, rgba: Vec<u8>) -> Vec<u8> {
     const CUT: u8 = 127;
     let share = coverage(&rgba, CUT);
     with_mips(true, width, height, rgba, *b"DXT5", |width, height, rgba| {
         let mut level = rgba.to_vec();
-        keep_coverage(&mut level, share, CUT);
+        if coverage(&level, CUT) != share {
+            keep_coverage(&mut level, share, CUT);
+        }
         compress(texpresso::Format::Bc3, texpresso::Algorithm::RangeFit, width, height, &level)
     })
 }
