@@ -11,8 +11,8 @@ Commands: `rerbr-acr-stages list`, `import VARIANT`, each with `--install` and `
 
 An import writes the same files every time, so two builds can be compared file by file: what is read on several cores is put
 back in the order of the files, and nothing takes its number from a hash map. Tossa's 20 km (22 million drawn and 15 million
-collision triangles) peak at 10.2 GB of memory, a 9 to 13 km stage at about 4. Loading that Tossa stage takes a minute, 10 GB of memory and 6.4 GB
-of video memory; Goesselsberg 21 s, Lebiez - Créquy 13 s (Radeon Navi 44).
+collision triangles) peak at 10.2 GB of memory, a 9 to 13 km stage at about 4. That stage takes 6.4 GB of video memory.
+Loading times are below under [Loading](#loading).
 
 ## Install and mods
 
@@ -202,6 +202,13 @@ its programs.
 - Not drawn: tapes and their poles, stakes, the worn strip on the inside of bends, TV cameras, the start funnel, the service park. The
   road's coordinates stretch in tight bends.
 - Lousã's terrain data is DGT lidar, CC BY 4.0. Its credits ask players not to pass on the built files.
+
+## Loading
+
+- The levels place their own grass, so `settings.ini` asks for none of ours (`[ReRbrGrass]` `whole_track=1` with no material marked,
+  `notes/btb.md`). Ours covered the bare soil along the road and its field over 5.7 million ground triangles took 8.4 s to build.
+- Camiers - Longvilliers at `ultra`, 1920x1080, with the picture (Radeon Navi 44): 28.9 s and 7.2 GB before, 21.0 s and 5.0 GB with the
+  meshes read as flat lists, 11.5 s and 3.7 GB without our grass too. A frame's drawing went from 6.0 to 5.4 ms.
 
 ## Known gaps
 

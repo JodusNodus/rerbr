@@ -24,7 +24,10 @@ pub fn is_reverse(folder: &std::path::Path) -> bool {
 }
 
 /// The sun over the stage late on a summer morning and the renderer's own air; the levels lie with north at the stage's +z.
-const SETTINGS_INI: &str = "[SETTINGS]\nsunDirection=-0.30,-0.75,0.59\n\n[ReRbrAir]\nmist=0\nnorth=0, 0, 1\n";
+/// The levels place their own grass, so the renderer adds none: with `whole_track` it grows only on materials marked for
+/// it, and none are.
+const SETTINGS_INI: &str = "[SETTINGS]\nsunDirection=-0.30,-0.75,0.59\n\n[ReRbrAir]\nmist=0\nnorth=0, 0, 1\n\n\
+    [ReRbrGrass]\nwhole_track=1\n";
 
 pub struct Options {
     /// The stage folder's name; [`default_name`] when `None`.
