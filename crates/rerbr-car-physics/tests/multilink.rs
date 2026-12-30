@@ -7,20 +7,12 @@ use crate::wishbone::wishbones;
 use glam::Vec3;
 use rbr_car_spec::car::Car as SpecCar;
 use rbr_car_spec::parts::{AxleGeometry, SuspensionKind};
-use rbr_car_spec::TrackRod;
 use rerbr_car_physics::kinematics::Source;
 use rerbr_car_physics::{build, Effects};
 
-pub(crate) fn on_arms(g: &AxleGeometry) -> [TrackRod; 5] {
-    let (h, upper, _) = g.wishbone().unwrap();
-    let [a, b] = h.lower_pivots.map(|inner| TrackRod { inner, outer: h.lower_ball_joint });
-    let [c, d] = upper.pivots.map(|inner| TrackRod { inner, outer: upper.ball_joint });
-    [a, b, c, d, h.track_rod]
-}
-
 fn links(front: bool) -> AxleGeometry {
     let mut axle = wishbones(front);
-    axle.wheel_links = Some(on_arms(&axle));
+    axle.wheel_links = axle.wishbone_links();
     axle.hardpoints = None;
     axle.kind = Some(SuspensionKind::MultiLink);
     axle

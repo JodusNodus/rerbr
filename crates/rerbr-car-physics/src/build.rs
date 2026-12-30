@@ -257,6 +257,7 @@ pub fn build_core(spec: &SpecCar, options: BuildOptions, loose: bool) -> Result<
         let bump_damping = at_wheel(corner.bump_damping, defaults::BUMP_DAMPING);
         let rebound_damping = at_wheel(corner.rebound_damping, defaults::REBOUND_DAMPING);
         let mut corner = Corner {
+            bushing: None,
             spring_base: if kin.source == Source::LiveAxle { spring_base } else { 1.0 },
             kin,
             side: if i % 2 == 0 { 1.0 } else { -1.0 },
@@ -374,6 +375,17 @@ pub fn build_core(spec: &SpecCar, options: BuildOptions, loose: bool) -> Result<
         handbrake_rear,
         engine_model,
     );
+    for (a, g) in spec.axle_geometry.iter().enumerate() {
+        if g.bushings.is_none() {
+            continue;
+        }
+        let i = 2 * a;
+        let centre = wheel_at_rest(spec, i, DVec3::ZERO).map(|(centre, _)| centre);
+        let corners = [car.corner(i), car.corner(i + 1)];
+        let preload = corners.map(|c| sprung_weight(spec, i, mass, c.unsprung_mass));
+        car.bushings[a] = crate::compliance::Axle::build(g, centre, corners, preload)
+            .map_err(|why| format!("axle_geometry[{a}].bushings: {why}"))?;
+    }
     car.unlike_stated = unlike;
     Ok(car)
 }

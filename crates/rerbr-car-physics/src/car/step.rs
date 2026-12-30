@@ -56,6 +56,14 @@ impl Car {
             travels: std::array::from_fn(|i| self.wheels[i].travel),
         };
 
+        // As with traction in the hub solve, use the last step's forces. The tyre carries
+        // history and must be stepped exactly once even when the mount moves.
+        for (pair, model) in self.corners.chunks_exact_mut(2).zip(&mut self.bushings) {
+            if let Some(model) = model {
+                model.advance(dt, pair, &mut self.resets.hubs);
+            }
+        }
+
         // The ground under each hub (one plane for the step), a hub with no state yet put under it, then the hubs'
         // travel stepped with the tyres' vertical forces, and the corners read at the new travel.
         let mut obstacles = std::mem::take(&mut self.obstacles);
@@ -237,7 +245,11 @@ impl Car {
         let n = probe.normal;
         let arm = probe.centre_world + -n * self.wheels[i].loaded_radius;
         let moves = probe.contact_velocity(r, probes[i ^ 1].rate, self.wheels[i].loaded_radius);
-        let v_contact = self.vel_cg + open.omega.cross(arm) + moves;
+        let mut v_contact = self.vel_cg + open.omega.cross(arm) + moves;
+        if let Some(b) = &self.corners[i].bushing {
+            let turn = b.wheel_turn(probe.pose.spin_axis);
+            v_contact += *r * b.velocity.translation + (*r * turn).cross(-n * self.wheels[i].loaded_radius);
+        }
         if hub.rim > 0.0 {
             self.wheels[i].rim = RimRead {
                 load: hub.rim.min(hub.tyre),
@@ -408,8 +420,11 @@ impl Car {
             let c = &self.corners[i];
             let old_arg = self.kin_arg(i, open.rack_prev, |j| open.travels[j]);
             let new_arg = self.kin_arg(i, open.rack, |j| self.wheels[j].travel);
-            let old_axis = c.kin.at(open.travels[i], old_arg).spin_axis * c.side;
-            let new_axis = c.kin.at(self.wheels[i].travel, new_arg).spin_axis * c.side;
+            let mut old_axis = c.kin.at(open.travels[i], old_arg).spin_axis * c.side;
+            if let Some(b) = &c.bushing {
+                old_axis = b.previous_turn * old_axis;
+            }
+            let new_axis = c.pose(self.wheels[i].travel, new_arg).spin_axis * c.side;
             let h0 = old_axis * spins[i] * c.wheel_inertia;
             let h1 = new_axis * next_spins[i] * c.wheel_inertia;
             // Exact rack and travel endpoints in the body frame, plus the gyroscopic
@@ -438,7 +453,7 @@ impl Car {
     /// The force on the sprung body and its torque about the sprung centre, world: its weight, what the hubs pass on and
     /// the air's.
     fn body_loads(
-        &self,
+        &mut self,
         open: &Opening,
         probes: &[Probe; 4],
         hubs: &[HubStep; 4],
@@ -463,7 +478,7 @@ impl Car {
             // the mean velocity with the carrier, using the same rigid acceleration
             // as advance_hubs. No axis is assumed to be world vertical.
             let v0 = *r * hub.opening;
-            let v1 = probes[i].hub_velocity(r, probes[i ^ 1].rate);
+            let v1 = probes[i].hub_velocity(r, probes[i ^ 1].rate) + *r * self.corners[i].hub_motion();
             let acceleration = self.acc
                 + self.alpha_world.cross(arm)
                 + open.omega.cross(open.omega.cross(arm) + v0 + v1)
@@ -473,6 +488,26 @@ impl Car {
             torque += arm.cross(reaction);
             // The aligning moment about the ground normal (through the contact).
             torque += n * contact.tyre.moment_up;
+            if let Some(model) = &mut self.bushings[i / 2] {
+                // Use the hub balance above, relative to static alignment. The next implicit
+                // mount solve supplies its own inertia, so remove that part of the reaction.
+                let c = &self.corners[i];
+                let b = c.bushing.as_ref().unwrap();
+                let inertia = (b.velocity.translation - b.opening) * (c.unsprung_mass / open.dt);
+                let force = r.transpose() * (f + ahead + hub.struck.force + reaction) + inertia
+                    - Vec3::Z * model.preload[i % 2];
+                // The bearing frees spin. Only the caliper and a live axle's drive reaction
+                // transmit spin-axis torque. The live axle also carries the propeller shaft.
+                let axle = probes[i].pose.spin_axis * c.side;
+                let moment = (-n * self.wheels[i].loaded_radius).cross(contact.tangential())
+                    + n * contact.tyre.moment_up
+                    + hub.struck.on_hub;
+                let moment = r.transpose() * moment;
+                let carried = self.drive_state.brake_torque()[i] - self.axle_drive[i];
+                let moment = moment + axle * (carried - axle.dot(moment))
+                    - Vec3::X * (self.axle_drive[i] / self.driveline.final_drive);
+                model.loads[i % 2] = Load { force, moment };
+            }
         }
         let init = |i: usize| self.corners[i].kin.at(0.0, 0.0).centre;
         let axle_points = [(init(0) + init(1)) * 0.5 - self.cg_iso, (init(2) + init(3)) * 0.5 - self.cg_iso];
