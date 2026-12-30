@@ -30,7 +30,7 @@ use rbr_input::shifter::Shifting;
 use rbr_input::soft_lock::SoftLock;
 use rbr_input::wheel_rotation::{self, Wheel};
 use rbr_lang::t;
-use rbr_render::hud::ffb_page::SMOOTHING_HELP;
+use rbr_render::hud::ffb_page::smoothing_help;
 use winit::keyboard::KeyCode;
 
 use crate::catalog::Car;
@@ -138,7 +138,7 @@ fn ffb_ui(rows: &mut Rows, ffb: &mut ffb::Options, settings: &Path, read_only: b
                     off if off == "off" || off == t!("controls.smoothing_off") => Some(0.0),
                     ms => ms.parse().ok(),
                 });
-            if ui.add(smoothing).on_hover_text(SMOOTHING_HELP).changed() && !read_only {
+            if ui.add(smoothing).on_hover_text(smoothing_help()).changed() && !read_only {
                 write_ffb(settings, "smoothing", &ffb.smoothing.to_string());
             }
         });

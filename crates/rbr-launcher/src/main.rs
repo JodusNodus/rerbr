@@ -793,7 +793,7 @@ impl Form {
     /// Why NGP 7 can't drive: it is not installed, or what is wrong with its DLL.
     fn find_ngp_problem(&self) -> Option<String> {
         match self.ngp_revision {
-            None => Some("Not installed.".into()),
+            None => Some(rbr_lang::t!("window.ngp_not_installed").into()),
             Some(_) => self.ngp_dll.problem(&self.data, &self.game_root()),
         }
     }

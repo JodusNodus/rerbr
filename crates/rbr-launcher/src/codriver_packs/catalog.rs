@@ -8,6 +8,8 @@
 //! (`language/*/…/corners/strings.ini`), so a pack ships one install per style. Each pack's [`Calls`] are read from
 //! its downloads as `choices` reads an added one; packs not read (an installer, loose files, no texts) have none.
 
+use rbr_lang::t;
+
 /// A pack on the list: its title, who made it, the language, its calls in a few words, its page, its voice folders
 /// and its call styles.
 #[derive(Debug)]
@@ -16,7 +18,7 @@ pub struct Pack {
     pub by: &'static str,
     pub language: &'static str,
     /// The styles it comes in, in a few words.
-    pub calls: &'static str,
+    pub calls: fn() -> &'static str,
     /// Where its download is: the author's page, video or file.
     pub page: &'static str,
     pub voices: &'static [Voice],
@@ -59,7 +61,7 @@ pub static PACKS: &[Pack] = &[
         title: "Picure Chinese V3",
         by: "Picure",
         language: "Chinese",
-        calls: "Hairpin, 1 to 7, direction first",
+        calls: || t!("codriver.packs.picure"),
         page: "https://drive.google.com/file/d/1V10N1SFrJPPvdTVfa0Hq9st6vi2hNtCr/view",
         voices: &[voice("Picure-V3", "Picure")],
         styles: &[calls("Hairpin, 1, 2, 3, 4, 5, 6, 7", "Left 6")],
@@ -68,8 +70,7 @@ pub static PACKS: &[Pack] = &[
         title: "TTR RBR Navigátor V3",
         by: "JackCzech & JordanT106",
         language: "Czech",
-        calls: "Numbers and words, several scales; one voice and two synthetic ones. Installers (.exe) only: \
-                extract one, then add the folder",
+        calls: || t!("codriver.packs.ttr"),
         page: "https://drive.google.com/drive/folders/1Z6fui3FldD288XjFUs2R492hkB_k7PJF",
         voices: &[voice("JackCzech", "JackCzech")],
         styles: &[],
@@ -78,7 +79,7 @@ pub static PACKS: &[Pack] = &[
         title: "Darren V3",
         by: "Darren Blythe",
         language: "English",
-        calls: "Numeric A, number first",
+        calls: || t!("codriver.packs.numeric_a_number_first"),
         page: "https://drive.google.com/file/d/1F7e3Vn4Rogkh33F-jMXwNUI7SEHoJziX/view",
         voices: &[voice("Darren V3", "Darren")],
         styles: &[calls("HP, 1, 2, 3, 4, 5, 6, Flat", "6 Left")],
@@ -87,7 +88,7 @@ pub static PACKS: &[Pack] = &[
         title: "DDFRacer co-driver for V3",
         by: "DDFRacer",
         language: "English",
-        calls: "Numeric A and B",
+        calls: || t!("codriver.packs.numeric_a_and_b"),
         page: "https://drive.google.com/file/d/1ZoDZLfnevupS-ohbOun-X5godHQBpLhA/view",
         voices: &[voice("DDFV3_2", "DDFRacer")],
         styles: &[calls("HP, 1, 2, 3, 4, 5, 6, Flat", "6 Left"), calls("HP, 1, Square, 2, 3, 4, 5, 6", "5 Left")],
@@ -96,7 +97,7 @@ pub static PACKS: &[Pack] = &[
         title: "Janne Laahanen V3",
         by: "Janne Laahanen",
         language: "English",
-        calls: "Numeric A to H, Hybrid A to H and Descriptive, number or direction first, each also simple",
+        calls: || t!("codriver.packs.laahanen_english"),
         page: "https://drive.google.com/file/d/1ncS9fzM7rwuNoKzNWEIqE8wSEyasM_-X/view",
         voices: &[voice("Janne Laahanen En*", "Janne Laahanen")],
         styles: &[
@@ -148,7 +149,7 @@ pub static PACKS: &[Pack] = &[
         title: "Nicky Grist V3",
         by: "benofficial2",
         language: "English",
-        calls: "Numeric A or B, a download each",
+        calls: || t!("codriver.packs.numeric_a_or_b"),
         page: "https://youtu.be/OvbvRu2pFSY",
         voices: &[voice("NickyGristV3 (benofficial2)", "Nicky Grist")],
         styles: &[calls("HP, 1, 2, 3, 4, 5, 6, Flat", "6 Left"), calls("HP, 1, Square, 2, 3, 4, 5, 6", "5 Left")],
@@ -157,7 +158,7 @@ pub static PACKS: &[Pack] = &[
         title: "Rita Fullon V3",
         by: "benofficial2",
         language: "English",
-        calls: "Numeric A or B, a download each",
+        calls: || t!("codriver.packs.numeric_a_or_b"),
         page: "https://www.youtube.com/watch?v=JdH9ryF8gwg",
         voices: &[voice("RitaFullonV3 (benofficial2)", "Rita Fullon")],
         styles: &[calls("HP, 1, 2, 3, 4, 5, 6, Flat", "6 Left"), calls("HP, 1, Square, 2, 3, 4, 5, 6", "5 Left")],
@@ -166,7 +167,7 @@ pub static PACKS: &[Pack] = &[
         title: "Robert Star V3",
         by: "benofficial2",
         language: "English",
-        calls: "Numeric A or B, a download each",
+        calls: || t!("codriver.packs.numeric_a_or_b"),
         page: "https://youtu.be/XaxLWx2_r2g",
         voices: &[voice("RobertStarV3 (benofficial2)", "Robert Star")],
         styles: &[calls("HP, 1, 2, 3, 4, 5, 6, Flat", "6 Left"), calls("HP, 1, Square, 2, 3, 4, 5, 6", "5 Left")],
@@ -175,7 +176,7 @@ pub static PACKS: &[Pack] = &[
         title: "Janne Laahanen V3",
         by: "Janne Laahanen",
         language: "Finnish",
-        calls: "Numeric A to H, Hybrid A to H and Descriptive A and B, each also simple",
+        calls: || t!("codriver.packs.laahanen_finnish"),
         page: "https://drive.google.com/file/d/1MP_-p6dLBseavlbLTrgeF7akxyewz2SL/view",
         voices: &[voice("Janne Laahanen Fi*", "Janne Laahanen")],
         styles: &[
@@ -215,7 +216,7 @@ pub static PACKS: &[Pack] = &[
         title: "Julie Gaudin V3",
         by: "benofficial2",
         language: "French",
-        calls: "Numeric A or B, a download each",
+        calls: || t!("codriver.packs.numeric_a_or_b"),
         page: "https://youtu.be/X8zEZgKDNqY",
         voices: &[voice("JulieGaudinV3 (benofficial2)", "Julie Gaudin")],
         styles: &[
@@ -227,7 +228,7 @@ pub static PACKS: &[Pack] = &[
         title: "Pierre Dufond V3",
         by: "benofficial2",
         language: "French",
-        calls: "Numeric A or B, a download each",
+        calls: || t!("codriver.packs.numeric_a_or_b"),
         page: "https://www.youtube.com/watch?v=FMBgB8516n8",
         voices: &[voice("PierreDufondV3 (benofficial2)", "Pierre Dufond")],
         styles: &[
@@ -239,7 +240,7 @@ pub static PACKS: &[Pack] = &[
         title: "Anna Keller",
         by: "Smo",
         language: "German",
-        calls: "Three voices: Voll, 6 to 3, 90, 1, Kehre, Spitz, direction first",
+        calls: || t!("codriver.packs.keller"),
         page: "https://github.com/Smo-RBR/RBR-Janne-V3-Beifahrer",
         voices: &[
             voice("Anna Keller", "Anna Keller"),
@@ -252,7 +253,7 @@ pub static PACKS: &[Pack] = &[
         title: "Beppe IA V3",
         by: "Bisto & L'Ema",
         language: "Italian",
-        calls: "6 to 1 and tornante, direction first",
+        calls: || t!("codriver.packs.beppe"),
         page: "https://drive.google.com/file/d/1Qmz5o5Q5l6upjceLcyRZO-d5BlTB7aWo/view",
         voices: &[voice("Beppe IA", "Beppe")],
         styles: &[calls("Tornantino, 1, 2, 3, 4, 5, 6, Accenno", "Sinistra 6")],
@@ -261,7 +262,7 @@ pub static PACKS: &[Pack] = &[
         title: "Paolo Lombardi V3",
         by: "Paolo Lombardi",
         language: "Italian",
-        calls: "Numbers",
+        calls: || t!("codriver.packs.numbers"),
         page: "https://mega.nz/file/4mABHTIS#uJtS02TmmcJgu2dCgMK5GVqLLe8-HN6WjiTZti9_0JE",
         voices: &[],
         styles: &[],
@@ -270,7 +271,7 @@ pub static PACKS: &[Pack] = &[
         title: "Persian Co-Driver",
         by: "ruhollahkuhsar",
         language: "Persian",
-        calls: "Numeric A or B, number or direction first, each also simple",
+        calls: || t!("codriver.packs.persian"),
         page: "https://drive.google.com/file/d/1k7vUKtWj6ae58tME78mvnHKVFrnuf-cO/view",
         voices: &[voice("R Kuhsar *", "R. Kuhsar")],
         styles: &[
@@ -288,7 +289,7 @@ pub static PACKS: &[Pack] = &[
         title: "Hugo Mendonça V3",
         by: "benofficial2",
         language: "Portuguese",
-        calls: "Numeric A or B, a download each, also with \"topo\" for crests",
+        calls: || t!("codriver.packs.mendonca"),
         page: "https://youtu.be/HaWkt-WA3fo",
         voices: &[voice("HugoMendoncaV3 (benofficial2)", "Hugo Mendonça")],
         styles: &[
@@ -300,7 +301,7 @@ pub static PACKS: &[Pack] = &[
         title: "Hrenovalke V3",
         by: "Hrenovalke",
         language: "Russian",
-        calls: "Numeric A, number first. A folder of loose files: download it whole",
+        calls: || t!("codriver.packs.hrenovalke"),
         page: "https://drive.google.com/drive/folders/1Q1xtVqRh8oxZkttVOrzJ1coJYw99d1y4",
         voices: &[voice("hrenovalke", "Hrenovalke")],
         styles: &[],
@@ -309,7 +310,7 @@ pub static PACKS: &[Pack] = &[
         title: "SpaCry V3",
         by: "Cestomano",
         language: "Spanish",
-        calls: "Hybrid B Simple, synthetic voices",
+        calls: || t!("codriver.packs.spacry"),
         page: "https://www.cestomano.com/spacry",
         voices: &[voice("spacry", "SpaCry")],
         styles: &[],

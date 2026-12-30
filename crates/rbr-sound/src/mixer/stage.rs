@@ -5,6 +5,7 @@
 //! and above from below too. The filters are a dummy head's (SADIE II's KU 100, `sounds/CREDITS.md`), built by
 //! `scripts/make-hrtf.py`.
 
+use rbr_lang::t;
 use std::sync::Arc;
 
 use super::voices::{balance, interpolate};
@@ -25,8 +26,8 @@ impl Listening {
     /// As the player reads it.
     pub fn label(self) -> &'static str {
         match self {
-            Listening::Speakers => "Speakers",
-            Listening::Headphones => "Headphones",
+            Listening::Speakers => t!("sound.speakers"),
+            Listening::Headphones => t!("sound.headphones"),
         }
     }
 

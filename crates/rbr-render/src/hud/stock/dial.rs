@@ -5,6 +5,7 @@
 //! [`Part::Inputs`].
 
 use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Vec2};
+use rbr_lang::t;
 use rbr_recording::car::Launch;
 
 use super::{figure, ACCENT, AHEAD, DIM, EMPTY, LAMP_ON, MARGIN, PANEL, RADIUS, TEXT};
@@ -77,7 +78,7 @@ fn readouts(painter: &Painter, centre: Pos2, r: &Readout) {
     small(at + Vec2::new(0.0, 20.0), unit);
     let s = &r.state;
     let gauges = [
-        (-37.0, s.water.map(|w| format!("{w:.0}°")), "water"),
+        (-37.0, s.water.map(|w| format!("{w:.0}°")), t!("ingame.dial.water")),
         (37.0, s.boost.filter(|b| *b > 0.0).map(|b| format!("{:.1}", b / 100_000.0)), "bar"),
     ];
     for (x, value, name) in gauges {
@@ -103,7 +104,7 @@ fn launch_light(painter: &Painter, centre: Pos2, launch: Launch) {
             Color32::BLACK
         }
     };
-    painter.text(badge.center(), Align2::CENTER_CENTER, "LAUNCH", FontId::new(11.0, semibold()), ink);
+    painter.text(badge.center(), Align2::CENTER_CENTER, t!("ingame.dial.launch"), FontId::new(11.0, semibold()), ink);
 }
 
 /// The pedal arcs, each filling its quarter from the bottom up, and the steering bar.

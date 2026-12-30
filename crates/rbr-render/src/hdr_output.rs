@@ -10,6 +10,7 @@
 use crate::gpu_util::{self, CLEAR, UNIFORM};
 use crate::present::HDR_FORMAT;
 use crate::renderer::TEXTURE;
+use rbr_lang::t;
 
 const SHADER: &str = include_str!("hdr_output.wgsl");
 #[cfg(test)]
@@ -98,17 +99,16 @@ pub fn choose(
 fn unavailable(off: bool) -> &'static str {
     if cfg!(target_os = "windows") {
         if off {
-            "HDR is off: turn on Use HDR for this display in Windows' Settings, System, Display"
+            t!("ingame.hdr.use_hdr")
         } else {
-            "HDR is off: this display or its driver offers no HDR"
+            t!("ingame.hdr.none_offered")
         }
     } else if cfg!(target_os = "macos") {
-        "HDR is off: this display has no extended dynamic range"
+        t!("ingame.hdr.no_extended_range")
     } else if off {
-        "HDR is off: the display is not in HDR. Turn HDR on in the desktop's display settings"
+        t!("ingame.hdr.turn_on")
     } else {
-        "HDR is off: it needs a Wayland desktop with HDR on in its display settings (KDE Plasma 6, GNOME 48 or \
-         later) or gamescope, and a driver with HDR (a recent Mesa)"
+        t!("ingame.hdr.needs_wayland")
     }
 }
 

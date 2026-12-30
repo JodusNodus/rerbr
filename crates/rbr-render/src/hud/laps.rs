@@ -3,6 +3,7 @@
 //! against the best lap's, the last lap and the best, in place of the race clock, its split rows and the stage's
 //! progress bar (`stock`).
 
+use rbr_lang::t;
 use rbr_recording::laps::Laps;
 
 use super::{clock_label, time_label};
@@ -37,9 +38,9 @@ pub fn clock(laps: &Laps) -> Option<LapClock> {
         return None;
     }
     let title = match (laps.laps, laps.finished) {
-        (_, true) => "Finished".to_owned(),
-        (0, false) => format!("Lap {}", laps.lap),
-        (n, false) => format!("Lap {} / {n}", laps.lap),
+        (_, true) => t!("ingame.laps.finished").to_owned(),
+        (0, false) => t!("ingame.laps.lap", lap = laps.lap),
+        (n, false) => t!("ingame.laps.lap_of", lap = laps.lap, laps = n),
     };
     // Once finished the time shown is the last lap's.
     let time = if laps.finished { clock_label(f64::from(laps.last)) } else { clock_label(f64::from(laps.elapsed)) };
@@ -51,9 +52,9 @@ pub fn clock(laps: &Laps) -> Option<LapClock> {
             let tone = if delta <= 0.0 { Tone::Ahead } else { Tone::Behind };
             values.insert(0, (format!("{delta:+.2}"), tone));
         }
-        rows.push(Row { name: format!("Sector {}", index + 1), values });
+        rows.push(Row { name: t!("ingame.laps.sector", number = index + 1), values });
     }
-    for (name, time) in [("Last lap", laps.last), ("Best lap", laps.best)] {
+    for (name, time) in [(t!("ingame.laps.last"), laps.last), (t!("ingame.laps.best"), laps.best)] {
         if time > 0.0 {
             rows.push(Row { name: name.to_owned(), values: vec![(time_label(f64::from(time)), Tone::Normal)] });
         }

@@ -19,6 +19,7 @@ use crate::job::{Counter, Job, Progress, Report, Temp};
 use crate::pages::{GOOD, WARN};
 use crate::Form;
 use rbr_formats::rbz;
+use rbr_lang::t;
 use rbr_render::upscale::{self, BINARY, MODEL};
 
 type Fail = String;
@@ -75,19 +76,19 @@ fn check(path: &Path, sha256: &str) -> Result<(), Fail> {
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     let bytes = fs::read(path).map_err(|e| format!("{name}: {e}"))?;
     let found = format!("{:x}", Sha256::digest(&bytes));
-    (found == sha256).then_some(()).ok_or_else(|| format!("{name} is not the expected file (SHA-256 {found})"))
+    (found == sha256).then_some(()).ok_or_else(|| t!("graphics.upscaler.not_expected", name = name, sha = found))
 }
 
 /// Downloads the upscaler into the folder `dir`.
 pub fn download(dir: &Path, report: Report<'_>, cancel: &AtomicBool) -> Result<(), Fail> {
-    let release = RELEASE.ok_or("Real-ESRGAN has no upscaler build for this platform")?;
+    let release = RELEASE.ok_or(t!("graphics.upscaler.no_build"))?;
     fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let temp = Temp::create(dir, "downloading")?;
     let agent = gvrc::agent();
     let zip_url = format!("{RELEASE_URL}{}", release.url);
     let model_urls = MODEL_FILES.map(|(ext, _)| format!("{MODEL_URL}{MODEL}.{ext}"));
     let total = std::iter::once(&zip_url).chain(&model_urls).map(|url| gvrc::size_of(&agent, url)).sum();
-    let mut count = Counter { step: "Downloading the upscaler", done: 0, total, report, cancel };
+    let mut count = Counter { step: t!("graphics.upscaler.downloading"), done: 0, total, report, cancel };
     count.add(0)?;
 
     let zip_path = temp.0.join(release.url);
@@ -111,7 +112,7 @@ pub fn download(dir: &Path, report: Report<'_>, cancel: &AtomicBool) -> Result<(
         fs::set_permissions(staged.join(BINARY), fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())?;
     }
 
-    report(&Progress { step: "Installing the upscaler", ..Progress::default() });
+    report(&Progress { step: t!("graphics.upscaler.installing"), ..Progress::default() });
     fs::create_dir_all(dir.join("models")).map_err(|e| e.to_string())?;
     let models = MODEL_FILES.map(|(ext, _)| format!("models/{MODEL}.{ext}"));
     for name in release.files.iter().copied().chain(models.iter().map(String::as_str)) {
@@ -173,7 +174,7 @@ fn pack(cache: &Path, report: Report<'_>, cancel: &AtomicBool) -> Result<u64, Fa
                     let Some((path, size)) = plain.get(next.fetch_add(1, Ordering::Relaxed)) else { break };
                     let _ = upscale::pack(path);
                     let done = done.fetch_add(*size, Ordering::Relaxed) + size;
-                    report(&Progress { step: "Packing the texture cache", done, total, ..Progress::default() });
+                    report(&Progress { step: t!("graphics.upscaler.packing"), done, total, ..Progress::default() });
                 }
             });
         }
@@ -227,21 +228,20 @@ impl Form {
         }
         let Some(size) = cache.size.filter(|&size| size > 0).map(size_text) else { return };
         if !cache.confirm {
-            ui.weak(format!("{size} kept"));
-            let tip = "Deletes the upscaled textures kept for the cars and stages driven so far. The first drive with \
-                       each car and on each stage makes them again";
-            cache.confirm = ui.button("Clear…").on_hover_text(tip).clicked();
+            ui.weak(t!("graphics.upscaler.kept", size = size));
+            let tip = t!("graphics.upscaler.clear_tip");
+            cache.confirm = ui.button(t!("graphics.upscaler.clear")).on_hover_text(tip).clicked();
             return;
         }
-        ui.label(format!("Delete {size}?"));
-        if ui.button("Delete").clicked() {
+        ui.label(t!("graphics.upscaler.delete_size", size = size));
+        if ui.button(t!("graphics.upscaler.delete")).clicked() {
             (cache.confirm, cache.size) = (false, None);
             cache.job = Some(Job::start(move |_, _| match fs::remove_dir_all(&dir) {
                 Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(format!("{}: {e}", dir.display())),
                 _ => Ok(0),
             }));
         }
-        if ui.button("Cancel").clicked() {
+        if ui.button(t!("common.cancel")).clicked() {
             cache.confirm = false;
         }
     }
@@ -250,23 +250,18 @@ impl Form {
     pub fn upscaler_download_ui(&mut self, ui: &mut egui::Ui) {
         let dir = self.upscaler_dir();
         let download = &mut self.upscaler_download;
-        if download.job.is_none() && !download.confirm && ui.button("Download upscaler…").clicked() {
+        if download.job.is_none() && !download.confirm && ui.button(t!("graphics.upscaler.download")).clicked() {
             (download.confirm, download.status) = (true, None);
         }
         if download.confirm {
-            ui.label(format!(
-                "Download the texture upscaler (about 50 MB) into {}? It is Real-ESRGAN's realesrgan-ncnn-vulkan (MIT \
-                 licence, github.com/xinntao/Real-ESRGAN) and its General WDN v3 model (BSD-3 licence), from \
-                 github.com/upscayl/custom-models.",
-                dir.display()
-            ));
+            ui.label(t!("graphics.upscaler.confirm", folder = dir.display()));
             ui.horizontal(|ui| {
-                if ui.button("Download").clicked() {
+                if ui.button(t!("common.download")).clicked() {
                     download.confirm = false;
                     let to = dir.clone();
                     download.job = Some(Job::start(move |report, cancel| self::download(&to, report, cancel)));
                 }
-                if ui.button("Cancel").clicked() {
+                if ui.button(t!("common.cancel")).clicked() {
                     download.confirm = false;
                 }
             });
@@ -275,9 +270,9 @@ impl Form {
             if let Some(result) = ui.horizontal_wrapped(|ui| job.ui(ui)).inner {
                 download.job = None;
                 download.status = Some(match result {
-                    Err(e) if e.ends_with("cancelled") => Err("Cancelled; nothing was kept.".into()),
+                    Err(e) if e.ends_with("cancelled") => Err(t!("graphics.upscaler.cancelled").into()),
                     Err(e) => Err(e),
-                    Ok(()) => Ok("The upscaler is installed.".into()),
+                    Ok(()) => Ok(t!("graphics.upscaler.installed").into()),
                 });
             }
         }

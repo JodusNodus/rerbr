@@ -4,6 +4,7 @@
 
 use rbr_formats::pacenote::notes::{id, Note};
 use rbr_gameplay::markers::flag_word_id;
+use rbr_lang::t;
 
 /// What a symbol shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -48,11 +49,11 @@ impl CardMode {
     }
 
     /// The mode's name for the player.
-    pub const fn label(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
-            CardMode::Off => "Off",
-            CardMode::Card => "Card",
-            CardMode::CardThen => "Card + then",
+            CardMode::Off => t!("common.off"),
+            CardMode::Card => t!("ingame.pace_card.card"),
+            CardMode::CardThen => t!("ingame.pace_card.card_then"),
         }
     }
 }

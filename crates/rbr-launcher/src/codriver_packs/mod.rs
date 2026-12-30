@@ -29,6 +29,7 @@
 use std::path::Path;
 
 use rbr_formats::pacenote::notes;
+use rbr_lang::t;
 
 use crate::command::CodriverMods;
 use crate::Form;
@@ -66,7 +67,7 @@ pub use scan::{
 
 /// A voice source's name: an owned pack's, or the RallySimFans install.
 pub fn source_name(pack: Option<&str>) -> &str {
-    pack.unwrap_or("RallySimFans install")
+    pack.unwrap_or(t!("codriver.rsf_install"))
 }
 impl Form {
     /// Re-reads the owned packs and points the co-driver at the chosen ones: the local voice pack
@@ -130,12 +131,12 @@ impl Form {
         let few = voice.as_deref().filter(|_| self.codriver.on).and_then(|v| self.few_calls(v));
         let mut summary = NotesSummary { stage, ..NotesSummary::default() };
         summary.text = match (self.codriver.on, voice) {
-            (false, _) => "no co-driver, no notes are called".into(),
-            (true, None) => "the built-in co-driver calls the stage's own notes".into(),
+            (false, _) => t!("codriver.summary.off").into(),
+            (true, None) => t!("codriver.summary.built_in").into(),
             (true, Some(voice)) => {
                 // The built-in voice and a catalogued one by their names, others by their folder.
                 let voice = match catalog::find(&voice) {
-                    _ if self.codriver.pack.as_deref() == Some(BUILTIN_PACK) => builtin::NAME.to_owned(),
+                    _ if self.codriver.pack.as_deref() == Some(BUILTIN_PACK) => builtin::label().to_owned(),
                     Some((_, v)) => v.person.to_owned(),
                     None => voice,
                 };
@@ -145,10 +146,9 @@ impl Form {
                 match (pick, count) {
                     (Some(pick), Some(count)) => {
                         summary.file = Some(pick.file);
-                        let s = if count == 1 { "" } else { "s" };
-                        format!("{voice} calls {} ({count} note{s})", pick.label)
+                        t!("codriver.summary.pack_notes", voice = voice, notes = pick.label, count = count)
                     }
-                    _ => format!("{voice} calls the stage's own notes"),
+                    _ => t!("codriver.summary.own_notes", voice = voice),
                 }
             }
         };
@@ -167,16 +167,13 @@ impl Form {
             return None;
         }
         let Some(mods) = &self.codriver_mods else {
-            return self.codriver.pack.as_ref().map(|pack| format!("{pack} is not installed"));
+            return self.codriver.pack.as_ref().map(|pack| t!("codriver.summary.pack_not_installed", name = pack));
         };
         let voice = mods.voice(self.codriver.voice.as_deref())?;
         match self.current_choice() {
-            None if mods.voices.contains(&voice) => Some(format!("{voice} has no take for any call")),
-            None => Some(format!("{voice} is not installed")),
-            Some(c) if !c.fit.good() => Some(format!(
-                "this voice has a take for only {} of {} calls: the rest are skipped",
-                c.fit.have, c.fit.total
-            )),
+            None if mods.voices.contains(&voice) => Some(t!("codriver.summary.no_take", voice = voice)),
+            None => Some(t!("codriver.summary.pack_not_installed", name = voice)),
+            Some(c) if !c.fit.good() => Some(t!("codriver.summary.few_takes", have = c.fit.have, total = c.fit.total)),
             Some(_) => None,
         }
     }
@@ -222,7 +219,7 @@ impl Form {
             rbr_formats::pacenote::codriver::load(&mods.dir, &self.codriver.style, &mods.default_ranges()).ok()?;
         let (have, total) = rbr_formats::pacenote::codriver::coverage(&mods.dir, voice, &calls)?;
         let few = (have as f32) < FEW_CALLS * total as f32;
-        few.then(|| format!("only {have} of {total} calls have a take: this style is made for another voice"))
+        few.then(|| t!("codriver.summary.other_voice", have = have, total = total))
     }
 
     /// The active co-driver plugin: the chosen local pack's folder (the built-in pack's, once it is
