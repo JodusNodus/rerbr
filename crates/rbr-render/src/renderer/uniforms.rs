@@ -21,7 +21,7 @@ pub(super) struct ModeUniform {
     pub(super) alpha_test: u32,
     pub(super) alpha_ref: f32,
     pub(super) mip_bias: f32,
-    /// 1 for an opaque alpha-tested draw ([`cutout`](super::pipelines::cutout)).
+    /// 1 for a cut-out ([`cutout`](super::pipelines::cutout)), including wire that blends in the colour pass.
     pub(super) cutout: u32,
     /// 1 for a lit draw ([`Shade`](crate::stage::Shade)), 2 for lit glass, 3 for a lit lamp's part.
     pub(super) lit: u32,
@@ -59,7 +59,10 @@ pub(super) struct ModeUniform {
     /// for a converted stage's grass ground ([`DrawState::grass`](crate::stage::DrawState::grass), `grass_warmed`).
     pub(super) tint: [f32; 4],
     /// `x` a BTB road's dry sheen roughness, zero for none, `y` its strength ([`crate::stage::Sheen`]).
-    pub(super) sheen: [f32; 4],
+    pub(super) sheen: [f32; 2],
+    /// Inverse wire alpha ([`crate::decals`]), zero on other draws.
+    pub(super) wire_scale: f32,
+    pub(super) padding: f32,
     /// `x` a multilayer material ([`crate::stage::Layers`]): 0 none, 1 details at the world position, 2 at `uv0`, 3 at
     /// `uv1`, 4 more where the weights are the vertex's and not a mask's; `y` its `magicMult`; `z` 1 with DiRT Rally's road
     /// blend, `w` its `DetailBlendScale`; `z` 2 for materials by height (`ReRbrLayerHeight`), `w` the band and `y` the tint
@@ -542,7 +545,7 @@ crate::shader_check::wgsl_layout!(
     the_mode_keeps_the_shaders_layout, crate::renderer::SHADER, "Mode",
     ModeUniform {
         second_texture, alpha_test, alpha_ref, mip_bias, cutout, lit, water, specular, light, fresnel, glow,
-        car, detail, lamp, bank, bump, highlight, tint, sheen, layer, layer_rise, layer_scale, layer_offset, finish
+        car, detail, lamp, bank, bump, highlight, tint, sheen, wire_scale, padding, layer, layer_rise, layer_scale, layer_offset, finish
     }
 );
 

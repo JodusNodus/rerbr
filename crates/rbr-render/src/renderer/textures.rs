@@ -36,6 +36,7 @@ pub(super) struct BindKey {
     /// The near ground ([`DrawState::ground`]): its terrain detail.
     ground: bool,
     pub(super) cutout: bool,
+    pub(super) wire_alpha: Option<std::num::NonZeroU8>,
     pub(super) shade: Option<Shade>,
     /// The water stand-in's draws, which the shader draws as water.
     pub(super) water: bool,
@@ -155,7 +156,8 @@ pub(super) fn bind_key(state: &DrawState, views: &Views) -> BindKey {
         alpha_ref: state.alpha_ref,
         mip_bias: state.mip_bias,
         ground: state.ground,
-        cutout: cutout(state),
+        cutout: cutout(state) || state.wire_alpha.is_some(),
+        wire_alpha: state.wire_alpha,
         shade: state.shade,
         water: state.flowing_water(),
         specular: match state.specular.or(highlight.and_then(|h| h.map)) {
@@ -305,7 +307,9 @@ pub(super) fn bind_group(
             f32::from(u8::from(key.grass)),
             f32::from(u8::from(key.measured)),
         ],
-        sheen: key.sheen.map_or([0.0; 4], |s| [s.roughness, s.strength, 0.0, 0.0]),
+        sheen: key.sheen.map_or([0.0; 2], |s| [s.roughness, s.strength]),
+        wire_scale: key.wire_alpha.map_or(0.0, |a| 255.0 / f32::from(a.get())),
+        padding: 0.0,
         finish: crate::car::finish::finish_uniform(key.shade.as_ref().and_then(|s| s.finish.as_ref())),
         layer: key.layers.map_or([0.0; 4], |(l, _)| {
             let place = match (l.world, l.uv) {

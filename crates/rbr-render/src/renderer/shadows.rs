@@ -179,9 +179,8 @@ pub(super) struct Layers {
 }
 
 impl Casting<'_> {
-    /// Draws `layers`: into the sun's cascades and far and world layers, the stage draws that write
-    /// depth and do not blend, at the level of detail the view from the eye shows, the characters among them, and not
-    /// the car (its own shadow covers it); the same into the headlights' map. Calls `around` with the encoder and each
+    /// Draws the stage's casters ([`casting`]) into the sun's cascades, far and world layers and the headlights'
+    /// map at the level of detail seen from the eye. Calls `around` with the encoder and each
     /// layer's label before (`true`) and after (`false`) it (`--profile` times them).
     pub(super) fn draw(
         &self,
@@ -233,9 +232,8 @@ impl Casting<'_> {
         Box::new(grid.near(low, high).into_iter().map(|i| (i as usize, &self.meshes[i as usize])))
     }
 
-    /// Clears layer `index` of the sun's map and draws into it, through `matrix`, the stage draws that
-    /// write depth (or, the backdrop's, are opaque) and do not blend, at the level of detail seen from `eye` (the
-    /// nearest without one), the characters' among them, and not the car's; the backdrop's moved by `drop`.
+    /// Clears layer `index` of the sun's map and draws the stage's casters ([`casting`]) through `matrix` at
+    /// the level of detail seen from `eye` (the nearest without one), the backdrop's moved by `drop`.
     pub(super) fn draw_layer(
         &self,
         encoder: &mut wgpu::CommandEncoder,
@@ -327,11 +325,12 @@ pub(super) fn cast_box(mesh: &GpuMesh) -> Option<(Vec3, Vec3)> {
 }
 
 /// Whether `draw` of `mesh` casts into the sun's maps where its level of detail shows: those that write depth (or, the
-/// backdrop's, are opaque) and do not blend, not the car's lit ones, the water or the grass (`Lod::Close`).
-fn casting(mesh: &GpuMesh, draw: &GpuDraw) -> bool {
+/// backdrop's, are opaque) and do not blend, plus wire fences that blend only in colour. The car's lit draws,
+/// the water and the grass (`Lod::Close`) are left out.
+pub(super) fn casting(mesh: &GpuMesh, draw: &GpuDraw) -> bool {
+    let opaque = (draw.pipeline.depth_write || mesh.layer == Layer::Sky) && !draw.pipeline.blend;
     draw.lod != Lod::Close
-        && (draw.pipeline.depth_write || mesh.layer == Layer::Sky)
-        && !draw.pipeline.blend
+        && (opaque || draw.bind.wire_alpha.is_some())
         && (draw.bind.shade.is_none() || !mesh.car)
         && !draw.bind.water
 }

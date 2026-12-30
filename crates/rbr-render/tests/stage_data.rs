@@ -311,3 +311,19 @@ fn every_stage_accounts_for_water_and_reflection_items() {
     assert_eq!(reflection_stages, 10, "stages with reflection items");
     assert_eq!(total_water + total_reflection, 141, "surface items overall");
 }
+
+#[test]
+fn the_school_and_cattle_fences_keep_their_wires_between_the_posts() {
+    let Some(maps) = maps_dir() else { return };
+    for (name, wire) in [("track-81_M", "FENCEBIG_TILE.tga"), ("track-61_M", "CATTLE_FENCE_01B.tga")] {
+        let mut stage = stage::load(&maps, name, Selection::default()).unwrap();
+        stage.load_textures(&maps).unwrap();
+        rbr_render::decals::blend_objects(&mut stage);
+        let texture = stage.textures_ending(wire).next().unwrap();
+        let post = stage.textures_ending("FENCE01.tga").next().unwrap();
+        let is_wire =
+            |texture| stage.states().any(|s| s.textures[0] == Some(texture) && s.blend && s.wire_alpha.is_some());
+        assert!(is_wire(texture), "{name} lost its wire");
+        assert!(!is_wire(post), "{name} also blended its posts");
+    }
+}

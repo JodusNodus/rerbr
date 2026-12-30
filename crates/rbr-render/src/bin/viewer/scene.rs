@@ -310,7 +310,7 @@ fn load_scene<'scope, 'env>(
                 let replaced = stage.apply_texture_pack(dir, |_| true);
                 eprintln!("texture pack {}: {replaced} stage textures replaced", dir.display());
             }
-            rbr_render::decals::blend_ground_decals(&mut stage);
+            rbr_render::decals::blend_objects(&mut stage);
             let stage_lamps = rbr_render::stage_lamps::take(&mut stage);
             if !stage_lamps.is_empty() {
                 eprintln!("stage lamps: {}", stage_lamps.len());

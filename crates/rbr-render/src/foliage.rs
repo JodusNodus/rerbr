@@ -56,7 +56,7 @@ const STRUCTURES: [&str; 19] = [
 ];
 
 /// Whether the texture of `file_name` (a path or a name) shows a cut-out structure rather than a plant.
-fn structure(file_name: &str) -> bool {
+pub(crate) fn structure(file_name: &str) -> bool {
     let name = file_name.rsplit(['\\', '/']).next().unwrap_or(file_name).to_ascii_uppercase();
     let stem = name.split('.').next().unwrap_or(&name);
     stem == "NET" || STRUCTURES.iter().any(|word| stem.contains(word))
@@ -163,7 +163,7 @@ pub(crate) fn test_texels(stage: &Stage, texture: TextureRef) -> Option<(usize, 
 }
 
 /// The width and RGBA texels of `texture`'s first level no wider than `widest`, when it is a stage `.dds`.
-fn texels_at(stage: &Stage, texture: TextureRef, widest: u32) -> Option<(usize, Vec<u8>)> {
+pub(crate) fn texels_at(stage: &Stage, texture: TextureRef, widest: u32) -> Option<(usize, Vec<u8>)> {
     let Some(Some(Image::Dds(bytes))) = stage.textures.get(&texture).map(|t| &t.image) else { return None };
     let dds = dds::parse(bytes).ok()?;
     let levels = dds.levels();

@@ -144,7 +144,7 @@ struct Mode {
     alpha_test: u32,
     alpha_ref: f32,
     mip_bias: f32,
-    // 1: an opaque alpha-tested draw (foliage, fences, spectators; `pipelines::cutout`).
+    // 1: a cut-out (foliage, fences, spectators), including wire that blends in colour.
     cutout: u32,
     // 1: lit with `light` and `fresnel` (the car classes' settings), 2: lit glass, whose Fresnel term adds alpha.
     lit: u32,
@@ -183,7 +183,10 @@ struct Mode {
     // surfaces' real reflectance (`stage::DrawState::measured`, `albedo_remap`).
     tint: vec4<f32>,
     // A BTB road's dry sheen: x its roughness, zero for none, y its strength (`stage::Sheen`, `with_sheen`).
-    sheen: vec4<f32>,
+    sheen: vec2<f32>,
+    // The filtered alpha to wire coverage (`decals::wire_alpha`), zero on other draws.
+    wire_scale: f32,
+    padding: f32,
     // A multilayer material (`stage::Layers`, `layered`): x 0 none, 1 details at the world position, 2 at `uv0`, 3 at
     // `uv1`, 4 more where the weights are the vertex's; y magicMult; z how the layers mix (`textures.rs`), w its number.
     layer: vec4<f32>,
@@ -986,19 +989,25 @@ fn shade_stage(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
         return vec4<f32>(fogged(to_linear(surface.rgb), v.world), surface.a);
     }
     let first = textureSampleBias(texture0, texture_sampler, v.uv0, texture_bias());
+    // Cut before shading, also in views without a depth prepass. Wire keeps the cut where it is
+    // resolved. The first two mips are a guess at the transition to subpixel wires.
+    var alpha = first.a;
+    if (ALPHA_TEST && mode.alpha_test != 0u) {
+        if (mode.wire_scale > 0.0) {
+            let fine = select(0.0, 1.0, alpha > mode.alpha_ref);
+            let coverage = min(1.0, alpha * mode.wire_scale);
+            let level = terrain_level(texture0, v.uv0) + texture_bias();
+            alpha = mix(fine, coverage, smoothstep(0.0, 2.0, level));
+            if (alpha == 0.0) { discard; }
+        } else if (alpha <= mode.alpha_ref) {
+            discard;
+        }
+    }
     if (PERF_SHADE == 1.0) {
-        var a = first.a;
-        if (ALPHA_TEST && mode.alpha_test != 0u && a <= mode.alpha_ref) { discard; }
-        return vec4<f32>(v.color.rgb * first.rgb, a);
+        return vec4<f32>(v.color.rgb * first.rgb, alpha);
     }
     // The textures' colour, then lit by the vertex light.
     var surface = first.rgb;
-    var alpha = first.a;
-    // The alpha test before the light: a cut-out texel's fragment is dropped unshaded (the backdrop, the mirrors, the
-    // cubes and the cut-outs past the prepass, where no depth test drops it first). `discard` keeps the derivatives.
-    if (ALPHA_TEST && mode.alpha_test != 0u && alpha <= mode.alpha_ref) {
-        discard;
-    }
     var second = vec4<f32>(0.0);
     if (second_draw()) {
         second = textureSampleBias(texture1, texture_sampler, v.uv1, texture_bias());
