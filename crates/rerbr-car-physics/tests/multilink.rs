@@ -1,5 +1,7 @@
 //! Five rods with distinct ends, and the special case where the two pairs share ball joints.
 
+pub(crate) mod benchmarks;
+
 use crate::common;
 use crate::wishbone::wishbones;
 use glam::Vec3;
@@ -53,7 +55,9 @@ fn multilink_with_shared_ball_joints_recovers_the_wishbone_and_its_kingpin() {
         let k = rods.kinematics(i);
         assert_eq!(k.source, Source::MultiLink);
         for q in [0.0, 0.04, 0.09] {
-            for rack in [-0.04, 0.0, 0.04] {
+            // Compare at shared rack nodes. Between them only the five-link table uses cubic interpolation.
+            let lock = car.steering.rack_travel_at_full_lock().unwrap().abs() as f32;
+            for rack in [-0.75, 0.0, 0.75].map(|fraction| fraction * 1.05 * lock) {
                 let (p, reference) = (k.at(q, rack), arms.kinematics(i).at(q, rack));
                 assert!(p.centre.abs_diff_eq(reference.centre, 2e-6));
                 assert!(p.spin_axis.abs_diff_eq(reference.spin_axis, 2e-6));

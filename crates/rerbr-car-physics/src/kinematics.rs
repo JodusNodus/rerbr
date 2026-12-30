@@ -19,7 +19,8 @@
 //! rack centred and fixes the arm's angle, so steering at a held element lifts or drops the wheel as the kingpin leans.
 //!
 //! Interpolation: cubic Hermite in `q` from each node's centre and `J` (so the `J` read is the exact derivative of the
-//! centre read), linear in `s`; the axes linearly, renormalised.
+//! centre read). Linear in rack and axis direction except on multilinks, where the moving steering axis
+//! needs cubic rack interpolation and the camber rate uses Hermite in travel. Axes are renormalised.
 
 mod multilink;
 pub use multilink::MultiLinkPoints;
@@ -576,7 +577,7 @@ impl Kinematics {
         axis: Option<SteerAxis>,
     ) -> Kinematics {
         let (q0, dq, nq) = grid(q_range);
-        let (s0, ds, ns) = rack_grid(rack_full, steered);
+        let (s0, ds, ns) = rack_grid(rack_full, steered, RACK_NODES);
         let mut nodes = Vec::with_capacity(nq * ns);
         let up = DVec3::Z;
         let (centre, spin0) = (centre.as_dvec3(), spin_axis.as_dvec3());
@@ -965,7 +966,9 @@ impl Kinematics {
             _ => f64::INFINITY,
         };
         let (q0, dq, nq) = grid(q_range);
-        let (s0, ds, ns) = rack_grid(rack_full, steered);
+        // A moving steering axis can change the inner wheel's leverage sharply near lock.
+        let steps = if matches!(recipe.points, Points::MultiLink(_)) { 3 * RACK_NODES } else { RACK_NODES };
+        let (s0, ds, ns) = rack_grid(rack_full, steered, steps);
         let iq0 = (((start - q0) / dq).round() as usize).min(nq - 1);
         let mut nodes = vec![None; nq * ns];
         let mut extrapolated = 0;
@@ -1091,39 +1094,74 @@ impl Kinematics {
         let row = |is: usize| {
             let a = &self.nodes[is * self.nq + iq];
             if self.nq < 2 {
-                return (a.centre, a.j, a.spin, (a.steer, a.steer_point, a.pitch), (DVec3::ZERO, a.turn));
+                return (*a, DVec3::ZERO);
             }
             let b = &self.nodes[is * self.nq + iq + 1];
             let h = self.dq;
-            let (t, t2, t3) = (tq, tq * tq, tq * tq * tq);
-            let centre = a.centre * (2.0 * t3 - 3.0 * t2 + 1.0)
-                + a.j * (h * (t3 - 2.0 * t2 + t))
-                + b.centre * (-2.0 * t3 + 3.0 * t2)
-                + b.j * (h * (t3 - t2));
-            let j = (a.centre * (6.0 * t2 - 6.0 * t) + b.centre * (-6.0 * t2 + 6.0 * t)) / h
-                + a.j * (3.0 * t2 - 4.0 * t + 1.0)
-                + b.j * (3.0 * t2 - 2.0 * t);
-            (
+            let t = tq;
+            let (centre, j) = hermite(a.centre, a.j, b.centre, b.j, h, t);
+            let (spin, rate) = if self.source == Source::MultiLink {
+                // A centred camber rate at each node keeps the roll centre continuous across travel cells.
+                let spins = &self.nodes[is * self.nq..(is + 1) * self.nq];
+                let slope = |i: usize| {
+                    let lo = i.saturating_sub(1);
+                    let hi = (i + 1).min(self.nq - 1);
+                    (spins[hi].spin - spins[lo].spin) / ((hi - lo) as f64 * h)
+                };
+                hermite(a.spin, slope(iq), b.spin, slope(iq + 1), h, t)
+            } else {
+                (a.spin.lerp(b.spin, t), (b.spin - a.spin) / h)
+            };
+            let node = Node {
                 centre,
                 j,
-                a.spin.lerp(b.spin, t),
-                (a.steer.lerp(b.steer, t), a.steer_point.lerp(b.steer_point, t), a.pitch + t * (b.pitch - a.pitch)),
-                ((b.spin - a.spin) / h, a.turn + (b.turn - a.turn) * t),
-            )
+                spin,
+                steer: a.steer.lerp(b.steer, t),
+                steer_point: a.steer_point.lerp(b.steer_point, t),
+                pitch: a.pitch + t * (b.pitch - a.pitch),
+                turn: a.turn + (b.turn - a.turn) * t,
+            };
+            (node, rate)
         };
-        let (c0, j0, sp0, st0, sr0) = row(is);
-        let (centre, j, spin, (steer, steer_point, pitch), (spin_rate, spin_turn)) = if self.ns > 1 && ts > 0.0 {
-            let (c1, j1, sp1, st1, sr1) = row(is + 1);
-            (
-                c0.lerp(c1, ts),
-                j0.lerp(j1, ts),
-                sp0.lerp(sp1, ts),
-                (st0.0.lerp(st1.0, ts), st0.1.lerp(st1.1, ts), st0.2 + ts * (st1.2 - st0.2)),
-                (sr0.0.lerp(sr1.0, ts), sr0.1 + (sr1.1 - sr0.1) * ts),
-            )
+        let (a, da) = row(is);
+        let (node, spin_rate) = if self.ns > 1 && ts > 0.0 {
+            let (b, db) = row(is + 1);
+            // Four neighbouring rows resolve the curvature near lock. A stuck rack must stay stuck.
+            if self.source == Source::MultiLink && a.spin != b.spin {
+                let start = is.saturating_sub(1).min(self.ns - 4);
+                let rows: [_; 4] = std::array::from_fn(|i| match start + i {
+                    n if n == is => (a, da),
+                    n if n == is + 1 => (b, db),
+                    n => row(n),
+                });
+                let nodes = rows.map(|(node, _)| node);
+                let t = (is - start) as f64 + ts;
+                let node = Node {
+                    centre: cubic(nodes.map(|n| n.centre), t),
+                    j: cubic(nodes.map(|n| n.j), t),
+                    spin: cubic(nodes.map(|n| n.spin), t),
+                    steer: cubic(nodes.map(|n| n.steer), t),
+                    steer_point: cubic(nodes.map(|n| n.steer_point), t),
+                    pitch: cubic(nodes.map(|n| n.pitch), t),
+                    turn: cubic(nodes.map(|n| n.turn), t),
+                };
+                (node, cubic(rows.map(|(_, rate)| rate), t))
+            } else {
+                let node = Node {
+                    centre: a.centre.lerp(b.centre, ts),
+                    j: a.j.lerp(b.j, ts),
+                    spin: a.spin.lerp(b.spin, ts),
+                    steer: a.steer.lerp(b.steer, ts),
+                    steer_point: a.steer_point.lerp(b.steer_point, ts),
+                    pitch: a.pitch + ts * (b.pitch - a.pitch),
+                    turn: a.turn + (b.turn - a.turn) * ts,
+                };
+                (node, da.lerp(db, ts))
+            }
         } else {
-            (c0, j0, sp0, st0, sr0)
+            (a, da)
         };
+        let Node { centre, j, spin, steer, steer_point, pitch, turn: spin_turn } = node;
         let len = spin.length();
         let mut spin_unit = spin / len;
         if let Some(k) = self.roll_steer {
@@ -1208,6 +1246,27 @@ impl Kinematics {
     }
 }
 
+/// Value and slope of a cubic with the given end values and slopes, a distance h apart.
+fn hermite(a: DVec3, da: DVec3, b: DVec3, db: DVec3, h: f64, t: f64) -> (DVec3, DVec3) {
+    let (t2, t3) = (t * t, t * t * t);
+    let centre = a * (2.0 * t3 - 3.0 * t2 + 1.0)
+        + da * (h * (t3 - 2.0 * t2 + t))
+        + b * (-2.0 * t3 + 3.0 * t2)
+        + db * (h * (t3 - t2));
+    let j = (a * (6.0 * t2 - 6.0 * t) + b * (-6.0 * t2 + 6.0 * t)) / h
+        + da * (3.0 * t2 - 4.0 * t + 1.0)
+        + db * (3.0 * t2 - 2.0 * t);
+    (centre, j)
+}
+
+/// Lagrange interpolation through four equally spaced samples at 0, 1, 2 and 3.
+fn cubic<T: std::ops::Mul<f64, Output = T> + std::ops::Add<Output = T>>([a, b, c, d]: [T; 4], t: f64) -> T {
+    a * (-(t - 1.0) * (t - 2.0) * (t - 3.0) / 6.0)
+        + b * (t * (t - 2.0) * (t - 3.0) / 2.0)
+        + c * (-t * (t - 1.0) * (t - 3.0) / 2.0)
+        + d * (t * (t - 1.0) * (t - 2.0) / 6.0)
+}
+
 /// The element-travel grid over `range` with a node at `q = 0`: first node, step, count.
 fn grid(range: (f32, f32)) -> (f64, f64, usize) {
     let lo = (f64::from(range.0) / Q_STEP).floor() as isize - 1;
@@ -1218,13 +1277,13 @@ fn grid(range: (f32, f32)) -> (f64, f64, usize) {
 }
 
 /// The rack grid: symmetric about centre over 1.05 x full lock for a steered corner, one node otherwise.
-fn rack_grid(rack_full: f32, steered: bool) -> (f64, f64, usize) {
+fn rack_grid(rack_full: f32, steered: bool, steps: usize) -> (f64, f64, usize) {
     if !steered || rack_full <= 0.0 {
         return (0.0, 1.0, 1);
     }
     let reach = 1.05 * f64::from(rack_full);
-    let ds = reach / RACK_NODES as f64;
-    (-reach, ds, 2 * RACK_NODES + 1)
+    let ds = reach / steps as f64;
+    (-reach, ds, 2 * steps + 1)
 }
 
 #[cfg(test)]

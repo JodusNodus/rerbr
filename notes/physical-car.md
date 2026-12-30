@@ -1910,7 +1910,9 @@ clutch round (plain, flat, noise 0; `911_sc_rs` for the 911), before -> after: p
 - Travel is centred wheel rise at the stated motion ratio. Steering holds the first lower outer joint's height
   (spring seat guess). The steering rod moves along the car's y axis. Differentiating the constraints gives the
   virtual steering axis and its pitch. The column feels each force's moment about the axis plus pitch times axial force.
-- [Joint check](physical-car-validation.md#against-free-bodies-on-joints-physicsmultibody-check-2026-12-27) on synthetic points only.
+- [Published geometries, rig and joint checks](physical-car-validation.md#published-five-link-suspensions).
+  A steered multilink uses 49 rack rows with four-point cubic interpolation to resolve leverage near lock.
+  Hermite interpolation of the spin axis in travel uses centred slopes to keep camber rate continuous.
   No measured compliance or individual link damage. Existing cars have no `multi_link` axles.
 
 ## Double wishbone (0.1.27)

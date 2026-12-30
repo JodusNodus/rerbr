@@ -653,6 +653,11 @@ fn multilinks_move_and_push_as_their_joints() {
 }
 
 #[test]
+fn published_multilink_hardpoints_carry_the_test_car_over_waves() {
+    check("published links", crate::multilink::benchmarks::with_published_links(), AXLES);
+}
+
+#[test]
 fn semi_trailing_arms_move_and_push_as_their_joints() {
     check("semi-trailing arms", synthetic(SuspensionKind::SemiTrailingArm), AXLES);
 }
