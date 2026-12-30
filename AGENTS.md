@@ -259,7 +259,7 @@ A Rust batch, as merged, includes:
   runs it for them when `dev.env` sets `RBR_NGP_PHYSICS` and `RBR_RSF`).
 - A physics outcome that moved (`data/physics-outcomes.csv`, `notes/verification.md` "Locked outcomes") only on purpose:
   with a new `PHYSICAL_VERSION`, the file written anew, and never past a decision's bounds or further from the real thing
-  without its owner. An investigation ends with a row there, and its script goes.
+  without its owner. An investigation ends with a row there, and its script goes. rerbr-cars' list follows.
 - A gate whose metrics moved from their baseline fails; after a deliberate change to the car or the courses,
   `scripts/gate.sh --rebaseline` writes the new baseline into `data/playground-gate.csv`, committed with the change.
   Changes to retail or RSF formats and loading also run the

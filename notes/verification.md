@@ -99,6 +99,8 @@ changed. For a change that is meant:
 2. `RERBR_OUTCOMES_BLESS=1 cargo test -p rerbr-car-physics --test all outcomes`, and commit the file: its diff is the list
    of what the change did. `python3 scripts/physics-docs.py --since main` tells it beside the real ranges, and
    `--write` brings the notes' tables up to date.
+3. Once it is merged, rerbr-cars' list is behind: write that one too (`./car check` there fails and says how), and read what
+   the change did to the nine cars.
 
 A row with `low`, `high` and `decided` is a decision, the owner's or the evidence's, with its date and reason
 ([decision register](physics-decisions.md#protected-outcomes)). Outside those bounds nothing is written: ask who decided it

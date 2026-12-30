@@ -183,8 +183,8 @@ pub fn hold(file: &Path, measured: &[Row], how: &str) {
     }
     assert!(
         moved.is_empty(),
-        "{} of {} physics outcomes moved. If that is meant, raise PHYSICAL_VERSION and write them ({BLESS}=1 {how}); \
-         if not, something changed the physics:\n{}",
+        "{} of {} physics outcomes moved. If that is meant, write them ({BLESS}=1 {how}), under a new PHYSICAL_VERSION \
+         when Physical changed; if not, something changed the physics:\n{}",
         moved.len(),
         measured.len(),
         moved.join("\n")
@@ -192,12 +192,21 @@ pub fn hold(file: &Path, measured: &[Row], how: &str) {
 }
 
 /// The yaw rate a car gains in the second after its driver, on a steady circle at 80 km/h, lifts off, or lifts and brakes
-/// with 0.4 of the pedal: deg/s, positive into the turn. `steering` is the circle's, as a share of the lock.
-pub fn yaw_gained(car: &mut dyn CarPhysics, world: &mut dyn WorldQuery, dt: f32, kind: Kind, steering: f32) -> f32 {
+/// with 0.4 of the pedal: deg/s, positive into the turn. `steering` is the circle's, as a share of the lock. An error when
+/// the car does not hold that circle, whose reading would tell of the slide before.
+pub fn yaw_gained(
+    car: &mut dyn CarPhysics,
+    world: &mut dyn WorldQuery,
+    dt: f32,
+    kind: Kind,
+    steering: f32,
+) -> Result<f32, String> {
     let man = Manoeuvre { kind, speed: 80.0 / 3.6, amp: steering, extra: 0.4 };
-    let circle = analyse_circle(&run_pad(car, world, dt, man, 0.0)).expect("a circle driven to its end");
-    assert!(circle.steady, "{kind:?} at {steering} of the lock from no steady circle: {circle:?}");
-    circle.dr1 as f32
+    let circle = analyse_circle(&run_pad(car, world, dt, man, 0.0))?;
+    if !circle.steady {
+        return Err(format!("{kind:?} at {steering} of the lock from no steady circle: {circle:?}"));
+    }
+    Ok(circle.dr1 as f32)
 }
 
 #[cfg(test)]

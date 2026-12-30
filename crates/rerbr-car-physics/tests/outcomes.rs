@@ -54,6 +54,7 @@ fn car(name: &str, spec: &SpecCar, surface: &str, kind: u32, tag: u32) -> Vec<Ro
         let mut car = new();
         car.settle(STEP, &mut Road(tag), 1.0);
         yaw_gained(&mut car, &mut Road(tag), STEP, kind, l.steering)
+            .unwrap_or_else(|e| panic!("{name} on {surface}: {e}"))
     };
     let rows = [
         ("cornering g", l.cornering),
