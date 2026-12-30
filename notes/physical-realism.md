@@ -394,6 +394,8 @@ locked, torque-biasing with preload and power and coast shares, viscous, mapped 
 pumping, an ECU with cuts and anti-lag, and a turbo, calibrated per car on the car's full-throttle torque curve. Its
 [intake heating estimate](engine-model.md#intake-temperature) for engines without a simulated turbo agrees with
 the standard full-load temperature correction near 20 °C. Response in extreme cold is uncertain.
+Since 0.1.64 the [turbo intake](engine-model.md#intake-temperature) conserves stored air as temperature
+changes. How fast both volumes heat and cool and how much torque anti-lag retains remain estimates.
 The Fiesta Rally2 bench puts 4 of 12 rows in band. The misses are against road engines:
 closed-throttle braking slightly strong (−1.62 against −1.48 to −1.08 bar at 2000 rpm) and part-load torque high
 (14.0 against 7.6-9.3 bar at 100 kPa manifold pressure, 2500 rpm, a rally engine against road turbo engines). The [WRC acceleration comparison](part-throttle.md#wrc-stage-data) favours a nonlinear

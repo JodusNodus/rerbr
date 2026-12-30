@@ -78,11 +78,13 @@ Higher stages cost power. Cold air generally adds power, but warms up on its way
 
 ![After a sudden full-throttle input, the non-turbo sample responds almost immediately. The turbo sample starts near half torque and builds over about a second.](images/engine-model/tip-in.png)
 
-In this [engine bench example](../notes/engine-model.md), the 1.6 turbo at 3,000 rpm takes 0.65 s
+In this [engine bench example](../notes/engine-model.md), the 1.6 turbo at 3,000 rpm takes 0.64 s
 to reach 90% torque. Partial throttle can also feel stronger. At the same speed and 40% pedal
 this sample gives 315 N·m against 136 N·m with NGP's pedal rule. At low revs, a small pedal movement can give much
 of the available torque. After a short lift at high revs, a car with anti-lag can pull abruptly as you
-pass 10% pedal. [How closely this matches each car](../notes/part-throttle.md) is still uncertain.
+pass 10% pedal. In the Fabia R5 evo this pull can fade again as you keep pressing slowly. On the
+Saxo and Sierra, fuel returns just above 2% pedal on overrun. These [pickup tests](../notes/part-throttle.md#picking-up-the-pedal-in-our-cars)
+describe Physical. The response of each real car remains uncertain.
 
 On turbo cars with anti-lag, an amber **LAUNCH** outline above the gear means launch control is
 armed. Hold the car on the brake with the clutch down and press past 90% throttle. **LAUNCH** fills
@@ -151,6 +153,12 @@ If you have measurements, [tell us about them](https://github.com/JodusNodus/rer
 Knowing the tyre, load, surface, temperature and speed makes a comparison much more useful.
 
 ## Recent changes
+
+### Physical 0.1.64
+
+Turbo cars now keep the right amount of air in the intake as its temperature changes. You may
+feel a small difference when lifting and getting back on the power. The anti-lag settings stay
+the same. [Intake air after a lift](../notes/engine-model.md#intake-temperature)
 
 ### Physical 0.1.63
 
