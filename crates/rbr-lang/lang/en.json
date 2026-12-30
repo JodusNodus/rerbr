@@ -241,6 +241,41 @@
     "what": "Rally stages and Pikes Peak, converted from your copy of the game. Choose its folder, then the stages.",
     "which_folder": "Choose the folder DiRT Rally or DiRT Rally 2.0 is installed in."
   },
+  "files": {
+    "already_here": "Your files are already in this folder.",
+    "choose_other": "Choose another folder…",
+    "choose_outside": "Choose a folder outside your files' folder.",
+    "counting": "Counting your files",
+    "crash": {
+      "copy": "Copy report",
+      "crashed": "ReRBR crashed",
+      "drive": "The drive stopped with an error",
+      "launcher": "ReRBR crashed the last time it ran",
+      "launcher_what": "The launcher hit an error.",
+      "log_end": "The end of {log}:",
+      "open_logs": "Open the log folder",
+      "replay": "The replay stopped with an error",
+      "report": "Report on GitHub…",
+      "what_is_sent": "Reporting opens GitHub's bug form filled in with this; nothing is sent until you submit it there. The log shows your file paths, which may include your user name."
+    },
+    "folder": "Your files' folder",
+    "gone": "Your files' folder is not there",
+    "gone_what": "ReRBR keeps your files in {folder}, which is not there now. If it is on a drive that is not connected, connect it and try again.",
+    "home_set": "RERBR_HOME is set",
+    "move": "Move",
+    "move_ask": "Move your files?",
+    "move_what": "From {from}\nTo {to}\n\nYour settings, saves, times, replays, added cars, stages and the imported disc move there, and ReRBR starts again. Prepared stages and caches are built again when needed.",
+    "moving": "Moving your files",
+    "moving_to": "To {folder}. ReRBR starts again once they have moved.",
+    "not_empty": "{folder} has other files in it: choose an empty folder.",
+    "ok": "OK",
+    "pick": "Choose where ReRBR keeps your files",
+    "stay": "Your files stay where they are: {why}",
+    "use": "Use them",
+    "use_ask": "Use the files in this folder?",
+    "use_default": "Use the default folder",
+    "use_what": "{folder} already has ReRBR files: ReRBR starts again with them. Your current files stay where they are."
+  },
   "get": {
     "all": "Get all {count}",
     "all_classes": "All classes",
@@ -513,5 +548,58 @@
     "unpacking": "Unpacking",
     "whats_new": "ReRBR {version} is out: what's new",
     "you_have": "You have {version}"
+  },
+  "welcome": {
+    "files": {
+      "change": "Change…",
+      "home_set": "RERBR_HOME sets this folder.",
+      "later": "You can move them later in Settings.",
+      "title": "Where should ReRBR keep your files?",
+      "what": "Your settings, saves and replays, and what you add: cars, stages, an imported disc. They can take tens of GB, so choose a drive with room."
+    },
+    "game": {
+      "add_other": "Or add another",
+      "disc": "The game's DVD image",
+      "disc_what": "An .iso of the retail DVD. What ReRBR needs is copied into your files once.",
+      "folder": "Your game folder",
+      "folder_what": "Richard Burns Rally or RallySimFans. ReRBR only reads it and never changes it.",
+      "found": "Found on this computer",
+      "found_ngp": "Richard Burns Rally with NGP",
+      "title": "Do you have Richard Burns Rally?",
+      "use": "Use this folder",
+      "what": "ReRBR drives without it, with cars, stages and physics of its own. If you have the game or RallySimFans, add it to drive its stages and cars too. You can also do that later in Settings.",
+      "without": "Continue without it"
+    },
+    "news": {
+      "not_now": "Not now",
+      "title": "New: ReRBR's own cars and stages",
+      "what": "Made for ReRBR and free to download. They are ticked for you: change that as you like, or get them later with Get more cars and Get more stages."
+    },
+    "picks": {
+      "clear": "Clear",
+      "community_what": "Cars made for Richard Burns Rally's NGP mod, from gvrc.de. They come without pictures.",
+      "count": "{count} picked",
+      "download": "Download and continue",
+      "nothing": "Nothing picked",
+      "skip": "Skip",
+      "skip_tip": "Go on without downloading",
+      "title": "Pick your cars and stages",
+      "what": "ReRBR's own cars and a stage to drive them on are ticked for you. Change that as you like: you can get more, or remove them, at any time."
+    },
+    "ready": {
+      "almost": "Almost ready",
+      "bare": "You need a car and a stage",
+      "bare_what": "Go back to pick some, or get them here. You can also do this later.",
+      "getting": "What you picked is downloading. You can start driving as soon as it is in.",
+      "later": "Finish later",
+      "missing": "Each row says what is missing and how to fix it. You can also finish this later in Settings.",
+      "start": "Start driving",
+      "what": "You can start now, and change any of this later in Settings."
+    },
+    "step": {
+      "files": "Your files",
+      "picks": "Cars and stages",
+      "ready": "Ready to drive"
+    }
   }
 }

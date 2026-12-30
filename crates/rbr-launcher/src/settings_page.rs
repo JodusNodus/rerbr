@@ -73,15 +73,16 @@ impl Form {
                 let here = self.here();
                 ui.label(RichText::new(format!("ReRBR {}", env!("CARGO_PKG_VERSION"))).size(12.0).color(TEXT_2));
                 ui.label(RichText::new("·").color(TEXT_3));
-                ui.label(RichText::new("Your files:").size(12.0).color(TEXT_2));
+                ui.label(RichText::new(t!("settings.your_files")).size(12.0).color(TEXT_2));
                 ui.label(RichText::new(here.display().to_string()).font(crate::theme::mono(11.5)).color(TEXT_2))
-                    .on_hover_text("Settings, saves, records, ghosts, setups and added cars");
-                if kit::link(ui, "Open").clicked() {
+                    .on_hover_text(t!("settings.your_files_tip"));
+                if kit::link(ui, t!("settings.open")).clicked() {
                     crate::crash::open(here.as_os_str());
                 }
                 if crate::data_folder::Chooser::offered() {
-                    let change = ui.add_enabled_ui(self.child.is_none(), |ui| kit::link(ui, "Change…")).inner;
-                    self.change_folder |= change.on_hover_text("Move your files to another folder").clicked();
+                    let change =
+                        ui.add_enabled_ui(self.child.is_none(), |ui| kit::link(ui, t!("settings.change"))).inner;
+                    self.change_folder |= change.on_hover_text(t!("settings.change_tip")).clicked();
                 }
             });
         });
@@ -105,14 +106,13 @@ impl Form {
         let set_up = !controls_page::unbound(&self.bindings);
         let names = self.controls.pad_names().join(", ");
         kit::panel(ui, |rows| {
-            for (label, n, one, what) in
-                [("Cars", cars, "car", GetMore::Cars), ("Stages", stages, "stage", GetMore::Stages)]
-            {
-                let text = match n {
-                    0 => "None yet".to_owned(),
-                    1 => format!("1 {one}"),
-                    n => format!("{n} {one}s"),
-                };
+            let cars_text = t!("settings.cars", count = cars);
+            let stages_text = t!("settings.stages", count = stages);
+            for (label, n, text, button, what) in [
+                (t!("common.cars"), cars, cars_text, t!("settings.get_cars"), GetMore::Cars),
+                (t!("common.stages"), stages, stages_text, t!("settings.get_stages"), GetMore::Stages),
+            ] {
+                let text = if n == 0 { t!("settings.none_yet").to_owned() } else { text };
                 status_row(
                     rows,
                     label,
@@ -120,7 +120,7 @@ impl Form {
                     (n > 0 || !self.content.busy()).then_some(n > 0),
                     |ui| _ = ui.label(text),
                     |ui| {
-                        if ui.button(format!("Get {}…", label.to_lowercase())).clicked() {
+                        if ui.button(button).clicked() {
                             get = Some(what);
                         }
                     },
@@ -128,20 +128,20 @@ impl Form {
             }
             status_row(
                 rows,
-                "Wheel",
+                t!("settings.wheel"),
                 Some(!pads || set_up),
                 |ui| {
                     ui.add(
                         egui::Label::new(match (pads, set_up) {
-                            (false, _) => "None connected: the keyboard drives (its keys are on Controls)".to_owned(),
-                            (true, true) => format!("{names}, bound"),
-                            (true, false) => format!("{names}: connected, not bound yet"),
+                            (false, _) => t!("settings.no_wheel").to_owned(),
+                            (true, true) => t!("settings.wheel_bound", wheels = names),
+                            (true, false) => t!("settings.wheel_unbound", wheels = names),
                         })
                         .wrap(),
                     );
                 },
                 |ui| {
-                    let label = if pads && !set_up { "Bind it on Controls" } else { "Controls…" };
+                    let label = if pads && !set_up { t!("settings.bind") } else { t!("settings.controls") };
                     to_controls = ui.button(label).clicked();
                 },
             );
@@ -172,7 +172,11 @@ impl Form {
     fn game_column(&mut self, ui: &mut egui::Ui) {
         let running = self.child.is_some();
         // The heading says whether something still blocks a drive.
-        kit::group_label(ui, if self.readiness().is_none() { "Ready to drive" } else { "Before you can drive" }, None);
+        kit::group_label(
+            ui,
+            if self.readiness().is_none() { t!("settings.ready") } else { t!("settings.not_ready") },
+            None,
+        );
         self.readiness_panel(ui);
         ui.add_space(14.0);
         // With one language there is nothing to choose.
@@ -186,6 +190,8 @@ impl Form {
                             for language in rbr_lang::LANGUAGES {
                                 if ui.selectable_label(language == rbr_lang::current(), language.name).clicked() {
                                     rbr_lang::set(language);
+                                    // The names the lists know the sources by are texts.
+                                    self.reload = true;
                                 }
                             }
                         },
@@ -201,20 +207,17 @@ impl Form {
 
         // NGP's UDP telemetry and SimHub's, for dashboards and motion rigs.
         ui.add_space(14.0);
-        kit::group_label(ui, "Telemetry", None);
+        kit::group_label(ui, t!("settings.telemetry.title"), None);
         let simhub_was_off = self.telemetry.simhub.is_empty();
         kit::panel(ui, |rows| {
-            let ngp =
-                ("Send NGP telemetry", "UDP, for dashboards and motion rigs", "127.0.0.1:6776", "NGP's telemetry");
-            let simhub = (
-                "Send to SimHub",
-                "Dashboards, LEDs and bass shakers; restart SimHub once after turning it on",
-                "127.0.0.1:6778",
-                "SimHub's",
-            );
-            for (field, (label, help, default, whose)) in
-                [(&mut self.telemetry.udp, ngp), (&mut self.telemetry.simhub, simhub)]
-            {
+            let ngp = (t!("settings.telemetry.ngp"), t!("settings.telemetry.ngp_what"), "127.0.0.1:6776");
+            let simhub = (t!("settings.telemetry.simhub"), t!("settings.telemetry.simhub_what"), "127.0.0.1:6778");
+            let ngp_sent = |to: &str| t!("settings.telemetry.ngp_sent", address = to);
+            let simhub_sent = |to: &str| t!("settings.telemetry.simhub_sent", address = to);
+            for (field, (label, help, default), sent) in [
+                (&mut self.telemetry.udp, ngp, &ngp_sent as &dyn Fn(&str) -> String),
+                (&mut self.telemetry.simhub, simhub, &simhub_sent),
+            ] {
                 let mut on = !field.trim().is_empty();
                 if rows.switch_row(label, Some(help), &mut on).changed() {
                     *field = if on { default.to_owned() } else { String::new() };
@@ -222,12 +225,12 @@ impl Form {
                 if !on {
                     continue;
                 }
-                rows.row("Address", |ui| {
+                rows.row(t!("settings.telemetry.address"), |ui| {
                     ui.add(egui::TextEdit::singleline(field).font(crate::theme::mono(12.0)).desired_width(180.0));
                 });
                 match settings::udp_address(field) {
-                    Some(to) => rows.hint(&format!("Each drive sends {whose} packet to {to}")),
-                    None => note(rows, WARN, "Not sent: give an address and a port, ADDR:PORT"),
+                    Some(to) => rows.hint(&sent(to)),
+                    None => note(rows, WARN, t!("settings.telemetry.bad_address")),
                 }
             }
         });
@@ -237,56 +240,53 @@ impl Form {
         }
 
         ui.add_space(14.0);
-        egui::CollapsingHeader::new(RichText::new("Advanced").size(12.0).family(crate::theme::medium()).color(TEXT_2))
-            .show(ui, |ui| {
-                kit::panel(ui, |rows| {
-                    let tip =
-                "Writes how long each frame, each stage on the CPU and each pass on the GPU takes, once a second \
-                       (a .log to paste in a bug report) and the last 600 frames at the end (a .trace.json for \
-                       ui.perfetto.dev). Costs well under 0.2 ms a frame";
-                    let hint = self.perf_log.then(|| format!("In {logs}"));
-                    rows.switch_row("Performance log for each drive", hint.as_deref(), &mut self.perf_log)
-                        .on_hover_text(tip);
+        let advanced =
+            RichText::new(t!("settings.advanced.title")).size(12.0).family(crate::theme::medium()).color(TEXT_2);
+        egui::CollapsingHeader::new(advanced).id_salt("Advanced").show(ui, |ui| {
+            kit::panel(ui, |rows| {
+                let tip = t!("settings.advanced.perf_log_tip");
+                let hint = self.perf_log.then(|| t!("settings.advanced.in_folder", folder = logs));
+                rows.switch_row(t!("settings.advanced.perf_log"), hint.as_deref(), &mut self.perf_log)
+                    .on_hover_text(tip);
 
-                    self.ngp_dll.ui(rows, &self.data, &root, !running);
-                    let hint = |path: &Option<PathBuf>, none: &str| {
-                        path.as_ref().map_or(none.to_owned(), |p| p.display().to_string())
-                    };
-                    rows.full(|ui| {
-                        label_cell(ui, 110.0, "NGP physics.rbz");
-                        let ngp = hint(&self.folder.ngp_physics, "NGP's physics.rbz");
-                        ui.add(
-                            egui::TextEdit::singleline(&mut self.ngp_physics)
-                                .hint_text(ngp)
-                                .font(crate::theme::mono(12.0))
-                                .desired_width(ui.available_width()),
-                        );
-                    });
-                    rows.full(|ui| {
-                        label_cell(ui, 110.0, "Game data");
-                        ui.label(
-                            RichText::new(self.paths.data.display().to_string())
-                                .font(crate::theme::mono(11.5))
-                                .color(TEXT_2),
-                        );
-                    });
-                    for (label, path) in [("Viewer", &self.paths.viewer), ("Physics program", &self.paths.standalone)] {
-                        let ok = path.is_file();
-                        rows.full(|ui| {
-                            label_cell(ui, 110.0, label);
-                            ui.label(RichText::new(if ok { "✔" } else { "✖" }).color(if ok { GOOD } else { WARN }));
-                            ui.label(
-                                RichText::new(path.display().to_string()).font(crate::theme::mono(11.5)).color(TEXT_2),
-                            );
-                        });
-                    }
+                self.ngp_dll.ui(rows, &self.data, &root, !running);
+                let hint = |path: &Option<PathBuf>, none: &str| {
+                    path.as_ref().map_or(none.to_owned(), |p| p.display().to_string())
+                };
+                rows.full(|ui| {
+                    label_cell(ui, 110.0, t!("settings.advanced.ngp_physics"));
+                    let ngp = hint(&self.folder.ngp_physics, t!("settings.advanced.ngp_physics_hint"));
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.ngp_physics)
+                            .hint_text(ngp)
+                            .font(crate::theme::mono(12.0))
+                            .desired_width(ui.available_width()),
+                    );
                 });
-                ui.add_space(4.0);
-                kit::hint(
-                    ui,
-                    "An empty field takes the game folder's. --data (or RBR_DATA) sets the game data, RBR_RSF is an \
-                     unsaved developer override for it. rerbr --help lists the options.",
-                );
+                rows.full(|ui| {
+                    label_cell(ui, 110.0, t!("settings.advanced.game_data"));
+                    ui.label(
+                        RichText::new(self.paths.data.display().to_string())
+                            .font(crate::theme::mono(11.5))
+                            .color(TEXT_2),
+                    );
+                });
+                for (label, path) in [
+                    (t!("settings.advanced.viewer"), &self.paths.viewer),
+                    (t!("settings.advanced.physics_program"), &self.paths.standalone),
+                ] {
+                    let ok = path.is_file();
+                    rows.full(|ui| {
+                        label_cell(ui, 110.0, label);
+                        ui.label(RichText::new(if ok { "✔" } else { "✖" }).color(if ok { GOOD } else { WARN }));
+                        ui.label(
+                            RichText::new(path.display().to_string()).font(crate::theme::mono(11.5)).color(TEXT_2),
+                        );
+                    });
+                }
             });
+            ui.add_space(4.0);
+            kit::hint(ui, t!("settings.advanced.what"));
+        });
     }
 }
