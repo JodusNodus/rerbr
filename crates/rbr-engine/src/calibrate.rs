@@ -492,8 +492,16 @@ fn idle_gains(spec: &mut Spec, inertia: f64) {
 /// The engine's spec for `params` and the calibration's report.
 pub fn calibrate(params: &Params) -> (Spec, Calibration) {
     let car = Car::new(params);
-    let class = class::classify(&params.car, params.turbo);
-    let mut spec = Spec::new(class, params.turbo, car.v_d, car.inlet, car.rpm_limit, car.rpm_idle);
+    let mut class = class::classify(&params.car, params.turbo);
+    let inlet = if let Some(body) = &params.cable_throttle {
+        class.actuation = Actuation::Cable;
+        class.intake = class::Intake::Single;
+        body.area()
+    } else {
+        car.inlet
+    };
+    let mut spec = Spec::new(class, params.turbo, car.v_d, inlet, car.rpm_limit, car.rpm_idle);
+    spec.cable_throttle.clone_from(&params.cable_throttle);
     spec.torque_cut = car.torque_cut;
     let mut cal =
         Calibration { class: Some(class), displacement: car.v_d, bore: spec.geometry.bore, ..Default::default() };

@@ -37,6 +37,7 @@ const FRICTION_FADE: f64 = 5.0;
 #[derive(Clone, Debug)]
 pub struct Spec {
     pub class: Class,
+    pub cable_throttle: Option<gas::CableThrottle>,
     pub geometry: Geometry,
     pub turbo: Option<turbo::Spec>,
     /// RPMLimit and IdleRPM, rpm.
@@ -84,6 +85,7 @@ impl Spec {
         };
         Self {
             class,
+            cable_throttle: None,
             geometry,
             turbo: None,
             rpm_limit,
@@ -295,11 +297,14 @@ pub struct Out {
 /// One implicit Euler step of dp/dt = f(p): the root of p' = p + h·f(p') between p and p + h·f(p) (stable and
 /// monotone for any h when f falls with p, as every flow balance here does).
 fn implicit(p: f64, h: f64, f: impl Fn(f64) -> f64) -> f64 {
-    let explicit = p + h * f(p);
+    // The bracket's first endpoint already has a flow. For the pipe that includes a whole manifold solve.
+    let first = h * f(p);
+    let explicit = p + first;
     if (explicit - p).abs() < 1e-6 {
         return explicit.max(100.0);
     }
-    let x = crate::solve::root(p, explicit.max(100.0), |q| q - p - h * f(q), 1e-4, 1e-6 * p.abs());
+    let residual = |q| if q == p { -first } else { q - p - h * f(q) };
+    let x = crate::solve::root(p, explicit.max(100.0), residual, 1e-4, 1e-6 * p.abs());
     x.max(100.0)
 }
 
@@ -388,12 +393,12 @@ pub fn step(spec: &Spec, s: &mut State, x: &Step) -> Out {
     }
     let fuel = !(dfco || stalled || (x.limiter && rpm > cap + ecu::LIMITER_FUEL));
 
-    // Throttle: the plate at the pedal on a cable, through the pedal table on a race DBW; a progressive linkage on
-    // cable throttles per cylinder.
+    // The car's linkage takes precedence over the class estimate of how the pedal moves the plate.
     let other = spec.leak + idle_air;
-    let mut target = match (spec.class.actuation, spec.class.intake) {
-        (Actuation::Dbw, _) => ecu::dbw_plate(pedal),
-        (Actuation::Cable, Intake::PerCylinder) => pow(pedal, 1.6),
+    let mut target = match (&spec.cable_throttle, spec.class.actuation, spec.class.intake) {
+        (Some(body), _, _) => body.lift(pedal),
+        (_, Actuation::Dbw, _) => ecu::dbw_plate(pedal),
+        (_, Actuation::Cable, Intake::PerCylinder) => pow(pedal, 1.6),
         _ => pedal,
     };
     if anti_lag {
@@ -416,13 +421,28 @@ pub fn step(spec: &Spec, s: &mut State, x: &Step) -> Out {
     let mut compressor_power = 0.0;
     let mut blow_off = 0.0;
     for _ in 0..n {
+        if let Some(t) = &spec.turbo {
+            // Estimate the shared charge temperature from the compressor at the start of this substep.
+            // Without incoming air its outlet temperature says nothing about the gas already in the pipe.
+            let (flow, _, outlet) = t.compressor(s.omega_t, s.p_boost, x.t_a, x.p_a);
+            if flow > 0.0 && h > 0.0 {
+                let temperature = turbo::intercooled(outlet, x.t_a);
+                // At fixed volume p/T tracks stored mass. Heating alone must not change either mass.
+                let ratio = temperature / s.t_im;
+                s.p_boost *= ratio;
+                s.p_im *= ratio;
+                s.t_im = temperature;
+            }
+        } else {
+            s.t_im = x.t_a;
+        }
         let t_im = s.t_im;
         let p_im = s.p_im;
-        // The manifold's implicit step against the boost pipe's pressure `p_up` (the intake's, for an NA engine).
-        let manifold = |p_up: f64, t_up: f64| {
+        // Use the same temperature on both sides so the throttle passes exactly what the pipe loses.
+        let manifold = |p_up: f64| {
             implicit(p_im, h, |p: f64| {
-                R * t_up / spec.v_im
-                    * (gas::orifice(spec.cda * area, p_up, p, t_up) - spec.cylinder_flow(p, p_em, rpm, t_up))
+                R * t_im / spec.v_im
+                    * (gas::orifice(spec.cda * area, p_up, p, t_im) - spec.cylinder_flow(p, p_em, rpm, t_im))
             })
         };
         if let Some(t) = &spec.turbo {
@@ -438,19 +458,17 @@ pub fn step(spec: &Spec, s: &mut State, x: &Step) -> Out {
             // longer at 7 ms than at 1/1440 s).
             let rate = |p: f64| {
                 let w_c = t.compressor(s.omega_t, p, x.t_a, x.p_a).0;
-                let w_th = gas::orifice(spec.cda * area, p, manifold(p, t_im), t_im);
+                let w_th = gas::orifice(spec.cda * area, p, manifold(p), t_im);
                 let w_bov = gas::orifice(bov, p, x.p_a, t_im);
                 R * t_im / t.v_boost * (w_c - w_th - w_bov)
             };
             s.p_boost = implicit(s.p_boost, h, rate);
-            let (w_c, power, t_out) = t.compressor(s.omega_t, s.p_boost, x.t_a, x.p_a);
+            let (w_c, power, _) = t.compressor(s.omega_t, s.p_boost, x.t_a, x.p_a);
             s.w_c = w_c;
             compressor_power += power * h;
-            s.t_im = turbo::intercooled(t_out, x.t_a);
-            s.p_im = manifold(s.p_boost, s.t_im);
+            s.p_im = manifold(s.p_boost);
         } else {
-            s.t_im = x.t_a;
-            s.p_im = manifold(x.p_a, x.t_a);
+            s.p_im = manifold(x.p_a);
         }
     }
     let w_cyl = spec.cylinder_flow(s.p_im, p_em, rpm, s.t_im);

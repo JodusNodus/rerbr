@@ -135,6 +135,15 @@ pub struct NsFile {
     pub lines: Vec<String>,
 }
 
+/// One butterfly in a cable-operated throttle body feeding a common plenum.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Butterfly {
+    /// Bore diameter in metres, measured at the plate.
+    pub bore: f64,
+    /// Fraction of shaft travel from closed to fully open against pedal fraction.
+    pub travel: Curve,
+}
+
 /// The engine.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Engine {
@@ -154,6 +163,10 @@ pub struct Engine {
     /// The throttle's total inlet area, m².
     #[serde(default)]
     pub inlet_area: Option<f64>,
+    /// The plates of a mechanical throttle body, in parallel. When present these describe the
+    /// throttle independently of the inlet area imported from a simulator.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cable_throttle: Vec<Butterfly>,
     /// The share of full torque kept while a shift cut runs, dimensionless (0..1): the cut drops the rest.
     #[serde(default)]
     pub torque_cut: Option<f64>,

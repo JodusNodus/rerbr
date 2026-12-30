@@ -2420,6 +2420,7 @@
     "get_cars": "Get cars…",
     "get_stages": "Get stages…",
     "language": "Language",
+    "language_system": "System default ({language})",
     "no_wheel": "None connected: the keyboard drives (its keys are on Controls)",
     "none_yet": "None yet",
     "not_ready": "Before you can drive",

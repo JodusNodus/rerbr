@@ -172,8 +172,9 @@ t!("settings.cars", count = n)                    // {"one": "{count} car", "oth
 
 **Adding a language**: copy `en.json` to `<ISO 639-1 code>.json`, set `language` to its name in itself and translate the
 values; what is left out shows in English. A language whose plurals are not English's gets an arm in
-`rbr_lang::plural`. The Settings page offers the languages there are, once there are two; the launcher's and the HUD's
-fonts must have the letters (`rbr-launcher/src/theme.rs`, `rbr-render/src/fonts.rs`).
+`rbr_lang::plural`; a text that counts may have forms here that English does without. The Settings page offers it, and a
+system set to it starts in it (`rbr-launcher/src/language.rs`). The launcher's and the HUD's fonts must have the letters
+(`rbr-launcher/src/theme.rs`, `rbr-render/src/fonts.rs`).
 
 ## Checks
 

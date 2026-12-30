@@ -149,12 +149,34 @@ peak of each of six non-turbo engine models, the gain fell from 5.82–6.27% to 
 The standard covers 288–308 K. Using the same filling law outside that range and at part throttle
 is an estimate. A fixed-jet carburettor can also change the mixture. The 037's mechanical supercharger
 is implicit in its torque curve, so it shares the estimate. Turbo engines keep their compressor and
-intercooler calculation pending matched measurements of boost, charge temperature and torque.
+intercooler calculation.
+
+Since Physical 0.1.64, each turbo air substep estimates one temperature from the compressor at
+the opening pressure and shaft speed, after intercooling. With no compressor flow or no elapsed
+time the stored charge keeps its temperature. At fixed volume the [ideal gas law](https://www.grc.nasa.gov/www/k-12/airplane/eqstat.html)
+gives mass pV/(RT). Multiply both pressures by the ratio of new to old absolute temperature
+before solving the flows. Both volumes now use the same throttle flow. Compressor work still
+uses the flow at the solved pressure. The common instantaneous temperature is a guess. Resolving
+separate heat transfer needs measurements of pressure, temperature and flow during pickup.
+
+The previous [air discrepancy](part-throttle.md#a-mass-error-and-a-separate-control-effect)
+persisted at four times the engine rate. The [engine tests](../crates/rbr-engine/tests/model.rs)
+check the stored mass against integrated flow during cooling and reheating and a sealed hot intake
+with no compressor flow. Calibration cache version 3 discarded fits from the former solve.
 
 ## Throttle (`engine.rs`, `ecu.rs`)
 
-- Cable: lift = pedal, pedal^1.6 per cylinder (a guess, progressive linkages; two race cars' logs give 1.55: "Real cars on
-  track"), no lag.
+- By default a cable gives lift = pedal, or pedal^1.6 per cylinder with no lag. The latter is a
+  guess for progressive linkages. Two [race cars' logs](#real-cars-on-track-2026-12-28-scratch-analysis-nothing-changed) give 1.55.
+- A nonempty `engine.cable_throttle` specifies butterflies feeding a common plenum. It overrides the
+  inferred actuation, intake and `inlet_area`. Each travel curve runs from (0,0) to (1,1) with
+  increasing pedal fraction and nondecreasing shaft travel fraction. A secondary can stay shut
+  over the first part. Sum the open areas above using each plate's bore, then report the lift
+  giving the same opening on a single bore of equal total area. Idle air and the anti-lag minimum
+  apply once. All plates share the estimated closed angle, discharge coefficient and pressures.
+  Idle and overrun switches still follow the pedal. As with other cables, a turbo gets a spring
+  wastegate outside anti-lag. Cache version 4 includes the bores and linkage in the fit and its key.
+  The [Golf and Volvo trials](part-throttle.md#cable-linkage-trials) use temporary specs only.
 - DBW: plate aim = the pedal table (`ecu::dbw_plate`: the pedal itself to 20 %, two thirds of its slope from there to 60
   % of the plate at 80 % of the pedal, the rest over the last fifth), then the ETB, 30 ms first order and 40 ms full
   travel (guess; [Gorzelic] model the throttle as a 40 ms first-order lag, "taken at 40 msec", an assumption). Race ECUs
@@ -533,6 +555,9 @@ and Stanford's Corvette Grand Sport and Ferrari 250 LM (`revs-*`), a throttle pe
 ## Part pedal at high rpm
 
 [Part-throttle checks](part-throttle.md) cover the fleet, hardware, pressure logs and WRC acceleration.
+[Slow pedal sweeps](part-throttle.md#picking-up-the-pedal-in-our-cars) separate overrun fuel returning
+from the torque surge on anti-lag release. [Resampling](part-throttle.md#sensitivity-to-the-same-curve-sampled-differently)
+moves some imported turbo fits much more than our cars’ fits.
 The old pack bench omitted group and year. Its unclassified turbo had a cable throttle. With the
 metadata restored, 0.1.62 also needed a rolling signal to exclude launch control. From 0.1.63 a
 stationary bench starts with launch control off. The engine-only reader drops trailing

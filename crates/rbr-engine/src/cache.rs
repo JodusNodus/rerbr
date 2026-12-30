@@ -20,7 +20,7 @@ use std::sync::OnceLock;
 /// The calibration's version: raise it whenever `calibrate` or anything it produces changes (the model's constants,
 /// the fields of [`Spec`] or [`Calibration`]), so files of the old version are read as misses and written again.
 /// `the_calibration_is_pinned` fails on such a change.
-pub const CALIBRATION_VERSION: u32 = 2;
+pub const CALIBRATION_VERSION: u32 = 4;
 
 const MAGIC: &[u8; 8] = b"RBRECAL\0";
 
@@ -193,6 +193,7 @@ variants!(Actuation { Cable = 0, Dbw = 1 });
 variants!(Intake { Single = 0, PerCylinder = 1 });
 variants!(Idle { Ecu = 0, Stop = 1 });
 
+record!(crate::gas::CableThrottle { area, plates });
 record!(Car { folder, group, year, idle });
 record!(Params {
     torque_knots,
@@ -203,6 +204,7 @@ record!(Params {
     turbo,
     cylinder_volume,
     inlet_area,
+    cable_throttle,
     torque_cut,
     inertia,
     car,
@@ -227,6 +229,7 @@ record!(turbo::Spec {
 });
 record!(Spec {
     class,
+    cable_throttle,
     geometry,
     turbo,
     rpm_limit,
@@ -373,7 +376,7 @@ mod tests {
     fn the_calibration_is_pinned() {
         let turbo = result_hash(turbo());
         let na = result_hash(&crate::calibrate::calibrate(&samples::na()));
-        assert_eq!((CALIBRATION_VERSION, turbo, na), (2, 13_783_915_452_470_233_042, 2_762_026_201_531_758_774));
+        assert_eq!((CALIBRATION_VERSION, turbo, na), (4, 1_956_848_643_564_083_661, 12_482_313_983_608_462_122));
     }
 
     #[test]
@@ -381,6 +384,24 @@ mod tests {
         assert_eq!(fnv1a(b""), 0xcbf2_9ce4_8422_2325);
         assert_eq!(fnv1a(b"a"), 0xaf63_dc4c_8601_ec8c);
         assert_eq!(fnv1a(b"foobar"), 0x8594_4171_f739_67e8);
+    }
+
+    #[test]
+    fn changing_only_the_linkage_misses_the_cached_calibration() {
+        let mut params = samples::na();
+        let body = |start| {
+            crate::gas::CableThrottle::new([
+                (0.03, Curve(vec![(0., 0.), (1., 1.)])),
+                (0.04, Curve(vec![(0., 0.), (start, 0.), (1., 1.)])),
+            ])
+            .unwrap()
+        };
+        params.cable_throttle = Some(body(0.4));
+        let bytes = file_bytes(&params, &crate::calibrate::calibrate(&params));
+        let (spec, _) = read_file(&bytes, &params).unwrap();
+        assert_eq!(spec.cable_throttle, params.cable_throttle);
+        params.cable_throttle = Some(body(0.5));
+        assert!(read_file(&bytes, &params).is_none());
     }
 
     #[test]

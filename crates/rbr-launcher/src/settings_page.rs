@@ -4,13 +4,13 @@
 use std::path::PathBuf;
 
 use egui::{Align, Layout, RichText};
-use rbr_lang::t;
+use rbr_lang::{t, Language};
 
 use crate::get_page::GetMore;
 use crate::kit::{self, Rows};
 use crate::pages::Page;
 use crate::theme::{GOOD, TEXT_2, TEXT_3, WARN};
-use crate::{controls_page, settings, Form};
+use crate::{controls_page, language, settings, Form};
 
 /// The width of a status row's label.
 const LABEL: f32 = 84.0;
@@ -179,27 +179,26 @@ impl Form {
         );
         self.readiness_panel(ui);
         ui.add_space(14.0);
-        // With one language there is nothing to choose.
-        if rbr_lang::LANGUAGES.len() > 1 {
-            kit::group_label(ui, t!("settings.language"), None);
-            kit::panel(ui, |rows| {
-                rows.row(t!("settings.language"), |ui| {
-                    egui::ComboBox::from_id_salt("language").selected_text(rbr_lang::current().name).show_ui(
-                        ui,
-                        |ui| {
-                            for language in rbr_lang::LANGUAGES {
-                                if ui.selectable_label(language == rbr_lang::current(), language.name).clicked() {
-                                    rbr_lang::set(language);
-                                    // The names the lists know the sources by are texts.
-                                    self.reload = true;
-                                }
-                            }
-                        },
-                    );
+        kit::group_label(ui, t!("settings.language"), None);
+        kit::panel(ui, |rows| {
+            rows.row(t!("settings.language"), |ui| {
+                let label = |language: Option<&Language>| {
+                    let system = || t!("settings.language_system", language = language::system().name);
+                    language.map_or_else(system, |l| l.name.to_owned())
+                };
+                egui::ComboBox::from_id_salt("language").selected_text(label(self.language)).show_ui(ui, |ui| {
+                    for choice in std::iter::once(None).chain(rbr_lang::LANGUAGES.iter().map(Some)) {
+                        if ui.selectable_label(choice == self.language, label(choice)).clicked() {
+                            self.language = choice;
+                            rbr_lang::set(language::of(choice));
+                            // The names the lists know the sources by are texts.
+                            self.reload = true;
+                        }
+                    }
                 });
             });
-            ui.add_space(14.0);
-        }
+        });
+        ui.add_space(14.0);
         kit::group_label(ui, "Richard Burns Rally", None);
         self.sources_section(ui);
         let root = self.game_root();

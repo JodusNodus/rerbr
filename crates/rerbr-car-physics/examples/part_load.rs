@@ -1,9 +1,16 @@
 //! Net torque at fixed rpm, free-rev decay and pickup after a lift. See notes/part-throttle.md.
-//!   part_load [--csv|--sensitivity] PACK_OR_CAR_JSON...
+//!   part_load [--csv|--sensitivity|--knots|--modulation|--road] PACK_OR_CAR_JSON...
+//!   part_load --balance TURBO_CAR   (stdin: rpm initial_pedal history_ticks pedals... at 720 Hz)
 //!   part_load --pressure CAR_JSON   (stdin: rpm pedal plate, fractions, one observation per line)
 //! An RSF folder or zip needs its install or RBR_RSF for class and year.
+#[path = "part_load/balance.rs"]
+mod balance;
 #[path = "common/engine_car.rs"]
 mod engine_car;
+#[path = "part_load/knots.rs"]
+mod knots;
+#[path = "part_load/modulation.rs"]
+mod modulation;
 
 use rbr_engine::{
     bench::{self, DT},
@@ -83,9 +90,9 @@ fn closed_engine(engine: &Realistic, speed: f32) -> Realistic {
     closed
 }
 
-fn lift(mut closed: Realistic, speed: f32) -> Realistic {
+fn lift(mut closed: Realistic, speed: f32, seconds: f32) -> Realistic {
     hold(&mut closed, speed, 1., 6.);
-    hold(&mut closed, speed, 0., 0.5);
+    hold(&mut closed, speed, 0., seconds);
     closed
 }
 
@@ -117,11 +124,11 @@ fn sensitivity(d: &Driveline) {
         let [first_part, first_full] = torques(&closed_engine(&keep_first, speed));
         let mut off = closed.clone();
         off.spec_mut().class.anti_lag = false;
-        let lifted = lift(closed, speed);
+        let lifted = lift(closed, speed, 0.5);
         let active = lifted.telemetry().anti_lag;
         let pickup = |m: Realistic| [0.0999, 0.1001].map(|pedal| hold(&mut m.clone(), speed, pedal, 0.2));
         let [low, high] = pickup(lifted);
-        let [off_low, off_high] = pickup(lift(off, speed));
+        let [off_low, off_high] = pickup(lift(off, speed, 0.5));
         println!("\"{name}\",{rpm},{zeros},{area:.2},{new_area:.2},{part:.3},{new_part:.3},{full:.3},{new_full:.3},{active},{low:.3},{high:.3},{off_low:.3},{off_high:.3},{first_area:.2},{first_part:.3},{first_full:.3}");
     }
 }
@@ -135,12 +142,12 @@ fn survey(d: &Driveline) {
     let name = p.car.folder.replace('"', r#""""#);
     let year = p.car.year.map(|y| y.to_string()).unwrap_or_default();
     let turbo = p.turbo;
-    let inlet = p.inlet_area * 1e6;
+    let inlet = p.cable_throttle.as_ref().map_or(f64::from(p.inlet_area), |body| body.area()) * 1e6;
     let cda = s.cda * 1e6;
     let (act, intake, als) = (c.actuation, c.intake, c.anti_lag);
     for (rpm, speed) in speeds(&engine) {
         let closed = closed_engine(&engine, speed);
-        let lifted = lift(closed.clone(), speed);
+        let lifted = lift(closed.clone(), speed, 0.5);
         let armed = lifted.telemetry().anti_lag;
         for percent in [0, 5, 9, 10, 15, 20, 25, 30, 35, 40, 50, 60, 70, 80, 90, 100] {
             let pedal = percent as f32 / 100.;
@@ -201,39 +208,50 @@ fn decay(name: &str, d: &Driveline, throttle: f32) -> [f32; 4] {
 }
 
 fn main() -> Result<(), String> {
-    let rpm = |r: f32| r * std::f32::consts::TAU / 60.0;
     let mut args = std::env::args().skip(1).peekable();
-    let mode = args.next_if(|a| matches!(a.as_str(), "--csv" | "--pressure" | "--sensitivity"));
-    let mode = mode.as_deref();
-    if args.peek().is_none() || (mode == Some("--pressure") && args.len() != 1) {
-        return Err(
-            "usage: part_load [--csv|--sensitivity] PACK_OR_CAR_JSON... or part_load --pressure CAR_JSON".into()
-        );
+    let flag = args.next_if(|a| a.starts_with("--"));
+    let mode = flag.as_deref();
+    let usage = "usage: part_load [--csv|--sensitivity|--knots|--modulation|--road] PACK_OR_CAR_JSON... or part_load --pressure CAR_JSON or part_load --balance TURBO_CAR";
+    if args.peek().is_none() {
+        return Err(usage.into());
     }
-    if mode == Some("--sensitivity") {
-        println!("car,rpm,zeros_removed,turbine_mm2,refit_mm2,part30_nm,refit30_nm,full_nm,refit_full_nm,als_at_pickup,below_nm,above_nm,off_below_nm,off_above_nm,keep_first_mm2,keep_first30_nm,keep_first_full_nm");
-    } else if mode == Some("--csv") {
-        println!("car,group,year,turbo,actuation,intake,als,inlet_mm2,cda_mm2,rpm,pedal_pct,plate,map_kpa,held_nm,als_at_pickup,first_200ms_nm,first_second_nm,after_lift_nm");
+    match mode {
+        Some("--road") => println!("{}", modulation::ROAD_HEADER),
+        Some("--modulation") => println!("{}", modulation::HEADER),
+        Some("--knots") => println!("{}", knots::HEADER),
+        Some("--sensitivity") => println!("car,rpm,zeros_removed,turbine_mm2,refit_mm2,part30_nm,refit30_nm,full_nm,refit_full_nm,als_at_pickup,below_nm,above_nm,off_below_nm,off_above_nm,keep_first_mm2,keep_first30_nm,keep_first_full_nm"),
+        Some("--csv") => println!("car,group,year,turbo,actuation,intake,als,inlet_mm2,cda_mm2,rpm,pedal_pct,plate,map_kpa,held_nm,als_at_pickup,first_200ms_nm,first_second_nm,after_lift_nm"),
+        Some("--pressure" | "--balance") if args.len() == 1 => (),
+        None => (),
+        _ => return Err(usage.into()),
     }
     for dir in args {
         let car = engine_car::read(Path::new(&dir))?;
+        if mode == Some("--road") {
+            modulation::road(&car)?;
+            continue;
+        }
         let name = &car.name;
         let core = car.resolve(car.variant_for("gravel"), car.default_setup_for("gravel"))?;
         let d = Driveline::build(&core)?;
-        if mode == Some("--pressure") {
-            return pressure(&d);
+        match mode {
+            Some("--modulation") => modulation::survey(&d),
+            Some("--knots") => knots::survey(&d)?,
+            Some("--balance") => return balance::survey(&d),
+            Some("--pressure") => return pressure(&d),
+            Some("--sensitivity") => sensitivity(&d),
+            Some("--csv") => survey(&d),
+            _ => report(name, &core, &d),
         }
-        if mode == Some("--sensitivity") {
-            sensitivity(&d);
-            continue;
-        }
-        if mode == Some("--csv") {
-            survey(&d);
-            continue;
-        }
-        let limit_rpm = d.rev_limit_rad_s * 60.0 / std::f32::consts::TAU;
-        let v_d = core.engine.displacement.unwrap_or(0.0);
-        println!(
+    }
+    Ok(())
+}
+
+fn report(name: &str, core: &rbr_car_spec::car::Car, d: &Driveline) {
+    let rpm = |r: f32| r * std::f32::consts::TAU / 60.0;
+    let limit_rpm = d.rev_limit_rad_s * 60.0 / std::f32::consts::TAU;
+    let v_d = core.engine.displacement.unwrap_or(0.0);
+    println!(
             "== {name}: peak {:.0} N.m, limit {:.0} rpm, idle {:.0} rpm, inertia {:.3}, brake coeff {:.2}, turbo {}, displacement {:.2} L, peak power {:.0} kW",
             d.peak_torque,
             limit_rpm,
@@ -244,44 +262,42 @@ fn main() -> Result<(), String> {
             v_d * 1e3,
             d.peak_power() / 1e3
         );
-        let mut rpms: Vec<f32> = (2..=12).map(|k| k as f32 * 500.0).filter(|r| *r < limit_rpm - 100.0).collect();
-        rpms.push(limit_rpm - 100.0);
-        for model in ["realistic", "curve", "ngp"] {
-            println!("-- net torque N.m, {model} (rows rpm, columns pedal {PEDALS:?}); BMEP bar in ()");
-            for r in &rpms {
-                let mut row = format!("{r:6.0}");
-                for p in PEDALS {
-                    let t = steady(model, &d, rpm(*r), p);
-                    let bmep = if v_d > 0.0 { t as f64 * 4.0 * std::f64::consts::PI / v_d / 1e5 } else { 0.0 };
-                    row += &format!("  {t:7.1} ({bmep:5.2})");
-                }
-                println!("{row}");
-            }
-        }
-        let m = Realistic::new(&d.engine_params);
-        println!("-- realistic: {:?}, plate lift / manifold kPa at pedal 0.15, 0.3, 0.5", m.spec().class);
+    let mut rpms: Vec<f32> = (2..=12).map(|k| k as f32 * 500.0).filter(|r| *r < limit_rpm - 100.0).collect();
+    rpms.push(limit_rpm - 100.0);
+    for model in ["realistic", "curve", "ngp"] {
+        println!("-- net torque N.m, {model} (rows rpm, columns pedal {PEDALS:?}); BMEP bar in ()");
         for r in &rpms {
             let mut row = format!("{r:6.0}");
-            for p in [0.15, 0.3, 0.5] {
-                let mut run = m.clone();
-                hold(&mut run, rpm(*r), 0., 6.);
-                held_torque(&mut run, rpm(*r), p);
-                let t = run.telemetry();
-                row += &format!("  {:5.3} / {:6.1}", t.plate, t.manifold_pressure / 1e3);
+            for p in PEDALS {
+                let t = steady(model, d, rpm(*r), p);
+                let bmep = if v_d > 0.0 { t as f64 * 4.0 * std::f64::consts::PI / v_d / 1e5 } else { 0.0 };
+                row += &format!("  {t:7.1} ({bmep:5.2})");
             }
             println!("{row}");
         }
-        println!(
-            "-- free-rev decay from the limit, clutch open: t(0.9 limit) s, t(0.5 limit) s, rad/s at 0.25 s, at 0.4 s"
-        );
-        for model in ["realistic", "curve", "ngp"] {
-            for p in [0.0, 0.15] {
-                let r = decay(model, &d, p);
-                println!("{model:10} pedal {p:4.2}: {:6.3} {:6.3} {:7.1} {:7.1}", r[0], r[1], r[2], r[3]);
-            }
+    }
+    let m = Realistic::new(&d.engine_params);
+    println!("-- realistic: {:?}, plate lift / manifold kPa at pedal 0.15, 0.3, 0.5", m.spec().class);
+    for r in &rpms {
+        let mut row = format!("{r:6.0}");
+        for p in [0.15, 0.3, 0.5] {
+            let mut run = m.clone();
+            hold(&mut run, rpm(*r), 0., 6.);
+            held_torque(&mut run, rpm(*r), p);
+            let t = run.telemetry();
+            row += &format!("  {:5.3} / {:6.1}", t.plate, t.manifold_pressure / 1e3);
+        }
+        println!("{row}");
+    }
+    println!(
+        "-- free-rev decay from the limit, clutch open: t(0.9 limit) s, t(0.5 limit) s, rad/s at 0.25 s, at 0.4 s"
+    );
+    for model in ["realistic", "curve", "ngp"] {
+        for p in [0.0, 0.15] {
+            let r = decay(model, d, p);
+            println!("{model:10} pedal {p:4.2}: {:6.3} {:6.3} {:7.1} {:7.1}", r[0], r[1], r[2], r[3]);
         }
     }
-    Ok(())
 }
 
 #[cfg(test)]

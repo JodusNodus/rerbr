@@ -260,7 +260,7 @@ A decision that replaces another moves the old one there in the same change.
 - 2026-10-19: the documentation is cut to one note per area; detail as of the split stays in rbr-recomp under the
   same paths.
 - 2026-10-17 (user): HUD modern and simple with every feature of the original; sound and visuals may be better than
-  the original; macOS and Linux first, Windows later; English only.
+  the original; macOS and Linux first, Windows later. (English only until 2026-12-30: also Spanish, by the system's language.)
 - 2026-10-16 (user): particles aim to look good, not to match 1.02; the windscreen gets a modern water-on-glass
   system ([renderer.md](renderer.md)).
 - 2026-10-16 (user): a new basic launcher starts the Rust game; it is not the 1.02 frontend.

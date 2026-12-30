@@ -41,6 +41,8 @@ pub struct Params {
     pub cylinder_volume: f32,
     /// `InletPipeArea_NGP`, m²: the throttle's total area.
     pub inlet_area: f32,
+    /// Explicit cable linkage for a common plenum. Its bores take precedence over the inlet estimate.
+    pub cable_throttle: Option<gas::CableThrottle>,
     /// `TorqueCut_NGP`: the share of torque NGP keeps during the control unit's shift cooldown.
     pub torque_cut: f32,
     /// What the crank accelerates in neutral (`EngineInertia` + `GearBoxInertiaIn`), kg·m².
@@ -100,7 +102,7 @@ pub struct Telemetry {
     pub boost_pressure: f32,
     /// Turbo shaft speed, rad/s; 0 without a turbo.
     pub turbo_speed: f32,
-    /// Throttle plate lift, 0..=1.
+    /// Throttle plate lift, 0..=1. For a staged body, the lift giving the same total opening.
     pub plate: f32,
     /// The share of firing events cut this step (limiter, shift, overrun, anti-lag), 0..=1.
     pub cut: f32,

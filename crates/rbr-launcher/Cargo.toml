@@ -51,6 +51,8 @@ ureq = { version = "3", default-features = false, features = ["rustls"] }
 zip = { version = "9.0.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 # RAR archives, read only: no writing, repair, encryption or threads.
 rars = { version = "0.13", default-features = false }
+# The system's preferred languages: environment variables on Linux, a system call on Windows and macOS.
+sys-locale = "0.3"
 
 [dev-dependencies]
 rbr-car-spec = { path = "../rbr-car-spec", features = ["fixture"] }
