@@ -196,6 +196,8 @@ Look here before writing one; extend it when it nearly fits.
 
 ## Git hygiene
 
+- Keep the main checkout (`~/Projects/rerbr`) on `main`. Create or reuse a separate Git worktree for worker
+  branches before making changes.
 - Keep changes limited to the assigned system.
 - Preserve unrelated dirty files in the main checkout.
 - Commit small, logical batches on the worker branch. Do not push.
