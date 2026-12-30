@@ -7,7 +7,7 @@ pub(crate) mod engine;
 pub(crate) mod idle;
 
 use rbr_engine::ecu;
-use rbr_recording::car::{CarState, Gears};
+use rbr_recording::car::{CarState, Gears, Launch};
 
 use crate::default_bank::EngineParams;
 use crate::tyre;
@@ -54,8 +54,6 @@ pub struct Firing {
     pub cut: f32,
 }
 
-/// Standing, a launch control holds a turbo car's engine at a share of its limit under this speed, m/s.
-const LAUNCH_SPEED: f32 = ecu::START_BODY as f32;
 /// The throttle under which nothing fires that a limiter could drop.
 const FIRES: f32 = 0.05;
 
@@ -66,8 +64,15 @@ impl Firing {
         let rpm = car.engine.speed * 60.0 / std::f32::consts::TAU;
         let cut = |limit: f32| ((rpm - limit) / ecu::LIMITER_RANGE as f32 + 1.0).clamp(0.0, 1.0);
         let start = engine.max_rpm * ecu::START_RPM as f32;
-        let standing = engine.turbo && car.speed.abs() < LAUNCH_SPEED && rpm < start + ecu::LIMITER_FUEL as f32;
-        let cut = if standing { cut(start) } else { cut(engine.max_rpm) };
+        let launching = match car.launch {
+            Launch::Active => true,
+            Launch::Off | Launch::Armed => false,
+            // Only a car without an ECU report still needs the old estimate.
+            Launch::Unreported => {
+                engine.turbo && car.speed.abs() < ecu::START_BODY as f32 && rpm < start + ecu::LIMITER_FUEL as f32
+            }
+        };
+        let cut = cut(if launching { start } else { engine.max_rpm });
         let fires = car.engine.throttle > FIRES;
         Firing { hz: rpm / 120.0 * engine.cylinders as f32, cut: if fires { cut } else { 0.0 } }
     }
@@ -160,17 +165,21 @@ mod tests {
     fn a_limiter_drops_firings_over_its_last_200_rpm() {
         let engine =
             EngineParams { cylinders: 4, idle_rpm: 1000.0, max_rpm: 7600.0, turbo: true, kind: EngineType::I4Turbo };
-        let cut = |rpm: f32, throttle: f32, speed: f32| {
+        let cut = |rpm: f32, throttle: f32, launch: Launch, speed: f32| {
             let turning = Engine { speed: rpm * std::f32::consts::TAU / 60.0, throttle, ..Engine::default() };
-            let car = CarState { speed, engine: turning, ..CarState::default() };
+            let car = CarState { launch, speed, engine: turning, ..CarState::default() };
             Firing::new(&car, &engine)
         };
-        assert!((cut(7500.0, 1.0, 30.0).cut - 0.5).abs() < 1e-3);
-        assert_eq!((cut(7300.0, 1.0, 30.0).cut, cut(7600.0, 0.0, 30.0).cut), (0.0, 0.0));
-        assert!((cut(7500.0, 1.0, 30.0).hz - 250.0).abs() < 0.01);
-        // On the line the launch control holds it at six tenths of the limit; free of it, it revs on.
-        assert!((cut(4500.0, 1.0, 0.0).cut - 0.7).abs() < 1e-3);
-        assert_eq!((cut(4500.0, 1.0, 5.0).cut, cut(6000.0, 1.0, 0.0).cut), (0.0, 0.0));
+        assert!((cut(7500.0, 1.0, Launch::Off, 30.0).cut - 0.5).abs() < 1e-3);
+        assert_eq!((cut(7300.0, 1.0, Launch::Off, 30.0).cut, cut(7600.0, 0.0, Launch::Off, 30.0).cut), (0.0, 0.0));
+        assert!((cut(7500.0, 1.0, Launch::Off, 30.0).hz - 250.0).abs() < 0.01);
+        // At the same speed and throttle a stop or a lift on the line must not sound like launch control.
+        let launch = |state| cut(4500.0, 1.0, state, 0.0).cut;
+        assert!((launch(Launch::Active) - 0.7).abs() < 1e-3);
+        assert_eq!((launch(Launch::Off), launch(Launch::Armed)), (0.0, 0.0));
+        assert_eq!(launch(Launch::Unreported), launch(Launch::Active));
+        assert_eq!(cut(4500.0, 1.0, Launch::Unreported, 5.0).cut, 0.0);
+        assert_eq!(cut(6000.0, 1.0, Launch::Unreported, 0.0).cut, 0.0);
     }
 
     #[test]
