@@ -446,8 +446,7 @@ mod tests {
         let soft = |x: i32, y: i32| (255. - 4. * f64::from(x * x + y * y).sqrt()).max(0.) as u8;
         let card = |value: &dyn Fn(u8) -> u8| -> Vec<u8> {
             let texels = (-64..64).flat_map(|y| (-64..64).map(move |x| [90, 120, 40, soft(x, y)]));
-            let rgba = texels.flat_map(|[r, g, b, a]| [r, g, b, value(a)]).collect();
-            rgba
+            texels.flat_map(|[r, g, b, a]| [r, g, b, value(a)]).collect()
         };
         assert_eq!(alpha(&rbr_image::encode(true, 128, 128, card(&|a| a))), Alpha::Translucent);
         assert_eq!(alpha(&rbr_image::encode_cut(128, 128, card(&|a| cut(a, 0.3333)))), Alpha::Cutout);

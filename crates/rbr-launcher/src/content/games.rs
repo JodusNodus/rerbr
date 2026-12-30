@@ -419,6 +419,7 @@ mod tests {
             place: None,
             circuit: false,
             list: PathBuf::new(),
+            kit: None,
         };
         let all = [
             variant("a", "Hill Half 1", 7.),
