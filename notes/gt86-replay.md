@@ -14,6 +14,9 @@ compare with. A road car on track tyres on tarmac: it says nothing of loose grou
 - 41 dry sessions, 14 days, 4,128 turns, 2025-06 to 2026-01, four named tyres and unnamed ones; one engine, before the crash of 2026-04-06.
 - The steering goes in as recorded. Speed is held to the log's by the pedals, so this tests steering to yaw, not pace.
 - Tyre: the catalogue's `rally-tarmac-dry` in 255/40 R17, not adapted to the real tyres. Road: the flat plane.
+- Suspension roll uses the wheel centres' height difference in body axes. The former projection onto a world axis
+  varied by 2.7° in a steady circle. `harness/test_gt86_replay.py` checks both axles as the heading changes.
+  The correction changes only the two roll channels.
 - Roll stiffness from the damper travel of 2025-11-01, a day that is not scored.
 - Error 100 sqrt(sum of squared yaw error / sum of squared yaw) over the turns, the logs' project's measure. Its simple
   formula, fitted here to the other days' logs, and bare geometry stand beside it.

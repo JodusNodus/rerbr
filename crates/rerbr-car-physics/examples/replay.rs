@@ -119,12 +119,12 @@ fn main() {
         let [yaw, lat, beta] = mean.map(|x| x / steps as f32);
         let speed = car.pose().speed();
         let w = car.wheels();
-        let up = car.pose().rotate([0.0, 0.0, 1.0]);
-        // An axle's roll to the wheels: how far its two wheel centres stand out of level in the body.
+        // Wheel centres are already in the body frame. Projecting on world up would mix
+        // heading and body attitude into the suspension roll.
         let roll = |l: usize, r: usize| {
-            let d: [f32; 3] = std::array::from_fn(|i| w[l].pose.anchor[i] - w[r].pose.anchor[i]);
-            let along = d[0] * up[0] + d[1] * up[1] + d[2] * up[2];
-            (along / d.iter().map(|x| x * x).sum::<f32>().sqrt()).asin()
+            let (left, right) = (w[l].pose.centre(), w[r].pose.centre());
+            let [x, y, z]: [f32; 3] = std::array::from_fn(|i| left[i] - right[i]);
+            z.atan2(x.hypot(y))
         };
         let stopped = match running {
             false => 1.0,
