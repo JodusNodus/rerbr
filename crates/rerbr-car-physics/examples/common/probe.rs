@@ -1,6 +1,4 @@
-//! The same pad drive, sampling and peak window for tyre_use and tyre_score.
-#[path = "../../tests/common/pad.rs"]
-pub mod pad;
+//! The same pad drive, sampling and peak window for tyre_use, and reading a car for tyre_ideal.
 pub mod spy;
 
 use rbr_car_spec::car::Car;
@@ -66,7 +64,7 @@ pub fn run(
         rbr_engine::set_calibration_cache(dir);
     }
     let mut car = build_with(spec, BuildOptions { tyres, variant, setup, ..Default::default() })?;
-    let mut world = pad::Pad(tag);
+    let mut world = rerbr_car_tests::Road(tag);
     car.place(placed_pose(&car));
     car.settle(STEP, &mut world, 2.0);
     car.set_launch_armed(true);

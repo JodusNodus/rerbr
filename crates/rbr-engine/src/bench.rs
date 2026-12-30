@@ -1,6 +1,7 @@
 //! A test bench for the tests and `examples/curves.rs`: the model at a fixed speed (a dyno), or free in neutral
 //! with the car's inertia, integrated as the drivetrain takes the model's torque (ω += T/I·dt, `notes/engine-model.md`).
 
+use crate::calibrate;
 use crate::engine::RPM;
 use crate::realistic::Realistic;
 use crate::{Inputs, Model};
@@ -106,4 +107,25 @@ fn run_with(
         }
     }
     rows
+}
+
+/// The torque each pedal holds at `rpm`, as a share of the full pedal's.
+pub fn shares<const N: usize>(m: &Realistic, rpm: f64, pedals: [f64; N]) -> [f32; N] {
+    let full = calibrate::wot(m.spec(), rpm).1.torque;
+    pedals.map(|pedal| (calibrate::part(m.spec(), rpm, pedal).1.torque / full) as f32)
+}
+
+/// The engine 0.3 s after its pedal shut at a fixed `rpm`, from 3 s at full.
+pub fn lifted(m: &Realistic, rpm: f64) -> Realistic {
+    let mut m = m.clone();
+    run(&mut m, rpm, None, 3.3, |t| if t < 3.0 { 1.0 } else { 0.0 }, None);
+    m
+}
+
+/// The pedal opened evenly to 0.4 over `seconds` on a [`lifted`] engine: the most torque lost on the way up, and the most
+/// reached, N·m over 50 ms, which holds several firings, cut ones among them.
+pub fn pickup(lifted: &Realistic, rpm: f64, seconds: f64) -> (f64, f64) {
+    let rows = run(&mut lifted.clone(), rpm, None, seconds, |t| 0.4 * t / seconds, None);
+    let means = rows.chunks_exact(36).map(|w| w.iter().map(|r| r.torque).sum::<f64>() / w.len() as f64);
+    means.fold((0.0, f64::NEG_INFINITY), |(lost, most), mean| (f64::max(lost, most - mean), most.max(mean)))
 }

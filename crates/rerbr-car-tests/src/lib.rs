@@ -6,9 +6,12 @@
 
 pub mod manoeuvre;
 pub mod metrics;
+pub mod outcomes;
 pub mod report;
+mod road;
 pub mod schedules;
 pub mod trace;
 
 pub use manoeuvre::{Kind, Manoeuvre, Pad, PadControl, PadSense};
 pub use report::{Band, Report, Row};
+pub use road::Road;

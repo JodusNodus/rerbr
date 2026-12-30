@@ -73,12 +73,21 @@ impl Rig {
     }
 
     pub fn side(&self) -> f32 {
-        (1..=90).map(|i| self.at(i as f32 * 0.5, 0.0)[0]).fold(0.0, f32::max)
+        self.side_peak()[0]
     }
 
-    /// The braking peak short of 0.8 slip, where a locked wheel's own level begins.
+    /// The side peak and its slip angle, deg.
+    pub fn side_peak(&self) -> [f32; 2] {
+        highest((1..=90).map(|i| i as f32 * 0.5).map(|deg| [self.at(deg, 0.0)[0], deg]))
+    }
+
     pub fn brake(&self) -> f32 {
-        (1..=40).map(|i| self.at(0.0, i as f32 * -0.02)[1]).fold(0.0, f32::max)
+        self.brake_peak()[0]
+    }
+
+    /// The braking peak and its slip, short of 0.8, where a locked wheel's own level begins.
+    pub fn brake_peak(&self) -> [f32; 2] {
+        highest((1..=40).map(|i| i as f32 * 0.02).map(|slip| [self.at(0.0, -slip)[1], slip]))
     }
 
     pub fn drive(&self) -> f32 {
@@ -87,6 +96,29 @@ impl Rig {
 
     pub fn locked(&self) -> f32 {
         self.at(0.0, -1.0)[1]
+    }
+
+    /// Side force over the load per rad of slip angle, over the first half degree.
+    pub fn cornering_stiffness(&self) -> f32 {
+        self.at(0.5, 0.0)[0] / 0.5f32.to_radians()
+    }
+
+    /// The way rolled at 1 deg of slip angle until the side force has built to 63 % of what it settles to, m.
+    pub fn relaxation(&self) -> f32 {
+        let mut tyre = self.tyre.clone();
+        let (sin, cos) = libm::sincosf(1f32.to_radians());
+        let spin = self.speed * cos / tyre.rolling_radius(self.x.radius);
+        let x = Input { v_forward: self.speed * cos, v_left: self.speed * sin, spin, ..self.x };
+        let end = 0.63 * self.at(1.0, 0.0)[0] * x.load;
+        let mut was = 0.0;
+        for i in 0..720 {
+            let now = tyre.contact(&x).left.abs();
+            if now >= end {
+                return (i as f32 + (end - was) / (now - was)) * x.dt * self.speed;
+            }
+            was = now;
+        }
+        f32::NAN
     }
 
     /// The tread after `seconds` at a slip angle, deg: its temperature, °C, and the share worn off, in 1/1000.
@@ -99,6 +131,10 @@ impl Rig {
         let report = tyre.tread_report().expect("a tread");
         [report.tread as f32, 1000.0 * report.worn as f32]
     }
+}
+
+fn highest(curve: impl Iterator<Item = [f32; 2]>) -> [f32; 2] {
+    curve.fold([0.0; 2], |most, point| if point[0] > most[0] { point } else { most })
 }
 
 /// How a type's force builds on its own ground, and what load, speed, lean, pressure, heat and wear do to it.

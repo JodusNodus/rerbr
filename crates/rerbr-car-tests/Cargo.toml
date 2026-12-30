@@ -6,6 +6,7 @@ description = "The closeness tests (ours): pad manoeuvres and metrics over the w
 license = "GPL-3.0-or-later"
 
 [dependencies]
+rbr-formats = { path = "../rbr-formats" }
 rerbr-car-contract = { path = "../rerbr-car-contract" }
 
 [lib]

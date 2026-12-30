@@ -87,19 +87,36 @@ A stage load opens the car pack's three `setups/d_*.lsp`, RSF scans every `rsfda
 ## Locked outcomes
 
 `data/physics-outcomes.csv` holds what Physical gives: every catalogue tyre's side, braking, driving and locked grip on
-every ground, how five tyres' force builds with slip, load, speed, lean, pressure, heat and wear, and what the checks'
-car (on tarmac, gravel and snow) and a made four-wheel-drive car do at their limits. The physics gives the same bits on
-every system, so `crates/rerbr-car-physics/tests/outcomes.rs` (1 s) fails on any difference and lists each outcome's old
-and new value. `rust-check.sh` runs it at every merge, whatever changed. For a change that is meant:
+every ground, how five tyres' force builds with slip, load, speed, lean, pressure, heat and wear, what four made engines
+give by the pedal and after a lift, and what the checks' car (on tarmac, gravel and snow) and a made four-wheel-drive car
+do at their limits, braking in a turn and lifting off among them. rerbr-cars holds its cars the same way
+(`checks/outcomes.csv`). The physics gives the same bits on every system, so `crates/rerbr-car-physics/tests/outcomes.rs`
+(5 s) fails on any difference and lists each outcome's old and new value. `rust-check.sh` runs it at every merge, whatever
+changed. For a change that is meant:
 
 1. Raise `PHYSICAL_VERSION` (`crates/rbr-recording/src/physics.rs`): `rust-check.sh` fails when an outcome differs from
    main's under main's version, also when two branches took the same number.
 2. `RERBR_OUTCOMES_BLESS=1 cargo test -p rerbr-car-physics --test all outcomes`, and commit the file: its diff is the list
-   of what the change did.
+   of what the change did. `python3 scripts/physics-docs.py --since main` tells it beside the real ranges, and
+   `--write` brings the notes' tables up to date.
 
 A row with `low`, `high` and `decided` is a decision, the owner's or the evidence's, with its date and reason
 ([decision register](physics-decisions.md#protected-outcomes)). Outside those bounds nothing is written: ask who decided it
 before changing them. A new decision that a number can state gets a row in `decisions()` there.
+
+A row with `real low` and `real high` has a range of the real thing, one place for each of its values, with its source and
+its evidence: `measured`, `proxy` (another tyre, car or engine), `inferred` or `simulation`
+([what they mean](physical-realism.md#evidence-kinds)). [Where we stand](physical-realism.md#against-the-real-thing) is
+written from them. A value outside its range is a known miss and may stand; one that goes further out fails and is not
+written. When the loss is taken on purpose, that is a decision: state it in `low`, `high` and `decided`. A comparison with
+NGP is for finding a cause and is never such a range.
+
+The list stays worth reading by three rules:
+
+- A row is there for real evidence, a decision, or a fault we had. Nothing else.
+- A range changes only with its source. `--since` scores both versions by today's ranges and names those that changed.
+- An investigation ends with a row or two here, and its script goes in the same change. A script stays only while its
+  question is open, or when it replays real telemetry, which no row can (by hand, before a release).
 
 ## Driving gates
 

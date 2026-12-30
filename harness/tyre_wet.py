@@ -166,7 +166,7 @@ def write(rows, f):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("telemetry", type=Path)
-    parser.add_argument("ideal", type=Path, help="tyre_score --speeds output")
+    parser.add_argument("ideal", type=Path, help="tyre_ideal --speeds output")
     parser.add_argument("--checks", type=Path, help="cross-check bends above the model in both windows")
     args = parser.parse_args()
     with args.ideal.open(newline="") as f:
