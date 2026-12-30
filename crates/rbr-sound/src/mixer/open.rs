@@ -3,7 +3,7 @@
 //! top off, and the stones it throws land where it was, so they still fall beside the camera when it has gone
 //! (`notes/sound.md` "Rally cabin").
 
-use super::cabin::{rolled, size, thrown, Hiss, NONE};
+use super::cabin::{rolled, scrub_power, size, thrown, Hiss, NONE};
 use super::struck::{level, Metal, Noise, Struck, VARIED};
 use super::studs::Studs;
 use super::voices::Gain;
@@ -107,7 +107,7 @@ impl Open {
         for (band, to) in self.road.gains.iter_mut().enumerate() {
             let [tarmac, loose, snow] = [TARMAC, LOOSE, SNOW].map(|road| level(road[band]).powi(2));
             let ground = |w: &Wheel| (1.0 - w.loose - w.snow).max(0.0) * tarmac + w.loose * loose + w.snow * snow;
-            let power = |w: &Wheel| ground(w) * rolled(w, band).powi(2);
+            let power = |w: &Wheel| ground(w) * rolled(w, band).powi(2) + scrub_power(w, band);
             to.target = (step.wheels.iter().map(power).sum::<f32>() / 4.0).sqrt();
         }
         self.studs.iter_mut().zip(&step.wheels).for_each(|(studs, wheel)| studs.aim(wheel, STUDS));
@@ -233,6 +233,9 @@ mod tests {
         for wheel in [tarmac, gravel, Wheel { snow: 1.0, ..tarmac }] {
             assert!(rolls(wheel, NEAR) > 10.0 * rolls(wheel, 75.0) && rolls(wheel, 75.0) > 0.0);
         }
+        let sliding = |wheel| rolls(Wheel { scrub: 1.0, ..wheel }, NEAR);
+        assert!(sliding(gravel) > 2.0 * rolls(gravel, NEAR));
+        assert_eq!(sliding(tarmac), rolls(tarmac, NEAR));
         assert!(rolls(gravel, NEAR) > 2.0 * rolls(tarmac, NEAR));
         assert!(rolls(Wheel { studs: 1.0, ..tarmac }, NEAR) > 2.0 * rolls(tarmac, NEAR));
         assert_eq!(rolls(Wheel::default(), NEAR), 0.0);
