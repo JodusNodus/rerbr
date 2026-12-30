@@ -528,7 +528,8 @@ impl Kit {
                 own
             }
         });
-        let material = Material { name: "banners".into(), dds: Some(dds.into()), ..Material::default() };
+        let material =
+            Material { name: "banners".into(), dds: Some(dds.into()), measured: true, ..Material::default() };
         Ok(vec![(material, triangles.collect())])
     }
 }

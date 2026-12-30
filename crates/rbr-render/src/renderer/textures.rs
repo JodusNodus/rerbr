@@ -55,6 +55,8 @@ pub(super) struct BindKey {
     light: [u32; 2],
     /// A converted stage's grass ground ([`DrawState::grass`]): its green texels drawn warmer.
     grass: bool,
+    /// Its colours are not eased ([`DrawState::measured`]).
+    measured: bool,
     /// A BTB road's dry sheen ([`crate::stage::Surface::sheen`]).
     sheen: Option<Sheen>,
     /// A multilayer material summed per pixel ([`crate::stage::Surface::layers`]) with its diffuse's, mask's and details' textures;
@@ -168,6 +170,7 @@ pub(super) fn bind_key(state: &DrawState, views: &Views) -> BindKey {
         highlight,
         light: state.surface.map_or([1.0f32; 2], |s| s.light.0).map(f32::to_bits),
         grass: state.grass.is_some(),
+        measured: state.measured,
         sheen,
         layers: state.surface.and_then(|s| s.layers).and_then(|layers| {
             let found = |texture| loaded.contains_key(&texture).then_some(Source::Texture(texture));
@@ -296,7 +299,12 @@ pub(super) fn bind_group(
             f32::from_bits(key.normal_scale[1]),
         ],
         highlight: key.highlight.map_or([0.0; 4], |h| [h.colour[0], h.colour[1], h.colour[2], h.power]),
-        tint: [f32::from_bits(key.light[0]), f32::from_bits(key.light[1]), f32::from(u8::from(key.grass)), 0.0],
+        tint: [
+            f32::from_bits(key.light[0]),
+            f32::from_bits(key.light[1]),
+            f32::from(u8::from(key.grass)),
+            f32::from(u8::from(key.measured)),
+        ],
         sheen: key.sheen.map_or([0.0; 4], |s| [s.roughness, s.strength, 0.0, 0.0]),
         finish: crate::car::finish::finish_uniform(key.shade.as_ref().and_then(|s| s.finish.as_ref())),
         layer: key.layers.map_or([0.0; 4], |(l, _)| {

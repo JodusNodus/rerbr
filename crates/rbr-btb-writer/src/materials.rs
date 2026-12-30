@@ -23,6 +23,8 @@ pub struct Extras {
     pub grass: rbr_btb::scene::Grass,
     /// `ReRbrOneSided=1`: not seen from behind.
     pub one_sided: bool,
+    /// `ReRbrMeasured=1`: the textures hold the surfaces' real reflectance.
+    pub measured: bool,
     /// `ReRbrLayer*`: the renderer sums a multilayer material per pixel.
     pub layers: Option<Layers>,
     /// The gain its diffuse was stored at ([`Extras::stored_at`]): a third `ReRbrLight` value that
@@ -103,6 +105,9 @@ pub fn section_with(out: &mut String, name: &str, texture: &str, transparent: bo
     }
     if extras.one_sided {
         out.push_str("ReRbrOneSided=1\n");
+    }
+    if extras.measured {
+        out.push_str("ReRbrMeasured=1\n");
     }
     match extras.grass {
         rbr_btb::scene::Grass::None => {}

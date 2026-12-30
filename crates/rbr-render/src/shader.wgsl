@@ -179,7 +179,8 @@ struct Mode {
     // A BTB highlight's colour and, in w, its power; zero for none (`stage::Highlight`, `with_highlight`).
     highlight: vec4<f32>,
     // xy a BTB material's factors on the sky and bounce light and on the sun's (`stage::Light`, `own_light`); 1 for none.
-    // z 1 for a converted stage's grass ground (`stage::DrawState::grass`, `grass_warmed`).
+    // z 1 for a converted stage's grass ground (`stage::DrawState::grass`, `grass_warmed`), w 1 for textures that hold the
+    // surfaces' real reflectance (`stage::DrawState::measured`, `albedo_remap`).
     tint: vec4<f32>,
     // A BTB road's dry sheen: x its roughness, zero for none, y its strength (`stage::Sheen`, `with_sheen`).
     sheen: vec4<f32>,
@@ -1064,7 +1065,9 @@ fn shade_stage(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
     // The texture's linear albedo, which under our physical light is brought to the measured ranges (`albedo_remap`).
     var albedo = pow(surface, vec3<f32>(2.2));
     if (own) {
-        albedo = albedo_remap(albedo);
+        if (mode.tint.w == 0.0) {
+            albedo = albedo_remap(albedo);
+        }
         if (mode.tint.z != 0.0) {
             albedo = grass_warmed(albedo);
         }

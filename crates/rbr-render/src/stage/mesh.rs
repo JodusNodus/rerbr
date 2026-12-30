@@ -176,6 +176,8 @@ pub struct DrawState {
     /// A BTB material the stage's grass grows on (`ReRbrGrass`, [`crate::grass`]), at its profile (0 the stage's, `n`
     /// its `n`th, `rbr_btb::track::GrassFx::profiles`); `None` elsewhere.
     pub grass: Option<u8>,
+    /// Its textures hold the surfaces' real reflectance (`ReRbrMeasured`): `albedo_remap` leaves them.
+    pub measured: bool,
     /// Cull back faces (`D3DCULL_CCW`).
     pub cull_back: bool,
     /// Alpha blended over the frame.
@@ -200,6 +202,7 @@ impl Default for DrawState {
             mip_bias: false,
             ground: false,
             grass: None,
+            measured: false,
             cull_back: false,
             blend: false,
             depth_write: true,

@@ -147,6 +147,9 @@ pub struct Material {
     /// ReRBR's `ReRbrOneSided=1`: the faces are not seen from behind (a converted stage's mesh with a second copy of its
     /// faces for the other side). The plugin draws both sides.
     pub one_sided: bool,
+    /// ReRBR's `ReRbrMeasured=1`: the textures hold the surfaces' real reflectance (a physically lit game's), and are not
+    /// eased as those painted for a dim baked light are.
+    pub measured: bool,
     /// ReRBR's `ReRbrGrass`: what the stage's grass ([`Scene::grass`]) does on this material (converted stages).
     pub grass: Grass,
     /// ReRBR's `ReRbrLayer*` keys: the material is a multilayer sum the renderer works out per pixel. Only with
@@ -573,6 +576,7 @@ fn material(m: &track::Material, textures: &Textures) -> Material {
             _ => None,
         },
         one_sided: m.entry("ReRbrOneSided") == Some("1"),
+        measured: m.entry("ReRbrMeasured") == Some("1"),
         grass: match m.entry("ReRbrGrass") {
             Some("1") => Grass::Grows(m.entry("ReRbrGrassProfile").and_then(|p| p.trim().parse().ok()).unwrap_or(0)),
             Some("hide") => Grass::Hides,
@@ -886,9 +890,14 @@ mod tests {
         assert_eq!(read(true, &[("ReRbrSheen", "0.0")]).0, None);
         assert_eq!(read(true, &[("ReRbrSheen", "0.75,1.5")]).0, None);
         assert_eq!(read(true, &[("ReRbrSheen", "0.75,0.1,2")]).0, None);
-        // The faces' sides are not the effect's: they need no `ReRbrEffect`.
-        let one_sided = |entries| material(&section(false, entries), &textures).one_sided;
-        assert!(one_sided(&[("ReRbrOneSided", "1")]) && !one_sided(&[]));
+        // The faces' sides and what the colours are do not come with the effect: they need no `ReRbrEffect`.
+        let marks = |entries| {
+            let m = material(&section(false, entries), &textures);
+            (m.one_sided, m.measured)
+        };
+        assert_eq!(marks(&[]), (false, false));
+        assert_eq!(marks(&[("ReRbrOneSided", "1")]), (true, false));
+        assert_eq!(marks(&[("ReRbrMeasured", "1")]), (false, true));
     }
 
     #[test]

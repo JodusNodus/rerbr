@@ -429,6 +429,9 @@ Evidence: the reverse-engineering report of `rbr_rx.dll` (Q2). Code: `rbr_btb::s
 - `ReRbrOneSided=1` (ReRBR's own; `scene::Material::one_sided`, `DrawState::cull_back`): the faces are not seen from behind.
   The Assetto Corsa Rally import writes it for every material its game draws so: some of its walls hold each face twice, once
   a side, and drawn from both sides the wrong one's light shows. The plugin draws both sides.
+- `ReRbrMeasured=1` (ReRBR's own; `scene::Material::measured`, `DrawState::measured`, `mode.tint.w`): the textures hold the
+  surfaces' real reflectance, and `albedo_remap`, for textures painted for a dim baked light, leaves them. The Assetto Corsa
+  Rally import writes it everywhere: with the easing a grey road line (0.31) was drawn darker than its road (0.22).
 - `ReRbrSheen=<roughness>[,<strength>]` (ReRBR's own, with `ReRbrEffect`; decimal points): the material's dry road sheen
   (`scene::Material::sheen`, `Surface::sheen`), strength 0 to 1 the share of the way from the diffuse (1 physical, as the
   retail roads); without one `LEGACY_SHEEN_STRENGTH` 0.1, what the AC import wrote before the key carried it (user
