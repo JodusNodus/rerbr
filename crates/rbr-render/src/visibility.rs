@@ -75,8 +75,13 @@ pub const CUBE_REACH: f32 = 10.0;
 /// Whether the cell `center` +- `half_extent` comes within [`CUBE_REACH`] of `point`: the squared distance from the
 /// point to the box against the squared reach, bounds included (`HH_H24_VisFill5` 0x10062bc0).
 pub fn near_cube(point: Vec3, center: Vec3, half_extent: Vec3) -> bool {
+    within_reach(point, center, half_extent, CUBE_REACH)
+}
+
+/// Whether any part of the box is within `reach` metres of `point`.
+pub(crate) fn within_reach(point: Vec3, center: Vec3, half_extent: Vec3, reach: f32) -> bool {
     let outside = ((point - center).abs() - half_extent).max(Vec3::ZERO);
-    outside.length_squared() <= CUBE_REACH * CUBE_REACH
+    outside.length_squared() <= reach * reach
 }
 
 /// The cell whose box holds `point` across (x and z, bounds included): the first in file order, as the game's search

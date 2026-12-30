@@ -1469,6 +1469,13 @@ High reflections with TAA alternate pairs of water rays (`ssr.wgsl`). Playground
 RX 9060 XT, 1080p Ultra, 45-frame GPU medians with entry spray in both views, blended draws 0.21 to 0.19 ms,
 high screen reflections 1.88 to 1.28 ms with TAA and 1.89 to 2.12 ms without it.
 
+Fine ripples and screen reflections fade together from 12 to 30 m per pixel. Beyond that only the broad
+current moves (two slope samples instead of six), reflecting the sky and banks. Distances, distant roughness
+and sky share are guesses. `renderer::reflection` groups whole water triangles by centre in guessed 8 m cells.
+With no nearby patch in view, other reflector or active glass lens, the scene skips the reflection pyramids,
+trace and copy. Playground ford, RX 9060 XT, 1080p Ultra, High reflections with TAA, 45-frame GPU medians
+at 46 m overhead, blended draws 0.192 to 0.133 ms and screen reflections 0.944 to 0.001 ms.
+
 ## Particles
 
 Water entry (ours, `wheel_spray/rivers`, `wheel_spray/sheets`, `effects/sheets.wgsl`). The front tyres throw

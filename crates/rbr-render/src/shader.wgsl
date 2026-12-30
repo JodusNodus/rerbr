@@ -48,8 +48,8 @@ struct Frame {
     // x wetness (0 dry, 0.5 damp, 1 wet), y dirt level, z sun through the cabin windows,
     // w 1 for drizzle on damp ground (`puddled`).
     wetness: vec4<f32>,
-    // Renderer additions (`renderer::Enhance`): x 1 for the aerial perspective (`fogged`), y 1 for the flowing water
-    // (`water_flowing`), z 1 for the puddles (`wet_plus`); w the screen dither's phase (`dither`: 0 still, else 1 to 16
+    // xy the flowing water detail fade in metres (`renderer::reflection::WATER_DETAIL`), z 1 for the puddles
+    // (`wet_plus`), w the screen dither's phase (`dither`: 0 still, else 1 to 16
     // a frame under the temporal anti-aliasing).
     enhance: vec4<f32>,
     // The sun's shadow cascades (renderer addition, `sun.rs`): stage space to each cascade's clip space; `sun_shadow`
@@ -955,15 +955,15 @@ fn far_field(colour: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
 // A stage draw's colour (`lit_class` 0: the stage, its props and characters' cards), with `under_cloud` of the sun taken
 // by a cloud.
 fn shade_stage(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
+    if (water_draw() && PERF_SHADE != 1.0) {
+        let surface = water_flowing(v);
+        return vec4<f32>(fogged(to_linear(surface.rgb), v.world), surface.a);
+    }
     let first = textureSampleBias(texture0, texture_sampler, v.uv0, texture_bias());
     if (PERF_SHADE == 1.0) {
         var a = first.a;
         if (ALPHA_TEST && mode.alpha_test != 0u && a <= mode.alpha_ref) { discard; }
         return vec4<f32>(v.color.rgb * first.rgb, a);
-    }
-    if (water_draw()) {
-        let surface = water_flowing(v);
-        return vec4<f32>(fogged(to_linear(surface.rgb), v.world), surface.a);
     }
     // The textures' colour, then lit by the vertex light.
     var surface = first.rgb;
@@ -2725,10 +2725,9 @@ fn road_shine(v: VertexOut) -> vec3<f32> {
 const BANKS: f32 = 0.7;
 const BANK: vec3<f32> = vec3<f32>(0.22, 0.22, 0.17);
 
-// What water reflects along `mirrored` (`BANKS`, `BANK`), lit by `daylight`, as a display colour (the game's water and
-// the wet road before the probes are drawn).
-fn mirrored_light(mirrored: vec3<f32>, daylight: vec3<f32>) -> vec3<f32> {
-    return mix(BANK * daylight, to_display(sky(mirrored, 1.0)), smoothstep(0.0, BANKS, mirrored.y));
+// The banks give way to sky above the horizon. The wet road uses this until the probes are drawn.
+fn mirrored_light(mirrored: vec3<f32>, daylight: vec3<f32>, banks: f32) -> vec3<f32> {
+    return mix(BANK * daylight, to_display(sky(mirrored, 1.0)), smoothstep(0.0, banks, mirrored.y));
 }
 
 // The sun's glint on water along `mirrored`, in clear weather: a small bright core (a calm surface mirrors the disc)
