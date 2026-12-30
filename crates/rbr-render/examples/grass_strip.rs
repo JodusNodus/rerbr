@@ -146,7 +146,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut s = stage::load(&maps, &name, Selection::default())?;
     s.mark_surfaces(&maps, true);
     s.load_textures(&maps)?;
-    rbr_render::decals::blend_ground_decals(&mut s);
+    rbr_render::decals::blend_objects(&mut s);
     let line = s.driveline.clone();
     if line.len() < 2 {
         return Err("no driveline".into());

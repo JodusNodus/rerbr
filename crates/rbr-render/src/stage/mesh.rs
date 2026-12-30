@@ -179,6 +179,8 @@ pub struct DrawState {
     pub address: [Address; 2],
     /// Alpha test threshold in 1/255: texels with `alpha <= ref` are dropped.
     pub alpha_ref: Option<u8>,
+    /// Alpha per covered texel of a wire mesh ([`crate::decals`]). Its shadow keeps the original alpha test.
+    pub wire_alpha: Option<std::num::NonZeroU8>,
     /// Textures 0 and 1 are sampled with the mip LOD bias [`MIP_MAP_BIAS`] (the shadow light map never is).
     pub mip_bias: bool,
     /// The near ground (ours): a geometry block's list 1 draws (the biased ones), a BTB stage's ground objects. The
@@ -210,6 +212,7 @@ impl Default for DrawState {
             textures: [None; 2],
             address: [Address::Wrap; 2],
             alpha_ref: None,
+            wire_alpha: None,
             mip_bias: false,
             ground: false,
             grass: None,

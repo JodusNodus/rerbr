@@ -11,7 +11,7 @@ use crate::bounce::{self, DIRECTIONS, GROUND, SIZE};
 use crate::camera::Frustum;
 use crate::gpu_util::{self, UNIFORM};
 use crate::sky_occlusion::{self, Tiles, BATCH, TILE};
-use crate::stage::{Layer, Lod, Stage};
+use crate::stage::{Layer, Stage};
 use crate::sun::{self, SunShadow};
 use bytemuck::{cast_slice, Pod, Zeroable};
 use glam::{Mat4, Vec3};
@@ -354,13 +354,9 @@ impl Surfaces {
             .filter(|mesh| mesh.layer != Layer::Sky && !mesh.car && mesh.instances.is_none())
             .filter(|mesh| mesh.bounds.is_none_or(|(centre, half)| frustum.intersects_box(centre, half)))
             .flat_map(|mesh| mesh.draws.iter().map(move |draw| (mesh, draw)))
-            .filter(|(_, draw)| {
-                // The grass (`Lod::Close`) is made on the GPU for the main view and the mirrors alone.
+            .filter(|(mesh, draw)| {
                 draw.lod.shows(0.0)
-                    && draw.lod != Lod::Close
-                    && draw.pipeline.depth_write
-                    && !draw.pipeline.blend
-                    && !draw.bind.water
+                    && super::shadows::casting(mesh, draw)
                     && (cut || (draw.bind.alpha_ref.is_none() && !draw.bind.cutout))
             })
             .collect();
