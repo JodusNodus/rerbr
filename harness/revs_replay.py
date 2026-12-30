@@ -79,7 +79,7 @@ def values(name, changes):
     return p
 
 
-def load(path):
+def load(path, *, powertrain=False):
     """A log on a 50 Hz clock, to the right, as `gt86_replay.load` has it; and the rear axle's sideslip."""
     from scipy.io import loadmat
 
@@ -103,9 +103,15 @@ def load(path):
     # No gear is logged: the ratio nearest to engine over wheel speed, the last one while none is near.
     final = p("diffRatio")
     ratios = [p(f"gearRatio{i}") for i in range(1, 6) if f"gearRatio{i}" in channels]
-    now = read("engineSpeed") / 60 * p("rollingCircumferenceRL") / np.maximum(v, 3) / final
+    rpm = read("engineSpeed")
+    now = rpm / 60 * p("rollingCircumferenceRL") / np.maximum(v, 3) / final
     off = np.abs(now[:, None] / np.array(ratios) - 1)
     known = np.where(off.min(1) < 0.06, off.argmin(1) + 1, 0)
+    if powertrain:
+        # Keep unknown ratios through shifts out of loaded comparisons. Use the actual brake
+        # channel even when the car accelerates, as the driver may have both pedals down.
+        return {"id": path.stem, "v": v, "gear": known, "rpm": rpm, "lat": lat, "ax": read("axCG"),
+                "linkage": read("throttle") / 100, "brake": read("brake") / 100}
     last = np.maximum.accumulate(np.where(known > 0, np.arange(len(t)), 0))
     slowing = np.clip(-read("axCG") / G, 0, 1)
     return {"id": path.stem, "t": t - t[0], "v": v, "road": -road, "steer": -road * COMMON["steering_ratio"],

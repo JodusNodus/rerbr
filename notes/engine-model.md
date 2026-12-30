@@ -168,7 +168,9 @@ with no compressor flow. Calibration cache version 3 discarded fits from the for
 ## Throttle (`engine.rs`, `ecu.rs`)
 
 - By default a cable gives lift = pedal, or pedal^1.6 per cylinder with no lag. The latter is a
-  guess for progressive linkages. Two [race cars' logs](#real-cars-on-track-2026-12-28-scratch-analysis-nothing-changed) give 1.55.
+  guess for progressive linkages. The [historic log fit](#real-cars-on-track-2026-12-28-scratch-analysis-nothing-changed)
+  gives 1.55 with continuous cylinder demand. [Separate runner pulses](part-throttle.md#do-separate-runners-improve-the-prediction)
+  can explain much of that progression. The recordings measure a linkage under the bonnet, leaving pedal travel unknown.
 - A nonempty `engine.cable_throttle` specifies butterflies feeding a common plenum. It overrides the
   inferred actuation, intake and `inlet_area`. Each travel curve runs from (0,0) to (1,1) with
   increasing pedal fraction and nondecreasing shaft travel fraction. A secondary can stay shut
@@ -536,7 +538,7 @@ the physics, not the calibration. "Was" is before this round (`a5ea4790`).
 Crank torque from the logged acceleration, the road load and the gear, on straights: a GT86 (`m3rlin45-gt86-track-logs-2025-26`)
 and Stanford's Corvette Grand Sport and Ferrari 250 LM (`revs-*`), a throttle per cylinder on Webers.
 
-- **Two multi-throttle linkages are consistent with an exponent near 1.6.** Share of full pull at a held throttle, 12-80 % open, 3000-7000 rpm,
+- **The continuous-flow fit gives an effective exponent near 1.6.** Share of full pull at a held throttle, 12-80 % open, 3000-7000 rpm,
   our engine given the real throttle area (12 x 38 mm; 8 x 58 mm): best 1.55 on each car (bootstrap 1.55-1.60, 28 s of held
   throttle; 1.50-1.55, 94 s). With our 4 x 45 mm for these far bigger engines it reads 1.2 and 1.0, wrongly. 250 LM real / ours:
   0.31 / 0.12 at 13 % open, 0.47 / 0.42 at 19, 0.78 / 0.85 at 31, 0.86 / 0.92 at 37, 0.95 / 0.99 at 56. The Corvette fits worse

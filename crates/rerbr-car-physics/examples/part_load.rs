@@ -1,5 +1,5 @@
 //! Net torque at fixed rpm, free-rev decay and pickup after a lift. See notes/part-throttle.md.
-//!   part_load [--csv|--sensitivity|--knots|--modulation|--road|--pull|--shaft] PACK_OR_CAR_JSON...
+//!   part_load [--csv|--sensitivity|--knots|--modulation|--road|--pull|--shaft|--runner-map] PACK_OR_CAR_JSON...
 //!   part_load --runner THROAT_TO_BORE_DIAMETER_RATIO CAR_JSON...
 //!   part_load --balance TURBO_CAR   (stdin: rpm initial_pedal history_ticks pedals... at 720 Hz)
 //!   part_load --pressure CAR_JSON   (stdin: rpm pedal plate, fractions, one observation per line)
@@ -214,7 +214,7 @@ fn main() -> Result<(), String> {
     let mut args = std::env::args().skip(1).peekable();
     let flag = args.next_if(|a| a.starts_with("--"));
     let mode = flag.as_deref();
-    let usage = "usage: part_load [--csv|--sensitivity|--knots|--modulation|--road|--pull|--shaft] PACK_OR_CAR_JSON... or part_load --runner THROAT_TO_BORE_DIAMETER_RATIO CAR_JSON... or part_load --pressure CAR_JSON or part_load --balance TURBO_CAR";
+    let usage = "usage: part_load [--csv|--sensitivity|--knots|--modulation|--road|--pull|--shaft|--runner-map] PACK_OR_CAR_JSON... or part_load --runner THROAT_TO_BORE_DIAMETER_RATIO CAR_JSON... or part_load --pressure CAR_JSON or part_load --balance TURBO_CAR";
     let throat = if mode == Some("--runner") {
         Some(args.next().and_then(|v| v.parse::<f64>().ok()).filter(|v| *v > 0. && *v <= 1.).ok_or(usage)?)
     } else {
@@ -225,6 +225,7 @@ fn main() -> Result<(), String> {
     }
     match mode {
         Some("--shaft") => println!("{}", balance::SHAFT_HEADER),
+        Some("--runner-map") => println!("{}", runner::MAP_HEADER),
         Some("--runner") => println!("{}", runner::HEADER),
         Some("--road") => println!("{}", modulation::ROAD_HEADER),
         Some("--pull") => println!("{}", modulation::PULL_HEADER),
@@ -251,6 +252,7 @@ fn main() -> Result<(), String> {
         let d = Driveline::build(&core)?;
         match mode {
             Some("--shaft") => balance::shaft(&d)?,
+            Some("--runner-map") => runner::map(&d)?,
             Some("--runner") => runner::survey(&d, throat.ok_or(usage)?)?,
             Some("--modulation") => modulation::survey(&d),
             Some("--knots") => knots::survey(&d)?,

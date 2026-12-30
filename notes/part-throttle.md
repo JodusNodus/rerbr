@@ -1,9 +1,155 @@
 # Part throttle in Physical
 
-Physical 0.1.62–0.1.64, 2026-12-30. **Keep the nonlinear air path. Confidence in any one car's pedal travel
+Physical 0.1.62–0.1.66, 2026-12-30. **Keep the nonlinear air path. Confidence in any one car's pedal travel
 is low.** Three things can make a car pull hard on a small input. The linkage or ECU can open the
 plate quickly, that opening can already pass most of the air at low rpm, and the engine can make too
 much torque for the measured pressure. A full-power curve alone cannot separate them.
+
+## Decisions for the nine ReRBR cars
+
+**Keep the three cable updates. No further pedal remap is justified by these data.** Two
+model limitations stand out. The 2001 Saxo has four throttles where Physical selects one. The Fabia
+changes retard and boost abruptly on either side of 10% pedal. Correcting either by changing the
+pedal curve would hide the cause.
+
+Physical 0.1.66 (`80467cf02`), car specs `e5a8aae`. The table uses **30% pedal** throughout.
+The first two numbers are simulated crank N·m at 4000 rpm [on the bench](#what-the-cars-do).
+The last two are km/h **added over continued coasting** in one second in third, from the indicated
+rpm. In `rerbr-cars` run `target/release/examples/pedal_response --road --full-approach` on each
+spec, read the `realistic` rows. Accelerate to 1500 rpm above target on level tarmac, lift and
+reapply as the car crosses the target. Each car has its own gearing and time off throttle.
+
+| Car | Held | First 200 ms | 3000 | 5000 | Decision |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Sierra RS Cosworth | 273.7 | 189.5 | 11.93 | 10.51 | Keep 56 mm. Treat direct travel and spring-only boost control as separate estimates. |
+| Golf II GTI | 92.6 | 77.9 | 7.28 | 5.41 | Keep staged 35/52 mm. The second plate's 20° start remains an estimate. |
+| Volvo 242 VOC | 85.1 | 71.3 | 5.86 | 4.01 | Keep the 54 mm drum and rod estimate. The near-stop check supports progression. |
+| Fabia R5 evo | 150.6 | 190.4 | 9.02 | 6.96 | Retain the stage map. Reject both the taper and a two-tick activation rule. |
+| 205 T16 Evo 2 | 148.2 | 145.1 | 9.49 | 7.60 | Keep the fallback until inlet regulation is represented. Reject the bore-only change. |
+| Rally 037 Evo 1 | 171.0 | 164.5 | 12.43 | 9.62 | Keep the blower implicit in the torque curve. A slide alone cannot represent bypass flow. |
+| Saxo Super 1600 | 117.0 | 111.5 | 11.75 | 11.34 | Reject the single inlet as a description of 2001 hardware. Retain it only as a numerical fallback. |
+| Escort RS1800 | 133.8 | 128.8 | 9.63 | 9.94 | Prefer 48 mm as hardware evidence. The effective opening needs the runner and linkage together. |
+| Alpine A110 | 120.5 | 116.8 | 12.18 | 11.97 | Retain the four 45 mm estimate. The separate 38 mm chokes cannot set pedal travel. |
+
+Removing only `engine.cable_throttle` in copies with the **same current setup** gives 8.17,
+7.49 and 4.73 km/h at 5000 rpm on the Sierra, Golf and Volvo. The changes are +2.35, −2.08
+and −0.72 km/h. Maximum held full-pedal difference across speeds is 0.38 N·m. The
+[sampling checks](#sensitivity-to-the-same-curve-sampled-differently) on current specs move
+30% and full torque by at most 1.09 and 1.58 N·m. The larger sensitivity on imports remains
+a calibration problem. It cannot explain these three changes.
+
+### What distinguishes the cable estimates
+
+- **Golf.** [The staging range](#cable-linkage-trials) is easier to distinguish at the shafts.
+  With the assumed 83° sweeps, rotate the primary 47° from its closed stop. The 20°, 35° and
+  50° schedules predict 35.6°, 20.8° and 0° secondary rotation. This test removes the unknown
+  pedal-to-primary ratio and idle air.
+- **Volvo.** Differentiate the [fixed rod constraint](#volvo-drum-and-rod) at the illustrated
+  position. Project the pin velocities onto BC. The shaft/drum speed ratio is about 0.406.
+  Using approximate drum-stop and screw moment arms of 158 and 90 pixels, a 1 mm tangential
+  stop gap gives 0.23 mm at the screw, inside [AR4's 0.1–0.3 mm](https://www.240.se/litteratur/tp30162_2.pdf#page=100).
+  A constant 83/103.1 ratio gives 0.46 mm. This assumes negligible play and one drawing scale.
+  It only checks the local slope.
+- **Sierra.** [A-5414 §f2](https://historicdb.fia.com/sites/default/files/car_attachment/1601033401/homologation_form_number_5414_group_a.pdf#page=18)
+  describes engine management of the wastegate. [CAR's 1991 works drive](https://www.carmagazine.co.uk/features/car-culture/off-his-trolley-shopping-in-a-ford-sierra-cosworth-rally-car-car-archive-march-1991/)
+  reports selectable boost. In isolated builds keep the cable and refit with the electronic
+  gate command and base duty in `engine::step` and `calibrate`. At 4000 rpm and 35% pedal,
+  spring, electronic with full aim and electronic with the existing throttle-dependent aim
+  give 372, 375 and 316 N·m held, yet 210, 215 and 211 in the first 200 ms. Neither control
+  table is measured on the Ford. Obtain boost setting, gate duty and pressure either side of
+  the plate before attributing the middle of the curve to the linkage.
+
+### A short lift and a slow return
+
+In [the third-gear ramps](#picking-up-the-pedal-in-our-cars) the largest loss of wheel force
+while pressing, from an earlier peak in successive 50 ms averages, is **1070 N slow and 241 N fast on the Fabia**.
+Every other car loses under 5 N. The separate 1.99/2.01% fuel-return test at 5000 rpm gives
+46 N·m on the Sierra and 30 on the Saxo. These are first-200-ms differences between steps
+from the same lift. They do not measure a fall while opening.
+
+For `--balance` at 5000 rpm start the Fabia at full pedal, ramp down over 72 ticks, hold
+360 ticks, ramp to 40% over 72 ticks, hold 72 more. Use zero history ticks and include each
+ramp endpoint once. At 9.99 versus 10.01% the 0.5 s lift averages −29.5 versus +51.4 N·m.
+The 200 ms starting with the rise average 151.9 versus 73.5 N·m. With anti-lag disabled the
+pickup difference falls below 0.05 N·m. Substitute 9.99% for just tick 180 of the 10.01%
+hold and the **following** 50 ms mean goes from +21 to −7 N·m. A single tick resets spark fade.
+
+Requiring two successive eligible ticks in `AntiLag::step` in isolation rejects that pulse
+but a two-tick pulse restores the error. Slow and fast road losses grow to 1127 and 253 N.
+Keep the [rejected taper](#physical-0164-and-a-separate-anti-lag-trial) out too. A release
+strategy must preserve both partial-lift engine braking and fast boost recovery. The [manual's
+shaft-speed check](#fabia-and-205) also rules out treating simulated shaft rpm as calibrated.
+
+On the **205**, repeat `--balance` at 4000 rpm with 216 ticks at 0 versus 15% after a full pull.
+A step to full gives 279 versus 272 N·m over 200 ms. A 72-tick rise followed by 72 ticks
+flat gives 217 versus 236. The ordering reverses with how the pedal returns. The nominal 60.1 mm
+direct-bore trial raises third-gear pickup at 5000 rpm from 7.60 to 11.01 km/h without modelling
+[pre-rotation](https://www.motorsportmagazine.com/archive/article/august-2003/84/205-t16-vs-delta-s4/).
+Require the vane command or a paired shaft-speed trace through partial lifts.
+
+On the **037**, the [rolling test](#rolling-full-pedal-in-the-037) repeats in 9.27 s. For the
+loaded exit at 160.24 km/h, scaling the published top-speed pair gives 6748 rpm. Direct fifth
+and 5.25 final drive give 6919 rpm on nominal 645 mm, 7126 with the
+[Classic rolling factor](../data/tyres/classic-tarmac.json) of 0.971 and 7304 with 2.50%
+additional driven wheel speed inferred from the locked engine. The test car's fifth and
+effective rollout are uncertain. Keep gearing and pedal separate from this discrepancy.
+
+### Do separate runners improve the prediction?
+
+**A 180° intake pulse improved both historic proxies with direct shaft travel.** Adding
+pulses to the current progressive law hurts the Ferrari. The same change helps the Corvette
+overall but hurts it between 20 and 45% linkage. A universal correction on top of the current
+linkage would therefore be a poor choice.
+
+[The comparison](../harness/runner_check.py) uses the [eight Revs files](#individual-throttles-and-restrictions-in-series)
+and the existing replay specs, including their default cylinder count. Use 12 × 38 mm total
+area for the Ferrari, 8 × 58 mm for the Corvette. Keep the same full-pedal charge within each
+trial. Use the steady charge-to-torque relation at that rpm to read off torque for a given
+fraction of full charge. This estimates the effect on torque. The live engine does not simulate
+the individual pulses. Both half-sine durations and the runner volumes are guesses.
+
+Mean absolute error in share of full pull. Lower is better. Current uses continuous demand and progressive linkage.
+Direct treats the recorded linkage as shaft travel.
+
+| Car, linkage | Windows | Current | Progressive 180° | Direct continuous | Direct 180° |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Corvette, 12–80% | 274 | .174 | .072 | .230 | .089 |
+| Ferrari, 12–80% | 73 | .132 | .211 | .341 | .072 |
+| Corvette, 20–45% | 42 | .140 | .200 | .453 | .036 |
+| Ferrari, 20–45% | 26 | .154 | .307 | .262 | .019 |
+
+Use 15 samples at 50 Hz every 100 ms. Require one identified gear from second up, under three
+points linkage spread, brake below 3%, lateral acceleration within 0.4 g. Compare drag and
+rolling-corrected acceleration to at least five full-pull windows in **other runs**, same gear
+within 250 rpm. Overlapping windows are dependent. Giving each run equal weight, direct 180°
+versus current still improves .180 → .093 on the Corvette and .124 → .059 on the Ferrari.
+The pooled ordering holds at 0.25 or 0.6 g, at 125 rpm tolerance and excluding negative pulls.
+Direct 288° gives .147 on each, worse than current on the Ferrari. These logs informed the
+earlier linkage estimate, so this is a comparison of assumptions on reused data. A different
+car, valve event, throttle sensor mounting or pedal ratio could reverse the result.
+
+At 4000 rpm and 30% input the same calculation with the [individual runner trials](#alpine-escort-and-saxo)
+and no separate choke gives the following **estimates** in N·m. The individual inlet trial
+uses the current progressive travel and continuous flow. The last column changes both.
+
+| Car | Current spec | Individual inlet | Progressive 180° | Direct 180° |
+| --- | ---: | ---: | ---: | ---: |
+| Alpine, 45 mm | 120.5 | 120.5 | 54.4 | 98.0 |
+| Escort, 48 mm | 133.8 | 139.8 | 69.9 | 116.9 |
+| Saxo, 47.5 mm | 117.0 | 129.6 | 63.6 | 109.4 |
+
+On the Escort and Saxo, the bore and intake trials alone increase the 5000 rpm third-gear
+gain to 10.77 and 13.32 km/h. The change of sign in the 4000 rpm estimates shows why larger
+bores alone cannot decide the correction. Preserve the 2001 Saxo's four plates and separate
+34 mm restrictions in any new representation. Fitting the 2002 single 60 mm inlet gives
+106.7 N·m at 20% and 4000 rpm versus 80.1 with the 2001 plate trial. It is the wrong year.
+
+Reproduce with `cargo build --release -p rerbr-car-physics --example part_load` and
+`scripts/heavy.sh python3 -B harness/runner_check.py` with NumPy, SciPy and the Revs logs.
+For the three source-car estimates use `part_load --runner-map` on the same temporary
+specs as `--runner`. At 4000 rpm interpolate the pulse charge by pedal or plate, normalise
+to the steady full charge, then interpolate torque by steady charge on the fuelled branch
+(omit the zero-pedal fuel cut). No source group, driving model or production data changed.
 
 ## What the cars do
 
@@ -629,7 +775,7 @@ An assumed 83° shaft sweep needs 103.1° drum rotation. Assuming pedal drives d
 sample shaft travel every 1% of pedal. At 10/20/30/40/50% it gives 6.1/14.0/23.0/32.8/43.2%.
 
 With the estimated 54 mm bore at 4000 rpm and 30% pedal, this gives 39% of full torque, against
-62% with direct travel and 50% on today's car. Fast pickup force falls from 833 to 546 N.
+62% with direct travel and 50% on the original spec. Fast pickup force falls from 833 to 546 N.
 Varying all eight coordinates independently by ±5 pixels gives 19.7–26.2% shaft travel over
 256 combinations. The two extreme curves give 28 and 51% of full torque. The illustration has
 no scale and shows a 1 mm service gap. Starting the drum 3° earlier as a sensitivity check gives
@@ -874,7 +1020,7 @@ Means weight samples. Resample whole files 2000 times with the endpoints fixed. 
 slope, changing load, wheel slip, timing errors and different cars. Values can fall outside 0–1.
 Files share roads and drivers. The lightest bin is too small to settle the 10% transition.
 
-## What to resolve first
+## What further measurements could resolve
 
 1. For the [Fabia comparison](#what-a-real-anti-lag-comparison-can-decide), match full and partial
    lifts by initial load, rpm, duration and gear. Check engine braking during the lift and the first
