@@ -29,6 +29,8 @@ pub struct Material {
     pub blend: Blend,
     pub two_sided: bool,
     pub clip: f64,
+    /// Lit as water: Unreal's shading model for it.
+    pub water: bool,
 }
 
 impl Material {
@@ -48,6 +50,9 @@ impl Material {
         self.switches.get(name).copied().unwrap_or(or)
     }
 }
+
+/// `MSM_SingleLayerWater`.
+const WATER: f64 = 10.;
 
 /// The parents of an instance are followed no farther than this: a longer chain is a ring.
 const DEEPEST: usize = 32;
@@ -106,6 +111,7 @@ pub fn read(content: &Content, package: Option<&Package>, object: &Object) -> Re
             if !sided {
                 out.two_sided = p.bool("TwoSided", false);
             }
+            out.water = p.number("ShadingModel", 0.) == WATER;
             if !clipped {
                 out.clip = p.number("OpacityMaskClipValue", out.clip);
             }

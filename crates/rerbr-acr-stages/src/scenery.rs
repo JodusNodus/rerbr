@@ -95,6 +95,7 @@ impl Palette {
                 transparent: self.looks[look].transparent,
                 one_sided: self.looks[look].one_sided,
                 measured: true,
+                water: self.looks[look].water,
                 range: (to > 0.).then_some(to),
                 lod_in: from,
                 cell,
@@ -499,7 +500,7 @@ pub fn read(
     // The placements within their range, by mesh, materials, reach and mirroring.
     let course = Course::new(line);
     let mut groups = BTreeMap::<(Arc<str>, Vec<usize>, u64, bool), Group>::new();
-    let mut bent = Vec::new();
+    let mut single = Vec::new();
     let near = crate::parallel(&meshes, |m| {
         let Some(shape) = shapes.get(&m.mesh) else { return Vec::new() };
         let reached = m.places.iter().filter_map(|at| {
@@ -524,6 +525,8 @@ pub fn read(
             out.people.extend(near.iter().map(|(.., at)| figure(Role::Spectator, at)));
             continue;
         }
+        // Water is drawn where it stands (`Material::water`).
+        let water = looks.iter().any(|look| palette.looks[*look].water);
         for (reach, near, at) in near {
             let mirrored = determinant(&at) < 0.;
             let group = |places, bend| Group {
@@ -536,8 +539,8 @@ pub fn read(
                 places,
                 bend,
             };
-            if m.bend.is_some() {
-                bent.push(group(vec![at], m.bend.clone()));
+            if m.bend.is_some() || water {
+                single.push(group(vec![at], m.bend.clone()));
                 continue;
             }
             let key = (m.mesh.clone(), looks.clone(), reach as u64, mirrored);
@@ -549,7 +552,7 @@ pub fn read(
     }
     drop(meshes);
     let mut instanced = Instanced::default();
-    for group in groups.into_values().chain(bent) {
+    for group in groups.into_values().chain(single) {
         control.check()?;
         for (at, from, to) in spans(&group, &palette) {
             let level = &group.shape.mesh.levels[at];

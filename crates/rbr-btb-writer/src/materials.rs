@@ -25,6 +25,8 @@ pub struct Extras {
     pub one_sided: bool,
     /// `ReRbrMeasured=1`: the textures hold the surfaces' real reflectance.
     pub measured: bool,
+    /// `ReRbrWater=0.0,0.0`: still water; the mesh's UV set 2 says how open it is.
+    pub water: bool,
     /// `ReRbrLayer*`: the renderer sums a multilayer material per pixel.
     pub layers: Option<Layers>,
     /// The gain its diffuse was stored at ([`Extras::stored_at`]): a third `ReRbrLight` value that
@@ -108,6 +110,9 @@ pub fn section_with(out: &mut String, name: &str, texture: &str, transparent: bo
     }
     if extras.measured {
         out.push_str("ReRbrMeasured=1\n");
+    }
+    if extras.water {
+        out.push_str("ReRbrWater=0.0,0.0\n");
     }
     match extras.grass {
         rbr_btb::scene::Grass::None => {}

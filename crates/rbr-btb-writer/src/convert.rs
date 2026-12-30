@@ -106,6 +106,9 @@ pub struct Material {
     pub one_sided: bool,
     /// Its textures hold the surfaces' real reflectance (`ReRbrMeasured=1`).
     pub measured: bool,
+    /// Still water (`ReRbrWater`), open all over; only of what is drawn where it stands, as an instance has no
+    /// coordinates to say so.
+    pub water: bool,
     /// Ground the grass grows on (`ReRbrGrass=1`), for a stage whose [`Game::settings`] have a cover map to say where.
     pub grows: bool,
     /// The side of the tile this material's baked triangles are written in, metres (a wide ground tile is one
@@ -121,8 +124,8 @@ impl Material {
         let mut put = |dds: &Option<Arc<Vec<u8>>>| dds.as_ref().map(|d| bank.put(d.to_vec(), "dds")).transpose();
         let (normal, specular) = (put(&self.normal)?, put(&self.specular)?);
         let highlight = specular.is_some().then_some(HIGHLIGHT);
-        let (light, one_sided, measured) = (self.light, self.one_sided, self.measured);
-        Ok(Extras { normal, specular, highlight, light, one_sided, measured, ..Extras::default() })
+        let (light, one_sided, measured, water) = (self.light, self.one_sided, self.measured, self.water);
+        Ok(Extras { normal, specular, highlight, light, one_sided, measured, water, ..Extras::default() })
     }
 }
 
@@ -357,7 +360,8 @@ fn build(input: &Input, game: &dyn Game, options: &Options, folder: &Path) -> Re
             .or_insert_with(|| Builder::shaded(layers.map_or(0., |l| l.period)));
         let given = layers.and(input.layer.get(i));
         let plan = layers.filter(|l| l.plan).map(|_| on_plan(t, given));
-        tile.add(t, plan.as_ref().or(given), origin, true);
+        let open = input.materials[material].water.then(|| Corners { weights: [[255; 3]; 3], ..Corners::default() });
+        tile.add(t, open.as_ref().or(plan.as_ref()).or(given), origin, true);
     }
     let mut section_of = BTreeMap::<usize, String>::new();
     let mut named = |bank: &mut TextureZip, material: usize, ground: Option<[f64; 2]>| -> Result<String, String> {
@@ -494,7 +498,14 @@ mod tests {
         let out = std::env::temp_dir().join(format!("rbr-btb-writer-maps-{}.zip", std::process::id()));
         let mut bank = TextureZip::new(&out).unwrap();
         let flat = || Some(Arc::new(textures::flat([0.5; 4])));
-        let m = Material { normal: flat(), specular: flat(), one_sided: true, measured: true, ..Material::default() };
+        let m = Material {
+            normal: flat(),
+            specular: flat(),
+            one_sided: true,
+            measured: true,
+            water: true,
+            ..Material::default()
+        };
         let mut ini = String::new();
         // One that stands once is drawn with the ground, any other as instances.
         for ground in [None, Some([0.; 2])] {
@@ -503,12 +514,15 @@ mod tests {
             let has = |keys: &[&str]| keys.iter().all(|key| ini.contains(key));
             assert!(has(&["ReRbrEffect=BTB_DiffuseBumpSpecular\n", "SpecularPower=40.0\n"]), "{ini}");
             assert!(has(&["normalTexture=", "specularTexture=", "ReRbrOneSided=1\n", "ReRbrMeasured=1\n"]), "{ini}");
+            assert!(has(&["ReRbrWater=0.0,0.0\n"]), "{ini}");
             assert!(!ini.contains("ReRbrBump"), "{ini}");
         }
         ini.clear();
         section(&mut ini, &mut bank, "q", &Material::default(), None).unwrap();
         assert!(
-            !["ReRbrEffect", "normalTexture", "ReRbrOneSided", "ReRbrMeasured"].iter().any(|key| ini.contains(key)),
+            !["ReRbrEffect", "normalTexture", "ReRbrOneSided", "ReRbrMeasured", "ReRbrWater"]
+                .iter()
+                .any(|key| ini.contains(key)),
             "{ini}"
         );
         let _ = std::fs::remove_file(&out);

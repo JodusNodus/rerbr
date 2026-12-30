@@ -124,6 +124,8 @@ pub struct Look {
     pub one_sided: bool,
     /// It needs its own shader to make sense: a card that shows the view of a tree its shader picks.
     pub hidden: bool,
+    /// Water, which the renderer draws its own way.
+    pub water: bool,
     /// A figure of the game's crowd, whose pose its shader gives it.
     pub person: bool,
     /// The master material, for the report.
@@ -295,6 +297,8 @@ impl Look {
             clip: (m.blend == Blend::Masked).then_some(m.clip as f32),
             one_sided: !m.two_sided,
             hidden: m.root.ends_with("/M_Impostor"),
+            // The game's sea is a plain material with a shader of its own.
+            water: m.water || m.root.ends_with("/M_Water"),
             person: m.root.ends_with("/M_MASTER_Character"),
             root: m.root.clone(),
         }
