@@ -485,6 +485,46 @@ separate different causes. Both used isolated builds with their own caches.
   Test a partial lift separately from a full lift. The car's real response cannot be inferred by enabling
   the generic anti-lag system.
 
+### Hardware checks on the nine ReRBR cars
+
+The [bores above](#mechanical-throttles) describe the passage at the plate. A choke in series, a
+second plate in parallel and the pedal linkage have different effects. Evidence by car follows.
+
+- **Golf.** [Pierburg SI 0072, p. 2](https://www.lott.de/media/documents/tecdoc_service_informationen/20323990_service_information_15457638601181.pdf#page=2)
+  distinguishes simultaneous from staged plates. A staged secondary starts after 20–50° of primary
+  opening across applications. Neither the engagement angle nor the cable travel is known on the
+  works Golf. On an [Audi 35/52 mm body](https://20v-sauger-tuning.de/drosselklappenbearbeitung.htm)
+  Mt-tec reports 399 kg/h at 1 kPa pressure drop with the primary wedge and 444 without. At reference
+  air, assuming full opening, the same nominal bores with our 0.80 discharge coefficient pass 303 kg/h.
+  The [linear approximation](../crates/rbr-engine/src/gas.rs) above a pressure ratio of 0.98 matters
+  here. Continuing the isentropic equation gives 434 kg/h. Bench air, opening and the Golf casting
+  are unconfirmed. This cannot set the Golf's coefficient.
+- **Volvo.** [Volvo TP 30162/2, AR1–4](https://www.240.se/litteratur/tp30162_2.pdf#page=99)
+  shows a cable, drum and adjustable rod. The two stop checks and the 0.1–0.3 mm gap with a 1 mm
+  gauge at the drum constrain setup. They give no angle halfway through pedal travel.
+- **Alpine and Escort.** [Alpine B-14](https://www.loutrel.org/Bibliographie_files/MR_Alpine_Renault_A110.pdf#page=23)
+  gives 38 mm chokes for the 1596 cm³ Group IV 1600 GS, a comparison for our 45 mm Webers.
+  [The works tarmac Escort](https://www.motorsportmagazine.com/archive/article/january-1976/43/timo-makinens-tarmac-devoloped-escort-rs-1800/)
+  supports 48 mm Webers. See also the 42 mm choke evidence and adjustable linkage in
+  `rerbr-cars/cars/ford-escort-mk2-rs1800-gr4/sources.md`. Replacement
+  [45 DCOE](https://www.vgs-motorsport.com/files/45-DCOE-152-2021-web.pdf#page=3) and
+  [48 DCO](https://www.vgs-motorsport.com/files/48-DCO-2SP-2021-web.pdf#page=3) plates marked
+  78° suggest testing 12° from shut against our 7° assumption. Neither kit establishes a works linkage.
+- **Saxo.** [A-5564, §327p](https://historicdb.fia.com/sites/default/files/car_attachment/1601045701/homologation_form_number_5564_group_a.pdf#page=112)
+  constrains each runner to 34 mm maximum over at least 3 mm through 2001. Keep that restriction
+  separate from the four 47.5 mm plates. The 2002 single plate belongs to a different kit.
+- **Sierra and 205.** [A-5414, pp. 4, 18 and 20](https://historicdb.fia.com/sites/default/files/car_attachment/1601033401/homologation_form_number_5414_group_a.pdf#page=18)
+  distinguishes the 56 mm plate from the 35.5 mm compressor outlet and 55 mm intercooler connections.
+  [Motor Sport on the 205](https://www.motorsportmagazine.com/archive/article/august-2003/84/205-t16-vs-delta-s4/)
+  describes the pre-rotation regulator changing from a pedal link to electronic control by throttle
+  angle and charge temperature on the E2. This does not establish an electronic main throttle.
+- **037.** [B-210, pp. 63–67](https://www.kitsdefibra.com/pdf/ficha-homologacion-fia-lancia-037-rally-grupo-b-numero-210.pdf#page=64)
+  also shows rounded 50 × 57 mm blower outlets. Keep these apart from the two slide windows and
+  the later 1984 variant. Changing the opening law alone leaves the blower unmodelled.
+- **Fabia.** The [evo manual, pp. 66–67 and 85](https://www.scribd.com/document/695366440/EVO-User-Manual)
+  identifies body 6VT 133 062 and warns of substitute values on sensor faults. No verified bore
+  or stage pedal table. Check fault status alongside the [selected map](#what-a-real-anti-lag-comparison-can-decide).
+
 ## Electronic throttle on a road car
 
 One [GT86 at Fuji](https://github.com/m3rlin45/libxrk/tree/main/tests/test_data/86) logged accelerator
