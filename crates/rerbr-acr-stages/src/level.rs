@@ -62,6 +62,7 @@ impl<'a> Loaded<'a> {
 }
 
 /// What a variant loads.
+#[derive(Default)]
 pub struct Levels<'a> {
     pub loaded: Vec<Loaded<'a>>,
     /// The names its data layers have in the level (`DataLayer_39BA...`), which the baked collision is listed by.

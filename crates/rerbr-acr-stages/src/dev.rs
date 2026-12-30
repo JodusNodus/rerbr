@@ -55,7 +55,7 @@ pub fn run(command: &str, args: &[String], open: impl FnOnce() -> Result<Content
         ("material", [path]) => {
             let content = open()?;
             let package = Package::open(&content, path)?;
-            let m = crate::material::read(&content, &package, &Object::Package((*path).into()))?;
+            let m = crate::material::read(&content, Some(&package), &Object::Package((*path).into()))?;
             println!("{} {:?} two sided {} clip {}", m.root, m.blend, m.two_sided, m.clip);
             for (name, path) in &m.textures {
                 let size = Package::open(&content, path).and_then(|p| crate::texture::read(&p, 8192));

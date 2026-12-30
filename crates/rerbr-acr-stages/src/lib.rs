@@ -10,6 +10,7 @@
 //! - `mesh`, `texture`, `material`, `look`, `layer`, `ground`, `mixture`, `scenery`: the drawn world;
 //! - `course`, `pacenotes`: the driveline, the gates and the calls;
 //! - `collision`, `solid`, `surface`: the driven surface and its RBR ids;
+//! - `kit`: a stage in the form its author's tools build it from, instead of a level;
 //! - `frame`: the game's axes to the stage's;
 //! - `listing`, `import`, `cli`, `dev`: the conversion and its interfaces.
 #[cfg(test)]
@@ -25,6 +26,7 @@ pub mod dev;
 pub mod frame;
 pub mod ground;
 pub mod import;
+pub mod kit;
 pub mod layer;
 pub mod level;
 pub mod listing;

@@ -1,6 +1,7 @@
 //! The game's files as it sees them: every container of the install, the mods' over the game's own, by package path
 //! (`/Game/Environments/...`).
 use crate::container::Container;
+use crate::kit::{self, Kit};
 use crate::package::Scripts;
 use std::collections::HashMap;
 use std::ops::Range;
@@ -18,6 +19,8 @@ pub struct Content {
     /// By lower-case path without extension, then by extension. Unreal's names have no case.
     files: HashMap<String, Files>,
     pub scripts: Scripts,
+    /// The stages the mods hold in the form they are built from.
+    pub kits: Vec<Kit>,
 }
 
 /// What a package has: its own file (`.uasset`, `.umap`) and its bulk data (`.ubulk`).
@@ -89,7 +92,9 @@ impl Content {
         let global = paks.join(GLOBAL);
         game.retain(|table| *table != global);
         let scripts = Scripts::read(&Container::open(&global)?)?;
-        let mut content = Content { containers: Vec::new(), files: HashMap::new(), scripts };
+        let mut kits = Vec::new();
+        mods.iter().for_each(|folder| kit::find(folder, &mut kits));
+        let mut content = Content { containers: Vec::new(), files: HashMap::new(), scripts, kits };
         for table in game.iter().chain(&all) {
             content.add(Container::open(table)?)?;
         }

@@ -70,8 +70,8 @@ fn keep<T>(into: &mut BTreeMap<Arc<str>, T>, list: &[Value], value: impl Fn(&Pro
     }
 }
 
-/// The material `object` of a component in `package`, or of the package itself.
-pub fn read(content: &Content, package: &Package, object: &Object) -> Result<Material, String> {
+/// The material `object`: one inside `package`, that of the component that names it, or another package's.
+pub fn read(content: &Content, package: Option<&Package>, object: &Object) -> Result<Material, String> {
     let mut out = Material { clip: 0.3333, ..Material::default() };
     let (mut blended, mut sided, mut clipped) = (false, false, false);
     let mut opened: Option<Package> = None;
@@ -84,7 +84,7 @@ pub fn read(content: &Content, package: &Package, object: &Object) -> Result<Mat
             }
             opened = Some(Package::open(content, path)?);
         }
-        let package = opened.as_ref().unwrap_or(package);
+        let Some(package) = opened.as_ref().or(package) else { return Ok(out) };
         let at = match object {
             Object::Export(at) => at,
             Object::Script(_) => return Ok(out),
@@ -139,7 +139,7 @@ pub fn read(content: &Content, package: &Package, object: &Object) -> Result<Mat
         }
         next = p.object("Parent").cloned();
     }
-    Err(format!("{}: materials whose parents form a ring", package.path))
+    Err(format!("{object:?}: its parents form a ring"))
 }
 
 /// The values the material's own parameters have where no instance sets them.

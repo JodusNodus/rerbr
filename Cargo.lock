@@ -2928,6 +2928,7 @@ dependencies = [
  "rbr-btb-writer",
  "rbr-formats",
  "rbr-image",
+ "serde",
  "serde_json",
 ]
 

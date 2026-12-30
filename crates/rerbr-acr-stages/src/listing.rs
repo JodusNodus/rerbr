@@ -1,5 +1,6 @@
 //! The stages the containers bring, from the game's own lists: every mod carries its copy of them with its rows added.
 use crate::content::Content;
+use crate::kit::Kit;
 use crate::package::Package;
 use crate::props::Props;
 use crate::table::rows;
@@ -31,6 +32,8 @@ pub struct Variant {
     /// Latitude and longitude of the start, degrees.
     pub place: Option<[f64; 2]>,
     pub circuit: bool,
+    /// What its level is built from, where the level itself is not installed.
+    pub kit: Option<Kit>,
     /// The container its list is in.
     pub list: PathBuf,
 }
@@ -86,7 +89,7 @@ impl Variant {
     }
 }
 
-/// Every variant of every stage whose level is installed, by title.
+/// Every variant of every stage whose level, or what it is built from, is installed, by title.
 pub fn variants(content: &Content) -> Result<Vec<Variant>, String> {
     let levels = assets(content, "DT_Levels", "DBLevel")?;
     let layers = assets(content, "DT_DataLayers", "DBDataLayer")?;
@@ -115,7 +118,11 @@ pub fn variants(content: &Content) -> Result<Vec<Variant>, String> {
         rows(&package, "DBTrackVariant", |name, p| {
             let track = row(p.structure("Track"));
             let Some((stage, location, asset)) = tracks.get(&track) else { return Ok(()) };
-            let Some(level) = levels.get(asset).filter(|l| content.has(l)) else { return Ok(()) };
+            let Some(level) = levels.get(asset) else { return Ok(()) };
+            let kit = content.kits.iter().find(|k| k.level.eq_ignore_ascii_case(level) && !content.has(level));
+            if kit.is_none() && !content.has(level) {
+                return Ok(());
+            }
             let (place, country) = locations.get(location).cloned().unwrap_or_default();
             let on = p.structure("DataLayers").and_then(|d| d.structure("Common"));
             let start = p.structure("StartLocation");
@@ -143,6 +150,7 @@ pub fn variants(content: &Content) -> Result<Vec<Variant>, String> {
                     .map(|s| ["Latitude", "Longitude"].map(|k| s.number(k, 0.) / DEGREE))
                     .filter(|p| *p != [0., 0.]),
                 circuit: p.bool("bIsCircuit", false),
+                kit: kit.cloned(),
                 list: content.container(*entry).to_owned(),
             };
             // A mod's copy of the list repeats the game's rows: the first container to bring a row names it.

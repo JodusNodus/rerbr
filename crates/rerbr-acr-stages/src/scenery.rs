@@ -71,7 +71,7 @@ const NONE: usize = 0;
 impl Palette {
     fn new(content: &Content, levels: &Levels, used: Vec<Named>) -> Result<Palette, String> {
         let read = crate::parallel(&used, |(level, object)| {
-            let package = &levels.loaded[level.unwrap_or(0)].package;
+            let package = levels.loaded.get(level.unwrap_or(0)).map(|l| &l.package);
             crate::material::read(content, package, object).map(|m| Look::of(&m))
         });
         let mut looks = vec![Look::of(&crate::material::Material::default())];
@@ -414,31 +414,38 @@ impl Course {
     }
 }
 
-/// Everything the loaded levels draw within its own range of the course.
-pub fn read(content: &Content, levels: &Levels, line: &Line, control: &Control) -> Result<Scenery, String> {
+/// Everything the loaded levels draw.
+pub fn drawn(levels: &Levels, control: &Control) -> Result<Vec<Drawn>, String> {
     let found = Mutex::new(Vec::new());
     let (skipped, failed) = level::drawn(levels, |d| {
         control.check()?;
         found.lock().map_err(|e| e.to_string())?.push(d);
         Ok(())
     })?;
+    let list: Vec<String> = skipped.iter().map(|(why, n)| format!("{n} {why}")).collect();
+    control.say(&format!("left out: {}", list.join(", ")));
+    failed.iter().take(5).for_each(|e| control.say(&format!("not drawn: {e}")));
+    found.into_inner().map_err(|e| e.to_string())
+}
+
+/// What is `drawn` of the `levels`, each thing within its own range of the course.
+pub fn read(
+    content: &Content,
+    levels: &Levels,
+    drawn: Vec<Drawn>,
+    line: &Line,
+    control: &Control,
+) -> Result<Scenery, String> {
     let mut out = Scenery::default();
     let (mut sections, mut meshes) = (Vec::new(), Vec::new());
-    for d in found.into_inner().map_err(|e| e.to_string())? {
+    for d in drawn {
         match d {
             Drawn::Sections(s) => sections.extend(s),
             Drawn::Mesh(m) => meshes.push(m),
             Drawn::Person(role, at) => out.people.push(figure(role, &at)),
         }
     }
-    let list: Vec<String> = skipped.iter().map(|(why, n)| format!("{n} {why}")).collect();
-    control.say(&format!(
-        "{} ground sections, {} placed components; left out: {}",
-        sections.len(),
-        meshes.len(),
-        list.join(", ")
-    ));
-    failed.iter().take(5).for_each(|e| control.say(&format!("not drawn: {e}")));
+    control.say(&format!("{} ground sections, {} placed components", sections.len(), meshes.len()));
 
     // Every mesh once.
     let mut paths: Vec<Arc<str>> = meshes.iter().map(|m| m.mesh.clone()).collect();

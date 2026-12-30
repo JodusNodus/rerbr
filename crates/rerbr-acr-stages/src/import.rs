@@ -1,11 +1,14 @@
 //! The interface a launcher or the command line calls: converts one variant of an installed stage into a BTB stage.
 //! Nothing here prints, reads the environment or exits the process.
 use crate::content::Content;
+use crate::course::Course;
+use crate::level::Levels;
 use crate::listing::{variants, Variant};
 use crate::{course, level, pacenotes, scenery, solid, surface};
 use rbr_btb_writer::bank::TextureZip;
 use rbr_btb_writer::control::Control;
 use rbr_btb_writer::convert::{convert, Game, Input, Options as Writing, Report};
+use rbr_btb_writer::geometry::Triangle;
 use rbr_btb_writer::pacenotes::Note;
 use rbr_btb_writer::road::Line;
 use std::path::PathBuf;
@@ -120,8 +123,18 @@ pub fn import(content: &Content, id: &str, options: &Options) -> Result<Report, 
     let variants = variants(content)?;
     let variant = variants.iter().find(|v| v.id == id).ok_or_else(|| format!("no stage {id} is installed"))?;
     control.say(&format!("reading {}", variant.title));
-    let levels = level::load(content, &variant.level, &variant.layers)?;
-    let course::Course { line, start, finish, splits, calls } = course::read(content, &levels)?;
+    let (levels, course, baked, rest) = match &variant.kit {
+        Some(kit) => {
+            let kit = kit.read()?;
+            (Levels::default(), kit.course, kit.collision, Some((kit.drawn, kit.own)))
+        }
+        None => {
+            let levels = level::load(content, &variant.level, &variant.layers)?;
+            let (course, baked) = (course::read(content, &levels)?, crate::collision::read(content, &levels)?);
+            (levels, course, baked, None)
+        }
+    };
+    let Course { line, start, finish, splits, calls } = course;
     control.say(&format!(
         "course {:.0} m on a {:.0} m road line, {} calls",
         finish - start,
@@ -129,7 +142,6 @@ pub fn import(content: &Content, id: &str, options: &Options) -> Result<Report, 
         calls.len()
     ));
     control.check()?;
-    let baked = crate::collision::read(content, &levels)?;
     let solid = solid::read(&baked, &line, options.collision_corridor);
     drop(baked);
     control.say(&format!(
@@ -138,8 +150,17 @@ pub fn import(content: &Content, id: &str, options: &Options) -> Result<Report, 
         solid.buried
     ));
     control.check()?;
-    let scenery = scenery::read(content, &levels, &line, control)?;
+    let (drawn, own) = match rest {
+        Some(rest) => rest,
+        None => (scenery::drawn(&levels, control)?, Vec::new()),
+    };
+    let mut scenery = scenery::read(content, &levels, drawn, &line, control)?;
     drop(levels);
+    for (material, triangles) in own {
+        let at = Some(scenery.materials.len() as u32);
+        scenery.materials.push(material);
+        scenery.drawn.extend(triangles.into_iter().map(|t| Triangle { material: at, ..t }));
+    }
     let out = match &options.out {
         Some(out) => out.clone(),
         None => rbr_btb::player::tracks().ok_or("no player tracks folder; pass --out")?,
