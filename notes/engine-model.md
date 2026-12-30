@@ -540,8 +540,9 @@ throttle fills less than the same area before a shared plenum. Every car with `I
 
 ## Against measured engines
 
-EPA's steady maps of nine road engines [EPA] (2026-11; the locked outcomes [hold the samples to them](#held-against-real-engines)), warm, steady at a fixed speed. Road engines run λ 1, EGR and VVT and are not race engines; they bound
-the physics, not the calibration. "Was" is before this round (`a5ea4790`).
+EPA's steady maps of nine road engines [EPA] (2026-11; the locked outcomes [hold the samples to
+them](#held-against-real-engines)), warm, steady at a fixed speed. Road engines run λ 1, EGR and VVT and are not race
+engines; they bound the physics, not the calibration. "Was" is before this round (`a5ea4790`).
 
 - BMEP at 100 kPa MAP, 1500 / 2500 rpm: road turbos 8.7–11.0 / 7.6–9.3 bar (Ford 1.6 8.68 / 9.26, Ford 2.7 8.92 /
   7.62, Honda 1.5 10.95 / 8.07, Mazda 2.5T 9.20 / 8.88); turbo sample 16.5 / 14.9 (was 15.5 / 14.0), Fiesta Rally2

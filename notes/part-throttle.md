@@ -366,11 +366,11 @@ sample. Speed gain rose with pedal in all 18 series (306 runs). Gearing and road
 | Volvo | 12.5% | 25% | +1.38 | 9.1 |
 | Golf | 10% | 17.5% | +4.39 | 8.5 |
 
-The last column is an independent
-test at fixed pressure (`crates/rerbr-car-physics/tests/outcomes/engines.rs`). At 90 kPa MAP four of the five naturally aspirated engines are close to
-the [EPA road range](engine-model.md#against-measured-engines) of 7.8–9.3 bar. The Escort is lower.
-Exclude the 037 from that comparison because the curve includes blower work and boost while the
-air path does not. At 100 kPa the three turbos all exceed the road range of 7.6–9.3 bar. Their
+The last column is an independent test at fixed pressure (`crates/rerbr-car-physics/tests/outcomes/engines.rs`). At 90
+kPa MAP four of the five naturally aspirated engines are close to the [EPA road
+range](engine-model.md#against-measured-engines) of 7.8–9.3 bar. The Escort is lower. Exclude the 037 from that
+comparison because the curve includes blower work and boost while the air path does not. At 100 kPa the three turbos
+all exceed the road range of 7.6–9.3 bar. Their
 50/100 kPa torque ratios (Sierra 39%, 205 36%, Fabia 41%) are within the road range of 27–42%.
 Check absolute torque per unit air before reshaping a pedal curve. The road data alone cannot
 set a rally engine's efficiency or cylinder filling.

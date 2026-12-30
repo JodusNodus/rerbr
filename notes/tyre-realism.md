@@ -160,8 +160,9 @@ name. The family selects the car variant independently of the tyre and material.
 
 ## Searching the lateral grip tables (Physical 0.1.61)
 
-A finished search; its scripts are at `4af3367a3` (`scripts/tyre-calibrate.py`). [Search summary](../data/tyre-calibration.csv) uses the 2021 i20 Coupe WRC, 2018 Yaris WRC and 2019 Fiesta WRC
-in that order. Each uses the tyre family's variant and default setup. Only the probe's copies of the tables change.
+A finished search; its scripts are at `4af3367a3` (`scripts/tyre-calibrate.py`). [Search
+summary](../data/tyre-calibration.csv) uses the 2021 i20 Coupe WRC, 2018 Yaris WRC and 2019 Fiesta WRC in that order.
+Each uses the tyre family's variant and default setup. Only the probe's copies of the tables change.
 
 - Try dry and soft tarmac tyres together and full wets separately on wet tarmac (0 to +3% in 0.5% steps),
   both gravel tyres on wet gravel (0 to +6%) and all three tarmac tyres on dry gravel (0 to −6%, both in 1% steps).
@@ -435,8 +436,9 @@ Fiesta Rally2 on flat pads, before → after:
 - Gravel braking 0.81 against a likely 0.90: the owner's fit to Finland's braking.
 - Deepest gravel: dry cornering 0.96 against a likely 0.89, wet braking 0.61 against 0.75. One depth law serves both.
 - Loose dirt's and deep snow's fall against packed is a ratio from road tyres; a blocky rally tyre may lose less.
-- Damp over wet on the dry type is 1.10; the range of [road tyres](physical-realism.md#against-the-real-thing) is 1.00-1.06. That band is new road tyres; a tyre
-  with little tread loses more to standing water, so the wet level stays by the semi-slick stops.
+- Damp over wet on the dry type is 1.10; the range of [road tyres](physical-realism.md#against-the-real-thing) is
+  1.00-1.06. That band is new road tyres; a tyre with little tread loses more to standing water, so the wet level
+  stays by the semi-slick stops.
 - A dry tyre on a wet road corners at 0.75 of its dry peak at 60 km/h and 0.71 at 100 (0.1.57; 0.73 and 0.69 before),
   a little under the GT86's 0.77 and 0.73. More would take a tyre slid fully sideways under 0.60 of its wet peak
   (Bergman 0.67), since that slide is the locked wheel's and that one is at the top of TRL's range. Braking stays: the
