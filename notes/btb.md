@@ -429,11 +429,11 @@ Evidence: the reverse-engineering report of `rbr_rx.dll` (Q2). Code: `rbr_btb::s
 - `ReRbrBumpUv=1` (ReRBR's own, with `ReRbrEffect`): the normal map reads the mesh's second UV set (`scene::Material::bump_uv`;
   an `FVFData` block, `XMesh::uvs2`), for per-tile meshes whose UV set 0 is the tile texture's.
 - `ReRbrOneSided=1` (ReRBR's own; `scene::Material::one_sided`, `DrawState::cull_back`): the faces are not seen from behind.
-  The Assetto Corsa Rally import writes it for every material its game draws so: some of its walls hold each face twice, once
-  a side, and drawn from both sides the wrong one's light shows. The plugin draws both sides.
+  Some walls hold each face twice, once a side, and drawn from both sides the wrong one's light shows. The plugin draws
+  both sides.
 - `ReRbrMeasured=1` (ReRBR's own; `scene::Material::measured`, `DrawState::measured`, `mode.tint.w`): the textures hold the
-  surfaces' real reflectance, and `albedo_remap`, for textures painted for a dim baked light, leaves them. The Assetto Corsa
-  Rally import writes it everywhere: with the easing a grey road line (0.31) was drawn darker than its road (0.22).
+  surfaces' real reflectance, and `albedo_remap`, for textures painted for a dim baked light, leaves them: with
+  the easing a grey road line (0.31) was drawn darker than its road (0.22).
 - `ReRbrSheen=<roughness>[,<strength>]` (ReRBR's own, with `ReRbrEffect`; decimal points): the material's dry road sheen
   (`scene::Material::sheen`, `Surface::sheen`), strength 0 to 1 the share of the way from the diffuse (1 physical, as the
   retail roads); without one `LEGACY_SHEEN_STRENGTH` 0.1, what the AC import wrote before the key carried it (user
@@ -444,8 +444,7 @@ Evidence: the reverse-engineering report of `rbr_rx.dll` (Q2). Code: `rbr_btb::s
   (`scene::Material::water`, `water_flowing` in `water.wgsl`, with its reflections), in place of the section's textures, which
   a ReRBR without the key draws. The pair is UV set 0's scroll in coordinates a second (`0.0,0.0` still water); UV set 2's u
   is 0 at the shore, where the water fades out, and 1 in open water. Draw only: what a wheel meets is the collision
-  surface under it (157, `Water_Surface`, splashes). The Playground's river and pool and
-  Assetto Corsa Rally's streams (still: which way they flow is not read) use it.
+  surface under it (157, `Water_Surface`, splashes). The Playground's river and pool use it.
 - `ReRbrLayerDiffuse`, `ReRbrLayerMask` (file names), `ReRbrLayerDetail=a,b,c,d` (four names), `ReRbrLayerScale=` (eight numbers, the
   `(u, v)` multiplier of each detail, decimal points), `ReRbrLayerMagic=` and, for details in world space,
   `ReRbrLayerWorld=ox,oz` (ReRBR's own, with `ReRbrEffect`; `scene::Layers`, `stage::Layers`, `layered` in `shader.wgsl`): an Assetto Corsa
@@ -463,7 +462,7 @@ Evidence: the reverse-engineering report of `rbr_rx.dll` (Q2). Code: `rbr_btb::s
 - `ReRbrLayerRise=C2,C3,C4` (ReRBR's own; `scene::Layers::rise`, `stage::Layers::rise`, `mode.layer.z` 3, `layer_risen` in `shader.wgsl`): each layer
   lies over those before it where its height rises over its paint, `w = sat(lerp(-C, C+1, sat(2a - 1 + h)))`, in the same chain. The paint `a` is
   the weights above (the mask's G, B and A), the height `h` the detail's alpha, the second's times the first's; `C` is the layer's contrast.
-  Assetto Corsa Rally's painted meadows, rocks, verges and gravel roads (`notes/acr.md`, "Materials").
+  It is how Assetto Corsa Rally paints its meadows, rocks, verges and gravel roads.
 - `ReRbrLayerBlend=S` (ReRBR's own, with `ReRbrLayerUv=1`; `scene::Layers::blend`, `stage::Layers::blend`, `mode.layer.zw`): DiRT Rally's road blend with
   `DetailBlendScale` `S`. The second and third details carry their blend (height) maps in the alpha, read at the layer's own uv, and the weights R and G
   become `a = sat(1-R)`, `t = sat((h2-a)/(sat(a+S)-a))`, `R' = t²(3-2t)` and `G' = h3*G`, then the same chain. A material without the key is drawn as before.
@@ -487,6 +486,21 @@ Evidence: the reverse-engineering report of `rbr_rx.dll` (Q2). Code: `rbr_btb::s
 - Open: `MultiplyAdd` terrain looks flat; the `CollisionModel=2` meshes are not drawn
   specially; the semantics of `LODOut` for large tiles (centre or box) is ours.
 
+## Stages converted from Assetto Corsa Rally
+
+ReRBR had an import of that game's stages and stage mods on 2026-12-29 and 30. It is gone (user decision 2026-12-30): a mod holds only its
+road and ground and needs the installed game for the rest. The import and its note `notes/acr.md` are in the history, last at `867e1ce11`.
+
+- A stage it made is whole in its folder (`ACR_*` in the player's `tracks/`) and needs neither the game nor the mod to drive. It holds
+  the game's assets, so it stays with the player who converted it.
+- `acr-conversion.json` marks one. The launcher labels and filters by it (`rbr-launcher/src/btb.rs`, `Import::AssettoCorsaRally`).
+- They are the only stages with `ReRbrOneSided`, `ReRbrMeasured`, `ReRbrLayerRise` and `people.ini`. No converter here writes these, so
+  only these stages show a fault in their readers.
+- They are the heaviest BTB stages we have. Tossa Sud draws 288,000 mesh groups, and Tossa Nord's placements come to 968 million
+  triangles, so nothing in a load may take room per placed triangle ([renderer.md](renderer.md), "Moments").
+- Loading Camiers at `ultra`, 1920x1080 (Radeon Navi 44): 28.9 s and 7.2 GB before the flat mesh reader, 11.5 s and 3.7 GB with it and
+  without our grass (`whole_track=1` and no marked material: the levels place their own). Tossa Sud's first frame: 77 to 32 s, roughly.
+
 ## Load phases (measured)
 
 `RBR_LOAD_PHASES=1` (`rbr_btb::phases`, hooks in `Scene::load`, `stage/btb.rs`, the viewer's `scene.rs`, `renderer/build.rs`,
@@ -503,8 +517,8 @@ plans, collision, expanding, grouping, roads, textures and light; "GPU" the rend
 | AC Roure Beuil Downhill (4.8k objects, 3.5M vertices, all bumped) | 6.8 | 1.0 (0.08, 0.04, 0.9) | 1.0 | 0.7 | 1.8 (0.4, 0.6, 0.9) | 1.6 (0.7) | 2.22 GB |
 
 - The `.x` reader leaves the numbers in the file's bytes and decodes an array of structs as one list (`xfile::Structs`), not a
-  named value each: peak memory of `Scene::load` 0.95 to 0.30 GB on Gabiria, 2.4 to 0.8 on Spa's chevron stage, 6.1 to 1.3 on ACR's
-  Camiers, and two to three times faster on most stages; ten stages' meshes the same to the bit.
+  named value each: peak memory of `Scene::load` 0.95 to 0.30 GB on Gabiria, 2.4 to 0.8 on Spa's chevron stage, 6.1 to 1.3 on the
+  converted Camiers, and two to three times faster on most stages; ten stages' meshes the same to the bit.
 - Parsing the `.x` meshes took 0.6 to 1.1 GB of resident memory before that (the scene's meshes, dropped when the load returns); the
   expanded vertices (about 76 bytes each) and the grass field add 0.3 to 0.5 GB; the GPU buffers are 0.15 to 0.3 GB.
 - `objectlist.ini` takes 4.2 s on Finland (5 MB, 67k sections) and 0.6 s on Greece: `Object::parse_all` finds each

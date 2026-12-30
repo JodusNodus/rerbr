@@ -10,8 +10,9 @@
 use crate::foliage::{self, Cut};
 use crate::parallel::in_parallel;
 use crate::renderer::cutout;
+use crate::stage::placed::{boxes_union, Model};
 use crate::stage::{Draw, Layer, Lod, Stage, TextureRef, Vertex};
-use glam::{Vec2, Vec3, Vec3Swizzles};
+use glam::{Mat3, Vec2, Vec3, Vec3Swizzles};
 use std::collections::HashMap;
 
 /// The points' spacing along the driveline, metres.
@@ -22,28 +23,60 @@ const HEIGHT: f32 = 1.0;
 const CELL: f32 = 8.0;
 const CELLS: f32 = 2048.0;
 
-/// A triangle that may stand in the sun's way: its mesh, its first index, and its cut-out texture; for an instanced
-/// placement ([`crate::stage::placed`]) its model, the first index there, and its instance.
+/// The triangles a [`Tree`]'s last boxes hold at the most.
+const LEAF: usize = 4;
+/// How much wider than its triangles a [`Tree`]'s box is, metres in the model: past the rounding of a ray from kilometres
+/// off.
+const SLACK: f32 = 0.01;
+
+/// A triangle that may stand in the sun's way: its mesh, its first index, and its cut-out texture.
 #[derive(Clone, Copy)]
 struct Blocker {
     mesh: u32,
     first: u32,
     cut: Option<TextureRef>,
-    instance: Option<u32>,
 }
 
-/// A stage's road points and what stands between them and the sun: the stage's blockers and the backdrop's.
+/// An instanced placement ([`crate::stage::placed`]) that may: its group and its instance. A stage has hundreds of
+/// millions of placed triangles (Tossa's one bush: 5,380, 41,277 times), so they are found in the model's own [`Tree`].
+#[derive(Clone, Copy)]
+struct Placement {
+    group: u32,
+    instance: u32,
+}
+
+/// A stage's road points and what stands between them and the sun: the stage's own triangles, its placements and the
+/// backdrop's triangles.
 pub struct Sunlit<'a> {
     stage: &'a Stage,
     cuts: HashMap<TextureRef, Cut>,
     points: Vec<Vec3>,
-    world: Grid,
-    backdrop: Grid,
+    world: Grid<Blocker>,
+    placed: Grid<Placement>,
+    /// By model; empty for those without a placement in `placed`.
+    trees: Vec<Tree>,
+    backdrop: Grid<Blocker>,
+}
+
+/// A model's triangles in boxes within boxes, for the few a ray can meet.
+#[derive(Default)]
+struct Tree {
+    /// The first is the whole model's; a box's two halves are the one after it and its `next`.
+    boxes: Vec<TreeBox>,
+    /// The triangles' first indices, by box.
+    firsts: Vec<u32>,
+}
+
+struct TreeBox {
+    low: Vec3,
+    high: Vec3,
+    /// `Ok`: the second half; `Err`: no halves, these of [`Tree::firsts`].
+    next: Result<u32, (u32, u32)>,
 }
 
 /// Blockers by the cells of a grid over x and z that their boxes cover, and each cell's highest point.
-struct Grid {
-    blockers: Vec<Blocker>,
+struct Grid<T> {
+    blockers: Vec<T>,
     low: Vec2,
     cell: f32,
     size: [usize; 2],
@@ -76,25 +109,34 @@ impl<'a> Sunlit<'a> {
                     mesh: m as u32,
                     first: first as u32,
                     cut,
-                    instance: None,
                 }));
             }
         }
-        // The instanced placements, as their expanded meshes would stand.
         let placed = &stage.placed;
-        for group in placed.groups.iter().filter(|g| g.layer == Layer::Solid) {
+        let mut trees: Vec<Tree> = placed.models.iter().map(|_| Tree::default()).collect();
+        let mut placements = Vec::new();
+        for (g, group) in placed.groups.iter().enumerate().filter(|(_, g)| g.layer == Layer::Solid) {
             let state = &group.state;
             if !state.depth_write || state.blend || matches!(group.lod, Lod::Close | Lod::Far) {
                 continue;
             }
-            let cut = state.textures[0].filter(|texture| cutout(state) && cuts.contains_key(texture));
-            let triangles = placed.models[group.model].indices.len() as u32 / 3;
-            blockers.extend(group.instances.clone().flat_map(|k| {
-                (0..triangles).map(move |t| Blocker { mesh: group.model as u32, first: 3 * t, cut, instance: Some(k) })
-            }));
+            if trees[group.model].boxes.is_empty() {
+                trees[group.model] = Tree::of(&placed.models[group.model]);
+            }
+            placements.extend(group.instances.clone().map(|instance| Placement { group: g as u32, instance }));
         }
-        let (world, backdrop) = (Grid::of(blockers, stage), Grid::of(backdrop, stage));
-        Sunlit { stage, cuts, points: points(&stage.driveline), world, backdrop }
+        let triangle = |b: &Blocker| around(corners(stage, b));
+        let placement = |p: &Placement| {
+            let whole = trees[placed.groups[p.group as usize].model].boxes.first()?;
+            let ends = [whole.low, whole.high];
+            let corner = |k: usize| Vec3::new(ends[k & 1].x, ends[k >> 1 & 1].y, ends[k >> 2].z);
+            Some(around(std::array::from_fn::<_, 8, _>(|k| place(stage, p.instance, corner(k)))))
+        };
+        placements.retain(|p| placement(p).is_some());
+        let world = Grid::of(blockers, triangle);
+        let backdrop = Grid::of(backdrop, triangle);
+        let placed = Grid::of(placements, |p| placement(p).expect("a model with triangles"));
+        Sunlit { stage, cuts, points: points(&stage.driveline), world, placed, trees, backdrop }
     }
 
     /// The share of the road points the sun `toward` reaches; all of them on a stage without a driveline.
@@ -104,28 +146,130 @@ impl<'a> Sunlit<'a> {
         }
         let toward = toward.normalize();
         let drop = crate::sun::backdrop_drop(-toward);
-        let stops = |b: &Blocker, from: Vec3| self.stops(b, from, toward);
+        let stops = |b: &Blocker, from: Vec3| {
+            let mesh = &self.stage.meshes[b.mesh as usize];
+            self.stops(corners(self.stage, b), (&mesh.vertices, &mesh.indices), (b.first, b.cut), from, toward)
+        };
+        let placed = |p: &Placement, from: Vec3| self.placement_stops(p, from, toward);
         let lit = in_parallel(&self.points, |&p| {
-            !self.world.blocks(p, toward, stops) && !self.backdrop.blocks(p - drop, toward, stops)
+            !self.world.blocks(p, toward, stops)
+                && !self.placed.blocks(p, toward, placed)
+                && !self.backdrop.blocks(p - drop, toward, stops)
         });
         lit.iter().filter(|&&lit| lit).count() as f32 / self.points.len() as f32
     }
 
-    /// Whether `b` stops the ray from `from` along `dir`: it meets the triangle at an opaque texel.
-    fn stops(&self, b: &Blocker, from: Vec3, dir: Vec3) -> bool {
-        let Some((u, v)) = meet(corners(self.stage, b), from, dir) else { return false };
-        let Some(cut) = b.cut.and_then(|texture| self.cuts.get(&texture)) else { return true };
-        let (vertices, indices) = triangles(self.stage, b);
-        let uv = |k: usize| Vec2::from(vertices[indices[b.first as usize + k] as usize].uv0);
+    /// Whether the placement stops the ray from `from` along `dir`. Its model's tree picks the triangles, which are met
+    /// where they are placed.
+    fn placement_stops(&self, p: &Placement, from: Vec3, dir: Vec3) -> bool {
+        let group = &self.stage.placed.groups[p.group as usize];
+        let model = &self.stage.placed.models[group.model];
+        let cut = group.state.textures[0].filter(|_| cutout(&group.state));
+        let rows = &self.stage.placed.instances[p.instance as usize].rows;
+        let turn = Mat3::from_cols_array_2d(&rows.map(|r| [r[0], r[1], r[2]])).transpose().inverse();
+        let local = (turn * (from - Vec3::from(rows.map(|r| r[3]))), turn * dir);
+        self.trees[group.model].any(local.0, local.1, |first| {
+            let corner = |k: usize| Vec3::from(model.vertices[model.indices[first as usize + k] as usize].position);
+            let corners = [0, 1, 2].map(|k| place(self.stage, p.instance, corner(k)));
+            self.stops(corners, (&model.vertices, &model.indices), (first, cut), from, dir)
+        })
+    }
+
+    /// Whether the triangle at index `first`, placed at `corners`, stops the ray from `from` along `dir`: it meets the
+    /// triangle at an opaque texel.
+    fn stops(
+        &self,
+        corners: [Vec3; 3],
+        (vertices, indices): (&[Vertex], &[u32]),
+        (first, cut): (u32, Option<TextureRef>),
+        from: Vec3,
+        dir: Vec3,
+    ) -> bool {
+        let Some((u, v)) = meet(corners, from, dir) else { return false };
+        let Some(cut) = cut.and_then(|texture| self.cuts.get(&texture)) else { return true };
+        let uv = |k: usize| Vec2::from(vertices[indices[first as usize + k] as usize].uv0);
         !cut.clear_at((uv(0) * (1.0 - u - v) + uv(1) * u + uv(2) * v).to_array())
     }
 }
 
-impl Grid {
+impl Tree {
+    fn of(model: &Model) -> Tree {
+        let mut triangles: Vec<(u32, [Vec3; 2])> = (0..model.indices.len() as u32 / 3)
+            .map(|t| {
+                let corner = |k: u32| model.vertices[model.indices[(3 * t + k) as usize] as usize].position;
+                let (low, high) = around([0, 1, 2].map(|k| Vec3::from(corner(k))));
+                (3 * t, [low, high])
+            })
+            .collect();
+        let mut tree = Tree::default();
+        if !triangles.is_empty() {
+            tree.split(&mut triangles, 0);
+        }
+        tree.firsts = triangles.iter().map(|t| t.0).collect();
+        tree
+    }
+
+    /// Adds the box of `triangles`, which are [`Tree::firsts`] from `start`, and its halves: their middles either side of
+    /// the median on the longest axis.
+    fn split(&mut self, triangles: &mut [(u32, [Vec3; 2])], start: u32) {
+        let (low, high) = boxes_union(triangles.iter().map(|t| (t.1[0], t.1[1])));
+        let at = self.boxes.len();
+        let slack = Vec3::splat(SLACK);
+        let own = Err((start, start + triangles.len() as u32));
+        self.boxes.push(TreeBox { low: low - slack, high: high + slack, next: own });
+        if triangles.len() <= LEAF {
+            return;
+        }
+        let axis = (high - low).max_position();
+        let half = triangles.len() / 2;
+        let middle = |t: &(u32, [Vec3; 2])| t.1[0][axis] + t.1[1][axis];
+        triangles.select_nth_unstable_by(half, |a, b| middle(a).total_cmp(&middle(b)));
+        let (one, other) = triangles.split_at_mut(half);
+        self.split(one, start);
+        self.boxes[at].next = Ok(self.boxes.len() as u32);
+        self.split(other, start + half as u32);
+    }
+
+    /// Whether `stops` holds for a triangle whose box the ray from `from` along `dir` enters.
+    fn any(&self, from: Vec3, dir: Vec3, stops: impl Fn(u32) -> bool) -> bool {
+        let over = dir.recip();
+        // A box waits for each halving, and a model has less than 2^32 triangles.
+        let (mut waiting, mut count) = ([0u32; 33], 1);
+        while count > 0 {
+            count -= 1;
+            let at = waiting[count];
+            let b = &self.boxes[at as usize];
+            let (one, other) = ((b.low - from) * over, (b.high - from) * over);
+            // `min` and `max` skip the NaN of a ray in the plane of a side.
+            let (enter, leave) = (one.min(other).max_element(), one.max(other).min_element());
+            if enter > leave || leave < 0.0 {
+                continue;
+            }
+            match b.next {
+                Ok(next) => {
+                    waiting[count] = next;
+                    waiting[count + 1] = at + 1;
+                    count += 2;
+                }
+                Err((start, end)) => {
+                    if self.firsts[start as usize..end as usize].iter().any(|&first| stops(first)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        false
+    }
+}
+
+impl<T> Grid<T> {
     /// Whether a blocker `stops` the ray from `from` along `dir` (up): the cells it crosses, in order, until
-    /// it is over the stage's highest point or off the grid (Amanatides and Woo's walk).
-    fn blocks(&self, from: Vec3, dir: Vec3, stops: impl Fn(&Blocker, Vec3) -> bool) -> bool {
+    /// it is over the highest of them or past the grid (Amanatides and Woo's walk).
+    fn blocks(&self, from: Vec3, dir: Vec3, stops: impl Fn(&T, Vec3) -> bool) -> bool {
         let g = self;
+        if g.blockers.is_empty() {
+            return false;
+        }
         let at = (from.xz() - g.low) / g.cell;
         let (mut x, mut z) = (at.x.floor() as i64, at.y.floor() as i64);
         let end = (g.highest - from.y) / dir.y.max(1e-4);
@@ -143,11 +287,14 @@ impl Grid {
         let (dx, dz) = (g.cell / dir.x.abs(), g.cell / dir.z.abs());
         let mut enter = 0.0f32;
         while enter <= end {
-            if x < 0 || z < 0 || x as usize >= g.size[0] || z as usize >= g.size[1] {
+            let past = |c: i64, s: i64, size: usize| if s > 0 { c >= size as i64 } else { c < 0 };
+            if past(x, sx, g.size[0]) || past(z, sz, g.size[1]) {
                 return false;
             }
-            let cell = z as usize * g.size[0] + x as usize;
-            if g.top[cell] >= from.y + dir.y * enter {
+            // A ray may start beside the grid and come onto it.
+            let on = x >= 0 && z >= 0 && x < g.size[0] as i64 && z < g.size[1] as i64;
+            let cell = if on { z as usize * g.size[0] + x as usize } else { 0 };
+            if on && g.top[cell] >= from.y + dir.y * enter {
                 let items = &g.items[g.starts[cell] as usize..g.starts[cell + 1] as usize];
                 if items.iter().any(|&i| stops(&self.blockers[i as usize], from)) {
                     return true;
@@ -162,7 +309,7 @@ impl Grid {
         false
     }
 
-    fn empty() -> Grid {
+    fn empty() -> Grid<T> {
         Grid {
             blockers: Vec::new(),
             low: Vec2::ZERO,
@@ -175,18 +322,13 @@ impl Grid {
         }
     }
 
-    /// `blockers`, of `stage`.
-    fn of(blockers: Vec<Blocker>, stage: &Stage) -> Grid {
-        let boxes: Vec<(Vec3, Vec3)> = blockers
-            .iter()
-            .map(|b| {
-                let [a, b, c] = corners(stage, b);
-                (a.min(b).min(c), a.max(b).max(c))
-            })
-            .collect();
-        let Some((low, high)) = boxes.iter().copied().reduce(|(l, h), (bl, bh)| (l.min(bl), h.max(bh))) else {
+    /// `blockers`, whose boxes `bounds` gives.
+    fn of(blockers: Vec<T>, bounds: impl Fn(&T) -> (Vec3, Vec3)) -> Grid<T> {
+        let boxes: Vec<(Vec3, Vec3)> = blockers.iter().map(bounds).collect();
+        if boxes.is_empty() {
             return Grid::empty();
-        };
+        }
+        let (low, high) = boxes_union(boxes.iter().copied());
         let span = (high - low).xz();
         let cell = CELL.max(span.max_element() / CELLS);
         let size = [(span.x / cell) as usize + 1, (span.y / cell) as usize + 1];
@@ -218,34 +360,21 @@ impl Grid {
     }
 }
 
-/// The vertices and indices blocker `b` lies in: its mesh's, or its model's.
-fn triangles<'a>(stage: &'a Stage, b: &Blocker) -> (&'a [Vertex], &'a [u32]) {
-    match b.instance {
-        Some(_) => {
-            let model = &stage.placed.models[b.mesh as usize];
-            (&model.vertices, &model.indices)
-        }
-        None => {
-            let mesh = &stage.meshes[b.mesh as usize];
-            (&mesh.vertices, &mesh.indices)
-        }
-    }
+/// Blocker `b`'s corners.
+fn corners(stage: &Stage, b: &Blocker) -> [Vec3; 3] {
+    let mesh = &stage.meshes[b.mesh as usize];
+    [0, 1, 2].map(|k| Vec3::from(mesh.vertices[mesh.indices[b.first as usize + k] as usize].position))
 }
 
-/// Blocker `b`'s corners, placed.
-fn corners(stage: &Stage, b: &Blocker) -> [Vec3; 3] {
-    let (vertices, indices) = triangles(stage, b);
-    let corner = |k: usize| vertices[indices[b.first as usize + k] as usize].position;
-    match b.instance {
-        Some(k) => {
-            let rows = stage.placed.instances[k as usize].rows;
-            [0, 1, 2].map(|c| {
-                let [x, y, z] = corner(c);
-                Vec3::from(rows.map(|r| r[0] * x + r[1] * y + r[2] * z + r[3]))
-            })
-        }
-        None => [0, 1, 2].map(|c| Vec3::from(corner(c))),
-    }
+/// The model's point `p` in the stage, by the placement's rows.
+fn place(stage: &Stage, instance: u32, p: Vec3) -> Vec3 {
+    let rows = &stage.placed.instances[instance as usize].rows;
+    Vec3::from(rows.map(|r| r[0] * p.x + r[1] * p.y + r[2] * p.z + r[3]))
+}
+
+/// The box around `points`.
+fn around<const N: usize>(points: [Vec3; N]) -> (Vec3, Vec3) {
+    boxes_union(points.map(|p| (p, p)))
 }
 
 /// Points [`SPACING`] apart along `driveline`, [`HEIGHT`] over it.
@@ -283,6 +412,10 @@ fn meet([a, b, c]: [Vec3; 3], from: Vec3, dir: Vec3) -> Option<(f32, f32)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::stage::placed::{Builder, Instance};
+    use crate::stage::testing::flat;
+    use crate::stage::DrawState;
+    use glam::{EulerRot, Mat4, Quat};
 
     #[test]
     fn a_ray_meets_a_triangle_ahead_from_either_side() {
@@ -291,6 +424,61 @@ mod tests {
         assert!(meet(t, Vec3::new(0.0, 10.0, 0.0), -Vec3::Y).is_some());
         assert!(meet(t, Vec3::ZERO, -Vec3::Y).is_none());
         assert!(meet(t, Vec3::new(3.0, 0.0, 0.0), Vec3::Y).is_none());
+    }
+
+    #[test]
+    fn a_placement_blocks_the_rays_its_triangles_do_where_they_stand() {
+        // A crown of small triangles round a hollow, placed turned, leaning, flattened and mirrored.
+        let mut seed = 7u32;
+        let mut random = || {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (seed >> 8) as f32 / (1 << 24) as f32 - 0.5
+        };
+        let mut near = |at: Vec3, by: f32| at + Vec3::new(random(), random(), random()) * by;
+        let triangles: Vec<[Vec3; 3]> = (0..400)
+            .map(|_| {
+                let at = near(Vec3::ZERO, 2.0).normalize() * 3.0 + Vec3::Y * 4.0;
+                [near(at, 0.8), near(at, 0.8), near(at, 0.8)]
+            })
+            .collect();
+        let state = DrawState { depth_write: true, ..Default::default() };
+        let model = flat(&triangles, Vec3::Y, state);
+        let places = [
+            Mat4::from_scale_rotation_translation(
+                Vec3::new(1.4, 0.7, 1.1),
+                Quat::from_euler(EulerRot::YXZ, 0.9, 0.4, -0.3),
+                Vec3::new(30.0, 1.0, 12.0),
+            ),
+            Mat4::from_translation(Vec3::new(55.0, -2.0, -9.0)) * Mat4::from_scale(Vec3::new(-1.0, 1.5, 1.0)),
+        ];
+        let driveline = vec![Vec3::new(-200.0, 0.0, 3.0), Vec3::new(300.0, 0.0, 3.0)];
+        let mut builder = Builder::default();
+        let whole = Lod::Always;
+        let of = builder
+            .model(0, Layer::Solid, || Model { vertices: model.vertices.clone(), indices: model.indices.clone() });
+        for place in &places {
+            let instance = Instance::new(&place.to_cols_array(), Vec3::Y, false);
+            builder.add((of, (0, 0), whole, false), (Layer::Solid, state), instance, (Vec3::ZERO, Vec3::ONE));
+        }
+        let placed = Stage { driveline: driveline.clone(), placed: builder.finish(), ..Default::default() };
+        let stand = |m: &Mat4| triangles.iter().map(|t| t.map(|p| m.transform_point3(p))).collect::<Vec<_>>();
+        let meshes = vec![flat(&places.iter().flat_map(stand).collect::<Vec<_>>(), Vec3::Y, state)];
+        let standing = Stage { driveline, meshes, ..Default::default() };
+        let (placed, standing) = (Sunlit::of(&placed), Sunlit::of(&standing));
+        let points: Vec<Vec3> = (0..500).map(|i| Vec3::new(i as f32 * 0.4 - 80.0, 1.0, 3.0)).collect();
+        let (mut met, mut missed) = (0, 0);
+        for k in 0..12 {
+            let (up, round) = (0.08 + 0.06 * (k / 4) as f32, k as f32 * 0.55 - 3.0);
+            let toward = Vec3::new(up.cos() * round.cos(), up.sin(), up.cos() * round.sin());
+            for &p in &points {
+                let stops = |b: &Placement, from: Vec3| placed.placement_stops(b, from, toward);
+                let other = |b: &Blocker, from: Vec3| meet(corners(standing.stage, b), from, toward).is_some();
+                let blocked = placed.placed.blocks(p, toward, stops);
+                assert_eq!(blocked, standing.world.blocks(p, toward, other), "from {p} toward {toward}");
+                *(if blocked { &mut met } else { &mut missed }) += 1;
+            }
+        }
+        assert!(met > 50 && missed > 50, "{met} met, {missed} missed");
     }
 
     #[test]

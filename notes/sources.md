@@ -130,14 +130,13 @@ Steps:
 | Classic stage (RSF-shaped folder, loose `track-N_L.*`, installer) | `content/kind/classic/` | stages | extract to `tracks/` (today) |
 | Assetto Corsa track | KN5 + `ai/` (`rbr-ac-tracks`) | one BTB stage per layout | convert into `tracks/` (today) |
 | DiRT Rally install | its `locations/` PSSG tree (`rbr-dirt-rally`) | BTB stages per route | convert into `tracks/` (today) |
-| Assetto Corsa Rally install, with its mods | `acr/Content/Paks/` (`rerbr-acr-stages`; mods also from a folder the player names) | one BTB stage per track variant | convert into `tracks/` (today) |
 | Car pack | NGP car pieces (`content/kind/car.rs`, `car_packs`) | cars (physics, model, banks) | extract to `cars/` (today) |
 | Co-driver pack | V3 plugin install (`content/kind/codriver.rs`) | call styles, pace notes | extract (today) |
 | NGP 7.4.778 | `NGP.dll` + `physics.rbz` (`ngp_install`) | physics for every car | extract to `NGP 7.4.778/` (today) |
 
 Reference vs extract: a big folder the player keeps anyway (RBR, RSF, DiRT install) is read in place and never
 written (today's rule, audit 2026-11-03). A zip, ISO or installer is opened once and what we use is written into the
-player folder; the download can then go. Conversions (AC, ACR, DR) always write: their output is ours, not the source's.
+player folder; the download can then go. Conversions (AC, DR) always write: their output is ours, not the source's.
 **Q1** ISO: extract only what we use (maps, cars, audio, Generic, SGS/SGA, school; most of the 2.7 GB) or keep the image as a
 reference source (no copy, but the image must stay)? Recommend extract, as today's disc setup.
 

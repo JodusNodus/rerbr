@@ -15,7 +15,6 @@ rbr-btb = { path = "../rbr-btb" }
 rbr-btb-writer = { path = "../rbr-btb-writer" }
 rbr-car-spec = { path = "../rbr-car-spec" }
 rbr-dirt-rally = { path = "../rbr-dirt-rally" }
-rerbr-acr-stages = { path = "../rerbr-acr-stages" }
 rbr-formats = { path = "../rbr-formats" }
 rbr-ngp-car = { path = "../rbr-ngp-car" }
 rerbr-car-physics = { path = "../rerbr-car-physics" }

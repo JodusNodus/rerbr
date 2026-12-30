@@ -121,7 +121,7 @@ pub fn bounds_and_cell(low: Vec3, high: Vec3, lod: Lod) -> (Bounds, Option<Bound
 }
 
 /// The box around `boxes`.
-fn boxes_union(boxes: impl IntoIterator<Item = (Vec3, Vec3)>) -> (Vec3, Vec3) {
+pub(crate) fn boxes_union(boxes: impl IntoIterator<Item = (Vec3, Vec3)>) -> (Vec3, Vec3) {
     boxes.into_iter().fold((Vec3::MAX, Vec3::MIN), |(low, high), (l, h)| (low.min(l), high.max(h)))
 }
 
