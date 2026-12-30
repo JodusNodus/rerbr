@@ -47,7 +47,8 @@ physical car (the development preview) takes the force about each front wheel's 
 force at the car's own caster trail, the braking and drive force at its scrub radius, and the weight's centring from
 caster and kingpin inclination, so it pulls under braking on uneven grip and centres at a standstill. A car with little
 caster (the Golf, 1.5°) is lighter than with the old fixed 25 mm; the sensitivity, strength and smoothing work for it
-as for NGP's. A car whose data states its power steering is lighter by that share, on NGP 7 too: the Fabia R5 evo by half.
+as for NGP's. On a multilink front suspension, Physical also accounts for the wheel moving along its steering axis
+as it turns. A car whose data states its power steering is lighter by that share, on NGP 7 too: the Fabia R5 evo by half.
 
 ## Road texture (a trial)
 

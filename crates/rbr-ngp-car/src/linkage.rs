@@ -6,6 +6,7 @@
 //! trailing arm) turns with it about the arm's hinge, in closed form.
 
 use crate::geometry::{cross, dot, sub, V3};
+use rbr_car_spec::linkage::eliminate;
 
 /// Rodrigues' rotation of `v` by the rotation vector `r`.
 fn rotate(r: V3, v: V3) -> V3 {
@@ -96,28 +97,6 @@ fn on_the_arm(rest: &Rest, dz: f64) -> Option<Motion> {
     let turn = axis.map(|x| x * (phase - libm::acos(height).copysign(phase)));
     let centre = rotate(turn, d);
     Some(Motion { from: rest.wheel_centre, to: [a[0] + centre[0], a[1] + centre[1], a[2] + centre[2]], turn })
-}
-
-/// The solution of the linear equations `rows`, each its coefficients and then its right side (Gaussian elimination with
-/// pivoting). `None` where they do not fix it.
-pub(crate) fn eliminate<const N: usize, const M: usize>(rows: &mut [[f64; M]; N]) -> Option<[f64; N]> {
-    for c in 0..N {
-        let p = (c..N).max_by(|&a, &b| rows[a][c].abs().total_cmp(&rows[b][c].abs()))?;
-        if rows[p][c].abs() < 1e-12 {
-            return None;
-        }
-        rows.swap(c, p);
-        for r in 0..N {
-            if r != c {
-                let k = rows[r][c] / rows[c][c];
-                let pivot_row = rows[c];
-                for (x, p) in rows[r].iter_mut().zip(pivot_row).skip(c) {
-                    *x -= k * p;
-                }
-            }
-        }
-    }
-    Some(std::array::from_fn(|c| rows[c][N] / rows[c][c]))
 }
 
 /// The upright's motion from rest to the wheel centre `dz` above its rest height, `None` if the solve fails.

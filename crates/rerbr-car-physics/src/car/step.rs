@@ -324,7 +324,10 @@ impl Car {
         let axle = *r * probe.pose.spin_axis;
         let Struck { force, on_hub, .. } = hub.struck;
         let on_knuckle = on_hub - axle * axle.dot(on_hub);
-        let struck = gain * line.dot((centre + *r * self.wheels[i].give).cross(force) + on_knuckle);
+        // A multilink's steering axis can also slide along itself. Its pitch adds work per
+        // radian to the moment of each force about the line.
+        let slide = |force: Vec3| probe.pose.steer_pitch * line.dot(force);
+        let struck = gain * (line.dot((centre + *r * self.wheels[i].give).cross(force) + on_knuckle) + slide(force));
         let w = &mut self.wheels[i];
         if !probe.on_ground {
             w.steer_parts = [0.0, 0.0, 0.0, 0.0, struck];
@@ -335,13 +338,15 @@ impl Car {
         const ROLLING_SPEED: f32 = 1.0;
         let (n, radius, tyre) = (probe.normal, w.loaded_radius, &contact.tyre);
         let patch = steer_patch(centre, axle, n, radius, centre - n * radius);
-        let lever = |dir: Vec3| gain * moment_about_line(line, Vec3::ZERO, patch, dir);
+        let lever = |dir: Vec3| gain * (moment_about_line(line, Vec3::ZERO, patch, dir) + slide(dir));
         let fade = (w.v_forward / ROLLING_SPEED).abs().min(1.0);
         w.steer_parts = [
             fade * gain * line.dot(n) * tyre.moment_up,
             fade * lever(contact.left) * tyre.left,
             fade * (lever(contact.forward) * tyre.forward
-                + gain * moment_about_line(line, Vec3::ZERO, centre, contact.forward) * tyre.front_drag),
+                + gain
+                    * (moment_about_line(line, Vec3::ZERO, centre, contact.forward) + slide(contact.forward))
+                    * tyre.front_drag),
             lever(n) * hub.tyre,
             struck,
         ];

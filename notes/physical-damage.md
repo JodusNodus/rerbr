@@ -135,6 +135,9 @@ before), 49 % at 12-15 (64 %), 94 % from 18.
   over 0.12 m (G) at Realistic, 1/1.4 and 1/5 of it at Reduced and Safe. One hit can take at most 0.25 at Safe and 0.88 at
   Reduced. Bent, the ball joint sits up to 0.06 m back and 0.02 m in (G). At 1 the arm is broken: the wheel folds (front
   out 0.25 rad, top in 0.2 rad, G), its driveshaft is gone and it rubs in the arch with 500 N m (G).
+- **Multilink** (guess) moves the lower pair's body joints together for an arm bend. A mount's rise lifts the wheel
+  and its lean moves both upper mounts in proportion to the pairs' vertical separation. Rod damage shortens the
+  fifth link. Repair restores the original table (`tests/multilink.rs`).
 - **One-arm rear axles** (twist beam, swing axle, semi-trailing arm; since 0.1.41): the arm is the link, so its wheel turns
   with the bend. Bent whole: 5.9 cm back and 4.7-7.1 degrees of toe-out (Sierra, Golf, Alpine, Saxo), and the car drifts
   2.0-4.3 m in 1.5 s from 15 m/s (`damage_effects.rs`, `a_bent_trailing_arm_...`). A live axle does not bend (no car of ours has one).

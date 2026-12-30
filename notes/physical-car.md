@@ -1898,8 +1898,20 @@ clutch round (plain, flat, noise 0; `911_sc_rs` for the 911), before -> after: p
 - Not done:
   - AC strut hardpoints: a converted car states them (`car::Axle`) but drives on the fill's fitted strut. The
     hook is `kinematics::StrutPoints`. Double wishbones are done (next section), so is the
-    [live axle](#live-axle); multilink needs its own solve.
+    [live axle](#live-axle) and [multilink](#multilink).
   - Wheel mass as a DOF: done, `## Real wheels (physics/wheel-mass)` below.
+
+## Multilink
+
+- [Five rods per wheel](../docs/cars.md#multilink-suspension-in-physical), rigid joints. `kinematics/multilink.rs`
+  solves the upright at build time by Newton steps in translation and rotation. It starts at rest and follows the
+  previous centred and steered poses. A step over 0.5 rad is treated as a branch jump (guess). Unreachable travel
+  and failed builds follow the double wishbone rules below.
+- Travel is centred wheel rise at the stated motion ratio. Steering holds the first lower outer joint's height
+  (spring seat guess). The steering rod moves along the car's y axis. Differentiating the constraints gives the
+  virtual steering axis and its pitch. The column feels each force's moment about the axis plus pitch times axial force.
+- [Joint check](physical-car-validation.md#against-free-bodies-on-joints-physicsmultibody-check-2026-12-27) on synthetic points only.
+  No measured compliance or individual link damage. Existing cars have no `multi_link` axles.
 
 ## Double wishbone (0.1.27)
 

@@ -460,6 +460,10 @@ rigid body, its arms rods, a strut a slide, the joints' forces solved with the a
 tyres' and springs' forces. Independent of the tables, `J`, `path_ratio` and the lever code; not of the tyres' and
 springs' forces or a car's numbers, which both share.
 
+- **Multilink** with five distinct joints per wheel, synthetic front and rear. Over the four drives the largest
+  reported position error was about 0.02 mm, spin axis error 0.00006 rad and RMS steering difference 0.02 in FFB
+  units against the road contribution. With shared outer joints the same solver recovers double wishbone steering,
+  wheel paths and knuckle rotation (`tests/multilink.rs`).
 - **The mechanics agree** on struts, double wishbones, semi-trailing arms, swing axles, a live axle on four links and the
   Golf's trailing arms: wheel centres within 0.11 mm, the body's force within 10 N and its moment within 17 N m,
   each hub's travel within 9 N of 200-700, the steering torque within 0.3 %. So do the Alpine, Saxo, Sierra, 037 and 205 (`RERBR_CHECKS_CAR=<folder>`).

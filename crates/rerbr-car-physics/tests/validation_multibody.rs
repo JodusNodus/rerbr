@@ -15,11 +15,12 @@ use crate::common;
 use crate::joints;
 use crate::validation_support;
 
+use crate::wishbone::wishbones;
 use glam::{DMat3, DQuat, DVec3};
 use joints::{accelerations, Frame, Hub, Joint, Moving, Part, Twist};
 use rbr_car_spec::car::{Aero, Car as SpecCar};
 use rbr_car_spec::parts::{AxleGeometry, AxleLink, SuspensionKind};
-use rbr_car_spec::{Downforce, Hardpoints, TrackRod, UpperArm};
+use rbr_car_spec::Downforce;
 use rerbr_car_contract::{Bump, CarControl, CarPhysics, GroundHit, Patch, SurfaceRead, WorldQuery};
 use rerbr_car_physics::support::{placed_pose, FlatPlane};
 use rerbr_car_physics::{BuildOptions, Car};
@@ -81,7 +82,7 @@ struct Built {
 enum Count {
     /// `start + rate q`.
     Line { start: f64, rate: f64 },
-    /// A double wishbone's: `q` is the wheel's rise with the rack centred (`rise` m per m), which the lower ball joint's
+    /// On wishbones or five links `q` is the wheel's rise with the rack centred (`rise` m per m), which the first lower joint's
     /// height gives whatever the rack.
     Centred { free: Part, start: f64, rise: f64 },
 }
@@ -105,7 +106,7 @@ impl Count {
     }
 }
 
-/// The height of a double wishbone's lower ball joint, its first rod's end.
+/// The height of the first lower rod's outer joint.
 fn lower_joint(part: &Part) -> Joint {
     let Joint::Rod { part, .. } = part.joints[0] else { unreachable!() };
     Joint::Height { part }
@@ -182,18 +183,14 @@ fn build_parts(spec: &SpecCar, body: &Frame, masses: [f64; 4]) -> Vec<Built> {
                 let start = part.gauges[0].read(body, &frame).value;
                 Built { part, wheels: vec![i], count: Count::Line { start, rate: -ratio.unwrap_or(own) / own } }
             }
-            SuspensionKind::DoubleWishbone => {
-                let (points, upper, _) = g.wishbone().unwrap();
-                let arm = |pivots: [[f64; 3]; 2], joint: [f64; 3]| {
-                    pivots.map(|p| Joint::Rod { body: at(p), part: at(joint) })
-                };
-                let joints =
-                    [arm(points.lower_pivots, points.lower_ball_joint), arm(upper.pivots, upper.ball_joint)].concat();
+            SuspensionKind::DoubleWishbone | SuspensionKind::MultiLink => {
+                let links = g.wheel_links.unwrap_or_else(|| crate::multilink::on_arms(g));
+                let joints = links[..4].iter().map(|l| Joint::Rod { body: at(l.inner), part: at(l.outer) }).collect();
                 let rest = rest(side);
                 let free = on_rack(
                     part(rest, joints, vec![Joint::Height { part: rest.centre }]),
-                    at(points.track_rod.inner),
-                    at(points.track_rod.outer),
+                    at(links[4].inner),
+                    at(links[4].outer),
                     DVec3::Y,
                 );
                 let mut part = Part { gauges: vec![lower_joint(&free)], ..free.clone() };
@@ -604,37 +601,6 @@ fn check(name: &str, spec: SpecCar, axles: [f64; 2]) {
     }
 }
 
-/// Unequal arms, the shorter one on top and tilted for some anti-dive, the rack ahead of the axle; a rear with a toe link.
-fn wishbones(front: bool) -> AxleGeometry {
-    let arm = |a: [f64; 3], b: [f64; 3], ball_joint: [f64; 3]| UpperArm { pivots: [a, b], ball_joint };
-    let (lower, upper, rod) = if front {
-        (
-            arm([2.75, 0.35, 0.19], [2.45, 0.35, 0.20], [2.61, 0.73, 0.17]),
-            arm([2.72, 0.45, 0.44], [2.50, 0.45, 0.42], [2.585, 0.69, 0.46]),
-            ([2.72, 0.38, 0.24], [2.73, 0.71, 0.22]),
-        )
-    } else {
-        (
-            arm([0.25, 0.35, 0.19], [-0.10, 0.30, 0.19], [0.0, 0.73, 0.17]),
-            arm([0.20, 0.42, 0.42], [-0.05, 0.42, 0.42], [-0.01, 0.70, 0.45]),
-            ([-0.12, 0.35, 0.20], [-0.13, 0.72, 0.19]),
-        )
-    };
-    AxleGeometry {
-        kind: Some(SuspensionKind::DoubleWishbone),
-        track: Some(1.6),
-        hardpoints: Some(Hardpoints {
-            lower_pivots: lower.pivots,
-            lower_ball_joint: lower.ball_joint,
-            upper: Some(upper),
-            strut: None,
-            track_rod: TrackRod { inner: rod.0, outer: rod.1 },
-        }),
-        hardpoints_origin: Some([0.0, 0.0, -0.12]),
-        ..AxleGeometry::default()
-    }
-}
-
 /// The synthetic car on double wishbones in front and `rear` behind.
 fn synthetic(rear: SuspensionKind) -> SpecCar {
     let mut spec = common::synthetic();
@@ -679,6 +645,11 @@ fn synthetic(rear: SuspensionKind) -> SpecCar {
 #[test]
 fn wishbones_move_and_push_as_their_joints() {
     check("double wishbones", synthetic(SuspensionKind::DoubleWishbone), AXLES);
+}
+
+#[test]
+fn multilinks_move_and_push_as_their_joints() {
+    check("multilinks", crate::multilink::spec(), AXLES);
 }
 
 #[test]

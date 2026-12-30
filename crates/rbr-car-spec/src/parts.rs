@@ -10,10 +10,10 @@ use std::collections::BTreeMap;
 /// A point `[x, y, z]`, m.
 pub type Point = [f64; 3];
 
-/// The two fixed points of a track rod (the steering arm).
+/// The two joints of a suspension link, including a steering or toe rod.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct TrackRod {
-    /// The end on the body (the rack), m.
+    /// The end on the body (on the rack for a steering rod), m.
     pub inner: Point,
     /// The end on the hub, m.
     pub outer: Point,
@@ -61,6 +61,8 @@ pub enum SuspensionKind {
     Strut,
     /// Two arms per wheel.
     DoubleWishbone,
+    /// Five independent rods per wheel ([`AxleGeometry::wheel_links`]).
+    MultiLink,
     /// A rigid axle across both wheels, held by its links (`AxleGeometry::axle_links`) and sprung at two seats on it
     /// (`AxleGeometry::spring_base`). The final drive is in it, where the axle is driven.
     LiveAxle,
@@ -76,7 +78,7 @@ pub enum SuspensionKind {
     /// (`Suspension::lower_arm_pivot` and `lower_arm_axis`), askew to the car. The hub sits on it at `Axle::static_camber_deg`
     /// and `static_toe_deg`; both change with travel as the line's direction has it.
     SemiTrailingArm,
-    /// Anything else (multi-link, a source's own rigid-body linkage).
+    /// Anything else (a source's own rigid-body linkage).
     Other,
 }
 
@@ -93,6 +95,10 @@ pub struct AxleGeometry {
     pub track: Option<f64>,
     /// The left wheel's hardpoints at rest (`None` for a kind whose linkage is not recorded).
     pub hardpoints: Option<Hardpoints>,
+    /// A multilink's left wheel at rest, in the hardpoints' frame: two lower links, two upper links, then
+    /// the steering rod (front) or toe link (rear). The first outer joint carries the spring in the model.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wheel_links: Option<[TrackRod; 5]>,
     /// Where the hardpoints' origin (on the ground under the rear axle, the car at rest) is in the car's frame, the one
     /// [`Suspension`]'s points are in: a hardpoint plus this is the car's (mirrored in `y` for the right wheel).
     #[serde(skip_serializing_if = "Option::is_none")]
