@@ -28,6 +28,7 @@ use rbr_gameplay::car_damage::{CarriedDamage, Rules};
 use rbr_gameplay::crt::CrtRand;
 use rbr_gameplay::flow::EndCause;
 use rbr_gameplay::setup::SeasonSetup;
+use rbr_lang::t;
 use rbr_recording::physics::PhysicsId;
 use rbr_season::config::{Damage, EventConfig, Length, Preset, StageRef, Surface};
 use rbr_season::event::{Conditions, Event, ItineraryStage, PlayerResult, Turn};
@@ -268,7 +269,7 @@ impl ChampionshipPage {
                 self.plan.put(slot, stage.clone());
                 self.status.clear();
             }
-            None => self.status = "That stage cannot run in a championship: its road does not read.".to_owned(),
+            None => self.status = t!("championship.stage_road_unread").to_owned(),
         }
     }
 
@@ -312,7 +313,7 @@ impl ChampionshipPage {
                 Event::build_planned(config, &self.plan.rallies, &field, roster, &stage_profile)
             }
             Ok((_, roster)) => Event::build(config, stages, &field, roster, &stage_profile),
-            Err(e) => Err(format!("the AI tables do not read: {e}")),
+            Err(e) => Err(t!("championship.ai_unread", error = e)),
         };
         match built {
             Ok(mut event) => {
@@ -323,7 +324,7 @@ impl ChampionshipPage {
                 self.run_on(Run { event, damage: None, penalty: 0.0, tyre: 3, tyre_wear: [0.0; 4] });
                 self.save(here, profile);
             }
-            Err(e) => self.status = format!("The championship cannot be built: {e}"),
+            Err(e) => self.status = t!("championship.not_built", error = e),
         }
     }
 
@@ -358,7 +359,7 @@ impl ChampionshipPage {
                 let tyre_wear = value("wear").map_or([0.0; 4], rally::tyre_wear);
                 self.run_on(Run { event, damage, penalty, tyre, tyre_wear });
             }
-            Err(e) => self.status = format!("The saved championship does not read: {e}"),
+            Err(e) => self.status = t!("championship.saved_unread", error = e),
         }
     }
 
@@ -433,9 +434,9 @@ impl ChampionshipPage {
     /// Drive the next stage: the damage files, the championship flags on the championship's damage, what follows it, and
     /// the tyre and setup.
     pub fn stage_start(&mut self, here: &Path) -> Result<StageStart, String> {
-        let (rally, stage, next) = self.next_stage().ok_or("no stage is next")?;
+        let (rally, stage, next) = self.next_stage().ok_or(t!("championship.no_next_stage"))?;
         let next = next.clone();
-        let run = self.run.as_ref().ok_or("no championship")?;
+        let run = self.run.as_ref().ok_or(t!("championship.no_championship"))?;
         let event = &run.event;
         let last = stage + 1 == event.rallies[rally].stages.len();
         let follows = match next.service_after {
@@ -474,7 +475,7 @@ impl ChampionshipPage {
         args.extend(["--start-time".to_owned(), clock_hm(next.clock)]);
         let tyre = self.next_tyre();
         let setup = if self.choice_before(rally, stage) { self.setup.clone() } else { SeasonSetup::Current };
-        let map = next.stage.key.parse().map_err(|_| format!("{}: not a map number", next.stage.key))?;
+        let map = next.stage.key.parse().map_err(|_| t!("championship.not_a_map", key = next.stage.key))?;
         self.driving = true;
         let damage = event.config.damage;
         Ok(StageStart { map, conditions: next.conditions, clock: next.clock, tyre, setup, damage, args })
@@ -489,14 +490,15 @@ impl ChampionshipPage {
     /// rally's first stage on its road and clock, in the championship's car and damage, on the road's tyre and the current
     /// setup. No championship flags and no files: it is not recorded.
     pub fn trial(&mut self, yard: bool) -> Result<StageStart, String> {
-        let run = self.run.as_ref().ok_or("no championship")?;
+        let run = self.run.as_ref().ok_or(t!("championship.no_championship"))?;
         let event = &run.event;
-        let Turn::RallyOver { rally } = event.turn else { return Err("trials come between rallies".into()) };
-        let next = event.rallies.get(rally + 1).and_then(|r| r.stages.first()).ok_or("no rally follows")?;
+        let Turn::RallyOver { rally } = event.turn else { return Err(t!("championship.trials_between").into()) };
+        let next =
+            event.rallies.get(rally + 1).and_then(|r| r.stages.first()).ok_or(t!("championship.no_rally_follows"))?;
         let (map, surface, conditions, clock) = if yard {
             (YARD, Surface::Gravel, Conditions::Dry, 12.0)
         } else {
-            let map = next.stage.key.parse().map_err(|_| format!("{}: not a map number", next.stage.key))?;
+            let map = next.stage.key.parse().map_err(|_| t!("championship.not_a_map", key = next.stage.key))?;
             (map, next.stage.surface, next.conditions, next.clock)
         };
         let kind = surface_kind(surface);
@@ -526,8 +528,8 @@ impl ChampionshipPage {
         let report = std::fs::read_to_string(&result).ok().map(|text| StageReport::parse(&text));
         let broke_off = |r: &StageReport| failed && r.end.cause == EndCause::Left && !r.end.finished();
         let Some(report) = report.filter(|r| !broke_off(r)) else {
-            let why = if failed { "The drive stopped with an error" } else { "The stage was left before its start" };
-            self.status = format!("{why}: it is still to drive.");
+            let why = if failed { t!("championship.drive_failed") } else { t!("championship.stage_left") };
+            self.status = why.to_owned();
             return;
         };
         let damage = std::fs::read(&out).ok().and_then(|b| CarriedDamage::from_bytes(&b));
@@ -540,7 +542,7 @@ impl ChampionshipPage {
         match &self.ai {
             Ok((master, _)) => run.event.stage_done(master, player),
             Err(e) => {
-                self.status = format!("the AI tables do not read: {e}");
+                self.status = t!("championship.ai_unread", error = e);
                 return;
             }
         }
@@ -577,7 +579,7 @@ impl ChampionshipPage {
     pub fn open_park(&mut self, car: &Car, ngp: &Path, minutes: u32) {
         let (parts, problem) = common::repair_tree(car, ngp);
         if let Some(problem) = problem {
-            self.status = format!("The car's repair list does not read ({problem}); the standard one is used.");
+            self.status = t!("championship.repair_unread", problem = problem);
         }
         // Our physical car's service also mends a worn-out gearbox's factor ([`Rules::Physical`]).
         let physical = self.run.as_ref().is_some_and(|r| rbr_recording::physics::is_physical(&r.event.physics.profile));
@@ -601,28 +603,32 @@ impl ChampionshipPage {
 /// Where the championship stands, for the Continue card: "Season · Rally 2 of 6 · Stage 3 of 6" or "Season · over".
 fn place_line(event: &Event) -> String {
     let kind = match event.config.length {
-        Length { rallies: 2.., .. } => "Season",
-        Length { legs: 2.., .. } => "Weekend",
-        _ => "Rally",
+        Length { rallies: 2.., .. } => t!("championship.season"),
+        Length { legs: 2.., .. } => t!("championship.weekend"),
+        _ => t!("championship.rally"),
     };
     let mut parts = vec![kind.to_owned()];
     let rally = match event.turn {
-        Turn::EventOver => return format!("{kind} · over"),
+        Turn::EventOver => return format!("{kind} · {}", t!("championship.kind_over")),
         Turn::Welcome { rally }
         | Turn::Stage { rally, .. }
         | Turn::Service { rally, .. }
         | Turn::RallyOver { rally } => rally,
     };
     if event.rallies.len() > 1 {
-        parts.push(format!("Rally {} of {}", rally + 1, event.rallies.len()));
+        parts.push(t!("championship.rally_of", rally = rally + 1, rallies = event.rallies.len()));
     }
     if let Some(r) = event.rallies.get(rally) {
         parts.push(r.name.clone());
     }
-    let in_rally = if event.rallies.len() > 1 { "in the rally" } else { "overall" };
     if let Some((at, _)) = view::place(&event.rally_standings(rally)).filter(|_| !view::driven(event, rally).is_empty())
     {
-        parts.push(format!("{} {in_rally}", common::ordinal(at)));
+        let place = common::ordinal(at);
+        parts.push(if event.rallies.len() > 1 {
+            t!("championship.place_in_rally", place = place)
+        } else {
+            t!("championship.place_overall", place = place)
+        });
     }
     parts.push(view::step(event));
     parts.join(" · ")

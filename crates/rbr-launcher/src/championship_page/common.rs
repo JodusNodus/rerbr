@@ -8,6 +8,7 @@ use crate::theme::TEXT_LABEL;
 use egui::{Align, Color32, Layout, RichText, Ui};
 use rbr_formats::strings::Strings;
 use rbr_gameplay::car_damage::CarriedDamage;
+use rbr_lang::t;
 use rbr_season::service::{self, ParkState, ServicePark};
 
 use crate::catalog::Car;
@@ -64,14 +65,12 @@ pub(crate) enum StageMark {
 
 /// `n` as a place: 1st, 2nd, 3rd, 4th, 11th.
 pub(crate) fn ordinal(n: usize) -> String {
-    let suffix = match (n % 10, n % 100) {
-        (_, 11..=13) => "th",
-        (1, _) => "st",
-        (2, _) => "nd",
-        (3, _) => "rd",
-        _ => "th",
-    };
-    format!("{n}{suffix}")
+    match (n % 10, n % 100) {
+        (_, 11..=13) | (0 | 4.., _) => t!("championship.place.nth", n = n),
+        (1, _) => t!("championship.place.ends_in_1", n = n),
+        (2, _) => t!("championship.place.ends_in_2", n = n),
+        _ => t!("championship.place.ends_in_3", n = n),
+    }
 }
 
 /// `time`'s gap to the leader's `best`: blank for the leader.
@@ -141,27 +140,29 @@ pub(crate) fn park_card(
     // The clock that matters first, big; what the orders take beside it, red past the time allowed.
     let over = park.estimate() > park.time_left;
     ui.horizontal(|ui| {
-        ui.colored_label(GREY, "Time left");
+        ui.colored_label(GREY, t!("championship.park.time_left"));
         ui.label(RichText::new(clock(park.time_left)).size(20.0).strong());
-        ui.colored_label(DIM, format!("of {}", clock(budget)));
+        ui.colored_label(DIM, t!("championship.park.of_time", time = clock(budget)));
         ui.add_space(14.0);
         ui.colored_label(GREY, text("SP_ESTIM").trim_end_matches([':', ' ']));
         ui.label(RichText::new(clock(park.estimate())).strong().color(if over { BAD } else { Color32::WHITE }));
     });
     if over && park.state == ParkState::Choosing {
-        ui.colored_label(BAD, "The orders take longer than the time left: expect a late penalty.");
+        ui.colored_label(BAD, t!("championship.park.too_long"));
     }
     ui.add_space(6.0);
     let choosing = park.state == ParkState::Choosing;
     let rows = park.rows();
     if rows.is_empty() {
-        ui.colored_label(GREY, "Nothing is damaged.");
+        ui.colored_label(GREY, t!("championship.park.undamaged"));
     } else if choosing {
-        ui.colored_label(GREY, "Tick the parts to repair. With none ticked, the car leaves as it is.");
+        ui.colored_label(GREY, t!("championship.park.tick_parts"));
     }
     egui::Grid::new("park-parts").striped(true).spacing([14.0, 3.0]).show(ui, |ui| {
         if !rows.is_empty() {
-            for heading in ["Part", "Damage", "Repair time"] {
+            for heading in
+                [t!("championship.park.part"), t!("championship.damage.label"), t!("championship.park.repair_time")]
+            {
                 ui.colored_label(GREY, heading);
             }
             ui.end_row();
@@ -187,18 +188,19 @@ pub(crate) fn park_card(
     let (mut done, mut go) = (None, false);
     ui.horizontal(|ui| match park.state {
         ParkState::Choosing => {
-            let label = if park.orders.is_empty() { "Leave service".to_owned() } else { text("SP_REPAIR") };
+            let label =
+                if park.orders.is_empty() { t!("championship.park.leave").to_owned() } else { text("SP_REPAIR") };
             go = ui.add(start_button(&label)).clicked();
-            if ui.button(text("SP_MANADV")).on_hover_text("Order what the team manager would").clicked() {
+            if ui.button(text("SP_MANADV")).on_hover_text(t!("championship.park.manager_tip")).clicked() {
                 park.manager_advice();
             }
-            if ui.button("Setup…").clicked() {
+            if ui.button(t!("championship.park.setup")).clicked() {
                 *setup = true;
             }
         }
         ParkState::Repairing => {
             ui.label(format!("{}…", text("SP_STATUS")));
-            if ui.button("Finish now").clicked() {
+            if ui.button(t!("championship.park.finish_now")).clicked() {
                 park.finish_now();
             }
         }
@@ -208,7 +210,7 @@ pub(crate) fn park_card(
                     ui.label(text(key).replace("%1.f", &format!("{penalty:.0}")));
                 }
                 ui.colored_label(GREY, format!("{}{penalty:.0} s", text("SP_PEN")));
-                if ui.horizontal(|ui| ui.add(start_button("Continue"))).inner.clicked() {
+                if ui.horizontal(|ui| ui.add(start_button(t!("common.continue")))).inner.clicked() {
                     done = Some((penalty, park.damage.clone()));
                 }
             });

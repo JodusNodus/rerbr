@@ -4,6 +4,7 @@
 
 use rbr_formats::ai_ini::{Roster, Team};
 use rbr_gameplay::car_damage::Rules;
+use rbr_lang::t;
 
 use crate::service::Crew;
 
@@ -30,21 +31,22 @@ fn factor(crew: Crew) -> f32 {
 
 /// The crew in words.
 pub fn describe(crew: Crew) -> String {
-    let engineer = match crew.a {
-        i32::MIN..=1 => "a rookie engineer",
-        2 => "a modest engineer",
-        3 => "a solid engineer",
-        4 => "a strong engineer",
-        _ => "an expert engineer",
+    let mechanics = crew.b.max(0);
+    let people = match crew.a {
+        i32::MIN..=1 => t!("season.crew.rookie", count = mechanics),
+        2 => t!("season.crew.modest", count = mechanics),
+        3 => t!("season.crew.solid", count = mechanics),
+        4 => t!("season.crew.strong", count = mechanics),
+        _ => t!("season.crew.expert", count = mechanics),
     };
     // Against the standard crew (the park's default). Under NGP's rules a mechanic short doubles the time.
     let rel = factor(crew) / factor(Crew::default());
     let pace = if (rel - 1.0).abs() < 0.03 {
-        "standard repair times".to_owned()
+        t!("season.crew.standard_pace").to_owned()
     } else {
-        format!("repairs take {rel:.1}x the standard time")
+        t!("season.crew.pace", times = format_args!("{rel:.1}"))
     };
-    format!("{engineer} and {} mechanics, {pace}", crew.b.max(0))
+    format!("{people}, {pace}")
 }
 
 /// The teams on offer, in the roster's order.

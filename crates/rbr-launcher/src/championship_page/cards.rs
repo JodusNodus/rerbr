@@ -23,38 +23,35 @@ pub(super) fn header_ui(ui: &mut Ui, event: &Event, lines: &[Standing], cars: &[
         .inner_margin(margin)
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 4.0;
-            let back = kit::link(ui, "‹ Championship").clicked();
+            let back = kit::link(ui, &format!("‹ {}", t!("championship.title"))).clicked();
             ui.horizontal_wrapped(|ui| {
                 let name = event.rallies.get(rally).map_or("", |r| r.name.as_str());
                 ui.label(RichText::new(name).font(title()).color(TEXT));
                 ui.add_space(4.0);
                 let mut parts = Vec::new();
                 if event.rallies.len() > 1 {
-                    parts.push(format!("Rally {} of {}", rally + 1, event.rallies.len()));
+                    parts.push(t!("championship.rally_of", rally = rally + 1, rallies = event.rallies.len()));
                 }
                 parts.push(step(event));
                 let season = matches!(event.turn, Turn::EventOver) && event.rallies.len() > 1;
                 if let Some(at) = season.then(|| event.points().iter().position(|l| l.entrant.is_none())).flatten() {
-                    parts.push(format!("{} in the season", ordinal(at + 1)));
+                    parts.push(t!("championship.place_in_season", place = ordinal(at + 1)));
                 } else if let Some((at, of)) = place(lines).filter(|_| !driven(event, rally).is_empty()) {
-                    parts.push(format!("{} of {of}", ordinal(at)));
+                    parts.push(t!("championship.place_of", place = ordinal(at), drivers = of));
                 }
                 ui.label(RichText::new(parts.join(" · ")).size(13.0).color(STAR));
             });
             let c = &event.config;
             let damage = match c.damage {
-                Damage::Off => "no damage",
-                Damage::Reduced => "reduced damage",
-                Damage::Realistic => "realistic damage",
+                Damage::Off => t!("championship.damage.none"),
+                Damage::Reduced => t!("championship.damage.reduced_damage"),
+                Damage::Realistic => t!("championship.damage.realistic_damage"),
             };
-            let adaptive = if c.adaptive { " · adaptive" } else { "" };
-            let line = format!(
-                "{} · {} · {}{adaptive} · {damage}",
-                car_name(cars, &c.car),
-                label_class(&c.class),
-                difficulty_word(c.difficulty)
-            );
-            ui.label(RichText::new(line).color(GREY));
+            let car = car_name(cars, &c.car);
+            let mut parts = vec![car.as_str(), label_class(&c.class), difficulty_word(c.difficulty)];
+            parts.extend(c.adaptive.then_some(t!("championship.adaptive.word")));
+            parts.push(damage);
+            ui.label(RichText::new(parts.join(" · ")).color(GREY));
             back
         })
         .inner
@@ -69,28 +66,32 @@ pub(super) fn stage_summary(ui: &mut Ui, event: &Event, rally: usize, stage: usi
     let mine = times.iter().position(|(e, _)| e.is_none());
     let best = times.first().map_or(0.0, |t| t.1);
     let mut back = false;
-    ui.label(RichText::new(format!("SS{} · {} result", stage + 1, s.stage.name)).family(medium()).color(TEXT));
+    ui.label(
+        RichText::new(t!("championship.stage_result", n = stage + 1, stage = s.stage.name))
+            .family(medium())
+            .color(TEXT),
+    );
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing.x = 6.0;
         let overall = |ui: &mut Ui| {
             let now = event.standings_after(rally, stage + 1);
             let Some((at, _)) = place(&now) else { return };
-            ui.label(RichText::new(format!("{} overall", ordinal(at))).color(TEXT_LABEL));
+            ui.label(RichText::new(t!("championship.place_overall", place = ordinal(at))).color(TEXT_LABEL));
             let moved = (stage > 0).then(|| place_change(&event.standings_after(rally, stage), &now, None)).flatten();
             match moved {
-                Some(n) if n > 0 => _ = ui.colored_label(GOOD, format!("up {n}")),
-                Some(n) if n < 0 => _ = ui.colored_label(BAD, format!("down {}", -n)),
+                Some(n) if n > 0 => _ = ui.colored_label(GOOD, t!("championship.up", places = n)),
+                Some(n) if n < 0 => _ = ui.colored_label(BAD, t!("championship.down", places = -n)),
                 _ => {}
             }
         };
         match mine {
             Some(at) => {
                 let line = match at {
-                    0 => {
-                        let by = times.get(1).map_or(String::new(), |t| format!(" by {}", seconds(t.1 - best)));
-                        format!("You won SS{}{by}", stage + 1)
-                    }
-                    at => format!("You were {} on SS{}", ordinal(at + 1), stage + 1),
+                    0 => match times.get(1) {
+                        Some(t) => t!("championship.won_stage_by", n = stage + 1, gap = seconds(t.1 - best)),
+                        None => t!("championship.won_stage", n = stage + 1),
+                    },
+                    at => t!("championship.place_on_stage", place = ordinal(at + 1), n = stage + 1),
                 };
                 ui.label(RichText::new(line).color(STAR));
                 ui.colored_label(DIM, "·");
@@ -98,14 +99,14 @@ pub(super) fn stage_summary(ui: &mut Ui, event: &Event, rally: usize, stage: usi
             }
             None => match event.charged(rally, stage, None) {
                 Some(time) => {
-                    let line = format!("Super Rally: you are charged {}, the fastest time plus 10:00.", clock(time));
+                    let line = t!("championship.charged_line", time = clock(time));
                     _ = ui.colored_label(BAD, line)
                 }
-                None => _ = ui.colored_label(BAD, format!("You did not finish SS{}.", stage + 1)),
+                None => _ = ui.colored_label(BAD, t!("championship.not_finished", n = stage + 1)),
             },
         }
         if picked {
-            back = kit::link(ui, "Latest").clicked();
+            back = kit::link(ui, t!("championship.latest")).clicked();
         }
     });
     back
@@ -123,9 +124,9 @@ pub(super) fn stage_times_ui(ui: &mut Ui, event: &Event, rally: usize, stage: us
     };
     let cols = [
         Col::new("", 30.0, false),
-        Col::new("Driver", 0.0, false),
-        Col::new("Time", 76.0, true),
-        Col::new("Gap", 70.0, true),
+        Col::new(t!("championship.driver"), 0.0, false),
+        Col::new(t!("championship.time"), 76.0, true),
+        Col::new(t!("championship.gap"), 70.0, true),
         Col::new("", 52.0, true),
     ];
     let lines = times
@@ -137,7 +138,7 @@ pub(super) fn stage_times_ui(ui: &mut Ui, event: &Event, rally: usize, stage: us
                 Cell::text(driver(event, who), if who.is_none() { TEXT } else { TEXT_LIST }),
                 Cell::num(clock(time), TEXT),
                 Cell::num(gap(time, best), GREY),
-                Cell::num(bonus(who).map_or(String::new(), |b| format!("+{b} pts")), STAR),
+                Cell::num(bonus(who).map_or(String::new(), |b| t!("championship.bonus_points", count = b)), STAR),
             ],
             you: who.is_none(),
             tip: None,
@@ -182,11 +183,15 @@ pub(super) fn strip_ui(ui: &mut Ui, event: &Event, rally: usize, shown: Option<u
                 let pad = 11.0;
                 let (left, right) = (rect.left() + pad, rect.right() - pad);
                 let small = egui::FontId::new(11.5, egui::FontFamily::Proportional);
-                let tag = if power { format!("SS{} · PS", k + 1) } else { format!("SS{}", k + 1) };
+                let tag = if power {
+                    format!("SS{} · {}", k + 1, t!("championship.power_stage.short"))
+                } else {
+                    format!("SS{}", k + 1)
+                };
                 let galley = painter.layout_no_wrap(tag, small.clone(), TEXT_3);
                 painter.galley(egui::pos2(left, rect.top() + 9.0), galley, TEXT_3);
                 let (side, side_color) = match m {
-                    StageMark::Next => ("Next".to_owned(), LINK),
+                    StageMark::Next => (t!("championship.next").to_owned(), LINK),
                     StageMark::Done(_) => (
                         stage_times(event, rally, k)
                             .iter()
@@ -194,8 +199,8 @@ pub(super) fn strip_ui(ui: &mut Ui, event: &Event, rally: usize, shown: Option<u
                             .map_or(String::new(), |at| ordinal(at + 1)),
                         TEXT_3,
                     ),
-                    StageMark::Charged(_) => ("charged".to_owned(), ERROR),
-                    StageMark::Retired => ("out".to_owned(), WARN),
+                    StageMark::Charged(_) => (t!("championship.charged").to_owned(), ERROR),
+                    StageMark::Retired => (t!("championship.out").to_owned(), WARN),
                     StageMark::Later => (String::new(), TEXT_3),
                 };
                 let galley = painter.layout_no_wrap(side, small.clone(), side_color);
@@ -209,8 +214,8 @@ pub(super) fn strip_ui(ui: &mut Ui, event: &Event, rally: usize, shown: Option<u
                 let (line, color) = match m {
                     StageMark::Done(time) => (clock(time), TEXT_2),
                     StageMark::Charged(time) => (clock(time), ERROR),
-                    StageMark::Retired => ("out".to_owned(), WARN),
-                    _ => (format!("start {}", clock_hm(s.clock)), TEXT_3),
+                    StageMark::Retired => (t!("championship.out").to_owned(), WARN),
+                    _ => (t!("championship.start_at", time = clock_hm(s.clock)), TEXT_3),
                 };
                 let driven = !matches!(m, StageMark::Next | StageMark::Later);
                 let galley = clip.layout_no_wrap(line, mono(11.0), color);
@@ -224,15 +229,17 @@ pub(super) fn strip_ui(ui: &mut Ui, event: &Event, rally: usize, shown: Option<u
                     response.scroll_to_me(Some(Align::Center));
                 }
                 let response = if clickable {
-                    response.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text("Show the stage's times")
+                    response
+                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                        .on_hover_text(t!("championship.show_times"))
                 } else {
                     response
                 };
                 if matches!(m, StageMark::Charged(_)) {
-                    response.clone().on_hover_text("Super Rally: the stage's fastest time plus 10:00");
+                    response.clone().on_hover_text(t!("championship.charged_tip"));
                 }
                 if power {
-                    response.clone().on_hover_text("Power stage: its five fastest score 5-4-3-2-1");
+                    response.clone().on_hover_text(t!("championship.power_stage.tile_tip"));
                 }
                 if response.clicked() {
                     picked = Some(k);
@@ -249,7 +256,11 @@ pub(super) fn strip_ui(ui: &mut Ui, event: &Event, rally: usize, shown: Option<u
                         painter.rect_filled(rect.shrink(1.0), 8, ROW_SELECTED);
                     }
                     let text = if at { LINK } else { TEXT_2 };
-                    let a = painter.layout_no_wrap("Service".to_owned(), egui::FontId::new(13.0, medium()), text);
+                    let a = painter.layout_no_wrap(
+                        t!("championship.service").to_owned(),
+                        egui::FontId::new(13.0, medium()),
+                        text,
+                    );
                     painter.galley(egui::pos2(rect.left() + 11.0, rect.top() + 28.0), a, text);
                     let b = painter.layout_no_wrap(format!("{minutes} min"), mono(11.0), TEXT_3);
                     painter.galley(egui::pos2(rect.left() + 11.0, rect.top() + 49.0), b, TEXT_3);
@@ -275,10 +286,14 @@ pub(super) fn totals_ui(ui: &mut Ui, event: &Event, rally: usize) {
     let charges = (0..results.len()).filter_map(|k| event.charged(rally, k, None));
     let total: f32 = driven.chain(charges).sum();
     ui.horizontal(|ui| {
-        ui.label(RichText::new("Your total").size(12.0).color(TEXT_3));
+        ui.label(RichText::new(t!("championship.your_total")).size(12.0).color(TEXT_3));
         ui.label(RichText::new(clock(total)).font(mono(12.0)).color(TEXT_2));
         if penalties > 0.0 {
-            ui.label(RichText::new(format!("· penalties {}", clock(penalties))).font(mono(12.0)).color(BAD));
+            ui.label(
+                RichText::new(format!("· {}", t!("championship.penalties", time = clock(penalties))))
+                    .font(mono(12.0))
+                    .color(BAD),
+            );
         }
     });
 }
@@ -301,15 +316,16 @@ pub(super) fn standings_ui(
     let mut latest = false;
     ui.horizontal(|ui| {
         let caption = match (times_of, ran) {
-            (Some((s, _)), _) => format!("SS{} times", s + 1),
-            (None, 0) => "Rally standings".to_owned(),
-            (None, n) if n == count => "Final standings".to_owned(),
-            (None, n) => format!("Standings after SS{n}"),
+            (Some((s, _)), _) => t!("championship.stage_times", n = s + 1),
+            (None, 0) => t!("championship.rally_standings").to_owned(),
+            (None, n) if n == count => t!("championship.final_standings").to_owned(),
+            (None, n) => t!("championship.standings_after", n = n),
         };
         ui.label(RichText::new(caption).size(12.0).family(medium()).color(TEXT_2));
         if let Some((s, _)) = stage.filter(|_| ran > 0) {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let options = [(false, "Overall".to_owned()), (true, format!("SS{} times", s + 1))];
+                let options =
+                    [(false, t!("championship.overall").to_owned()), (true, t!("championship.stage_times", n = s + 1))];
                 let options: Vec<(bool, &str)> = options.iter().map(|(v, l)| (*v, l.as_str())).collect();
                 kit::segmented(ui, "championship-standings-mode", times, &options);
             });
@@ -325,9 +341,7 @@ pub(super) fn standings_ui(
         return latest;
     }
     if ran == 0 {
-        card(ui, |ui| {
-            _ = ui.colored_label(GREY, format!("No stage run yet. {} drivers start.", event.field.len() + 1))
-        });
+        card(ui, |ui| _ = ui.colored_label(GREY, t!("championship.no_stage_yet", count = event.field.len() + 1)));
         return latest;
     }
     let best = lines.iter().filter_map(|l| l.total).fold(f32::INFINITY, f32::min);
@@ -335,16 +349,17 @@ pub(super) fn standings_ui(
     let power = points && event.config.power_stage;
     let stage = (!points).then(|| format!("SS{ran}"));
     let before = (ran > 1).then(|| event.standings_after(rally, ran - 1));
-    let mut cols = vec![Col::new("", 28.0, false), Col::new("", 38.0, false), Col::new("Driver", 0.0, false)];
+    let mut cols =
+        vec![Col::new("", 28.0, false), Col::new("", 38.0, false), Col::new(t!("championship.driver"), 0.0, false)];
     if let Some(stage) = &stage {
         cols.push(Col::new(stage, 72.0, true));
     }
-    cols.extend([Col::new("Total", 80.0, true), Col::new("Gap", 66.0, true)]);
+    cols.extend([Col::new(t!("championship.total"), 80.0, true), Col::new(t!("championship.gap"), 66.0, true)]);
     if power {
-        cols.push(Col::new("PS", 30.0, true));
+        cols.push(Col::new(t!("championship.power_stage.short"), 30.0, true));
     }
     if points {
-        cols.push(Col::new("Pts", 34.0, true));
+        cols.push(Col::new(t!("championship.points_short"), 34.0, true));
     }
     let rows = lines
         .iter()
@@ -369,7 +384,7 @@ pub(super) fn standings_ui(
                     cells.push(Cell::num(gap(total, best), GREY));
                 }
                 None => {
-                    cells.push(Cell::text("retired", GREY));
+                    cells.push(Cell::text(t!("championship.retired"), GREY));
                     cells.push(Cell::num("", GREY));
                 }
             }
@@ -390,7 +405,7 @@ pub(super) fn standings_ui(
 pub(super) fn points_ui(ui: &mut Ui, event: &Event, lines: &[Standing]) {
     card(ui, |ui| {
         if lines.iter().all(|l| l.points == 0) {
-            ui.colored_label(GREY, "Points come at each rally's end.");
+            ui.colored_label(GREY, t!("championship.points_later"));
             return;
         }
         let finishes: Vec<_> = (0..event.rallies.len()).map(|r| rally_finishes(event, r)).collect();
@@ -400,7 +415,7 @@ pub(super) fn points_ui(ui: &mut Ui, event: &Event, lines: &[Standing]) {
             for r in 0..finishes.len() {
                 ui.colored_label(GREY, format!("R{}", r + 1)).on_hover_text(&event.rallies[r].name);
             }
-            ui.colored_label(GREY, "Pts");
+            ui.colored_label(GREY, t!("championship.points_short"));
             ui.end_row();
             for (at, line) in lines.iter().enumerate() {
                 let name = RichText::new(driver(event, line.entrant));
@@ -409,7 +424,7 @@ pub(super) fn points_ui(ui: &mut Ui, event: &Event, lines: &[Standing]) {
                 for rally in &finishes {
                     let finish = rally.as_ref().and_then(|f| f.iter().find(|(e, _)| *e == line.entrant));
                     match finish.map(|(_, f)| *f) {
-                        Some(Finish { place: None, .. }) => _ = ui.colored_label(DIM, "R"),
+                        Some(Finish { place: None, .. }) => _ = ui.colored_label(DIM, t!("championship.retired_short")),
                         Some(Finish { place: Some(p), points }) => {
                             let text = if points > 0 { points.to_string() } else { String::new() };
                             let colour = if p <= 3 { STAR } else { Color32::WHITE };
@@ -444,21 +459,24 @@ pub(super) fn calendar_ui(ui: &mut Ui, event: &Event) {
                 ui.label(text(format!("R{}", k + 1)));
                 ui.label(text(r.name.clone()));
                 let (surfaces, length) = surfaces_and_length(&r.stages);
-                let stages = format!("{} stages", r.stages.len());
+                let stages = t!("championship.rally_stages", count = r.stages.len());
                 ui.colored_label(GREY, format!("{surfaces} · {}", km(length))).on_hover_text(stages);
                 match rally_finishes(event, k) {
                     Some(finishes) => {
                         match finishes.iter().find(|(e, _)| e.is_none()).map(|(_, f)| *f) {
                             Some(Finish { place: Some(p), points }) => {
                                 let colour = if p <= 3 { STAR } else { Color32::WHITE };
-                                let points = if points > 0 { format!(" · {points} pts") } else { String::new() };
-                                ui.colored_label(colour, format!("{}{points}", ordinal(p)));
+                                let mut text = ordinal(p);
+                                if points > 0 {
+                                    text += &format!(" · {}", t!("championship.points", count = points));
+                                }
+                                ui.colored_label(colour, text);
                             }
-                            _ => _ = ui.colored_label(BAD, "retired"),
+                            _ => _ = ui.colored_label(BAD, t!("championship.retired")),
                         }
                         let winner = finishes.first().filter(|(_, f)| f.place.is_some()).map(|(e, _)| *e);
                         let winner = ui.colored_label(GREY, winner.map_or(String::new(), |w| driver(event, w)));
-                        winner.on_hover_text("The rally's winner");
+                        winner.on_hover_text(t!("championship.winner_tip"));
                     }
                     None => {
                         let started = !driven(event, k).is_empty();
@@ -467,9 +485,9 @@ pub(super) fn calendar_ui(ui: &mut Ui, event: &Event) {
                             if !current {
                                 ""
                             } else if started {
-                                "under way"
+                                t!("championship.under_way")
                             } else {
-                                "next"
+                                t!("championship.next_rally_mark")
                             },
                         );
                         ui.label("");

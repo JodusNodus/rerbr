@@ -46,33 +46,34 @@ impl ChampionshipPage {
         let plan_ready = self.plan.ready() || !self.plan.own();
         let mut start = false;
 
-        let subtitle = "Build a rally or a season on any installed stage, against a field in your car's class.";
-        kit::page_header(ui, "Championship", Some(subtitle), |ui| {
-            let tip = "Your name for the saves: one championship is kept per profile, and your best laps on the \
-                       Circuit page. Another name starts a separate set.";
-            kit::hint(ui, "saves and best laps are kept under this name");
-            let edit = egui::TextEdit::singleline(env.profile).desired_width(130.0).hint_text("Your name");
+        let subtitle = t!("championship.subtitle");
+        kit::page_header(ui, t!("championship.title"), Some(subtitle), |ui| {
+            let tip = t!("championship.profile.tip");
+            kit::hint(ui, t!("championship.profile.hint"));
+            let edit = egui::TextEdit::singleline(env.profile)
+                .desired_width(130.0)
+                .hint_text(t!("championship.profile.your_name"));
             ui.add_enabled(!driving, edit).on_hover_text(tip);
             env.profile.retain(|c| is_file_name_part(c.encode_utf8(&mut [0; 4])));
-            ui.label(RichText::new("Profile").color(TEXT_2)).on_hover_text(tip);
+            ui.label(RichText::new(t!("championship.profile.label")).color(TEXT_2)).on_hover_text(tip);
         });
 
         // What blocks Start, first reason first.
         let fit = stages.as_deref().map(|s| eligible(&edited, s).len());
         let blocked = if let Some(e) = &ai_error {
-            Some(format!("The AI tables do not read: {e}"))
+            Some(t!("championship.blocked.ai_unread", error = e))
         } else if let Some((done, total)) = progress {
-            Some(format!("Reading the stages' lengths… {done} of {total}"))
+            Some(t!("championship.blocked.reading_lengths", done = done, total = total))
         } else if fit == Some(0) {
-            Some("No installed stage fits: choose other stages or another surface.".to_owned())
+            Some(t!("championship.blocked.no_fit").to_owned())
         } else if !plan_ready {
-            Some("Each rally's legs need a stage.".to_owned())
+            Some(t!("championship.blocked.legs_need_stage").to_owned())
         } else if !is_file_name_part(env.profile) {
-            Some("Give the profile a name.".to_owned())
+            Some(t!("championship.blocked.no_name").to_owned())
         } else if driving {
-            Some("A stage is being driven.".to_owned())
+            Some(t!("championship.blocked.driving").to_owned())
         } else if fit.is_none() {
-            Some("Reading the installed stages…".to_owned())
+            Some(t!("championship.blocked.reading_stages").to_owned())
         } else {
             None
         };
@@ -91,14 +92,19 @@ impl ChampionshipPage {
                     ui.label(RichText::new(line).size(12.0).color(TEXT_2));
                     let class = label_class(&edited.class);
                     let drivers = match field {
-                        0 | 1 => format!("The field drives your car: no other {class} car is installed."),
-                        n => format!("{n} {class} cars fill the field."),
+                        0 | 1 => t!("championship.field_your_car", class = class),
+                        n => t!("championship.field_cars", count = n, class = class),
                     };
-                    let fits = fit.filter(|&n| n > 0).map_or(String::new(), |n| format!(" {n} installed stages fit."));
-                    ui.label(RichText::new(format!("{drivers}{fits}")).size(12.0).color(TEXT_3));
+                    let line = match fit.filter(|&n| n > 0) {
+                        Some(n) => format!("{drivers} {}", t!("championship.stages_fit", count = n)),
+                        None => drivers,
+                    };
+                    ui.label(RichText::new(line).size(12.0).color(TEXT_3));
                 });
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    start = ui.add_enabled(blocked.is_none(), kit::primary_button("Start", None)).clicked();
+                    start = ui
+                        .add_enabled(blocked.is_none(), kit::primary_button(t!("championship.start"), None))
+                        .clicked();
                     ui.add_space(12.0);
                     if let Some(reason) = &blocked {
                         if progress.is_some() {
@@ -107,7 +113,7 @@ impl ChampionshipPage {
                         kit::status_dot(ui, WARN, reason);
                     }
                     if saved.is_some() {
-                        kit::status_dot(ui, WARN, &format!("Replaces {}'s saved championship", env.profile));
+                        kit::status_dot(ui, WARN, &t!("championship.replaces", profile = env.profile));
                     }
                     if !status.is_empty() {
                         kit::status_dot(ui, WARN, &status);
@@ -135,7 +141,7 @@ impl ChampionshipPage {
                         ui.add_space(2.0);
                         kit::group_label(
                             ui,
-                            if saved.is_some() { "Or start a new one" } else { "New championship" },
+                            if saved.is_some() { t!("championship.or_new") } else { t!("championship.new") },
                             None,
                         );
                         picked = preset_list(ui, preset);
@@ -158,7 +164,7 @@ impl ChampionshipPage {
                         ui.allocate_ui_with_layout(Vec2::new(PRESETS_WIDTH, 0.0), Layout::top_down(Align::Min), |ui| {
                             kit::group_label(
                                 ui,
-                                if saved.is_some() { "Or start a new one" } else { "New championship" },
+                                if saved.is_some() { t!("championship.or_new") } else { t!("championship.new") },
                                 None,
                             );
                             picked = preset_list(ui, preset);
@@ -221,7 +227,7 @@ impl ChampionshipPage {
 impl ChampionshipPage {
     /// A saved championship: where it stands, Abandon… and Continue.
     fn continue_bar(&mut self, ui: &mut Ui, saved: &Result<Saved, String>, env: &Env, abandon: &mut bool) {
-        kit::group_label(ui, "Your championship", None);
+        kit::group_label(ui, t!("championship.yours"), None);
         // A season of another physics line is not continued on this one (the saved line is its stamp).
         let refusal = saved
             .as_ref()
@@ -236,7 +242,7 @@ impl ChampionshipPage {
                     match saved {
                         Ok(Saved { place, physics }) => {
                             ui.label(RichText::new(place).family(medium()).color(TEXT));
-                            let under = format!("Saved under {}", env.profile);
+                            let under = t!("championship.saved_under", profile = env.profile);
                             // A season keeps the physics line it started on: named when it is not NGP's.
                             let on =
                                 if physics.is_ngp() { under } else { format!("{under} · {}", physics.line_label()) };
@@ -245,16 +251,19 @@ impl ChampionshipPage {
                                 kit::status_dot(ui, WARN, why);
                             }
                         }
-                        Err(e) => _ = ui.colored_label(WARN, format!("The saved championship does not read: {e}")),
+                        Err(e) => _ = ui.colored_label(WARN, t!("championship.saved_unread", error = e)),
                     }
                 });
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    let go = ui.add_enabled(saved.is_ok() && refusal.is_none(), kit::primary_button("Continue", None));
+                    let go = ui.add_enabled(
+                        saved.is_ok() && refusal.is_none(),
+                        kit::primary_button(t!("common.continue"), None),
+                    );
                     if go.clicked() {
                         self.continue_event(env.here, env.profile, env.renamed);
                     }
-                    let go = ui.add_enabled(!self.driving, egui::Button::new("Abandon…"));
-                    *abandon |= go.on_hover_text("Delete this championship's save").clicked();
+                    let go = ui.add_enabled(!self.driving, egui::Button::new(t!("championship.abandon.open")));
+                    *abandon |= go.on_hover_text(t!("championship.abandon.tip")).clicked();
                 });
             });
         });
@@ -273,12 +282,13 @@ impl ChampionshipPage {
     ) -> bool {
         let mut browse = false;
         let width = 150.0;
-        kit::group_label(ui, "Event", None);
+        kit::group_label(ui, t!("championship.event"), None);
         kit::panel(ui, |rows| {
             let info = (env.car_info)(car);
-            row(rows, "Car", "", |ui| {
-                browse = kit::link(ui, "Change").clicked();
-                let (name, _, favourite) = info.clone().unwrap_or_else(|| ("no car".to_owned(), String::new(), false));
+            row(rows, t!("common.car"), "", |ui| {
+                browse = kit::link(ui, t!("championship.change_car")).clicked();
+                let (name, _, favourite) =
+                    info.clone().unwrap_or_else(|| (t!("championship.no_car").to_owned(), String::new(), false));
                 let mut job = egui::text::LayoutJob::default();
                 let font = egui::FontSelection::Default;
                 if favourite {
@@ -295,54 +305,49 @@ impl ChampionshipPage {
             if let Some((_, detail, _)) = &info {
                 rows.hint(detail);
             }
-            row(rows, "Class", "Only cars of this class fill the field", |ui| {
-                let label = |c: String| if c.is_empty() { "No class".to_owned() } else { c };
+            row(rows, t!("common.class"), t!("championship.class_tip"), |ui| {
+                let label = |c: String| if c.is_empty() { t!("championship.no_class").to_owned() } else { c };
                 combo(ui, "championship-class", width, &mut config.class, classes, label);
             });
-            row(rows, "Field cars", "The models the AI crews drive; team-mates share one", |ui| {
+            row(rows, t!("championship.models.label"), t!("championship.models.tip"), |ui| {
                 models_menu(ui, env.cars, &config.class, left_out)
             });
-            row(rows, "Surface", "", |ui| {
+            row(rows, t!("common.surface"), "", |ui| {
                 let surfaces = [Surface::Gravel, Surface::Tarmac, Surface::Snow].map(Surfaces::Only);
                 let all = [surfaces[0], surfaces[1], surfaces[2], Surfaces::Mixed];
                 combo(ui, "championship-surface", width, &mut config.surfaces, &all, |s| match s {
-                    Surfaces::Only(Surface::Gravel) => "Gravel",
-                    Surfaces::Only(Surface::Tarmac) => "Tarmac",
-                    Surfaces::Only(Surface::Snow) => "Snow",
-                    Surfaces::Mixed => "Mixed, by rally",
+                    Surfaces::Only(Surface::Gravel) => t!("common.gravel"),
+                    Surfaces::Only(Surface::Tarmac) => t!("common.tarmac"),
+                    Surfaces::Only(Surface::Snow) => t!("common.snow"),
+                    Surfaces::Mixed => t!("championship.mixed_by_rally"),
                 });
             });
             if env.physics.is_physical() {
                 if let Some(car) = env.cars.get(car) {
-                    row(rows, "Tyre set", crate::drive_page::tyre_set_help(), |ui| {
+                    row(rows, t!("championship.tyre_set.label"), crate::drive_page::tyre_set_help(), |ui| {
                         let mut set = env.car_tyres.borrow().of(car);
                         combo(ui, "championship-tyre-set", width, &mut set, TyreSet::ALL, TyreSet::label);
                         env.car_tyres.borrow_mut().pick(car, set);
                     });
                 }
-                rows.hint("The whole championship is driven on it. The rivals' pace does not change with it, so Classic is harder.");
+                rows.hint(t!("championship.tyre_set.hint"));
             }
-            row(rows, "Time of day", "", |ui| {
+            row(rows, t!("championship.daylight.label"), "", |ui| {
                 let all = [Daylight::Day, Daylight::Realistic, Daylight::Night];
                 combo(ui, "championship-daylight", width, &mut config.daylight, &all, |d| match d {
-                    Daylight::Day => "Day",
-                    Daylight::Realistic => "Day, the first day ends at dusk",
-                    Daylight::Night => "Night",
+                    Daylight::Day => t!("championship.daylight.day"),
+                    Daylight::Realistic => t!("championship.daylight.realistic"),
+                    Daylight::Night => t!("championship.daylight.night"),
                 });
             });
-            row(
-                rows,
-                "Weather",
-                "Changeable: each leg's road follows the stage's own weathers, so the tyre choice matters",
-                |ui| {
-                    let all = [Weather::Dry, Weather::Changeable, Weather::Wet];
-                    combo(ui, "championship-weather", width, &mut config.weather, &all, |w| match w {
-                        Weather::Dry => "Dry",
-                        Weather::Changeable => "Changeable",
-                        Weather::Wet => "Wet",
-                    });
-                },
-            );
+            row(rows, t!("common.weather"), t!("championship.weather.tip"), |ui| {
+                let all = [Weather::Dry, Weather::Changeable, Weather::Wet];
+                combo(ui, "championship-weather", width, &mut config.weather, &all, |w| match w {
+                    Weather::Dry => t!("championship.weather.dry"),
+                    Weather::Changeable => t!("championship.weather.changeable"),
+                    Weather::Wet => t!("championship.weather.wet"),
+                });
+            });
         });
         browse
     }
@@ -350,33 +355,35 @@ impl ChampionshipPage {
     /// The Rules panel: the difficulty, the field, the damage, the skill, the team and the rally's switches.
     fn rules_panel(ui: &mut Ui, teams: &[rbr_season::team::TeamOffer], config: &mut EventConfig) {
         let width = 150.0;
-        kit::group_label(ui, "Rules", None);
+        kit::group_label(ui, t!("championship.rules"), None);
         kit::panel(ui, |rows| {
-            row(rows, "Difficulty", "", |ui| {
+            row(rows, t!("championship.difficulty.label"), "", |ui| {
                 ui.label(RichText::new(difficulty_word(config.difficulty)).family(medium()).color(TEXT));
                 ui.spacing_mut().slider_width = 110.0;
                 ui.add(Slider::new(&mut config.difficulty, 0.0..=1.0).show_value(false));
             });
-            row(rows, "Field", "", |ui| {
+            row(rows, t!("championship.field"), "", |ui| {
                 ui.spacing_mut().slider_width = 110.0;
-                ui.add(Slider::new(&mut config.field_size, 1..=30).suffix(" drivers"));
+                let (before, after) =
+                    around(config.field_size, &t!("championship.field_size", count = config.field_size));
+                ui.add(Slider::new(&mut config.field_size, 1..=30).prefix(before).suffix(after));
             });
-            row(rows, "Damage", "", |ui| {
+            row(rows, t!("championship.damage.label"), "", |ui| {
                 let all = [Damage::Off, Damage::Reduced, Damage::Realistic];
                 combo(ui, "championship-damage", width, &mut config.damage, &all, |d| match d {
-                    Damage::Off => "Off",
-                    Damage::Reduced => "Reduced",
-                    Damage::Realistic => "Realistic",
+                    Damage::Off => t!("common.off"),
+                    Damage::Reduced => t!("championship.damage.reduced"),
+                    Damage::Realistic => t!("championship.damage.realistic"),
                 });
             });
-            row(rows, "Skill level", "How hard the field drives and how much help the car gets when stuck", |ui| {
+            row(rows, t!("championship.skill.label"), t!("championship.skill.tip"), |ui| {
                 let all = [Skill::Rookie, Skill::Professional, Skill::Champion];
                 combo(ui, "championship-skill", width, &mut config.skill, &all, skill_word);
             });
-            rows.hint(&format!("Help when stuck: {}", assistance_note(config.skill)));
+            rows.hint(&t!("championship.help_when_stuck", help = assistance_note(config.skill)));
             if !teams.is_empty() {
                 let mut team = config.team as usize;
-                row(rows, "Team", "The service crew that repairs your car", |ui| {
+                row(rows, t!("championship.team"), t!("championship.team_tip"), |ui| {
                     let name = |i: usize| {
                         teams.iter().find(|t| t.index as usize == i).map_or(String::new(), |t| t.name.clone())
                     };
@@ -388,14 +395,13 @@ impl ChampionshipPage {
                     rows.hint(&offer.crew);
                 }
             }
-            let restart = "Retire and you restart the next leg (rallies of several legs); each stage not completed \
-                               counts as its fastest time plus 10:00";
-            row(rows, "Super Rally", restart, |ui| _ = kit::switch(ui, &mut config.restart));
-            let power = "The rally's last stage pays its five fastest 5-4-3-2-1 bonus points";
-            row(rows, "Power stage", power, |ui| _ = kit::switch(ui, &mut config.power_stage));
-            let adaptive = "The difficulty moves with your stage results so the fight stays close";
-            row(rows, "Adaptive", adaptive, |ui| _ = kit::switch(ui, &mut config.adaptive));
-            rows.hint("Adaptive: the field follows your results.");
+            let restart = t!("championship.super_rally.tip");
+            row(rows, t!("championship.super_rally.label"), restart, |ui| _ = kit::switch(ui, &mut config.restart));
+            let power = t!("championship.power_stage.tip");
+            row(rows, t!("championship.power_stage.label"), power, |ui| _ = kit::switch(ui, &mut config.power_stage));
+            let adaptive = t!("championship.adaptive.tip");
+            row(rows, t!("championship.adaptive.label"), adaptive, |ui| _ = kit::switch(ui, &mut config.adaptive));
+            rows.hint(t!("championship.adaptive.hint"));
         });
     }
 
@@ -427,11 +433,11 @@ impl ChampionshipPage {
             browse
         };
         ui.add_space(14.0);
-        kit::group_label(ui, "Length", None);
+        kit::group_label(ui, t!("common.length"), None);
         kit::panel(ui, |rows| {
-            row(rows, "Length", "", |ui| length_row(ui, &mut config.length));
-            row(rows, "Seed", "The same seed and stages build the same championship", |ui| {
-                if kit::link(ui, "New seed").clicked() {
+            row(rows, t!("common.length"), "", |ui| length_row(ui, &mut config.length));
+            row(rows, t!("championship.seed.label"), t!("championship.seed.tip"), |ui| {
+                if kit::link(ui, t!("championship.seed.new")).clicked() {
                     config.seed = config.seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
                 }
                 ui.add(DragValue::new(&mut config.seed));
@@ -512,15 +518,15 @@ fn itinerary_editor(
 ) -> Option<super::plan::Slot> {
     let rallies = plan.rallies.len();
     let count: usize = plan.rallies.iter().flat_map(|r| r.legs.iter()).map(Vec::len).sum();
-    let title = RichText::new(format!(
-        "Itinerary · {rallies} rall{} · {count} stage{}{}",
-        if rallies == 1 { "y" } else { "ies" },
-        if count == 1 { "" } else { "s" },
-        if ready { "" } else { " · needs a stage" }
-    ))
-    .size(12.0)
-    .family(medium())
-    .color(if ready { TEXT_2 } else { WARN });
+    let mut parts = vec![
+        t!("championship.plan.title").to_owned(),
+        t!("championship.rallies", count = rallies),
+        t!("championship.stages", count = count),
+    ];
+    if !ready {
+        parts.push(t!("championship.plan.needs_stage").to_owned());
+    }
+    let title = RichText::new(parts.join(" · ")).size(12.0).family(medium()).color(if ready { TEXT_2 } else { WARN });
     let mut slot = None;
     egui::CollapsingHeader::new(title).id_salt("championship-itinerary-editor").default_open(false).show(ui, |ui| {
         ui.add_space(4.0);
@@ -535,19 +541,16 @@ fn abandon_modal(ctx: &egui::Context, profile: &str) -> Option<bool> {
     let closed = kit::modal(
         ctx,
         "championship-abandon",
-        "Abandon this championship?",
-        Some("Its stage results, standings and carried damage are deleted."),
+        t!("championship.abandon.question"),
+        Some(t!("championship.abandon.detail")),
         |ui| {
-            ui.label(
-                RichText::new(format!("{profile}'s saved championship is removed. This cannot be undone."))
-                    .color(TEXT_LABEL),
-            );
+            ui.label(RichText::new(t!("championship.abandon.warning", profile = profile)).color(TEXT_LABEL));
         },
         |ui| {
-            if ui.add(egui::Button::new(RichText::new("Abandon").color(BAD))).clicked() {
+            if ui.add(egui::Button::new(RichText::new(t!("championship.abandon.confirm")).color(BAD))).clicked() {
                 choice = Some(true);
             }
-            if ui.add(egui::Button::new("Keep it")).clicked() {
+            if ui.add(egui::Button::new(t!("championship.abandon.keep"))).clicked() {
                 choice = Some(false);
             }
         },
@@ -558,40 +561,52 @@ fn abandon_modal(ctx: &egui::Context, profile: &str) -> Option<bool> {
 /// A preset's card: its name, what it is and its shape.
 fn preset_text(preset: Preset) -> (&'static str, &'static str, &'static str) {
     match preset {
-        Preset::QuickRally => {
-            ("Quick rally", "A one-day rally on gravel, as most national rallies run.", "6 stages · one leg")
-        }
+        Preset::QuickRally => (
+            t!("championship.preset.quick_rally.name"),
+            t!("championship.preset.quick_rally.what"),
+            t!("championship.preset.quick_rally.shape"),
+        ),
         Preset::Weekend => (
-            "Rally weekend",
-            "A WRC-style round: three days, an overnight service after each, the power stage last.",
-            "12 stages · three legs",
+            t!("championship.preset.rally_weekend.name"),
+            t!("championship.preset.rally_weekend.what"),
+            t!("championship.preset.rally_weekend.shape"),
         ),
         Preset::Championship => (
-            "Short championship",
-            "Four one-day rallies on mixed surfaces, points after each, as a national series.",
-            "4 rallies · 24 stages",
+            t!("championship.preset.short_championship.name"),
+            t!("championship.preset.short_championship.what"),
+            t!("championship.preset.short_championship.shape"),
         ),
         Preset::Season => (
-            "Season",
-            "Six two-day rallies on mixed surfaces with power stages, points after each.",
-            "6 rallies · 36 stages",
+            t!("championship.preset.season.name"),
+            t!("championship.preset.season.what"),
+            t!("championship.preset.season.shape"),
         ),
     }
+}
+
+/// What stands before and after `n` in `text`, for a control that shows the number itself.
+fn around(n: u8, text: &str) -> (String, String) {
+    let (before, after) = text.split_once(&n.to_string()).unwrap_or(("", text));
+    (before.to_owned(), after.to_owned())
 }
 
 /// The rallies, each rally's legs (days) and its stages.
 fn length_row(ui: &mut Ui, length: &mut Length) {
     let Length { rallies, legs, stages } = length;
     ui.horizontal(|ui| {
-        let plural = |n: u8, one: &'static str, more: &'static str| if n == 1 { one } else { more };
-        let suffix = plural(*rallies, " rally", " rallies");
-        ui.add(DragValue::new(rallies).range(1..=12).suffix(suffix))
-            .on_hover_text("One rally, or a championship with points after each");
-        let suffix = plural(*legs, " leg", " legs");
-        ui.add(DragValue::new(legs).range(1..=3).suffix(suffix))
-            .on_hover_text("A leg is a day; an overnight service ends it");
-        let suffix = if *rallies > 1 { " stages each" } else { " stages" };
-        ui.add(DragValue::new(stages).range(2..=20).suffix(suffix));
+        let (before, after) = around(*rallies, &t!("championship.rallies", count = rallies));
+        ui.add(DragValue::new(rallies).range(1..=12).prefix(before).suffix(after))
+            .on_hover_text(t!("championship.rallies_tip"));
+        let (before, after) = around(*legs, &t!("championship.legs", count = legs));
+        ui.add(DragValue::new(legs).range(1..=3).prefix(before).suffix(after))
+            .on_hover_text(t!("championship.legs_tip"));
+        let text = if *rallies > 1 {
+            t!("championship.stages_each", count = stages)
+        } else {
+            t!("championship.stages", count = stages)
+        };
+        let (before, after) = around(*stages, &text);
+        ui.add(DragValue::new(stages).range(2..=20).prefix(before).suffix(after));
     });
     *stages = (*stages).max(*legs);
 }
@@ -601,9 +616,9 @@ fn models_menu(ui: &mut Ui, cars: &[crate::catalog::Car], class: &str, left_out:
     let all = class_cars(cars, class);
     let kept = all.iter().filter(|k| !left_out.contains(k)).count();
     let label = match (kept, all.len()) {
-        (_, 0) => "Your car".to_owned(),
-        (k, n) if k == n || k == 0 => format!("All {n} model{}", if n == 1 { "" } else { "s" }),
-        (k, n) => format!("{k} of {n} models"),
+        (_, 0) => t!("championship.models.yours").to_owned(),
+        (k, n) if k == n || k == 0 => t!("championship.models.all", count = n),
+        (k, n) => t!("championship.models.some", kept = k, count = n),
     };
     ui.add_enabled_ui(all.len() > 1, |ui| {
         ui.menu_button(label, |ui| {

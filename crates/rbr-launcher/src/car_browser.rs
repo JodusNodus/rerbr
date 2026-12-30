@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use egui::{FontId, Pos2, Rect, RichText};
+use rbr_lang::t;
 
 use crate::browser::{
     self, block, drive_button, favourite_button, header_line, items, key_action, list_rows, paint_cell,
@@ -54,6 +55,15 @@ const RETAIL: [(&str, &str, &str, Drive); 8] = [
 /// The class for cars without one: the added cars' packs have none.
 const OTHER: &str = "Other";
 
+/// A class or a group as shown: [`OTHER`] is ours, the rest are names.
+fn class_label(class: &str) -> &str {
+    if class == OTHER {
+        t!("common.other")
+    } else {
+        class
+    }
+}
+
 /// Where a car comes from, as the Source dropdown and the inspector say it: one label in both places so the
 /// words cannot drift. The inspector adds the detail (the slot, the RSF number) after it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -71,6 +81,15 @@ impl Source {
     /// The word for the filter bar's dropdown and the inspector's Source.
     pub fn label(self) -> &'static str {
         match self {
+            Source::Added => t!("browser.added_by_you"),
+            // The others are names.
+            named => named.word(),
+        }
+    }
+
+    /// The word the filter is saved with.
+    fn word(self) -> &'static str {
+        match self {
             Source::Pack => crate::official::SOURCE,
             Source::Retail => "RBR 1.02",
             Source::RallySimFans => "RallySimFans",
@@ -78,8 +97,8 @@ impl Source {
         }
     }
 
-    fn from_label(label: &str) -> Option<Source> {
-        Source::ALL.into_iter().find(|s| s.label() == label)
+    fn from_word(word: &str) -> Option<Source> {
+        Source::ALL.into_iter().find(|s| s.word() == word)
     }
 
     /// The source of `car`: what [`source`] says before the detail.
@@ -103,17 +122,17 @@ fn vehicle_name(car: &Car) -> String {
 pub fn source(car: &Car) -> String {
     match Source::of(car) {
         Source::Pack => match car.pack_version.as_deref().unwrap_or_default() {
-            crate::official::COPY_VERSION => format!("{}, from an earlier ReRBR", Source::Pack.label()),
+            crate::official::COPY_VERSION => t!("cars.source_earlier", source = Source::Pack.label()),
             version => format!("{} {version}", Source::Pack.label()),
         },
-        Source::Retail => format!("{}, slot {}", Source::Retail.label(), car.slot),
+        Source::Retail => t!("cars.source_slot", source = Source::Retail.label(), slot = car.slot),
         Source::Added if matches!(car.physics, catalog::Physics::Spec(_)) => {
-            format!("{}, car spec in vehicles/{}", Source::Added.label(), vehicle_name(car))
+            t!("cars.source_spec", folder = vehicle_name(car))
         }
-        Source::Added => format!("{}, in your cars folder", Source::Added.label()),
+        Source::Added => t!("cars.source_added").to_owned(),
         _ => match car.rsf_id {
-            Some(id) => format!("{} install, car {id}", Source::RallySimFans.label()),
-            None => format!("{} install", Source::RallySimFans.label()),
+            Some(id) => t!("cars.source_install_car", source = Source::RallySimFans.label(), id = id),
+            None => t!("cars.source_install", source = Source::RallySimFans.label()),
         },
     }
 }
@@ -202,7 +221,7 @@ impl CarRow {
             catalog::Physics::Pack(_) | catalog::Physics::Spec(_) => {
                 let source = match car.rsf_id {
                     Some(id) if !car.added => format!("RSF {id}"),
-                    _ => "Added".to_owned(),
+                    _ => t!("cars.added").to_owned(),
                 };
                 let model = match &car.model {
                     Ok(m) if m.fallback.is_none() => Model::Own,
@@ -222,7 +241,8 @@ impl CarRow {
         let (class, rank) = family(group.as_deref());
         let group = group.unwrap_or_else(|| OTHER.to_owned());
         let kind = Source::of(car);
-        let haystack = format!("{title} {} {group} {class} {source}", car.name).to_lowercase();
+        let haystack =
+            format!("{title} {} {} {} {source}", car.name, class_label(&group), class_label(&class)).to_lowercase();
         CarRow {
             index,
             name: car.name.clone(),
@@ -246,7 +266,7 @@ impl CarRow {
 
     /// The line under the car's name on the Drive pages' card and favourites: its group.
     pub fn detail(&self) -> String {
-        self.group.clone()
+        class_label(&self.group).to_owned()
     }
 
     /// Why it cannot start, shortly.
@@ -302,8 +322,8 @@ impl Sort {
 
     fn label(self) -> &'static str {
         match self {
-            Sort::Name => "Name A–Z",
-            Sort::Recent => "Recently driven",
+            Sort::Name => t!("browser.sort_name"),
+            Sort::Recent => t!("browser.sort_recent"),
         }
     }
 }
@@ -355,15 +375,15 @@ pub fn lines(
         let (ok, blocked) = split(found.filter(searched).collect());
         let (starred, rest): (Vec<usize>, Vec<usize>) =
             ok.into_iter().partition(|&k| favourites.contains(&rows[k].name));
-        out.extend(block(Some("Favourites"), sorted(starred)));
+        out.extend(block(Some(t!("browser.favourites")), sorted(starred)));
         let mut classes: BTreeMap<(usize, &str), Vec<usize>> = BTreeMap::new();
         for k in rest {
             classes.entry((rows[k].rank, rows[k].class.as_str())).or_default().push(k);
         }
         for ((_, name), members) in classes {
-            out.extend(block(Some(name), sorted(members)));
+            out.extend(block(Some(class_label(name)), sorted(members)));
         }
-        out.extend(block(Some("Cannot start"), sorted(blocked)));
+        out.extend(block(Some(t!("browser.cannot_start")), sorted(blocked)));
         return out;
     }
     match collection {
@@ -373,7 +393,7 @@ pub fn lines(
             // The recent picks keep their order of use whatever the sort says.
             let (ok, blocked) = if starred { (sorted(ok), sorted(blocked)) } else { (ok, blocked) };
             out.extend(block(None, ok));
-            out.extend(block(Some("Cannot start"), blocked));
+            out.extend(block(Some(t!("browser.cannot_start")), blocked));
         }
         Collection::All => {
             let members = (0..rows.len()).filter(|&k| rows[k].startable()).filter(accepted);
@@ -516,7 +536,7 @@ impl CarBrowser {
             filter: self.filter.drive.map(|d| d.label().to_owned()).unwrap_or_default(),
             length: String::new(),
             class: self.filter.class.clone().unwrap_or_default(),
-            source: self.filter.source.map(|s| s.label().to_owned()).unwrap_or_default(),
+            source: self.filter.source.map(|s| s.word().to_owned()).unwrap_or_default(),
             selected: self.rows.get(self.nav.cursor).map(|r| r.name.clone()),
             scroll: self.nav.offset(),
         }
@@ -535,7 +555,7 @@ impl CarBrowser {
         let class = Some(state.class.as_str()).filter(|c| !c.is_empty()).or(old_class);
         let class = class.filter(|c| self.rows.iter().any(|r| r.class == *c)).map(str::to_owned);
         let source = state.source.as_str();
-        let source = (!source.is_empty()).then(|| Source::from_label(source)).flatten();
+        let source = (!source.is_empty()).then(|| Source::from_word(source)).flatten();
         let source = source.filter(|s| self.rows.iter().any(|r| r.kind == *s));
         self.filter = Filter { query: state.query.clone(), drive: Drive::parse(&state.filter), class, source };
         self.sort = if state.sort == "recent" { Sort::Recent } else { Sort::Name };
@@ -611,11 +631,12 @@ impl CarBrowser {
             action = action.filter(|a| *a != Action::Back);
         }
         let subtitle = Some(env.heading.as_str()).filter(|h| self.page && !h.is_empty());
-        let (title, get_more): (_, &[_]) = if self.page {
-            ("Cars", &[("Get more cars…", "gvrc.de's cars"), ("Get more skins…", "RBR Skins Center's skins")])
-        } else {
-            ("Choose a car", &[])
-        };
+        let get_more = [
+            (t!("cars.get_more"), t!("cars.get_more_tip")),
+            (t!("cars.get_more_skins"), t!("cars.get_more_skins_tip")),
+        ];
+        let (title, get_more): (_, &[_]) =
+            if self.page { (t!("common.cars"), &get_more) } else { (t!("cars.choose_a_car"), &[]) };
         let clicks = browser::header(ui, title, subtitle, get_more);
         if clicks.back {
             action = Some(Action::Back);
@@ -642,13 +663,17 @@ impl CarBrowser {
         let scopes = self.scopes();
         let labels: Vec<&str> = scopes.iter().map(|(_, l)| *l).collect();
         let startable = |class: &str| self.rows.iter().filter(|r| r.startable() && r.class == class).count();
-        let classes: Vec<(Option<String>, String)> = std::iter::once((None, "All classes".to_owned()))
-            .chain(self.classes().into_iter().map(|c| (Some(c.clone()), format!("{c}  {}", startable(&c)))))
+        let classes: Vec<(Option<String>, String)> = std::iter::once((None, t!("cars.all_classes").to_owned()))
+            .chain(
+                self.classes()
+                    .into_iter()
+                    .map(|c| (Some(c.clone()), format!("{}  {}", class_label(&c), startable(&c)))),
+            )
             .collect();
-        let drives: Vec<(Option<Drive>, String)> = std::iter::once((None, "Any drive".to_owned()))
+        let drives: Vec<(Option<Drive>, String)> = std::iter::once((None, t!("cars.any_drive").to_owned()))
             .chain(Drive::ALL.map(|d| (Some(d), d.label().to_owned())))
             .collect();
-        let sources: Vec<(Option<Source>, String)> = std::iter::once((None, browser::ALL_SOURCES.to_owned()))
+        let sources: Vec<(Option<Source>, String)> = std::iter::once((None, t!("browser.all_sources").to_owned()))
             .chain(sources(&self.rows).into_iter().map(|(s, n)| (Some(s), format!("{}  {n}", s.label()))))
             .collect();
         let sorts: Vec<(Sort, String)> = Sort::ALL.map(|s| (s, s.label().to_owned())).to_vec();
@@ -661,7 +686,7 @@ impl CarBrowser {
             self,
             sizes,
             |s, ui, width| {
-                browser::search_box(ui, "Search name, class, number", &mut s.filter.query, &mut s.focus, width);
+                browser::search_box(ui, t!("cars.search"), &mut s.filter.query, &mut s.focus, width);
                 let mut scope = s.collection.clone().unwrap_or(Collection::All);
                 if kit::segmented(ui, "cars scope", &mut scope, &scopes).on_hover_text(counts).changed() {
                     s.collection = Some(scope);
@@ -686,10 +711,10 @@ impl CarBrowser {
         sorts: &[(Sort, String)],
         widths: [f32; 4],
     ) {
-        let class_text = self.filter.class.clone().unwrap_or_else(|| "All classes".to_owned());
-        let drive_text = self.filter.drive.map_or("Any drive", Drive::label).to_owned();
-        let source_text = self.filter.source.map_or(browser::ALL_SOURCES, Source::label).to_owned();
-        let sort_text = format!("Sort: {}", self.sort.label());
+        let class_text = self.filter.class.as_deref().map_or(t!("cars.all_classes"), class_label).to_owned();
+        let drive_text = self.filter.drive.map_or(t!("cars.any_drive"), Drive::label).to_owned();
+        let source_text = self.filter.source.map_or(t!("browser.all_sources"), Source::label).to_owned();
+        let sort_text = t!("browser.sort", order = self.sort.label());
         let class = |s: &mut Self, ui: &mut egui::Ui| {
             browser::dropdown(ui, "cars class", widths[0], &class_text, &mut s.filter.class, classes)
         };
@@ -708,10 +733,13 @@ impl CarBrowser {
     /// The scopes of the filter bar: all cars, the favourites, the recent picks and the cars that cannot start (when
     /// there are some). Added by you is not one: the inspector's Source says it.
     fn scopes(&self) -> Vec<(Collection, &'static str)> {
-        let mut out =
-            vec![(Collection::All, "All"), (Collection::Favourites, "Favourites"), (Collection::Recent, "Recent")];
+        let mut out = vec![
+            (Collection::All, t!("browser.all")),
+            (Collection::Favourites, t!("browser.favourites")),
+            (Collection::Recent, t!("browser.recent")),
+        ];
         if self.rows.iter().any(|r| !r.startable()) {
-            out.push((Collection::CannotStart, "Cannot start"));
+            out.push((Collection::CannotStart, t!("browser.cannot_start")));
         }
         out
     }
@@ -721,11 +749,15 @@ impl CarBrowser {
     fn scope_counts(&self, favourites: &[String], recent: &[String]) -> String {
         let known = |names: &[String]| names.iter().filter(|n| self.rows.iter().any(|r| r.name == **n)).count();
         let startable = self.rows.iter().filter(|r| r.startable()).count();
-        let mut text = format!("All {startable} · Favourites {} · Recent {}", known(favourites), known(recent));
+        let mut counts = vec![
+            (t!("browser.all"), startable),
+            (t!("browser.favourites"), known(favourites)),
+            (t!("browser.recent"), known(recent)),
+        ];
         if startable < self.rows.len() {
-            text += &format!(" · Cannot start {}", self.rows.len() - startable);
+            counts.push((t!("browser.cannot_start"), self.rows.len() - startable));
         }
-        text
+        counts.iter().map(|(name, n)| format!("{name} {n}")).collect::<Vec<_>>().join(" · ")
     }
 
     /// The classes of the cars, newest to oldest.
@@ -769,7 +801,7 @@ impl CarBrowser {
         let collection = self.collection.clone().unwrap_or(Collection::All);
         let count = items(&self.lines).count();
         let searching = !self.filter.query.trim().is_empty();
-        let shown = if searching { format!("{count} found in all cars") } else { format!("{count} shown") };
+        let shown = if searching { t!("cars.found", count = count) } else { t!("browser.shown", count = count) };
         // Inside a class every car has the class: the column tells where the car is from instead.
         let by_source = self.filter.class.is_some() && !searching;
         let keys = browser::hint_keys(self.page);
@@ -778,18 +810,22 @@ impl CarBrowser {
             let widths = if ui.available_width() < browser::NARROW { &COMPACT } else { &WIDTHS };
             browser::list_header(
                 ui,
-                "Name",
+                t!("browser.name"),
                 widths,
-                &[(if by_source { "From" } else { "Class" }, false), ("Model", false), ("Drive", false)],
+                &[
+                    (if by_source { t!("cars.from") } else { t!("common.class") }, false),
+                    (t!("cars.model"), false),
+                    (t!("cars.drive"), false),
+                ],
             );
             if count == 0 {
                 let empty = self.filter.query.trim().is_empty();
                 let hint = match &collection {
                     Collection::Favourites if empty && favourites.is_empty() => {
-                        "Click ☆ next to a car to keep it here."
+                        t!("cars.star_car")
                     }
-                    Collection::Recent if empty && recent.is_empty() => "The cars you choose are listed here.",
-                    _ => "Nothing matches.",
+                    Collection::Recent if empty && recent.is_empty() => t!("cars.recent_cars"),
+                    _ => t!("browser.nothing_matches"),
                 };
                 browser::empty_hint(ui, hint);
             }
@@ -807,7 +843,7 @@ impl CarBrowser {
                     let favourite = favourites.contains(&row.name);
                     draw_row(ui, rect, row, widths, by_source, k == nav.cursor, response.hovered(), favourite);
                     let response = match row.problem.as_deref() {
-                        Some(problem) => response.on_hover_text(format!("cannot start: {problem}")),
+                        Some(problem) => response.on_hover_text(t!("browser.cannot_start_tip", problem = problem)),
                         None => response,
                     };
                     if star.clicked() {
@@ -858,33 +894,32 @@ fn facts(
     root: &str,
 ) -> bool {
     previews.car_ui(ui, car, skins.choice(car), root);
-    browser::title(ui, &row.title, &row.group);
+    browser::title(ui, &row.title, class_label(&row.group));
     let mut setups = false;
     kit::panel(ui, |rows| {
         skins.rows(rows, car);
         skins.pod_row(rows, car);
         crate::car_sounds::row(rows, skins.home(), car);
         if page {
-            rows.row("Setups", |ui| {
-                let tip = "Use the Rally stage’s selected car spec. Your Rally car stays selected.";
-                setups = kit::link(ui, "Manage…").on_hover_text(tip).clicked();
+            rows.row(t!("cars.setups"), |ui| {
+                setups = kit::link(ui, t!("cars.manage_setups")).on_hover_text(t!("cars.setups_tip")).clicked();
             });
         }
-        rows.row("Drive", |ui| _ = ui.label(row.drive.map_or("unknown", Drive::label)));
-        rows.row("Source", |ui| browser::fact_value(ui, content, &source(car)));
+        rows.row(t!("cars.drive"), |ui| _ = ui.label(row.drive.map_or(t!("browser.unknown"), Drive::label)));
+        rows.row(t!("browser.source"), |ui| browser::fact_value(ui, content, &source(car)));
         if let Some(also) = car.found_in.get(1..).filter(|also| !also.is_empty()) {
-            rows.row("Also in", |ui| browser::fact_value(ui, content, &also.join(", ")));
+            rows.row(t!("cars.also_in"), |ui| browser::fact_value(ui, content, &also.join(", ")));
         }
-        rows.row("Model", |ui| {
+        rows.row(t!("cars.model"), |ui| {
             match &row.model {
-                Model::Own => ui.label("Own model"),
-                Model::StandIn(why) => ui.label("Stand-in model").on_hover_text(why),
-                Model::Missing => ui.label("None"),
+                Model::Own => ui.label(t!("cars.own_model")),
+                Model::StandIn(why) => ui.label(t!("cars.stand_in_model")).on_hover_text(why),
+                Model::Missing => ui.label(t!("common.none")),
             };
         });
-        rows.row("Folder", |ui| match files_folder(car, root) {
+        rows.row(t!("browser.folder"), |ui| match files_folder(car, root) {
             Some(path) => {
-                if kit::link(ui, "Open").on_hover_text("Open the folder").clicked() {
+                if kit::link(ui, t!("browser.open")).on_hover_text(t!("browser.open_folder")).clicked() {
                     crate::crash::open(path.as_os_str());
                 }
                 let font = theme::mono(11.0);
@@ -892,7 +927,7 @@ fn facts(
                     browser::left_truncated(ui, &path.display().to_string(), &font, browser::folder_width(content));
                 ui.label(RichText::new(text).font(font).color(TEXT_2)).on_hover_text(path.display().to_string());
             }
-            None => _ = ui.label("not found"),
+            None => _ = ui.label(t!("cars.folder_not_found")),
         });
     });
     setups
@@ -911,7 +946,7 @@ fn actions(
 ) -> Option<Action> {
     let mut action = None;
     if let Some(reason) = row.reason() {
-        kit::status_dot(ui, theme::WARN, &format!("Cannot start: {reason}"));
+        kit::status_dot(ui, theme::WARN, &t!("browser.cannot_start_why", problem = reason));
         ui.add_space(8.0);
     }
     // The buttons wrap under each other when the inspector is narrow; one row when it fits.
@@ -919,8 +954,11 @@ fn actions(
         if favourite_button(ui, favourite).clicked() {
             action = Some(Action::Favourite(row.name.clone()));
         }
-        let (label, tip) =
-            if page { ("Drive this car", "Enter") } else { ("Choose car", "Enter, or a double click on the car") };
+        let (label, tip) = if page {
+            (t!("cars.drive_car"), t!("browser.enter"))
+        } else {
+            (t!("cars.choose_car"), t!("cars.choose_tip"))
+        };
         if drive_button(ui, label, row.startable(), tip).clicked() {
             action = Some(Action::Choose(row.index));
         }
@@ -930,23 +968,25 @@ fn actions(
     ui.add_space(10.0);
     if confirm.as_deref() == Some(pack.as_str()) {
         let text = match &removable {
-            RemovedCar::Spec(_) => "Remove this car from your files? Nothing in the game folder is touched.",
-            RemovedCar::Pack(_) => {
-                "Remove this car and its model from your files? Nothing in the game folder is touched."
-            }
+            RemovedCar::Spec(_) => t!("cars.remove_question"),
+            RemovedCar::Pack(_) => t!("cars.remove_with_model_question"),
         };
         ui.label(RichText::new(text).color(TEXT_2));
         ui.add_space(6.0);
         ui.horizontal(|ui| {
-            let remove = egui::Button::new(RichText::new("Remove").color(theme::ERROR));
+            let remove = egui::Button::new(RichText::new(t!("common.remove")).color(theme::ERROR));
             if ui.add_enabled(idle, remove).clicked() {
                 action = Some(Action::Remove(removable.clone()));
             }
-            if ui.button("Keep it").clicked() {
+            if ui.button(t!("cars.keep")).clicked() {
                 *confirm = None;
             }
         });
-    } else if ui.add_enabled(idle, egui::Button::new("Remove…")).on_hover_text("Added by you").clicked() {
+    } else if ui
+        .add_enabled(idle, egui::Button::new(t!("browser.remove")))
+        .on_hover_text(t!("browser.added_by_you"))
+        .clicked()
+    {
         *confirm = Some(pack);
     }
     action
@@ -978,15 +1018,15 @@ fn draw_row(
     let font = FontId::proportional(13.0);
     let title = browser::truncated(ui, &row.title, &font, name_right - browser::name_x(rect));
     paint_cell(p, rect, browser::name_x(rect), name_right, &title, font.clone(), name_colour);
-    let third = if by_source { &row.source } else { &row.group };
+    let third = if by_source { &row.source } else { class_label(&row.group) };
     paint_cell(p, rect, c[0], c[1] - 8.0, third, font.clone(), dim);
     match (row.reason(), &row.model) {
         (Some(reason), _) => paint_cell(p, rect, c[1], c[2] - 8.0, reason, FontId::proportional(12.0), theme::WARN),
         (None, model) => {
             let (dot, word) = match model {
-                Model::Own => (theme::GOOD, "Own"),
-                Model::StandIn(_) => (theme::WARN, "Stand-in"),
-                Model::Missing => (TEXT_3, "None"),
+                Model::Own => (theme::GOOD, t!("cars.model_own")),
+                Model::StandIn(_) => (theme::WARN, t!("cars.model_stand_in")),
+                Model::Missing => (TEXT_3, t!("common.none")),
             };
             p.circle_filled(Pos2::new(c[1] + 3.0, rect.center().y), 3.0, dot);
             paint_cell(p, rect, c[1] + 14.0, c[2] - 8.0, word, font, dim);

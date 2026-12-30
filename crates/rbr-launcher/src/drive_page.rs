@@ -288,7 +288,7 @@ impl Form {
                     parts.push(t!("drive.free_roam").to_owned());
                 } else if let Some(row) = self.stage_browser.row(self.map) {
                     parts.extend(row.km.map(|km| format!("{km:.1} km")));
-                    parts.push(stage_browser::SURFACES[row.surface as usize].to_owned());
+                    parts.push(stage_browser::surface_label(row.surface).to_owned());
                 }
                 parts.push(self.conditions_summary(&weather));
                 Summary { title, sub: parts.join(" · "), problem: None, hover: Some(stage.name.clone()) }

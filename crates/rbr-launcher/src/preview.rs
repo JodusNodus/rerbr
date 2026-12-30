@@ -467,7 +467,7 @@ impl StagePictures {
         if let Some(metres) = length {
             lines.push(format!("{:.1} km", metres / 1000.0));
         }
-        lines.push(crate::stage_browser::SURFACES[map.surface().min(2) as usize].to_owned());
+        lines.push(crate::stage_browser::surface_label(map.surface()).to_owned());
         if let Origin::Community(stage) = &map.origin {
             lines.extend(stage.country.clone());
             lines.extend(stage.author.as_ref().map(|a| t!("catalog.by_author", author = a)));
