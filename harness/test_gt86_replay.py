@@ -90,6 +90,33 @@ class ReplayTest(unittest.TestCase):
         for error in scores.values():
             self.assertAlmostEqual(error, 100 / np.sqrt(2))
 
+    def test_tpms_temperature_update_cannot_hide_a_stale_fill(self):
+        from gt86_heat import first_refresh
+
+        t = np.array([0., 1., 5., 12., 25.])
+        lap, valve, bar = np.zeros(5), np.array([12., 12., 13., 13., 14.]), np.full(5, 2.)
+        self.assertTrue(np.isinf(first_refresh(t, bar, np.ones(5), lap)))
+        self.assertEqual(first_refresh(t, bar, valve, lap), 5.)
+        bar[3:] -= .03
+        self.assertEqual(first_refresh(t, bar, valve, lap), 5.)
+        bar[3:] -= .3
+        self.assertEqual(first_refresh(t, bar, valve, lap), 12.)
+        lap[3:] = 1.
+        self.assertEqual(first_refresh(t, bar, valve, lap), 5.)
+
+    def test_exit_cooling_requires_a_full_unbraked_straight_after_a_turn(self):
+        from gt86_trials import exits
+
+        lat = np.zeros(430)
+        lat[100:195] = -.95
+        s = dict(lat=lat, v=np.full_like(lat, 28.), brake=np.zeros_like(lat))
+        self.assertEqual(list(exits(s)), [slice(195, 395)])
+        s["brake"][300] = .2
+        self.assertEqual(list(exits(s)), [])
+        s["brake"][:] = 0.
+        s["lat"][:] = 0.
+        self.assertEqual(list(exits(s)), [])
+
     def test_comparisons_require_a_common_stint_after_resets(self):
         import gt86_heat as heat
 
@@ -108,6 +135,19 @@ class ReplayTest(unittest.TestCase):
         self.assertAlmostEqual(heat.pressure_rise({"bar_fl": bar - .01325}, "fl", span), 10.)
         gauge = 100 * (bar - 1.01325)
         self.assertAlmostEqual(heat.pressure_rise({"kpa_fl": gauge}, "fl", span), 10.)
+
+    def test_gas_reference_can_reproduce_fuji_departure_without_preheating_the_tread(self):
+        if not gt.REPLAY.exists():
+            self.skipTest("build the release replay example first")
+        # Fuji a3716 reports a 2.0 bar target at 45 °C and 1.69–1.72 bar on leaving the pits.
+        t = np.arange(0., 1., .02)
+        s = dict(id="fuji", t=t, v=np.full_like(t, 12.), gear=np.full_like(t, 2),
+                 throttle=np.zeros_like(t), brake=np.zeros_like(t), steer=np.zeros_like(t),
+                 conditions=dict(air=10, road=15, start=11.75))
+        run, = gt.track_drive([s], gt.calibrated({}), inflation="carcass", gas_ref=45)
+        for w in gt.WHEELS:
+            self.assertAlmostEqual(run["kpa_" + w][1], 169., delta=3.)
+            self.assertAlmostEqual(run["tread_" + w][1], 11.75, delta=1.)
 
     def test_replay_can_hold_or_heat_the_same_measured_fill_on_each_wheel(self):
         if not gt.REPLAY.exists():

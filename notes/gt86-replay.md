@@ -98,7 +98,7 @@ Physical 0.1.63, experimental replay only. Use the same [logs and build](#calibr
 Any one group runs separately.
 
 ```sh
-scripts/heavy.sh python3 harness/gt86_trials.py suspension tyres weather fill
+scripts/heavy.sh python3 harness/gt86_trials.py suspension tyres weather targets fill
 ```
 
 ### Steering and rear toe
@@ -125,15 +125,15 @@ The last column counts spins and departures from target speed by more than 8 m/s
 ### Temperature and pressure
 
 `tyres` starts warm at 75 °C. With variable pressure, non-slide yaw error rose on all seven validation
-days, from 15.46% to 15.96% pooled. `weather` and `fill` use the 32 sessions with infrared, valve,
+days, from 15.46% to 15.96% pooled. `weather`, `targets` and `fill` use the 32 sessions with infrared, valve,
 pressure and weather data, including 16 validation sessions on six days. All 3,536 turns count even
 after a spin. The temperature trials were informed by earlier work on these logs.
 
 - `weather` keeps the assumed 2.0 bar setting. The gas trial treats it as gauge pressure at 75 °C.
-  `fill` starts both versions at each tyre's measured pressure (median over the first ten seconds
+  `fill` starts each trial at the measured pressure per wheel (median over the first ten seconds
   after first exceeding 9 m/s, speed corrected). The initial temperature is the four-valve mean,
   bounded below by the air temperature. The held control keeps the initial pressure as the tyre warms. The other trials follow
-  the carcass. All use later pressure readings only for scoring. [Gas and leak model](tyre-catalogue.md#replay-pressure-trial).
+  the carcass. The spring stays rated at 2.0 bar. Later readings are used only for scoring. [Gas and leak model](tyre-catalogue.md#replay-pressure-trial).
 - Thermal errors use minutes 5–10 from first departure on the same 27 sessions for each variant,
   including resets. Mean absolute error over time, then averaged equally per wheel and session.
   Pressure uses the 13 cold starts (valve within 12 K of ambient). The rise compares the first
@@ -150,21 +150,69 @@ after a spin. The temperature trials were informed by earlier work on these logs
 | 2.0 bar fixed, road | 24.33 | 17.49 | 0% | 15.78% | 21.22% | 7 / 6 |
 | 2.0 bar fixed, skin | 18.61 | 17.49 | 0% | 16.97% | 22.04% | 14 / 16 |
 | 2.0 bar warm, both | 20.65 | 20.36 | 7.17% | 17.75% | 22.84% | 23 / 9 |
-| Measured fill held | 39.05 | 21.23 | 0% | 16.22% | 21.50% | 14 / 4 |
-| Measured fill varying | 38.73 | 5.69 | 7.68% | 16.28% | 21.55% | 13 / 3 |
-| Measured fill, both | 20.82 | 5.82 | 7.46% | 17.79% | 22.72% | 18 / 11 |
+| Measured fill held | 39.07 | 21.23 | 0% | 16.02% | 21.36% | 12 / 4 |
+| Measured fill varying | 38.76 | 5.70 | 7.70% | 16.23% | 21.50% | 9 / 6 |
+| Measured fill varying, road | 26.30 | 4.81 | 8.52% | 16.34% | 21.58% | 7 / 3 |
+| Measured fill varying, both | 20.90 | 5.85 | 7.44% | 17.43% | 22.45% | 18 / 9 |
 
-- With measured fill, pressure tracking improved on all 13 cold starts across nine dates. For
-  the five that ran ten minutes without a reset in any fill trial, error fell from 20.90 to 5.75 kPa.
-  The variation adds little to steering accuracy. Interpreting every setup as a hot pressure would
-  also change the cold wheel rate, handling and pinch exposure. Keep running pressures in the game.
+- With measured fill, varying pressure and reduced road conduction improved pressure tracking
+  over holding the initial fill on all 13 cold starts across nine dates. Error fell from 21.00 to
+  5.33 kPa on the development split and from 21.42 to 4.36 on validation. For the five starts
+  that ran ten minutes without a reset in any fill trial, error fell from 20.90 to 4.78 kPa.
+  Non-slide yaw error increased on all six validation days. Keep running pressures in the game.
+- As a sensitivity check, all four sensor pairs refreshed before the midpoint of the ten-second
+  window on six of those starts. Compare raw packets before speed correction or interpolation.
+  Require a pressure or temperature change, and wait for the pressure update if it first jumps
+  by at least 78 mbar within 60 s on the first lap (logger documentation §1.0a′). This screen
+  only selects a second score. Pressure error falls from 18.66 to 5.17 kPa with gas, to 4.43 kPa
+  with gas and reduced road conduction. One included front left (`a1599`) has a possible leak
+  or sensor drift flagged by the logger project. The primary score keeps all starts.
+- Front surface cooling over 779 matched exits in `fill` gives a separate check on the transient.
+  Median recorded drop 7.29 K, simulated 2.28 / 2.61 / **6.98** / 4.04 K in table order,
+  mean absolute error 4.76 / 4.44 / **1.46** / 3.11 K. Take the first four seconds above 20 m/s,
+  |lateral g| below 0.25 and brake below 2 bar following at least 0.9 g in the preceding three
+  seconds. Require no resets over those seven seconds in any trial. Compare the first and last
+  0.4 s of the two undriven tyres' mean. Gas plus reduced road conduction beats the held
+  control on all 12 days with exits. The surface still averages 26.30 K absolute error.
 - Reducing road conduction alone cuts surface error by 36%. Yaw improves on three of six validation
-  days and one more spin occurs in development. Check road heat transfer on other tyres and surfaces
-  before adopting the estimate. The shorter path improves surface readings further but adds spins.
-  On Fuji session
-  `a3985`, 254 s after departure under braking, the trial front skin reached 56 °C against 56 °C
+  days and one more spin occurs in development. On 778 matched exits the cooling error falls
+  from 3.76 to 1.56 K. The shorter path improves absolute surface readings further but adds spins.
+  The [warm Corvette](#pressure-and-heat-on-the-revs-cars) also regresses with the road change alone.
+  On Fuji session `a3985`, 254 s after departure under braking, the trial front skin reached 56 °C against 56 °C
   recorded (36 °C before), while yaw magnitude went from 31 to 33°/s against 20°/s. The driver
   steered the real car, so a replay cannot establish the cause of the loss of control.
+
+### What temperature does a setup pressure mean?
+
+`targets` assumes the same 2.0 bar gauge at different gas temperatures. The tread grip curve
+and the 230 kN/m tyre spring at 2.0 bar are unchanged. Compare departure error on 16 cold
+starts, then minutes 5–10 on 13 of them (six development, seven validation). Errors in kPa.
+
+| Reference | Departure | Minutes 5–10 | Development | Validation | Non-slide yaw, validation |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Fixed | 35.37 | 17.49 | 26.51 | 9.75 | 15.85% |
+| 75 °C | 18.81 | 20.17 | 17.42 | 22.53 | 16.03% |
+| 60 °C | 17.77 | 18.81 | 22.70 | 15.47 | 16.06% |
+| 55 °C | 18.42 | 19.22 | 25.33 | 13.98 | 16.02% |
+| 45 °C | 22.49 | 22.27 | 33.20 | 12.90 | 16.15% |
+
+All four assumptions help gentle turns on all five validation days with them and hurt direction
+changes on all six. The apparent best temperature for pressure differs between splits.
+The 55 °C value is a guess in the log project's illustrative range. A Fuji note for 2026-01-05
+gives hot targets of 2.0 bar and 45 °C without identifying the temperature sensor. It also mentions
+a conflicting cold pressure of 2.13 bar. These validation days have informed the trials.
+
+Fuji `a3716` has 590 s after departure, just short of the ten-minute sample. All four sensors
+updated before departure. At 11.75 °C the 45 °C assumption predicts 168.5 kPa against 169–172
+recorded. From five minutes until the end, pressure error is 6.50 kPa fixed, 30.38 at the assumed
+75 °C, 5.24 at 45 °C and 3.25 combining 45 °C with reduced road conduction. With measured fills
+and reduced road conduction it is 3.09 kPa. Every variant spun once. This one session cannot
+justify using the driver's target across dates.
+
+Rally starting and running pressures also need separate evidence. The
+[Michelin rally catalogue](https://pneu-sport.cz/download/catalog-michelin-rallye.pdf) distinguishes
+a 1.65 bar dry tarmac start from a 2.3 bar finish maximum, and 2.2 from 2.6 on gravel. These are
+guidelines for its tyres. Neither maximum specifies a gas temperature for our [setups](physical-setup.md).
 
 ### Rally car sensitivity
 
@@ -462,9 +510,28 @@ deg (steering less wheelbase x yaw / speed; needs no sideslip sensor):
 - The first run had the Corvette's rear springs at 22 kN/m, stiffer than its measured roll allows; at 18 the result is the same.
 - Estimated: springs, CG height, yaw inertia, load transfer split, tyres, camber, brakes. The gear is read from engine speed.
 
+### Pressure and heat on the Revs cars
+
+`scripts/heavy.sh python3 harness/revs_replay.py --thermal` repeats the eight outings on Physical
+0.1.63. Compare with the fixed control in each row. The original steering study above used an
+earlier build. The warm start uses 60 °C, the cold one 20 °C. Both weather and setup are assumed.
+The gas trial interprets 2 bar at 60 °C. Cells give non-slide yaw error (%) and spin count.
+
+| Car, start | Fixed | Road conduction ÷ 10 | Gas | Gas and road |
+| --- | ---: | ---: | ---: | ---: |
+| Corvette, warm | 74.83 / 77 | 83.28 / 117 | 76.40 / 80 | 90.13 / 133 |
+| Corvette, cold | 77.97 / 83 | 79.32 / 91 | 75.03 / 77 | 78.37 / 89 |
+| 250 LM, warm | 50.31 / 16 | 50.33 / 18 | 50.70 / 16 | 53.87 / 22 |
+| 250 LM, cold | 50.61 / 17 | 49.62 / 16 | 47.99 / 14 | 48.31 / 14 |
+
+Lower road conduction regresses the warm Corvette severely. Gas alone helps both cold starts
+but neither warm start. At 0.8 g the warm Corvette still has too much front minus rear slip and
+the 250 LM too little across the four trials. Neither log measures temperature or pressure.
+Frequent simulated spins limit the handling comparison.
+
 ## Limits
 
 - Anti-lock and compliance were added after seeing the first results. The original baseline has rigid mounts.
 - Guessed, for want of data: suspension points, camber, tyre spring rate, differential, damping, mass with driver.
-- Not in the replay: banking, crests, road grip by track, tyre pressure and wear, the real car's stability control.
+- The baseline omits banking, crests, track-specific grip, measured tyre charges, initial wear and stability control.
 - The logs' project reports 14.0 % for its own fitted model on other sessions and turns: not comparable directly.
