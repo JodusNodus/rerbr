@@ -162,8 +162,12 @@ entered the core; it stays verbatim in `ngp.*`):
 | `engine.torque` (rpm, N·m, 16 knots) | `Tq_NN_RPM_NGP`, `Tq_NN_NGP` x `MaxTorque_NGP` (r_) | shape x peak; back: peak = largest knot (claimed only if the shape peaks at 1) |
 | `engine.idle_rpm`, `rev_limit_rpm`, `inertia` | `IdleRPM_NGP` (r_), `RPMLimit`, `EngineInertia` | as is |
 | `engine.idle_control` (`ecu`, `stop`) | none | Overrides the year estimate for idle and overrun fuel cut. The [competition Golf](part-throttle.md#the-competition-golf) uses a fixed stop as a guess. |
-| `engine.cable_throttle` | none | Optional [parallel butterflies](engine-model.md#throttle-enginers-ecurs) feeding one plenum. Each has a positive `bore` in metres and a `travel` curve from pedal fraction to shaft travel fraction. Omit for the class estimate. |
+| `engine.cable_throttle` | none | Optional [parallel butterflies](engine-model.md#throttle-enginers-ecurs) feeding one plenum. Each has a positive `bore` in metres and a `travel` curve from pedal fraction to shaft travel fraction. A slide goes in as the plate of equal area. |
 | `engine.runner_throttle_bore` | none | One cable throttle's diameter in metres, on an engine with [a throttle per cylinder](engine-model.md#individual-throttles) and no turbo. Overrides the inferred actuation, intake and `inlet_area`. Stands in place of `cable_throttle`: a car with both does not load. |
+| `engine.electronic_throttle_bore` | none | One motor-driven plate's diameter in metres before a common plenum, moved by the engine model's own pedal map. In place of the two above: a car has one kind of throttle. |
+| `engine.cylinders`, `compression_ratio` | none | The count, and the geometric ratio |
+| `engine.turbocharger` | none | `restrictor_bore` (m), `boost_limit` (Pa absolute) and `anti_lag`, stated as a whole: an absent bore or limit is not fitted. Only with `engine.turbo`. |
+| any engine field from `idle_control` down to here, left out | none | [The group and year decide](engine-model.md#class-classrs), as for an imported car. rerbr-cars' check refuses that for ours. |
 | `engine.displacement` | `CylinderVolume_NGP` (common, `Engine`) | x4 / /4 (`Conv::Quarter`, exact in binary) |
 | `driveline.efficiency`, `gearbox_inertia` | `DriveTrainLoss_NGP` (r_), `GearBoxInertiaIn/Out` | 1 - x/100; as is |
 | `brakes.pad_friction` | `MidBrakeTempCOF_NGP` | as is (the pad's friction at working temperature, as the AC adapter used it) |

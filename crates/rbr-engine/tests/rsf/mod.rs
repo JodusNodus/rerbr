@@ -64,13 +64,14 @@ pub fn params(root: &Path, folder: &str) -> Result<Params, String> {
         inlet_area: need("InletPipeArea_NGP")?,
         cable_throttle: None,
         runner_throttle_bore: None,
+        electronic_throttle_bore: None,
         torque_cut: need("TorqueCut_NGP")?,
         inertia: need("EngineInertia")? + need("GearBoxInertiaIn")?,
         car: Car {
             folder: folder.to_owned(),
             group: car.and_then(|c| c.group.clone()),
             year: car.and_then(|c| c.year),
-            idle: None,
+            ..Car::default()
         },
     })
 }

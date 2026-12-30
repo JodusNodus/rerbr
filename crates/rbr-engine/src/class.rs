@@ -29,6 +29,16 @@ pub enum Idle {
     Stop,
 }
 
+/// A turbocharger's fittings, all known: `None` is not fitted.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Turbocharger {
+    /// The restrictor's bore, m.
+    pub restrictor: Option<f64>,
+    /// The boost cap, as [`Class::boost_cap`].
+    pub boost_cap: Option<f64>,
+    pub anti_lag: bool,
+}
+
 /// The engine's hardware class.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Class {
@@ -177,7 +187,8 @@ fn key(folder: &str) -> &str {
     folder.strip_suffix("_ngp6").or_else(|| folder.strip_suffix("_ngp7")).unwrap_or(folder)
 }
 
-/// The class of `car` with NGP's turbo flag `turbo` (the class rules, then [`FACTS`]; `notes/engine-model.md`).
+/// The class of `car` with NGP's turbo flag `turbo` (the class rules, then [`FACTS`], then what the car's own data
+/// state; `notes/engine-model.md`).
 pub fn classify(car: &Car, turbo: bool) -> Class {
     let group = car.group.as_deref().unwrap_or("");
     let known = !group.is_empty();
@@ -246,6 +257,11 @@ pub fn classify(car: &Car, turbo: bool) -> Class {
         class.anti_lag = f.anti_lag.unwrap_or(class.anti_lag);
     }
     class.idle = car.idle.unwrap_or(class.idle);
+    class.cylinders = car.cylinders.unwrap_or(class.cylinders);
+    class.compression = car.compression.unwrap_or(class.compression);
+    if let Some(t) = car.turbocharger {
+        (class.restrictor, class.boost_cap, class.anti_lag) = (t.restrictor, t.boost_cap, t.anti_lag);
+    }
     class
 }
 
@@ -254,7 +270,7 @@ mod tests {
     use super::*;
 
     fn car(folder: &str, group: &str, year: u32) -> Car {
-        Car { folder: folder.into(), group: Some(group.into()), year: Some(year), idle: None }
+        Car { folder: folder.into(), group: Some(group.into()), year: Some(year), ..Car::default() }
     }
 
     #[test]

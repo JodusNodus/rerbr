@@ -61,7 +61,7 @@ impl EngineParams {
             .fold(0.0f32, f32::max);
         let turbo =
             deep_value(&common, "EngineType_NGP").unwrap_or(10.0) as u32 & 1 == 1 && !folder.starts_with(NO_TURBO);
-        let car = Car { folder: folder.to_owned(), group: group.map(str::to_owned), year, idle: None };
+        let car = Car { folder: folder.to_owned(), group: group.map(str::to_owned), year, ..Car::default() };
         let class = class::classify(&car, turbo);
         Ok(EngineParams {
             cylinders: class.cylinders,
@@ -73,12 +73,18 @@ impl EngineParams {
     }
 
     /// A spec car's params from its core ([`rbr_car_spec::car::Car`]): `engine.idle_rpm`, `engine.rev_limit_rpm`
-    /// and `engine.turbo`, and cylinders and the kind from `rbr_engine::class::classify` (the spec's name as
-    /// the folder, its `group` and `year`), as [`EngineParams::for_pack`] does; whatever the spec lacks takes the
-    /// same fallback.
+    /// and `engine.turbo`, and cylinders and the kind from `rbr_engine::class::classify` (the spec's `engine.cylinders`,
+    /// its name as the folder, its `group` and `year`), as [`EngineParams::for_pack`] does; whatever the spec lacks
+    /// takes the same fallback.
     pub fn for_spec(spec: &rbr_car_spec::car::Car) -> EngineParams {
         let turbo = spec.engine.turbo.unwrap_or(false);
-        let car = Car { folder: spec.name.clone(), group: spec.group.clone(), year: spec.year, idle: None };
+        let car = Car {
+            folder: spec.name.clone(),
+            group: spec.group.clone(),
+            year: spec.year,
+            cylinders: spec.engine.cylinders,
+            ..Car::default()
+        };
         let class = class::classify(&car, turbo);
         EngineParams {
             cylinders: class.cylinders,
@@ -336,7 +342,7 @@ mod tests {
 
     #[test]
     fn banks_cover_the_engines() {
-        let class = class::classify(&Car { folder: "x".into(), group: None, year: None, idle: None }, false);
+        let class = class::classify(&Car { folder: "x".into(), ..Car::default() }, false);
         let of = |cylinders, boxer, turbo| EngineType::of(&Class { cylinders, boxer, ..class }, turbo, None, None);
         assert_eq!((of(4, false, false), of(4, false, true)), (EngineType::I4, EngineType::I4Turbo));
         assert_eq!((of(3, false, true), of(5, false, true)), (EngineType::I3, EngineType::I5));
