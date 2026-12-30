@@ -16,8 +16,6 @@ pub struct Call {
     pub at: f64,
     /// What is said (`Left3`, `Tightens`), in the game's own words.
     pub tokens: Vec<Arc<str>>,
-    /// It runs into the next one.
-    pub into: bool,
 }
 
 pub struct Course {
@@ -114,7 +112,6 @@ fn calls(content: &Content, level: &Loaded, start: f64) -> Result<Option<Vec<Cal
         out.push(Call {
             at: row.number("SplineDistanceM", 0.) - start,
             tokens: tokens.iter().map(|t| t.text().into()).collect(),
-            into: row.bool("LinkToNext", false),
         });
         Ok(())
     })?;

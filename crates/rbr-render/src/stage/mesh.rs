@@ -156,6 +156,17 @@ impl Lod {
             Lod::Band { near, far } => distance >= f32::from(near) && distance < f32::from(far),
         }
     }
+
+    /// The distances it shows between: at none outside them ([`Lod::shows`] tells the ends).
+    pub fn range(self) -> (f32, f32) {
+        match self {
+            Lod::Always => (0.0, f32::INFINITY),
+            Lod::Near => (0.0, LOD_DISTANCE),
+            Lod::Far => (LOD_DISTANCE - LOD_BAND, f32::INFINITY),
+            Lod::Close => (0.0, CLOSE_DISTANCE),
+            Lod::Band { near, far } => (f32::from(near), f32::from(far)),
+        }
+    }
 }
 
 /// The render state of one draw. Each field's source is noted where it is set.
@@ -941,6 +952,18 @@ fn f32_at(bytes: &[u8], at: usize) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The main view leaves out what lies outside the range without a look at its draws: one that showed there would be gone.
+    #[test]
+    fn a_level_shows_nowhere_outside_its_range() {
+        for lod in [Lod::Always, Lod::Near, Lod::Far, Lod::Close, Lod::Band { near: 120, far: 340 }] {
+            let (near, far) = lod.range();
+            for distance in (0..4000).map(|d| d as f32 * 0.5) {
+                assert!(!lod.shows(distance) || (near..=far).contains(&distance), "{lod:?} at {distance}");
+            }
+            assert!(lod.shows(near + 1.0), "{lod:?} not from {near}");
+        }
+    }
 
     #[test]
     fn start_pose_reads_position_and_rotation() {

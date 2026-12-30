@@ -225,14 +225,14 @@ impl OcclusionCull {
         true
     }
 
-    /// Records the cull over the entries from `first` (the capacity left bounds the dispatch; [`finish`](OcclusionCull::finish)'s
-    /// count bounds the threads). `false` where nothing is left to cull.
-    pub(super) fn cull(&self, encoder: &mut wgpu::CommandEncoder, first: u32) -> bool {
+    /// Records the cull over the at most `most` entries to come from `first` ([`finish`](OcclusionCull::finish)'s count bounds the
+    /// threads). `false` where nothing is left to cull.
+    pub(super) fn cull(&self, encoder: &mut wgpu::CommandEncoder, first: u32, most: usize) -> bool {
         encoder.clear_buffer(&self.counters, 0, Some(8));
-        if first as usize >= SCENE_ARGS {
+        let threads = SCENE_ARGS.saturating_sub(first as usize).min(most) as u32;
+        if threads == 0 {
             return false;
         }
-        let threads = (SCENE_ARGS - first as usize) as u32;
         let Some(group) = &self.cull_group else { return false };
         let mut pass = encoder
             .begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("occlusion cull"), timestamp_writes: None });

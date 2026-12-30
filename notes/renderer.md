@@ -3195,7 +3195,7 @@ Measured and dropped:
 
 Multi-draws (2026-12-11, `Renderer::record`, `meshes::scene_args`): a stage pass's run of draws of one state (pipeline,
 draw group, buffers, layer) is one `multi_draw_indexed_indirect`, its arguments written each frame into one buffer
-(32768 draws; past it, or without `INDIRECT_FIRST_INSTANCE`, the draws go one by one as before). The prepass was sorted
+(`SCENE_ARGS`, 131072 draws; that view of Tossa takes 34,000; the occlusion cull runs over the frame's own count; past it, or without `INDIRECT_FIRST_INSTANCE`, the draws go one by one as before). The prepass was sorted
 by state already; the main view's opaque draws that test against its depth are now sorted the same way, the rest
 keep their order (runs only). A converted stage's draws are a material's cells: USA 01 4099 prepass draws of 279
 states and 4056 opaque of 260, Poland 01 6341 of 933 and 6298 of 914, RSF Gabiria 365 of 67 and 316 of 45. Offscreen
@@ -3227,7 +3227,7 @@ screen reflections 0.67 to 0.02, scene 1.68 to 1.43, surroundings cube face 0.46
   likewise. A run's state is unchanged, so the draws are too.
 - The glass's `merge` and `flow` keep their scratch vectors between steps.
 Measured and dropped: skipping whole grid cells by their union box in the main view's frustum test
-(`mesh_grid::in_frustum`): scene 1.56 to 1.79 ms on Spain 01 (the brute-force early-exit test over the still
+(`mesh_grid`, the main view's list): scene 1.56 to 1.79 ms on Spain 01 (the brute-force early-exit test over the still
 boxes is cheaper there). Left: `finish scene commands` (~1.3 ms) is the scene encoder's `finish` over its
 commands; a render bundle would only move that cost unless the draw list repeats, which a moving car's does
 not. The glass's drops layout and film corners (~0.5 ms in heavy rain) recompute per frame from the car's
@@ -3494,7 +3494,11 @@ view's 0.9 ms, and the shadow thread 1.2 ms (replay of the same drive, `--perf-l
   characters mark themselves moved and are always looked at) in 128 m ground cells by box centre, boxes over 256 m
   always looked at. The surroundings cube, the probes and the mirrors look at the cells within their reach, the sun's
   layers at those under their map's box; the main view tests the still boxes, kept side by side, against its frustum
-  before touching a mesh. The rule (every box reaching the rectangle is listed) has a unit test.
+  before touching a mesh, and first whether any of the mesh's draws shows at its distance (`Still`, `Lod::range`): a stage with
+  many plants holds a group for each level of detail in each cell. Assetto Corsa Rally's Tossa Sud, 288,000 groups, the
+  view over the valley at 2.5 km (1600x900, i9-13900HX): 118,000 in the frustum, 13,000 of them shown; 135 to 61 million
+  instructions a frame, 19.7 to about 9 ms drawn only, the same draws and triangles; the 48 reference shots unchanged (RMSE under
+  2e-5). The rule (every box reaching the rectangle is listed) has a unit test.
 - `Playback::apply` places the moving car parts (4 wheels of 6816 vertices, discs, steering wheel, hung doors: 39,000
   vertices) in parallel (rayon): `scene update` 2.28 to 1.82 ms.
 - Replay spans, before -> after: surroundings cube face 1.60 -> 0.39 ms, sun cascades (shadow thread) 1.58 -> 0.74,

@@ -84,8 +84,7 @@ mod tests {
     #[test]
     fn a_call_keeps_each_corners_own_words() {
         let tokens = ["OverCrest", "Left3", "Long", "Into", "RightHP", "DontCut", "Dist40"].map(Into::into).to_vec();
-        let calls =
-            [Call { at: 100., tokens, into: false }, Call { at: 900., tokens: vec!["Left1".into()], into: false }];
+        let calls = [Call { at: 100., tokens }, Call { at: 900., tokens: vec!["Left1".into()] }];
         let notes = notes(&calls, 50., 550.);
         let said: Vec<_> = notes.iter().map(|n| (n.tag, n.flags)).take(3).collect();
         assert_eq!(said, [(TAG_CREST, 0), (3, FLAG_LONG), (11, FLAG_DONT_CUT)]);

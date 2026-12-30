@@ -156,7 +156,9 @@ mod's own menu pictures do not show it, and why is not found.
 - A collider whose points are nearly all more than 3 m under other ground is dropped, unless it lies near the road's height (a tunnel).
 - A material takes the RBR surface of its kind by name (`surface::id`). The game's own grip is not read.
 - RBR's format numbers a cell's corners in 16 bits. An over-full cell is split (`rbr_btb::col`), so the dense collision keeps its shape.
-- Rolled hay bales and barriers across the road are part of the stage. All six Touquet stages have a chicane that blocks the centre line.
+- Rolled hay bales and barriers across the road are part of the stage. All six Touquet stages have one or two chicanes of bales that
+  block the centre line, Tossa one of barriers (3.8 km into Tram Sud). The checks' driver stops at them; started again behind each,
+  it reaches the finish on every one.
 
 ## Course
 

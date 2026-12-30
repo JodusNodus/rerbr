@@ -80,8 +80,6 @@ struct Pacenotes {
 struct Row {
     start_m: f64,
     tokens: Vec<String>,
-    #[serde(default)]
-    link_to_next: bool,
 }
 
 #[derive(Deserialize)]
@@ -553,11 +551,8 @@ fn course(stage: &Stage) -> Result<Course, String> {
     };
     let between = stage.timing.iter().map(|t| along(t.distance));
     let splits = between.filter(|at| *at > start && *at < finish).collect();
-    let call = |r: &Row| Call {
-        at: along(r.start_m) - start,
-        tokens: r.tokens.iter().map(|t| t.as_str().into()).collect(),
-        into: r.link_to_next,
-    };
+    let call =
+        |r: &Row| Call { at: along(r.start_m) - start, tokens: r.tokens.iter().map(|t| t.as_str().into()).collect() };
     let calls = stage.pacenotes.rows.iter().map(call).collect();
     Ok(Course { start, finish, splits, calls, line })
 }
