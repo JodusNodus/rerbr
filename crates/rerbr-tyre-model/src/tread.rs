@@ -156,23 +156,19 @@ pub fn grip_factor(d: &Data, temp_c: f64) -> f64 {
     raw_grip(d, temp_c) / raw_grip(d, d.reference_c)
 }
 
-/// Experimental pressure comparisons for the replay. The air charge is specified by
-/// gauge pressure `kpa` at gas temperature `reference_c` (°C), independent of the
-/// pressure the spring was rated at and the tread's grip reference.
-/// Punctures apply in all three cases.
+/// Physical sets the air charge at departure. The rig and historical replay comparisons
+/// can hold pressure fixed or specify a charge at a measured temperature. All allow leaks.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Inflation {
-    /// The setup specifies running pressure directly.
+    /// The requested gauge pressure at the initial carcass temperature.
+    FromStart { kpa: f64 },
+    /// Hold the built pressure.
     Fixed,
     /// Calculate the starting pressure and hold it there.
     AtStart { kpa: f64, reference_c: f64 },
     /// Use the same starting pressure, then follow carcass temperature as a proxy for the gas.
     Carcass { kpa: f64, reference_c: f64 },
 }
-
-/// Experimental upper limit on the gas temperature at which the setup pressure is specified.
-/// A guess from stage sensitivity tests. A hot tread can run well above its carcass.
-pub const TRIAL_GAS_LIMIT_C: f64 = 55.0;
 
 /// A wheel's thermal parameters: the type's data on the tyre's size.
 #[derive(Clone, Copy, Debug)]
@@ -183,7 +179,7 @@ pub struct Params {
     pub road_conduction: f64,
     pub skin_path: f64,
     /// The temperature the tyre starts at, through, the air's and the road's, K.
-    start: f64,
+    pub(crate) start: f64,
     air: f64,
     road: f64,
     /// The share of the tread's depth worn off at the start (0 new).

@@ -194,7 +194,7 @@ pub trait Tyre {
         200_000.0 * deflection.max(0.0)
     }
     /// Makes the tyre's vertical behaviour a plain linear spring of `stiffness` N/m (the spec's stated rate,
-    /// the whole tyre's at working pressure). The default keeps the tyre's own curve.
+    /// the whole tyre's at the calibration pressure). The default keeps the tyre's own curve.
     fn set_vertical_spring(&mut self, _stiffness: f64) {}
     /// The tread's temperatures and the grip factor they give, for presentation (none: the tyre has no temperature).
     fn tread_report(&self) -> Option<tread::Report> {
@@ -208,8 +208,8 @@ pub trait Tyre {
     fn pressure(&self) -> Option<f64> {
         None
     }
-    /// Advance the tyre's air by `dt` seconds. A leak lowers pressure, and in the experimental
-    /// replay the gas can also warm or cool with the carcass.
+    /// Advance the tyre's air by `dt` seconds. A leak lowers pressure and the gas
+    /// can warm or cool with the carcass.
     fn tick(&mut self, _dt: f32) {}
     /// The tyre's wall squeezed against its rim at `deflection` (m) of the unloaded outer `radius`: the energy in the
     /// crushed layer over the limit that cuts it ([`crate::flat`]; 1 cuts), held to the `energy` (J) the wheel brings to it.
@@ -481,11 +481,12 @@ impl Brush {
         self.pressure = Some(f.kpa() * 1000.0);
     }
 
-    /// The carcass stands in for gas temperature in the pressure trials. Only the dynamic
-    /// trial follows temperature after the initial fill.
+    /// The carcass stands in for the gas. The initial fill is measured after the warmers
+    /// and air temperature have set the actual starting temperature.
     fn warm_air(&mut self, start: bool) -> bool {
         match (&mut self.flat, &self.thermal) {
             (Some(f), Some((p, t))) => match p.inflation {
+                tread::Inflation::FromStart { kpa } => f.warm(kpa, p.start, t.carcass),
                 tread::Inflation::Fixed => false,
                 tread::Inflation::AtStart { .. } if !start => false,
                 tread::Inflation::AtStart { kpa, reference_c } | tread::Inflation::Carcass { kpa, reference_c } => {
@@ -494,6 +495,18 @@ impl Brush {
             },
             _ => false,
         }
+    }
+
+    /// Set the pressure after fitting the tyre and any thermal model. A tyre without
+    /// temperature data holds its charge at this pressure until it leaks.
+    pub fn with_start_pressure(mut self, kpa: f64) -> Self {
+        if let Some((p, _)) = &mut self.thermal {
+            p.inflation = tread::Inflation::FromStart { kpa };
+        }
+        if self.flat.as_mut().is_some_and(|f| f.fill(kpa)) {
+            self.follow_pressure();
+        }
+        self
     }
 
     /// The hub's penetration under `load` at outer radius `outer`, with the rim's crushed layer once the tyre is squeezed
@@ -519,7 +532,7 @@ impl Brush {
     }
 
     /// The tyre with a temperature at a stage start (`tread`): the tread's grip is the compound's curve of it, and its
-    /// air can follow the carcass in the replay trial. Call after [`Brush::with_flat`].
+    /// air can follow the carcass. Call after [`Brush::with_flat`].
     pub fn with_thermal(self, params: tread::Params) -> Brush {
         let mut tyre = Brush { thermal: Some((params, tread::Tread::start(&params))), ..self };
         if tyre.warm_air(true) {

@@ -61,8 +61,8 @@ const MIN_SECTION: f64 = 0.01;
 pub struct Flat {
     /// The rim's radius, m.
     pub rim_radius: f64,
-    /// Catalogue reference pressure and the setup's running pressure in kPa.
-    /// The compound and any stated vertical rate are calibrated at the latter.
+    /// Catalogue reference and the compound's calibration pressure in kPa.
+    /// The air charge can vary without changing the stiffness of the crushed layer.
     pub reference_kpa: f64,
     pub built_kpa: f64,
     /// Intact pressure at the current gas temperature and remaining pressure on the
@@ -103,9 +103,14 @@ impl Flat {
     /// The pressure at `gas` K of a charge measured as `kpa` gauge at `measured_at` K.
     /// Preserve the original pressure scale for both the spring and any leak.
     pub fn warm(&mut self, kpa: f64, measured_at: f64, gas: f64) -> bool {
+        self.fill(at_temperature(kpa, measured_at, gas))
+    }
+
+    /// Change the intact tyre's pressure without altering how much air a leak lost.
+    pub(crate) fn fill(&mut self, kpa: f64) -> bool {
         let was = self.whole_kpa;
         if self.built_kpa > 0.0 {
-            self.whole_kpa = at_temperature(kpa, measured_at, gas).max(0.0);
+            self.whole_kpa = kpa.max(0.0);
         }
         self.whole_kpa != was
     }

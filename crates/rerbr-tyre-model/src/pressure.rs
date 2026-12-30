@@ -11,8 +11,8 @@
 //! `Cz = Cz0 (1 + PFZ1 dpi)`, `Kyα ∝ (1 + PPY1 dpi) sin(PKY4 atan(Fz/Fz0' / ((PKY2) (1 + PPY2 dpi))))`,
 //! `Kxκ ∝ 1 + PPX1 dpi + PPX2 dpi²` and the lateral carcass `c_y ∝ 1 + PCFY3 dpi`. The peak frictions are held: the
 //! three sets disagree in sign at +0.5 bar (μ_y: TNO -2.3 %, Continental +3.3 %, the example +1.5 %; μ_x -1.9 /
-//! +2.4 / -1.9 %) and Goodyear (arXiv 2305.18422) finds no clear trend. A setup states the running pressure. Only the replay
-//! experiment varies it with gas temperature. Every factor is exactly 1 at `dpi = 0`.
+//! +2.4 / -1.9 %) and Goodyear (arXiv 2305.18422) finds no clear trend. The factors follow the current pressure.
+//! Every factor is exactly 1 at `dpi = 0`.
 
 /// MF 6.1 example, `VERTICAL_STIFFNESS`'s pressure term (the other sets 0.71, 0.85; Lee, Yoon & Kim 2021's 225/45R17
 /// +0.71 kN/m per kPa is +0.15 per +0.5 bar at ~240 kN/m, MF's 0.88 gives +0.20 at 2.2 bar; Richardson's slick 1.9 →
