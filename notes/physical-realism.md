@@ -247,7 +247,7 @@ surface friction, rolling resistance and the brake disc; out by air and road. Gr
 | Road conduction, tread to carcass | 12 kW/m²K over 0.55 of the patch; 218 W/m²K | West & Limebeer Table 2 and thesis fits | measured (race tyre fits) |
 | Wet cooling | × (1 + 0.8 wetness) | Ejsmont 2015: tyres 6-7 K cooler on a wet road | set to match |
 | Brake disc heat into the carcass | 0.4 of the disc's radiation | Pirelli's hot pressure rise, 1.6 to 2.0-2.3 bar | set to match |
-| Start | 35 °C; 60 °C or the air's by the player's choice; 60 °C in rally school | WRC 2026 Sporting Regulations 13.1.3: no heating above 35 °C | rule |
+| Start | Ambient with Cold, otherwise at least 35 °C including rally school | [WRC and regional rally rules](tyre-catalogue.md#stage-temperatures-0133) limit artificial heating to 35 °C | rule, uniform initial temperature estimated |
 | Heat on gravel and snow | friction heat × rubber share; rolling heat × hysteresis share (0.0095 / 0.018) | Soil shear strength has no rubber-temperature term (Janosi; Wong ch. 2) | inferred, 0.1.21 |
 
 Checks: stage tread on RSF 504 62-75 °C, inside the window. Wet cooling of the rolling tread at equilibrium 5.96 K within the 5–8 K band fitted to [sidewall data](tyre-catalogue.md).

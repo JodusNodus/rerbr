@@ -12,7 +12,7 @@ weather and starting temperature. Try a short braking zone, a long bend and a bu
 | Pro tyre | When to try it | What to watch |
 | --- | --- | --- |
 | Tarmac soft | A cool road or a cold start | The tread works best at 20–60 °C. Long slides can take it over the window. |
-| Tarmac medium | A hot road, preheated start or long dry loop | It likes 50–90 °C. Allow for less grip in the opening bends if it starts cold. |
+| Tarmac medium | A hot road or long dry loop | It likes 50–90 °C. Allow for less grip in the opening bends if it starts cold. |
 | Tarmac wet | Sustained rain on asphalt | The 20–60 °C window helps in the cold. Dry stretches cost grip and wear. |
 | Gravel soft | Wet gravel or a short mixed stage | It has an advantage on wet gravel and wears faster. |
 | Gravel hard | A long loop on dry stones | On dry gravel the two fresh compounds start with the same grip. Saving tread pays off over distance. |
@@ -22,11 +22,14 @@ weather and starting temperature. Try a short braking zone, a long bend and a bu
 and one gravel compound. The [estimated period grip](experimental-physics.md#pro-and-classic-tyres)
 and gentler breakaway apply even if you fit them to a modern car.
 
-Use **Tyre warmers** to set the starting temperature where available. Cold starts at air temperature. The 35 °C
-and 60 °C choices start at least that warm. On dry roads with temperature data, Pro Auto chooses
-soft when the start and road temperatures add up to less than 90 °C. For example, a 33 °C road
-favours soft from a 35 °C start and medium from a 60 °C start on tarmac. Auto doesn't know how
-hard you'll drive or how far you need the tyres to last until service.
+In Rally and Circuit, set **Tyre warmers** to **Cold** to start at air temperature or leave
+it at **35 °C**. On hotter days the tyres start at air temperature either way. Rally school,
+championships and setup test drives use 35 °C warmers.
+
+On dry roads with temperature data, Pro Auto chooses soft when the start and road temperatures
+add up to less than 90 °C. From a 35 °C start on tarmac, a 33 °C road favours soft and a
+55 °C road favours medium. Auto doesn't know how hard you'll drive or how far you need the
+tyres to last until service.
 
 On loose gravel, soil shear sets the force. Warming the tread alone gives no bonus there.
 Wear still matters, and the same tyre can meet hard ground on a mixed stage. Snow tyres have
@@ -39,6 +42,11 @@ In Physical, open **Car setup → Tyres**. Each wheel has a **Starting pressure*
 Setting 180 kPa gives 1.80 bar on the start line, whether you start cold or use warmers.
 Choose **Tyres** on the HUD to see tread temperature in °C, pressure in bar and wear in percent.
 The front wheels are on top.
+
+On a cool stage, tyres that start at 35 °C can lose pressure. In a [dry stage test](../notes/gt86-replay.md#cold-and-35-c-starts)
+with 10 °C air, the 037 started at 1.90 bar all round and finished near 1.88 with warmers.
+With Cold it started at the same pressure and finished near 2.00. Your pace and the road
+temperature will affect the result.
 
 Start with the car’s default for the surface. Run a stage at your usual pace, check front and
 rear pressure at the finish, then try changing one axle by 10 kPa (0.10 bar). Keep the weather,

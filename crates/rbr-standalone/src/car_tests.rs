@@ -345,7 +345,10 @@ impl Prepared {
 
     /// The same tyres on `race`'s stage: in its air, on its road, started at its tyre temperature and wear.
     pub(crate) fn on_stage(mut self, race: &crate::boot::Race) -> Prepared {
-        let [start, air, road] = [race.tyre_temp, race.air_temp, race.road_temp].map(f64::from);
+        // Limit the warmer request, including older saved commands. The thermal model
+        // then applies the ambient floor even on days hotter than the warmer limit.
+        let warmer = race.tyre_temp.min(rerbr_tyre_model::tread::START_C);
+        let [start, air, road] = [warmer, race.air_temp, race.road_temp].map(f64::from);
         if let Prepared::Catalogue(tyres) = &mut self {
             for (tyre, worn) in tyres.iter_mut().zip(race.tyre_wear) {
                 tyre.thermal = tyre.thermal.map(|p| p.on_stage(start, air, road).worn(f64::from(worn)));

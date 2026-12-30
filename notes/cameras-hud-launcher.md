@@ -381,7 +381,8 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   tyres). Circuit: Session (Length, Pace notes, Damage) and Conditions with Road and tyres folded into one row; the best lap
   panel keeps sectors and car. On the physical car (2026-12-23): Air temperature (`air_temp`; Auto is the
   stage's, `air.rs`, with the road's under it), the tyres by compound (`PhysicsProfile::tyre_label`) and Tyre warmers (`tyre_start`: Cold, 35 °C
-  by default, 60 °C; not on the snow tyre), Rally's and Circuit's. A championship's stage card shows its air and road and picks its
+  by default, hidden on snow). Rally and Circuit load the former `preheated` choice as 35 °C before Auto chooses a compound.
+  A championship's stage card shows its air and road and picks its
   tyre by them (`tyre-catalogue.md` "Stage temperatures"). School: both courses in one list (grades as pips, double-click drives), the lesson's brief,
   cone guide, times and Car on the right. The browsers still draw in the old padding (`Form::browser_frame`).
 - Settings and Co-drivers pages (2026-11-18, the redesign; `settings_page.rs`, `controls_page.rs`, `graphics_page.rs`,

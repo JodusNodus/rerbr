@@ -147,7 +147,8 @@ Closeness numbers and the tyre-driven metrics that moved are in `notes/physical-
 
 ## Tyre temperature (2026-12-16, `physics/tyre-temp`)
 
-**Grip effect ON (user decision 2026-12-17), tyres preheated at the start:** the brush's grip is the type's curve of the
+**Original temperature trial (2026-12-17).** See [stage temperatures](#stage-temperatures-0133) for current starts.
+With the grip effect on, the brush's grip is the type's curve of the
 tread's temperature (`tread::GRIP_FROM_TEMPERATURE`, true; off 2026-12-16 until the heating matched Pirelli's window and
 pressure rise, "Tread deformation" below). The tyre starts preheated through to its type's reference temperature (grip
 factor 1): Pirelli's rally tables run tyres "preheated or used cold", Michelin's warmers to 80 °C at most; NGP starts its
@@ -181,12 +182,12 @@ and weather (ours: "Stage temperatures" below, with the start's).
 (`tread::Params::on_stage`), the brakes and the engine's cooling (`Car::set_air`), and since 0.1.48 the engine's power and
 the aero; the closeness tests keep 20 °C and tyres at their type's reference.
 
-- **Start** (user, 2026-12-23). The default is 35 °C. Both the [WRC](https://www.fia.com/system/files/documents/2026_wrc_sr_2026_published_25_november_2025.pdf#page=26)
+- **Start** (owner, 0.1.66). The default is 35 °C. Both the [WRC](https://www.fia.com/system/files/documents/2026_wrc_sr_2026_published_25_november_2025.pdf#page=26)
   and [regional rally rules](https://www.fia.com/system/files/documents/251210_2026_fia_regional_rally_sporting_regulations.pdf#page=22)
-  limit artificial tyre and rim heating to 35 °C (2026, art. 13.1.3). The launcher also offers Cold
-  (ambient) and 60 °C in Rally and Circuit. A start is never cooler than the air. Championships and the
-  setup page's test drive use 35 °C. Rally school uses 60 °C to preserve lesson times
-  (`boot::SCHOOL_TYRE_TEMP`, user decision 2026-12-24). The start pressure is set after warming.
+  limit artificial tyre and rim heating to 35 °C (2026, art. 13.1.3). Rally and Circuit also offer Cold
+  (ambient). Championships, school and setup test drives use 35 °C. Older `preheated` settings load as
+  Heated. `Prepared::on_stage` limits even a saved warmer request to `tread::START_C` before applying
+  the ambient floor. Starting pressure is set after warming. The 60 °C rows below are historical tests.
 - **Air** (`rbr-launcher` `air.rs`): the climate of the stage's nearest rally region (NASA POWER normals 2001-2025, a yearly
   cosine within 2.5 °C of every month but Mexico's), by the date and hour the sun is drawn at; heavy cloud or a damp road
   halves the day's range (G); a snow stage -2 °C at most (G). Or set by hand on the Drive page.
@@ -210,7 +211,7 @@ for the window. The WRC allows two dry compounds too (13.2.2). Fiesta Rally2, au
 | 15 / 33 | 60 | 5.2 km | 0.996 | 1.000 |
 | 32 / 54 | 60 | 5.2 km | 0.981 | 1.000 |
 
-So the soft is the tyre of cool roads and cold starts, the medium of hot roads, long stages and preheated tyres. Auto takes the soft
+So the soft is the tyre of cool roads and cold starts, the medium of hot roads and long stages. Auto takes the soft
 where start + road is under 90 °C (`command::soft_grips`) and on a damp road. Pirelli's own chart has the RA9 at -5 to 10 °C of air and
 the RA7 at 10 to 20: from a 35 °C start ours favours the soft in warmer air than that. The chart also weighs wear;
 Auto does not (over 60 km at a person's twice plan 10,8's work it costs the soft 0.3 % more grip than the medium on the mean and 1.0 % at the
@@ -576,7 +577,7 @@ original calibration on each change. The crushed layer stays at its rated stiffn
 A restart restores the fill. Snow keeps its starting pressure until a leak.
 [Stage and landing checks](gt86-replay.md#starting-pressures-for-rally-cars).
 
-On Côte d’Arbroz (41, dry, 10 °C air, 13 °C road), the installed 037 on Classic dry tyres
+In 0.1.65 on Côte d’Arbroz (41, dry, 10 °C air, 13 °C road), the installed 037 on Classic dry tyres
 started at 190 kPa all round. The 720 Hz autopilot finished with these front/rear axle means
 in gauge kPa. The runs used the same conditions, new tyres and damage off. Each touched
 a prop. Small time differences cannot establish a faster setup.

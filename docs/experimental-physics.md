@@ -157,6 +157,13 @@ Knowing the tyre, load, surface, temperature and speed makes a comparison much m
 
 ## Recent changes
 
+### Physical 0.1.66
+
+Under **Tyre warmers**, choose **Cold** or **35 °C**. The old 60 °C choice loads as 35 °C.
+Rally school also starts at 35 °C. On a cool road, Auto may now pick a softer tyre and
+you may need more braking distance on the first bends. The pressure you set still applies
+at the line. [Choosing tyres and starting pressures](tyre-model.md#starting-pressure)
+
 ### Physical 0.1.65
 
 The pressure you set in **Car setup → Tyres** is what you get on the start line after any
