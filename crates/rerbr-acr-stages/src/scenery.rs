@@ -2,12 +2,14 @@
 //! materials.
 use crate::content::Content;
 use crate::frame::{determinant, direction, point, scale, turn, world, Matrix};
-use crate::ground::{Details, Ground};
+use crate::layer::Details;
 use crate::level::{self, Bend, Drawn, Levels, Section};
 use crate::look::{Look, Mapping};
 use crate::mesh::{self, Level, StaticMesh};
+use crate::mixture::{Mixture, Spread};
 use crate::package::{Object, Package};
 use rbr_btb::people::{Figure, Role};
+use rbr_btb_writer::assembly::Corners;
 use rbr_btb_writer::control::Control;
 use rbr_btb_writer::convert::{prop_range, Instanced, Material, Model, Placed, PROP_REACH};
 use rbr_btb_writer::geometry::Triangle;
@@ -34,6 +36,9 @@ const STEP: f64 = 25.;
 pub struct Scenery {
     pub materials: Vec<Material>,
     pub drawn: Vec<Triangle>,
+    /// The paint and coordinates of the first drawn triangles, those of the mixed materials
+    /// ([`crate::mixture`]).
+    pub layer: Vec<Corners>,
     pub instanced: Instanced,
     pub people: Vec<Figure>,
 }
@@ -55,8 +60,8 @@ fn named(object: &Object, level: usize) -> Named {
 struct Palette {
     looks: Vec<Look>,
     of: HashMap<Named, usize>,
-    /// By look and range.
-    slots: BTreeMap<(usize, u64, u64), u32>,
+    /// By look, range and whether the models drawn as instances use it: those have no layers of their own.
+    slots: BTreeMap<(usize, u64, u64, bool), u32>,
     materials: Vec<Material>,
 }
 
@@ -83,8 +88,8 @@ impl Palette {
     }
 
     /// The stage's material of `look`, drawn from `from` metres to `to`; 0 for as far as is seen.
-    fn slot(&mut self, look: usize, from: f64, to: f64, cell: f64) -> u32 {
-        *self.slots.entry((look, from as u64, to as u64)).or_insert_with(|| {
+    fn slot(&mut self, look: usize, from: f64, to: f64, cell: f64, instanced: bool) -> u32 {
+        *self.slots.entry((look, from as u64, to as u64, instanced)).or_insert_with(|| {
             self.materials.push(Material {
                 name: format!("{look}@{from}-{to}"),
                 transparent: self.looks[look].transparent,
@@ -98,23 +103,39 @@ impl Palette {
         })
     }
 
-    /// The materials with their textures, each look's read once.
-    fn finish(mut self, content: &Content, control: &Control) -> Result<Vec<Material>, String> {
+    /// The materials with their textures, each look's read once. `spread`: the ground and the coordinates the looks of the
+    /// mixed materials cover.
+    fn finish(
+        mut self,
+        content: &Content,
+        spread: &HashMap<usize, Spread>,
+        control: &Control,
+    ) -> Result<Vec<Material>, String> {
         let mut used: Vec<usize> = self.slots.keys().map(|(look, ..)| *look).collect();
         used.dedup();
-        let grounds: Vec<&Ground> = used.iter().filter_map(|&at| self.looks[at].ground.as_ref()).collect();
-        let details = Details::read(content, &grounds, control);
+        let looks = || used.iter().map(|&at| &self.looks[at]);
+        let grounds = looks().filter_map(|l| l.ground.as_ref()).flat_map(|g| g.layers());
+        let mixed = looks().filter_map(|l| l.mixture.as_ref()).flat_map(|m| m.layers());
+        let details = Details::read(content, grounds.chain(mixed), control);
         let read = crate::parallel(&used, |&at| -> Result<Material, String> {
             control.check()?;
             let look = &self.looks[at];
             let failed = |e: String| control.say(&format!("a texture is not drawn: {e}"));
             if let Some(ground) = &look.ground {
-                match ground.layers(content, &details) {
+                match ground.read(content, &details) {
                     Ok((dds, layers)) => {
                         return Ok(Material { dds: Some(dds), layers: Some(layers), ..Material::default() });
                     }
                     Err(e) => failed(e),
                 }
+            }
+            let mixed = look.mixture.as_ref().and_then(|mixture| {
+                let none = Spread::default();
+                mixture.read(content, &details, spread.get(&at).unwrap_or(&none)).map_err(failed).ok()
+            });
+            let (picture, layers) = mixed.map_or((None, None), |(picture, layers)| (picture, Some(layers)));
+            if picture.is_some() {
+                return Ok(Material { dds: picture, layers, ..Material::default() });
             }
             let colour = look.dds(content).unwrap_or_else(|e| {
                 failed(e);
@@ -125,7 +146,7 @@ impl Palette {
                 None
             });
             let dds = colour.unwrap_or_else(|| rbr_btb_writer::textures::flat(look.flat));
-            Ok(Material { dds: Some(dds.into()), normal: normal.map(Arc::new), ..Material::default() })
+            Ok(Material { dds: Some(dds.into()), normal: normal.map(Arc::new), layers, ..Material::default() })
         });
         let maps: BTreeMap<usize, Result<Material, String>> = used.into_iter().zip(read).collect();
         for ((look, ..), slot) in &self.slots {
@@ -139,9 +160,13 @@ impl Palette {
     }
 }
 
-fn mapped(mapping: Mapping, uv: [f32; 2], at: [f64; 3]) -> [f32; 2] {
+/// `uv`: the mesh's first and second coordinates there.
+fn mapped(mapping: Mapping, uv: [[f32; 2]; 2], at: [f64; 3]) -> [f32; 2] {
+    let placed =
+        |uv: [f32; 2], scale: [f32; 2], offset: [f32; 2]| [uv[0] * scale[0] + offset[0], uv[1] * scale[1] + offset[1]];
     match mapping {
-        Mapping::Mesh { scale, offset } => [uv[0] * scale[0] + offset[0], uv[1] * scale[1] + offset[1]],
+        Mapping::Mesh { scale, offset } => placed(uv[0], scale, offset),
+        Mapping::Second { scale, offset } => placed(uv[1], scale, offset),
         Mapping::Plan(size) => [at[0], -at[1]].map(|v| (v / f64::from(size)) as f32),
     }
 }
@@ -152,18 +177,70 @@ fn wound(t: &[u32], mirrored: bool) -> [usize; 3] {
     if mirrored { [t[0], t[1], t[2]] } else { [t[0], t[2], t[1]] }.map(|i| i as usize)
 }
 
-fn section(s: &Section, look: &Look, slot: u32, out: &mut Vec<Triangle>) {
-    let mirrored = determinant(&s.at) < 0.;
-    out.extend(s.indices.chunks_exact(3).filter(|t| t.iter().all(|i| (*i as usize) < s.vertices.len())).map(|t| {
-        let v = wound(t, mirrored).map(|i| &s.vertices[i]);
-        let pos = v.map(|v| world(point(&s.at, v.position.map(f64::from))));
-        Triangle {
-            pos,
-            uv: std::array::from_fn(|k| mapped(look.mapping, v[k].uv[0], pos[k])),
-            normal: v.map(|v| direction(unit(turn(&s.at, v.normal.map(f64::from))))),
-            material: Some(slot),
+/// The triangles of one material, with their corners' paint and coordinates where it is a mixed one.
+#[derive(Default)]
+struct Faces {
+    triangles: Vec<Triangle>,
+    corners: Vec<Corners>,
+}
+
+/// A vertex as it is drawn: its place and normal on the stage, its coordinates and its paint.
+struct Corner {
+    pos: [f64; 3],
+    normal: [f32; 3],
+    uv: [[f32; 2]; 2],
+    colour: [u8; 4],
+}
+
+impl Faces {
+    fn new(look: &Look, slot: u32, corners: impl Iterator<Item = [Corner; 3]>) -> Faces {
+        let mut out = Faces::default();
+        for c in corners {
+            if let Some(mixture) = &look.mixture {
+                out.corners.push(Corners {
+                    uv: c.each_ref().map(|c| c.uv[0]),
+                    weights: c.each_ref().map(|c| mixture.weights(c.colour)),
+                });
+            }
+            out.triangles.push(Triangle {
+                pos: c.each_ref().map(|c| c.pos),
+                uv: c.each_ref().map(|c| mapped(look.mapping, c.uv, c.pos)),
+                normal: c.each_ref().map(|c| c.normal),
+                material: Some(slot),
+            });
         }
-    }));
+        out
+    }
+
+    /// Adds what the triangles cover, and with `places` where they lie.
+    fn spread(&self, over: &mut Spread, places: bool) {
+        use rbr_btb_writer::geometry::{cross, length, sub};
+        for (t, c) in self.triangles.iter().zip(&self.corners) {
+            let side = |k: usize| [0, 1].map(|i| f64::from(c.uv[k][i] - c.uv[0][i]));
+            let ([a, b], [d, e]) = (side(1), side(2));
+            let area = length(cross(sub(t.pos[1], t.pos[0]), sub(t.pos[2], t.pos[0])));
+            over.covered[0] += area;
+            over.covered[1] += (a * e - b * d).abs();
+            if places {
+                over.places.push(([0, 1].map(|k| (t.pos[0][k] + t.pos[1][k] + t.pos[2][k]) / 3.), area));
+            }
+        }
+    }
+}
+
+fn section(s: &Section, look: &Look, slot: u32) -> Faces {
+    let mirrored = determinant(&s.at) < 0.;
+    let corner = |i: usize| {
+        let v = &s.vertices[i];
+        Corner {
+            pos: world(point(&s.at, v.position.map(f64::from))),
+            normal: direction(unit(turn(&s.at, v.normal.map(f64::from)))),
+            uv: [v.uv[0], v.uv[1]],
+            colour: v.colour,
+        }
+    };
+    let whole = s.indices.chunks_exact(3).filter(|t| t.iter().all(|i| (*i as usize) < s.vertices.len()));
+    Faces::new(look, slot, whole.map(|t| wound(t, mirrored).map(corner)))
 }
 
 fn unit(d: [f64; 3]) -> [f64; 3] {
@@ -296,8 +373,8 @@ fn placed(
     mirrored: bool,
     at: Option<(&Matrix, Option<&Bend>)>,
     slot: u32,
-) -> Vec<Triangle> {
-    let corner = |i: usize| -> ([f64; 3], [f32; 3]) {
+) -> Faces {
+    let place = |i: usize| -> ([f64; 3], [f32; 3]) {
         let p = level.positions[i].map(f64::from);
         let n = level.normals.get(i).map_or([0., 0., 1.], |n| n.map(f64::from));
         match at {
@@ -312,21 +389,14 @@ fn placed(
             }
         }
     };
-    level
-        .triangles(section)
-        .chunks_exact(3)
-        .map(|t| {
-            let i = wound(t, mirrored);
-            let corners = i.map(corner);
-            let uv = i.map(|i| level.uv.get(i).copied().unwrap_or_default());
-            Triangle {
-                pos: corners.map(|c| c.0),
-                uv: std::array::from_fn(|k| mapped(look.mapping, uv[k], corners[k].0)),
-                normal: corners.map(|c| c.1),
-                material: Some(slot),
-            }
-        })
-        .collect()
+    let corner = |i: usize| {
+        let (pos, normal) = place(i);
+        let uv = level.uv.get(i).copied().unwrap_or_default();
+        // A mesh without paint counts as painted white, one without second coordinates has the first twice.
+        let colour = level.colours.get(i).copied().unwrap_or([255; 4]);
+        Corner { pos, normal, uv: [uv, level.uv2.get(i).copied().unwrap_or(uv)], colour }
+    };
+    Faces::new(look, slot, level.triangles(section).chunks_exact(3).map(|t| wound(t, mirrored).map(corner)))
 }
 
 /// The plan distance to the course, near enough for a draw range.
@@ -396,13 +466,27 @@ pub fn read(content: &Content, levels: &Levels, line: &Line, control: &Control) 
     used.retain(|n| seen.insert(n.clone()));
     let mut palette = Palette::new(content, levels, used)?;
 
+    // The mixed ones are drawn first, with their paint.
+    let mut mixed = Faces::default();
+    let mut spread = HashMap::<usize, Spread>::new();
+    let mut draw = |own: usize, look: &Look, mut faces: Faces| {
+        if faces.corners.is_empty() {
+            return out.drawn.append(&mut faces.triangles);
+        }
+        let meets = look.mixture.as_ref().is_some_and(Mixture::meets_terrain);
+        faces.spread(spread.entry(own).or_default(), meets);
+        mixed.triangles.append(&mut faces.triangles);
+        mixed.corners.append(&mut faces.corners);
+    };
+    let mut ground = 0;
     for s in &sections {
         let look = palette.look(s.material.as_ref(), s.level);
-        let slot = palette.slot(look, 0., 0., GROUND_CELL);
-        section(s, &palette.looks[look], slot, &mut out.drawn);
+        let slot = palette.slot(look, 0., 0., GROUND_CELL, false);
+        let faces = section(s, &palette.looks[look], slot);
+        ground += faces.triangles.len();
+        draw(look, &palette.looks[look], faces);
     }
     drop(sections);
-    let ground = out.drawn.len();
 
     // The placements within their range, by mesh, materials, reach and mirroring.
     let course = Course::new(line);
@@ -456,42 +540,51 @@ pub fn read(content: &Content, levels: &Levels, line: &Line, control: &Control) 
         }
     }
     drop(meshes);
+    let mut instanced = Instanced::default();
     for group in groups.into_values().chain(bent) {
         control.check()?;
         for (at, from, to) in spans(&group, &palette) {
             let level = &group.shape.mesh.levels[at];
             let mut models = Vec::new();
             for section in &level.sections {
-                let look = group.looks.get(section.material).copied().unwrap_or(NONE);
-                let slot = palette.slot(look, from, to, 0.);
-                let look = &palette.looks[look];
-                if let [place] = &group.places[..] {
-                    let at = Some((place, group.bend.as_ref()));
-                    out.drawn.extend(placed(&group.shape, level, section, look, group.mirrored, at, slot));
+                let own = group.looks.get(section.material).copied().unwrap_or(NONE);
+                let one = match &group.places[..] {
+                    [place] => Some((place, group.bend.as_ref())),
+                    _ => None,
+                };
+                let slot = palette.slot(own, from, to, 0., one.is_none());
+                let look = &palette.looks[own];
+                let faces = placed(&group.shape, level, section, look, group.mirrored, one, slot);
+                if one.is_some() {
+                    draw(own, look, faces);
                 } else {
-                    models.push(out.instanced.models.len());
-                    let triangles = placed(&group.shape, level, section, look, group.mirrored, None, slot);
-                    out.instanced.models.push(Model { triangles, material: slot });
+                    models.push(instanced.models.len());
+                    instanced.models.push(Model { triangles: faces.triangles, material: slot });
                 }
             }
             if !models.is_empty() {
-                out.instanced.placed.push(Placed { models, matrices: group.places.iter().map(xform).collect() });
+                instanced.placed.push(Placed { models, matrices: group.places.iter().map(xform).collect() });
             }
         }
     }
+    let Faces { mut triangles, corners } = mixed;
+    out.drawn.append(&mut triangles);
+    out.drawn.rotate_right(corners.len());
+    (out.layer, out.instanced) = (corners, instanced);
     // The components are read side by side: their order is no order.
     let key = |f: &Figure| f.position.map(f64::to_bits);
     out.people.sort_by_key(key);
     out.people.dedup_by_key(|f| key(f));
     control.say(&format!("{} people", out.people.len()));
     control.say(&format!(
-        "{ground} ground triangles, {} of single props, {} instanced models in {} placements, {} materials",
+        "{ground} ground triangles, {} mixed in all, {} of single props, {} instanced models in {} placements, {} materials",
+        out.layer.len(),
         out.drawn.len() - ground,
         out.instanced.models.len(),
         out.instanced.placed.iter().map(|p| p.matrices.len()).sum::<usize>(),
         palette.materials.len()
     ));
-    out.materials = palette.finish(content, control)?;
+    out.materials = palette.finish(content, &spread, control)?;
     Ok(out)
 }
 
@@ -507,7 +600,7 @@ mod tests {
             m.textures.insert(name.into(), "/Game/T".into());
         }
         m.numbers.insert("TileSize(meters) (S)".into(), 128.);
-        let uv = mapped(Look::of(&m).mapping, [0.; 2], world([-426_400., 363_200., 0.]));
+        let uv = mapped(Look::of(&m).mapping, [[0.; 2]; 2], world([-426_400., 363_200., 0.]));
         assert_eq!(uv.map(|v| v.rem_euclid(1.)), [0.3125, 0.625]);
     }
 
@@ -524,8 +617,8 @@ mod tests {
             Shape::new(StaticMesh { levels: vec![level.clone()], materials: vec![None], sizes: Default::default() });
         let look = Look::of(&crate::material::Material::default());
         let m = crate::frame::transform([500., -300., 20.], [10., 70., -20.], [1., 2., 0.5]);
-        let baked = placed(&shape, &level, &level.sections[0], &look, false, Some((&m, None)), 0);
-        let model = placed(&shape, &level, &level.sections[0], &look, false, None, 0);
+        let baked = placed(&shape, &level, &level.sections[0], &look, false, Some((&m, None)), 0).triangles;
+        let model = placed(&shape, &level, &level.sections[0], &look, false, None, 0).triangles;
         let x = xform(&m);
         for (a, b) in baked[0].pos.iter().zip(model[0].pos) {
             // The model in the mesh's axes, x, height, y.

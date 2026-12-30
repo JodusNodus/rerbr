@@ -21,6 +21,8 @@ pub struct Level {
     pub normals: Vec<[f32; 3]>,
     /// The first texture coordinates.
     pub uv: Vec<[f32; 2]>,
+    /// The second, empty where the mesh has none.
+    pub uv2: Vec<[f32; 2]>,
     /// Empty where the mesh has none.
     pub colours: Vec<[u8; 4]>,
     pub indices: Vec<u32>,
@@ -161,16 +163,20 @@ fn buffers(r: &mut Reader<String>, sections: Vec<Section>, whole: bool) -> Resul
         let (_, uv) = block(r)?;
         let number = if fine_uv != 0 { 4 } else { 2 };
         // Sets are vertex by vertex; an odd number of them is padded at the end.
-        level.uv = uv
-            .chunks_exact(2 * number * sets as usize)
-            .take(vertices)
-            .map(|b| {
+        let set = |n: usize| {
+            let of = uv.chunks_exact(2 * number * sets as usize).take(vertices).map(|b| &b[2 * number * n..]);
+            of.map(|b| {
                 std::array::from_fn(|k| match number {
                     4 => f32::from_le_bytes(std::array::from_fn(|i| b[4 * k + i])),
                     _ => half(u16::from_le_bytes([b[2 * k], b[2 * k + 1]])),
                 })
             })
-            .collect();
+            .collect()
+        };
+        level.uv = set(0);
+        if sets > 1 {
+            level.uv2 = set(1);
+        }
     }
     if !stripped(r)?.server {
         let [_, count] = r.words::<2>()?;

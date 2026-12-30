@@ -7,7 +7,7 @@
 //! - `package`, `schema`, `props`, `table`: a package, its objects and their properties (`schema.txt`: the names of the
 //!   game's properties, written by `scripts/gen-acr-schema.py`);
 //! - `level`: a stage's level with what it streams, and the components it draws;
-//! - `mesh`, `texture`, `material`, `look`, `ground`, `scenery`: the drawn world;
+//! - `mesh`, `texture`, `material`, `look`, `layer`, `ground`, `mixture`, `scenery`: the drawn world;
 //! - `course`, `pacenotes`: the driveline, the gates and the calls;
 //! - `collision`, `solid`, `surface`: the driven surface and its RBR ids;
 //! - `frame`: the game's axes to the stage's;
@@ -25,11 +25,13 @@ pub mod dev;
 pub mod frame;
 pub mod ground;
 pub mod import;
+pub mod layer;
 pub mod level;
 pub mod listing;
 pub mod look;
 pub mod material;
 pub mod mesh;
+pub mod mixture;
 pub mod pacenotes;
 pub mod package;
 pub mod props;

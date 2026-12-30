@@ -1,10 +1,12 @@
 //! How a game material is drawn on a stage: the textures of its base layer, found by the names the game's master
 //! materials give them, and where they lie. The names and what they are read as: `notes/acr.md`, "Materials".
 use crate::content::Content;
-use crate::ground::{Ground, Layer};
+use crate::ground::Ground;
+use crate::layer::Layer;
 use crate::material::{Blend, Material};
+use crate::mixture::{self, Mixture};
 use crate::package::Package;
-use crate::texture::{self, Format};
+use crate::texture::{self, Format, Texture};
 use std::sync::Arc;
 
 /// Where a texture lies on a surface.
@@ -12,6 +14,8 @@ use std::sync::Arc;
 pub enum Mapping {
     /// At the mesh's coordinates, times and plus these.
     Mesh { scale: [f32; 2], offset: [f32; 2] },
+    /// At the mesh's second coordinates.
+    Second { scale: [f32; 2], offset: [f32; 2] },
     /// On the ground's plan, once every so many metres.
     Plan(f32),
 }
@@ -88,11 +92,6 @@ impl Tone {
             (0..3).for_each(|k| p[k] = stored(c[k]));
         }
     }
-
-    pub fn bits(&self) -> [u32; 7] {
-        let [r, g, b] = self.gain;
-        [self.spread, self.saturation, r, g, b, self.contrast, self.intensity].map(f32::to_bits)
-    }
 }
 
 /// The colour of plants whose own texture holds only their shading: the mean of `colour`, by the texture's red this much
@@ -116,6 +115,8 @@ pub struct Look {
     pub mapping: Mapping,
     /// The materials a terrain is laid out of, where it has more than its base.
     pub ground: Option<Ground>,
+    /// The layers its vertices or a mask of its own mix.
+    pub mixture: Option<Mixture>,
     pub transparent: bool,
     /// Its faces are not seen from behind: a wall to be seen from both sides has them twice.
     pub one_sided: bool,
@@ -144,6 +145,8 @@ struct Own {
     intensity: (&'static str, f64),
     /// Its repeats over the mesh's coordinates, a number or a pair; none where the road's own tiling says.
     tile: Option<&'static str>,
+    /// Whether it may be grass the game dries. The roads and rocks have the numbers of it too, for the terrain's grass.
+    dries: bool,
 }
 
 const OWN: [Own; 7] = [
@@ -155,6 +158,7 @@ const OWN: [Own; 7] = [
         controls: ("Layer1AlbedoControls", Controls::Ground),
         intensity: INTENSITY,
         tile: Some("Layer1Tile"),
+        dries: false,
     },
     Own {
         colour: "Mat1_BaseColor(B)",
@@ -163,6 +167,7 @@ const OWN: [Own; 7] = [
         controls: ("Mat1_AlbedoControls", Controls::Ground),
         intensity: INTENSITY,
         tile: Some("Mat1_UVTiling"),
+        dries: false,
     },
     Own {
         colour: "Base_TexColor",
@@ -171,6 +176,7 @@ const OWN: [Own; 7] = [
         controls: ("", Controls::Ground),
         intensity: INTENSITY,
         tile: None,
+        dries: false,
     },
     // The props' common master, the one with holes, and the buildings' and the parked cars'.
     Own {
@@ -180,6 +186,7 @@ const OWN: [Own; 7] = [
         controls: ("Simple_AlbedoControls", Controls::Props),
         intensity: PROPS,
         tile: None,
+        dries: false,
     },
     Own {
         colour: "Texture Color/Opacity",
@@ -188,6 +195,7 @@ const OWN: [Own; 7] = [
         controls: ("Simple_AlbedoControls", Controls::Props),
         intensity: PROPS,
         tile: None,
+        dries: false,
     },
     Own {
         colour: "Tex Color",
@@ -196,6 +204,7 @@ const OWN: [Own; 7] = [
         controls: ("AlbedoControls", Controls::Props),
         intensity: PROPS,
         tile: None,
+        dries: false,
     },
     // The decals, and the trees and the grass, which have no such tint or controls but an intensity.
     Own {
@@ -205,20 +214,17 @@ const OWN: [Own; 7] = [
         controls: ("AlbedoControls", Controls::Props),
         intensity: ("BaseColorIntensity", 1.),
         tile: None,
+        dries: true,
     },
 ];
 
 impl Own {
     fn tile(&self, m: &Material) -> Option<[f32; 2]> {
-        let name = self.tile?;
-        let pair = m.colours.get(name).map(|c| [c[0] as f32, c[1] as f32]);
-        pair.or_else(|| m.numbers.get(name).map(|n| [*n as f32; 2]))
+        let name = self.tile.filter(|n| m.colours.contains_key(*n) || m.numbers.contains_key(*n))?;
+        Some(mixture::pair(m, name))
     }
 }
 
-/// The masters of the roads repeat a texture every this many metres, over their tiling, where they lay it on the plan: a
-/// verge that tiles the same grass as its terrain, once every 3 m, does so at 1.3333.
-const PLANAR: f64 = 4.;
 /// What the ground's and the roads' colours are multiplied by besides their tints, and the masters' own value of it.
 const INTENSITY: (&str, f64) = ("BaseColorIntensity", 2.);
 /// The same for the props.
@@ -238,16 +244,19 @@ impl Look {
         let own = OWN.iter().find(|own| m.texture(own.colour).is_some());
         let base = if own.is_none() { Layer::of(m, 1) } else { None };
         let ground = if own.is_none() { Ground::of(m) } else { None };
+        let mixture = Mixture::of(m);
         let tiling = number("BaseTiling", 1.) * number("Tiling", 1.);
-        let mapping = if let Some(ground) = &ground {
+        let mapping = if let Some(mixture) = &mixture {
+            mixture.mapping()
+        } else if let Some(ground) = &ground {
             // Its masks lie on the plan turned half round.
             Mapping::Plan(-ground.size as f32)
         } else if let Some(base) = &base {
-            Mapping::Plan(base.size as f32)
+            Mapping::Plan(1. / base.repeat[0])
         } else if let Some(tile) = own.and_then(|own| own.tile(m)) {
             Mapping::Mesh { scale: tile, offset: [0.; 2] }
         } else if m.switch("UseWSPlanarUV", false) {
-            Mapping::Plan(PLANAR as f32 / tiling.max(0.01))
+            Mapping::Plan(mixture::PLANAR as f32 / tiling.max(0.01))
         } else {
             Mapping::Mesh {
                 // A far tree's card shows one of the trees its picture has beside each other: here the first.
@@ -257,7 +266,8 @@ impl Look {
             }
         };
         let tone = base.map(|b| b.tone).or(own.map(|own| {
-            let tone = Tone::under(m, own.tint, own.controls.0, own.controls.1, own.intensity).dried(m);
+            let tone = Tone::under(m, own.tint, own.controls.0, own.controls.1, own.intensity);
+            let tone = if own.dries { tone.dried(m) } else { tone };
             let [r, g, b, _] = m.colours.get("Color Modulate").copied().unwrap_or([1.; 4]);
             let grass = number("Color Intensity", 1.);
             let gain = [r, g, b].map(|v| v as f32 * grass);
@@ -278,6 +288,7 @@ impl Look {
             flat: tint.map_or([0.5, 0.5, 0.5, 1.], |(_, c)| [c[0] as f32, c[1] as f32, c[2] as f32, 1.]),
             mapping,
             ground,
+            mixture,
             transparent: m.blend != Blend::Opaque,
             one_sided: !m.two_sided,
             hidden: m.root.ends_with("/M_Impostor"),
@@ -323,12 +334,7 @@ impl Look {
             self.tone.apply(&light, &mut rgba);
         }
         if let Some(mask) = mask {
-            let alpha = mask.rgba();
-            for (i, texel) in rgba.chunks_exact_mut(4).enumerate() {
-                let (x, y) = (i as u32 % texture.width, i as u32 / texture.width);
-                let at = (y * mask.height / texture.height * mask.width + x * mask.width / texture.width) as usize;
-                texel[3] = alpha[at * 4];
-            }
+            set_alpha(&mut rgba, texture.width, &mask, |texel| texel[0]);
         }
         Ok(Some(rbr_image::encode(self.transparent, texture.width, texture.height, rgba)))
     }
@@ -351,6 +357,17 @@ pub fn bumps(content: &Content, path: &str) -> Result<Option<Vec<u8>>, String> {
     let mut rgba = texture.rgba();
     rgba.chunks_exact_mut(4).for_each(|p| (p[2], p[3]) = (255, 255));
     Ok(Some(rbr_image::encode(false, texture.width, texture.height, rgba)))
+}
+
+/// The alpha of a picture `width` wide out of the texels of another that covers the same.
+pub fn set_alpha(rgba: &mut [u8], width: u32, from: &Texture, value: impl Fn(&[u8]) -> u8) {
+    let height = rgba.len() as u32 / 4 / width.max(1);
+    let texels = from.rgba();
+    for (i, texel) in rgba.chunks_exact_mut(4).enumerate() {
+        let (x, y) = (i as u32 % width, i as u32 / width);
+        let at = (y * from.height / height * from.width + x * from.width / width) as usize;
+        texel[3] = value(&texels[at * 4..][..4]);
+    }
 }
 
 /// The mean light of the texels that are seen, whose values stand for the light in `light`.
@@ -404,7 +421,7 @@ mod tests {
     }
 
     #[test]
-    fn grass_is_dried_and_trees_are_not() {
+    fn grass_is_dried_and_trees_and_roads_are_not() {
         let mut m = Material::default();
         m.textures.insert("ColorOpacity".into(), "/Game/Leaves".into());
         m.numbers.insert("BaseColorIntensity".into(), 2.);
@@ -417,6 +434,9 @@ mod tests {
         }
         let grass = Look::of(&m).tone;
         assert_eq!(grass, Tone { saturation: 0.75, gain: [3.; 3], intensity: 1., ..Tone::PLAIN });
+        m.textures.insert("Base_TexColor".into(), "/Game/Asphalt".into());
+        let road = Look::of(&m).tone;
+        assert_eq!((road.saturation, road.intensity), (1., 2.));
     }
 
     #[test]
