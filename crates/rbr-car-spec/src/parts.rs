@@ -82,6 +82,41 @@ pub enum SuspensionKind {
     Other,
 }
 
+/// One spring coordinate of a suspension, expressed by the motion of the hub per metre
+/// of spring displacement. The same directions project hub forces and moments onto the spring.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BushMode {
+    /// Hub translation (m/m) and rotation (rad/m) in the car's ISO frame.
+    pub translation: Point,
+    pub rotation: Point,
+    /// N/m, positive.
+    pub stiffness: f64,
+}
+
+/// Experimental elastic suspension at design height. The damping coefficient of each spring is
+/// its stiffness times `time_constant` in seconds. Absent on an axle with rigid mounts.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "model", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Bushings {
+    /// Equivalent motion of the left hub. Mirrored on the right, independently loaded.
+    Wheel { time_constant: f64, modes: Vec<BushMode> },
+    /// Common motion of both wheels about the axle midpoint. Give each mode once, for the pair.
+    Axle { time_constant: f64, modes: Vec<BushMode> },
+    /// Five-link inner bush rates, N/m on ISO x,y,z in wheel_links order. Zero means rigid on that axis.
+    Links { time_constant: f64, stiffness: [Point; 5] },
+    /// Lower then upper wishbone's two identical pivot bushes [axial, radial], N/m. Ball joint rate
+    /// (N/m) also applies at both tie rod ends. Bearing tilt compliance around x and z, rad/(N m).
+    Wishbone {
+        time_constant: f64,
+        arms: [[f64; 2]; 2],
+        #[serde(default)]
+        ball_stiffness: f64,
+        #[serde(default)]
+        bearing_compliance: f64,
+    },
+}
+
 /// One axle's suspension as a source describes it: its kind and, where the source gives them, the hardpoints of the
 /// left wheel (the right is the mirror) and the track. An NGP pack does not say these (its per-wheel strut figures are
 /// in [`Suspension`]); a source like an Assetto Corsa car does.
@@ -99,6 +134,8 @@ pub struct AxleGeometry {
     /// the steering rod (front) or toe link (rear). The first outer joint carries the spring in the model.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub wheel_links: Option<[TrackRod; 5]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bushings: Option<Bushings>,
     /// Where the hardpoints' origin (on the ground under the rear axle, the car at rest) is in the car's frame, the one
     /// [`Suspension`]'s points are in: a hardpoint plus this is the car's (mirrored in `y` for the right wheel).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -137,6 +174,14 @@ pub struct AxleGeometry {
 }
 
 impl AxleGeometry {
+    /// The two legs of each wishbone as rods with a shared outer joint, then the tie rod.
+    pub fn wishbone_links(&self) -> Option<[TrackRod; 5]> {
+        let (h, upper, _) = self.wishbone()?;
+        let [a, b] = h.lower_pivots.map(|inner| TrackRod { inner, outer: h.lower_ball_joint });
+        let [c, d] = upper.pivots.map(|inner| TrackRod { inner, outer: upper.ball_joint });
+        Some([a, b, c, d, h.track_rod])
+    }
+
     /// The double wishbone a model can build the axle from: its hardpoints, the upper arm among them, and their origin in
     /// the car's frame. `None` for another kind, or one that does not state them all.
     pub fn wishbone(&self) -> Option<(&Hardpoints, &UpperArm, Point)> {

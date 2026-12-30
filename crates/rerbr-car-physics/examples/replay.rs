@@ -5,9 +5,9 @@
 //!
 //!   replay SPEC.json IN OUT [tyre=rally-tarmac-dry] [grip=1] [compliance=0] [air=20 road=30 start=75]
 //!
-//! `tyre` is the catalogue's name, `grip` times the road's. `compliance`, which the physical car has none of: steering
-//! wheel angle lost to the front tyres' side force, rad/N. `air`, `road` and `start`, the tyres' at the log's beginning,
-//! are °C.
+//! `tyre` is the catalogue's name, `grip` times the road's. The replay's `compliance` subtracts steering wheel angle
+//! per newton of front side force (rad/N). Keep it zero to test suspension bushings from the car spec.
+//! `air`, `road` and the initial tyre temperature `start` are in °C.
 //!
 //! Both files are rows of little-endian `f32`. `IN`: time, speed, steering wheel (rad to the right), throttle, brake (0-1)
 //! and gear (0 neutral), evenly spaced. `OUT`, a row for each: speed, yaw rate, lateral g (to the right), sideslip, the two

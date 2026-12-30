@@ -15,6 +15,7 @@ pub mod brakes;
 pub mod build;
 pub mod car;
 pub mod catalogue;
+pub mod compliance;
 pub mod damage;
 pub mod defaults;
 pub mod driveline;

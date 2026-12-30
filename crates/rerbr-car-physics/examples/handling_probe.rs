@@ -47,6 +47,34 @@ fn kind_of() -> u32 {
     }
 }
 
+/// K&C at design height. Load one wheel to distinguish a shared axle's response from
+/// independent wheel motion. Use the settled hub height for the patch lever arm.
+fn print_bushings(car: &rerbr_car_physics::Car) {
+    use glam::Vec3;
+    use rerbr_car_physics::compliance::Load;
+
+    for (axle, name) in ["LF", "LR"].into_iter().enumerate() {
+        let i = 2 * axle;
+        if car.corner(i).bushing.is_none() {
+            continue;
+        }
+        let radius = car.wheel_discs()[i].centre[2];
+        println!("{name} bushings at fixed travel, 1 kN on left wheel only, patch {radius:.3} m below hub");
+        for (case, direction) in [("brake", -Vec3::X), ("inward", -Vec3::Y)] {
+            let force = 1000.0 * direction;
+            let load = Load { force, moment: (-radius * Vec3::Z).cross(force) };
+            let [left, right] = car.bushing_response(axle, [load, Load::default()]);
+            println!(
+                "  {case:6}  hub along force {:+.3} mm  roll {:+.3}°  yaw {:+.3}°  opposite yaw {:+.3}°",
+                1000.0 * direction.dot(left.translation),
+                left.rotation.x.to_degrees(),
+                left.rotation.z.to_degrees(),
+                right.rotation.z.to_degrees(),
+            );
+        }
+    }
+}
+
 /// The car's figures at rest (`figures`): every field, the axles side by side.
 fn print_figures(spec: &rbr_car_spec::car::Car) {
     let mut car = rerbr_car_physics::build_with(
@@ -76,6 +104,7 @@ fn print_figures(spec: &rbr_car_spec::car::Car) {
             w.droop_travel * 1000.0
         );
     }
+    print_bushings(&car);
     let [fl, fr, rl, rr] = f.static_load;
     println!("static load N           LF {fl:.0}  RF {fr:.0}  LR {rl:.0}  RR {rr:.0}");
     println!("front weight share      {:.4}", f.front_weight_share);

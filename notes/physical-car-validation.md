@@ -498,6 +498,44 @@ Peak differences are 0.004 mm at the centre, 0.003° in wheel direction, 0.40% i
 in hub translation per metre of rack including screw pitch. Linear rack interpolation on 17 rows missed by up to
 16.1% in leverage and 0.47° in direction. This isolates table error. It cannot verify the spring assumption or real rack forces.
 
+## Suspension bushing trial
+
+Run `cargo test -p rerbr-car-physics --test all bushing -- --nocapture`. The [static rig](physical-car.md#suspension-bushings)
+holds the rack and spring at the design pose. It takes force in N and moment in N·m at each wheel centre.
+A brake force at the patch and a traction force at the hub give different moments.
+
+- **Double wishbones.** [RACE Standard](https://race.software/wp-content/uploads/2023/08/RACE-Software-Demo-Simulation-Double-Wishbone-Suspension-STANDARD.pdf#page=10)
+  and [Advanced](https://race.software/wp-content/uploads/2023/08/RACE-Software-Demo-Simulation-Double-Wishbone-Suspension-ADVANCED.pdf#page=10)
+  are independent simulations. [Twenty slopes](../crates/rerbr-car-physics/tests/bushings/race.rs) use their
+  points and rates. Inward side force gives −0.0358 and −0.0263° toe-in per kN against −0.036 and −0.026°.
+  Brake patch recession is 3.586 and 2.398 mm/kN against 3.60 and 2.41. Treating the two legs as separate
+  compliant rods missed lateral steer by more than a factor of four.
+- **Five-link rig, unresolved.** [Knapczyk & Maniowski](https://journals.pan.pl/Content/104295/PDF/02_paper.pdf#page=9)
+  Fig. 5b shows roughly +3 to +4 mm/kN longitudinal **hub** displacement over ±1 kN at the patch.
+  With Fig. 7 C0 rates read by eye, Table A1 points and Table 1 braking torque, the fixed-travel
+  slope is −0.664 mm/kN. At −1 kN the patch goes back 4.584 mm while the hub goes forward 0.664 mm.
+  Releasing travel with a wheel rate estimated from 450 kg and 1.3 Hz brings the slope to +1.021 mm/kN.
+  The exact ride constraint and rate during the test are unknown. The test verifies force and moment
+  balance and reports this discrepancy separately.
+- **Running car.** In a synthetic five-link brake turn, hub motion is 0.193 mm at 7 ms and 0.194 mm
+  at 1/720 s. [GT86 track logs](gt86-replay.md#front-bushing-trial) check the handling sensitivity.
+  No measured bushing rates were available for the GT86.
+
+### How far a guessed front response carries
+
+On temporary copies of the nine car specs, `handling_probe` with `step-steer 80 0.06` on tarmac
+gave 6.5–10.9% less peak lateral acceleration at the same steering input with the GT86 trial
+front mode. A milder mode gave 1.4–2.3% less. With the gravel variant on the hard pad the respective
+ranges were 6.5–10.4% and 1.4–2.2%. These compare steering response, not maximum available grip.
+No car has a matching measured curve.
+
+The mild trial sets the left wheel's lateral mode to 6.25 MN/m with −2.2 rad/m yaw and a guessed
+20 ms time constant. This gives 0.16 mm and −0.020° per kN applied to the left at the hub.
+[Jing et al., Figs. 9, 11 and 15](https://iopscience.iop.org/article/10.1088/1757-899X/231/1/012186)
+report about 0.16 mm/kN and show why the toe response depends on steering assistance and test conditions.
+The yaw magnitude is within [DYNATUNE's suggested lateral toe range](https://www.dynatune-xl.com/uploads/1/2/6/7/12673370/dynatune-xl_10_step_suspension_design_1.pdf#page=8).
+Both are general references. The mode is a sensitivity test only.
+
 ## Against free bodies on joints (`physics/multibody-check`, 2026-12-27)
 
 `tests/validation_multibody.rs`: the car against itself in maximal coordinates (`tests/joints`): each wheel carrier a free

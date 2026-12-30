@@ -23,6 +23,7 @@
 //! needs cubic rack interpolation and the camber rate uses Hermite in travel. Axes are renormalised.
 
 mod multilink;
+pub(crate) use multilink::constraint_row;
 pub use multilink::MultiLinkPoints;
 
 use crate::turn::about;

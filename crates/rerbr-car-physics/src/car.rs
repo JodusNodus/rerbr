@@ -9,6 +9,7 @@
 
 use crate::aero::Aero;
 use crate::air::{Air, AMBIENT_C};
+use crate::compliance::{Axle, Deflection, Load};
 use crate::damage::Effects;
 use crate::defaults;
 use crate::driveline::{DriveState, Driveline};
@@ -188,7 +189,7 @@ pub struct StrutRead {
 /// car drove on from.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Resets {
-    /// A hub's travel, put back at its init place.
+    /// A hub’s travel or bushing deflection, put back at its initial position.
     pub hubs: u32,
     /// A tyre's deflection or heat.
     pub tyres: u32,
@@ -215,6 +216,7 @@ pub struct Car {
     /// The whole car's centre of gravity (the spec's), what the body reads report.
     cg_total_iso: Vec3,
     corners: [Corner; 4],
+    pub(crate) bushings: [Option<Box<Axle>>; 2],
     /// The anti-roll bars' rates per axle (front, rear), N per metre of element-travel difference
     /// between the axle's two corners along their struts.
     anti_roll_bars: [f32; 2],
@@ -382,12 +384,18 @@ impl Car {
         &self.corners[corner].kin
     }
 
+    /// Static K&C test at design height. Apply increments about each hub of the axle in ISO
+    /// coordinates, with rack and spring held. Leaves the running car untouched.
+    pub fn bushing_response(&self, axle: usize, loads: [Load; 2]) -> [Deflection; 2] {
+        self.bushings[axle].as_ref().map_or_else(Default::default, |b| b.static_response(loads))
+    }
+
     /// Corner `corner`'s pose at its present element travel and the present rack (the second argument of its
     /// kinematics as the step reads it): where the wheel's centre, spin axis and `J` are now (for reports; at rest, the
     /// ride the springs hold).
     pub fn corner_pose(&self, corner: usize) -> crate::kinematics::Pose {
         let arg = self.kin_arg(corner, self.rack, |j| self.wheels[j].travel);
-        self.corners[corner].kin.at(self.wheels[corner].travel, arg)
+        self.corners[corner].pose(self.wheels[corner].travel, arg)
     }
 
     /// Corner `corner`'s travel now, m from the init pose (positive compression; for reports): the first argument of its
@@ -535,13 +543,13 @@ impl Car {
         let omega = r * self.ang_vel;
         std::array::from_fn(|i| {
             let (c, w) = (&self.corners[i], &self.wheels[i]);
-            let pose = c.kin.at(w.travel, self.kin_arg(i, self.rack, |j| self.wheels[j].travel));
+            let pose = self.corner_pose(i);
             let arm = r * (pose.centre + w.give - self.cg_iso);
             let [x, y, z, a, b, n] = w.ground;
             WheelDisc {
                 centre: (self.pos_cg + arm.as_dvec3()).as_vec3().to_array(),
                 axle: (r * pose.spin_axis).to_array(),
-                velocity: (self.vel_cg + omega.cross(arm) + r * pose.j * w.rate).to_array(),
+                velocity: (self.vel_cg + omega.cross(arm) + r * pose.j * w.rate + r * c.hub_motion()).to_array(),
                 radius: c.radius,
                 half_width: 0.5 * c.width,
                 ground: (w.ground != [0.0; 6]).then_some(([x, y, z], [a, b, n])),
@@ -702,6 +710,7 @@ impl Car {
             cg_iso,
             cg_total_iso: cg_iso,
             corners,
+            bushings: [None, None],
             anti_roll_bars,
             driveline,
             drive_state: DriveState::new(engine_model, peak_power),
@@ -905,9 +914,15 @@ impl Car {
             for i in 0..4 {
                 let (c, o) = (&self.corners[i], i ^ 1);
                 let arg = self.kin_arg(i, rack, |j| q[j]);
-                let pose = c.kin.at(q[i], arg);
+                let pose = c.pose(q[i], arg);
                 let over = pose.over_other();
-                let arm = rotation * (pose.centre - self.cg_iso);
+                // The implicit mount step ends at pose.centre. Follow its motion through
+                // the hub substeps so the tyre gap and damping see the same velocity.
+                let mut centre = pose.centre - self.cg_iso;
+                if let Some(b) = &c.bushing {
+                    centre += (elapsed - dt) * b.velocity.translation;
+                }
+                let arm = rotation * centre;
                 let j = rotation * pose.j;
                 let j_over = rotation * over.j;
                 let element = mix(c.spring_base, springs[i], springs[o]) + bars[i];
@@ -921,7 +936,7 @@ impl Car {
                     let gap = plane.normal.dot(arm + drift - plane.point);
                     let deflection = c.radius - gap;
                     if deflection > 0.0 {
-                        let v = self.vel_cg + omega.cross(arm) + j * qd[i] + j_over * qd[o];
+                        let v = self.vel_cg + omega.cross(arm) + j * qd[i] + j_over * qd[o] + rotation * c.hub_motion();
                         let vertical = self.tyres[i].vertical_force(deflection, c.radius)
                             - rim_bend(&*self.tyres[i], &mut self.wheels[i].squeezed, deflection, c.radius)
                             - self.tyre_damping[i] * plane.normal.dot(v);
@@ -958,7 +973,7 @@ impl Car {
                         continue;
                     }
                     touched = true;
-                    let v = self.vel_cg + omega.cross(centre) + j * qd[i] + j_over * qd[o];
+                    let v = self.vel_cg + omega.cross(centre) + j * qd[i] + j_over * qd[o] + rotation * c.hub_motion();
                     let toward = -at.normal.dot(v);
                     let mut force = (self.tyres[i].vertical_force(at.deflection, c.radius)
                         + self.tyre_damping[i] * toward)
@@ -982,7 +997,10 @@ impl Car {
                         sums[i].pinch = sums[i].pinch.max(self.tyres[i].pinch(at.deflection, c.radius, brought));
                     }
                     let lever = at.point - drift - centre;
-                    let spin = axle * (c.side * self.wheels[i].spin);
+                    let mut spin = axle * (c.side * self.wheels[i].spin);
+                    if let Some(b) = &c.bushing {
+                        spin += rotation * b.wheel_turn(pose.spin_axis);
+                    }
                     let slip = v + spin.cross(lever);
                     let slip = slip - at.normal * slip.dot(at.normal);
                     let at_rim = c.wheel_inertia / lever.length_squared().max(0.01);
@@ -1004,11 +1022,18 @@ impl Car {
                 }
                 if s == 0 {
                     sums[i].opening = pose.j * qd[i] + over.j * qd[o];
+                    if let Some(b) = &c.bushing {
+                        sums[i].opening += b.opening;
+                    }
                 }
                 let a_point = self.acc
                     + self.alpha_world.cross(arm)
                     + omega.cross(omega.cross(arm) + 2.0 * j * qd[i] + 2.0 * j_over * qd[o]);
-                let field = Vec3::Z * defaults::GRAVITY + a_point;
+                let mut field = Vec3::Z * defaults::GRAVITY + a_point;
+                if let Some(b) = &c.bushing {
+                    field += rotation * ((b.velocity.translation - b.opening) / dt)
+                        + omega.cross(rotation * (b.velocity.translation + b.opening));
+                }
                 force[i] = push - element + -c.unsprung_mass * field.dot(j);
                 mass[i] = c.unsprung_mass * j.length_squared().max(1e-3);
                 dragged[o] -= c.unsprung_mass * field.dot(j_over);
@@ -1072,7 +1097,7 @@ impl Car {
     fn wheel_pose(&self, i: usize) -> WheelPose {
         let c = &self.corners[i];
         let w = &self.wheels[i];
-        let pose = c.kin.at(w.travel, self.kin_arg(i, self.rack, |j| self.wheels[j].travel));
+        let pose = self.corner_pose(i);
         // Orientation: the wheel frame (rolling, left = the axle pointing left, up), rolled by the roll angle about
         // its left axis, axes expressed in the contract's body frame.
         let left = pose.spin_axis * c.side;
@@ -1125,7 +1150,11 @@ impl CarPhysics for Car {
         self.ang_vel = Vec3::ZERO;
         self.rack = 0.0;
         self.drive_state.place(self.driveline.idle_rad_s);
+        for b in self.bushings.iter_mut().flatten() {
+            b.reset();
+        }
         for i in 0..4 {
+            self.corners[i].bushing = None;
             self.wheels[i] = WheelState { travel: 0.0, loaded_radius: self.corners[i].radius, ..Default::default() };
             self.tyres[i].reset();
         }
@@ -1232,7 +1261,7 @@ impl CarPhysics for Car {
     }
 }
 
-fn matrix(q: DQuat) -> Mat3 {
+pub(crate) fn matrix(q: DQuat) -> Mat3 {
     DMat3::from_quat(q).as_mat3()
 }
 

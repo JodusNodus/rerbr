@@ -9,6 +9,7 @@ own project scores its models. Method, results and what they mean: notes/gt86-re
     python3 harness/gt86_replay.py                          # needs numpy and duckdb
     python3 harness/gt86_replay.py --set grip=0.9 --set mass=1400
     python3 harness/gt86_replay.py --sweep                  # each unknown to both ends of its range
+    scripts/heavy.sh python3 harness/gt86_replay.py --bushing-trial  # same logs with and without front bushings
 """
 import argparse
 import json
@@ -47,8 +48,8 @@ VALUES = {
     "lock_power": (0.30, 0.0, 0.6),  # G: the road car's Torsen or a plate type; the log says a limited slip
     "damping": (0.6, 0.35, 0.9),  # of critical, G
     "grip": (1.0, 0.9, 1.1),  # G: tyre and road together, over the catalogue's rally-tarmac-dry on the checks' flat plane
-    # deg of road wheel per kN of the front axle's side force. The physical car has none, so none here; 0.15 is what
-    # doi.org/10.3390/wevj17120668 (section 2.5) takes as typical of a small strut car.
+    # Replay-only steering loss in deg of road wheel per kN of front axle side force. Zero for the bushing trial.
+    # doi.org/10.3390/wevj17120668 (section 2.5) takes 0.15 as typical of a small strut car.
     "compliance": (0.0, 0.05, 0.15),
 }
 RADIUS = 0.2159 + 0.255 * 0.40  # 255/40 R17, stated by the owner (S)
@@ -142,7 +143,7 @@ def roll_stiffness(p):
     return elastic / roll, front / total
 
 
-def car(p):
+def car(p, *, bushings=False):
     """The car spec of the values `p`, `VALUES`' and `FIXED`'s names."""
     stiffness, _ = roll_stiffness(p)
     strut, corners, axles = p["front"] == "strut", [], []
@@ -179,7 +180,7 @@ def car(p):
         suspension.append(s)
     wishbones = lambda a, rc: {"kind": "double_wishbone", "track": track[a], "hardpoints_origin": [(1 - a) * wheelbase, 0.0, 0.0],
                                "hardpoints": wishbone_points(track[a] / 2, rc)}
-    return {
+    spec = {
         "version": 5, "name": p["name"], "source": "guess", "mass": p["mass"],
         "inertia": [*p["roll_pitch_inertia"], p["yaw_inertia"]],
         "cg": [p["front_share"] * wheelbase, 0.0, p["cg_height"] + p["mass"] * G / 4 / p["tyre_rate"]],
@@ -198,6 +199,14 @@ def car(p):
         "tyres": [t | {"spin_inertia": 1.15, "vertical_stiffness": p["tyre_rate"]} for t in tyres],
         "axle_geometry": [{"kind": "strut", "track": track[0]} if strut else wishbones(0, p["rc_front"]), wishbones(1, p["rc_rear"])],
     }
+    if bushings:
+        # Guess for a sensitivity test. At equal loads, ignoring moments, 0.5 mm/kN and -0.10 deg/kN
+        # per wheel give the earlier 0.05 deg/kN axle trial's steer loss. No GT86 bush measurements.
+        spec["axle_geometry"][0]["bushings"] = {
+            "model": "wheel", "time_constant": 0.02,
+            "modes": [{"translation": [0, 1, 0], "rotation": [0, 0, -3.4906585], "stiffness": 2e6}],
+        }
+    return spec
 
 
 def values(changes):
@@ -360,11 +369,11 @@ def run(logs, changes):
     return drive(logs, values(changes))
 
 
-def drive(logs, p, **options):
+def drive(logs, p, *, bushings=False, **options):
     given = math.radians(p["compliance"] * p["steering_ratio"]) / 1000
     with tempfile.TemporaryDirectory() as folder:
         spec = Path(folder) / "car.json"
-        spec.write_text(json.dumps(car(p)))
+        spec.write_text(json.dumps(car(p, bushings=bushings)))
         with ThreadPoolExecutor(os.cpu_count()) as pool:
             return list(pool.map(lambda s: replay(
                 s, spec, folder, grip=p["grip"], compliance=given, **options, **s.get("conditions", {})), logs))
@@ -379,23 +388,63 @@ def main():
     a.add_argument("--least-grip", type=float, default=1.2)
     a.add_argument("--every", type=int, default=1, help="every nth session")
     a.add_argument("--sweep", action="store_true")
+    a.add_argument("--bushing-trial", action="store_true", help="compare rigid and compliant front mounts on the same turns")
     a.add_argument("--spec", action="store_true", help="print the car and stop")
     o = a.parse_args()
     changes = {k: float(v) for k, v in (x.split("=") for x in o.set)}
+    if o.bushing_trial and (o.sweep or changes.get("compliance")):
+        a.error("--bushing-trial requires zero replay steering loss and a fixed set of car parameters")
     if o.spec:
-        return print(json.dumps(car(values(changes)), indent=1))
+        return print(json.dumps(car(values(changes), bushings=o.bushing_trial), indent=1))
     logs = sessions(o.logs, o.first, o.last, o.least_grip)[:: o.every]
     scale = np.median(np.concatenate([s["turned"] for s in logs]))
     for s in logs:
         s["yaw"] = s["gyro"] / scale
     print(f"{len(logs)} sessions, {len({s['id'][:10] for s in logs})} days; gyro scale {scale:.4f} from "
           f"{sum(len(s['turned']) for s in logs)} laps")
+    if o.bushing_trial:
+        return bushing_trial(logs, changes)
     report(logs, changes)
     if o.sweep:
         for name, (_, low, high) in VALUES.items():
             for x in (low, high):
                 e = score(logs, [p["yaw_rate"] for p in run(logs, changes | {name: x})])
                 print(f"{name:16s} {x:>9g}  medium {e['medium'][0]:6.2f}  near limit {e['near limit'][0]:6.2f}  all but slides {e['all but slides'][0]:6.2f}")
+
+
+def stops(out):
+    return tuple(sum(int(np.sum(p["stopped"] == k)) for p in out) for k in (2, 3))
+
+
+def bushing_trial(logs, changes):
+    """Keep the steering input unchanged. The front axle's compliance is the only difference."""
+    params = values(changes | {"compliance": 0.0})
+    results = []
+    for bushings in (False, True):
+        out = drive(logs, params, bushings=bushings)
+        yaw = [p["yaw_rate"] for p in out]
+        # A long session can dominate the pooled error. Compare matched days as well.
+        days = {}
+        for s, y in zip(logs, yaw):
+            days.setdefault(s["id"][:10], []).append((s, y))
+        daily = [score(*zip(*day)) for day in days.values()]
+        results.append((score(logs, yaw), balance(logs, yaw, [p["lat_g"] for p in out]), stops(out), daily))
+    (rigid, base, stops_a, days_a), (elastic, trial, stops_b, days_b) = results
+    if not rigid:
+        raise SystemExit("No turns to compare in the selected logs.")
+    if rigid == elastic:
+        raise SystemExit("Identical yaw errors in both runs. Check that the release replay supports bushings.")
+    print(f"{'yaw error, %':18s} {'turns':>6s} {'rigid':>9s} {'bushings':>9s} {'change, pp':>11s}  days improved")
+    for kind, (error, count) in rigid.items():
+        other = elastic[kind][0]
+        better = [b[kind][0] < a[kind][0] for a, b in zip(days_a, days_b) if kind in a]
+        print(f"{kind:18s} {count:6d} {error:9.2f} {other:9.2f} {other - error:+11.2f}  {sum(better)}/{len(better)}")
+    print(f"spins / speed losses    rigid {stops_a[0]} / {stops_a[1]}    bushings {stops_b[0]} / {stops_b[1]}")
+    real = balance(logs, [s["yaw"] for s in logs], [s["lat"] for s in logs])
+    print(f"{'extra steer, deg':18s} {'real':>6s} {'rigid':>9s} {'bushings':>9s}")
+    for g in real:
+        if g in base and g in trial:
+            print(f"{g:>4.1f} g             {real[g][0]:6.1f} {base[g][0]:9.1f} {trial[g][0]:9.1f}")
 
 
 def report(logs, changes):
@@ -412,7 +461,7 @@ def report(logs, changes):
     lags = {lag: score(logs, [shifted(y, lag) for y in yaw])["all but slides"][0] for lag in range(-10, 11, 2)}
     best = min(lags, key=lags.get)
     print(f"best clock: the car {-best * 20} ms ahead of the log, {lags[best]:.2f} %")
-    spun, off = (sum(int(np.sum(p["stopped"] == k)) for p in out) for k in (2, 3))
+    spun, off = stops(out)
     print(f"spun {spun} times, fell off the log's speed {off} times")
     ours, real = balance(logs, yaw, [p["lat_g"] for p in out]), balance(logs, [s["yaw"] for s in logs], [s["lat"] for s in logs])
     print("steering past the geometric angle at steady g, deg of wheel: " + "  ".join(

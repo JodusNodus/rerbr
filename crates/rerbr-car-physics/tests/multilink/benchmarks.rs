@@ -3,8 +3,10 @@
 
 use crate::joints::{Frame, Hub, Joint, Part};
 use crate::validation_support::roll_centre_at;
-use glam::DVec3;
+use glam::{DVec3, Vec3};
+use rbr_car_spec::parts::{Bushings, SuspensionKind};
 use rbr_car_spec::{car::Car as SpecCar, TrackRod};
+use rerbr_car_physics::compliance::Load;
 use rerbr_car_physics::kinematics::{Kinematics, MultiLinkPoints, Pose};
 
 /// Rod ends in mm relative to the design wheel centre, ISO. Absolute position cancels from the linkage.
@@ -17,17 +19,22 @@ fn points(ends: [[[f64; 3]; 2]; 5]) -> MultiLinkPoints {
     }
 }
 
-/// Knapczyk & Maniowski, Table A1, rods 1, 2, 4, 5, 3. Figure 5a plots inward travel
-/// positive by our reading. Take the midpoint of the two measurement traces, including their spread in the tolerance.
-#[test]
-fn the_unloaded_wheel_follows_the_bounce_rig_through_droop_and_bump() {
-    let p = points([
+/// Knapczyk & Maniowski, Table A1, rods 1, 2, 4, 5, 3.
+fn rig() -> MultiLinkPoints {
+    points([
         [[-103.2, -490.6, -65.6], [-47.8, -50.1, -87.9]],
         [[309.3, -204.6, -49.6], [34.9, -77.3, -133.8]],
         [[205.8, -269.6, 95.4], [76.9, -59.7, 85.9]],
         [[-1.7, -349.6, 118.4], [6.3, -52.2, 119.9]],
         [[200.8, -283.6, -11.6], [139.1, -47.4, -42.1]],
-    ]);
+    ])
+}
+
+/// Figure 5a plots inward travel positive by our reading. Take the midpoint of the two measurement
+/// traces, including their spread in the tolerance.
+#[test]
+fn the_unloaded_wheel_follows_the_bounce_rig_through_droop_and_bump() {
+    let p = rig();
     let k = Kinematics::multi_link(p, (-0.08, 0.12), 0.0, false).unwrap();
     assert_eq!(k.extrapolated, 0);
     let mut peak = 0.0f32;
@@ -38,6 +45,71 @@ fn the_unloaded_wheel_follows_the_bounce_rig_through_droop_and_bump() {
         peak = peak.max((inward - measured).abs());
     }
     assert!(peak < 2.0, "largest bounce-curve error {peak} mm");
+}
+
+/// At fixed travel the five rods and one vertical support must balance a braking wrench.
+/// Fig. 5b measures hub x with the assembled rig loaded at the patch. Its travel constraint
+/// is unspecified, so report the discrepancy separately from the equilibrium check.
+/// <https://journals.pan.pl/Content/104295/PDF/02_paper.pdf#page=9>
+#[test]
+fn five_bushings_balance_the_braking_load_at_fixed_travel() {
+    let p = rig();
+    let mut spec = crate::common::synthetic();
+    fit_links(&mut spec, 0, p);
+    // Fig. 7 baseline C0, read from the bars in kN/mm and reordered as in rig(). Each rate
+    // represents the whole rod in extension. Isotropic inner springs give that axial rate.
+    let rates = [3.3e6, 1.0e6, 1.75e6, 1.75e6, 2.5e6];
+    spec.axle_geometry[0].bushings = Some(Bushings::Links {
+        time_constant: 0.02, // Guessed, unused for a static load.
+        stiffness: rates.map(|k| [k; 3]),
+    });
+    let car = rerbr_car_physics::build(&spec).unwrap();
+    // Table 1, M1. Use both signs at the patch to cancel the rig's unknown zero offset.
+    let patch = -0.31 * Vec3::Z;
+    let [back, forward] = [-1000.0, 1000.0].map(|fx| {
+        let force = Vec3::X * fx;
+        let load = Load { force, moment: patch.cross(force) };
+        car.bushing_response(0, [load, Load::default()])[0]
+    });
+    let slope = (forward.translation.x - back.translation.x) * 1000.0 / 2.0;
+    // The dotted measurement traces read roughly −5 and +2 mm at ±1 kN. The circles
+    // show the paper's simulation. Only wheel-centre displacement is plotted.
+    let patch_x = (back.translation + back.rotation.cross(patch)).x;
+    // How much could allowing spring travel account for? Add the rigid travel direction
+    // under the same wrench by virtual work. Estimate wheel rate from the paper's 1.3 Hz
+    // ride mode and 450 kg sprung quarter mass (Fig. 6 and Table A2). The rig rate is unknown.
+    let pose = Kinematics::multi_link(p, (-0.08, 0.12), 0.0, false).unwrap().at(0.0, 0.0);
+    let wheel_rate = 450.0 * (1.3 * std::f32::consts::TAU).powi(2);
+    let travel = (-1000.0 * pose.j.x + 310.0 * pose.spin_turn) / wheel_rate;
+    let released = slope - 1000.0 * pose.j.x * travel;
+    eprintln!(
+        "Fig. 5b hub x secant over ±1 kN, measured roughly +3 to +4 mm/kN, fixed travel {slope:+.3} mm/kN, \
+         estimated free travel {released:+.3} mm/kN. At −1 kN hub {:+.3} mm, patch {:+.3} mm.",
+        back.translation.x * 1000.0,
+        patch_x * 1000.0
+    );
+    assert!(patch_x < 0.0, "the loaded point must yield in the direction of the applied force");
+
+    // Recover rod tensions from the displaced ends. Only a vertical reaction at the first lower
+    // joint can remain, so the net moment about that joint must vanish.
+    let seat = p.links[0][1];
+    let brake = Load { force: -1000.0 * Vec3::X, moment: 310.0 * Vec3::Y };
+    let combined = Load { force: Vec3::new(3200.0, -1350.0, 742.0), moment: Vec3::new(-300.0, 75.0, 52.3) };
+    for load in [brake, combined] {
+        let d = car.bushing_response(0, [load, Load::default()])[0];
+        let moved = |end: DVec3| d.translation.as_dvec3() + d.rotation.as_dvec3().cross(end);
+        assert!(moved(seat).z.abs() < 1e-8);
+        let mut force = load.force.as_dvec3();
+        let mut moment = load.moment.as_dvec3() - seat.cross(force);
+        for ([inner, outer], k) in p.links.into_iter().zip(rates) {
+            let n = (outer - inner).normalize();
+            let pull = -n * (k * moved(outer).dot(n));
+            force += pull;
+            moment += (outer - seat).cross(pull);
+        }
+        assert!(force.truncate().length() < 0.01, "unbalanced force {force} N");
+        assert!(moment.length() < 0.001, "unbalanced moment {moment} Nm");
+    }
 }
 
 fn rear() -> MultiLinkPoints {
@@ -189,20 +261,25 @@ fn audi_steering_leverage_through_travel_and_lock() {
     assert!(gain < 0.0075 && angle < 0.01 && offset < 0.01 && work < 0.01);
 }
 
+/// Translate hub-relative measurements onto a synthetic axle.
+fn fit_links(spec: &mut SpecCar, axle: usize, p: MultiLinkPoints) {
+    let g = &mut spec.axle_geometry[axle];
+    g.kind = Some(SuspensionKind::MultiLink);
+    let half_track = spec.suspension[2 * axle].at_init.as_ref().unwrap().hub[1];
+    g.track = Some(2.0 * half_track);
+    g.hardpoints_origin = Some([0.0, 0.0, -0.12]);
+    let x = if axle == 0 { spec.wheelbase.unwrap() } else { 0.0 };
+    let centre = DVec3::new(x, half_track, spec.tyre_radius.unwrap());
+    g.wheel_links =
+        Some(p.links.map(|[a, b]| TrackRod { inner: (centre + a).to_array(), outer: (centre + b).to_array() }));
+}
+
 /// Exercise a rack behind the axle and the published joint offsets through the car builder and the
 /// force calculation. Only the links are from the studies. Both sides use the test car's neutral alignment.
 pub(crate) fn with_published_links() -> SpecCar {
     let mut spec = crate::common::synthetic();
     for (axle, p) in [audi(), rear()].into_iter().enumerate() {
-        let g = &mut spec.axle_geometry[axle];
-        g.kind = Some(rbr_car_spec::parts::SuspensionKind::MultiLink);
-        let half_track = spec.suspension[2 * axle].at_init.as_ref().unwrap().hub[1];
-        g.track = Some(2.0 * half_track);
-        g.hardpoints_origin = Some([0.0, 0.0, -0.12]);
-        let x = if axle == 0 { spec.wheelbase.unwrap() } else { 0.0 };
-        let centre = DVec3::new(x, half_track, spec.tyre_radius.unwrap());
-        g.wheel_links =
-            Some(p.links.map(|[a, b]| TrackRod { inner: (centre + a).to_array(), outer: (centre + b).to_array() }));
+        fit_links(&mut spec, axle, p);
     }
     spec
 }

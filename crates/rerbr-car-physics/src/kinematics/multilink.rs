@@ -33,24 +33,27 @@ struct Linkage {
     steered: bool,
 }
 
+/// A point offset by `r` from the hub must move `miss` along `n`. Its displacement under a small
+/// hub translation and rotation is `v + w × r`, whether a rod moves with the rack or its bush gives.
+pub(crate) fn constraint_row(r: DVec3, n: DVec3, miss: f64) -> [f64; 7] {
+    let w = r.cross(n);
+    [n.x, n.y, n.z, w.x, w.y, w.z, miss]
+}
+
 impl Linkage {
     /// Close all five links, holding the upright point at offset `seat` from its centre at the given height.
     /// Each row gives the change in length for a small translation and turn about the wheel centre.
     fn place(&self, mut pose: Upright, rack: f64, seat: DVec3, height: f64) -> Option<(Upright, [[f64; 7]; 6])> {
         for _ in 0..20 {
-            let row = |r: DVec3, n: DVec3, miss: f64| {
-                let w = r.cross(n);
-                [n.x, n.y, n.z, w.x, w.y, w.z, miss]
-            };
             let mut rows = [[0.0; 7]; 6];
             for (i, [inner, outer]) in self.points.links.iter().copied().enumerate() {
                 let r = pose.turn * (outer - self.points.centre);
                 let body = if i == 4 { inner + DVec3::Y * rack } else { inner };
                 let link = pose.centre + r - body;
-                rows[i] = row(r, link.try_normalize()?, self.lengths[i] - link.length());
+                rows[i] = constraint_row(r, link.try_normalize()?, self.lengths[i] - link.length());
             }
             let r = pose.turn * seat;
-            rows[5] = row(r, DVec3::Z, height - (pose.centre.z + r.z));
+            rows[5] = constraint_row(r, DVec3::Z, height - (pose.centre.z + r.z));
             if rows.iter().all(|row| row[6].abs() < 1e-13) {
                 return Some((pose, rows));
             }

@@ -184,7 +184,7 @@ fn build_parts(spec: &SpecCar, body: &Frame, masses: [f64; 4]) -> Vec<Built> {
                 Built { part, wheels: vec![i], count: Count::Line { start, rate: -ratio.unwrap_or(own) / own } }
             }
             SuspensionKind::DoubleWishbone | SuspensionKind::MultiLink => {
-                let links = g.wheel_links.unwrap_or_else(|| crate::multilink::on_arms(g));
+                let links = g.wheel_links.or_else(|| g.wishbone_links()).unwrap();
                 let joints = links[..4].iter().map(|l| Joint::Rod { body: at(l.inner), part: at(l.outer) }).collect();
                 let rest = rest(side);
                 let free = on_rack(

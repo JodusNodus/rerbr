@@ -292,7 +292,9 @@ cars, no rally figure).
 - A MacPherson strut is solved as a linkage from its points (lower arm, strut slide, tie rod), so camber gain, roll
   centre, bump steer and Ackermann follow from geometry. Double wishbones and [multilinks](physical-car.md#multilink) use their
   own links. The [five-link checks](physical-car-validation.md#published-five-link-suspensions) cover unloaded
-  wheel motion and steering geometry. Spring location is a guess and the rigid joints omit compliance steer.
+  wheel motion and steering geometry. Spring location is a guess. [Experimental bushings](physical-car.md#suspension-bushings)
+  add load-dependent wheel motion only where supplied. Two wishbone simulations agree with the static slopes.
+  The loaded five-link rig still shows more recession than the model with estimated spring travel.
   A car without points gets vertical travel and parallel
   steer. A swing axle and a semi-trailing arm turn about the line of their joints. A twist beam is a trailing-arm
   pair with a torsional rate in the anti-roll bar. A live rear axle is one rigid
@@ -329,8 +331,8 @@ Golf II has 2-3 deg/g, so the car is not contradicted; the simple theory is.
 form factor 0.6. Evidence and confidence per value in `notes/vehicle-dynamics-evidence.md`.
 
 **Steering:** a rack with an arm of 0.08 m where the car has no geometry. Real arms are 0.13-0.15 m on longer racks;
-the lock angle is what is kept. No column friction, compliance or assist; what the missing compliance costs below 0.8 g is
-in [gt86-replay.md](gt86-replay.md). Force feedback is computed from the tyre
+the lock angle is what is kept. The column itself has no friction, compliance or assist. The [GT86 comparison](gt86-replay.md#front-bushing-trial)
+separates steering input loss from a guessed front suspension response. Force feedback is computed from the tyre
 forces; the wheels' gyroscopic moment and the drive shafts' are not small (`notes/physical-car-validation.md`, "Against
 free bodies on joints"). Both were tried in it and removed
 (`notes/physical-car.md`, "Force feedback").

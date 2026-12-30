@@ -54,6 +54,8 @@ pub(crate) fn mix(spread: f32, own: f32, other: f32) -> f32 {
 pub struct Corner {
     /// The wheel's path and axes over the element travel and the rack.
     pub kin: Kinematics,
+    /// Elastic motion relative to the linkage, where the spec gives bushing data.
+    pub bushing: Option<crate::compliance::Motion>,
     /// +1 left, -1 right.
     pub side: f32,
     pub front: bool,
@@ -106,6 +108,16 @@ pub struct Corner {
 }
 
 impl Corner {
+    /// The table stays rigid. All wheel geometry reads in a step include the same mount motion.
+    pub fn pose(&self, travel: f32, rack: f32) -> Pose {
+        let p = self.kin.at(travel, rack);
+        self.bushing.as_ref().map_or(p, |b| b.apply(p))
+    }
+
+    pub(crate) fn hub_motion(&self) -> Vec3 {
+        self.bushing.as_ref().map_or(Vec3::ZERO, |b| b.velocity.translation)
+    }
+
     /// Element travel (positive compression, from the init pose) at the droop end of the clamp.
     pub fn travel_min(&self) -> f32 {
         -(self.droop_stop_rel_rest + TRAVEL_HIGH_MARGIN)
@@ -336,7 +348,7 @@ pub fn cast(
     let arm = |p: Vec3| *r * (p - cg_iso);
     let up_world = *r * Vec3::Z;
     let [q_min, q_max] = corner.wheel_travel();
-    let (high, low) = (arm(corner.kin.at(q_max, rack).centre), arm(corner.kin.at(q_min, rack).centre));
+    let (high, low) = (arm(corner.pose(q_max, rack).centre), arm(corner.pose(q_min, rack).centre));
     let origin = high + up_world * 0.10;
     let len = 0.10 + (high - low).dot(up_world).max(0.0) + loaded_radius + 0.05;
     let down = (-up_world).to_array();
@@ -350,7 +362,7 @@ pub fn cast(
         // under it. NGP's probe casts three rays, the hub's and the carcass's two edges
         // (the hub moved along the axle by half the carcass width), and with no centre hit takes the edges' contact:
         // the mean of the two where both hit, the one where one does (`wheel::layout::probe::ground_probe`).
-        let axle = *r * corner.kin.at(q_max, rack).spin_axis;
+        let axle = *r * corner.pose(q_max, rack).spin_axis;
         let reach = axle * (0.5 * corner.width);
         let (minus, plus) = (ray(origin - reach), ray(origin + reach));
         let mean = |a: GroundHit, b: GroundHit| {
@@ -386,7 +398,7 @@ pub fn assemble(
         Some(h) if on_ground => Vec3::from_array(h.normal).normalize(),
         _ => *r * Vec3::Z,
     };
-    let pose = corner.kin.at(travel, rack);
+    let pose = corner.pose(travel, rack);
     let centre_world = pos_cg + *r * (pose.centre - cg_iso);
     let j_world = *r * pose.j;
     let j_contact = contact_path(&pose, *r, j_world, normal, loaded_radius);
@@ -423,7 +435,7 @@ pub fn solve_travel(
     let n = Vec3::from_array(h.normal).normalize();
     let point = Vec3::from_array(h.point);
     let g = |q: f32| {
-        let pose = corner.kin.at(q, rack);
+        let pose = corner.pose(q, rack);
         let c = pos_cg + *r * (pose.centre - cg_iso);
         (n.dot(c - point) - loaded_radius, n.dot(*r * pose.j))
     };
