@@ -209,6 +209,9 @@ its programs.
   no built one was at hand to try.
 - What a mod leaves lying about is drawn as the game draws it. Goesselsberg has a block of grass 128 m up in the air near 5 km of its
   second half.
+- Dry grass looks near black in a cloud's shade (Frencq - Widehem, 1 km: `SM_WildGrass02`, 4 % reflectance, stands down the middle of
+  the lane). With every surface given one grey, grass has about the road's light in the sun and a tenth of it in the shade: `own_light`
+  takes a plant's open sky twice, a rule for every stage since 2026-12-21.
 - LivignoTestTrack01 is a circuit; the launcher does not offer it.
 - Tossa's asset names and layout point to WRC Generations as the source. It is a fine stress test and stays out of our published
   pictures.
