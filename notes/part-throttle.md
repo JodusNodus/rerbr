@@ -433,6 +433,10 @@ separate different causes. Both used isolated builds with their own caches.
 
 ## Mechanical throttles
 
+These comparisons use the original `rerbr-cars` `4f8faa7` baseline. At `abac8b7` the source cars
+adopted the Golf's 20° staging, Sierra's 56 mm direct cable and Volvo's estimated drum and rod.
+Their travel curves remain estimates. See [the other six cars](#the-other-six-cars) for the next checks.
+
 - **Early saturation is plausible.** [Khalaf et al., Fig. 2b](https://journal.ump.edu.my/ijame/article/download/5457/2637/32798#page=5)
   measured 904 versus 940 kPa brake mean effective pressure at 50 and 100% opening on a 1.49 L
   Mitsubishi at 2500 rpm, a torque ratio of 96%. Our single cable group gives 99% median (94–99%).
@@ -440,7 +444,7 @@ separate different causes. Both used isolated builds with their own caches.
   74% at 25% opening on a Honda at 2800 rpm in a test and modelling study. The same group gives
   83% (48–90%) at 3000. Neither measures pedal travel on a rally car.
 - **The linkage matters.** The [Golf A-5295, p. 4](https://historicdb.fia.com/sites/default/files/car_attachment/1601060101/homologation_form_number_5295_group_a.pdf#page=4)
-  lists 35 and 52 mm butterflies. Our Golf uses one 1800 mm² inlet. At 20% pedal and 2000 rpm it
+  lists 35 and 52 mm butterflies. The original Golf used one 1800 mm² inlet. At 20% pedal and 2000 rpm it
   makes 84% of full torque. With the combined 3086 mm² area it makes 94% if both open together,
   61% if the secondary waits. At 30% and 4000 rpm the three results are 69, 87 and 36%.
   For the staged trial the primary followed the pedal. The secondary opened linearly from 30, 50
@@ -450,7 +454,7 @@ separate different causes. Both used isolated builds with their own caches.
 - **Nominal bores.** The [Alpine's two Weber 45 DCOEs](https://historicdb.fia.com/sites/default/files/car_attachment/1759327201/homologation_form_number_624_group_4.pdf#page=16)
   agree with four 45 mm butterflies. The [Escort BDG build](https://www.myvintage.be/wp-content/uploads/2016/03/Fiche-technique-Escort.pdf)
   supports 48 mm instead. Neither gives the pedal linkage.
-- **Geometry errors need not point the same way.** All nine ReRBR cars default to 1800 mm² before
+- **Geometry errors need not point the same way.** All nine original cars used 1800 mm² before
   the individual-throttle minimum. On temporary specs set `engine.inlet_area` to the sum of circular
   bore areas in m² and recalibrate. At 30% pedal and 4000 rpm the [Sierra 4×4, 56 mm](https://historicdb.fia.com/sites/default/files/car_attachment/1601033401/homologation_form_number_5414_group_a.pdf#page=4)
   goes from 36 to 63% and the [205 T16 Evo 2, 60.1 mm](https://historicdb.fia.com/sites/default/files/car_attachment/1611151201/homologation_form_number_262_group_b.pdf#page=58)
@@ -705,6 +709,107 @@ with the idle passage held constant in m². First 200 ms torque goes from 57 N·
 50 with only the nominal opening area, 206 with a progressive slide and 253 with a direct
 slide. Full held torque changes by under 0.2 N·m here. A real slide travel curve and
 the blower's pressure ratio are needed to separate these effects.
+
+## The other six cars
+
+Physical 0.1.64 at `6657bd32b`, `rerbr-cars` at `abac8b7`. All results below are experiments
+with [part_load](../crates/rerbr-car-physics/examples/part_load.rs). They leave the cars unchanged.
+
+### Alpine, Escort and Saxo
+
+**Separate the runners before inferring pedal travel from torque.** On the 2001 Saxo,
+[FIA A-5564, 19/01 KS, pp. 109–113](https://historicdb.fia.com/sites/default/files/car_attachment/1601045701/homologation_form_number_5564_group_a.pdf#page=109)
+shows four 47.5 mm plates and separate 34 mm restrictions. The change to one 60 mm plate,
+[22/02 ER, pp. 135–137](https://historicdb.fia.com/sites/default/files/car_attachment/1601045701/homologation_form_number_5564_group_a.pdf#page=135),
+took effect in January 2002. The single inlet fallback misses the earlier layout. The shared
+plenum assumption in `cable_throttle` would also miss the pressure recovery between intake strokes.
+
+At 4000 rpm and 30% pedal the table gives **air mass per cycle as a percentage of full pedal**
+under each flow assumption. Each row keeps the same linkage, calibration and hardware throughout.
+The last two columns span a flat pulse and a half-sine. Neither is a measured valve event.
+
+| Car, plate / throat in mm | Continuous | Draw over 288° | Draw over 180° |
+| --- | ---: | ---: | ---: |
+| Alpine 45 / 38 | 84 | 55–61 | 48–51 |
+| Escort 48 / 42 | 87 | 61–66 | 53–56 |
+| Saxo 47.5 / 34 | 90 | 62–68 | 53–57 |
+
+For [`--runner`](../crates/rerbr-car-physics/examples/part_load/runner.rs) pass the throat/plate
+diameter ratio then the spec. Use the Alpine as supplied. In temporary copies set
+`engine.inlet_area` to π times the squared plate diameter in metres for the four bores on the other
+two. Set only the Saxo's group to Group A7 to select individual throttles. Keep the 2001 ECU idle.
+These [bore and choke choices](#hardware-checks-on-the-nine-rerbr-cars) are better supported
+than the assumed pedal exponent of 1.6.
+
+Use the live orifice and cylinder flow laws, the held exhaust pressure at each pedal and 293.15 K.
+Normalise demand to the same integral at constant pressure. Balance runner mass every 1.5° until
+the cycle repeats. At 30% the pulses reduce the charge fraction at 3000, 4000 and 6000 rpm even
+when runner volume varies from 0.15 to 0.6 times swept volume (table uses 0.3). Adding an upstream
+throat with the plate's discharge coefficient costs under 0.7% of absolute charge through 30%
+pedal but up to 9.5% at full pedal on the Saxo. Real pressure waves, overlap, reversion and fuel
+metering are absent. [Akama et al.](https://global.yamaha-motor.com/jp/design_technology/technical/pdf/all/YMC-TR50_ALL.pdf#page=99)
+give a precedent for resolving valve events on short individual intakes. The direction is worth
+testing with crank-synchronised runner pressure and measured shaft angle. The [historic log fit](#individual-throttles-and-restrictions-in-series)
+can already absorb some of this effect in the linkage. Adding the whole reduction risks counting it twice.
+
+### Fabia and 205
+
+**The Fabia passes the shaft-speed minimum in the power check but exceeds the separate maximum
+earlier in the pull.** The [2021 Škoda manual, pp. 43, 47–48 and 56](https://www.scribd.com/document/695366440/EVO-User-Manual)
+checks full pedal and throttle above 5500 rpm in fourth or fifth in stage mode. Across both entries
+below, the plate is fully open there and the shaft runs at 150–188 thousand rpm, above the 135
+thousand minimum. The ECU pressure and wastegate targets cannot be verified here. All four pulls
+exceed the 190,000 rpm protective threshold for 1.23–2.38 s between 4226 and 5400 engine rpm,
+peaking at 198,317 in fourth. A steady 5000 rpm hold gives 197,459.
+
+Boost and pickup alone cannot set absolute shaft speed. Scale the turbo's design speed by 0.9
+and divide inertia by 0.9². The [compressor](../crates/rbr-engine/src/turbo.rs) sees the same
+normalised speed and the [rotor](../crates/rbr-engine/src/engine.rs) the same energy and losses.
+The sample turbo's 50 ms means differ by under 0.01 N·m and boost by under 1 Pa on a lift and
+pickup. Check real turbo speed alongside boost before changing the rotor or imposing a cap.
+
+**Anti-lag makes the lift itself sensitive to the 10% switch.** After six seconds at full pedal,
+hold the indicated pedal 0.3 s at 5000 rpm, then request 40%. Use `--balance` with history length
+zero and 216 + 144 pedal samples. Means are net crank torque in N·m.
+
+| Fabia lift | During lift | First 200 ms back | Same pickup with the other shaft speed |
+| --- | ---: | ---: | ---: |
+| 9.99%, anti-lag active | −28.9 | 186.6 | 159.2 |
+| 10.01%, inactive | 133.1 | 118.6 | 156.7 |
+
+With anti-lag disabled the two pickups differ by 0.02 N·m. Using 9 and 11% with anti-lag enabled
+still gives 187 and 120 N·m. At 3000 rpm neither arms. [`--shaft`](../crates/rerbr-car-physics/examples/part_load/balance.rs)
+exchanges only shaft speed at pickup, leaving pressures, temperature and controls in their own states.
+This artificial control isolates sensitivity. The rest of the difference depends on more than shaft
+speed. Match lift torque and pickup on one [logged ECU map](#what-a-real-anti-lag-comparison-can-decide).
+
+**On the 205, distinguish the plate from compressor inlet control.** At 4000 rpm after 0.3 s at
+0 vs 15% pedal, shaft speed is 80,245 vs 75,548 rpm and the first 200 ms at full pedal give 279 vs
+272 N·m. Exchange speeds and they give 269 vs 283. Holding a little pedal can therefore cost
+pickup in this model. In a copy set `engine.inlet_area` to π × 0.0601² / 4 m² and retain direct
+travel. Lifting to 15% gives 158 vs 112 N·m during the lift but only 276 vs 272 on full pickup.
+The [E2 regulator](#hardware-checks-on-the-nine-rerbr-cars) is absent from both. [Boudy's patent](https://patents.google.com/patent/US4471616A/en)
+allows pre-rotation even during recovery. Measure shaft speed through a partial lift before choosing
+a linkage from recovery alone.
+
+### Rolling full pedal in the 037
+
+[`--pull`](../crates/rerbr-car-physics/examples/part_load/modulation.rs) uses level dry tarmac,
+the default setup and the car's tyre set, kind 1. Select fourth or fifth at 55 km/h and hold
+60% pedal. At 70 km/h step to full, or first reach 80 and coast back to 70. Tick zero is the
+last sample before the step. Stop at 300 m or 96% of the rev limit. The clutch must stay engaged.
+
+The [037 Evolution 1 chassis 316 test](https://www.lanciarally037.com/corsaprova.htm) reports
+9.5 s and 161.2 km/h from 70 km/h over 300 m in fifth. Both simulated entries give 9.27 s
+and 160.2 km/h at 1129 kg. The test lists a 958 kg car with two seats and a special exhaust.
+Changing only simulated mass to 1038 or 1118 kg to represent one or two 80 kg occupants gives
+9.07 or 9.25 s and 164.9 or 160.7 km/h. Crew and pedal history are unknown. The source also
+supplied the power curve from 4000 to 8250 rpm. The measured 197.08 km/h at 8300 rpm implies
+about 6750 rpm at 160.2 km/h at constant rolling radius and slip. The simulation exits near
+7300 rpm under power. Check gearing, tyre growth and slip before interpreting the time difference.
+The roll-on checks overall acceleration, with limited
+independent evidence for the engine. It cannot validate the [slide downstream of the blower](https://www.lanciarally037.com/corsatecnica.htm).
+Measure slide position and pressure on both sides at partial load before choosing its opening law.
 
 ## Electronic throttle on a road car
 

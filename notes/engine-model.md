@@ -177,7 +177,9 @@ with no compressor flow. Calibration cache version 3 discarded fits from the for
   apply once. All plates share the estimated closed angle, discharge coefficient and pressures.
   Idle and overrun switches still follow the pedal. As with other cables, a turbo gets a spring
   wastegate outside anti-lag. Cache version 4 includes the bores and linkage in the fit and its key.
-  The [Golf and Volvo trials](part-throttle.md#cable-linkage-trials) use temporary specs only.
+  The [cable trials](part-throttle.md#cable-linkage-trials) led to explicit bores and estimated
+  linkages on the source Golf, Sierra and Volvo. [Individual runners, the 037 slide and turbo
+  pickup](part-throttle.md#the-other-six-cars) remain research questions.
 - DBW: plate aim = the pedal table (`ecu::dbw_plate`: the pedal itself to 20 %, two thirds of its slope from there to 60
   % of the plate at 80 % of the pedal, the rest over the last fifth), then the ETB, 30 ms first order and 40 ms full
   travel (guess; [Gorzelic] model the throttle as a 40 ms first-order lag, "taken at 40 msec", an assumption). Race ECUs

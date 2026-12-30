@@ -117,9 +117,74 @@ pub fn survey(d: &Driveline) -> Result<(), String> {
     Ok(())
 }
 
+pub const SHAFT_HEADER: &str = "car,rpm,lift_s,lift,donor,reload,als_before,map_kpa,boost_kpa,shaft_rpm,pickup_nm";
+
+/// Cross the two post-lift states with the two shaft speeds. Swapping only the rotor's
+/// energy tests sensitivity to retained speed, without guessing how a regulator works.
+pub fn shaft(d: &Driveline) -> Result<(), String> {
+    use rbr_engine::engine::{step, Step};
+    let engine = Realistic::new(&d.engine_params);
+    let name = d.engine_params.car.folder.replace('"', r#""""#);
+    if engine.spec().turbo.is_none() {
+        return Err(format!("{name}: need a turbo engine"));
+    }
+    for (rpm, speed) in super::speeds(&engine).filter(|(r, _)| matches!(r, 3000 | 4000 | 5000 | 6000)) {
+        let mut initial = closed_engine(&engine, speed);
+        hold(&mut initial, speed, 1., 6.);
+        for seconds in [0.3, 1.] {
+            for pair in [[0., 0.15], [0.0999, 0.1001]] {
+                let lifts = pair.map(|pedal| {
+                    let mut m = initial.clone();
+                    hold(&mut m, speed, pedal, seconds);
+                    (pedal, *m.state(), m.out().anti_lag)
+                });
+                for (lift, before, als) in lifts {
+                    let (map, boost) = (before.p_im / 1000., before.p_boost / 1000.);
+                    for (donor, other, _) in lifts {
+                        for reload in [0.4, 1.] {
+                            let mut state = before;
+                            state.omega_t = other.omega_t;
+                            let shaft = state.omega_t * RPM;
+                            let input = Step::from_inputs(&inputs(speed, reload));
+                            let ticks = 4 * WINDOW;
+                            let net = (0..ticks).map(|_| step(engine.spec(), &mut state, &input).torque).sum::<f64>()
+                                / ticks as f64;
+                            println!("\"{name}\",{rpm},{seconds},{lift},{donor},{reload},{als},{map:.3},{boost:.3},{shaft:.1},{net:.3}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn matching_boost_and_pickup_does_not_identify_absolute_shaft_speed() {
+        let engine = Realistic::new(&rbr_engine::samples::turbo());
+        let mut scaled = engine.clone();
+        let rotor = scaled.spec_mut().turbo.as_mut().unwrap();
+        // Keep energy at each normalised shaft speed, including on the lift and pickup.
+        let factor = 0.9;
+        rotor.omega_star *= factor;
+        rotor.inertia /= factor * factor;
+        let speed = (5000. / RPM) as f32;
+        let mut a = prepare(&engine, speed, 1.)[0].clone();
+        let mut b = prepare(&scaled, speed, 1.)[0].clone();
+        assert!(a.state().omega_t > b.state().omega_t * 1.05);
+        for pedal in [0.05, 0.4, 1.] {
+            for _ in 0..6 {
+                let x = window(&mut a, speed, &[pedal; WINDOW]);
+                let y = window(&mut b, speed, &[pedal; WINDOW]);
+                assert!((x.net - y.net).abs() < 0.01);
+                assert!((a.state().p_boost - b.state().p_boost).abs() < 1.);
+            }
+        }
+    }
 
     #[test]
     fn closing_discharges_the_manifold_and_reopening_refills_it() {
