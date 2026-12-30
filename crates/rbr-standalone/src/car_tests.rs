@@ -344,11 +344,21 @@ impl Prepared {
     }
 
     /// The same tyres on `race`'s stage: in its air, on its road, started at its tyre temperature and wear.
-    pub(crate) fn on_stage(mut self, race: &crate::boot::Race) -> Prepared {
+    pub(crate) fn on_stage(mut self, race: &crate::boot::Race, dynamic_pressure: bool) -> Prepared {
+        use rerbr_tyre_model::tread::{Inflation, TRIAL_GAS_LIMIT_C};
         let [start, air, road] = [race.tyre_temp, race.air_temp, race.road_temp].map(f64::from);
         if let Prepared::Catalogue(tyres) = &mut self {
             for (tyre, worn) in tyres.iter_mut().zip(race.tyre_wear) {
-                tyre.thermal = tyre.thermal.map(|p| p.on_stage(start, air, road).worn(f64::from(worn)));
+                if let Some(p) = &mut tyre.thermal {
+                    *p = p.on_stage(start, air, road).worn(f64::from(worn));
+                    if dynamic_pressure {
+                        // Keep the spring rated at this wheel's resolved setup pressure.
+                        p.inflation = Inflation::Carcass {
+                            kpa: tyre.pressure_kpa,
+                            reference_c: p.data.reference_c.min(TRIAL_GAS_LIMIT_C),
+                        };
+                    }
+                }
             }
         }
         self

@@ -807,8 +807,8 @@ Progress, timing and the race flow come from the 1.02 loop as for NGP (`CarState
   in the car's axes, each strut's length, spring, damper, bar and whole force (`Car::struts`), disc and tyre temperatures
   in K. Neutral (0), as our car has no such quantity: foot and handbrake pressure, damper fade, disc
   wear, the tyre's sector in contact (the 8 sector words repeat our one tread's skin temperature and
-  wear). The tyre pressure (Pa) is the running pressure each tyre was built at (`corners[w].tyre_pressure`, else the
-  catalogue type's reference, held to its range; `Tyre::pressure`, `Car::tyre_pressures`): cold, it does not rise with the heat; the engine's temperature is the oil's and both coolant fields the coolant's, from the engine heat model (`notes/physical-damage.md` phase 3; the dash's and the sound's water are the coolant's too). Strut force signs (positive resisting compression) are not
+  wear). The current gauge pressure in Pa (`Tyre::pressure`, `Car::tyre_pressures`) includes leaks and the
+  [optional temperature effect](gt86-replay.md#playable-pressure-trial). The engine's temperature is the oil's and both coolant fields the coolant's, from the engine heat model (`notes/physical-damage.md` phase 3; the dash's and the sound's water are the coolant's too). Strut force signs (positive resisting compression) are not
   checked against NGP's. Test: `live::tests::physical_telemetry_packets_carry_the_cars_own_state`.
 - Test: `live::tests::the_physical_car_drives_live_in_place_of_ngp_s` (RSF 504 Fiesta: placement,
   settle, idle → first → throttle → left turn, HUD, yaw and force signs, the 100 kg prop thrown, the restart back at

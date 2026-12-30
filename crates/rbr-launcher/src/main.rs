@@ -463,11 +463,15 @@ fn run() -> Result<(), String> {
         return Ok(());
     }
     if command {
+        use rbr_recording::physics::{pressure_trial, PressureTrial};
         // What Start runs with the saved selection, without starting it: the game's paths, the program, then one
         // argument a line.
         let mut rand = form.rand;
         let args = form.start_args(&mut rand).ok_or_else(|| format!("cannot start: {}", form.status))?;
         form.child_env().iter().for_each(|(key, value)| println!("{key}={}", value.display()));
+        if let Some(trial) = pressure_trial() {
+            println!("{}={}", PressureTrial::ENV, trial.name());
+        }
         println!("{}", form.paths.viewer.display());
         args.iter().for_each(|a| println!("{a}"));
         return Ok(());

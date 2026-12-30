@@ -125,6 +125,8 @@ Model and rules in `rbr_render::hud::model`, sprites in `hud::pace`, layout in `
     (`rbr_recording::car`), which `rbr-standalone` reads from the tyre frames after the step; under `--physics physical` from our tyre (`Car::tread_reports`: the tread's temperature in both fields, the grip factor, the middle of the compound's window, the share of the tread worn; `notes/tyre-catalogue.md` "Tyre wear"). Corolla, gravel,
     track-54_E: 56 °C at the start line, 0.3 % worn by the launch and still 24 s in. Not tried under
     `experimental`.
+  - The [pressure trial](gt86-replay.md#playable-pressure-trial) shows the tyre card automatically on thermal tyres.
+    Its middle row is the current CAR1 gauge pressure in bar. The caption identifies Fixed or Dynamic.
   - `trace`: the pedals and the steering over the last 10 s, at the bottom left (the car's status moves over it), from
     the drive's frames, so a recorded drive and a replay have it too.
   - A g-force part was dropped the day it was added (user decision 2026-11-12: not useful); `g` in a kept `hud_show`

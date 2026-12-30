@@ -170,6 +170,10 @@ pub enum Inflation {
     Carcass { kpa: f64, reference_c: f64 },
 }
 
+/// Experimental upper limit on the gas temperature at which the setup pressure is specified.
+/// A guess from stage sensitivity tests. A hot tread can run well above its carcass.
+pub const TRIAL_GAS_LIMIT_C: f64 = 55.0;
+
 /// A wheel's thermal parameters: the type's data on the tyre's size.
 #[derive(Clone, Copy, Debug)]
 pub struct Params {

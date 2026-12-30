@@ -33,6 +33,22 @@ Wear still matters, and the same tyre can meet hard ground on a mixed stage. Sno
 no simulated tread heat or wear. In a championship, check wear between stages before choosing
 what to replace at service.
 
+## Experimental pressure comparison
+
+Normally the setup gives the running pressure of an intact tyre. To try the temperature effect
+in a development checkout, launch `./dev pressure fixed`, then close the launcher and repeat
+with `./dev pressure dynamic`. Both start Physical. The tyre panel shows tread temperature in °C,
+pressure in bar and wear in percent for each wheel. The front pair is on top.
+
+Try a Volvo 242 or Escort Mk II on Classic Tarmac, or a Fabia R5 evo on Pro Tarmac medium.
+Keep the stage, setup and weather the same. With 35 °C warmers and a 2.00 bar setting,
+Dynamic starts at about 1.82 bar. Compare the first turn, steering corrections and a bumpy
+braking zone. Repeat with 60 °C warmers to start slightly above the setting. The pressure
+follows the slower heating of the tyre carcass. Snow tyres have no temperature model.
+
+Dynamic has separate records, ghosts and replays. Fixed shares them with normal Physical.
+Start normally to leave the trial. The [fill temperature is a guess](../notes/gt86-replay.md#playable-pressure-trial).
+
 ## How much grip?
 
 ![Peak cornering grip for eight tyre and surface pairs. The medium leads on dry asphalt, the full wet on saturated asphalt, the gravel hard on dry gravel and the studded tyre on packed snow. The bands show how uncertain the estimates are.](images/tyre-grip.svg)

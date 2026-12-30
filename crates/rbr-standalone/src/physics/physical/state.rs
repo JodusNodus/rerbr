@@ -243,7 +243,7 @@ impl Physical {
     }
 }
 
-/// The tyre at the pressure it was built with (cold: no rise with heat), and its tread's `report`: zeros for a tyre
+/// The tyre's current gauge pressure including any leak, and its tread's `report`: zeros for a tyre
 /// without a temperature. Its grip follows the tread's temperature alone (the makers' windows are probe readings in the
 /// tread, `tread::Tread::grip_temperature`), where NGP's follows mostly the surface's; `optimum` is the middle of the
 /// compound's window. The wear is the share of the tread's depth worn off, which `grip` leaves out, as NGP's does.

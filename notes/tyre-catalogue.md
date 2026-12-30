@@ -569,6 +569,11 @@ rating as well as the charge. `AtStart` holds the initial pressure, while `Carca
 pressure with absolute carcass temperature at constant volume (atmosphere 101.325 kPa).
 The carcass as gas temperature is an estimate.
 
+The [playable trial](gt86-replay.md#playable-pressure-trial) selects `Carcass` at stage build after
+the player's setup. The assumed gas reference is the lower of the compound reference and a guessed
+55 °C. This retains 30 °C on both wets and 50 °C on Pro tarmac soft. Gas can heat beyond the
+reference. Snow and tyres without thermal data retain their running pressure until a leak.
+
 `Flat` keeps leak progress on the original pressure scale apart from the intact tyre's pressure now.
 Only a leak changes the damage fraction and rolling radius. `Brush` scales the original compound and
 any stated spring from the setup pressure on each change. The soil slip slopes respond only to a leak.

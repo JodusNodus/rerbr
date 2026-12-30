@@ -4,6 +4,7 @@
 
 use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Vec2};
 use rbr_lang::t;
+use rbr_recording::physics::PressureTrial;
 
 use super::dial::{BRAKE, CLUTCH, HANDBRAKE, THROTTLE};
 use super::{caption, DIM, EMPTY, MARGIN, PANEL, RADIUS, TEXT};
@@ -32,10 +33,18 @@ fn card(painter: &Painter, screen: Rect, right: f32, size: Vec2) -> Rect {
 
 /// The tyres' card ([`Part::Tyres`]) left of `dial`, the left edge of what stands at the bottom right.
 pub fn tyres(painter: &Painter, screen: Rect, dial: f32, r: &Readout) {
-    let Some(tyres) = r.state.tyres.filter(|_| r.parts.shows(Part::Tyres)) else { return };
+    let Some(tyres) = r.state.tyres else { return };
+    let trial = r.state.pressure_trial.filter(|_| tyres.iter().any(|tyre| tyre.tread > 0.0));
+    let title = match trial {
+        Some(PressureTrial::Fixed) => t!("ingame.telemetry.pressure_fixed"),
+        Some(PressureTrial::Dynamic) => t!("ingame.telemetry.pressure_dynamic"),
+        None if r.parts.shows(Part::Tyres) => t!("ingame.telemetry.tyres"),
+        None => return,
+    };
     let right = dial.min(screen.max.x - MARGIN + GAP) - GAP;
-    let inner = card(painter, screen, right, TYRES);
-    caption(painter, inner.min - Vec2::new(0.0, TOP / 2.0), Align2::LEFT_CENTER, t!("ingame.telemetry.tyres"));
+    let size = if trial.is_some() { Vec2::new(138.0, 156.0) } else { TYRES };
+    let inner = card(painter, screen, right, size);
+    caption(painter, inner.min - Vec2::new(0.0, TOP / 2.0), Align2::LEFT_CENTER, title);
     let small = Color32::from_white_alpha(215);
     let size = (inner.size() - Vec2::splat(4.0)) / 2.0;
     for (w, tyre) in tyres.iter().enumerate() {
@@ -47,9 +56,14 @@ pub fn tyres(painter: &Painter, screen: Rect, dial: f32, r: &Readout) {
         };
         let to = if view.heat < 0.0 { COLD } else { HOT };
         painter.rect_filled(tile, 4.0, BEST.lerp_to_gamma(to, view.heat.abs()));
-        let (at, text) = (tile.center() - Vec2::new(0.0, 6.5), format!("{:.0}", view.celsius));
+        let (at, text) = (tile.center_top() + Vec2::new(0.0, 14.0), format!("{:.0}", view.celsius));
         painter.text(at, Align2::CENTER_CENTER, text, FontId::new(17.0, semibold()), TEXT);
-        let (at, text) = (tile.center() + Vec2::new(0.0, 10.0), format!("{:.1} %", view.worn));
+        if trial.is_some() {
+            let bar = format!("{:.2}", tyre.pressure / 100_000.0);
+            let at = tile.center() + Vec2::new(0.0, 1.5);
+            painter.text(at, Align2::CENTER_CENTER, bar, FontId::new(14.0, medium()), TEXT);
+        }
+        let (at, text) = (tile.center_bottom() - Vec2::new(0.0, 10.5), format!("{:.1} %", view.worn));
         painter.text(at, Align2::CENTER_CENTER, text, FontId::new(10.5, medium()), small);
     }
 }

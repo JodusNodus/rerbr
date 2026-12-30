@@ -1949,6 +1949,8 @@
     },
     "telemetry": {
       "tyres": "Neumáticos °C",
+      "pressure_fixed": "Fija · °C / bar",
+      "pressure_dynamic": "Dinámica · °C / bar",
       "throttle": "Acelerador",
       "brake": "Freno",
       "handbrake": "Freno de mano",

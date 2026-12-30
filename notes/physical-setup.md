@@ -52,7 +52,8 @@ physical car:
    absent = the type's reference), `rbr-ngp-car` maps the four `Pressure` keys (per surface setup, with the garage's
    `TyreOptions<w>` range) and exports them back, the physical build passes it to `Type::build_at`, and
    `physical::build` now prepares the tyres from the player's setup spec. Decided (user): the page's value is the
-   running pressure as NGP's (no gas law); a car with none runs the type's reference. Installed packs (RSF, 102 zips):
+   running pressure by default. A car with none runs the type's reference. The [pressure trial](gt86-replay.md#playable-pressure-trial)
+   interprets the same value at an assumed gas temperature without changing the saved setup. Installed packs (RSF, 102 zips):
    97 state it (the five NGP7 Rally2 cars, the Fiesta among them, do not, so they do not move), tarmac 200-260 kPa
    (median 200), gravel 200-250 (median 220), snow 260-310 (median 280), garage range 150-350 kPa step 1 on every
    car, no left/right difference. The gravel and snow types' references were re-based: gravel 220 (the packs'

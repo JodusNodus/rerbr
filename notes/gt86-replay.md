@@ -214,6 +214,28 @@ Rally starting and running pressures also need separate evidence. The
 a 1.65 bar dry tarmac start from a 2.3 bar finish maximum, and 2.2 from 2.6 on gravel. These are
 guidelines for its tyres. Neither maximum specifies a gas temperature for our [setups](physical-setup.md).
 
+### Playable pressure trial
+
+[`./dev pressure fixed` and `./dev pressure dynamic`](../docs/tyre-model.md#experimental-pressure-comparison)
+select `RERBR_EXPERIMENTAL_TYRE_PRESSURE` for one Physical session. Fixed adds the pressure readout
+to normal driving. Dynamic uses each resolved setup pressure at the compound reference capped at
+55 °C, a guess from [stage sensitivity](#rim-strikes). Only the reference is capped. The carcass
+stands in for the gas. Cooling, grip windows and the original spring rating stay the same.
+Dynamic appends `-pressure1` to the Physical version for records, ghosts, championships and replays.
+
+Playground verification, Physical 0.1.64, installed defaults, autopilot limited to 20 m/s,
+air 20 °C, road 30 °C, start 35 °C, Safe damage. Both setups used the same mixed course.
+Gauge kPa from `RERBR_TRACE_WHEELS=1`, fixed / dynamic start → final range across the four wheels.
+
+| Car and set | Dry tarmac, kind 0 | Gravel, kind 3 |
+| --- | --- | --- |
+| Volvo 242 VOC, Classic | 200 / 181.6 → 183.7–185.0 | 200 / 181.6 → 183.6–184.3 |
+| Escort Mk II RS1800 Group 4, Classic | 200 / 181.6 → 183.4–184.4 | 190 / 172.2 → 173.9–174.6 |
+| Fabia R5 evo, Pro | 200 / 181.6 → 183.3–186.0 | 210 / 191.0 → 191.9–194.8 |
+
+All 12 drives finished. Fixed held all four pressures throughout. The starting difference
+exceeded the subsequent rise on every tyre. There are no matching real pressure traces for these cars.
+
 ### Rally car sensitivity
 
 Nine tarmac defaults from rerbr-cars `4f8faa7`, resolved setups with the source axle bushings, dry Pro

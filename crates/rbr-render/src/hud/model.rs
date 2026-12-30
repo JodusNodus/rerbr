@@ -340,6 +340,8 @@ pub struct HudView {
     pub upshift: Option<f32>,
     /// Front left, front right, rear left, rear right.
     pub tyres: Option<[Tyre; WHEELS]>,
+    /// Experimental Physical session with gauge pressures on the tyre card.
+    pub pressure_trial: Option<rbr_recording::physics::PressureTrial>,
 }
 
 /// A note of the pace stack.

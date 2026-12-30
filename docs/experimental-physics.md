@@ -69,6 +69,9 @@ Those differences are estimates. We haven't found a comparable period rally tyre
 Both sets work on any Physical car. Rally school uses Pro. A championship retains its starting set
 and gives rivals the same pace on either set, making Classic more demanding.
 
+Both normally hold the setup pressure until a puncture. A development build can run a
+[pressure comparison](tyre-model.md#experimental-pressure-comparison) on either set.
+
 ### Engine
 
 In NGP the pedal scales the torque curve immediately. In Physical the throttle opens, the engine fills

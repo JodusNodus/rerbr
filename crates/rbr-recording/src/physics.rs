@@ -23,6 +23,33 @@ pub fn is_physical(profile: &str) -> bool {
     matches!(profile, PHYSICAL | PHYSICAL_CLASSIC)
 }
 
+/// Experimental A/B drive. Both sessions show the gauge pressures. Only Dynamic changes the car.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PressureTrial {
+    Fixed,
+    Dynamic,
+}
+
+impl PressureTrial {
+    pub const ENV: &str = "RERBR_EXPERIMENTAL_TYRE_PRESSURE";
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Fixed => "fixed",
+            Self::Dynamic => "dynamic",
+        }
+    }
+}
+
+/// Selected at launch so the launcher, viewer and stepping process agree for the entire session.
+pub fn pressure_trial() -> Option<PressureTrial> {
+    static TRIAL: std::sync::OnceLock<Option<PressureTrial>> = std::sync::OnceLock::new();
+    *TRIAL.get_or_init(|| {
+        let choice = std::env::var(PressureTrial::ENV).ok()?;
+        [PressureTrial::Fixed, PressureTrial::Dynamic].into_iter().find(|mode| mode.name() == choice)
+    })
+}
+
 /// The retired experimental profiles and their last versions (`ngp-frozen`'s build runs them).
 pub const RETIRED_VERSIONS: [(&str, &str); 6] = [
     ("experimental", "0.3.2"),
@@ -78,8 +105,17 @@ impl PhysicsId {
     /// The physics a run on profile `profile` steps now; `None` for a name no current profile has (retired
     /// profiles included: they are known, never current).
     pub fn current(profile: &str) -> Option<PhysicsId> {
+        Self::session(profile, pressure_trial())
+    }
+
+    fn session(profile: &str, trial: Option<PressureTrial>) -> Option<PhysicsId> {
         let (profile, version) = VERSIONS.iter().find(|(name, _)| *name == profile)?;
-        Some(PhysicsId { profile: (*profile).to_owned(), version: (*version).to_owned() })
+        let mut version = (*version).to_owned();
+        if is_physical(profile) && trial == Some(PressureTrial::Dynamic) {
+            // A non-release version has its own records line as well as its own replay id.
+            version.push_str("-pressure1");
+        }
+        Some(PhysicsId { profile: (*profile).to_owned(), version })
     }
 
     /// The physics of a run on `profile` recorded before the profiles had numbers: NGP's is NGP's version (it never
@@ -183,15 +219,31 @@ mod tests {
     use super::*;
 
     #[test]
+    fn only_a_dynamic_physical_drive_needs_separate_records_and_replays() {
+        for profile in [PHYSICAL, PHYSICAL_CLASSIC, "ngp"] {
+            let normal = PhysicsId::session(profile, None).unwrap();
+            assert_eq!(PhysicsId::session(profile, Some(PressureTrial::Fixed)).unwrap(), normal);
+            let trial = PhysicsId::session(profile, Some(PressureTrial::Dynamic)).unwrap();
+            assert_eq!(PhysicsId::parse(&trial.text()), Some(trial.clone()));
+            if profile == "ngp" {
+                assert_eq!(trial, normal);
+            } else {
+                assert_ne!(trial.line(), normal.line());
+                assert_ne!(trial, normal);
+            }
+        }
+    }
+
+    #[test]
     fn each_profile_has_a_version_written_and_read_back() {
         for (profile, version) in VERSIONS {
-            let id = PhysicsId::current(profile).unwrap();
+            let id = PhysicsId::session(profile, None).unwrap();
             assert_eq!(id.version, version);
             assert_eq!(PhysicsId::parse(&id.text()), Some(id.clone()));
         }
         assert_eq!(PhysicsId::current("brush"), None);
         // The Classic tyres are the physical car's, on a line of their own.
-        let [pro, classic] = [PHYSICAL, PHYSICAL_CLASSIC].map(|profile| PhysicsId::current(profile).unwrap());
+        let [pro, classic] = [PHYSICAL, PHYSICAL_CLASSIC].map(|profile| PhysicsId::session(profile, None).unwrap());
         assert!(is_physical(&pro.profile) && is_physical(&classic.profile) && !is_physical("ngp"));
         assert!(pro.version == classic.version && pro.line() != classic.line());
         assert_eq!(classic.line_label(), "ReRBR experimental 0.1, Classic tyres");

@@ -1892,6 +1892,8 @@
     },
     "telemetry": {
       "tyres": "Tyres °C",
+      "pressure_fixed": "Fixed · °C / bar",
+      "pressure_dynamic": "Dynamic · °C / bar",
       "throttle": "Throttle",
       "brake": "Brake",
       "handbrake": "Handbrake",
