@@ -145,7 +145,12 @@ impl DriveState {
         self.heat.restart();
     }
 
-    /// The engine model's state after the last step ([`rbr_engine::Model::telemetry`]).
+    /// Pass the stage's start and departure to the engine.
+    pub(crate) fn set_launch_armed(&mut self, armed: bool) {
+        self.engine.set_launch_armed(armed);
+    }
+
+    /// The engine model's current state ([`rbr_engine::Model::telemetry`]).
     pub fn telemetry(&self) -> rbr_engine::Telemetry {
         self.engine.telemetry()
     }
@@ -448,6 +453,22 @@ mod tests {
         let mut s = DriveState::new(rbr_engine::model("realistic", &d.engine_params).unwrap().unwrap(), d.peak_power());
         s.engine_speed = d.idle_rad_s;
         s
+    }
+
+    #[test]
+    fn placing_the_car_clears_the_launch_limiter() {
+        use rbr_engine::Launch;
+        let mut d = test_driveline();
+        d.engine_params = rbr_engine::samples::turbo();
+        let mut s = free_engine(&d);
+        let full = CarControl { throttle: 1.0, ..Default::default() };
+        s.set_launch_armed(true);
+        assert_eq!(s.telemetry().launch, Launch::Armed);
+        step_drive(&mut s, &d, 1.0 / 720.0, &full, &mut [0.0; 4]);
+        assert_eq!(s.telemetry().launch, Launch::Active);
+        s.place(d.idle_rad_s);
+        step_drive(&mut s, &d, 1.0 / 720.0, &full, &mut [0.0; 4]);
+        assert_eq!(s.telemetry().launch, Launch::Off);
     }
 
     #[test]

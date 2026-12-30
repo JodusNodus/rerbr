@@ -72,14 +72,10 @@ pub fn run(
     run_with(m, rpm, inertia, seconds, pedal, dip, (ROLLING_WHEELS, ROLLING_BODY))
 }
 
-/// A standing start: free from `rpm` with `inertia` at full pedal for `seconds`, the wheels stopped and the body
-/// at rest. With `start` the car's start mode runs; without, its class does not launch (`anti_lag` off on the run's
-/// clone: at full pedal standing nothing else reads it), so the main limiter holds the revs instead. One row per
-/// step.
+/// A standing start at full pedal from `rpm` with `inertia` for `seconds`, wheels stopped and body at rest.
+/// Only `start` arms launch control on cars that have it. One row per step.
 pub fn standing(mut m: Realistic, rpm: f64, inertia: f64, seconds: f64, start: bool) -> Vec<Row> {
-    if !start {
-        m.spec_mut().class.anti_lag = false;
-    }
+    m.set_launch_armed(start);
     run_with(&mut m, rpm, Some(inertia), seconds, |_| 1.0, None, ([0.0; 4], 0.0))
 }
 

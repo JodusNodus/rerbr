@@ -477,7 +477,7 @@ impl<'a> Live<'a> {
         car.set_ffb(rest.sensitivity);
         car.set_rest(rest);
         self.physical = Some(car);
-        self.last = self.first_physical_picture();
+        self.begin_physical_start();
     }
 
     /// `--physics physical`: the damage the body's impacts do to the physical car ([`physical::fitted`]).
@@ -491,7 +491,7 @@ impl<'a> Live<'a> {
                 car.place(Some((&mut world, self.clock.step)));
             }
             self.physical = Some(car);
-            self.last = self.first_physical_picture();
+            self.begin_physical_start();
         }
     }
 
@@ -538,13 +538,19 @@ impl<'a> Live<'a> {
         }
     }
 
-    /// The physical car's picture before anything drove (the countdown repeats it), as [`Live::first_picture`] is
-    /// NGP's.
-    fn first_physical_picture(&self) -> Picture {
+    /// A circuit also counts down, but launch control belongs to rally stage starts.
+    pub(crate) fn stage_start_pending(&self) -> bool {
+        self.laps.is_none() && self.game.race_clock().start_pending(self.game.assist_settings())
+    }
+
+    /// Only the initial placement and a stage restart grant a launch. A rescue can also place the car at rest.
+    fn begin_physical_start(&mut self) {
+        let armed = self.stage_start_pending();
+        self.physical.as_mut().expect("the physical car").car.set_launch_armed(armed);
         let splits = split_record(&self.game, self.stage, None);
         let mut last = self.physical_picture(race_hud(self.game.race_clock(), 0.0), splits);
         last.course = self.course(&last.car.body, &[]);
-        last
+        self.last = last;
     }
 
     /// The answer's records for the physical car, all from the car ([`Picture::physical`]).
@@ -671,7 +677,14 @@ impl<'a> Live<'a> {
                         dt: self.clock.step,
                         start_pending,
                     };
-                    self.game.frame_with(self.now, input, &mut physics, rules)
+                    let events = self.game.frame_with(self.now, input, &mut physics, rules);
+                    // A car can creep across the line below the engine's wheel-speed threshold.
+                    if events.clock_events.jump_start.is_some()
+                        || events.marker_events.iter().any(|e| matches!(e, MarkerEvent::StartLine(_)))
+                    {
+                        car.car.set_launch_armed(false);
+                    }
+                    events
                 }
                 None => {
                     let mut physics = Runner {

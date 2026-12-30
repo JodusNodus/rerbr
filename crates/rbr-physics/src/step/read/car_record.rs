@@ -71,6 +71,7 @@ pub fn car_record(runner: &Runner, dampers: [(f32, DamperSignal); WHEELS]) -> Ca
             battery: battery_scale * BATTERY_SCALE,
             bodywork,
             dents,
+            launch: rbr_recording::car::Launch::Unreported,
         }
     })
 }

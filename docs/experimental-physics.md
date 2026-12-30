@@ -84,6 +84,11 @@ this sample gives 315 N·m against 136 N·m with NGP's pedal rule. At low revs, 
 of the available torque. After a short lift at high revs, a car with anti-lag can pull abruptly as you
 pass 10% pedal. [How closely this matches each car](../notes/part-throttle.md) is still uncertain.
 
+On turbo cars with anti-lag, an amber **LAUNCH** outline above the gear means launch control is
+armed. Hold the car on the brake with the clutch down and press past 90% throttle. **LAUNCH** fills
+green as the lower limiter takes over to build boost. Wait for **GO** on the countdown before you
+move. You can lift and try again while stationary, even after GO. The badge goes out as you leave.
+
 ### Suspension, brakes and drivetrain
 
 Suspension geometry changes the direction each wheel points as the car rolls or hits a bump.
@@ -146,6 +151,12 @@ If you have measurements, [tell us about them](https://github.com/JodusNodus/rer
 Knowing the tyre, load, surface, temperature and speed makes a comparison much more useful.
 
 ## Recent changes
+
+### Physical 0.1.63
+
+Launch control works once per rally stage start. Stopping after a spin or calling for help leaves
+you with the normal rev limit. Restarting the stage arms launch control again. Launch rpm and
+ordinary anti-lag are unchanged. [Launch control](../notes/engine-model.md#launch-control)
 
 ### Physical 0.1.62
 

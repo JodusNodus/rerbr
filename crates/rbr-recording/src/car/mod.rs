@@ -19,7 +19,7 @@ pub use engine::{Engine, Oil};
 pub use wheel::{Brake, Contact, Sector, Strut, Tyre, TyreMax, Wheel, SECTORS};
 
 use crate::damage::ZONES;
-use crate::parts::{part_record, parts};
+use crate::parts::{part_record, parts, Part};
 use crate::WHEELS;
 
 /// 0 °C, K.
@@ -52,6 +52,43 @@ pub struct CarState {
     pub bodywork: f32,
     /// The dents of the damage's zones, 0 to 1, which the drawn body bends by.
     pub dents: [f32; ZONES],
+    /// What the engine is doing at the start line, independent of the race clock.
+    pub launch: Launch,
+}
+
+/// Launch control as reported by the engine. Active means the launch limiter is selected, even between cuts.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Launch {
+    /// NGP and older records do not report the control unit’s state.
+    #[default]
+    Unreported,
+    Off,
+    Armed,
+    Active,
+}
+
+// Optional last word of CAR1. NGP and older records end at the dents.
+impl Part for Launch {
+    fn put(&self, out: &mut Vec<u8>) {
+        match self {
+            Self::Unreported => (),
+            Self::Off => 0u32.put(out),
+            Self::Armed => 1u32.put(out),
+            Self::Active => 2u32.put(out),
+        }
+    }
+
+    fn take(from: &mut crate::live::Fields) -> Option<Self> {
+        if from.is_empty() {
+            return Some(Self::Unreported);
+        }
+        match from.u32()? {
+            0 => Some(Self::Off),
+            1 => Some(Self::Armed),
+            2 => Some(Self::Active),
+            _ => None,
+        }
+    }
 }
 
 /// The brakes' lines.
@@ -85,13 +122,14 @@ impl Default for CarState {
             battery: BATTERY_SCALE,
             bodywork: 0.0,
             dents: [0.0; ZONES],
+            launch: Launch::Unreported,
         }
     }
 }
 
 parts! {
     CarState {
-        speed, body, motion, engine, driveline, wheels, brake, handbrake, brakes, battery, bodywork, dents,
+        speed, body, motion, engine, driveline, wheels, brake, handbrake, brakes, battery, bodywork, dents, launch,
     }
     Brakes { working, foot, hand }
 }
@@ -101,6 +139,17 @@ part_record!(CarState, b"CAR1");
 mod tests {
     use super::*;
     use crate::live::tests::round_trip;
+
+    #[test]
+    fn a_start_indicator_does_not_shift_the_existing_car_fields() {
+        let mut car = CarState::default();
+        car.dents[ZONES - 1] = 0.5;
+        let old = round_trip(&car);
+        for launch in [Launch::Off, Launch::Armed, Launch::Active] {
+            car.launch = launch;
+            assert!(round_trip(&car).starts_with(&old));
+        }
+    }
 
     #[test]
     fn a_car_round_trips_on_the_ground_and_in_the_air() {

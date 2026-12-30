@@ -6,7 +6,7 @@ use rbr_engine::calibrate;
 use rbr_engine::class::Idle;
 use rbr_engine::engine::RPM;
 use rbr_engine::realistic::Realistic;
-use rbr_engine::{samples, Inputs, Model, Params};
+use rbr_engine::{samples, Inputs, Launch, Model, Params};
 use std::sync::OnceLock;
 
 /// Every sample calibrated once.
@@ -442,23 +442,66 @@ fn it_is_deterministic_and_finite_for_any_input() {
     }
 }
 
-/// A car rolling backwards at speed is not standing, whatever the sign: the start mode reads the wheels'
-/// magnitude. At 0.7 of the limit the standing engine is on the start limiter (its cuts run) and the reversing
-/// one is free (no cuts).
+/// At 70% of the limit, the launch limiter cuts and the main limiter still lets every cylinder fire.
 #[test]
-fn reversed_wheels_are_not_a_standing_start() {
+fn launch_needs_arming_and_survives_a_lift_on_the_line() {
     for (name, _, m) in models().iter().filter(|(_, _, m)| m.spec().class.anti_lag) {
         let omega = 0.7 * m.spec().rpm_limit / RPM;
+        let hold = |s: &mut Realistic, pedal| {
+            for _ in 0..20 {
+                s.torque(&inputs(omega, pedal, [0.0; 4], 0.0));
+            }
+            s.telemetry()
+        };
         let mut s = m.clone();
-        for _ in 0..20 {
-            s.torque(&inputs(omega, 1.0, [0.0; 4], 0.0));
+        assert_eq!(hold(&mut s, 1.0).cut, 0.0, "{name}: unarmed");
+        s.set_launch_armed(true);
+        assert_eq!(s.telemetry().launch, Launch::Armed);
+        assert_eq!(hold(&mut s, 0.9).cut, 0.0, "{name}: part pedal");
+        let active = hold(&mut s, 1.0);
+        assert_eq!(active.launch, Launch::Active);
+        assert!(active.cut > 0.0, "{name}: no launch cut");
+        let lift = hold(&mut s, 0.0);
+        assert!(lift.anti_lag, "{name}: lift lost anti-lag");
+        assert_eq!(lift.launch, Launch::Armed);
+        assert_eq!(hold(&mut s, 1.0).launch, Launch::Active);
+        s.restart();
+        assert_eq!(s.telemetry().launch, Launch::Off);
+        assert_eq!(hold(&mut s, 1.0).cut, 0.0, "{name}: restart");
+    }
+}
+
+#[test]
+fn wheel_or_body_motion_cancels_launch_even_before_the_driver_presses_the_pedal() {
+    for (name, _, m) in models().iter().filter(|(_, _, m)| m.spec().class.anti_lag) {
+        let omega = 0.7 * m.spec().rpm_limit / RPM;
+        let stopped = inputs(omega, 1.0, [0.0; 4], 0.0);
+        for (wheels, body) in [([0.0, 0.0, -0.6, 0.0], 0.0), ([0.0; 4], -1.1)] {
+            for pedal in [0.0, 1.0] {
+                let mut s = m.clone();
+                s.set_launch_armed(true);
+                if pedal > 0.0 {
+                    s.torque(&stopped);
+                }
+                s.torque(&inputs(omega, pedal, wheels, body));
+                assert_eq!(s.telemetry().launch, Launch::Off, "{name}: moving");
+                for _ in 0..20 {
+                    s.torque(&stopped);
+                }
+                assert_eq!(s.telemetry().cut, 0.0, "{name}: launch returned at a stop");
+            }
         }
-        assert!(s.telemetry().cut > 0.0, "{name}: standing cuts");
+    }
+}
+
+#[test]
+fn arming_cannot_equip_an_engine_with_launch_control() {
+    for (name, _, m) in models() {
         let mut s = m.clone();
-        for _ in 0..20 {
-            s.torque(&inputs(omega, 1.0, [-50.0; 4], 0.0));
-        }
-        assert_eq!(s.telemetry().cut, 0.0, "{name}: reversed");
+        // Give the NA engines the class flag alone and the turbos the hardware alone.
+        s.spec_mut().class.anti_lag = m.spec().turbo.is_none();
+        s.set_launch_armed(true);
+        assert_eq!(s.telemetry().launch, Launch::Off, "{name}");
     }
 }
 

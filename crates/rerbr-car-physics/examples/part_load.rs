@@ -15,7 +15,7 @@ use std::path::Path;
 
 const PEDALS: [f32; 5] = [0.0, 0.15, 0.3, 0.5, 1.0];
 
-// A moving car with the clutch open also keeps launch control out of the free-rev test.
+// Use the same rolling conditions for the fixed-speed holds and free revs. Leave launch control disarmed.
 fn inputs(speed: f32, throttle: f32) -> Inputs {
     bench::inputs(speed.into(), throttle.into(), [15.; 4], 15.)
 }

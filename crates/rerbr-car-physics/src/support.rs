@@ -216,6 +216,7 @@ pub fn accelerate(car: &mut Car, world: &mut dyn WorldQuery, max_seconds: f32) -
 /// Settle 1 s, then launch and drive flat out until `until_kmh` or for `max_seconds`: the car's speed each [`STEP`], m/s.
 fn launch_to(car: &mut Car, world: &mut dyn WorldQuery, max_seconds: f32, until_kmh: f32) -> Vec<f32> {
     settle(car, world, 1.0);
+    car.set_launch_armed(true);
     let top_gear = car.top_gear();
     let mut speeds = Vec::new();
     let mut first = false;

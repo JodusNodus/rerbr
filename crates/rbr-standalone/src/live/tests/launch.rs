@@ -7,6 +7,59 @@
 use super::*;
 use rbr_recording::input::Input;
 
+#[test]
+fn launch_stays_available_after_go_until_departure_and_returns_only_on_restart() {
+    use rbr_recording::car::Launch;
+    with_physical_live(None, None, |live| {
+        let hold = Input { throttle: 1.0, clutch: 1.0, brake: 1.0, frames: PRESS, ..Input::default() };
+        let frame = |live: &mut Live, input: Input| car(&live.answer(&input.to_bytes()).unwrap());
+        assert_eq!(live.car().launch, Launch::Armed);
+        assert_eq!(frame(live, hold).launch, Launch::Active);
+        assert_eq!(frame(live, Input { throttle: 0.0, ..hold }).launch, Launch::Armed);
+        for _ in 0..600 {
+            if !live.game().race_clock().counting_down() {
+                break;
+            }
+            assert_eq!(frame(live, hold).launch, Launch::Active);
+        }
+        let clock = live.game().race_clock();
+        assert!(!clock.counting_down() && !clock.jumped);
+        assert_eq!(frame(live, hold).launch, Launch::Active, "waiting at GO");
+        frame(live, Input { flags: 1, ..hold });
+        let drive = Input { brake: 0.0, clutch: 0.0, ..hold };
+        for _ in 0..120 {
+            if frame(live, drive).speed > 2.0 {
+                break;
+            }
+        }
+        assert!(live.car().speed > 2.0, "the car must have left the line");
+        assert_eq!(live.car().launch, Launch::Off);
+        for _ in 0..240 {
+            let stopped = frame(live, hold);
+            if stopped.speed < 0.1 {
+                break;
+            }
+        }
+        assert!(live.car().speed < 0.1, "the car must have stopped again");
+        assert_eq!(frame(live, hold).launch, Launch::Off);
+        live.restart();
+        assert_eq!(frame(live, Input::default()).launch, Launch::Armed);
+        // Leaving early also consumes this start.
+        frame(live, Input { flags: 1, ..hold });
+        for _ in 0..210 {
+            frame(live, hold);
+        }
+        for _ in 0..180 {
+            frame(live, drive);
+            if live.game().race_clock().jumped {
+                break;
+            }
+        }
+        assert!(live.game().race_clock().jumped);
+        assert_eq!(live.car().launch, Launch::Off);
+    });
+}
+
 /// How the player drives the run.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Plan {

@@ -533,8 +533,9 @@ and Stanford's Corvette Grand Sport and Ferrari 250 LM (`revs-*`), a throttle pe
 ## Part pedal at high rpm
 
 [Part-throttle checks](part-throttle.md) cover the fleet, hardware, pressure logs and WRC acceleration.
-The old pack bench omitted group and year. Its unclassified turbo had a cable throttle. Reinstating the
-metadata also requires a moving bench to keep launch control out. The engine-only reader drops trailing
+The old pack bench omitted group and year. Its unclassified turbo had a cable throttle. With the
+metadata restored, 0.1.62 also needed a rolling signal to exclude launch control. From 0.1.63 a
+stationary bench starts with launch control off. The engine-only reader drops trailing
 zeros that [affect the turbo fit](part-throttle.md#two-controlled-checks). Use the car bench for Physical.
 Net crank torque in N·m at 6000 rpm,
 gravel defaults, after six seconds at closed pedal and six at the indicated pedal, Physical 0.1.62.
@@ -628,16 +629,30 @@ game").
   (M3 6.72 / 5.76). Lada VFTS and 208 R2 gain nothing on tarmac (Lada: 0.61 g spinning against 0.67 g on the
   clutch). All cars pull under their later g in the first 0.2 s whatever the slip allowed (C2 0.48 g to 5 km/h):
   not looked into.
-- Start mode (anti-lag classes): limiter at 0.6 of the limit with 60° retard on the fired events while it cuts, over 90
-  % pedal with every wheel under 0.5 m/s and the body under 1.0 m/s (Link G4+ launch control for the shape; the four
-  values guesses); the cut fuel burns by the anti-lag path. A handbrake turn with the clutch in stays out (the body
-  moves); spinning without moving leaves it (a wheel turns). The autopilot holds full throttle through the countdown, so
-  the boost is built at the go. Tarmac dump 0-100 NGP / exp: Fiesta Rally3 5.18 / 5.30, Rally3 Evo 4.73 / 4.83, Clio
+
+### Launch control
+
+- Physical 0.1.63 arms once after settling for a standing countdown, including a restart. No arming at a stop,
+  after assistance, in free roam, on a circuit or at school. Standing tests and the autopilot request it
+  explicitly. The former pedal and speed rule let it return after a spin.
+- A turbo and the class's anti-lag flag stand in for the hardware. Above 90% pedal the ECU selects a cap of 60%
+  of the rev limit. It retards fired events by 60° during cuts and burns cut fuel through the anti-lag path.
+  Link G4+ documents the mechanism. The thresholds and class fit are guesses. The WRC starts below suggest
+  the cap may be low. Lifting on the line returns to armed. GO alone leaves the driver free to wait.
+- Any wheel rim over 0.5 m/s or the body over 1 m/s longitudinally, forward or back, ends the start even off
+  throttle. Crossing the line or a jump start also ends it at a crawl. The engine reports the mode to the HUD
+  and sound through CAR1. Ordinary anti-lag is independent.
+- On the [111 cars](part-throttle.md#reproduce), 52 armed and 59 stayed off. At full pedal and 75% of the
+  rev limit, one step at 1.5 m/s then a stop cleared launch on that step and every engine fired normally by
+  its next event. The printed `part_load --csv` rows (20,112) and `spin_lift` samples (8,103, closed then
+  10% pedal) matched 0.1.62 exactly. The calibration remains uncertain.
+- The autopilot holds full throttle through the countdown to build boost.
+  Tarmac dump 0-100 NGP / exp: Fiesta Rally3 5.18 / 5.30, Rally3 Evo 4.73 / 4.83, Clio
   Rally3 4.43 / 4.56; the mode took 0.22, 0.47 and 0.37 s off them (measured with the torque over 1.05: 5.45 → 5.23,
   5.25 → 4.78, 4.88 → 4.51); Polo, Rally2, i20 WRC gained nothing from it. Bench standing 3 s, boost with/without (bar
   abs): Rally3 2.37/1.35, Polo 2.53/1.64, Celica 2.31/1.61. The plain autopilot selects first when the revs pass
   `LAUNCH` or set no new maximum for 0.1 s (the start limiter sits under `LAUNCH`); under NGP its traces are
-  byte-identical to before (Fiesta Rally2, Escort, 208 R2 on track-11_O). Telemetry untouched (no sound change).
+  byte-identical to before (Fiesta Rally2, Escort, 208 R2 on track-11_O).
 - The same on stages (Fiesta Rally2, dump / best of K 0.15 and 0.2): RSF 504 tarmac +6.7 % NGP 4.57 / 4.56, exp 4.73 /
   4.73; track-64_E gravel flat 4.66 / 4.54, 4.81 / 4.64; RSF 345 gravel −4 % 4.54 / 4.37, 4.61 / 4.42.
 - Published figures against tarmac dump / best, NGP then exp: Polo GTI R5 about 4.1 s (Volkswagen) 4.11 / 4.11, 4.19 /

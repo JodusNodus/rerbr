@@ -352,6 +352,7 @@ fn lfb(spec: &rbr_car_spec::car::Car, kmh: f32, amp: f32, biases: &[f32], pedals
             let mut world = plane(0.0, 1.0);
             car.place(rerbr_car_physics::support::placed_pose(&car));
             car.settle(dt, &mut world, 2.0);
+            car.set_launch_armed(true);
             let mut pad = Pad::new(Manoeuvre { kind: Kind::LiftInTurn, speed: kmh / 3.6, amp, extra: 1.0 });
             let (mut held, mut prev) = (None::<f32>, None::<(f32, f32)>);
             let mut rows = Vec::new();

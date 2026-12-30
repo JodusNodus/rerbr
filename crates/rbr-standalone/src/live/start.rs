@@ -295,7 +295,7 @@ impl<'a> Live<'a> {
             // Our car back at the start, settled again (its own state is not in the restored memory).
             let mut world = rbr_world::StageWorld::new(handle);
             car.place(Some((&mut world, self.clock.step)));
-            self.last = self.first_physical_picture();
+            self.begin_physical_start();
         }
         if let Some(telemetry) = self.telemetry.as_mut() {
             telemetry.restart();

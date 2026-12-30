@@ -32,6 +32,7 @@ fn main() {
     .unwrap();
     let mut world = FlatPlane;
     settle(&mut car, &mut world, 1.0);
+    car.set_launch_armed(true);
     let driven: Vec<usize> = match spec.driveline.layout {
         Some(rbr_car_spec::Layout::Fwd) => vec![0, 1],
         Some(rbr_car_spec::Layout::Rwd) => vec![2, 3],
