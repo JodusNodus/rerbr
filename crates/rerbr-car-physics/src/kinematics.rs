@@ -2,7 +2,7 @@
 //! axis, J = d(centre)/dq, steering axis)`, in the car's ISO frame. `q` is the element's compression from the init pose
 //! (m, positive shortening the strut), `s` the rack's travel from centre in the direction that steers right (m, front
 //! corners only). The table is built once from the core's geometry ([`Kinematics::strut`] for a MacPherson strut,
-//! [`Kinematics::wishbone`] for a double wishbone, [`Kinematics::twist_beam`], [`Kinematics::swing_axle`],
+//! [`Kinematics::wishbone`] for a double wishbone, [`Kinematics::multi_link`], [`Kinematics::twist_beam`], [`Kinematics::swing_axle`],
 //! [`Kinematics::semi_trailing_arm`], [`Kinematics::live_axle`], else [`Kinematics::straight`]); the car's step reads it only ([`Kinematics::at`]).
 //!
 //! The strut is solved from its points as a linkage, not from any simulator's pose functions: the lower arm turns about
@@ -19,7 +19,11 @@
 //! rack centred and fixes the arm's angle, so steering at a held element lifts or drops the wheel as the kingpin leans.
 //!
 //! Interpolation: cubic Hermite in `q` from each node's centre and `J` (so the `J` read is the exact derivative of the
-//! centre read), linear in `s`; the axes linearly, renormalised.
+//! centre read). Linear in rack and axis direction except on multilinks, where the moving steering axis
+//! needs cubic rack interpolation and the camber rate uses Hermite in travel. Axes are renormalised.
+
+mod multilink;
+pub use multilink::MultiLinkPoints;
 
 use crate::turn::about;
 use glam::{DMat3, DMat4, DVec3, DVec4, Vec3};
@@ -37,6 +41,8 @@ pub struct Pose {
     pub steer_axis: Vec3,
     /// A point on the steering line (ISO car frame, with the wheel's travel and steer).
     pub steer_point: Vec3,
+    /// Translation along the steering axis per radian about it, m/rad. Zero for a fixed kingpin.
+    pub steer_pitch: f32,
     /// `d(spin_axis)/dq`, per m: the knuckle's turn with travel (camber and bump steer), `spin_axis x spin_rate`
     /// being its rotation per metre about any axis but the spin axis.
     pub spin_rate: Vec3,
@@ -73,6 +79,7 @@ struct Node {
     steer: DVec3,
     /// A point on the steering line.
     steer_point: DVec3,
+    pitch: f64,
 }
 
 /// Where a table came from.
@@ -86,6 +93,8 @@ pub enum Source {
     TwistBeam,
     /// Two arms from the axle's hardpoints ([`Kinematics::wishbone`]).
     Wishbone,
+    /// A wheel held by five rods ([`Kinematics::multi_link`]).
+    MultiLink,
     /// A half axle turning about its joint at the final drive ([`Kinematics::swing_axle`]).
     SwingAxle,
     /// An arm turning about its two bushes on the body ([`Kinematics::semi_trailing_arm`]).
@@ -123,6 +132,7 @@ pub struct Kinematics {
 enum Points {
     Strut(StrutPoints),
     Wishbone(WishbonePoints),
+    MultiLink(MultiLinkPoints),
     /// A wheel on one arm (its axis unit), and which kind of axle the arm is.
     Arm(ArmPoints, Source),
 }
@@ -132,6 +142,7 @@ impl Points {
         match *self {
             Points::Strut(_) => Source::Strut,
             Points::Wishbone(_) => Source::Wishbone,
+            Points::MultiLink(_) => Source::MultiLink,
             Points::Arm(_, source) => source,
         }
     }
@@ -351,14 +362,15 @@ type Angles = [f64; 4];
 
 /// A solved linkage pose.
 #[derive(Clone, Copy, Debug)]
-struct Solved {
+struct Solved<T = Angles> {
     centre: DVec3,
     spin: DVec3,
     /// A direction fixed in the knuckle, square to `spin`.
     across: DVec3,
     steer: DVec3,
     joint: DVec3,
-    angles: Angles,
+    pitch: f64,
+    seed: T,
 }
 
 /// An arm on the body: the pivot axis' point level with its ball joint, its radius and its two in-plane directions (the
@@ -454,7 +466,8 @@ impl Strut {
             across: knuckle(p.spin_axis.cross(DVec3::Z)).normalize(),
             steer: line,
             joint,
-            angles: [arm, turn, 0.0, 0.0],
+            pitch: 0.0,
+            seed: [arm, turn, 0.0, 0.0],
         })
     }
 }
@@ -507,7 +520,8 @@ impl Wishbone {
             across: knuckle(p.spin_axis.cross(DVec3::Z)).normalize(),
             steer: line,
             joint,
-            angles: [arm, upper, turn, turn],
+            pitch: 0.0,
+            seed: [arm, upper, turn, turn],
         })
     }
 
@@ -522,7 +536,7 @@ impl Wishbone {
             if miss.abs() < 1e-13 {
                 break;
             }
-            let [_, upper, turn, _] = centred.angles;
+            let [_, upper, turn, _] = centred.seed;
             let z = |arm: f64| self.pose(arm, 0.0, (upper, turn)).map(|s| s.centre.z);
             let slope = (z(arm + 1e-6)? - z(arm - 1e-6)?) / 2e-6;
             arm -= miss / slope;
@@ -531,9 +545,9 @@ impl Wishbone {
         if (centred.centre.z - height).abs() > 1e-10 {
             return None;
         }
-        let [_, upper, turn, _] = centred.angles;
+        let [_, upper, turn, _] = centred.seed;
         let mut solved = self.pose(arm, rack, (upper, near[2]))?;
-        solved.angles[3] = turn;
+        solved.seed[3] = turn;
         Some(solved)
     }
 
@@ -563,7 +577,7 @@ impl Kinematics {
         axis: Option<SteerAxis>,
     ) -> Kinematics {
         let (q0, dq, nq) = grid(q_range);
-        let (s0, ds, ns) = rack_grid(rack_full, steered);
+        let (s0, ds, ns) = rack_grid(rack_full, steered, RACK_NODES);
         let mut nodes = Vec::with_capacity(nq * ns);
         let up = DVec3::Z;
         let (centre, spin0) = (centre.as_dvec3(), spin_axis.as_dvec3());
@@ -595,7 +609,15 @@ impl Kinematics {
                 // The stated line is fixed in the car (the wheel turns about it whatever its travel); the plain one is the
                 // vertical through the wheel centre.
                 let steer_point = if axis.is_some() && steered { foot } else { centre };
-                nodes.push(Node { centre, j, spin: rotate(spin0, dir, yaw), turn: 0.0, steer: dir, steer_point });
+                nodes.push(Node {
+                    centre,
+                    j,
+                    spin: rotate(spin0, dir, yaw),
+                    turn: 0.0,
+                    steer: dir,
+                    steer_point,
+                    pitch: 0.0,
+                });
             }
         }
         Kinematics {
@@ -703,7 +725,15 @@ impl Kinematics {
                     ((up.1 + up.0 * arm - down.1 - down.0 * arm) * (0.5 / J_STEP), rotation)
                 };
                 let (j, own) = over(place(q + J_STEP, s)?, place(q - J_STEP, s)?);
-                nodes.push(Node { centre, j, spin, turn: own.dot(spin), steer: DVec3::Z, steer_point: centre });
+                nodes.push(Node {
+                    centre,
+                    j,
+                    spin,
+                    turn: own.dot(spin),
+                    steer: DVec3::Z,
+                    steer_point: centre,
+                    pitch: 0.0,
+                });
                 let (j, dragged) = over(place(q, s + J_STEP)?, place(q, s - J_STEP)?);
                 other.push(Drag {
                     j: j.as_vec3(),
@@ -769,6 +799,7 @@ impl Kinematics {
                         turn: (theta_up - theta_down) / (2.0 * J_STEP) * axis.dot(spin),
                         steer: DVec3::Z,
                         steer_point: centre,
+                        pitch: 0.0,
                     })
                 })();
                 let node = match node {
@@ -880,6 +911,7 @@ impl Kinematics {
                 wishbone.rod_length -= damage.rod_shorter;
                 Self::tabulate(&|q, s, near| wishbone.solve(q, s, near), wishbone.rest()?, recipe, true)?
             }
+            Points::MultiLink(points) => Self::from_links(points, recipe, Some(damage))?,
             Points::Arm(points, source) => {
                 let inboard = DVec3::NEG_Y * points.centre.y.signum() * damage.rod_shorter;
                 let centre = points.centre + bent + inboard;
@@ -909,9 +941,9 @@ impl Kinematics {
     }
 
     /// The table over the travel range and the rack, swept from the linkage's pose at the travel `start`.
-    fn tabulate(
-        linkage: &dyn Fn(f64, f64, Angles) -> Option<Solved>,
-        (start, init): (f64, Solved),
+    fn tabulate<T: Copy>(
+        linkage: &dyn Fn(f64, f64, T) -> Option<Solved<T>>,
+        (start, init): (f64, Solved<T>),
         recipe: Recipe,
         lenient: bool,
     ) -> Result<Kinematics, String> {
@@ -919,7 +951,7 @@ impl Kinematics {
         // The rack's sign that steers right: a small rack travel turning the wheel's front to the right.
         let mut sign = 1.0;
         if steered {
-            let moved = linkage(start, 1e-3, init.angles).ok_or("the rack does not move the linkage")?;
+            let moved = linkage(start, 1e-3, init.seed).ok_or("the rack does not move the linkage")?;
             // Rightward steer turns the spin axis clockwise from above: its z cross product is negative.
             let turn = init.spin.cross(moved.spin).z;
             if turn.abs() < 1e-9 {
@@ -930,28 +962,30 @@ impl Kinematics {
             }
         }
         let steepest = match recipe.points {
-            Points::Wishbone(_) => STEEPEST_PATH,
+            Points::Wishbone(_) | Points::MultiLink(_) => STEEPEST_PATH,
             _ => f64::INFINITY,
         };
         let (q0, dq, nq) = grid(q_range);
-        let (s0, ds, ns) = rack_grid(rack_full, steered);
+        // A moving steering axis can change the inner wheel's leverage sharply near lock.
+        let steps = if matches!(recipe.points, Points::MultiLink(_)) { 3 * RACK_NODES } else { RACK_NODES };
+        let (s0, ds, ns) = rack_grid(rack_full, steered, steps);
         let iq0 = (((start - q0) / dq).round() as usize).min(nq - 1);
         let mut nodes = vec![None; nq * ns];
         let mut extrapolated = 0;
         let is0 = ns / 2;
         // Sweep outward from that pose: along the rack at its travel, then along q from each rack node.
-        let mut along_rack = vec![init.angles; ns];
+        let mut along_rack = vec![init.seed; ns];
         // The rack nodes the linkage reaches (a damaged one may not reach the rack's ends: the tie rod binds there and the
         // wheel stays where it stopped).
         let mut reach = (0usize, ns - 1);
         for dir in [1isize, -1] {
-            let mut near = init.angles;
+            let mut near = init.seed;
             let mut is = is0 as isize;
             while is >= 0 && (is as usize) < ns {
                 let s = (s0 + ds * is as f64) * sign;
                 let at_start = q0 + dq * iq0 as f64;
                 let Some(solved) = linkage(at_start, s, near) else {
-                    if !lenient {
+                    if !lenient || is == is0 as isize {
                         return Err("the linkage does not close across the rack".into());
                     }
                     match dir {
@@ -960,7 +994,7 @@ impl Kinematics {
                     }
                     break;
                 };
-                near = solved.angles;
+                near = solved.seed;
                 along_rack[is as usize] = near;
                 is += dir;
             }
@@ -975,15 +1009,15 @@ impl Kinematics {
                     let q = q0 + dq * iq as f64;
                     let solve = |near| {
                         let solved = linkage(q, s, near)?;
-                        let up = linkage(q + J_STEP, s, solved.angles)?;
-                        let down = linkage(q - J_STEP, s, solved.angles)?;
+                        let up = linkage(q + J_STEP, s, solved.seed)?;
+                        let down = linkage(q - J_STEP, s, solved.seed)?;
                         let j = (up.centre - down.centre) / (2.0 * J_STEP);
                         let turn = (up.across - down.across).dot(solved.spin.cross(solved.across)) / (2.0 * J_STEP);
                         (j.length() <= steepest).then_some((solved, j, turn))
                     };
                     let node = match solve(near) {
                         Some((solved, j, turn)) => {
-                            near = solved.angles;
+                            near = solved.seed;
                             Node {
                                 centre: solved.centre,
                                 j,
@@ -991,6 +1025,7 @@ impl Kinematics {
                                 turn,
                                 steer: solved.steer,
                                 steer_point: solved.joint,
+                                pitch: solved.pitch,
                             }
                         }
                         None => {
@@ -1059,39 +1094,74 @@ impl Kinematics {
         let row = |is: usize| {
             let a = &self.nodes[is * self.nq + iq];
             if self.nq < 2 {
-                return (a.centre, a.j, a.spin, (a.steer, a.steer_point), (DVec3::ZERO, a.turn));
+                return (*a, DVec3::ZERO);
             }
             let b = &self.nodes[is * self.nq + iq + 1];
             let h = self.dq;
-            let (t, t2, t3) = (tq, tq * tq, tq * tq * tq);
-            let centre = a.centre * (2.0 * t3 - 3.0 * t2 + 1.0)
-                + a.j * (h * (t3 - 2.0 * t2 + t))
-                + b.centre * (-2.0 * t3 + 3.0 * t2)
-                + b.j * (h * (t3 - t2));
-            let j = (a.centre * (6.0 * t2 - 6.0 * t) + b.centre * (-6.0 * t2 + 6.0 * t)) / h
-                + a.j * (3.0 * t2 - 4.0 * t + 1.0)
-                + b.j * (3.0 * t2 - 2.0 * t);
-            (
+            let t = tq;
+            let (centre, j) = hermite(a.centre, a.j, b.centre, b.j, h, t);
+            let (spin, rate) = if self.source == Source::MultiLink {
+                // A centred camber rate at each node keeps the roll centre continuous across travel cells.
+                let spins = &self.nodes[is * self.nq..(is + 1) * self.nq];
+                let slope = |i: usize| {
+                    let lo = i.saturating_sub(1);
+                    let hi = (i + 1).min(self.nq - 1);
+                    (spins[hi].spin - spins[lo].spin) / ((hi - lo) as f64 * h)
+                };
+                hermite(a.spin, slope(iq), b.spin, slope(iq + 1), h, t)
+            } else {
+                (a.spin.lerp(b.spin, t), (b.spin - a.spin) / h)
+            };
+            let node = Node {
                 centre,
                 j,
-                a.spin.lerp(b.spin, t),
-                (a.steer.lerp(b.steer, t), a.steer_point.lerp(b.steer_point, t)),
-                ((b.spin - a.spin) / h, a.turn + (b.turn - a.turn) * t),
-            )
+                spin,
+                steer: a.steer.lerp(b.steer, t),
+                steer_point: a.steer_point.lerp(b.steer_point, t),
+                pitch: a.pitch + t * (b.pitch - a.pitch),
+                turn: a.turn + (b.turn - a.turn) * t,
+            };
+            (node, rate)
         };
-        let (c0, j0, sp0, st0, sr0) = row(is);
-        let (centre, j, spin, (steer, steer_point), (spin_rate, spin_turn)) = if self.ns > 1 && ts > 0.0 {
-            let (c1, j1, sp1, st1, sr1) = row(is + 1);
-            (
-                c0.lerp(c1, ts),
-                j0.lerp(j1, ts),
-                sp0.lerp(sp1, ts),
-                (st0.0.lerp(st1.0, ts), st0.1.lerp(st1.1, ts)),
-                (sr0.0.lerp(sr1.0, ts), sr0.1 + (sr1.1 - sr0.1) * ts),
-            )
+        let (a, da) = row(is);
+        let (node, spin_rate) = if self.ns > 1 && ts > 0.0 {
+            let (b, db) = row(is + 1);
+            // Four neighbouring rows resolve the curvature near lock. A stuck rack must stay stuck.
+            if self.source == Source::MultiLink && a.spin != b.spin {
+                let start = is.saturating_sub(1).min(self.ns - 4);
+                let rows: [_; 4] = std::array::from_fn(|i| match start + i {
+                    n if n == is => (a, da),
+                    n if n == is + 1 => (b, db),
+                    n => row(n),
+                });
+                let nodes = rows.map(|(node, _)| node);
+                let t = (is - start) as f64 + ts;
+                let node = Node {
+                    centre: cubic(nodes.map(|n| n.centre), t),
+                    j: cubic(nodes.map(|n| n.j), t),
+                    spin: cubic(nodes.map(|n| n.spin), t),
+                    steer: cubic(nodes.map(|n| n.steer), t),
+                    steer_point: cubic(nodes.map(|n| n.steer_point), t),
+                    pitch: cubic(nodes.map(|n| n.pitch), t),
+                    turn: cubic(nodes.map(|n| n.turn), t),
+                };
+                (node, cubic(rows.map(|(_, rate)| rate), t))
+            } else {
+                let node = Node {
+                    centre: a.centre.lerp(b.centre, ts),
+                    j: a.j.lerp(b.j, ts),
+                    spin: a.spin.lerp(b.spin, ts),
+                    steer: a.steer.lerp(b.steer, ts),
+                    steer_point: a.steer_point.lerp(b.steer_point, ts),
+                    pitch: a.pitch + ts * (b.pitch - a.pitch),
+                    turn: a.turn + (b.turn - a.turn) * ts,
+                };
+                (node, da.lerp(db, ts))
+            }
         } else {
-            (c0, j0, sp0, st0, sr0)
+            (a, da)
         };
+        let Node { centre, j, spin, steer, steer_point, pitch, turn: spin_turn } = node;
         let len = spin.length();
         let mut spin_unit = spin / len;
         if let Some(k) = self.roll_steer {
@@ -1104,6 +1174,7 @@ impl Kinematics {
             j: j.as_vec3(),
             steer_axis: steer.normalize().as_vec3(),
             steer_point: steer_point.as_vec3(),
+            steer_pitch: pitch as f32,
             // The unit axis' derivative: the interpolant's, less its part along the axis, over its length.
             spin_rate: ((spin_rate - spin_unit * spin_rate.dot(spin_unit)) / len).as_vec3(),
             spin_turn: spin_turn as f32,
@@ -1175,6 +1246,27 @@ impl Kinematics {
     }
 }
 
+/// Value and slope of a cubic with the given end values and slopes, a distance h apart.
+fn hermite(a: DVec3, da: DVec3, b: DVec3, db: DVec3, h: f64, t: f64) -> (DVec3, DVec3) {
+    let (t2, t3) = (t * t, t * t * t);
+    let centre = a * (2.0 * t3 - 3.0 * t2 + 1.0)
+        + da * (h * (t3 - 2.0 * t2 + t))
+        + b * (-2.0 * t3 + 3.0 * t2)
+        + db * (h * (t3 - t2));
+    let j = (a * (6.0 * t2 - 6.0 * t) + b * (-6.0 * t2 + 6.0 * t)) / h
+        + da * (3.0 * t2 - 4.0 * t + 1.0)
+        + db * (3.0 * t2 - 2.0 * t);
+    (centre, j)
+}
+
+/// Lagrange interpolation through four equally spaced samples at 0, 1, 2 and 3.
+fn cubic<T: std::ops::Mul<f64, Output = T> + std::ops::Add<Output = T>>([a, b, c, d]: [T; 4], t: f64) -> T {
+    a * (-(t - 1.0) * (t - 2.0) * (t - 3.0) / 6.0)
+        + b * (t * (t - 2.0) * (t - 3.0) / 2.0)
+        + c * (-t * (t - 1.0) * (t - 3.0) / 2.0)
+        + d * (t * (t - 1.0) * (t - 2.0) / 6.0)
+}
+
 /// The element-travel grid over `range` with a node at `q = 0`: first node, step, count.
 fn grid(range: (f32, f32)) -> (f64, f64, usize) {
     let lo = (f64::from(range.0) / Q_STEP).floor() as isize - 1;
@@ -1185,13 +1277,13 @@ fn grid(range: (f32, f32)) -> (f64, f64, usize) {
 }
 
 /// The rack grid: symmetric about centre over 1.05 x full lock for a steered corner, one node otherwise.
-fn rack_grid(rack_full: f32, steered: bool) -> (f64, f64, usize) {
+fn rack_grid(rack_full: f32, steered: bool, steps: usize) -> (f64, f64, usize) {
     if !steered || rack_full <= 0.0 {
         return (0.0, 1.0, 1);
     }
     let reach = 1.05 * f64::from(rack_full);
-    let ds = reach / RACK_NODES as f64;
-    (-reach, ds, 2 * RACK_NODES + 1)
+    let ds = reach / steps as f64;
+    (-reach, ds, 2 * steps + 1)
 }
 
 #[cfg(test)]

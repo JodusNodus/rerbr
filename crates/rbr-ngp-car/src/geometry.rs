@@ -14,9 +14,10 @@
 //! ground at -0.03 to -0.2 m: [`Params::ground_z`]). The strut frame (`_SF`) is the knuckle's: its origin is the
 //! wishbone's tip, `z` along the slide axis (up), `x` across it toward the wheel, `y = z x x`.
 
-use crate::linkage::{eliminate, moved, solve, Rest};
+use crate::linkage::{moved, solve, Rest};
 use crate::lsp_patch::Lsp;
 use rbr_car_spec::car::{Car, Source};
+use rbr_car_spec::linkage::eliminate;
 use rbr_car_spec::parts::SuspensionKind;
 use rbr_car_spec::Point;
 
@@ -502,7 +503,7 @@ pub fn rest_travel(g: &WheelGeometry, setup: &Lsp, damper: &str, load: f64) -> R
     Err(format!("{damper}: no rest travel under {load:.0} N"))
 }
 
-/// States where the hardpoints of each double wishbone axle are in the car's frame
+/// States where the hardpoints of each double wishbone or multilink axle are in the car's frame
 /// ([`rbr_car_spec::parts::AxleGeometry::hardpoints_origin`]), for a car with a pack that does not say. Both frames stand
 /// on the rear axle's centre line, so only the height is the pack's: the fill rests every axle, fitted or kept from its
 /// reference, at [`Params::static_travel`], where the pack's wheel centre is at the height of the hardpoints'. (A kept axle
@@ -511,9 +512,12 @@ pub fn rest_travel(g: &WheelGeometry, setup: &Lsp, damper: &str, load: f64) -> R
 pub fn place_hardpoints(car: &mut Car) -> Result<(), String> {
     let unplaced = |car: &Car, a: usize| {
         let g = &car.axle_geometry[a];
-        g.kind == Some(SuspensionKind::DoubleWishbone)
-            && g.hardpoints.is_some_and(|h| h.upper.is_some())
-            && g.hardpoints_origin.is_none()
+        g.hardpoints_origin.is_none()
+            && match g.kind {
+                Some(SuspensionKind::DoubleWishbone) => g.hardpoints.is_some_and(|h| h.upper.is_some()),
+                Some(SuspensionKind::MultiLink) => g.wheel_links.is_some(),
+                _ => false,
+            }
     };
     if !car.namespaces.contains_key(crate::NAMESPACE) || !(0..2).any(|a| unplaced(car, a)) {
         return Ok(());

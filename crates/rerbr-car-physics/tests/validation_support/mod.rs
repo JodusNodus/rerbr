@@ -6,6 +6,7 @@
 use glam::Vec3;
 use rbr_car_spec::car::Car as SpecCar;
 use rerbr_car_contract::{CarControl, CarPhysics};
+use rerbr_car_physics::kinematics::Pose;
 use rerbr_car_physics::support::{placed_pose, FlatPlane};
 use rerbr_car_physics::{BuildOptions, Car};
 
@@ -92,7 +93,10 @@ pub struct Params {
 /// A corner's contact-point velocity per metre of element travel at its travel `q` (the knuckle's turn carries the
 /// patch under the wheel centre, `suspension.rs` `probe`), for the virtual work of a tyre force: `J + w x (0, 0, -R)`.
 pub fn contact_jacobian(car: &Car, i: usize, q: f32, other: f32, radius: f32) -> Vec3 {
-    let pose = car.kinematics(i).at(q, other);
+    contact_at(car.kinematics(i).at(q, other), radius)
+}
+
+fn contact_at(pose: Pose, radius: f32) -> Vec3 {
     pose.j + pose.spin_axis.cross(pose.spin_rate).cross(Vec3::new(0.0, 0.0, -radius))
 }
 
@@ -103,8 +107,12 @@ pub fn roll_centre(car: &Car, axle: usize, radius: f32) -> f64 {
     let (ql, qr) = (car.wheels()[l].pose.strut_travel, car.wheels()[r].pose.strut_travel);
     let other = if axle == 0 { 0.0 } else { qr };
     let pose = car.kinematics(l).at(ql, other);
-    let jc = contact_jacobian(car, l, ql, other, radius);
-    f64::from(pose.centre.y) * f64::from(jc.y) / f64::from(pose.j.z)
+    roll_centre_at(pose, f64::from(pose.centre.y), radius)
+}
+
+/// The same construction for a wheel with its own local origin and a known half track.
+pub fn roll_centre_at(pose: Pose, half_track: f64, radius: f32) -> f64 {
+    half_track * f64::from(contact_at(pose, radius).y) / f64::from(pose.j.z)
 }
 
 /// The theory's inputs; the motion ratios are read at the ride height the car settles to (the rear arm's changes with

@@ -1,8 +1,8 @@
 # Physical car: validation against textbook mechanics
 
 Does our physical car (`crates/rerbr-car-physics`, with the tyre of `rerbr-tyre-model`) behave like a real car's
-mechanics? Each experiment drives the Golf II GTI 16V Group A spec (rerbr-cars' `cars/vw-golf-ii-gti-16v-gra`, tarmac
-variant, default tyres) on the flat plane and compares a result with a closed form from the literature, computed
+mechanics? Unless stated otherwise, experiments drive the Golf II GTI 16V Group A spec (rerbr-cars' `cars/vw-golf-ii-gti-16v-gra`, tarmac
+variant, default tyres) on the flat plane and compare a result with a closed form from the literature, computed
 from the spec and the tyre's own curves, never from NGP. Tests: `crates/rerbr-car-physics/tests/validation_*.rs`
 (shared inputs in `tests/validation_support`); run `cargo test -p rerbr-car-physics --test all validation_static` etc.
 Findings are `#[ignore]` with the reason on the test (`--include-ignored` runs them).
@@ -452,6 +452,52 @@ physical roll measurements and additional experimental Alpine results.
   NGP 1.31 m at 3.0 m/s, experimental 2.49 m at 2.9 m/s). Closed-loop runs do not isolate steering
   from the contact response. Snow stability remains open.
 
+## Published five-link suspensions
+
+[Benchmarks](../crates/rerbr-car-physics/tests/multilink/benchmarks.rs) use left wheel coordinates in mm
+relative to the design wheel centre. Each table closes throughout its test range without extrapolation.
+Run `cargo test -p rerbr-car-physics --test all multilink -- --nocapture`. Graph readings are approximate.
+The tolerances are engineering checks on these comparisons, not confidence intervals.
+
+- **Unloaded wheel path.** [Knapczyk & Maniowski, 2010](https://journals.pan.pl/Content/104295/PDF/02_paper.pdf#page=9),
+  Table A1, Fig. 5a. The authors took the spring and damper off a front suspension for the rig test.
+  Fixed steering, rods 1, 2, 4, 5, 3. At 11 points from 80 mm droop to 120 mm bump, lateral displacement
+  differs by at most about 1.2 mm from the midpoint of the two measured traces read by eye. We infer positive
+  displacement in the plot is inward. The rigid linkage cannot reproduce the spread or the loaded compliance in Fig. 5b.
+- **Rear geometry.** [Simionescu, ch. 6](https://faculty.tamucc.edu/psimionescu/PDFs/Simionescu-Dissertation-2004.pdf#page=126),
+  Tables 6.4 and 6.5, Fig. 6.8. Two computed designs compared in the thesis with a Mercedes 190. Subtract
+  (705, 0, 302) mm from body points, keep upright points local, map both to (−y, x, z). Both solve through
+  ±150 mm. With the paper's 314 mm rolling radius, the contact path gives static roll centres 73.17 and
+  149.98 mm against 73.2 and 150.4 mm. These are geometry checks, not measurements of a Mercedes.
+- **Steered front.** [Knapczyk & Maniowski, Audi A4](https://journals.pan.pl/Content/125021/PDF/7_MECHANICAL_50_2003_1_Knapczyk_Dimensional.pdf#page=21),
+  §5. Measured component dimensions, synthesised mounts and tie rod. Use final values on p. 112
+  (lower mounts +75 mm up, rod 3 length 239 mm, B3 height 291.3 mm). Solve the five lengths at knuckle
+  origin height 270 mm. B6 is 40 mm inboard along the wheel axis, giving the design centre
+  (42.475, 747.806, 269.531) mm. Order 1, 2, 4, 5, 3 puts the spring on rod 1 as described on p. 94.
+  Physical prescribes wheel rise, then holds the first outer joint's height through steer. The paper uses
+  knuckle travel and spring length. Rounded dimensions, travel definitions and the paper's synthesis all limit agreement.
+
+| Audi comparison | Physical | Published synthesis | Car target |
+| --- | ---: | ---: | ---: |
+| Track at −20 mm, mm | 1494.8 | 1495 | 1495 |
+| Total toe-in at −20 mm | 0.33° | 0.1° | 0.3° |
+| Camber at −20 mm | −0.44° | −0.6° | −0.7° |
+| Caster / kingpin inclination at −20 mm | 3.46° / 4.21° | 3.4° / 4.5° | 3.1° / 3.6° |
+| Roll centre at design height, mm | 36.2 | 43.0 | 44.9 |
+| Inner minus outer at 20° mean steer | 2.23° | 1.9° | 1.6° |
+| Inner / outer steer from centre at 80 mm rack | 37.28° / 29.62° | ≈38° / 30° | — |
+
+Table 1 and Fig. 10, mean steer per the text and caption. Across six readings of Fig. 8a from −80 to +80 mm,
+camber is within about 0.18° of target. Toe **change** per wheel from design is within about 0.05° of the second
+synthesis, but absolute toe misses the car target by up to 0.51° at full droop and even differs in sign. The authors
+also report poor toe agreement on p. 112. Check measured toe through travel on each car before tuning handling.
+
+**Numerical check.** Seven travel settings × 161 rack settings on the Audi geometry, both spanning ±80 mm,
+against the [independent rigid body](../crates/rerbr-car-physics/tests/joints/mod.rs) with the same spring assumption.
+Peak differences are 0.004 mm at the centre, 0.003° in wheel direction, 0.40% in steering leverage and 0.0037 m/m
+in hub translation per metre of rack including screw pitch. Linear rack interpolation on 17 rows missed by up to
+16.1% in leverage and 0.47° in direction. This isolates table error. It cannot verify the spring assumption or real rack forces.
+
 ## Against free bodies on joints (`physics/multibody-check`, 2026-12-27)
 
 `tests/validation_multibody.rs`: the car against itself in maximal coordinates (`tests/joints`): each wheel carrier a free
@@ -460,6 +506,11 @@ rigid body, its arms rods, a strut a slide, the joints' forces solved with the a
 tyres' and springs' forces. Independent of the tables, `J`, `path_ratio` and the lever code; not of the tyres' and
 springs' forces or a car's numbers, which both share.
 
+- **Multilink** with five distinct joints per wheel. Four drives each on synthetic links and on the Audi front
+  and first Simionescu rear joint offsets above, both with the synthetic car's track, tyres, alignment and springs.
+  The reported position errors are under 0.001 mm and spin axis errors under 0.000001 rad. The largest RMS
+  steering difference against the road contribution rounds to 0.01 FFB units. With shared outer joints the
+  solver recovers double wishbone steering, wheel paths and knuckle rotation at shared nodes (`tests/multilink.rs`).
 - **The mechanics agree** on struts, double wishbones, semi-trailing arms, swing axles, a live axle on four links and the
   Golf's trailing arms: wheel centres within 0.11 mm, the body's force within 10 N and its moment within 17 N m,
   each hub's travel within 9 N of 200-700, the steering torque within 0.3 %. So do the Alpine, Saxo, Sierra, 037 and 205 (`RERBR_CHECKS_CAR=<folder>`).

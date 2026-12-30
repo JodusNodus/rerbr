@@ -71,6 +71,56 @@ states"). A car of ours has no such line (**checked**).
 
 A car of ours holds the core alone, no simulator namespace (**checked**).
 
+### Multilink suspension in Physical
+
+Set the axle's `kind` to `multi_link` in `axle_geometry` and use the same kind for its two `suspension` entries.
+Keep the usual wheel poses at init, motion ratios, spring and damper data. State the track and five links
+of the **left** wheel at static ride height with the steering centred. Physical mirrors them for the right wheel.
+Each `inner` is on the body and each `outer` on the upright. Order matters.
+
+1. Give the two lower links first. The model holds the first outer joint at a fixed height when steering at fixed spring travel.
+2. Give the two upper links.
+3. Give the steering rod at the front or the toe link at the rear. Only the front rod's inner end moves with the rack.
+
+Coordinates are metres forward, left and up from the ground under the rear axle centre.
+`hardpoints_origin` places that origin in the car's frame. Set static camber and toe in degrees on `axles`.
+Toe is per wheel, positive inward. Halve a symmetric axle's total toe before entering it.
+The wheel centre at the stated ride height uses half the track and the specified tyre radius.
+Translate hub-relative measurements to that centre. Put the spring-carrying lower link first.
+
+This rear `axle_geometry[1]` example uses the [synthetic test car](../crates/rerbr-car-physics/tests/multilink.rs)
+with a 0.31 m tyre radius. Use the actual car's dimensions for a pack.
+
+```json
+{
+  "kind": "multi_link",
+  "track": 1.6,
+  "hardpoints_origin": [0, 0, -0.12],
+  "wheel_links": [
+    {"inner": [0.25, 0.35, 0.19], "outer": [0, 0.73, 0.17]},
+    {"inner": [-0.10, 0.30, 0.19], "outer": [-0.045, 0.73, 0.183]},
+    {"inner": [0.20, 0.42, 0.42], "outer": [-0.01, 0.70, 0.45]},
+    {"inner": [-0.05, 0.42, 0.42], "outer": [-0.043, 0.715, 0.45]},
+    {"inner": [-0.12, 0.35, 0.20], "outer": [-0.13, 0.72, 0.19]}
+  ]
+}
+```
+
+#### Checking a new axle
+
+Run `cargo run -p rerbr-car-physics --example handling_probe -- path/to/car.json figures` from the game
+checkout. Repeat with `SURFACE=gravel` for the gravel variant. The suspension uses the surface variant and
+its default setup when present. Check both wheels for `MultiLink` and look for suspension warnings. A count of zero
+extrapolated nodes means the linkage closed across the whole sampled range. Investigate nonzero counts
+against the stops and rack limits, since the table extends slightly beyond them.
+
+Compare the settled camber, toe, bump and droop with the source car. Check bump steer through travel
+and both wheel angles at lock against measurements in the car's own tests. The
+[published comparisons](../notes/physical-car-validation.md#published-five-link-suspensions) show how a
+reasonable static alignment can still miss the toe curve. Physical uses five rigid rods, one motion ratio
+and a fixed height for the first outer joint during steering. Bush deflection and other spring arrangements
+need separate evidence.
+
 ## ngp.json
 
 The car's values on NGP's physics (**checked**: it reads), made with the car (`rbr_ngp_car::own`, `notes/ngp-fill.md`): all of them our

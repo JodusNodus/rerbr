@@ -71,6 +71,11 @@ fn geometry(points: Hardpoints) -> AxleGeometry {
     }
 }
 
+/// The same two axles for the independent joint and multilink checks.
+pub(crate) fn wishbones(is_front: bool) -> AxleGeometry {
+    geometry(if is_front { front() } else { rear() })
+}
+
 /// The synthetic car on double wishbones, 1.5 degrees of negative camber and 0.1 of toe-in at the front, 1 at the rear.
 fn spec(rear: Hardpoints) -> SpecCar {
     let mut spec = common::synthetic();

@@ -1575,7 +1575,7 @@ pub fn key_value(car: &Car, key: &str) -> Option<f64> {
     })
 }
 
-/// A car from its JSON ([`Car::from_json`]) with what a file may leave to its pack: a double wishbone axle whose hardpoints
+/// A car from its JSON ([`Car::from_json`]) with what a file may leave to its pack: a double wishbone or multilink axle whose hardpoints
 /// are not placed in the car's frame gets them placed ([`geometry::place_hardpoints`]), and a garage range kept in NGP's
 /// name whose value has a core field is that field's ([`rename_ranges`]).
 pub fn upgrade(text: &str) -> Result<Car, String> {
