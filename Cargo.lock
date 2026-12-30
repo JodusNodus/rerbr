@@ -2597,6 +2597,7 @@ version = "0.1.0"
 dependencies = [
  "rbr-formats",
  "rbr-gameplay",
+ "rbr-lang",
  "rbr-recording",
 ]
 

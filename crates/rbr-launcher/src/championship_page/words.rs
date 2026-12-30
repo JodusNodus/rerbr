@@ -1,5 +1,6 @@
 //! The championship's settings in the page's words, and as the stage's flags and the game take them.
 
+use rbr_lang::t;
 use rbr_season::config::{Damage, EventConfig, Length, Skill, StagePool, StageRef, Surface, Surfaces};
 use rbr_season::event::Conditions;
 
@@ -8,10 +9,10 @@ use crate::catalog::Car;
 
 pub fn difficulty_word(difficulty: f32) -> &'static str {
     match difficulty {
-        d if d < 0.25 => "Gentle",
-        d if d < 0.5 => "Club",
-        d if d < 0.75 => "National",
-        _ => "Pro",
+        d if d < 0.25 => t!("championship.difficulty.gentle"),
+        d if d < 0.5 => t!("championship.difficulty.club"),
+        d if d < 0.75 => t!("championship.difficulty.national"),
+        _ => t!("championship.difficulty.pro"),
     }
 }
 
@@ -37,13 +38,17 @@ pub fn summary(config: &EventConfig, stages: Option<&[StageRef]>) -> String {
     let Length { rallies, legs, stages: per } = config.length;
     let mut parts = Vec::new();
     if rallies > 1 {
-        parts.push(format!("{rallies} rallies"));
+        parts.push(t!("championship.rallies", count = rallies));
     }
     if legs > 1 {
-        parts.push(format!("{legs} legs{}", if rallies > 1 { " each" } else { "" }));
+        parts.push(if rallies > 1 {
+            t!("championship.legs_each", count = legs)
+        } else {
+            t!("championship.legs", count = legs)
+        });
     }
     let count = rallies as usize * per as usize;
-    parts.push(format!("{count} stage{}", if count == 1 { "" } else { "s" }));
+    parts.push(t!("championship.stages", count = count));
     let fit = stages.map(|s| eligible(config, s)).filter(|s| !s.is_empty());
     if let Some(fit) = fit {
         let average = fit.iter().map(|s| s.length).sum::<f32>() / fit.len() as f32;
@@ -51,7 +56,7 @@ pub fn summary(config: &EventConfig, stages: Option<&[StageRef]>) -> String {
     }
     parts.push(match config.surfaces {
         Surfaces::Only(surface) => pool::surface_word(surface).to_owned(),
-        Surfaces::Mixed => "mixed surfaces".to_owned(),
+        Surfaces::Mixed => t!("championship.mixed_surfaces").to_owned(),
     });
     parts.push(drivers_part(config));
     parts.join(" · ")
@@ -59,29 +64,31 @@ pub fn summary(config: &EventConfig, stages: Option<&[StageRef]>) -> String {
 
 /// "12 Rally2 drivers".
 fn drivers_part(config: &EventConfig) -> String {
-    let class = if config.class.is_empty() { String::new() } else { format!("{} ", config.class) };
-    let drivers = config.field_size;
-    format!("{drivers} {class}driver{}", if drivers == 1 { "" } else { "s" })
+    if config.class.is_empty() {
+        t!("championship.drivers", count = config.field_size)
+    } else {
+        t!("championship.class_drivers", count = config.field_size, class = config.class)
+    }
 }
 
 /// The builder's summary of a plan: "2 rallies · 3 legs · 12 stages · 121 km · gravel · 12 Rally2 drivers".
 pub fn plan_summary(config: &EventConfig, rallies: &[rbr_season::event::RallyPlan]) -> String {
     let mut parts = Vec::new();
     if rallies.len() > 1 {
-        parts.push(format!("{} rallies", rallies.len()));
+        parts.push(t!("championship.rallies", count = rallies.len()));
     }
     let legs = rallies.iter().map(|r| r.legs.len()).max().unwrap_or(1);
     if legs > 1 {
-        parts.push(format!("{legs} legs"));
+        parts.push(t!("championship.legs", count = legs));
     }
     let all: Vec<&StageRef> = rallies.iter().flat_map(|r| r.legs.iter().flatten()).collect();
-    parts.push(format!("{} stage{}", all.len(), if all.len() == 1 { "" } else { "s" }));
+    parts.push(t!("championship.stages", count = all.len()));
     parts.push(format!("{:.0} km", all.iter().map(|s| s.length).sum::<f32>() / 1000.0));
     let mut surfaces: Vec<Surface> = all.iter().map(|s| s.surface).collect();
     surfaces.dedup();
     parts.push(match surfaces[..] {
         [surface] => pool::surface_word(surface).to_owned(),
-        _ => "mixed surfaces".to_owned(),
+        _ => t!("championship.mixed_surfaces").to_owned(),
     });
     parts.push(drivers_part(config));
     parts.join(" · ")
@@ -158,17 +165,17 @@ pub fn assistance_note(skill: Skill) -> String {
     let settings = options.assist_settings(&RaceOptions::default());
     let penalty = settings.penalty();
     if rbr_gameplay::flow::assistance_gate(settings) {
-        format!("{penalty} s penalty")
+        t!("championship.help_penalty", seconds = penalty)
     } else {
-        format!("{penalty} s penalty; a stuck car is not helped back and retires")
+        t!("championship.help_penalty_retires", seconds = penalty)
     }
 }
 
 pub fn skill_word(skill: Skill) -> &'static str {
     match skill {
-        Skill::Rookie => "Rookie",
-        Skill::Professional => "Professional",
-        Skill::Champion => "Champion",
+        Skill::Rookie => t!("championship.skill.rookie"),
+        Skill::Professional => t!("championship.skill.professional"),
+        Skill::Champion => t!("championship.skill.champion"),
     }
 }
 

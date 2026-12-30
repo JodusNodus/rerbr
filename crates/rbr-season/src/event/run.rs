@@ -1,6 +1,8 @@
 //! Running a stage: the field drives it on the 1.02 AI engine in start order, the AI's services, the bulletins, the
 //! road order and wear, and the adaptive field.
 
+use rbr_lang::t;
+
 use super::*;
 
 /// The adaptive step: the most a stage moves an entrant's skill.
@@ -90,7 +92,7 @@ impl Event {
                 continue;
             }
             if stage > 0 && self.results[rally][stage - 1].1.get(e) == Some(&AiResult::Retired) {
-                restarts.push(format!("SS{}: {} restarts under Super Rally", stage + 1, self.field[e].name));
+                restarts.push(news_line(stage, t!("season.news.restarts", driver = self.field[e].name)));
             }
             let c = &mut self.contenders[e];
             let team = &self.teams[c.team.min(self.teams.len() - 1)];
@@ -142,7 +144,9 @@ impl Event {
 
     /// The log as the news of stage `stage` ([`news`]), with the field's names.
     fn render(&self, log: &RunLog, stage: usize, quiet: bool) -> Vec<String> {
-        let name = |id: i32| self.field.get(id as usize).map_or_else(|| "A driver".to_owned(), |e| e.name.clone());
+        let name = |id: i32| {
+            self.field.get(id as usize).map_or_else(|| t!("season.news.a_driver").to_owned(), |e| e.name.clone())
+        };
         news(log, stage, &name, quiet)
     }
 
@@ -199,13 +203,18 @@ impl Event {
 /// Under this a driver's accident losses on a stage are not news (s).
 pub(super) const MINOR_LOSS: f32 = 5.0;
 
+/// `text` as a line of stage `stage`'s news. A line is saved as it reads, in the language it was made in.
+fn news_line(stage: usize, text: String) -> String {
+    format!("SS{}: {text}", stage + 1)
+}
+
 /// A stage's log as its news lines, "SS2: ...", in the engine's order without the manager's orders: each driver's
 /// accident losses summed into one line where they first lost time (none under [`MINOR_LOSS`]), the first time a
 /// driver was shaken, then broken cars, injuries, false starts, late services, and the accidents that ended a run
 /// without a line of their own. With nothing to tell, "an uneventful stage" when `quiet` (a stage's log, not a
 /// service's).
 pub(super) fn news(log: &RunLog, stage: usize, name: &dyn Fn(i32) -> String, quiet: bool) -> Vec<String> {
-    let line = |text: String| format!("SS{}: {text}", stage + 1);
+    let line = |text: String| news_line(stage, text);
     // Each driver's accidents: the time lost and how many.
     let mut lost: Vec<(i32, f32, usize)> = Vec::new();
     for b in &log.bulletins {
@@ -228,8 +237,8 @@ pub(super) fn news(log: &RunLog, stage: usize, name: &dyn Fn(i32) -> String, qui
                 let Some(&(_, time, n)) = lost.iter().find(|l| l.0 == driver).filter(|l| l.1 >= MINOR_LOSS) else {
                     continue;
                 };
-                let how = if n == 1 { "an accident".to_owned() } else { format!("{n} accidents") };
-                out.push(line(format!("{} lost {time:.1} s in {how}", name(driver))));
+                let time = format!("{time:.1}");
+                out.push(line(t!("season.news.lost_time", driver = name(driver), time = time, count = n)));
             }
             Bulletin::Shaken { driver, .. } => {
                 if !told.contains(&(driver, 1)) {
@@ -245,7 +254,7 @@ pub(super) fn news(log: &RunLog, stage: usize, name: &dyn Fn(i32) -> String, qui
         }
     }
     for a in log.accidents.iter().filter(|a| a.retired && a.accident != 0xff && !explained.contains(&a.driver)) {
-        out.push(line(format!("{} retired after an accident in section {}", name(a.driver), a.section + 1)));
+        out.push(line(t!("season.news.retired_accident", driver = name(a.driver), section = a.section + 1)));
     }
     if out.is_empty() && quiet {
         out.push(line(Bulletin::Uneventful { stage: stage as u32 }.text(name)));

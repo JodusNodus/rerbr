@@ -52,7 +52,7 @@ impl Env<'_> {
         if season.line() != drive {
             return Some(super::launch::other_line(season, &drive));
         }
-        self.ngp_only.then(|| super::launch::NO_CHAMPIONSHIP.to_owned())
+        self.ngp_only.then(|| super::launch::no_championship().to_owned())
     }
 }
 
@@ -60,11 +60,11 @@ impl Env<'_> {
 pub fn step(event: &Event) -> String {
     let count = |rally: usize| event.rallies.get(rally).map_or(0, |r| r.stages.len());
     match event.turn {
-        Turn::Welcome { .. } => "Before the start".to_owned(),
-        Turn::Stage { rally, stage } => format!("Stage {} of {}", stage + 1, count(rally)),
-        Turn::Service { rally, stage, .. } => format!("Service before stage {} of {}", stage + 2, count(rally)),
-        Turn::RallyOver { .. } => "Rally over".to_owned(),
-        Turn::EventOver => "Over".to_owned(),
+        Turn::Welcome { .. } => t!("championship.step.before_start").to_owned(),
+        Turn::Stage { rally, stage } => t!("championship.step.stage", stage = stage + 1, stages = count(rally)),
+        Turn::Service { rally, stage, .. } => t!("championship.step.service", stage = stage + 2, stages = count(rally)),
+        Turn::RallyOver { .. } => t!("championship.step.rally_over").to_owned(),
+        Turn::EventOver => t!("championship.step.over").to_owned(),
     }
 }
 
@@ -98,7 +98,7 @@ pub(super) fn place(lines: &[Standing]) -> Option<(usize, usize)> {
 
 /// A driver's name: the field's, "You" for the player.
 pub(super) fn driver(event: &Event, entrant: Option<usize>) -> String {
-    entrant.and_then(|e| event.field.get(e)).map_or("You".to_owned(), |e| e.name.clone())
+    entrant.and_then(|e| event.field.get(e)).map_or(t!("championship.you").to_owned(), |e| e.name.clone())
 }
 
 pub(super) fn car_name(cars: &[Car], key: &str) -> String {
@@ -119,9 +119,18 @@ pub(super) fn stage_time(event: &Event, rally: usize, stage: usize, entrant: Opt
 
 pub(super) fn road_word(conditions: Conditions) -> &'static str {
     match conditions {
-        Conditions::Dry => "dry",
-        Conditions::Damp => "damp",
-        Conditions::Wet => "wet",
+        Conditions::Dry => t!("championship.road.dry"),
+        Conditions::Damp => t!("championship.road.damp"),
+        Conditions::Wet => t!("championship.road.wet"),
+    }
+}
+
+/// The road's state as a phrase of its own: "dry road".
+pub(super) fn road_state(conditions: Conditions) -> &'static str {
+    match conditions {
+        Conditions::Dry => t!("championship.road.dry_road"),
+        Conditions::Damp => t!("championship.road.damp_road"),
+        Conditions::Wet => t!("championship.road.wet_road"),
     }
 }
 
@@ -138,7 +147,7 @@ pub(super) fn km(metres: f32) -> String {
 
 pub(super) fn label_class(class: &str) -> &str {
     if class.is_empty() {
-        "unclassed"
+        t!("championship.unclassed")
     } else {
         class
     }

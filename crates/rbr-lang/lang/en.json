@@ -222,5 +222,436 @@
       "plays_now": "the {car} plays it now",
       "choose_car": "Choose the car that {sound} is for"
     }
+  },
+  "championship": {
+    "stage_road_unread": "That stage cannot run in a championship: its road does not read.",
+    "ai_unread": "the AI tables do not read: {error}",
+    "not_built": "The championship cannot be built: {error}",
+    "saved_unread": "The saved championship does not read: {error}",
+    "no_next_stage": "no stage is next",
+    "no_championship": "no championship",
+    "not_a_map": "{key}: not a map number",
+    "trials_between": "trials come between rallies",
+    "no_rally_follows": "no rally follows",
+    "drive_failed": "The drive stopped with an error: it is still to drive.",
+    "stage_left": "The stage was left before its start: it is still to drive.",
+    "repair_unread": "The car's repair list does not read ({problem}); the standard one is used.",
+    "season": "Season",
+    "weekend": "Weekend",
+    "rally": "Rally",
+    "kind_over": "over",
+    "rally_of": "Rally {rally} of {rallies}",
+    "place_in_rally": "{place} in the rally",
+    "place_overall": "{place} overall",
+    "difficulty": {
+      "label": "Difficulty",
+      "gentle": "Gentle",
+      "club": "Club",
+      "national": "National",
+      "pro": "Pro"
+    },
+    "skill": {
+      "label": "Skill level",
+      "tip": "How hard the field drives and how much help the car gets when stuck",
+      "rookie": "Rookie",
+      "professional": "Professional",
+      "champion": "Champion"
+    },
+    "rallies": {
+      "one": "{count} rally",
+      "other": "{count} rallies"
+    },
+    "legs": {
+      "one": "{count} leg",
+      "other": "{count} legs"
+    },
+    "legs_each": "{count} legs each",
+    "stages": {
+      "one": "{count} stage",
+      "other": "{count} stages"
+    },
+    "mixed_surfaces": "mixed surfaces",
+    "drivers": {
+      "one": "{count} driver",
+      "other": "{count} drivers"
+    },
+    "class_drivers": {
+      "one": "{count} {class} driver",
+      "other": "{count} {class} drivers"
+    },
+    "help_penalty": "{seconds} s penalty",
+    "help_penalty_retires": "{seconds} s penalty; a stuck car is not helped back and retires",
+    "surface": {
+      "gravel": "gravel",
+      "tarmac": "tarmac",
+      "snow": "snow"
+    },
+    "step": {
+      "before_start": "Before the start",
+      "stage": "Stage {stage} of {stages}",
+      "service": "Service before stage {stage} of {stages}",
+      "rally_over": "Rally over",
+      "over": "Over"
+    },
+    "road": {
+      "dry": "dry",
+      "damp": "damp",
+      "wet": "wet",
+      "dry_road": "dry road",
+      "damp_road": "damp road",
+      "wet_road": "wet road",
+      "fresh": "fresh road",
+      "used": "used road",
+      "worn": "worn road",
+      "place": "{place} on the road"
+    },
+    "you": "You",
+    "unclassed": "unclassed",
+    "plan": {
+      "title": "Itinerary",
+      "needs_stage": "needs a stage",
+      "not_drawn": "The stages cannot be drawn: {error}",
+      "rally_name": "Rally name",
+      "remove_rally": "Remove rally",
+      "leg": "Leg {leg}",
+      "remove_leg": "Remove leg",
+      "earlier": "Earlier",
+      "later": "Later",
+      "change": "Change…",
+      "add_stage": "Add a stage…",
+      "add_leg": "Add a leg",
+      "leg_needs_stage": "A leg needs a stage.",
+      "add_rally": "Add a rally",
+      "add_rally_tip": "Its stages from the stage browser",
+      "start_empty": "Start empty",
+      "start_empty_tip": "One empty rally, to build your own from scratch",
+      "draw_again": "Draw again",
+      "own": "Your own itinerary: the length, stages and seed apply when you draw again."
+    },
+    "place": {
+      "ends_in_1": "{n}st",
+      "ends_in_2": "{n}nd",
+      "ends_in_3": "{n}rd",
+      "nth": "{n}th"
+    },
+    "park": {
+      "time_left": "Time left",
+      "of_time": "of {time}",
+      "too_long": "The orders take longer than the time left: expect a late penalty.",
+      "undamaged": "Nothing is damaged.",
+      "tick_parts": "Tick the parts to repair. With none ticked, the car leaves as it is.",
+      "part": "Part",
+      "repair_time": "Repair time",
+      "leave": "Leave service",
+      "manager_tip": "Order what the team manager would",
+      "setup": "Setup…",
+      "finish_now": "Finish now"
+    },
+    "car_missing": "the championship's car {car} is not installed",
+    "map_missing": "map {map}: not installed",
+    "no_weather_row": "map {map} has no weather row",
+    "wrong_physics": "Championship stages need NGP 7 physics (Settings page): this physics saves no championship results.",
+    "other_physics": "This championship runs on {season}, and the Settings page drives {drive} now: switch the physics back to continue it, or abandon it.",
+    "title": "Championship",
+    "damage": {
+      "label": "Damage",
+      "none": "no damage",
+      "reduced_damage": "reduced damage",
+      "realistic_damage": "realistic damage",
+      "reduced": "Reduced",
+      "realistic": "Realistic"
+    },
+    "adaptive": {
+      "label": "Adaptive",
+      "word": "adaptive",
+      "tip": "The difficulty moves with your stage results so the fight stays close",
+      "hint": "Adaptive: the field follows your results."
+    },
+    "power_stage": {
+      "label": "Power stage",
+      "short": "PS",
+      "tip": "The rally's last stage pays its five fastest 5-4-3-2-1 bonus points",
+      "tile_tip": "Power stage: its five fastest score 5-4-3-2-1"
+    },
+    "place_in_season": "{place} in the season",
+    "place_of": "{place} of {drivers}",
+    "stage_result": "SS{n} · {stage} result",
+    "up": "up {places}",
+    "down": "down {places}",
+    "won_stage": "You won SS{n}",
+    "won_stage_by": "You won SS{n} by {gap}",
+    "place_on_stage": "You were {place} on SS{n}",
+    "charged_line": "Super Rally: you are charged {time}, the fastest time plus 10:00.",
+    "not_finished": "You did not finish SS{n}.",
+    "latest": "Latest",
+    "driver": "Driver",
+    "time": "Time",
+    "gap": "Gap",
+    "bonus_points": "+{count} pts",
+    "next": "Next",
+    "charged": "charged",
+    "out": "out",
+    "start_at": "start {time}",
+    "show_times": "Show the stage's times",
+    "charged_tip": "Super Rally: the stage's fastest time plus 10:00",
+    "service": "Service",
+    "your_total": "Your total",
+    "penalties": "penalties {time}",
+    "stage_times": "SS{n} times",
+    "rally_standings": "Rally standings",
+    "final_standings": "Final standings",
+    "standings_after": "Standings after SS{n}",
+    "overall": "Overall",
+    "no_stage_yet": "No stage run yet. {count} drivers start.",
+    "total": "Total",
+    "points_short": "Pts",
+    "retired": "retired",
+    "points_later": "Points come at each rally's end.",
+    "retired_short": "R",
+    "rally_stages": "{count} stages",
+    "points": "{count} pts",
+    "winner_tip": "The rally's winner",
+    "under_way": "under way",
+    "next_rally_mark": "next",
+    "season_points": "Season points",
+    "the_rally": "The rally",
+    "next_stage": "Next stage",
+    "service_after": "Service after SS{n}",
+    "service_park": "Service park",
+    "your_result": "Your result",
+    "news": {
+      "during_rally": "During the rally",
+      "since_last_stage": "Since your last stage",
+      "fewer": "Show fewer",
+      "all": "Show all"
+    },
+    "calendar": "Calendar",
+    "welcome": "Welcome to {rally}",
+    "services": {
+      "one": "{count} service",
+      "other": "{count} services"
+    },
+    "first_start": "SS1 at {time}",
+    "car_new": "The car starts new.",
+    "super_rally": {
+      "label": "Super Rally",
+      "rebuilt": "The car is rebuilt at the end of the leg and restarts the next leg on SS{n}.",
+      "charge": "Each stage not completed counts as its fastest time plus 10:00.",
+      "tip": "Retire and you restart the next leg (rallies of several legs); each stage not completed counts as its fastest time plus 10:00"
+    },
+    "starts": "starts {time} ({part})",
+    "temperatures": "air {air} °C, road {road} °C",
+    "position": "Position",
+    "start_order": "Start order",
+    "tyres": "Tyres",
+    "tyres_kept": "{tyre}, kept: no service before",
+    "tyres_worn": "worn {front} % front, {rear} % rear",
+    "setup": "Setup",
+    "setup_kept": "Kept from SS{n}",
+    "edit_setup": "Edit…",
+    "late": "Late from service: {seconds} s go on this stage's time.",
+    "start_rally": "Start the rally",
+    "restart_on": "Restart on SS{n}",
+    "new": "New championship",
+    "back_to_presets": "back to the presets",
+    "next_rally_line": "Next: R{n} · {rally}",
+    "practice_first": "Practice first, not recorded",
+    "last_rally_over": "The last rally is over",
+    "on_to_result": "On to the final result",
+    "over": "The championship is over",
+    "drive_stage": "Drive SS{n}",
+    "being_driven": "The stage is being driven.",
+    "next_rally": "Next rally: {rally}",
+    "to_result": "To the final result",
+    "stage_trial": "Stage trial",
+    "stage_trial_tip": "A practice drive on the next rally's first stage, on its surface; not recorded",
+    "yard_trial": "Yard trial",
+    "yard_trial_tip": "A practice drive in the yard; the championship does not record it",
+    "out_of_rally": "Out of {rally} on SS{n}",
+    "rally_is_over": "{rally} is over",
+    "finished": "You finished {place} of {drivers}",
+    "points_long": "{count} points",
+    "stages_won": "You won {won} of the rally's {count} stages.",
+    "season_over": "The season is over",
+    "champion_with": "Champion, with {count} points.",
+    "you_won": "You won.",
+    "you_retired": "You retired.",
+    "finished_with": "You finished {place} of {drivers} with {count} points.",
+    "finished_end": "You finished {place} of {drivers}.",
+    "champion_line": "Champion: {driver}, {count} points",
+    "winner_line": "Winner: {driver}",
+    "time_of_day": {
+      "night": "night",
+      "morning": "morning",
+      "midday": "midday",
+      "afternoon": "afternoon",
+      "evening": "evening",
+      "dusk": "dusk"
+    },
+    "leading": "Leading",
+    "behind": "{gap} behind {driver}",
+    "ahead": "{gap} ahead of {driver}",
+    "record": {
+      "wins": {
+        "one": "{count} rally win",
+        "other": "{count} rally wins"
+      },
+      "podiums": {
+        "one": "{count} podium",
+        "other": "{count} podiums"
+      },
+      "stage_wins": {
+        "one": "{count} stage win",
+        "other": "{count} stage wins"
+      },
+      "retirements": {
+        "one": "{count} retirement",
+        "other": "{count} retirements"
+      }
+    },
+    "points_behind": "{count} pts behind {driver}",
+    "points_ahead": "{count} pts ahead of {driver}",
+    "points_left": "{count} pts still to win",
+    "subtitle": "Build a rally or a season on any installed stage, against a field in your car's class.",
+    "profile": {
+      "tip": "Your name for the saves: one championship is kept per profile, and your best laps on the Circuit page. Another name starts a separate set.",
+      "hint": "saves and best laps are kept under this name",
+      "your_name": "Your name",
+      "label": "Profile"
+    },
+    "blocked": {
+      "ai_unread": "The AI tables do not read: {error}",
+      "reading_lengths": "Reading the stages' lengths… {done} of {total}",
+      "no_fit": "No installed stage fits: choose other stages or another surface.",
+      "legs_need_stage": "Each rally's legs need a stage.",
+      "no_name": "Give the profile a name.",
+      "driving": "A stage is being driven.",
+      "reading_stages": "Reading the installed stages…"
+    },
+    "field_your_car": "The field drives your car: no other {class} car is installed.",
+    "field_cars": "{count} {class} cars fill the field.",
+    "stages_fit": "{count} installed stages fit.",
+    "start": "Start",
+    "replaces": "Replaces {profile}'s saved championship",
+    "or_new": "Or start a new one",
+    "yours": "Your championship",
+    "saved_under": "Saved under {profile}",
+    "abandon": {
+      "open": "Abandon…",
+      "tip": "Delete this championship's save",
+      "question": "Abandon this championship?",
+      "detail": "Its stage results, standings and carried damage are deleted.",
+      "warning": "{profile}'s saved championship is removed. This cannot be undone.",
+      "confirm": "Abandon",
+      "keep": "Keep it"
+    },
+    "event": "Event",
+    "change_car": "Change",
+    "no_car": "no car",
+    "class_tip": "Only cars of this class fill the field",
+    "no_class": "No class",
+    "models": {
+      "label": "Field cars",
+      "tip": "The models the AI crews drive; team-mates share one",
+      "yours": "Your car",
+      "all": {
+        "one": "All {count} model",
+        "other": "All {count} models"
+      },
+      "some": "{kept} of {count} models"
+    },
+    "mixed_by_rally": "Mixed, by rally",
+    "tyre_set": {
+      "label": "Tyre set",
+      "hint": "The whole championship is driven on it. The rivals' pace does not change with it, so Classic is harder."
+    },
+    "daylight": {
+      "label": "Time of day",
+      "day": "Day",
+      "realistic": "Day, the first day ends at dusk",
+      "night": "Night"
+    },
+    "weather": {
+      "tip": "Changeable: each leg's road follows the stage's own weathers, so the tyre choice matters",
+      "dry": "Dry",
+      "changeable": "Changeable",
+      "wet": "Wet"
+    },
+    "rules": "Rules",
+    "field": "Field",
+    "field_size": "{count} drivers",
+    "help_when_stuck": "Help when stuck: {help}",
+    "team": "Team",
+    "team_tip": "The service crew that repairs your car",
+    "seed": {
+      "label": "Seed",
+      "tip": "The same seed and stages build the same championship",
+      "new": "New seed"
+    },
+    "preset": {
+      "quick_rally": {
+        "name": "Quick rally",
+        "what": "A one-day rally on gravel, as most national rallies run.",
+        "shape": "6 stages · one leg"
+      },
+      "rally_weekend": {
+        "name": "Rally weekend",
+        "what": "A WRC-style round: three days, an overnight service after each, the power stage last.",
+        "shape": "12 stages · three legs"
+      },
+      "short_championship": {
+        "name": "Short championship",
+        "what": "Four one-day rallies on mixed surfaces, points after each, as a national series.",
+        "shape": "4 rallies · 24 stages"
+      },
+      "season": {
+        "name": "Season",
+        "what": "Six two-day rallies on mixed surfaces with power stages, points after each.",
+        "shape": "6 rallies · 36 stages"
+      }
+    },
+    "rallies_tip": "One rally, or a championship with points after each",
+    "legs_tip": "A leg is a day; an overnight service ends it",
+    "stages_each": "{count} stages each"
+  },
+  "season": {
+    "crew": {
+      "rookie": "a rookie engineer and {count} mechanics",
+      "modest": "a modest engineer and {count} mechanics",
+      "solid": "a solid engineer and {count} mechanics",
+      "strong": "a strong engineer and {count} mechanics",
+      "expert": "an expert engineer and {count} mechanics",
+      "standard_pace": "standard repair times",
+      "pace": "repairs take {times}x the standard time"
+    },
+    "no_stages": "an event needs rallies with stages",
+    "short_legs": "a rally's legs need a stage each",
+    "empty_pool": "no stages in the pool",
+    "empty_leg": "every rally needs a stage in each leg",
+    "no_gravel_stages": "no \"gravel\" stages in the pool",
+    "no_tarmac_stages": "no \"tarmac\" stages in the pool",
+    "no_snow_stages": "no \"snow\" stages in the pool",
+    "rally": "Rally",
+    "rally_name": "{place} Rally",
+    "news": {
+      "restarts": "{driver} restarts under Super Rally",
+      "a_driver": "A driver",
+      "lost_time": {
+        "one": "{driver} lost {time} s in an accident",
+        "other": "{driver} lost {time} s in {count} accidents"
+      },
+      "retired_accident": "{driver} retired after an accident in section {section}",
+      "shaken": "{driver} was shaken by an accident in section {section}",
+      "broken_car": "{driver} retired with a broken car",
+      "hurt": "{driver} was hurt in an accident",
+      "badly_injured": "{driver} was badly injured and is out",
+      "team_orders": "{driver} received team orders",
+      "false_start": "{driver} jumped the start",
+      "excluded": "{driver} was excluded for repeated false starts",
+      "late_service": "{driver} was penalised {seconds} s for a late service",
+      "new_car": "A new car is available",
+      "uneventful": "An uneventful stage"
+    },
+    "older_save": "an older save ({version}): not readable"
   }
 }
