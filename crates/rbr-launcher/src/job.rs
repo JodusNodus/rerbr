@@ -12,6 +12,14 @@ use std::time::Duration;
 
 use rbr_lang::t;
 
+/// What a job stopped by the player ends with, after what it was at: a mark for [`cancelled`], never shown.
+pub const CANCELLED: &str = "cancelled";
+
+/// Whether `error` is the player's own stop.
+pub fn cancelled(error: &str) -> bool {
+    error.ends_with(CANCELLED)
+}
+
 /// A failed or cancelled job's message.
 type Fail = String;
 
@@ -132,7 +140,7 @@ impl Counter<'_> {
         (self.report)(&Progress { step: self.step, done: self.done, total: self.total, ..Progress::default() });
         match self.cancel.load(Ordering::Relaxed) {
             // No text: callers know a cancel by this word (`Outcome::failed`).
-            true => Err("cancelled".into()),
+            true => Err(CANCELLED.into()),
             false => Ok(()),
         }
     }

@@ -145,7 +145,7 @@ fn add_track(src: &dyn Source, dir: &[String], track: &str, tracks: &Path, ctx: 
         }
         outcomes.push(match convert(layout, name.clone(), tracks, ctx.cancel) {
             Ok(()) => Outcome::added(&shown, t!("content.kind.ac"), &shown, t!("content.in_stages"), Goto::Stage(name)),
-            Err(Error::Cancelled) => Outcome::failed(&shown, t!("content.kind.ac"), "cancelled"),
+            Err(Error::Cancelled) => Outcome::failed(&shown, t!("content.kind.ac"), crate::job::CANCELLED),
             Err(e) => Outcome::failed(&shown, t!("content.kind.ac"), t!("content.cant_convert", why = e)),
         });
     }

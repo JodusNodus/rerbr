@@ -159,7 +159,7 @@ impl Outcome {
 
     pub fn failed(source: &str, kind: &'static str, reason: impl Into<String>) -> Outcome {
         let reason = reason.into();
-        let reason = if reason.ends_with("cancelled") { t!("jobs.cancelled").to_owned() } else { reason };
+        let reason = if crate::job::cancelled(&reason) { t!("jobs.cancelled").to_owned() } else { reason };
         Outcome::new(source, kind, Err(reason), None)
     }
 

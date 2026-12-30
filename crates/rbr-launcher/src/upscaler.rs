@@ -180,7 +180,7 @@ fn pack(cache: &Path, report: Report<'_>, cancel: &AtomicBool) -> Result<u64, Fa
         }
     });
     match cancel.load(Ordering::Relaxed) {
-        true => Err("cancelled".into()),
+        true => Err(crate::job::CANCELLED.into()),
         false => Ok(upscale::cache_size(cache)),
     }
 }
@@ -270,7 +270,7 @@ impl Form {
             if let Some(result) = ui.horizontal_wrapped(|ui| job.ui(ui)).inner {
                 download.job = None;
                 download.status = Some(match result {
-                    Err(e) if e.ends_with("cancelled") => Err(t!("graphics.upscaler.cancelled").into()),
+                    Err(e) if crate::job::cancelled(&e) => Err(t!("graphics.upscaler.cancelled").into()),
                     Err(e) => Err(e),
                     Ok(()) => Ok(t!("graphics.upscaler.installed").into()),
                 });

@@ -98,8 +98,8 @@ mod tests {
         assert!(!dir.join("out/skip.bin").exists());
         assert_eq!(bytes, (text.len() + 11) as u64);
         // A cancel stops it.
-        let stopped = source.extract(&wanted, &dir.join("out2"), &mut |_| Err("cancelled".into()));
-        assert_eq!(stopped, Err("cancelled".into()));
+        let stopped = source.extract(&wanted, &dir.join("out2"), &mut |_| Err(crate::job::CANCELLED.into()));
+        assert_eq!(stopped, Err(crate::job::CANCELLED.into()));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

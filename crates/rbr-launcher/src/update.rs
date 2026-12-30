@@ -115,7 +115,7 @@ impl Updater {
             self.job = None;
             match result {
                 Ok(launcher) => self.installed = Some(launcher),
-                Err(e) => self.problem = Some(e).filter(|e| e != "cancelled"),
+                Err(e) => self.problem = Some(e).filter(|e| !crate::job::cancelled(e)),
             }
         }
         if OPEN.load(Ordering::Relaxed) {
@@ -135,7 +135,7 @@ impl Updater {
             while !cancel.load(Ordering::Relaxed) {
                 std::thread::sleep(Duration::from_millis(10));
             }
-            Err("cancelled".into())
+            Err(crate::job::CANCELLED.into())
         });
         let problem = t!("official.download_stopped", why = "timeout: global");
         [

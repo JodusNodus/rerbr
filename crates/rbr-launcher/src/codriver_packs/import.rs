@@ -241,7 +241,7 @@ fn free_dir(dir: &Path, name: &str) -> PathBuf {
 /// Stops the import when `cancel` is set.
 fn cancelled(cancel: &AtomicBool) -> Result<(), Fail> {
     match cancel.load(Ordering::Relaxed) {
-        true => Err("cancelled".into()),
+        true => Err(crate::job::CANCELLED.into()),
         false => Ok(()),
     }
 }

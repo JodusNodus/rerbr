@@ -313,8 +313,8 @@ pub fn download_cars(
     for (k, url) in urls.iter().enumerate() {
         let dest = temp.0.join(k.to_string()).join(file_name(url).unwrap_or_default());
         let result = fetch(&agent, url, &dest, &mut count).map(|()| dest);
-        if result.as_ref().is_err_and(|e| e.ends_with("cancelled")) {
-            return Err("cancelled".into());
+        if result.as_ref().is_err_and(|e| crate::job::cancelled(e)) {
+            return Err(crate::job::CANCELLED.into());
         }
         files.insert(url, result);
     }
@@ -486,7 +486,7 @@ impl Form {
             if let Some(result) = ui.horizontal_wrapped(|ui| job.ui(ui)).inner {
                 self.downloads.ngp_job = None;
                 self.downloads.ngp_status = Some(match result {
-                    Err(e) if e.ends_with("cancelled") => Err(t!("ngp.cancelled").into()),
+                    Err(e) if crate::job::cancelled(&e) => Err(t!("ngp.cancelled").into()),
                     Err(e) => Err(e),
                     Ok(()) => {
                         self.ngp_dll.path = to.join("NGP.dll").display().to_string();
@@ -955,7 +955,7 @@ mod tests {
         assert_eq!(missing, "none: http status: 404");
         cancel.store(true, Ordering::Relaxed);
         let stopped = fetch(&agent, &url, &dir.join("b.bin"), &mut count).unwrap_err();
-        assert!(stopped.ends_with("cancelled"), "{stopped}");
+        assert!(crate::job::cancelled(&stopped), "{stopped}");
         fs::remove_dir_all(&dir).unwrap();
     }
 

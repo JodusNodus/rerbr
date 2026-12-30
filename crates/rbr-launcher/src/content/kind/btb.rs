@@ -285,7 +285,7 @@ pub(crate) mod tests {
         let tracks = dir.join("home/tracks");
         let source = source::open(&src).unwrap();
         let err = add_stage(&*source, &[], "Lappi", &tracks, &|_| {}, &AtomicBool::new(true)).unwrap_err();
-        assert!(err.ends_with("cancelled"), "{err}");
+        assert!(crate::job::cancelled(&err), "{err}");
         assert!(fs::read_dir(&tracks).unwrap().next().is_none());
         fs::remove_dir_all(&dir).unwrap();
     }

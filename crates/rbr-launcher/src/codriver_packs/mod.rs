@@ -702,7 +702,7 @@ mod tests {
         // A cancelled import publishes nothing either.
         plugin_source(&combo);
         let src = source::open(&combo).unwrap();
-        assert_eq!(import(&home, src.as_ref(), &AtomicBool::new(true)), Err("cancelled".into()));
+        assert_eq!(import(&home, src.as_ref(), &AtomicBool::new(true)), Err(crate::job::CANCELLED.into()));
         assert_eq!(left(), 0);
         fs::remove_dir_all(&dir).unwrap();
     }
@@ -878,7 +878,7 @@ mod tests {
         assert!(!home.join(VOICES_DIR).join("English - Broken").exists());
         // Cancelled: nothing is reported as a partial failure.
         let src = source::open(&src).unwrap();
-        assert_eq!(import(&home, src.as_ref(), &AtomicBool::new(true)), Err("cancelled".into()));
+        assert_eq!(import(&home, src.as_ref(), &AtomicBool::new(true)), Err(crate::job::CANCELLED.into()));
         fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -937,7 +937,7 @@ mod tests {
         plugin_source(&voice);
         // Cancelled once everything is extracted: the commit, checked immediately before renaming, refuses.
         let cancelled = publish(&home, "late", Some(voice.clone()), None, &AtomicBool::new(true));
-        assert_eq!(cancelled, Err("cancelled".into()));
+        assert_eq!(cancelled, Err(crate::job::CANCELLED.into()));
         assert!(voice.is_dir() && !home.join(VOICES_DIR).exists());
         // Notes that cannot be renamed (their folder is gone): the just-published voice is removed again, so a voice
         // and its notes are published both or neither.

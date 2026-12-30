@@ -66,7 +66,7 @@ impl Kind for Classic {
             Err(why) => return vec![Outcome::failed(&name, t!("content.kind.classic"), why)],
         };
         let one = |stage: &find::Found| match ctx.cancelled() {
-            true => Outcome::failed(&name, t!("content.kind.classic"), "cancelled"),
+            true => Outcome::failed(&name, t!("content.kind.classic"), crate::job::CANCELLED),
             false => match import(src, stage, &texts, ctx) {
                 Ok(done) => done.outcome(&name),
                 Err(Refused { name, why }) => Outcome::failed(&name, t!("content.kind.classic"), why),

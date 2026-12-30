@@ -88,7 +88,7 @@ impl Panel {
             Ok(source) => {
                 (Ok(t!("sources.imported", source = source.label(), folder = source.path.display())), Some(source))
             }
-            Err(e) if e.ends_with("cancelled") => (Err(t!("sources.import_cancelled").into()), None),
+            Err(e) if crate::job::cancelled(&e) => (Err(t!("sources.import_cancelled").into()), None),
             Err(e) => (Err(e), None),
         };
         self.status = Some(status);

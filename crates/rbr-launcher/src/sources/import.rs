@@ -182,7 +182,7 @@ impl Writer<'_> {
 impl Write for Writer<'_> {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
         if self.reporter.stopped() {
-            return Err(io::Error::other("cancelled"));
+            return Err(io::Error::other(crate::job::CANCELLED));
         }
         let n = self.file.write(buf)?;
         self.reporter.add(n as u64);
@@ -221,7 +221,7 @@ impl<'a> Reporter<'a> {
 
     pub(crate) fn step(&mut self, step: &'static str) -> Result<(), Fail> {
         if self.stopped() {
-            return Err("cancelled".into());
+            return Err(crate::job::CANCELLED.into());
         }
         self.step = step;
         (self.report)(&self.progress());
@@ -284,8 +284,8 @@ impl Cabinets<'_> {
             // The failure, not the others' stop it caused.
             let mut errors = results.into_iter().filter_map(Result::err);
             let first = errors.next();
-            match errors.find(|e| !e.ends_with("cancelled")) {
-                Some(e) if first.as_ref().is_some_and(|f| f.ends_with("cancelled")) => Err(e),
+            match errors.find(|e| !crate::job::cancelled(e)) {
+                Some(e) if first.as_ref().is_some_and(|f| crate::job::cancelled(f)) => Err(e),
                 _ => first.map_or(Ok(()), Err),
             }
         })
@@ -803,7 +803,7 @@ TexturePath = "Cars\xsara\Textures\"
         fs::write(out.join("misc.rbz"), b"earlier").unwrap();
         let cancel = AtomicBool::new(false);
         let err = run(&|p| cancel.store(p.step.starts_with("Copying"), Ordering::Relaxed), &cancel).unwrap_err();
-        assert!(err.ends_with("cancelled"), "{err}");
+        assert!(crate::job::cancelled(&err), "{err}");
         assert_eq!(fs::read(out.join("misc.rbz")).unwrap(), b"earlier");
         assert_eq!(listing(&player.join("sources")).len(), want.len());
         // Run again: the copy is replaced.

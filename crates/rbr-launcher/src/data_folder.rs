@@ -321,7 +321,7 @@ impl Chooser {
                 }
                 Some(Ok(())) => Step::Restart,
                 Some(Err(e)) => {
-                    let why = if e == "cancelled" { t!("jobs.cancelled").to_owned() } else { e };
+                    let why = if crate::job::cancelled(&e) { t!("jobs.cancelled").to_owned() } else { e };
                     self.state = State::Failed(t!("files.stay", why = why));
                     Step::Reload
                 }
@@ -544,7 +544,7 @@ mod tests {
         // A folder in the way can't be renamed onto: `cars` copies, as it would to another drive.
         file(&to.join("cars/b"), "");
         let cancel = AtomicBool::new(true);
-        assert_eq!(move_files(&from, &to, &default, &|_| {}, &cancel), Err("cancelled".into()));
+        assert_eq!(move_files(&from, &to, &default, &|_| {}, &cancel), Err(crate::job::CANCELLED.into()));
         assert_eq!(fs::read_to_string(from.join("saves/a")).unwrap(), "save");
         assert_eq!(fs::read_to_string(from.join("cars/a")).unwrap(), "car");
         assert!(!to.join("saves").exists() && !to.join("cars").exists());

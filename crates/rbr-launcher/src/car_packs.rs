@@ -555,7 +555,7 @@ pub fn add_downloads(
         drop(temp);
         let name = download.physics.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         match result {
-            Err(e) if e.ends_with("cancelled") => return Err(e),
+            Err(e) if crate::job::cancelled(&e) => return Err(e),
             result => added.push(Added { download: name, result }),
         }
     }
@@ -639,7 +639,7 @@ impl Form {
         let Some(result) = self.adding.job.as_mut().and_then(Job::result) else { return };
         self.adding.job = None;
         let status = match result {
-            Err(e) if e.ends_with("cancelled") => Err(t!("jobs.cars_cancelled").into()),
+            Err(e) if crate::job::cancelled(&e) => Err(t!("jobs.cars_cancelled").into()),
             result => result.and_then(|added| summary(&added)),
         };
         if self.get_more != Some(crate::get_page::GetMore::Cars) {
@@ -910,7 +910,7 @@ mod tests {
 
         // Cancelled: nothing half-written.
         let err = add_downloads(&cars, &packs, &|_| {}, &AtomicBool::new(true)).unwrap_err();
-        assert!(err.ends_with("cancelled"));
+        assert!(crate::job::cancelled(&err));
         assert_eq!(fs::read_dir(&cars).unwrap().count(), 3);
 
         fs::remove_dir_all(&root).unwrap();
