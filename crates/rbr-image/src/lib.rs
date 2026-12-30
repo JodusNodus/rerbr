@@ -508,6 +508,16 @@ pub fn decode_png(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), Box<dyn std::erro
     Ok((info.width, info.height, pixels))
 }
 
+/// RGBA8 texels as a PNG file.
+pub fn encode_png(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>, png::EncodingError> {
+    let mut file = Vec::new();
+    let mut encoder = png::Encoder::new(&mut file, width, height);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    encoder.write_header()?.write_image_data(rgba)?;
+    Ok(file)
+}
+
 /// An uncompressed 24- or 32-bit Windows bitmap's width, height and RGBA texels; `None` for the other layouts.
 fn bmp(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
     let word = |at: usize| u32_at(bytes, at);

@@ -32,6 +32,9 @@ pub struct Variant {
     /// Latitude and longitude of the start, degrees, where they are its own.
     pub place: Option<[f64; 2]>,
     pub circuit: bool,
+    /// The texture the game's menu shows of it, by its package. A mod's stage that shows one of the game's own pictures
+    /// has none: that is another stage.
+    pub picture: Option<String>,
     /// What its level is built from, where the level itself is not installed.
     pub kit: Option<Kit>,
     /// The container its list is in.
@@ -43,12 +46,11 @@ fn row(props: Option<&Props>) -> String {
     props.map(|p| p.text("Row").to_owned()).unwrap_or_default()
 }
 
-/// The mapping of row to asset in a list of assets (levels, data layers).
-fn assets(content: &Content, list: &str, class: &str) -> Result<BTreeMap<String, String>, String> {
-    let path = format!("{COMMON}/{list}");
+/// The mapping of row to asset in a list of assets (levels, data layers, textures).
+fn assets(content: &Content, path: &str, class: &str) -> Result<BTreeMap<String, String>, String> {
     let mut out = BTreeMap::new();
-    for entry in content.versions(&path) {
-        rows(&Package::version(content, &path, *entry)?, class, |name, props| {
+    for entry in content.versions(path) {
+        rows(&Package::version(content, path, *entry)?, class, |name, props| {
             out.insert(name.to_string(), props.text("Value").to_owned());
             Ok(())
         })?;
@@ -91,8 +93,9 @@ impl Variant {
 
 /// Every variant of every stage whose level, or what it is built from, is installed, by title.
 pub fn variants(content: &Content) -> Result<Vec<Variant>, String> {
-    let levels = assets(content, "DT_Levels", "DBLevel")?;
-    let layers = assets(content, "DT_DataLayers", "DBDataLayer")?;
+    let levels = assets(content, &format!("{COMMON}/DT_Levels"), "DBLevel")?;
+    let layers = assets(content, &format!("{COMMON}/DT_DataLayers"), "DBDataLayer")?;
+    let textures = assets(content, &format!("{LISTS}/DT_TracksTextures"), "DBTexture")?;
     let mut locations = BTreeMap::new();
     let path = format!("{LISTS}/DT_TracksLocations");
     for entry in content.versions(&path) {
@@ -152,6 +155,10 @@ pub fn variants(content: &Content) -> Result<Vec<Variant>, String> {
                     .map(|s| ["Latitude", "Longitude"].map(|k| s.number(k, 0.) / DEGREE))
                     .filter(|p| *p != [0., 0.]),
                 circuit: p.bool("bIsCircuit", false),
+                picture: textures
+                    .get(&row(p.structure("VariantImage")))
+                    .filter(|t| content.has(t) && (content.is_mods(t) || !content.is_mods(level)))
+                    .cloned(),
                 kit: kit.cloned(),
                 list: content.container(*entry).to_owned(),
             };

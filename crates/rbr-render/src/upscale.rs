@@ -27,7 +27,7 @@ use rbr_formats::dds::{self, Format};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
-use std::io::{BufRead, BufReader, BufWriter, Read, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -615,11 +615,7 @@ fn half_alpha(width: u32, height: u32, rgba: &[u8]) -> (u32, u32, Vec<u8>) {
 
 /// Writes `rgba` as an RGBA8 PNG.
 pub fn write_png(path: &Path, width: u32, height: u32, rgba: &[u8]) -> Result<(), Box<dyn std::error::Error>> {
-    let mut encoder = png::Encoder::new(BufWriter::new(File::create(path)?), width, height);
-    encoder.set_color(png::ColorType::Rgba);
-    encoder.set_depth(png::BitDepth::Eight);
-    encoder.write_header()?.write_image_data(rgba)?;
-    Ok(())
+    Ok(std::fs::write(path, rbr_image::encode_png(width, height, rgba)?)?)
 }
 
 /// A PNG as RGBA8. An image without alpha reads as opaque.

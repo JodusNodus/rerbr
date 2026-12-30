@@ -13,7 +13,10 @@ use rbr_btb_writer::convert::Material;
 use rbr_btb_writer::geometry::{cross, length, sub, Triangle};
 use rbr_btb_writer::gltf::{Gltf, ScenePrimitive};
 use rbr_btb_writer::road::Line;
+use rbr_formats::dds::Format;
 use rbr_formats::ini;
+use rbr_formats::le::u32_at;
+use rbr_image::Image;
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use std::collections::HashMap;
@@ -22,6 +25,11 @@ use std::sync::Arc;
 
 /// The form's name in its files.
 const SCHEMA: &str = "acrxs/stage-ir";
+
+/// Where the pictures of a kit's `work` folder are.
+const ART: &str = "dr2/menu-art/frontend/streamed_textures/loading";
+/// The header of a `.tpk`: its width, height and data's size are the words at 44, 48 and 56.
+const TPK_HEADER: usize = 64;
 
 /// A stage's kit in a folder of mods.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -34,6 +42,8 @@ pub struct Kit {
     stage: PathBuf,
     /// What the tool that builds the level is called with.
     args: Vec<String>,
+    /// Its picture for the game's menus ([`picture`](Kit::picture)).
+    art: Option<PathBuf>,
 }
 
 /// What the kit asks its installer to build.
@@ -44,6 +54,14 @@ struct Spec {
     level: String,
     #[serde(default)]
     stage_build_args: Vec<String>,
+    #[serde(default)]
+    menu: Menu,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct Menu {
+    art: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -198,10 +216,20 @@ pub fn find(folder: &Path, out: &mut Vec<Kit>) {
         };
         let stage = work.join("ir").join(&spec.stage);
         if stage.join("stage.json").is_file() {
-            out.push(Kit { level: spec.level, root: folder.into(), stage, args: spec.stage_build_args });
+            let art = spec.menu.art.map(|name| work.join(ART).join(name + ".tpk")).filter(|p| p.is_file());
+            out.push(Kit { level: spec.level, root: folder.into(), stage, args: spec.stage_build_args, art });
         }
     }
     entries(folder).iter().filter(|p| p.is_dir()).for_each(|p| find(p, out));
+}
+
+/// The picture of a `.tpk`, DiRT Rally 2.0's streamed texture, of BC1 blocks (the only kind the kits have).
+fn tpk(file: &[u8]) -> Option<Image> {
+    let [width, height, size] = [44, 48, 56].map(|at| u32_at(file, at));
+    let (width, height, blocks) = (width?, height?, file.get(TPK_HEADER..)?);
+    let bc1 = u64::from(width.div_ceil(4)) * u64::from(height.div_ceil(4)) * 8;
+    let whole = bc1 > 0 && bc1 == u64::from(size?) && bc1 == blocks.len() as u64;
+    whole.then(|| (width, height, rbr_image::dds_level_rgba(Format::Dxt1, blocks, width, height)))
 }
 
 /// A point of the kit (metres, x east, y up, z south) in the game's world.
@@ -434,6 +462,13 @@ impl Kit {
         Some(self.root.join(rest.trim_start_matches('/')))
     }
 
+    /// Its picture for the game's menus, if it has one: width, height and RGBA texels.
+    pub fn picture(&self) -> Option<Result<Image, String>> {
+        let path = self.art.as_ref()?;
+        let bytes = std::fs::read(path).map_err(|e| e.to_string());
+        Some(bytes.and_then(|b| tpk(&b).ok_or("not a BC1 .tpk".into())).map_err(|e| format!("{}: {e}", path.display())))
+    }
+
     /// Reads the whole stage.
     pub fn read(&self) -> Result<Contents, String> {
         let stage: Stage = json(&self.stage.join("stage.json"))?;
@@ -645,20 +680,41 @@ mod tests {
     fn a_kit_is_found_by_the_level_its_installer_makes() {
         let folder = std::env::temp_dir().join(format!("acr-kit-{}", std::process::id()));
         let kit = folder.join("Installer/kit");
-        for part in ["work/acr/specs", "work/ir/hill"] {
+        let art = format!("work/{ART}");
+        for part in ["work/acr/specs", "work/ir/hill", &art] {
             std::fs::create_dir_all(kit.join(part)).unwrap();
         }
-        let spec =
-            r#"{ "Stage": "hill", "Level": "/Game/Hill", "StageBuildArgs": ["--grass", "{root}\\work\\g.json"] }"#;
+        let spec = r#"{ "Stage": "hill", "Level": "/Game/Hill", "Menu": { "Art": "hill" },
+            "StageBuildArgs": ["--grass", "{root}\\work\\g.json"] }"#;
         std::fs::write(kit.join("work/acr/specs/hill.json"), spec).unwrap();
         std::fs::write(kit.join("work/acr/specs/other.json"), "[1]").unwrap();
         std::fs::write(kit.join("work/ir/hill/stage.json"), "{}").unwrap();
+        let art = kit.join(art).join("hill.tpk");
+        std::fs::write(&art, "").unwrap();
         let mut found = Vec::new();
         find(&folder, &mut found);
         std::fs::remove_dir_all(&folder).unwrap();
         let [one] = &found[..] else { panic!("{found:?}") };
         assert_eq!((one.level.as_str(), one.file("--grass")), ("/Game/Hill", Some(kit.join("work/g.json"))));
-        assert_eq!(one.file("--props"), None);
+        assert_eq!((one.file("--props"), one.art.as_ref()), (None, Some(&art)));
+    }
+
+    #[test]
+    fn a_menu_picture_is_read_only_when_whole() {
+        let mut file = vec![0; TPK_HEADER];
+        for (at, word) in [(44, 8u32), (48, 4), (56, 16)] {
+            file[at..at + 4].copy_from_slice(&word.to_le_bytes());
+        }
+        // Two blocks of one colour each: red, then blue.
+        file.extend([0x00, 0xf8, 0x00, 0xf8, 0, 0, 0, 0, 0x1f, 0x00, 0x1f, 0x00, 0, 0, 0, 0]);
+        let (width, height, rgba) = tpk(&file).unwrap();
+        assert_eq!(
+            (width, height, &rgba[..4], &rgba[4 * 7..4 * 8]),
+            (8, 4, &[255, 0, 0, 255][..], &[0, 0, 255, 255][..])
+        );
+        for cut in 0..file.len() {
+            assert!(tpk(&file[..cut]).is_none(), "{cut}");
+        }
     }
 
     #[test]
