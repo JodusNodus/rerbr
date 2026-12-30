@@ -634,7 +634,8 @@ A Physical setup is the full patch over the car's core and its surface's variant
 surface (`Car::setup_over_default`) with the player's edits on top, saved as
 `setups/<car folder>/<surface>_<name>.json`. `rbr_ngp_car::player::with_spec_setup` inserts it as the setup `player`
 (an unknown path or another variant is an error), then the car is built and its tyres prepared with it. The launcher's
-Physical page edits the paths (`notes/cameras-hud-launcher.md`). Tests: `rbr-ngp-car` `tests/player.rs`,
+Physical page edits the paths (`notes/cameras-hud-launcher.md`). Both the drive and garage
+[migrate starting pressures](physical-setup.md) before applying a saved setup. Tests: `rbr-ngp-car` `tests/player.rs`,
 `physical::build::tests` (spring, final drive, steering lock, pressure), the launcher's `setup_page` tests.
 
 ### Setup ranges of a car with no NGP data (`golf-ship-physical`, 2026-12-18)
@@ -675,7 +676,7 @@ those fields):
 | `<Centre/Front/Rear>DiffThrottle_00..10`, `DiffBrake_00..10`, `SpeedMapVelocity_00..10`, `SpeedMapFactor_00..10` | `diffs.<d>.lock_throttle`, `lock_power`, `lock_brake`, `lock_coast`, `lock_speed` curves | mapped |
 | `DropGearId` | `driveline.final_drive` (the final drive row over the drop gear row; gears themselves are not editable) | mapped |
 | `MaxSteeringLock` | `steering.steering_wheel_lock_rad` (turns x 2π; the rack travel at full lock follows, and with it the road wheels' angle through the linkage; a patching bind since 2026-12-17, no installed pack's default setup differs from its body's, so no default changes) | mapped |
-| `<Tyre>Pressure` | none: no slot maps it; the tyre catalogue ignores pressure | no effect |
+| `<Tyre>Pressure` | `corners.<w>.tyre_pressure` | NGP and conversion of older cars. Physical uses `tyre_start_pressure` in Pa at departure. |
 | `LeftFootBrakeThreshold` | none: a control-unit input, no core field | no effect |
 | `LFCenterDiff*` (the fourth map, the left-front centre) | none: no such part in the car (one centre diff) | no effect |
 
@@ -808,7 +809,7 @@ Progress, timing and the race flow come from the 1.02 loop as for NGP (`CarState
   in K. Neutral (0), as our car has no such quantity: foot and handbrake pressure, damper fade, disc
   wear, the tyre's sector in contact (the 8 sector words repeat our one tread's skin temperature and
   wear). The current gauge pressure in Pa (`Tyre::pressure`, `Car::tyre_pressures`) includes leaks and the
-  [optional temperature effect](gt86-replay.md#playable-pressure-trial). The engine's temperature is the oil's and both coolant fields the coolant's, from the engine heat model (`notes/physical-damage.md` phase 3; the dash's and the sound's water are the coolant's too). Strut force signs (positive resisting compression) are not
+  [effect of carcass temperature](tyre-catalogue.md#starting-pressure). The engine's temperature is the oil's and both coolant fields the coolant's, from the engine heat model (`notes/physical-damage.md` phase 3; the dash's and the sound's water are the coolant's too). Strut force signs (positive resisting compression) are not
   checked against NGP's. Test: `live::tests::physical_telemetry_packets_carry_the_cars_own_state`.
 - Test: `live::tests::the_physical_car_drives_live_in_place_of_ngp_s` (RSF 504 Fiesta: placement,
   settle, idle → first → throttle → left turn, HUD, yaw and force signs, the 100 kg prop thrown, the restart back at
@@ -2096,7 +2097,7 @@ through the full travel (`notes/physical-car-validation.md`, R2).
   Fiesta Rally2, `--physics physical`: finishes, 73342 steps against 73363 before, no body touches.
 - The tyre's vertical rate from the spec (`physics/physical-tyre-rate`): where `tyres[a].vertical_stiffness` is stated (variant and
   setup resolved), `build_core` sets that axle's tyres to a linear spring of it (`Tyre::set_vertical_spring`, on the
-  brush: `Vertical::spring(k)`, no tread or pressure terms), on every tyre path; the tyre damping (secant at 10 mm),
+  brush: `Vertical::spring(k)` at catalogue pressure, scaled with pressure since 0.1.65), on every tyre path; the tyre damping (secant at 10 mm),
   `place_hubs` and `loaded_radius` follow as they read the tyre's own curve. None stated (all 102 RSF packs): unchanged,
   the 8 cars' `car-tests.csv` byte-identical. Before, our Golf (250 kN/m tarmac, 190 gravel stated) ran at the pack
   path's NGP-preset carcass solve (secant at the static load, front/rear: tarmac 333/354 kN/m, gravel 270/287; local

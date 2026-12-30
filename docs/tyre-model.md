@@ -33,21 +33,27 @@ Wear still matters, and the same tyre can meet hard ground on a mixed stage. Sno
 no simulated tread heat or wear. In a championship, check wear between stages before choosing
 what to replace at service.
 
-## Experimental pressure comparison
+## Starting pressure
 
-Normally the setup gives the running pressure of an intact tyre. To try the temperature effect
-in a development checkout, launch `./dev pressure fixed`, then close the launcher and repeat
-with `./dev pressure dynamic`. Both start Physical. The tyre panel shows tread temperature in °C,
-pressure in bar and wear in percent for each wheel. The front pair is on top.
+In Physical, open **Car setup → Tyres**. Each wheel has a **Starting pressure** in kPa.
+Setting 180 kPa gives 1.80 bar on the start line, whether you start cold or use warmers.
+Choose **Tyres** on the HUD to see tread temperature in °C, pressure in bar and wear in percent.
+The front wheels are on top.
 
-Try a Volvo 242 or Escort Mk II on Classic Tarmac, or a Fabia R5 evo on Pro Tarmac medium.
-Keep the stage, setup and weather the same. With 35 °C warmers and a 2.00 bar setting,
-Dynamic starts at about 1.82 bar. Compare the first turn, steering corrections and a bumpy
-braking zone. Repeat with 60 °C warmers to start slightly above the setting. The pressure
-follows the slower heating of the tyre carcass. Snow tyres have no temperature model.
+Start with the car’s default for the surface. Run a stage at your usual pace, check front and
+rear pressure at the finish, then try changing one axle by 10 kPa (0.10 bar). Keep the weather,
+compound and warmers the same. A lower pressure lets the tyre flex more and brings the rim
+closer to the road on hard impacts. Higher pressure firms up the ride and changes how the
+steering responds. The best setting depends on the stage, tyre and driver.
 
-Dynamic has separate records, ghosts and replays. Fixed shares them with normal Physical.
-Start normally to leave the trial. The [fill temperature is a guess](../notes/gt86-replay.md#playable-pressure-trial).
+The air inside follows the slower heating and cooling of the tyre carcass. Pressure can fall
+after a warm start on a wet road. Switching compounds keeps the pressure you chose. A fresh
+start resets the temperature and fill. A carried puncture still loses air. Snow tyres hold
+their starting pressure unless damaged.
+
+Older Physical setups keep each wheel’s adjustment relative to the car’s old default, within
+the car’s limits. A saved +10 kPa on the left front still adds 10 kPa to its new default.
+Loading the setup leaves your original file alone. NGP keeps its own pressure settings.
 
 ## How much grip?
 

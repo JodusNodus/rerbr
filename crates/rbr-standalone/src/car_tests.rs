@@ -344,21 +344,11 @@ impl Prepared {
     }
 
     /// The same tyres on `race`'s stage: in its air, on its road, started at its tyre temperature and wear.
-    pub(crate) fn on_stage(mut self, race: &crate::boot::Race, dynamic_pressure: bool) -> Prepared {
-        use rerbr_tyre_model::tread::{Inflation, TRIAL_GAS_LIMIT_C};
+    pub(crate) fn on_stage(mut self, race: &crate::boot::Race) -> Prepared {
         let [start, air, road] = [race.tyre_temp, race.air_temp, race.road_temp].map(f64::from);
         if let Prepared::Catalogue(tyres) = &mut self {
             for (tyre, worn) in tyres.iter_mut().zip(race.tyre_wear) {
-                if let Some(p) = &mut tyre.thermal {
-                    *p = p.on_stage(start, air, road).worn(f64::from(worn));
-                    if dynamic_pressure {
-                        // Keep the spring rated at this wheel's resolved setup pressure.
-                        p.inflation = Inflation::Carcass {
-                            kpa: tyre.pressure_kpa,
-                            reference_c: p.data.reference_c.min(TRIAL_GAS_LIMIT_C),
-                        };
-                    }
-                }
+                tyre.thermal = tyre.thermal.map(|p| p.on_stage(start, air, road).worn(f64::from(worn)));
             }
         }
         self
@@ -673,7 +663,7 @@ fn run_stage_one(
     let (data2, race) = crate::race::race(args, data.clone(), stage_data, car_pack::SLOT)?;
     let live = crate::live::Live::boot(&data2, stage_name, &race, stage_data, args.marker_settings, false)?;
     // Ours first, on the unstepped boot's world.
-    let prepared = prepare_tyres(&entry.spec, &pairing.tyre, &format!("{surface}.lsp"), race.tyre)?;
+    let prepared = prepare_tyres(&entry.spec, &pairing.tyre, &format!("{surface}.lsp"), race.tyre)?.on_stage(&race);
     let mut pcar = build_physical_car(&entry.spec, &prepared, &pairing.engine, surface, None)?;
     let handle = live.runner().world_handle();
     crate::physics::physical::use_body_hull(&mut pcar, &data2, &race, &handle);

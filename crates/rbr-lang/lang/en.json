@@ -1892,8 +1892,7 @@
     },
     "telemetry": {
       "tyres": "Tyres °C",
-      "pressure_fixed": "Fixed · °C / bar",
-      "pressure_dynamic": "Dynamic · °C / bar",
+      "tyres_pressure": "Tyres · °C / bar",
       "throttle": "Throttle",
       "brake": "Brake",
       "handbrake": "Handbrake",
@@ -2450,6 +2449,7 @@
     "your_files_tip": "Settings, saves, records, ghosts, setups and added cars"
   },
   "setup": {
+    "starting_pressure_tip": "Set the pressure at the start line, after any tyre warming. 100 kPa = 1 bar.",
     "area": {
       "tyres": "Tyres",
       "springs": "Springs",
@@ -2491,6 +2491,7 @@
       "fast_bump": "Bump (fast)",
       "fast_bump_from": "Fast bump from",
       "pressure": "Pressure",
+      "starting_pressure": "Starting pressure",
       "diff_map": "Diff map",
       "helper_spring_span": "Helper spring span",
       "bump_stop_rate": "Bump stop rate",

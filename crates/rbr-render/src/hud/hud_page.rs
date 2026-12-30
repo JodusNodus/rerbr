@@ -143,7 +143,7 @@ impl Page for HudPage {
 pub fn sample(base: Readout) -> Readout {
     let tyre = |celsius: f32, grip| {
         let (tread, sectors) = (celsius + KELVIN, [Sector { temperature: celsius + KELVIN, wear: 0.006 }; SECTORS]);
-        Tyre { tread, grip_temperature: tread, sectors, grip, optimum: 348.15, ..Tyre::default() }
+        Tyre { tread, grip_temperature: tread, sectors, grip, optimum: 348.15, pressure: 200_000.0, ..Tyre::default() }
     };
     let trace = (0..300).map(|i| {
         let t = i as f32 / 30.0;
@@ -170,6 +170,7 @@ pub fn sample(base: Readout) -> Readout {
         odometer: Some((1700.0, Some(2500.0))),
         car: Some(CarStatus { systems: [1, 0, 2, 0, 0, 1], suspension: [0, 2, 0, 0], tyres: [0; 4] }),
         rev_limit: base.state.rev_limit,
+        show_pressure: base.state.show_pressure,
         upshift: base.state.upshift,
         tyres: Some([tyre(52.0, 0.93), tyre(55.0, 0.95), tyre(74.0, 1.0), tyre(112.0, 0.92)]),
         ..HudView::default()

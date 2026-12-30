@@ -54,20 +54,10 @@ pub fn drivable(race: &crate::boot::Race, _chosen: &RaceCar) -> Result<(), &'sta
 /// gives the section; what is not stated is the reference size's), in the race's air, on its road and started at its tyre
 /// temperature, the profile's `engine` model.
 pub fn build(race: &crate::boot::Race, chosen: &RaceCar, engine: &str) -> Result<rerbr_car_physics::Car, String> {
-    use rbr_recording::physics::{pressure_trial, PressureTrial};
-    build_on_stage(race, chosen, engine, pressure_trial() == Some(PressureTrial::Dynamic))
-}
-
-fn build_on_stage(
-    race: &crate::boot::Race,
-    chosen: &RaceCar,
-    engine: &str,
-    dynamic_pressure: bool,
-) -> Result<rerbr_car_physics::Car, String> {
     let tyres = |spec: &rbr_car_spec::car::Car, setup: Option<&str>| {
         let ty = rerbr_tyre_model::catalogue::of(race.tyre_set, race.tyre);
         let sized = rerbr_car_physics::catalogue::sized_on(spec, ty, race.surface, setup)?;
-        Ok::<_, String>(Prepared::Catalogue(Box::new(sized)).on_stage(race, dynamic_pressure))
+        Ok::<_, String>(Prepared::Catalogue(Box::new(sized)).on_stage(race))
     };
     let on_stage = |mut car: rerbr_car_physics::Car| {
         for note in car.unlike_stated() {
@@ -80,8 +70,10 @@ fn build_on_stage(
         let prepared = tyres(&chosen.spec, None)?;
         return build_physical_car(&chosen.spec, &prepared, engine, race.surface, None).map(on_stage);
     };
-    let spec =
-        rbr_ngp_car::player::with_spec_setup(&chosen.spec, race.surface, setup).map_err(|e| format!("--setup: {e}"))?;
+    let mut setup = setup.clone();
+    rerbr_car_physics::catalogue::migrate_setup(&chosen.spec, race.surface, &mut setup)?;
+    let spec = rbr_ngp_car::player::with_spec_setup(&chosen.spec, race.surface, &setup)
+        .map_err(|e| format!("--setup: {e}"))?;
     let prepared = tyres(&spec, Some(rbr_ngp_car::player::PLAYER))?;
     build_physical_car(&spec, &prepared, engine, race.surface, Some(rbr_ngp_car::player::PLAYER)).map(on_stage)
 }
@@ -305,46 +297,31 @@ mod tests {
     }
 
     #[test]
-    fn the_pressure_trial_keeps_each_wheels_setup_through_a_leak_and_restart() {
+    fn each_starting_pressure_survives_warmers_a_leak_and_restart() {
         let Some(spec) = checks_spec() else { return };
         let edits = [
-            ("corners.LF.tyre_pressure".to_owned(), 240_000.0.into()),
-            ("corners.RF.tyre_pressure".to_owned(), 200_000.0.into()),
+            ("corners.LF.tyre_start_pressure".to_owned(), 210_000.0.into()),
+            ("corners.RF.tyre_start_pressure".to_owned(), 185_000.0.into()),
         ];
         let mut race = tarmac_race();
         race.spec_setup = Some(spec.setup_over_default("tarmac", edits.into_iter().collect()));
         let chosen = RaceCar { spec };
-        let build = |race: &crate::boot::Race, dynamic| build_on_stage(race, &chosen, "curve", dynamic).unwrap();
-        let fixed = build(&race, false).tyre_pressures();
-        assert_eq!(&fixed[..2], &[240_000.0, 200_000.0]);
-        let mut car = build(&race, true);
-        let cold = car.tyre_pressures();
-        assert!(cold[0] > cold[1] && cold[0] < fixed[0] && cold[1] < fixed[1], "{cold:?}");
-        car.set_tyre_deflation([0.5, 0.0, 0.0, 0.0]);
-        assert!(car.tyre_leaking()[0] && car.tyre_pressures()[0] < cold[0]);
-        car.renew_tyres();
-        assert!(!car.tyre_leaking()[0]);
-        assert_eq!(car.tyre_pressures(), cold);
-        race.tyre_temp = 60.0;
-        assert_eq!(build(&race, false).tyre_pressures(), fixed);
-        let hot = build(&race, true).tyre_pressures();
-        assert!(hot[0] > fixed[0] && hot[1] > fixed[1], "{hot:?}");
-    }
-
-    #[test]
-    fn pressure_at_a_warm_start_respects_a_cooler_wet_compound_and_leaves_snow_alone() {
-        let Some(spec) = checks_spec() else { return };
-        let chosen = RaceCar { spec };
-        let mut race = tarmac_race();
-        for set in [rerbr_tyre_model::catalogue::Set::Classic, rerbr_tyre_model::catalogue::Set::Pro] {
-            race.tyre_set = set;
-            let pressures = |kind, dynamic| {
-                let race = crate::boot::Race { tyre: kind, ..race.clone() };
-                build_on_stage(&race, &chosen, "curve", dynamic).unwrap().tyre_pressures()
-            };
-            assert!(pressures(2, true)[0] > pressures(2, false)[0]);
-            assert!(pressures(3, true)[0] < pressures(3, false)[0]);
-            assert_eq!(pressures(6, true), pressures(6, false));
+        for start in [5.0, 35.0, 60.0] {
+            race.tyre_temp = start;
+            for set in [rerbr_tyre_model::catalogue::Set::Classic, rerbr_tyre_model::catalogue::Set::Pro] {
+                race.tyre_set = set;
+                for kind in [0, 1, 2, 3, 6] {
+                    race.tyre = kind;
+                    let mut car = build(&race, &chosen, "curve").unwrap();
+                    let new = car.tyre_pressures();
+                    assert_eq!(&new[..2], &[210_000.0, 185_000.0]);
+                    car.set_tyre_deflation([0.5, 0.0, 0.0, 0.0]);
+                    assert!(car.tyre_leaking()[0] && car.tyre_pressures()[0] < new[0]);
+                    car.renew_tyres();
+                    assert!(!car.tyre_leaking()[0]);
+                    assert_eq!(car.tyre_pressures(), new);
+                }
+            }
         }
     }
 
@@ -366,19 +343,19 @@ mod tests {
         build_physical_car(spec, &prepared, "curve", "tarmac", setup).unwrap()
     }
 
-    /// A wheel's running pressure (the core's `corners[w].tyre_pressure`) reaches its built tyre, as the catalogue's
-    /// pressure terms move it; a wheel without one is the type's reference build.
+    /// Pressure edits change each tyre's stiffness independently.
     #[test]
-    fn a_running_pressure_reaches_the_built_tyre() {
+    fn a_starting_pressure_reaches_the_built_tyre() {
         let mut car = rbr_car_spec::car::Car::new("t");
-        car.corners[0].tyre_pressure = Some(250_000.0);
-        car.corners[2].tyre_pressure = Some(190_000.0);
+        car.corners[0].tyre_start_pressure = Some(240_000.0);
+        car.corners[2].tyre_start_pressure = Some(160_000.0);
         let crate::car_tests::Prepared::Catalogue(tyres) =
             crate::car_tests::catalogue_tyres(&car, 0, "tarmac", None).unwrap()
         else {
             panic!("the catalogue's tyres")
         };
-        let k = |w: usize| tyres[w].compound.vertical.stiffness;
+        use rerbr_tyre_model::wheel::Tyre;
+        let k = |w: usize| rerbr_car_physics::catalogue::brush(&tyres[w]).vertical_force(0.02, 0.315);
         assert!(k(0) > k(1) && k(2) < k(1), "{} {} {}", k(0), k(1), k(2));
         assert_eq!(format!("{:?}", tyres[1]), format!("{:?}", tyres[3]));
     }
@@ -421,27 +398,23 @@ mod tests {
         assert!(less[0] < 0.9 * plain[0] && less[1] < 0.9 * plain[1], "{less:?} against {plain:?}");
     }
 
-    /// The checks' car's core, the Golf's, states no pressure, its default setups do: an edited wheel's built tyre
-    /// follows its setup's, the others keep the default setup's.
     #[test]
-    fn a_golf_pressure_step_sets_the_wheel_s_running_pressure() {
+    fn a_legacy_golf_setup_keeps_its_pressure_adjustment_once() {
         let Some(spec) = checks_spec() else { return };
-        assert_eq!(spec.corners[0].tyre_pressure, None);
         let pressure = resolved(&spec).corners[0].tyre_pressure.unwrap();
-        let tyres =
-            |spec: &rbr_car_spec::car::Car, setup| match crate::car_tests::catalogue_tyres(spec, 0, "tarmac", setup)
-                .unwrap()
-            {
-                crate::car_tests::Prepared::Catalogue(tyres) => tyres,
-                _ => panic!("the catalogue's tyres"),
-            };
-        let edited = with(&spec, &[("corners.LF.tyre_pressure", pressure + 30_000.0)]);
-        let (tyres, default) = (tyres(&edited, Some(PLAYER)), tyres(&spec, None));
-        let stiffness = |w: usize| tyres[w].compound.vertical.stiffness;
-        assert!(stiffness(0) > stiffness(1), "{} {}", stiffness(0), stiffness(1));
-        for w in 1..4 {
-            assert_eq!(format!("{:?}", tyres[w]), format!("{:?}", default[w]), "wheel {w}");
-        }
+        let edits = [("corners.LF.tyre_pressure".to_owned(), (pressure + 30_000.0).into())];
+        let mut old = spec.setup_over_default("tarmac", edits.into_iter().collect());
+        old.patch.retain(|key, _| !key.ends_with(".tyre_start_pressure"));
+        let chosen = RaceCar { spec };
+        let mut race = tarmac_race();
+        let mut expected = build(&race, &chosen, "curve").unwrap().tyre_pressures();
+        expected[0] += 30_000.0;
+        race.spec_setup = Some(old.clone());
+        assert_eq!(build(&race, &chosen, "curve").unwrap().tyre_pressures(), expected);
+        rerbr_car_physics::catalogue::migrate_setup(&chosen.spec, "tarmac", &mut old).unwrap();
+        assert_eq!(old.patch["corners.LF.tyre_pressure"], pressure + 30_000.0);
+        race.spec_setup = Some(old);
+        assert_eq!(build(&race, &chosen, "curve").unwrap().tyre_pressures(), expected);
     }
 
     #[test]

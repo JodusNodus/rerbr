@@ -6,8 +6,6 @@ usage() {
 Usage: ./dev COMMAND [ARGS...]
 
   run                  Build and start the development launcher
-  pressure fixed|dynamic
-                       Drive Physical with live tyre pressures (experimental)
   check [--direct] [--compat]
                        Run every merge's checks on the changed crates
   daily [--status]     Run main's daily checks: every crate and both gates
@@ -31,14 +29,6 @@ if [ "$#" -gt 0 ]; then shift; fi
 case "$command" in
     help|-h|--help) usage ;;
     run) exec "$scripts/launcher.sh" "$@" ;;
-    pressure)
-        case ${1:-} in
-            fixed|dynamic) export RERBR_EXPERIMENTAL_TYRE_PRESSURE=$1; shift ;;
-            *) echo "Usage: ./dev pressure fixed|dynamic" >&2; exit 2 ;;
-        esac
-        export CARGO_TARGET_DIR="$(cd "$scripts/.." && pwd)/target"
-        exec "$scripts/launcher.sh" --physics physical "$@"
-        ;;
     check) exec "$scripts/rust-check.sh" "$@" ;;
     daily) exec "$scripts/daily-check.sh" "$@" ;;
     test)

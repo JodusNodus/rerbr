@@ -76,7 +76,7 @@ fn main() {
         _ => panic!("supply air, road and start together"),
     };
     let fills = ["fill_fl", "fill_fr", "fill_rl", "fill_rr"].map(option);
-    let mut tyres = catalogue::sized_on(&spec, tyre, "tarmac", None).unwrap();
+    let mut tyres = catalogue::historical(&spec, tyre, "tarmac", None).unwrap();
     for (t, fill) in tyres.iter_mut().zip(fills) {
         let p = t.thermal.as_mut().expect("replay needs thermal tyres for its temperature channels");
         if let Some((air, road, start)) = conditions {

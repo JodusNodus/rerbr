@@ -259,8 +259,9 @@ The coefficient is set so the owner's gravel drives in 4WD cars wear Hankook's 1
 share worn (guessed): 0.2 % after such a stage, 2 % after three. Wear carries between a championship's stages until a service.
 
 **Pressure:** MF 6.1's terms on vertical, cornering, longitudinal and carcass stiffness. Peak friction is held
-because the three published sets disagree in sign. By default pressures stay at the running setting unless the tyre leaks.
-The [playable trial](gt86-replay.md#playable-pressure-trial) estimates gas temperature from the carcass. The
+because the three published sets disagree in sign. Since 0.1.65 the [gas model](tyre-catalogue.md#starting-pressure) uses
+the pressure set at departure, estimating gas temperature from the carcass at constant volume.
+A leak further reduces it. Snow has no temperature model. The
 [GT86 replay trial](gt86-replay.md#temperature-and-pressure) predicts pressure rise much better with
 a measured starting fill but gives no consistent yaw improvement.
 

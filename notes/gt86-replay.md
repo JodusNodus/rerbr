@@ -159,7 +159,7 @@ after a spin. The temperature trials were informed by earlier work on these logs
   over holding the initial fill on all 13 cold starts across nine dates. Error fell from 21.00 to
   5.33 kPa on the development split and from 21.42 to 4.36 on validation. For the five starts
   that ran ten minutes without a reset in any fill trial, error fell from 20.90 to 4.78 kPa.
-  Non-slide yaw error increased on all six validation days. Keep running pressures in the game.
+  Non-slide yaw error increased on all six validation days. That trial alone did not justify changing the game.
 - As a sensitivity check, all four sensor pairs refreshed before the midpoint of the ten-second
   window on six of those starts. Compare raw packets before speed correction or interpolation.
   Require a pressure or temperature change, and wait for the pressure update if it first jumps
@@ -214,14 +214,79 @@ Rally starting and running pressures also need separate evidence. The
 a 1.65 bar dry tarmac start from a 2.3 bar finish maximum, and 2.2 from 2.6 on gravel. These are
 guidelines for its tyres. Neither maximum specifies a gas temperature for our [setups](physical-setup.md).
 
+### Starting pressures for rally cars
+
+Physical 0.1.65 sets [gauge pressure after warmers](tyre-catalogue.md#starting-pressure) on
+each wheel. With a measured fill, varying pressure alone cut the GT86 pressure error from
+21.23 to 5.70 kPa in the [comparison above](#temperature-and-pressure). It did not improve
+yaw consistently. Keep the existing heat transfer, friction and bushing calibrations.
+
+The [Michelin rally guide, pp. 30 and 72](https://www.ranksport.racing/WebRoot/Store25/Shops/11546804/MediaGallery/Michelin_Broschuere_2022_komplett.pdf#page=30)
+distinguishes service, stage start and hot pressures. At 15–30 °C air it suggests 170–180 kPa
+for dry asphalt and 180–190 for gravel at the line. The Classic recommendation is 180 cold.
+[Pirelli asphalt](https://www.pirelli.com/tires/en-us/motorsport/car/rally/catalog/p-zero-ra)
+and [gravel](https://www.pirelli.com/tires/en-us/motorsport/car/rally/catalog/scorpion-k)
+also distinguish cold and hot. The cars’ source sheets record model-specific evidence and
+estimates. Temperatures for period settings are uncertain.
+
+Stage checks at 7 ms, Safe damage, seed 79, new tyres on the car’s usual set, 20 °C air,
+30 °C road and 35 °C start. Per car, three starts 10 kPa apart on both axles on dry and wet
+RSF 504 (kinds 0 and 2) and dry gravel 345 (kind 3). Also checked other 037 splits, the
+Volvo at 200 dry and a slower wet Volvo. The chosen starts are front/rear gauge kPa.
+Dry finish is the axle means. Circuit uses the tarmac setup's pressures. Snow retains
+its existing values.
+
+| Car | Tarmac start | Dry finish | Gravel start |
+| --- | ---: | ---: | ---: |
+| Alpine A110 | 180/180 | 180/183 | 200/200 |
+| Saxo | 160/160 | 168/162 | 170/190 |
+| Escort Mk II | 190/190 | 195/194 | 190/190 |
+| Sierra | 190/190 | 196/195 | 200/200 |
+| 037 | 190/190 | 193/194 | 190/200 |
+| 205 T16 E2 | 180/200 | 184/205 | 200/220 |
+| Fabia | 180/180 | 187/184 | 200/200 |
+| Volvo 242 | 180/180 | 185/185 | 200/210 |
+| Golf | 190/170 | 199/170 | 210/190 |
+
+No cuts in 103 runs. All dry choices within 0.36 s of the fastest tried over 255–271 s.
+Gravel runs were limited to 364 s, within 3 m of the furthest at 4.5–4.8 km. Wet times
+include scenery contacts. The Volvo hit props at all three pressures and got stuck twice
+around 3.1 km. At a 20 m/s limit all three finished in 319.0–319.3 s. Many pressures
+finished below the manufacturers’ hot ranges at this pace. There are no matching real
+stage logs. These are starting points, with no established fastest setting for a driver.
+
+The [landing check](#rim-strikes) at 35 °C reached the nominal Realistic threshold on 232 of
+504 gravel drops against 209 on the old fixed model. Safe crossings were three on each.
+On the Volvo, 200/210 instead of 200/200 reduced the latter from eight to three of 56
+drops at all three temperatures. The first severe crossing moved from 2.30 to 2.90 m.
+
+**037 steering response.** The [Evolution 1 sheet](https://www.lanciarally037.com/corsaprova.htm)
+gives 170/190 kPa without a temperature. The former playable trial started at 163/172 kPa
+with 35 °C warmers. On a dry flat pad at 720 Hz on Classic, coast from 80 km/h with
+clutch down for 0.5 s, apply 12% of lock over 0.1 s, unwind from 1.0 to 1.1 s. Decay is
+time from starting to unwind until yaw falls to 10% of its mean over the last 0.2 s held.
+The lateral peak is a separate 12 s steering ramp at the same rate of simulation.
+
+| Starting kPa | Peak sideslip | Peak roll | Yaw decay | Peak lateral g |
+| --- | ---: | ---: | ---: | ---: |
+| Old 163/172, former spring calibration | 3.37° | 2.33° | 250 ms | 1.111 |
+| 170/190 | 3.77° | 2.42° | 281 ms | 1.115 |
+| 185/190 | 3.52° | 2.33° | 261 ms | 1.109 |
+| 190/190 | 3.44° | 2.30° | 257 ms | 1.107 |
+| 200/200 | 3.55° | 2.28° | 264 ms | 1.105 |
+
+190/190 kept the rear more settled than the period split, within 0.35 s of 185/190 on dry
+504. Braking distances from 100 km/h differed by under 0.11 m across the table.
+The old run also used a different spring calibration. The measurements do not establish
+what caused the driver's impression of a loose car.
+
 ### Playable pressure trial
 
-[`./dev pressure fixed` and `./dev pressure dynamic`](../docs/tyre-model.md#experimental-pressure-comparison)
-select `RERBR_EXPERIMENTAL_TYRE_PRESSURE` for one Physical session. Fixed adds the pressure readout
-to normal driving. Dynamic uses each resolved setup pressure at the compound reference capped at
-55 °C, a guess from [stage sensitivity](#rim-strikes). Only the reference is capped. The carcass
-stands in for the gas. Cooling, grip windows and the original spring rating stay the same.
-Dynamic appends `-pressure1` to the Physical version for records, ghosts, championships and replays.
+The retired 0.1.64 trial compared fixed pressure to each running setting interpreted at the
+compound reference capped at 55 °C, a guess from [stage sensitivity](#rim-strikes). Only
+the reference was capped. The carcass stood in for the gas. Dynamic used a separate
+`-pressure1` version. [Physical 0.1.65](#starting-pressures-for-rally-cars) removes this
+switch and sets the gauge pressure at departure.
 
 Playground verification, Physical 0.1.64, installed defaults, autopilot limited to 20 m/s,
 air 20 °C, road 30 °C, start 35 °C, Safe damage. Both setups used the same mixed course.
@@ -418,7 +483,7 @@ inside: the gas temperature the pressure gives. Session means after five minutes
   `ROAD_CONDUCTION` and 0.67 mm of rubber to the tread for 4 mm put it at 50-66 °C, its warm-up and swings nearer the real
   ones. Fitted on half the drives in a copy of the heat step, the road's coefficient alone halves the error on the others
   (35 to 18 K). That isolated fit missed the [cold replay regressions](#temperature-and-pressure). Keep the original heat paths pending better evidence.
-- **Real absolute pressure rises 10%** over these stints (previous sample 13%). Ours stays as set, the hot value. From a stage's 35 °C to a
+- **Real absolute pressure rises 10%** over these stints (previous sample 13%). This earlier build held the hot value. From a stage's 35 °C to a
   70 °C carcass the gas law gives 0.33 bar: by the pressure terms ([physical-setup.md](physical-setup.md)) our cold tyre's
   cornering stiffness is 7-9 % low (worked out, not measured). The carcass it would follow warms as the real gas does.
 - Track tyres on a road car: warm-up and window carry over as mechanisms, not as a rally tyre's temperatures.

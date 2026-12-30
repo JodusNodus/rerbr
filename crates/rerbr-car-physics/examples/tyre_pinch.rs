@@ -10,7 +10,8 @@
 //! share of heights exceeding 1 or 5 (nominal Realistic or Safe) across matched trials. Step phase
 //! can move a single crossing. No random threshold, cut, body strike or damage feedback is applied.
 //!
-//! The starting temperatures, air at 20 °C, road at 30 °C and both candidate gas references
+//! The setup rows use the playable tyre, the other three modes reproduce the earlier trials.
+//! The starting temperatures, air at 20 °C, road at 30 °C and both trial gas references
 //! are assumptions. Fixed pressure ignores ref_c. Drop counts do not estimate stage puncture rates.
 
 use std::path::Path;
@@ -21,7 +22,10 @@ use rerbr_car_physics::support::{placed_pose, FlatPlane, STEP};
 use rerbr_car_physics::{build_with, catalogue, BuildOptions, Car};
 use rerbr_tyre_model::catalogue::{of, Built, Set};
 use rerbr_tyre_model::flat::Flat;
-use rerbr_tyre_model::tread::{Inflation, TRIAL_GAS_LIMIT_C};
+use rerbr_tyre_model::tread::Inflation;
+
+// Guessed limit used in the original comparison.
+const TRIAL_GAS_LIMIT_C: f64 = 55.0;
 
 fn drop_test(car: &mut Car, height: f32) -> (f32, [f32; 4]) {
     let mut pose = placed_pose(car);
@@ -80,19 +84,22 @@ fn main() -> Result<(), String> {
         _ => Set::Pro,
     };
     let tyre = of(set, kind);
-    let fitted = catalogue::sized_on(&spec, tyre, &surface, setup)?;
+    let fitted = catalogue::historical(&spec, tyre, &surface, setup)?;
+    let playable = catalogue::sized_on(&spec, tyre, &surface, setup)?;
     let reference = tyre.thermal.ok_or("need a thermal tyre")?.reference_c;
     println!("mode,start_c,ref_c,front_kpa,rear_kpa,front_J,rear_J,drop_m,impact_mps,fl,fr,rl,rr,peak");
     for start_c in [20.0, 35.0, 60.0] {
-        for (mode, reference_c) in [("fixed", reference), ("gas", reference), ("cap55", TRIAL_GAS_LIMIT_C)] {
+        for (mode, reference_c) in
+            [("setup", start_c), ("fixed", reference), ("gas", reference), ("cap55", TRIAL_GAS_LIMIT_C)]
+        {
             if mode == "cap55" && reference <= TRIAL_GAS_LIMIT_C {
                 continue;
             }
-            let mut tyres = fitted.clone();
+            let mut tyres = if mode == "setup" { playable.clone() } else { fitted.clone() };
             for tyre in &mut tyres {
                 let params = tyre.thermal.as_mut().unwrap();
                 *params = params.on_stage(start_c, 20.0, 30.0);
-                params.inflation = if mode == "fixed" {
+                params.inflation = if matches!(mode, "fixed" | "setup") {
                     Inflation::Fixed
                 } else {
                     Inflation::Carcass { kpa: tyre.pressure_kpa, reference_c }

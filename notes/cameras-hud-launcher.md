@@ -125,8 +125,8 @@ Model and rules in `rbr_render::hud::model`, sprites in `hud::pace`, layout in `
     (`rbr_recording::car`), which `rbr-standalone` reads from the tyre frames after the step; under `--physics physical` from our tyre (`Car::tread_reports`: the tread's temperature in both fields, the grip factor, the middle of the compound's window, the share of the tread worn; `notes/tyre-catalogue.md` "Tyre wear"). Corolla, gravel,
     track-54_E: 56 °C at the start line, 0.3 % worn by the launch and still 24 s in. Not tried under
     `experimental`.
-  - The [pressure trial](gt86-replay.md#playable-pressure-trial) shows the tyre card automatically on thermal tyres.
-    Its middle row is the current CAR1 gauge pressure in bar. The caption identifies Fixed or Dynamic.
+  - On Physical, the Tyres panel shows the current CAR1 gauge pressure in bar between tread
+    temperature and wear. Snow tyres show pressure alone. The panel follows the player's HUD choice.
   - `trace`: the pedals and the steering over the last 10 s, at the bottom left (the car's status moves over it), from
     the drive's frames, so a recorded drive and a replay have it too.
   - A g-force part was dropped the day it was added (user decision 2026-11-12: not useful); `g` in a kept `hud_show`
@@ -570,8 +570,8 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   picker, Save, Save as…, Revert, Reset to default and Delete. A spec's setups beside its `default-<surface>` ones (the
   `Circuit` of our cars) are listed first, read-only (`Source::Car`), on this page's profile only; the
   player's setup of the same name takes the place of one. The values are the spec's own `setup` ranges, else its namespace's import's (`rbr_ngp_car::import` of `export`), the core paths
-  only (an `ngp:` key is not shown), the value shown the resolved car's (core, surface variant, default setup; an optional
-  `tyre_pressure` the car leaves out shows the catalogue type's reference and is saved when edited); a range widens to hold
+  only (an `ngp:` key is not shown), the value shown the resolved car's (core, surface variant, default setup; [starting pressures](physical-setup.md)
+  in kPa use the same conversion for older setups as the drive). For other fields a range widens to hold
   the default, a default far outside (past half the range) has no row, a range
   with no room for a step has none (a fixed steering lock). The Ride height group's rows are the corners' spring free length
   (`corners.<w>.spring_free_strut_length`, labelled so), not the core's `platform_height`: the build takes the platform as part
