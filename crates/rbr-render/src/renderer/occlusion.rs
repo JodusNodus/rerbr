@@ -2,6 +2,7 @@
 //! tiles' depth maps along each direction drawn as the sun's cascades are ([`Casting::draw_layer`]), and the compute
 //! passes of `sky_occlusion.wgsl` over every vertex buffer.
 
+use super::mesh_grid::MeshGrid;
 use super::meshes::{GpuMesh, MeshBuffers};
 use super::shadows::Casting;
 use crate::gpu_util;
@@ -21,13 +22,13 @@ struct Params {
 }
 
 /// Writes each stage vertex's [`Vertex::occlusion`](crate::stage::Vertex::occlusion) into `buffers`
-/// (`meshes`' vertices) in the tiles near the `driveline` ([`Tiles::near`]); the stage textures' bind groups are laid out
+/// (`meshes`' vertices, `grid` made over them) in the tiles near the `driveline` ([`Tiles::near`]); the stage textures' bind groups are laid out
 /// by `texture_layout`. Returns the tiles drawn.
 pub(super) fn bake(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     texture_layout: &wgpu::BindGroupLayout,
-    meshes: &[GpuMesh],
+    (meshes, grid): (&[GpuMesh], &MeshGrid),
     buffers: &[MeshBuffers],
     driveline: &[Vec3],
 ) -> usize {
@@ -35,7 +36,7 @@ pub(super) fn bake(
         meshes.iter().filter(|m| m.layer != Layer::Sky && !m.car && m.in_car.is_none()).filter_map(|m| m.bounds);
     let Some(tiles) = Tiles::of(receivers).and_then(|t| t.near(driveline)) else { return 0 };
     let maps = SunShadow::with_layers(device, texture_layout, SIZE, BATCH);
-    let casting = Casting { meshes, grid: None, movers: None, buffers, sun: &maps, queue };
+    let casting = Casting { meshes, grid: Some(grid), movers: None, buffers, sun: &maps, queue };
 
     let params = gpu_util::uniform_buffer(device, "sky occlusion", size_of::<Params>());
     let matrices = gpu_util::uniform_buffer(device, "sky occlusion maps", BATCH * size_of::<Mat4>());

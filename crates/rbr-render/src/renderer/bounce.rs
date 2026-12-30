@@ -3,6 +3,7 @@
 //! ([`Casting::draw_layer`]), the tiles' lit surfaces along each direction (`bounce_surface.wgsl`), and the
 //! compute passes of `bounce.wgsl` over every vertex buffer; and the ground's light seen from above ([`Ground`]).
 
+use super::mesh_grid::MeshGrid;
 use super::meshes::{Bound, GpuDraw, GpuMesh, MeshBuffers};
 use super::shadows::Casting;
 use super::DEPTH_FORMAT;
@@ -77,14 +78,15 @@ impl Ground {
     }
 }
 
-/// Writes each vertex's [`Vertex::bounce`](crate::stage::Vertex::bounce) into `buffers` (`meshes`' vertices) and the
+/// Writes each vertex's [`Vertex::bounce`](crate::stage::Vertex::bounce) into `buffers` (`meshes`' vertices,
+/// `grid` made over them) and the
 /// ground's maps into `ground` for the sun `toward` (toward it), over `ground`'s tiles; the stage textures' bind groups
 /// are laid out by `texture_layout`.
 pub(super) fn bake(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     texture_layout: &wgpu::BindGroupLayout,
-    meshes: &[GpuMesh],
+    (meshes, grid): (&[GpuMesh], &MeshGrid),
     buffers: &[MeshBuffers],
     ground: &Ground,
     toward: Vec3,
@@ -199,7 +201,7 @@ pub(super) fn bake(
     dispatch(&mut encoder, &clear, &clear_groups);
     queue.submit([encoder.finish()]);
     // Every vertex's share of the sun first: the surfaces drawn next reach into the tiles around theirs.
-    let casting = Casting { meshes, grid: None, movers: None, buffers, sun: &sun_maps, queue };
+    let casting = Casting { meshes, grid: Some(grid), movers: None, buffers, sun: &sun_maps, queue };
     for batch in tiles.touched.chunks(BATCH) {
         let batch_matrices = batch_maps(batch, toward, sky_occlusion::SIZE, 0.0);
         let mut encoder = device.create_command_encoder(&Default::default());
@@ -214,7 +216,7 @@ pub(super) fn bake(
         let batch_matrices = batch_maps(batch, Vec3::Y, SIZE, 0.0);
         let mut encoder = device.create_command_encoder(&Default::default());
         for (k, &matrix) in batch_matrices.iter().enumerate().take(batch.len()) {
-            surfaces.draw(queue, &mut encoder, k, (matrix, Vec3::ZERO), (meshes, buffers), false);
+            surfaces.draw(&casting, &mut encoder, k, (matrix, Vec3::ZERO), false);
         }
         {
             let mut pass = encoder.begin_compute_pass(&Default::default());
@@ -230,7 +232,7 @@ pub(super) fn bake(
             let batch_matrices = batch_maps(batch, look, SIZE, weight);
             let mut encoder = device.create_command_encoder(&Default::default());
             for (k, &matrix) in batch_matrices.iter().enumerate().take(batch.len()) {
-                surfaces.draw(queue, &mut encoder, k, (matrix, look), (meshes, buffers), true);
+                surfaces.draw(&casting, &mut encoder, k, (matrix, look), true);
             }
             dispatch(&mut encoder, &gather, &gather_groups);
             queue.submit([encoder.finish()]);
@@ -338,16 +340,16 @@ impl Surfaces {
     /// turned toward vertices looking along `look` (all with zero).
     fn draw(
         &self,
-        queue: &wgpu::Queue,
+        casting: &Casting,
         encoder: &mut wgpu::CommandEncoder,
         index: usize,
         (matrix, look): (Mat4, Vec3),
-        (meshes, buffers): (&[GpuMesh], &[MeshBuffers]),
         cut: bool,
     ) {
         let frustum = Frustum::from_view_projection(matrix);
-        let mut drawn: Vec<(&GpuMesh, &GpuDraw)> = meshes
-            .iter()
+        let mut drawn: Vec<(&GpuMesh, &GpuDraw)> = casting
+            .under(matrix)
+            .map(|(_, mesh)| mesh)
             .filter(|mesh| mesh.visible && mesh.in_car.is_none())
             // The instanced meshes (trees) send no light down: their packs are not baked.
             .filter(|mesh| mesh.layer != Layer::Sky && !mesh.car && mesh.instances.is_none())
@@ -367,7 +369,7 @@ impl Surfaces {
         let mut uniform = [0.0f32; 20];
         uniform[..16].copy_from_slice(&matrix.to_cols_array());
         uniform[16..19].copy_from_slice(&look.to_array());
-        queue.write_buffer(&self.uniforms[index], 0, cast_slice(&uniform));
+        casting.queue.write_buffer(&self.uniforms[index], 0, cast_slice(&uniform));
         let [sun, sky, depth] = &self.layers[index];
         let clear = |view| {
             Some(wgpu::RenderPassColorAttachment {
@@ -392,7 +394,7 @@ impl Surfaces {
         });
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &self.groups[index], &[]);
-        let mut bound = Bound::new(buffers);
+        let mut bound = Bound::new(casting.buffers);
         let mut group = None;
         for (mesh, draw) in drawn {
             if group != Some(&draw.group) {

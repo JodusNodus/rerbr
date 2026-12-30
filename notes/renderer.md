@@ -411,6 +411,9 @@ geometry `triple::Curved`, warp `curved` (`curved.wgsl`). User doc `docs/screens
   the threads: 2.14 to 1.66 s. The grass's ground texels (`grass::add`, decoded and blurred per ground texture) are
   made over the threads before the ground triangles number them: 1.14 to 0.39 s. The bounce bake's surface maps leave
   out the grass's unfilled tile meshes, as the shadow casters do: 580's bounce 1.6 to 0.8 s.
+  Both bakes take each map's meshes from the mesh grid, as the sun's maps do (2026-12-30): a 20 km Assetto Corsa Rally
+  stage of 118,000 groups bakes its bounce in 3.3 s, was 10.7, frames byte-identical. Its sky occlusion stays at 11 s:
+  17 million draws of the nearest levels.
 - Garbage geometry (2026-11-04): what lies over 50 km from the origin (`coords::STAGE_LIMIT`, `on_stage`) is left
   out of the world shadow layer's box, the height fog's ground and the sky occlusion's tiles (boxes cut to it).
   SS Ai-Petri and Uchan-Su (325-328) hold 1224 triangles and block boxes about `f32::MAX`: the world layer spread over
