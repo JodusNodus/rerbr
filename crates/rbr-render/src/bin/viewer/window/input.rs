@@ -7,6 +7,8 @@ use rbr_input::bindings::Action;
 use rbr_input::controls::{self, Controls};
 use rbr_input::nav::Nav;
 use rbr_input::shifter::{Shifter, Takes};
+use rbr_lang::t;
+use rbr_render::glass::model::Switch;
 use rbr_render::hud::camera_page::{CameraPage, Fov};
 use rbr_render::hud::ffb_page::FfbPage;
 use rbr_render::hud::hud_page::HudPage;
@@ -67,7 +69,13 @@ impl App {
         if let (Action::Wipers, Some(glass)) = (action, &mut self.scene.glass) {
             glass.switch = glass.switch.next();
             eprintln!("viewer: wipers {}", glass.switch.name());
-            self.notice = Some((format!("Wipers: {}", glass.switch.name()), Instant::now()));
+            let text = match glass.switch {
+                Switch::Off => t!("ingame.wipers.off"),
+                Switch::Intermittent => t!("ingame.wipers.intermittent"),
+                Switch::Continuous => t!("ingame.wipers.continuous"),
+                Switch::Auto => t!("ingame.wipers.auto"),
+            };
+            self.notice = Some((text.into(), Instant::now()));
         }
         if let (Action::Headlights, Some(playback)) = (action, &mut self.scene.playback) {
             playback.headlights = playback.headlights.next();
@@ -151,7 +159,7 @@ impl App {
             self.restart_live();
         } else if !held {
             self.restarting = None;
-            self.notice = Some(("Hold it to restart the stage".into(), Instant::now()));
+            self.notice = Some((t!("ingame.restart.hold_it").into(), Instant::now()));
         }
         self.restarting.map(|_| since.as_secs_f32() / RESTART_HOLD.as_secs_f32())
     }

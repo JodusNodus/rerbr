@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use egui::{RichText, Ui};
 use rbr_car_spec::car::{Car, Setup};
+use rbr_lang::t;
 use rerbr_car_physics::figures::{Figures, WheelFigures, BRAKE_DECELERATIONS_G};
 
 use super::charts::{self, DIFF};
@@ -32,7 +33,7 @@ fn compute(car: &Car, surface: &str, setup: &Setup) -> Result<Figures, String> {
         let with = rbr_ngp_car::player::with_spec_setup(car, surface, setup)?;
         rerbr_car_physics::figures::of_spec(&with, surface, Some(rbr_ngp_car::player::PLAYER), tyre_kind(surface))
     };
-    catch_unwind(AssertUnwindSafe(run)).unwrap_or_else(|_| Err("the car could not be built".into()))
+    catch_unwind(AssertUnwindSafe(run)).unwrap_or_else(|_| Err(t!("setup.figures.not_built").into()))
 }
 
 /// What a computation hands back: the default's figures when they were asked for, the edited setup's with its values.
@@ -66,7 +67,7 @@ impl Panel {
                 Err(TryRecvError::Empty) => return ctx.request_repaint_after(Duration::from_millis(50)),
                 Err(TryRecvError::Disconnected) => {
                     self.pending = None;
-                    self.edited = Some((values.clone(), Err("the figures stopped".into())));
+                    self.edited = Some((values.clone(), Err(t!("setup.figures.stopped").into())));
                     return;
                 }
                 Ok(done) => {
@@ -122,21 +123,22 @@ impl Panel {
 
     /// The figures table, or the reason there is none.
     pub fn ui(&self, ui: &mut Ui) {
-        let title = if self.pending() { "Car figures (updating…)" } else { "Car figures" };
-        ui.label(RichText::new(title).color(theme::TEXT_2))
-            .on_hover_text("What ReRBR experimental physics makes of these values, at rest on a flat road");
+        let title = if self.pending() { t!("setup.figures.title_updating") } else { t!("setup.figures.title") };
+        ui.label(RichText::new(title).color(theme::TEXT_2)).on_hover_text(t!("setup.figures.title_tip"));
         let (Some(Ok(default)), Some(Ok(edited))) = (self.baseline(), self.edited()) else {
             let why = [self.baseline(), self.edited()].into_iter().flatten().find_map(|r| r.as_ref().err());
-            ui.label(
-                RichText::new(format!("No figures: {}", why.map_or("computing", |e| e.as_str()))).color(theme::WARN),
-            );
+            let text = match why {
+                Some(why) => t!("setup.figures.none", reason = why),
+                None => t!("setup.figures.computing").to_owned(),
+            };
+            ui.label(RichText::new(text).color(theme::WARN));
             return;
         };
         for note in &edited.unlike_stated {
-            ui.label(RichText::new(format!("Not as the car's file states: {note}")).color(theme::WARN));
+            ui.label(RichText::new(t!("setup.figures.unlike_stated", what = note)).color(theme::WARN));
         }
         stance(ui, default, edited);
-        ui.label(RichText::new("default, then edited").size(11.0).color(theme::TEXT_2));
+        ui.label(RichText::new(t!("setup.figures.order")).size(11.0).color(theme::TEXT_2));
         egui::Grid::new("setup-figures").num_columns(3).spacing([10.0, 2.0]).show(ui, |ui| {
             for row in rows(default, edited) {
                 match row {
@@ -174,8 +176,8 @@ fn stance(ui: &mut Ui, default: &Figures, edited: &Figures) {
         ui.add_space(6.0);
     };
     let (camber, toe) = (charts::CAMBER_SCALE, charts::TOE_SCALE);
-    card(format!("Camber to the road, from behind (drawn {camber:.0}x)"), -1.0, false, &|w| -w.camber);
-    card(format!("Toe, from above, + is toe-in (drawn {toe:.0}x)"), 1.0, true, &|w| w.toe_in);
+    card(t!("setup.figures.camber", times = format_args!("{camber:.0}")), -1.0, false, &|w| -w.camber);
+    card(t!("setup.figures.toe", times = format_args!("{toe:.0}")), 1.0, true, &|w| w.toe_in);
 }
 
 /// `value` with `decimals`, a rounded zero without its minus.
@@ -196,16 +198,16 @@ pub enum Row {
 
 /// The table's lines: each figure as shown for the default and the edited setup (equal strings are not a difference).
 pub fn rows(default: &Figures, edited: &Figures) -> Vec<Row> {
-    let mut rows = vec![Row::Section("Springs and body")];
+    let mut rows = vec![Row::Section(t!("setup.figures.springs_and_body"))];
     let mut figure = |name: &str, f: &dyn Fn(&Figures) -> String| {
         rows.push(Row::Figure { name: name.to_owned(), default: f(default), edited: f(edited) })
     };
-    figure("Ride frequency, front", &|f| format!("{:.2} Hz", f.axles[0].ride_frequency));
-    figure("Ride frequency, rear", &|f| format!("{:.2} Hz", f.axles[1].ride_frequency));
-    figure("Roll stiffness, front", &|f| format!("{:.1} %", 100.0 * f.front_roll_share));
-    figure("CG height", &|f| format!("{:.0} mm", 1000.0 * f.cg_height));
-    figure("Stability factor", &|f| format!("{:.2}", f.static_stability_factor));
-    rows.push(Row::Section("Wheels at rest"));
+    figure(t!("setup.figures.ride_frequency_front"), &|f| format!("{:.2} Hz", f.axles[0].ride_frequency));
+    figure(t!("setup.figures.ride_frequency_rear"), &|f| format!("{:.2} Hz", f.axles[1].ride_frequency));
+    figure(t!("setup.figures.roll_stiffness_front"), &|f| format!("{:.1} %", 100.0 * f.front_roll_share));
+    figure(t!("setup.figures.cg_height"), &|f| format!("{:.0} mm", 1000.0 * f.cg_height));
+    figure(t!("setup.figures.stability_factor"), &|f| format!("{:.2}", f.static_stability_factor));
+    rows.push(Row::Section(t!("setup.figures.wheels_at_rest")));
     let mut figure =
         |name: &str, axle: usize, unit: &str, scale: f32, decimals: usize, of: fn(&WheelFigures) -> f32| {
             // Left and right in one figure where they show the same.
@@ -220,30 +222,36 @@ pub fn rows(default: &Figures, edited: &Figures) -> Vec<Row> {
             rows.push(Row::Figure { name: name.to_owned(), default: text(default), edited: text(edited) })
         };
     let degrees = 1f32.to_degrees();
-    figure("Caster", 0, "°", degrees, 1, |w| w.caster);
-    figure("Kingpin angle", 0, "°", degrees, 1, |w| w.kingpin);
-    figure("Trail", 0, " mm", 1000.0, 0, |w| w.trail);
-    figure("Bump travel, front", 0, " mm", 1000.0, 0, |w| w.bump_travel);
-    figure("Bump travel, rear", 1, " mm", 1000.0, 0, |w| w.bump_travel);
-    figure("Droop travel, front", 0, " mm", 1000.0, 0, |w| w.droop_travel);
-    figure("Droop travel, rear", 1, " mm", 1000.0, 0, |w| w.droop_travel);
-    rows.push(Row::Section("Brake front share"));
+    figure(t!("setup.figures.caster"), 0, "°", degrees, 1, |w| w.caster);
+    figure(t!("setup.figures.kingpin_angle"), 0, "°", degrees, 1, |w| w.kingpin);
+    figure(t!("setup.figures.trail"), 0, " mm", 1000.0, 0, |w| w.trail);
+    figure(t!("setup.figures.bump_travel_front"), 0, " mm", 1000.0, 0, |w| w.bump_travel);
+    figure(t!("setup.figures.bump_travel_rear"), 1, " mm", 1000.0, 0, |w| w.bump_travel);
+    figure(t!("setup.figures.droop_travel_front"), 0, " mm", 1000.0, 0, |w| w.droop_travel);
+    figure(t!("setup.figures.droop_travel_rear"), 1, " mm", 1000.0, 0, |w| w.droop_travel);
+    rows.push(Row::Section(t!("setup.figures.brake_front_share")));
     let mut figure = |name: String, f: &dyn Fn(&Figures) -> String| {
         rows.push(Row::Figure { name, default: f(default), edited: f(edited) })
     };
-    figure("Set".to_owned(), &|f| format!("{:.1} %", 100.0 * f.brake_front_share));
+    figure(t!("setup.figures.brake_set").to_owned(), &|f| format!("{:.1} %", 100.0 * f.brake_front_share));
     for (n, g) in BRAKE_DECELERATIONS_G.iter().enumerate() {
-        figure(format!("Ideal at {g:.1} g"), &|f| format!("{:.1} %", 100.0 * f.ideal_brake_front_share[n]));
+        figure(t!("setup.figures.brake_ideal", g = format_args!("{g:.1}")), &|f| {
+            format!("{:.1} %", 100.0 * f.ideal_brake_front_share[n])
+        });
     }
-    figure("Rear locks first above".to_owned(), &|f| match f.rear_locks_first_above_g() {
-        g if g <= 0.0 => "any braking".to_owned(),
+    figure(t!("setup.figures.rear_locks_first").to_owned(), &|f| match f.rear_locks_first_above_g() {
+        g if g <= 0.0 => t!("setup.figures.any_braking").to_owned(),
         g => format!("{g:.2} g"),
     });
-    rows.push(Row::Section("Limiter, km/h"));
+    rows.push(Row::Section(t!("setup.figures.limiter")));
     let gears = default.gear_speed_at_limit_kmh.len().max(edited.gear_speed_at_limit_kmh.len());
     for n in 0..gears {
         let speed = |f: &Figures| f.gear_speed_at_limit_kmh.get(n).map_or("-".to_owned(), |v| format!("{v:.0}"));
-        rows.push(Row::Figure { name: format!("Gear {}", n + 1), default: speed(default), edited: speed(edited) });
+        rows.push(Row::Figure {
+            name: t!("setup.figures.gear", number = n + 1),
+            default: speed(default),
+            edited: speed(edited),
+        });
     }
     rows
 }

@@ -231,7 +231,10 @@ fn a_synthetic_installer_lists_extracts_and_reads_in_every_flavour() {
 fn an_exe_that_is_not_nsis_keeps_the_installer_refusal_and_bzip2_is_refused_by_name() {
     let dir = crate::test_dir("nsis-refusals");
     fs::write(dir.join("other.exe"), vec![b'M'; 2048]).unwrap();
-    assert_eq!(open_source(&dir.join("other.exe")).err().as_deref(), Some(crate::content::source::refused::INSTALLER));
+    assert_eq!(
+        open_source(&dir.join("other.exe")).err().as_deref(),
+        Some(crate::content::source::refused::installer())
+    );
     // A first header whose header block starts like bzip2 ('1', then a small block size).
     let mut exe = vec![b'M'; 512];
     exe.extend([0, 0, 0, 0, 0xEF, 0xBE, 0xAD, 0xDE]);

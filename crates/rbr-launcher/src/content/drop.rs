@@ -2,6 +2,8 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use rbr_lang::t;
+
 use crate::Form;
 
 /// Whether the window takes dropped files: winit 0.30 has no drag and drop on native Wayland, so there Import
@@ -19,11 +21,13 @@ pub fn drop_works() -> bool {
     DROP_WORKS.load(Ordering::Relaxed)
 }
 
-/// The hint over the window while files hover over it.
-const HINT: &str =
-    "Drop to add\nStages, Assetto Corsa tracks, cars, skins, co-drivers, pace notes, NGP or the game disc";
-/// What the hint says while the viewer runs.
-const CLOSE_FIRST: &str = "Close the drive first\nThen drop again";
+/// The hint over the window while files hover over it, its title and the line below; `running`: while the viewer runs.
+fn hint(running: bool) -> (&'static str, &'static str) {
+    match running {
+        true => (t!("common.close_drive_first"), t!("content.drop.again")),
+        false => (t!("content.drop.hint"), t!("content.drop.hint_what")),
+    }
+}
 
 impl Form {
     /// Takes the files dropped on the window this frame and adds them; draws the hint while files hover over the
@@ -34,7 +38,7 @@ impl Form {
             return;
         }
         if hovering {
-            Self::drop_hint_text(ctx, if self.child.is_some() { CLOSE_FIRST } else { HINT });
+            Self::drop_hint_text(ctx, hint(self.child.is_some()));
         }
         let paths: Vec<_> = dropped.iter().map(|f| f.path().to_path_buf()).collect();
         self.add_content(paths);
@@ -43,11 +47,11 @@ impl Form {
     /// The hint over the window while files hover over it.
     #[cfg(test)]
     pub fn drop_hint(ctx: &egui::Context) {
-        Self::drop_hint_text(ctx, HINT);
+        Self::drop_hint_text(ctx, hint(false));
     }
 
     /// Dims the window, with a rounded highlighted border inset from its edges, the title and what is accepted.
-    fn drop_hint_text(ctx: &egui::Context, text: &str) {
+    fn drop_hint_text(ctx: &egui::Context, (title, line): (&str, &str)) {
         let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("drop hint")));
         let screen = ctx.content_rect();
         painter.rect_filled(screen, 0.0, egui::Color32::from_black_alpha(200));
@@ -59,7 +63,6 @@ impl Form {
             egui::Stroke::new(3.0, accent),
             egui::StrokeKind::Inside,
         );
-        let (title, line) = text.split_once('\n').unwrap_or((text, ""));
         let middle = screen.center();
         painter.text(
             middle - egui::vec2(0.0, 16.0),

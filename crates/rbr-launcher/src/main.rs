@@ -377,6 +377,7 @@ fn run() -> Result<(), String> {
     }
     let (start, list, command, screenshot, rally_damage) = parse_args(std::env::args().skip(1), &here, &home)?;
     let settings = read_settings(&start.settings);
+    rbr_lang::set(settings.language);
     if !list && !command && screenshot.is_none() {
         // A panic of the window's is shown at the next start (`crash`).
         crash::hook(home.join(home::LOGS));
@@ -792,7 +793,7 @@ impl Form {
     /// Why NGP 7 can't drive: it is not installed, or what is wrong with its DLL.
     fn find_ngp_problem(&self) -> Option<String> {
         match self.ngp_revision {
-            None => Some("Not installed.".into()),
+            None => Some(rbr_lang::t!("window.ngp_not_installed").into()),
             Some(_) => self.ngp_dll.problem(&self.data, &self.game_root()),
         }
     }

@@ -35,6 +35,8 @@ use charts::DIFF;
 use egui::{vec2, Align, ComboBox, Frame, Layout, Margin, RichText, Ui};
 use rbr_formats::saves::{is_file_name_part, setup_slots, write_atomic, DIR as SAVES};
 use rbr_gameplay::setup::{Area, Bounds, CarSetup, SeasonSetup, Setup, Spec, CAR_FOLDERS};
+use rbr_input::ffb::surface_label;
+use rbr_lang::t;
 
 use crate::catalog::{self, Car};
 use crate::pages::WARN;
@@ -49,9 +51,6 @@ const RIGHT: f32 = 260.0;
 /// side by side: the panes beside an editor the area's rows still fit in.
 const STACKED_AT: f32 = LEFT + RIGHT + 500.0;
 
-/// How the lists name the car's default setup.
-const DEFAULT: &str = "Default setup";
-
 /// The defaults and ranges of the NGP car pack at `path` on `surface`.
 fn pack_setup(path: &Path, surface: &str) -> Result<CarSetup, String> {
     let pack = rbr_formats::car_pack::Pack::open(path)?;
@@ -65,11 +64,14 @@ fn pack_setup(path: &Path, surface: &str) -> Result<CarSetup, String> {
 fn spec_setup(path: &Path, surface: &str) -> Result<CarSetup, String> {
     let car = rbr_ngp_car::read_car(path)?;
     if !car.namespaces.contains_key(rbr_ngp_car::NAMESPACE) {
-        return Err("the car has no NGP data (no ngp namespace): only ReRBR experimental physics drives it".into());
+        return Err(t!("setup.no_ngp").into());
     }
     let files = rbr_ngp_car::export(&car)?;
     let text = |name: String| {
-        let file = files.iter().find(|f| f.name.eq_ignore_ascii_case(&name)).ok_or(format!("the car has no {name}"))?;
+        let file = files
+            .iter()
+            .find(|f| f.name.eq_ignore_ascii_case(&name))
+            .ok_or_else(|| t!("setup.car_lacks", file = name))?;
         Ok::<_, String>(String::from_utf8_lossy(&file.bytes).into_owned())
     };
     CarSetup::parse(&text(format!("setups/d_{surface}.lsp"))?, &text(format!("r_{surface}.lsp"))?)
@@ -106,11 +108,11 @@ impl Source {
     pub fn tag(self) -> &'static str {
         match self {
             Source::Own => "",
-            Source::Car => "built-in",
-            Source::Earlier => "earlier",
-            Source::Slot => "game slot",
+            Source::Car => t!("setup.source.built_in"),
+            Source::Earlier => t!("setup.source.earlier"),
+            Source::Slot => t!("setup.source.game_slot"),
             Source::Rsf => "RSF",
-            Source::RsfShipped => "RSF's",
+            Source::RsfShipped => t!("setup.source.rsf_shipped"),
         }
     }
 }
@@ -129,7 +131,8 @@ pub struct Profile {
 
 impl Profile {
     pub fn label(&self) -> String {
-        let tags: Vec<&str> = self.away.into_iter().chain(Some(self.source.tag()).filter(|t| !t.is_empty())).collect();
+        let source = Some(self.source.tag()).filter(|t| !t.is_empty());
+        let tags: Vec<&str> = self.away.map(surface_label).into_iter().chain(source).collect();
         if tags.is_empty() {
             self.name.clone()
         } else {
@@ -333,6 +336,8 @@ pub struct SetupPage {
     area: Area,
     map: usize,
     status: String,
+    /// The status tells of a save, which the next change makes old.
+    status_saved: bool,
     /// The Physical profile's page (`physical`): the car's values by core path; none on the NGP profiles.
     phys: Option<physical::Page>,
     /// Why Test drive cannot start, set by the launcher each frame, and whether it was clicked.
@@ -372,6 +377,7 @@ impl SetupPage {
             area: Area::Tyres,
             map: 0,
             status: String::new(),
+            status_saved: false,
             phys: None,
             test_blocker: None,
             test_clicked: false,
@@ -425,7 +431,7 @@ impl SetupPage {
         let fitted = |key: &str| values::find(&self.fields, key).is_some_and(|i| self.fields[i].range.max > 0.0);
         self.map = torques.iter().position(|k| fitted(k)).unwrap_or(0);
         self.profiles = self.listed(surface);
-        self.status.clear();
+        self.say(String::new());
         self.drive_chosen();
         let chosen = self.chosen().map(str::to_owned);
         self.open(chosen.as_deref());
@@ -446,6 +452,10 @@ impl SetupPage {
                 }
             }
         }
+    }
+
+    fn say(&mut self, status: String) {
+        (self.status, self.status_saved) = (status, false);
     }
 
     /// Shows `area` (`--screenshot`).
@@ -512,7 +522,7 @@ impl SetupPage {
     }
 
     fn text(&self, name: &str) -> Result<String, String> {
-        self.profiles.iter().find(|p| p.id == name).ok_or(format!("{name}: not found"))?.text()
+        self.profiles.iter().find(|p| p.id == name).ok_or_else(|| t!("setup.not_found", name = name))?.text()
     }
 
     /// The setups listed for a stage on `surface`: the car's own on the Physical page, then the saved ones
@@ -572,7 +582,7 @@ impl SetupPage {
 
     /// Makes `name` (`None` the default) the setup the car drives with on the surface.
     pub fn drive_with(&mut self, name: Option<&str>) {
-        self.status.clear();
+        self.say(String::new());
         self.remember(name);
         self.drive_chosen();
     }
@@ -601,7 +611,7 @@ impl SetupPage {
         }
         self.drive_chosen();
         if let Some(e) = self.load_error.as_ref().filter(|_| !warned) {
-            return Err(format!("Setup unavailable ({e}). Choose another setup or start again with the default."));
+            return Err(t!("setup.start_unavailable", error = e));
         }
         Ok(())
     }
@@ -615,7 +625,7 @@ impl SetupPage {
             Some(n) => match self.read(n) {
                 Ok(values) => values,
                 Err(e) => {
-                    self.status = e;
+                    self.say(e);
                     return;
                 }
             },
@@ -681,7 +691,7 @@ impl SetupPage {
     pub fn choice_ui(&mut self, ui: &mut Ui, width: f32) -> bool {
         if let Some(e) = self.unavailable() {
             // Truncated to the field (the whole reason on hover): a long reason must not run into the next column.
-            ui.add(egui::Label::new(RichText::new(format!("no setup for this car: {e}")).color(WARN)).truncate());
+            ui.add(egui::Label::new(RichText::new(t!("setup.unavailable_short", error = e)).color(WARN)).truncate());
             return false;
         }
         let mut pick = None;
@@ -689,11 +699,11 @@ impl SetupPage {
             .horizontal(|ui| {
                 pick = self.pick_ui(ui, "drive-setup", width - 62.0);
                 if self.changed() {
-                    ui.button(RichText::new("Edit*").color(WARN))
-                        .on_hover_text("Unsaved changes. Start uses the saved setup.")
+                    ui.button(RichText::new(t!("setup.edit_changed")).color(WARN))
+                        .on_hover_text(t!("setup.edit_changed_tip"))
                         .clicked()
                 } else {
-                    ui.button("Edit…").on_hover_text("Edit or save a copy of this setup").clicked()
+                    ui.button(t!("setup.edit")).on_hover_text(t!("setup.edit_tip")).clicked()
                 }
             })
             .inner;
@@ -710,13 +720,13 @@ impl SetupPage {
             return;
         }
         if !overwrite && self.profiles.iter().any(|p| p.id.eq_ignore_ascii_case(name) && p.editable()) {
-            self.status = format!("{name} is already a setup of yours: pick it and Save to replace it");
+            self.say(t!("setup.already_yours", name = name));
             return;
         }
         let file = self.folders.file(self.surface(), name);
         let text = self.phys.as_ref().map_or_else(|| self.draft.to_text(), |page| page.draft.to_json());
         let Some(path) = self.open_profile().filter(|_| overwrite).map(|p| p.path.clone()).or(file) else {
-            self.status = "No setup folder for this car".into();
+            self.say(t!("setup.no_folder").into());
             return;
         };
         let written = path.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|_| {
@@ -727,14 +737,14 @@ impl SetupPage {
             std::fs::File::create_new(&path)?.write_all(text.as_bytes())
         });
         if let Err(e) = written {
-            self.status = format!("{}: {e}", path.display());
+            self.say(format!("{}: {e}", path.display()));
             return;
         }
         self.profiles = self.listed(self.surface());
         self.drive_with(Some(name));
         if self.load_error.is_none() {
             self.open(Some(name));
-            self.status = format!("saved {name}");
+            (self.status, self.status_saved) = (t!("setup.saved", name = name), true);
         }
     }
 
@@ -748,7 +758,7 @@ impl SetupPage {
             return;
         };
         if let Err(e) = std::fs::remove_file(&profile.path) {
-            self.status = format!("{}: {e}", profile.path.display());
+            self.say(format!("{}: {e}", profile.path.display()));
             return;
         }
         self.profiles = self.listed(self.surface());
@@ -756,7 +766,7 @@ impl SetupPage {
             self.drive_with(None);
         }
         self.open(None);
-        self.status = format!("deleted {}", profile.name);
+        self.say(t!("setup.deleted", name = profile.name));
     }
 
     /// The page: the title with the way back, the setup's header, then the categories (left), the selected one's
@@ -835,7 +845,7 @@ impl SetupPage {
             Compare::Saved(id) => match self.read(id) {
                 Ok(values) => values,
                 Err(e) => {
-                    self.status = format!("{e}; comparing with the default setup");
+                    self.say(t!("setup.compare_failed", error = e));
                     self.compare = Compare::Default;
                     self.default_values()
                 }
@@ -846,23 +856,22 @@ impl SetupPage {
     /// The comparison's picker and the lines that differ from it, each with its way back.
     fn changes_ui(&mut self, ui: &mut Ui, lines: &[values::Change]) {
         ui.horizontal(|ui| {
-            ui.label(RichText::new("Compared with").color(theme::TEXT_2)).on_hover_text(
-                "The ticks on the tracks, the dashed curves and the orange marks show this setup's values",
-            );
+            ui.label(RichText::new(t!("setup.compared_with")).color(theme::TEXT_2))
+                .on_hover_text(t!("setup.compared_with_tip"));
             let selected = match &self.compare {
-                Compare::Default => DEFAULT.to_owned(),
-                Compare::Opened => "As opened".to_owned(),
+                Compare::Default => t!("setup.default_setup").to_owned(),
+                Compare::Opened => t!("setup.as_opened").to_owned(),
                 Compare::Saved(id) => self.profiles.iter().find(|p| p.id == *id).map_or(id.clone(), Profile::label),
             };
             let mut pick = None;
             ComboBox::from_id_salt("setup-compare").width(ui.available_width() - 8.0).selected_text(selected).show_ui(
                 ui,
                 |ui| {
-                    if ui.selectable_label(self.compare == Compare::Default, DEFAULT).clicked() {
+                    if ui.selectable_label(self.compare == Compare::Default, t!("setup.default_setup")).clicked() {
                         pick = Some(Compare::Default);
                     }
-                    let opened = ui.selectable_label(self.compare == Compare::Opened, "As opened");
-                    if opened.on_hover_text("The opened setup's values before this page's changes").clicked() {
+                    let opened = ui.selectable_label(self.compare == Compare::Opened, t!("setup.as_opened"));
+                    if opened.on_hover_text(t!("setup.as_opened_tip")).clicked() {
                         pick = Some(Compare::Opened);
                     }
                     for p in &self.profiles {
@@ -880,10 +889,10 @@ impl SetupPage {
         });
         ui.add_space(6.0);
         if lines.is_empty() {
-            ui.label(RichText::new("No differences.").color(theme::TEXT_2));
+            ui.label(RichText::new(t!("setup.no_differences")).color(theme::TEXT_2));
             return;
         }
-        let count = if lines.len() == 1 { "1 difference".to_owned() } else { format!("{} differences", lines.len()) };
+        let count = t!("setup.differences", count = lines.len());
         ui.label(RichText::new(count).color(DIFF));
         ui.add_space(4.0);
         let mut back = None;
@@ -899,7 +908,7 @@ impl SetupPage {
                                 ui.add_space(4.0);
                                 let what = egui::Label::new(RichText::new(&line.what).color(theme::TEXT_LIST));
                                 let what = ui.add(what.sense(egui::Sense::click()));
-                                if what.on_hover_text(format!("Show {}", line.area.name())).clicked() {
+                                if what.on_hover_text(t!("setup.show_area", area = line.area.name())).clicked() {
                                     self.area = line.area;
                                 }
                                 let text = if line.from.is_empty() {
@@ -912,7 +921,7 @@ impl SetupPage {
                             });
                         });
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if ui.small_button("↺").on_hover_text("Back to the compared value").clicked() {
+                            if ui.small_button("↺").on_hover_text(t!("setup.back_to_compared_tip")).clicked() {
                                 back = Some(n);
                             }
                         });
@@ -953,7 +962,7 @@ const MAX_NAME: usize = 100;
 fn valid_name(name: &str) -> Result<&str, String> {
     let name = name.trim();
     if !is_file_name_part(name) || name.len() > MAX_NAME {
-        return Err(format!("a name of 1 to {MAX_NAME} bytes, without / \\ : * ? \" < > |"));
+        return Err(t!("setup.name_invalid", most = MAX_NAME));
     }
     Ok(name)
 }

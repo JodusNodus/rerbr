@@ -5,6 +5,7 @@
 use std::path::{Path, PathBuf};
 
 use egui::{Align, Layout, RichText};
+use rbr_lang::t;
 
 use super::{import, problem, List, Source, PLAYER};
 use crate::catalog::Catalog;
@@ -54,13 +55,13 @@ impl Panel {
             }
             if let Some(image) = self.offered.clone() {
                 let name = image.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                ui.label(format!("Import the disc image {name}?"));
-                if ui.add_enabled(enabled, egui::Button::new("Import")).clicked() {
+                ui.label(t!("sources.import_ask", disc = name));
+                if ui.add_enabled(enabled, egui::Button::new(t!("common.import"))).clicked() {
                     self.offered = None;
                     self.import(image, player.to_owned());
                     return;
                 }
-                if ui.button("Not now").clicked() {
+                if ui.button(t!("sources.not_now")).clicked() {
                     self.offered = None;
                 }
                 return;
@@ -84,8 +85,10 @@ impl Panel {
         let result = self.job.as_mut()?.ui(ui)?;
         self.job = None;
         let (status, added) = match result {
-            Ok(source) => (Ok(format!("Imported {} into {}", source.label(), source.path.display())), Some(source)),
-            Err(e) if e.ends_with("cancelled") => (Err("Import cancelled; nothing changed.".into()), None),
+            Ok(source) => {
+                (Ok(t!("sources.imported", source = source.label(), folder = source.path.display())), Some(source))
+            }
+            Err(e) if crate::job::cancelled(&e) => (Err(t!("sources.import_cancelled").into()), None),
             Err(e) => (Err(e), None),
         };
         self.status = Some(status);
@@ -94,25 +97,25 @@ impl Panel {
 
     /// Add folder…: the folder chosen as a source, when it is a game folder (else the reason, in the status).
     pub fn add_folder_button(&mut self, ui: &mut egui::Ui) -> Option<Source> {
-        let tip = "An RBR or RallySimFans install: read in place, never written";
-        if !ui.button("Add folder…").on_hover_text(tip).clicked() {
+        let tip = t!("sources.add_folder_tip");
+        if !ui.button(t!("sources.add_folder")).on_hover_text(tip).clicked() {
             return None;
         }
-        let dir = PathBuf::from(crate::job::pick_folder("A Richard Burns Rally or RallySimFans folder")?);
+        let dir = PathBuf::from(crate::job::pick_folder(t!("sources.pick_folder"))?);
         if let Some(why) = problem(&dir) {
             self.status = Some(Err(why));
             return None;
         }
         let source = Source::folder(dir);
-        self.status = Some(Ok(format!("Added {}", source.label())));
+        self.status = Some(Ok(t!("sources.added", source = source.label())));
         Some(source)
     }
 
     /// Import disc image…: the import of the image chosen into the player's folder `player` starts.
     pub fn import_button(&mut self, ui: &mut egui::Ui, player: &Path) {
-        let tip = "The retail DVD's .iso: what ReRBR uses is copied into your files once";
-        if ui.button("Import disc image…").on_hover_text(tip).clicked() {
-            if let Some(image) = crate::job::pick_file("The Richard Burns Rally DVD image (.iso)") {
+        let tip = t!("sources.import_disc_tip");
+        if ui.button(t!("sources.import_disc")).on_hover_text(tip).clicked() {
+            if let Some(image) = crate::job::pick_file(t!("sources.pick_disc")) {
                 self.import(PathBuf::from(image), player.to_owned());
             }
         }
@@ -133,10 +136,11 @@ fn counts(catalog: &Catalog, name: &str) -> String {
     let maps = catalog.found_in.values().filter(|all| all.first().is_some_and(|n| n == name)).count();
     let also = catalog.found_in.values().filter(|all| all.iter().skip(1).any(|n| n == name)).count();
     let cars = catalog.all_cars.iter().filter(|c| c.found_in.first().is_some_and(|n| n == name)).count();
-    let count = |n: usize, what: &str| format!("{n} {what}{}", if n == 1 { "" } else { "s" });
-    let mut text = format!("{}, {}", count(maps, "stage"), count(cars, "car"));
+    let (stages, cars) = (t!("sources.stages", count = maps), t!("sources.cars", count = cars));
+    let mut text = t!("sources.gives", stages = stages, cars = cars);
     if also > 0 {
-        text += &format!(" · {} also in an earlier source", count(also, "stage"));
+        text += " · ";
+        text += &t!("sources.also", count = also);
     }
     text
 }
@@ -152,14 +156,13 @@ fn row(rows: &mut Rows, source: &Source, at: usize, catalog: &Catalog, running: 
                 ui.label(RichText::new(source.label()).strong());
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.add_enabled_ui(!running, |ui| {
-                        if ui.small_button("Remove").on_hover_text("Take it off the list").clicked() {
+                        if ui.small_button(t!("common.remove")).on_hover_text(t!("sources.remove_tip")).clicked() {
                             change = Some(Change::Remove(at, false));
                         }
-                        if ui.small_button("Rescan").on_hover_text("Read its stages and cars again").clicked() {
+                        if ui.small_button(t!("sources.rescan")).on_hover_text(t!("sources.rescan_tip")).clicked() {
                             change = Some(Change::Rescan);
                         }
-                        if at > 0 && ui.small_button("⏶").on_hover_text("Earlier: its stages and cars win").clicked()
-                        {
+                        if at > 0 && ui.small_button("⏶").on_hover_text(t!("sources.earlier_tip")).clicked() {
                             change = Some(Change::Up(at));
                         }
                     });
@@ -167,7 +170,7 @@ fn row(rows: &mut Rows, source: &Source, at: usize, catalog: &Catalog, running: 
             });
             let path = RichText::new(source.path.display().to_string()).font(crate::theme::mono(11.5)).color(TEXT_2);
             ui.add(egui::Label::new(path).truncate());
-            let what = if source.present() { counts(catalog, &source.label()) } else { "Folder not found".into() };
+            let what = if source.present() { counts(catalog, &source.label()) } else { t!("sources.not_found").into() };
             ui.label(RichText::new(what).size(12.0).color(TEXT_2));
         });
     });
@@ -185,17 +188,17 @@ impl Form {
         let none = list.sources.is_empty();
         kit::panel(ui, |rows| {
             if none {
-                return crate::settings_page::note(rows, TEXT_2, OPTIONAL);
+                return crate::settings_page::note(rows, TEXT_2, t!("sources.optional"));
             }
             rows.full(|ui| {
                 ui.vertical(|ui| {
                     ui.horizontal(|ui| {
                         ui.label(RichText::new("✔").color(GOOD));
-                        ui.label(RichText::new(PLAYER).strong());
-                        ui.label(RichText::new("always first").size(12.0).color(TEXT_2));
+                        ui.label(RichText::new(t!("sources.yours")).strong());
+                        ui.label(RichText::new(t!("sources.always_first")).size(12.0).color(TEXT_2));
                     });
                     ui.label(RichText::new(counts(&self.catalog, PLAYER)).size(12.0).color(TEXT_2))
-                        .on_hover_text("The stages, cars and co-drivers you added");
+                        .on_hover_text(t!("sources.yours_tip"));
                 });
             });
             for (at, source) in list.sources.iter().enumerate() {
@@ -204,12 +207,12 @@ impl Form {
         });
         if let Some(path) = self.sources_ui.confirm.clone() {
             ui.horizontal_wrapped(|ui| {
-                ui.label(format!("Also delete the imported files in {}?", path.display()));
+                ui.label(t!("sources.delete_ask", folder = path.display()));
                 let at = list.sources.iter().position(|s| s.path == path);
-                if ui.button("Keep them").clicked() {
+                if ui.button(t!("sources.keep")).clicked() {
                     change = at.map(|at| Change::Remove(at, false));
                 }
-                if ui.button("Delete them").clicked() {
+                if ui.button(t!("sources.delete")).clicked() {
                     change = at.map(|at| Change::Remove(at, true));
                 }
             });
@@ -217,7 +220,7 @@ impl Form {
         ui.add_space(4.0);
         let added = self.sources_ui.add_ui(ui, &here, !running);
         if !none {
-            kit::hint(ui, READ_ONLY);
+            kit::hint(ui, t!("sources.read_only"));
         }
         let mut list = list;
         match change {
@@ -260,10 +263,3 @@ impl Form {
         self.reload = true;
     }
 }
-
-/// What an install gives, for a player without one.
-const OPTIONAL: &str = "Optional. Add your Richard Burns Rally or RallySimFans install to drive its stages and cars \
-                        too, and the game's rally school. ReRBR only reads it.";
-/// What ReRBR does with the sources, under the list.
-const READ_ONLY: &str = "ReRBR only reads your installs and never writes to them: its settings, saves, downloads and \
-                         imported discs go to your files' folder. The first source that has a stage or car gives it.";

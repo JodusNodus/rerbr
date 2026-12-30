@@ -12,6 +12,7 @@
 use std::collections::BTreeMap;
 
 use egui::{Color32, FontId, Pos2, Rect, RichText};
+use rbr_lang::t;
 
 use crate::browser::{
     self, block, drive_button, favourite_button, header_line, items, key_action, list_rows, paint_cell,
@@ -23,57 +24,62 @@ use crate::kit;
 use crate::preview::{self, Previews};
 use crate::theme::{self, TEXT_2, TEXT_3, TEXT_DISABLED, TEXT_LIST};
 
-pub const SURFACES: [&str; 3] = ["Gravel", "Tarmac", "Snow"];
+/// A surface's name: 0 gravel, 1 tarmac, 2 snow.
+pub fn surface_label(surface: u32) -> &'static str {
+    match surface {
+        0 => t!("common.gravel"),
+        1 => t!("common.tarmac"),
+        _ => t!("common.snow"),
+    }
+}
 
 const SURFACE_DOTS: [Color32; 3] =
     [Color32::from_rgb(190, 145, 95), Color32::from_rgb(150, 155, 170), Color32::from_rgb(185, 215, 250)];
 
-/// The ISO country codes RallySimFans gives its stages, and the names the browser shows.
-const COUNTRIES: [(&str, &str); 39] = [
-    ("AR", "Argentina"),
-    ("AT", "Austria"),
-    ("AU", "Australia"),
-    ("BE", "Belgium"),
-    ("BR", "Brazil"),
-    ("CA", "Canada"),
-    ("CH", "Switzerland"),
-    ("CN", "China"),
-    ("CY", "Cyprus"),
-    ("CZ", "Czechia"),
-    ("DE", "Germany"),
-    ("EE", "Estonia"),
-    ("ES", "Spain"),
-    ("FI", "Finland"),
-    ("FR", "France"),
-    ("GB", "Great Britain"),
-    ("GR", "Greece"),
-    ("HU", "Hungary"),
-    ("IE", "Ireland"),
-    ("IT", "Italy"),
-    ("JP", "Japan"),
-    ("KE", "Kenya"),
-    ("LB", "Lebanon"),
-    ("LT", "Lithuania"),
-    ("LV", "Latvia"),
-    ("MC", "Monaco"),
-    ("MG", "Madagascar"),
-    ("MX", "Mexico"),
-    ("NL", "Netherlands"),
-    ("NZ", "New Zealand"),
-    ("PL", "Poland"),
-    ("PT", "Portugal"),
-    ("RO", "Romania"),
-    ("SE", "Sweden"),
-    ("SI", "Slovenia"),
-    ("SK", "Slovakia"),
-    ("SM", "San Marino"),
-    ("UA", "Ukraine"),
-    ("US", "USA"),
-];
-
-/// A country's name by its code; the code itself when the table has none.
+/// A country's name by its ISO code, for the ones RallySimFans gives its stages; the code itself for another.
 pub fn country_name(code: &str) -> &str {
-    COUNTRIES.iter().find(|(c, _)| c.eq_ignore_ascii_case(code)).map_or(code, |(_, name)| name)
+    match code.to_ascii_uppercase().as_str() {
+        "AR" => t!("stages.countries.ar"),
+        "AT" => t!("stages.countries.at"),
+        "AU" => t!("stages.countries.au"),
+        "BE" => t!("stages.countries.be"),
+        "BR" => t!("stages.countries.br"),
+        "CA" => t!("stages.countries.ca"),
+        "CH" => t!("stages.countries.ch"),
+        "CN" => t!("stages.countries.cn"),
+        "CY" => t!("stages.countries.cy"),
+        "CZ" => t!("stages.countries.cz"),
+        "DE" => t!("stages.countries.de"),
+        "EE" => t!("stages.countries.ee"),
+        "ES" => t!("stages.countries.es"),
+        "FI" => t!("stages.countries.fi"),
+        "FR" => t!("stages.countries.fr"),
+        "GB" => t!("stages.countries.gb"),
+        "GR" => t!("stages.countries.gr"),
+        "HU" => t!("stages.countries.hu"),
+        "IE" => t!("stages.countries.ie"),
+        "IT" => t!("stages.countries.it"),
+        "JP" => t!("stages.countries.jp"),
+        "KE" => t!("stages.countries.ke"),
+        "LB" => t!("stages.countries.lb"),
+        "LT" => t!("stages.countries.lt"),
+        "LV" => t!("stages.countries.lv"),
+        "MC" => t!("stages.countries.mc"),
+        "MG" => t!("stages.countries.mg"),
+        "MX" => t!("stages.countries.mx"),
+        "NL" => t!("stages.countries.nl"),
+        "NZ" => t!("stages.countries.nz"),
+        "PL" => t!("stages.countries.pl"),
+        "PT" => t!("stages.countries.pt"),
+        "RO" => t!("stages.countries.ro"),
+        "SE" => t!("stages.countries.se"),
+        "SI" => t!("stages.countries.si"),
+        "SK" => t!("stages.countries.sk"),
+        "SM" => t!("stages.countries.sm"),
+        "UA" => t!("stages.countries.ua"),
+        "US" => t!("stages.countries.us"),
+        _ => code,
+    }
 }
 
 /// The country of a retail map, by its base map (the game's menus group them by rally).
@@ -156,7 +162,7 @@ impl StageRow {
         let mut haystack =
             format!("{name} {} {place} {} {origin}", map.number, author.as_deref().unwrap_or("")).to_lowercase();
         if map.free_roam() {
-            haystack.push_str(" free roam freeroam");
+            haystack.push_str(&format!(" {} freeroam", t!("stages.free_roam").to_lowercase()));
         }
         StageRow {
             index,
@@ -181,7 +187,7 @@ impl StageRow {
 
     /// The country's name, or "No country".
     pub fn country_name(&self) -> &str {
-        self.country.as_deref().map_or("No country", country_name)
+        self.country.as_deref().map_or(t!("stages.no_country"), country_name)
     }
 
     pub fn startable(&self) -> bool {
@@ -192,11 +198,11 @@ impl StageRow {
 /// A stage's reason not to start in the player's words (`--list` prints it as it is).
 fn plain_problem(problem: String) -> String {
     if problem.contains("textures are in") && problem.contains("encrypted by RallySimFans") {
-        "its textures are in a stage RallySimFans encrypts".into()
+        t!("stages.encrypted_textures").into()
     } else if problem.contains("encrypted by RallySimFans") {
-        "encrypted by RallySimFans: ReRBR can't read it".into()
+        t!("stages.encrypted").into()
     } else if problem.contains("weather row") {
-        "the game has no weather for it".into()
+        t!("stages.no_weather_row").into()
     } else {
         problem
     }
@@ -217,7 +223,7 @@ impl Length {
     /// The word for the filter bar's dropdown.
     pub fn long_label(self) -> &'static str {
         match self {
-            Length::Any => "Any length",
+            Length::Any => t!("stages.any_length"),
             other => other.label(),
         }
     }
@@ -226,7 +232,7 @@ impl Length {
 
     pub fn label(self) -> &'static str {
         match self {
-            Length::Any => "Any",
+            Length::Any => t!("stages.length_any"),
             Length::Short => "< 5 km",
             Length::Medium => "5-10 km",
             Length::Long => "10-15 km",
@@ -278,6 +284,18 @@ impl Source {
     /// The word for the filter bar's dropdown and the inspector's Source.
     pub fn label(self) -> &'static str {
         match self {
+            Source::Added => t!("browser.added_by_you"),
+            Source::AssettoCorsa => t!("stages.assetto_corsa_import"),
+            Source::DirtRally => t!("stages.dirt_rally_import"),
+            Source::AssettoCorsaRally => t!("stages.assetto_corsa_rally_import"),
+            // The others are names.
+            named => named.word(),
+        }
+    }
+
+    /// The word the filter is saved with.
+    fn word(self) -> &'static str {
+        match self {
             Source::Retail => "RBR 1.02",
             Source::RallySimFans => "RallySimFans",
             Source::RallySimFansBtb => "RallySimFans · BTB",
@@ -289,8 +307,8 @@ impl Source {
         }
     }
 
-    fn from_label(label: &str) -> Option<Source> {
-        Source::ALL.into_iter().find(|s| s.label() == label)
+    fn from_word(word: &str) -> Option<Source> {
+        Source::ALL.into_iter().find(|s| s.word() == word)
     }
 
     /// The source of `row`.
@@ -365,10 +383,10 @@ impl Sort {
 
     fn label(self) -> &'static str {
         match self {
-            Sort::Name => "Name A–Z",
-            Sort::Length => "Length",
-            Sort::Recent => "Recently driven",
-            Sort::Newest => "Newest",
+            Sort::Name => t!("browser.sort_name"),
+            Sort::Length => t!("common.length"),
+            Sort::Recent => t!("browser.sort_recent"),
+            Sort::Newest => t!("stages.sort_newest"),
         }
     }
 }
@@ -424,12 +442,12 @@ pub fn lines(
         let (ok, blocked) = split(found.filter(searched).collect());
         if sort == Sort::Newest {
             out.extend(block(None, sorted(ok)));
-            out.extend(block(Some("Cannot start"), sorted(blocked)));
+            out.extend(block(Some(t!("browser.cannot_start")), sorted(blocked)));
             return out;
         }
         let (starred, rest): (Vec<usize>, Vec<usize>) =
             ok.into_iter().partition(|&k| favourites.contains(&rows[k].number));
-        out.extend(block(Some("Favourites"), sorted(starred)));
+        out.extend(block(Some(t!("browser.favourites")), sorted(starred)));
         let mut countries: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
         for k in rest {
             countries.entry(rows[k].country_name()).or_default().push(k);
@@ -437,7 +455,7 @@ pub fn lines(
         for (name, members) in countries {
             out.extend(block(Some(name), sorted(members)));
         }
-        out.extend(block(Some("Cannot start"), sorted(blocked)));
+        out.extend(block(Some(t!("browser.cannot_start")), sorted(blocked)));
         return out;
     }
     match collection {
@@ -449,12 +467,12 @@ pub fn lines(
             // The recent picks keep their order of use whatever the sort says.
             let (ok, blocked) = if starred { (sorted(ok), sorted(blocked)) } else { (ok, blocked) };
             out.extend(block(None, ok));
-            out.extend(block(Some("Cannot start"), blocked));
+            out.extend(block(Some(t!("browser.cannot_start")), blocked));
         }
         Collection::Circuits => {
             let (ok, blocked) = split((0..rows.len()).filter(|&k| rows[k].circuit).filter(accepted).collect());
             out.extend(block(None, sorted(ok)));
-            out.extend(block(Some("Cannot start"), sorted(blocked)));
+            out.extend(block(Some(t!("browser.cannot_start")), sorted(blocked)));
         }
         Collection::All | Collection::Country(_) => {
             let wanted = |r: &StageRow| match collection {
@@ -565,12 +583,9 @@ impl StageBrowser {
         self.rows.iter().position(|r| r.number == number)
     }
 
-    /// What the browser is for in the title and the button: "stage" or "circuit".
-    fn noun(&self) -> &'static str {
-        match self.target {
-            crate::car_browser::Target::Circuit => "circuit",
-            _ => "stage",
-        }
+    /// Whether the browser picks a circuit, which its texts then say in place of a stage.
+    fn circuits(&self) -> bool {
+        self.target == crate::car_browser::Target::Circuit
     }
 
     pub fn state(&self) -> crate::browser_state::State {
@@ -596,7 +611,7 @@ impl StageBrowser {
                 None => String::new(),
                 Some(code) => code.clone().unwrap_or_else(|| "-".to_owned()),
             },
-            source: self.filter.source.map(|s| s.label().to_owned()).unwrap_or_default(),
+            source: self.filter.source.map(|s| s.word().to_owned()).unwrap_or_default(),
             selected: self.rows.get(self.nav.cursor).map(|r| r.number.to_string()),
             scroll: self.nav.offset(),
         }
@@ -620,7 +635,7 @@ impl StageBrowser {
         };
         let country = country.filter(|c| self.rows.iter().any(|r| r.country == *c));
         let source = state.source.as_str();
-        let source = (!source.is_empty()).then(|| Source::from_label(source)).flatten();
+        let source = (!source.is_empty()).then(|| Source::from_word(source)).flatten();
         let source = source.filter(|s| self.rows.iter().any(|r| Source::of(r) == *s));
         self.filter = Filter {
             query: state.query.clone(),
@@ -722,15 +737,15 @@ impl StageBrowser {
             // A page: Esc does nothing.
             action = None;
         }
-        let noun = self.noun();
-        let title = if self.page { "Stages".to_owned() } else { format!("Choose a {noun}") };
-        let subtitle = Some(self.heading.as_str()).filter(|h| self.page && !h.is_empty());
-        let get_more: &[_] = if self.page {
-            &[("Get more stages…", "Stages from RSF, BTBfin, RBR Czech, Cortomaltese and Assetto Corsa sites")]
-        } else {
-            &[]
+        let circuits = self.circuits();
+        let title = match (self.page, circuits) {
+            (true, _) => t!("common.stages"),
+            (false, true) => t!("stages.choose_a_circuit"),
+            (false, false) => t!("stages.choose_a_stage"),
         };
-        let clicks = browser::header(ui, &title, subtitle, get_more);
+        let subtitle = Some(self.heading.as_str()).filter(|h| self.page && !h.is_empty());
+        let get_more: &[_] = if self.page { &[(t!("stages.get_more"), t!("stages.get_more_tip"))] } else { &[] };
+        let clicks = browser::header(ui, title, subtitle, get_more);
         if clicks.back {
             action = Some(Action::Back);
         }
@@ -738,7 +753,7 @@ impl StageBrowser {
         if clicks.random {
             self.random();
         }
-        self.filter_bar(ui, noun, env.favourites, env.recent);
+        self.filter_bar(ui, circuits, env.favourites, env.recent);
         let chosen = self.body(ui, &mut env);
         chosen.or(action)
     }
@@ -754,11 +769,14 @@ impl StageBrowser {
     /// there are some) and the stages that cannot start (when there are some). Added by you is not one: the
     /// inspector's Source says it.
     fn scopes(&self) -> Vec<(Collection, &'static str)> {
-        let mut out =
-            vec![(Collection::All, "All"), (Collection::Favourites, "Favourites"), (Collection::Recent, "Recent")];
+        let mut out = vec![
+            (Collection::All, t!("browser.all")),
+            (Collection::Favourites, t!("browser.favourites")),
+            (Collection::Recent, t!("browser.recent")),
+        ];
         for (collection, name, any) in [
-            (Collection::Circuits, "Circuits", self.rows.iter().any(|r| r.circuit)),
-            (Collection::CannotStart, "Cannot start", self.rows.iter().any(|r| !r.startable())),
+            (Collection::Circuits, t!("stages.circuits"), self.rows.iter().any(|r| r.circuit)),
+            (Collection::CannotStart, t!("browser.cannot_start"), self.rows.iter().any(|r| !r.startable())),
         ] {
             if any {
                 out.push((collection, name));
@@ -772,16 +790,17 @@ impl StageBrowser {
     fn scope_counts(&self, favourites: &[u32], recent: &[u32]) -> String {
         let known = |numbers: &[u32]| numbers.iter().filter(|n| self.rows.iter().any(|r| r.number == **n)).count();
         let startable = self.rows.iter().filter(|r| r.startable()).count();
-        let mut text = format!("All {startable} · Favourites {} · Recent {}", known(favourites), known(recent));
-        for (name, n) in [
-            ("Circuits", self.rows.iter().filter(|r| r.circuit).count()),
-            ("Cannot start", self.rows.len() - startable),
-        ] {
-            if n > 0 {
-                text += &format!(" · {name} {n}");
-            }
-        }
-        text
+        let mut counts = vec![
+            (t!("browser.all"), startable),
+            (t!("browser.favourites"), known(favourites)),
+            (t!("browser.recent"), known(recent)),
+        ];
+        let some = [
+            (t!("stages.circuits"), self.rows.iter().filter(|r| r.circuit).count()),
+            (t!("browser.cannot_start"), self.rows.len() - startable),
+        ];
+        counts.extend(some.into_iter().filter(|(_, n)| *n > 0));
+        counts.iter().map(|(name, n)| format!("{name} {n}")).collect::<Vec<_>>().join(" · ")
     }
 
     /// The countries of the stages by name, and whether some have none.
@@ -791,41 +810,42 @@ impl StageBrowser {
         let mut out: Vec<(Option<String>, String)> =
             named.into_iter().map(|(name, code)| (Some(code.to_owned()), name.to_owned())).collect();
         if self.rows.iter().any(|r| r.country.is_none()) {
-            out.push((None, "No country".to_owned()));
+            out.push((None, t!("stages.no_country").to_owned()));
         }
         out
     }
 
     /// The search, the scopes and the surface, country, length, source and sort dropdowns.
-    fn filter_bar(&mut self, ui: &mut egui::Ui, noun: &str, favourites: &[u32], recent: &[u32]) {
+    fn filter_bar(&mut self, ui: &mut egui::Ui, circuits: bool, favourites: &[u32], recent: &[u32]) {
         let scopes = self.scopes();
         let labels: Vec<&str> = scopes.iter().map(|(_, l)| *l).collect();
         let scope_options: Vec<(Collection, &str)> = scopes.iter().map(|(c, l)| (c.clone(), *l)).collect();
-        let surfaces: Vec<(Option<u32>, String)> = std::iter::once((None, "Any surface".to_owned()))
-            .chain(SURFACES.iter().enumerate().map(|(n, s)| (Some(n as u32), (*s).to_owned())))
+        let surfaces: Vec<(Option<u32>, String)> = std::iter::once((None, t!("stages.any_surface").to_owned()))
+            .chain((0..3).map(|n| (Some(n), surface_label(n).to_owned())))
             .collect();
-        let countries: Vec<(Option<Option<String>>, String)> = std::iter::once((None, "All countries".to_owned()))
-            .chain(self.countries().into_iter().map(|(code, name)| {
-                let n = self.rows.iter().filter(|r| r.startable() && r.country == code).count();
-                (Some(code), format!("{name}  {n}"))
-            }))
-            .collect();
+        let countries: Vec<(Option<Option<String>>, String)> =
+            std::iter::once((None, t!("stages.all_countries").to_owned()))
+                .chain(self.countries().into_iter().map(|(code, name)| {
+                    let n = self.rows.iter().filter(|r| r.startable() && r.country == code).count();
+                    (Some(code), format!("{name}  {n}"))
+                }))
+                .collect();
         let lengths: Vec<(Length, String)> = Length::ALL.map(|l| (l, l.long_label().to_owned())).to_vec();
-        let sources: Vec<(Option<Source>, String)> = std::iter::once((None, browser::ALL_SOURCES.to_owned()))
+        let sources: Vec<(Option<Source>, String)> = std::iter::once((None, t!("browser.all_sources").to_owned()))
             .chain(sources(&self.rows).into_iter().map(|(s, n)| (Some(s), format!("{}  {n}", s.label()))))
             .collect();
         let sorts: Vec<(Sort, String)> = Sort::ALL.map(|s| (s, s.label().to_owned())).to_vec();
         const DROPS: [f32; 5] = [104.0, 124.0, 100.0, 176.0, 128.0];
         let sizes = (browser::segmented_width(ui, &labels), DROPS.iter().sum::<f32>() + 5.0 * 8.0, (150.0, 320.0));
         let before = (self.filter.clone(), self.sort, self.collection.clone());
-        let hint = format!("Search {noun}s: name, country, author, number");
+        let hint = if circuits { t!("stages.search_circuits") } else { t!("stages.search_stages") };
         let counts = self.scope_counts(favourites, recent);
         browser::filter_bar(
             ui,
             self,
             sizes,
             |s, ui, width| {
-                browser::search_box(ui, &hint, &mut s.filter.query, &mut s.focus, width);
+                browser::search_box(ui, hint, &mut s.filter.query, &mut s.focus, width);
                 let mut scope = s.collection.clone();
                 if kit::segmented(ui, "stages scope", &mut scope, &scope_options).on_hover_text(counts).changed() {
                     s.collection = scope;
@@ -843,14 +863,14 @@ impl StageBrowser {
     /// The surface, country, length, source and sort dropdowns.
     fn dropdowns(&mut self, ui: &mut egui::Ui, options: Options, widths: [f32; 5]) {
         let (surfaces, countries, lengths, sources, sorts) = options;
-        let surface_text = self.filter.surface.map_or("Any surface", |s| SURFACES[s as usize]).to_owned();
+        let surface_text = self.filter.surface.map_or(t!("stages.any_surface"), surface_label).to_owned();
         let country_text = match &self.filter.country {
-            None => "All countries".to_owned(),
-            Some(code) => code.as_deref().map_or("No country", country_name).to_owned(),
+            None => t!("stages.all_countries").to_owned(),
+            Some(code) => code.as_deref().map_or(t!("stages.no_country"), country_name).to_owned(),
         };
         let length_text = self.filter.length.long_label().to_owned();
-        let source_text = self.filter.source.map_or(browser::ALL_SOURCES, Source::label).to_owned();
-        let sort_text = format!("Sort: {}", self.sort.label());
+        let source_text = self.filter.source.map_or(t!("browser.all_sources"), Source::label).to_owned();
+        let sort_text = t!("browser.sort", order = self.sort.label());
         let surface = |s: &mut Self, ui: &mut egui::Ui| {
             browser::dropdown(ui, "stages surface", widths[0], &surface_text, &mut s.filter.surface, surfaces)
         };
@@ -872,7 +892,7 @@ impl StageBrowser {
     /// The list and the inspector below the filter bar.
     fn body(&mut self, ui: &mut egui::Ui, env: &mut Env) -> Option<Action> {
         let mut action = None;
-        let noun = self.noun();
+        let circuits = self.circuits();
         let page = self.page;
         let selected = self.rows.get(self.nav.cursor).and_then(|row| Some((row.clone(), env.maps.get(row.index)?)));
         let favourite = selected.as_ref().is_some_and(|(row, _)| env.favourites.contains(&row.number));
@@ -890,7 +910,7 @@ impl StageBrowser {
             },
             |ui| {
                 if let Some((row, _)) = &selected {
-                    let (chosen, remove) = actions(ui, row, noun, page, favourite, confirm);
+                    let (chosen, remove) = actions(ui, row, circuits, page, favourite, confirm);
                     action = chosen;
                     removal = remove.then_some(row.index);
                 }
@@ -904,12 +924,14 @@ impl StageBrowser {
     /// The list with its header row and its hint bar; a stage chosen or starred with the mouse.
     fn list(&mut self, ui: &mut egui::Ui, favourites: &[u32], recent: &[u32]) -> Option<Action> {
         let mut action = None;
-        let noun = self.noun();
+        let circuits = self.circuits();
         let count = items(&self.lines).count();
         let shown = if self.filter.query.trim().is_empty() {
-            format!("{count} shown")
+            t!("browser.shown", count = count)
+        } else if circuits {
+            t!("stages.found_circuits", count = count)
         } else {
-            format!("{count} found in all {noun}s")
+            t!("stages.found_stages", count = count)
         };
         let keys = browser::hint_keys(self.page);
         // The author in place of the country within a country.
@@ -918,19 +940,17 @@ impl StageBrowser {
         browser::hint_bar(ui, &shown, &keys, |ui| {
             // A narrow list narrows the columns so the name keeps its room.
             let widths = if ui.available_width() < browser::NARROW { &COMPACT } else { &WIDTHS };
-            let titles = [(third.label(), false), ("Length", true), ("Surface", false)];
-            browser::list_header(ui, "Name", widths, &titles);
+            let titles = [(third.label(), false), (t!("common.length"), true), (t!("common.surface"), false)];
+            browser::list_header(ui, t!("browser.name"), widths, &titles);
             if count == 0 {
                 let hint = match (&collection, empty) {
-                    (Collection::Favourites, true) if favourites.is_empty() => {
-                        format!("Click ☆ next to a {noun} to keep it here.")
-                    }
-                    (Collection::Recent, true) if recent.is_empty() => {
-                        format!("The {noun}s you choose are listed here.")
-                    }
-                    _ => "Nothing matches.".to_owned(),
+                    (Collection::Favourites, true) if favourites.is_empty() && circuits => t!("stages.star_circuit"),
+                    (Collection::Favourites, true) if favourites.is_empty() => t!("stages.star_stage"),
+                    (Collection::Recent, true) if recent.is_empty() && circuits => t!("stages.recent_circuits"),
+                    (Collection::Recent, true) if recent.is_empty() => t!("stages.recent_stages"),
+                    _ => t!("browser.nothing_matches"),
                 };
-                browser::empty_hint(ui, &hint);
+                browser::empty_hint(ui, hint);
             }
             list_rows(ui, &mut self.nav, "stages", &self.lines, |ui, nav, range| {
                 for at in range {
@@ -946,7 +966,7 @@ impl StageBrowser {
                     let favourite = favourites.contains(&row.number);
                     draw_row(ui, rect, row, widths, third, k == nav.cursor, response.hovered(), favourite);
                     let response = match &row.problem {
-                        Some(problem) => response.on_hover_text(format!("cannot start: {problem}")),
+                        Some(problem) => response.on_hover_text(t!("browser.cannot_start_tip", problem = problem)),
                         None => response,
                     };
                     if star.clicked() {
@@ -991,7 +1011,7 @@ fn kind(row: &StageRow) -> String {
     let source = Source::of(row);
     match source {
         Source::AssettoCorsa | Source::DirtRally | Source::AssettoCorsaRally => {
-            format!("Added by you · {}", source.label())
+            format!("{} · {}", t!("browser.added_by_you"), source.label())
         }
         _ => source.label().to_owned(),
     }
@@ -1007,29 +1027,29 @@ fn inspect(
     facts: &dyn Fn(&StageRow) -> Vec<(&'static str, String)>,
 ) {
     previews.stage_ui(ui, map);
-    let length = row.km.map_or("unknown length".to_owned(), |km| format!("{km:.1} km"));
+    let length = row.km.map_or(t!("stages.unknown_length").to_owned(), |km| format!("{km:.1} km"));
     let detail = if map.free_roam() {
-        "Free roam".to_owned()
+        t!("stages.free_roam").to_owned()
     } else {
-        format!("{length} · {}", SURFACES[row.surface as usize])
+        format!("{length} · {}", surface_label(row.surface))
     };
     browser::title(ui, &row.name, &detail);
     kit::panel(ui, |rows| {
         // A BTB stage's number is ours, made up from its folder: not shown.
         if !row.btb {
-            rows.row("Number", |ui| _ = ui.label(row.number.to_string()));
+            rows.row(t!("stages.number"), |ui| _ = ui.label(row.number.to_string()));
         }
-        rows.row("Country", |ui| browser::fact_value(ui, content, row.country_name()));
-        rows.row("Author", |ui| {
-            browser::fact_value(ui, content, row.author.as_deref().unwrap_or("unknown"));
+        rows.row(t!("stages.country"), |ui| browser::fact_value(ui, content, row.country_name()));
+        rows.row(t!("stages.author"), |ui| {
+            browser::fact_value(ui, content, row.author.as_deref().unwrap_or(t!("browser.unknown")));
         });
-        rows.row("Source", |ui| browser::fact_value(ui, content, &kind(row)));
+        rows.row(t!("browser.source"), |ui| browser::fact_value(ui, content, &kind(row)));
         for (label, value) in facts(row) {
             rows.row(label, |ui| browser::fact_value(ui, content, &value));
         }
         if let Some(folder) = &row.folder {
-            rows.row("Folder", |ui| {
-                if kit::link(ui, "Open").on_hover_text("Open the folder").clicked() {
+            rows.row(t!("browser.folder"), |ui| {
+                if kit::link(ui, t!("browser.open")).on_hover_text(t!("browser.open_folder")).clicked() {
                     crate::crash::open(folder.as_os_str());
                 }
                 let name = folder.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
@@ -1046,14 +1066,14 @@ fn inspect(
 fn actions(
     ui: &mut egui::Ui,
     row: &StageRow,
-    noun: &str,
+    circuits: bool,
     page: bool,
     favourite: bool,
     confirm: &mut Option<u32>,
 ) -> (Option<Action>, bool) {
     let mut action = None;
     if let Some(problem) = &row.problem {
-        kit::status_dot(ui, theme::WARN, &format!("Cannot start: {problem}"));
+        kit::status_dot(ui, theme::WARN, &t!("browser.cannot_start_why", problem = problem));
         ui.add_space(8.0);
     }
     // The buttons wrap under each other when the inspector is narrow; one row when it fits.
@@ -1062,12 +1082,13 @@ fn actions(
             action = Some(Action::Favourite(row.number));
         }
         let label = match (page, row.circuit) {
-            (true, true) => "Drive this circuit".to_owned(),
-            (true, false) => "Drive this stage".to_owned(),
-            (false, _) => format!("Choose {noun}"),
+            (true, true) => t!("stages.drive_circuit"),
+            (true, false) => t!("stages.drive_stage"),
+            (false, _) if circuits => t!("stages.choose_circuit"),
+            (false, _) => t!("stages.choose_stage"),
         };
-        let tip = if page { "Enter" } else { "Enter, or a double click" };
-        if drive_button(ui, &label, row.startable(), tip).clicked() {
+        let tip = if page { t!("browser.enter") } else { t!("stages.choose_tip") };
+        if drive_button(ui, label, row.startable(), tip).clicked() {
             action = Some(Action::Choose(row.index));
         }
     });
@@ -1075,18 +1096,18 @@ fn actions(
     if page && row.added {
         ui.add_space(10.0);
         if *confirm == Some(row.number) {
-            ui.label(RichText::new("Delete its folder? Your records and ghosts on it stay.").color(TEXT_2));
+            ui.label(RichText::new(t!("stages.delete_question")).color(TEXT_2));
             ui.add_space(6.0);
             ui.horizontal(|ui| {
-                if ui.add(egui::Button::new(RichText::new("Remove").color(theme::ERROR))).clicked() {
+                if ui.add(egui::Button::new(RichText::new(t!("common.remove")).color(theme::ERROR))).clicked() {
                     removal = true;
                     *confirm = None;
                 }
-                if ui.button("Cancel").clicked() {
+                if ui.button(t!("common.cancel")).clicked() {
                     *confirm = None;
                 }
             });
-        } else if ui.button("Remove…").on_hover_text("Delete the stage's folder from your files").clicked() {
+        } else if ui.button(t!("browser.remove")).on_hover_text(t!("stages.remove_tip")).clicked() {
             *confirm = Some(row.number);
         }
     } else {
@@ -1108,8 +1129,8 @@ enum Column {
 impl Column {
     fn label(self) -> &'static str {
         match self {
-            Self::Country => "Country",
-            Self::Author => "Author",
+            Self::Country => t!("stages.country"),
+            Self::Author => t!("stages.author"),
         }
     }
     fn text(self, row: &StageRow) -> &str {
@@ -1149,7 +1170,7 @@ fn draw_row(
         Some(problem) => paint_cell(p, rect, c[2], rect.right(), problem, FontId::proportional(12.0), theme::WARN),
         None => {
             p.circle_filled(Pos2::new(c[2] + 3.0, rect.center().y), 3.0, SURFACE_DOTS[row.surface as usize]);
-            paint_cell(p, rect, c[2] + 13.0, rect.right(), SURFACES[row.surface as usize], font, dim);
+            paint_cell(p, rect, c[2] + 13.0, rect.right(), surface_label(row.surface), font, dim);
         }
     }
 }

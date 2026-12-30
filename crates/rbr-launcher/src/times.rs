@@ -31,17 +31,25 @@ impl Road {
     }
 
     pub fn label(self) -> &'static str {
-        match self {
-            Road::Dry => "Dry",
-            Road::Damp => "Damp",
-            Road::Wet => "Wet",
-        }
+        crate::catalog::wetness_label(self.word())
     }
 }
 
-/// A car's class as the times rank it: its group (`Car::group`), or "Other" without one.
+/// The class of a car without a group, as the log keeps it ([`class_label`] shows it).
+const OTHER: &str = "Other";
+
+/// A car's class as the times rank it: its group (`Car::group`), or [`OTHER`] without one.
 pub fn class_of(group: Option<&str>) -> String {
-    group.map(str::trim).filter(|g| !g.is_empty()).unwrap_or("Other").to_owned()
+    group.map(str::trim).filter(|g| !g.is_empty()).unwrap_or(OTHER).to_owned()
+}
+
+/// A [`class_of`] as shown.
+pub fn class_label(class: &str) -> &str {
+    if class == OTHER {
+        rbr_lang::t!("common.other")
+    } else {
+        class
+    }
 }
 
 /// The date of `unix` seconds in UTC, `2026-11-23` (no date crate in the workspace: the civil-from-days algorithm).

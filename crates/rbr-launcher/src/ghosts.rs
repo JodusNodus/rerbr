@@ -6,6 +6,7 @@ use crate::catalog;
 use crate::times::{slug, Road};
 use crate::Form;
 use rbr_gameplay::weather::Weather;
+use rbr_lang::t;
 
 /// The ghost car to race in a quick race: none, the best one kept per map, or a saved ghost of `./GhostCars/`.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -85,7 +86,9 @@ pub fn ghost_words(here: &Path, file: &str) -> Option<rbr_formats::ghost::Weathe
 pub fn ghost_name(file: &str) -> String {
     let name = file.trim_end_matches(".ghc");
     match name.rsplit_once('_') {
-        Some((BEST_GHOST, map)) if map.bytes().all(|b| b.is_ascii_digit()) => format!("{BEST_GHOST} (before classes)"),
+        Some((BEST_GHOST, map)) if map.bytes().all(|b| b.is_ascii_digit()) => {
+            t!("drive.ghost_best_old", name = BEST_GHOST)
+        }
         _ => name.to_owned(),
     }
 }

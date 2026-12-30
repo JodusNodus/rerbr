@@ -14,7 +14,8 @@ use super::menu::{self, Control, Device, Page, Row as Line, Sheet, Slider, DIM, 
 use crate::fonts::regular;
 use egui::{Align2, Color32, FontId, Pos2, Rect, Shape, Stroke, Vec2};
 use rbr_input::ffb::load::{self, Advice, Load};
-use rbr_input::ffb::{Model, Session, SENSITIVITY_RANGE, SMOOTHING_RANGE, SURFACES};
+use rbr_input::ffb::{Model, Session, SENSITIVITY_RANGE, SMOOTHING_RANGE};
+use rbr_lang::t;
 use std::ops::RangeInclusive;
 
 const BARS: Color32 = Color32::from_rgba_premultiplied(90, 110, 140, 200);
@@ -125,10 +126,13 @@ impl Page for FfbPage {
                 }
                 Row::Strength => slider(&STRENGTH, self.strength, format!("{} %", self.strength), None),
                 Row::Smoothing => {
-                    let value = if self.smoothing == 0 { "Off".into() } else { format!("{} ms", self.smoothing) };
+                    let value =
+                        if self.smoothing == 0 { t!("common.off").into() } else { format!("{} ms", self.smoothing) };
                     slider(&SMOOTHING_RANGE, self.smoothing, value, None)
                 }
-                Row::Force => Control::Choice(if self.model.tyres { "From the tyres" } else { "NGP 7" }.into()),
+                Row::Force => {
+                    Control::Choice(if self.model.tyres { t!("ingame.ffb.from_the_tyres") } else { "NGP 7" }.into())
+                }
                 Row::Texture => Control::Switch(self.model.surface),
                 Row::UseSuggested | Row::Reset => Control::Button,
                 Row::Back => Control::Back,
@@ -136,7 +140,7 @@ impl Page for FfbPage {
             Line::new(label(self, row), control).apart(matches!(row, Row::Force | Row::Reset))
         };
         Sheet {
-            title: "Force feedback".into(),
+            title: t!("ingame.ffb.title").into(),
             rows: rows.iter().map(line).collect(),
             selected: rows.iter().position(|&r| r == self.row).unwrap_or(0),
             help: help(self),
@@ -189,74 +193,64 @@ fn slider(range: &RangeInclusive<i32>, at: i32, value: String, mark: Option<f32>
     Control::Slider(Slider { share: share(range, at), value, mark, centred: false })
 }
 
-fn surface(page: &FfbPage) -> &'static str {
-    SURFACES[page.surface.min(2)]
-}
-
 fn label(page: &FfbPage, row: Row) -> String {
     match row {
-        Row::Sensitivity => format!("Sensitivity, {}", surface(page)),
-        Row::Strength => "Strength".into(),
-        Row::Smoothing => "Smoothing".into(),
-        Row::Force => "Force".into(),
-        Row::Texture => "Road texture".into(),
+        Row::Sensitivity => match page.surface {
+            0 => t!("ingame.ffb.sensitivity.gravel"),
+            1 => t!("ingame.ffb.sensitivity.tarmac"),
+            _ => t!("ingame.ffb.sensitivity.snow"),
+        }
+        .into(),
+        Row::Strength => t!("ingame.ffb.strength").into(),
+        Row::Smoothing => t!("ingame.ffb.smoothing").into(),
+        Row::Force => t!("ingame.ffb.force").into(),
+        Row::Texture => t!("ingame.ffb.texture").into(),
         Row::UseSuggested => match page.suggested().unwrap_or(page.value) {
-            p if p >= *SENSITIVITY_RANGE.end() => format!("Use suggested ({p} %, the most)"),
-            p => format!("Use suggested ({p} %)"),
+            p if p >= *SENSITIVITY_RANGE.end() => t!("ingame.ffb.use_suggested_most", percent = p),
+            p => t!("ingame.ffb.use_suggested", percent = p),
         },
-        Row::Reset => "Reset sensitivity".into(),
-        Row::Back => "Back".into(),
+        Row::Reset => t!("ingame.ffb.reset").into(),
+        Row::Back => t!("common.back").into(),
     }
 }
 
 /// What the selected row does.
 fn help(page: &FfbPage) -> String {
     match page.row {
-        Row::Sensitivity => "Higher feels lighter, lower feels heavier. Set it for each car until the wheel rarely \
-                             maxes out."
-            .into(),
-        Row::Strength => "How strong the wheel is, for every car. Set it once for your wheel.".into(),
-        Row::Smoothing => SMOOTHING_HELP.into(),
-        Row::Force => "NGP 7's force through its curve, or the front tyres' grip in a straight line: it goes light as \
-                       the front lets go. From the next moment you drive; records are kept either way."
-            .into(),
-        Row::Texture => "Adds the bumps the front wheels ride over: rough on gravel and grass, smooth on tarmac and \
-                         snow."
-            .into(),
-        Row::UseSuggested => "Sets Sensitivity to the suggestion. You can change it again.".into(),
-        Row::Reset => format!("Drops this car's own sensitivity: it takes every car's again, {} %.", page.global),
+        Row::Sensitivity => t!("ingame.ffb.sensitivity_help").into(),
+        Row::Strength => t!("ingame.ffb.strength_help").into(),
+        Row::Smoothing => smoothing_help().into(),
+        Row::Force => t!("ingame.ffb.force_help").into(),
+        Row::Texture => t!("ingame.ffb.texture_help").into(),
+        Row::UseSuggested => t!("ingame.ffb.use_suggested_help").into(),
+        Row::Reset => t!("ingame.ffb.reset_help", percent = page.global),
         Row::Back => String::new(),
     }
 }
 
 /// What the smoothing does, here and on the launcher's Controls page.
-pub const SMOOTHING_HELP: &str = "Takes the rattle out of the wheel, for every car. Higher: quieter, and the force \
-                                  follows the car that many ms later. Off: NGP's force as it is.";
+pub fn smoothing_help() -> &'static str {
+    t!("ingame.ffb.smoothing_help")
+}
 
 /// The advice at the sensitivity shown (`load::advice`).
 fn status(page: &FfbPage) -> String {
     let percent = |share: f32| (share * 100.0).round() as i32;
     match load::advice(&page.load, page.value, page.linearity(), SENSITIVITY_RANGE) {
-        Advice::DriveMore(seconds) => format!(
-            "Drive a bit more on {} to see your steering load ({}/{} s)",
-            surface(page),
-            seconds.floor() as i32,
-            load::ADVICE_SECONDS as i32
-        ),
-        Advice::Raise(maxed, to) => format!(
-            "The wheel maxes out often ({} % of your driving): raise Sensitivity to about {to} %",
-            percent(maxed)
-        ),
-        Advice::High(maxed, to) => format!(
-            "Your usual cornering sits high in the wheel's range (maxed out {} %): raise Sensitivity to about {to} %",
-            percent(maxed)
-        ),
-        Advice::Lower(to) => {
-            format!(
-                "Your cornering uses little of the wheel's range: lower Sensitivity to about {to} %, or raise Strength"
-            )
+        Advice::DriveMore(seconds) => {
+            let (driven, needed) = (seconds.floor() as i32, load::ADVICE_SECONDS as i32);
+            match page.surface {
+                0 => t!("ingame.ffb.advice.drive_more.gravel", driven = driven, needed = needed),
+                1 => t!("ingame.ffb.advice.drive_more.tarmac", driven = driven, needed = needed),
+                _ => t!("ingame.ffb.advice.drive_more.snow", driven = driven, needed = needed),
+            }
         }
-        Advice::Good(maxed) => format!("Good: your usual cornering sits mid-range (maxed out {} %)", percent(maxed)),
+        Advice::Raise(maxed, to) => t!("ingame.ffb.advice.raise", maxed = percent(maxed), percent = to),
+        Advice::High(maxed, to) => t!("ingame.ffb.advice.high", maxed = percent(maxed), percent = to),
+        Advice::Lower(to) => {
+            t!("ingame.ffb.advice.lower", percent = to)
+        }
+        Advice::Good(maxed) => t!("ingame.ffb.advice.good", maxed = percent(maxed)),
     }
 }
 
@@ -277,7 +271,13 @@ fn graph(painter: &egui::Painter, rect: Rect, page: &FfbPage) {
     let maxed = load::maxed_from(page.value, page.linearity());
     if maxed < x_max {
         painter.rect_filled(Rect::from_min_max(at(maxed, 1.0), rect.max), 0.0, MAXED);
-        painter.text(at(maxed, 1.0) + Vec2::new(4.0, 14.0), Align2::LEFT_TOP, "maxed out", small.clone(), TEXT);
+        painter.text(
+            at(maxed, 1.0) + Vec2::new(4.0, 14.0),
+            Align2::LEFT_TOP,
+            t!("ingame.ffb.maxed_out"),
+            small.clone(),
+            TEXT,
+        );
     }
     // Square-root heights: the cornering's tail shows next to the straights' near-zero load.
     let top = page.load.tenths.iter().copied().fold(0.0, f32::max).sqrt();
@@ -296,12 +296,24 @@ fn graph(painter: &egui::Painter, rect: Rect, page: &FfbPage) {
     painter.add(Shape::line(curve, Stroke::new(2.0, TEXT)));
     painter.line_segment([rect.left_bottom(), rect.right_bottom()], Stroke::new(1.0, DIM));
     painter.line_segment([rect.left_bottom(), rect.left_top()], Stroke::new(1.0, DIM));
-    painter.text(rect.left_top() + Vec2::new(4.0, 0.0), Align2::LEFT_TOP, "wheel force", small.clone(), DIM);
-    painter.text(rect.right_bottom() + Vec2::new(0.0, 2.0), Align2::RIGHT_TOP, "steering load", small.clone(), DIM);
+    painter.text(
+        rect.left_top() + Vec2::new(4.0, 0.0),
+        Align2::LEFT_TOP,
+        t!("ingame.ffb.wheel_force"),
+        small.clone(),
+        DIM,
+    );
+    painter.text(
+        rect.right_bottom() + Vec2::new(0.0, 2.0),
+        Align2::RIGHT_TOP,
+        t!("ingame.ffb.steering_load"),
+        small.clone(),
+        DIM,
+    );
     // The legend: the bars and the line.
     let mut x = rect.min.x;
     let y = rect.max.y + 22.0;
-    for (bars, text) in [(true, "bars: your driving"), (false, "line: wheel force")] {
+    for (bars, text) in [(true, t!("ingame.ffb.bars")), (false, t!("ingame.ffb.line"))] {
         if bars {
             painter.rect_filled(Rect::from_min_size(Pos2::new(x, y - 4.0), Vec2::new(10.0, 8.0)), 0.0, BARS);
         } else {

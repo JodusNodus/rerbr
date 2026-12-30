@@ -8,6 +8,7 @@
 use egui::{
     Align, Color32, CornerRadius, Frame, Layout, Margin, Rect, Response, RichText, Sense, Stroke, Ui, Vec2, Widget,
 };
+use rbr_lang::t;
 
 use crate::theme::{self, *};
 
@@ -416,7 +417,9 @@ pub fn modal(
                         ui.label(RichText::new(subtitle).color(TEXT_2));
                     }
                 });
-                ui.with_layout(Layout::right_to_left(Align::Min), |ui| close = close_button(ui, "Close (Esc)"));
+                ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
+                    close = close_button(ui, t!("window.close_esc"))
+                });
             });
         });
         let rect = ui.available_rect_before_wrap();
@@ -461,7 +464,9 @@ pub fn toast(ctx: &egui::Context, id: impl egui::AsIdSalt, body: impl FnOnce(&mu
                             ui.spacing_mut().item_spacing.y = 4.0;
                             body(ui);
                         });
-                        ui.with_layout(Layout::right_to_left(Align::Min), |ui| close = close_button(ui, "Close (Esc)"));
+                        ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
+                            close = close_button(ui, t!("window.close_esc"))
+                        });
                     });
                 });
         });

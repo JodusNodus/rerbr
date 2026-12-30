@@ -84,7 +84,7 @@ pub trait Kind: Sync {
     /// Adds what was found in all the sources: kinds that put sources together (car pieces) override it.
     fn add_all(&self, items: &[Item], ctx: &Ctx) -> Vec<Outcome> {
         let one = |item: &Item| match ctx.cancelled() {
-            true => vec![Outcome::failed(&item.src.name(), item.found.label, "cancelled")],
+            true => vec![Outcome::failed(&item.src.name(), item.found.label, crate::job::CANCELLED)],
             false => self.add(item, ctx),
         };
         items.iter().flat_map(one).collect()

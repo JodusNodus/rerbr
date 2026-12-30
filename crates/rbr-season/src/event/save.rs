@@ -1,5 +1,7 @@
 //! The championship's save: a versioned, line-based text in the player's folder.
 
+use rbr_lang::t;
+
 use super::*;
 
 impl Event {
@@ -166,9 +168,7 @@ impl Event {
         match lines.next() {
             Some(SAVE_HEAD) => {}
             Some("rbr-season 3") => old = true,
-            Some(head) if head.starts_with("rbr-season ") => {
-                return Err(format!("an older save ({head}): not readable"))
-            }
+            Some(head) if head.starts_with("rbr-season ") => return Err(t!("season.older_save", version = head)),
             Some(head) => return Err(format!("not an rbr-season save: {head}")),
             None => return Err("empty save".to_owned()),
         }

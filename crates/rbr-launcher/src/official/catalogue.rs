@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
+use rbr_lang::t;
 use sha2::{Digest, Sha256};
 
 use super::{Kind, Manifest};
@@ -65,7 +66,7 @@ pub static READING: AtomicBool = AtomicBool::new(false);
 /// The newest version of each pack in the list `text` that this ReRBR plays, or the newest of all when it plays none
 /// ([`Manifest::needs`]). Its first line is the signature of the rest, in hex, by one of `keys`.
 fn parse(text: &str, keys: &[[u8; 32]]) -> Result<Vec<Entry>, Fail> {
-    let list = signed_json(text, keys).map_err(|e| format!("the pack list {e}"))?;
+    let list = signed_json(t!("official.list"), text, keys)?;
     let url = |value: &serde_json::Value| value["url"].as_str().map(str::to_owned);
     let picture = |value: &serde_json::Value| Some(Picture { url: url(value)?, sha256: hash(value)? });
     let entry = |value: &serde_json::Value| {
@@ -78,7 +79,7 @@ fn parse(text: &str, keys: &[[u8; 32]]) -> Result<Vec<Entry>, Fail> {
         })
     };
     let mut newest: Vec<Entry> = Vec::new();
-    for entry in list["packs"].as_array().ok_or("the pack list has no packs")?.iter().filter_map(entry) {
+    for entry in list["packs"].as_array().ok_or(t!("official.no_packs"))?.iter().filter_map(entry) {
         match newest.iter_mut().find(|e| e.pack.id == entry.pack.id) {
             Some(listed) => {
                 let better = match (listed.pack.needs(), entry.pack.needs()) {
@@ -98,17 +99,17 @@ fn parse(text: &str, keys: &[[u8; 32]]) -> Result<Vec<Entry>, Fail> {
 }
 
 /// The JSON of `text`, whose first line is the signature of the rest, in hex, by one of `keys`.
-pub fn signed_json(text: &str, keys: &[[u8; 32]]) -> Result<serde_json::Value, Fail> {
-    let (signature, json) = text.split_once('\n').ok_or("is empty")?;
-    let signature = unhex(signature.trim()).ok_or("has no signature")?;
+pub fn signed_json(list: &str, text: &str, keys: &[[u8; 32]]) -> Result<serde_json::Value, Fail> {
+    let (signature, json) = text.split_once('\n').ok_or_else(|| t!("official.list_empty", list = list))?;
+    let signature = unhex(signature.trim()).ok_or_else(|| t!("official.list_unsigned", list = list))?;
     let signed = |key: &[u8; 32]| {
         let key = ring::signature::UnparsedPublicKey::new(&ring::signature::ED25519, key);
         key.verify(json.as_bytes(), &signature).is_ok()
     };
     if !keys.iter().any(signed) {
-        return Err("has a wrong signature".into());
+        return Err(t!("official.list_wrong_signature", list = list));
     }
-    serde_json::from_str(json).map_err(|e| format!("is no JSON: {e}"))
+    serde_json::from_str(json).map_err(|e| t!("official.list_no_json", list = list, why = e))
 }
 
 /// The SHA-256 in `value`.
@@ -131,7 +132,7 @@ pub fn read(home: PathBuf) {
     std::thread::spawn(move || {
         let url = std::env::var("RERBR_CATALOGUE").unwrap_or_else(|_| URL.to_owned());
         let body = gvrc::agent().get(&url).call().and_then(|mut r| r.body_mut().read_to_string());
-        let list = body.map_err(|e| format!("Could not read the pack list: {e}")).and_then(|text| parse(&text, KEYS));
+        let list = body.map_err(|e| t!("official.list_unread", why = e)).and_then(|text| parse(&text, KEYS));
         let new = match &list {
             Ok(list) => {
                 drop_parts(&home, list);
@@ -254,12 +255,12 @@ pub fn download(
     let part = path.with_extension("part");
     let mut file = OpenOptions::new().create(true).append(true).open(&part).map_err(with_path(&part))?;
     let have = file.metadata().map_err(with_path(&part))?.len();
-    let mut count = Counter { step: "Downloading", done: have, total: size, report, cancel };
+    let mut count = Counter { step: t!("official.downloading"), done: have, total: size, report, cancel };
     count.add(0)?;
     let agent = gvrc::agent();
     while count.done < size {
         let range = format!("bytes={}-{}", count.done, (count.done + PART).min(size) - 1);
-        let error = |e: &dyn std::fmt::Display| format!("the download stopped: {e}. Start it again to go on");
+        let error = |e: &dyn std::fmt::Display| t!("official.download_stopped", why = e);
         let mut response = agent.get(url).header("Range", range).call().map_err(|e| error(&e))?;
         // A server that gives no parts sends the whole archive.
         if response.status() != 206 {
@@ -278,7 +279,7 @@ pub fn download(
             count.add(n as u64)?;
         }
         if count.done == before {
-            return Err(error(&"the server sent nothing"));
+            return Err(error(&t!("official.nothing_sent")));
         }
     }
     drop(file);
@@ -286,7 +287,7 @@ pub fn download(
     File::open(&part).and_then(|mut f| io::copy(&mut f, &mut hash)).map_err(with_path(&part))?;
     if format!("{:x}", hash.finalize()) != sha256 {
         fs::remove_file(&part).map_err(with_path(&part))?;
-        return Err("the download is not the published file; it was removed".into());
+        return Err(t!("official.wrong_file").into());
     }
     fs::rename(&part, &path).map_err(with_path(&path))?;
     Ok(path)
@@ -295,7 +296,7 @@ pub fn download(
 /// Installs the downloaded archive `path` into `home`; it goes whether it installs or not.
 fn install(home: &Path, path: &Path, report: Report<'_>, cancel: &AtomicBool) -> Result<pack::Installed, Fail> {
     let done = crate::content::source::open(path).and_then(|source| {
-        let dir = pack::folders(&*source).into_iter().next().ok_or("no pack in the download")?;
+        let dir = pack::folders(&*source).into_iter().next().ok_or(t!("official.no_pack"))?;
         pack::install(&*source, &dir, home, report, cancel)
     });
     // A cancelled one is kept for the next try.
@@ -318,9 +319,9 @@ pub fn get(home: &Path, entry: &Entry, report: Report<'_>, cancel: &AtomicBool) 
                 Kind::Car => Goto::Cars,
                 Kind::Stage => Goto::Stage(done.now.folder.clone()),
             };
-            Outcome::said(name, "ReRBR pack", pack::said(&done, home), goto).refreshing(Refresh::Packs)
+            Outcome::said(name, t!("content.kind.pack"), pack::said(&done, home), goto).refreshing(Refresh::Packs)
         }
-        Err(e) => Outcome::failed(name, "ReRBR pack", e),
+        Err(e) => Outcome::failed(name, t!("content.kind.pack"), e),
     }
 }
 

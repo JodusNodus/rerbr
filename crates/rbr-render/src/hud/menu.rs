@@ -10,6 +10,7 @@ use crate::fonts::{medium, mono, regular, semibold};
 use egui::text::{LayoutJob, TextWrapping};
 use egui::{Align2, Color32, Context, FontId, Mesh, Painter, Pos2, Rect, Stroke, StrokeKind, Vec2};
 use rbr_input::nav::Nav;
+use rbr_lang::t;
 
 /// The panels' fill, that of the one down the left side, which lies over parts of the HUD, and what dims the paused
 /// game behind the first page.
@@ -51,9 +52,9 @@ impl Device {
     /// What selects and what goes back (the arrows and a d-pad look the same).
     fn keys(self) -> [&'static str; 2] {
         match self {
-            Device::Keys => ["Enter", "Esc"],
+            Device::Keys => [t!("ingame.menu.enter"), t!("ingame.menu.esc")],
             Device::Gamepad => ["A", "B"],
-            Device::Wheel => ["Gear up", "Gear down"],
+            Device::Wheel => [t!("ingame.menu.gear_up"), t!("ingame.menu.gear_down")],
         }
     }
 }
@@ -98,7 +99,7 @@ impl Row {
 
     /// The last row of a page.
     pub fn back() -> Row {
-        Row::new("Back", Control::Back)
+        Row::new(t!("common.back"), Control::Back)
     }
 
     /// This row as the first of a group, when `gap`.
@@ -316,7 +317,7 @@ pub fn paint(ctx: &Context, screen: Rect, sheet: &Sheet, device: Device) -> (Pai
     let top = if tall { 48.0 } else { sheet.heights().0 - 76.0 };
     if !sheet.floats {
         painter.rect_filled(Rect::from_min_size(at(top), Vec2::new(28.0, 3.0)), 0.0, ACCENT);
-        text(at(top + 11.0), Align2::LEFT_TOP, "PAUSED", 11.0, medium(), DIM);
+        text(at(top + 11.0), Align2::LEFT_TOP, t!("ingame.menu.paused_mark"), 11.0, medium(), DIM);
     }
     let (y, size) = if sheet.floats { (18.0, 20.0) } else { (top + 26.0, 24.0) };
     painter.galley(at(y), line(&painter, &sheet.title, FontId::new(size, semibold()), LIT, inner), LIT);
@@ -327,7 +328,7 @@ pub fn paint(ctx: &Context, screen: Rect, sheet: &Sheet, device: Device) -> (Pai
     if let Some((time, share)) = &sheet.progress {
         text(at(top + 90.0), Align2::LEFT_TOP, time, 14.0, mono(), TEXT);
         if let Some(share) = share {
-            let percent = format!("{:.0} % driven", share * 100.0);
+            let percent = t!("ingame.menu.driven", percent = format_args!("{:.0}", share * 100.0));
             text(at(top + 90.0) + Vec2::new(inner, 0.0), Align2::RIGHT_TOP, &percent, 13.0, regular(), DIM);
             let bar = Rect::from_min_size(at(top + 114.0), Vec2::new(inner, 3.0));
             painter.rect_filled(bar, 1.5, LINE);
@@ -360,14 +361,14 @@ pub fn paint(ctx: &Context, screen: Rect, sheet: &Sheet, device: Device) -> (Pai
 
     let foot = panel.max.y - if sheet.floats { 24.0 } else { 36.0 };
     let [select, back] = device.keys();
-    let mut hints: Vec<(&[&str], &str)> = vec![(&["↑", "↓"], "Choose")];
-    let (change, select, back) = ((&["←", "→"] as &[&str], "Change"), [select], [back]);
+    let mut hints: Vec<(&[&str], &str)> = vec![(&["↑", "↓"], t!("ingame.menu.choose"))];
+    let (change, select, back) = ((&["←", "→"] as &[&str], t!("ingame.menu.change")), [select], [back]);
     match sheet.rows[sheet.selected].control {
         Control::Choice(_) | Control::Slider(_) => hints.push(change),
-        Control::Switch(_) => hints.push((&select, "Switch")),
-        Control::Button | Control::Page | Control::Back => hints.push((&select, "Select")),
+        Control::Switch(_) => hints.push((&select, t!("ingame.menu.switch"))),
+        Control::Button | Control::Page | Control::Back => hints.push((&select, t!("ingame.menu.select"))),
     }
-    hints.push((&back, sheet.leave.unwrap_or("Back")));
+    hints.push((&back, sheet.leave.unwrap_or(t!("common.back"))));
     self::hints(&painter, Pos2::new(left, foot), false, &hints);
     (painter, Rect::from_min_max(rest + Vec2::new(0.0, used), Pos2::new(left + inner, foot - 20.0)))
 }
@@ -406,7 +407,7 @@ fn control(painter: &Painter, place: Rect, control: &Control, lit: bool) {
             painter.rect_filled(pill, 9.0, if *on { ACCENT } else { LINE });
             let knob = pill.center() + Vec2::new(if *on { 8.0 } else { -8.0 }, 0.0);
             painter.circle_filled(knob, 6.5, if *on { Color32::from_gray(20) } else { TEXT });
-            let word = if *on { "On" } else { "Off" };
+            let word = if *on { t!("common.on") } else { t!("common.off") };
             let at = right - Vec2::new(44.0, 0.0);
             painter.text(at, Align2::RIGHT_CENTER, word, FontId::new(14.0, regular()), if lit { TEXT } else { DIM });
         }
@@ -472,7 +473,8 @@ pub fn hints(painter: &Painter, at: Pos2, centred: bool, hints: &[(&[&str], &str
 pub fn button_hints(painter: &Painter, at: Pos2, device: Device, choices: usize, back: &str) {
     let [select, leave] = device.keys();
     let (select, leave) = ([select], [leave]);
-    let all: [(&[&str], &str); 3] = [(&["←", "→"], "Choose"), (&select, "Select"), (&leave, back)];
+    let all: [(&[&str], &str); 3] =
+        [(&["←", "→"], t!("ingame.menu.choose")), (&select, t!("ingame.menu.select")), (&leave, back)];
     hints(painter, at, true, &all[usize::from(choices < 2)..]);
 }
 

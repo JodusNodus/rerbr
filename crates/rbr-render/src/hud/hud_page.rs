@@ -5,6 +5,7 @@
 //! it to its place ([`HudPage::grab`], [`HudPage::drag`]).
 
 use egui::{Pos2, Rect};
+use rbr_lang::t;
 use rbr_recording::car::{Sector, Tyre, KELVIN, SECTORS};
 use rbr_recording::splits::{Split, Splits};
 
@@ -88,21 +89,21 @@ impl Page for HudPage {
             Row::Size => {
                 let (scale, mark) = (self.layout.scale, Some(share(100)));
                 let slider = Slider { share: share(scale), value: format!("{scale} %"), mark, centred: false };
-                Line::new("Size", Control::Slider(slider))
+                Line::new(t!("ingame.hud.size"), Control::Slider(slider))
             }
-            Row::Part => Line::new("Part", Control::Choice(self.part().label().into())),
-            Row::Shown => Line::new("Show this part", Control::Switch(self.parts.shows(self.part()))),
-            Row::Reset => Line::new("Reset size and places", Control::Button).apart(true),
+            Row::Part => Line::new(t!("ingame.hud.part"), Control::Choice(self.part().label().into())),
+            Row::Shown => Line::new(t!("ingame.hud.show"), Control::Switch(self.parts.shows(self.part()))),
+            Row::Reset => Line::new(t!("ingame.hud.reset"), Control::Button).apart(true),
             Row::Back => Line::back(),
         };
         let help = match self.row() {
-            Row::Size => "How large every part is.",
-            Row::Part | Row::Shown => "The part with the yellow frame. Drag any part with the mouse to move it.",
-            Row::Reset => "Every part back in its place, at 100 %. What shows stays.",
-            Row::Back => "Drag any part with the mouse to move it.",
+            Row::Size => t!("ingame.hud.size_help"),
+            Row::Part | Row::Shown => t!("ingame.hud.part_help"),
+            Row::Reset => t!("ingame.hud.reset_help"),
+            Row::Back => t!("ingame.hud.back_help"),
         };
         Sheet {
-            title: "HUD".into(),
+            title: t!("ingame.hud.title").into(),
             rows: ROWS.map(line).into(),
             selected: self.row,
             help: help.into(),

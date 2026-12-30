@@ -1,6 +1,8 @@
 //! Co-drivers and pace notes, through `codriver_packs::import` (which copies what it accepts into `codrivers/` and
 //! `notes/`). Recognised by the entry names (only the names, never the contents).
 
+use rbr_lang::t;
+
 use super::{btb, classic, Ctx, Found, Item, Kind};
 use crate::codriver_packs::import;
 use crate::content::source::Source;
@@ -28,17 +30,18 @@ pub fn looks_like_pack(archive: &str, entries: &[String]) -> bool {
 fn outcome(source: &str, line: &str) -> Outcome {
     // One install of several that failed: `Failed co-driver <pack>: <why>`.
     if let Some((pack, why)) = line.strip_prefix("Failed ").and_then(|l| l.split_once(": ")) {
-        return Outcome::failed(source, "co-driver", format!("{pack}: {why}")).refreshing(Refresh::Codriver);
+        return Outcome::failed(source, t!("content.kind.codriver"), format!("{pack}: {why}"))
+            .refreshing(Refresh::Codriver);
     }
     let (kind, rest, place) = match (line.strip_prefix("Co-driver "), line.strip_prefix("Stage notes ")) {
-        (Some(rest), _) => ("co-driver", rest, "pick it in Co-drivers"),
-        (_, Some(rest)) => ("pace notes", rest, "they play with a custom co-driver (Co-drivers)"),
-        _ => ("co-driver", line, "pick it in Co-drivers"),
+        (Some(rest), _) => (t!("content.kind.codriver"), rest, t!("content.codriver.added")),
+        (_, Some(rest)) => (t!("content.kind.notes"), rest, t!("content.codriver.notes_added")),
+        _ => (t!("content.kind.codriver"), line, t!("content.codriver.added")),
     };
     let pack = rest.split(':').next().unwrap_or(rest);
     // Many packs in one line: `Co-driver <source>: 42 packs (…)`.
     let many = rest.split_once(": ").and_then(|(_, r)| r.split_once(" packs (")).map(|(n, _)| n);
-    let pack = &many.map_or_else(|| pack.to_owned(), |n| format!("{pack} ({n} packs)"));
+    let pack = &many.map_or_else(|| pack.to_owned(), |n| t!("content.codriver.packs", pack = pack, count = n));
     Outcome::added(source, kind, pack, place, Goto::Codrivers).refreshing(Refresh::Codriver)
 }
 
@@ -56,15 +59,15 @@ impl Kind for Codriver {
                     && e.path.len() >= 2
                     && e.path[e.path.len() - 1].to_lowercase().ends_with(".ini")
             });
-        (looks_like_pack(&src.name(), &outside) || notes).then(|| Found::new("co-driver or pace notes"))
+        (looks_like_pack(&src.name(), &outside) || notes).then(|| Found::new(t!("content.kind.codriver_or_notes")))
     }
 
     fn add(&self, item: &Item, ctx: &Ctx) -> Vec<Outcome> {
-        ctx.step("Adding co-driver");
+        ctx.step(t!("content.step.codriver"));
         let name = item.src.name();
         match import(ctx.home, item.src, ctx.cancel) {
             Ok(lines) => lines.iter().map(|l| outcome(&name, l)).collect(),
-            Err(e) => vec![Outcome::failed(&name, "co-driver", e).refreshing(Refresh::Codriver)],
+            Err(e) => vec![Outcome::failed(&name, t!("content.kind.codriver"), e).refreshing(Refresh::Codriver)],
         }
     }
 }

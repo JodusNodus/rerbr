@@ -4,9 +4,11 @@
 //!
 //! The texts are 1.02's English string table's (`bstrings.eng`): the lesson's number, title, instruction and cone
 //! guide; the panels' look is ours, as the rest of the HUD's. The English table is not read at runtime (the HUD has
-//! no game data there), so the keys' English text is baked in, as the retire's is (`super::retire::failed_text`).
+//! no game data there), so the keys' texts are ours to give (`rbr_lang`), as the retire's are
+//! (`super::retire::failed_text`).
 
 use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Vec2};
+use rbr_lang::t;
 use rbr_recording::school::{self, School as Record};
 
 use super::menu::{DIM, LIT, PANEL, TEXT};
@@ -62,8 +64,8 @@ impl Toast {
 
     pub fn text(self) -> &'static str {
         match self {
-            Toast::TooSlow => "Too slow",
-            Toast::TooFast => "Too fast",
+            Toast::TooSlow => t!("ingame.school.too_slow"),
+            Toast::TooFast => t!("ingame.school.too_fast"),
         }
     }
 }
@@ -117,7 +119,111 @@ pub fn resolve(reasons: &[school::Reason], strings: Option<&rbr_formats::strings
 
 /// The lesson's brief: its title, instruction and cone guide. `None` past the last lesson.
 pub fn brief(lesson: u32) -> Option<Brief> {
-    BRIEFS.get(lesson as usize).copied()
+    Some(match lesson {
+        0 => Brief {
+            title: t!("ingame.school.lessons.basic_controls.title"),
+            instruction: t!("ingame.school.lessons.basic_controls.instruction"),
+            cones: t!("ingame.school.lessons.basic_controls.cones"),
+            colours: Some(&[YELLOW]),
+        },
+        1 => Brief {
+            title: t!("ingame.school.lessons.gears.title"),
+            instruction: t!("ingame.school.lessons.gears.instruction"),
+            cones: t!("common.none"),
+            colours: None,
+        },
+        2 => Brief {
+            title: t!("ingame.school.lessons.brakes_gravel.title"),
+            instruction: t!("ingame.school.lessons.brakes_gravel.instruction"),
+            cones: t!("ingame.school.lessons.brakes_gravel.cones"),
+            colours: Some(&[GREEN]),
+        },
+        3 => Brief {
+            title: t!("ingame.school.lessons.road_position.title"),
+            instruction: t!("ingame.school.lessons.road_position.instruction"),
+            cones: t!("ingame.school.lessons.road_position.cones"),
+            colours: Some(&[RED, GREEN, BLUE]),
+        },
+        4 => Brief {
+            title: t!("ingame.school.lessons.qualification.title"),
+            instruction: t!("ingame.school.lessons.qualification.instruction"),
+            cones: t!("ingame.school.lessons.qualification.cones"),
+            colours: Some(&[RED, GREEN, BLUE]),
+        },
+        5 => Brief {
+            title: t!("ingame.school.lessons.passenger_ride.title"),
+            instruction: t!("ingame.school.lessons.passenger_ride.instruction"),
+            cones: t!("common.none"),
+            colours: None,
+        },
+        6 => Brief {
+            title: t!("ingame.school.lessons.handbrake_gravel.title"),
+            instruction: t!("ingame.school.lessons.handbrake_gravel.instruction"),
+            cones: t!("ingame.school.lessons.handbrake_gravel.cones"),
+            colours: Some(&[GREEN]),
+        },
+        7 => Brief {
+            title: t!("ingame.school.lessons.left_foot_braking.title"),
+            instruction: t!("ingame.school.lessons.left_foot_braking.instruction"),
+            cones: t!("ingame.school.lessons.left_foot_braking.cones"),
+            colours: Some(&[RED, GREEN]),
+        },
+        8 => Brief {
+            title: t!("ingame.school.lessons.throttle_control.title"),
+            instruction: t!("ingame.school.lessons.throttle_control.instruction"),
+            cones: t!("ingame.school.lessons.throttle_control.cones"),
+            colours: Some(&[RED, GREEN]),
+        },
+        9 => Brief {
+            title: t!("ingame.school.lessons.powerslide.title"),
+            instruction: t!("ingame.school.lessons.powerslide.instruction"),
+            cones: t!("ingame.school.lessons.powerslide.cones"),
+            colours: Some(&[BLUE]),
+        },
+        10 => Brief {
+            title: t!("ingame.school.lessons.handling_tarmac.title"),
+            instruction: t!("ingame.school.lessons.handling_tarmac.instruction"),
+            cones: t!("ingame.school.lessons.handling_tarmac.cones"),
+            colours: Some(&[YELLOW]),
+        },
+        11 => Brief {
+            title: t!("ingame.school.lessons.brakes_tarmac.title"),
+            instruction: t!("ingame.school.lessons.brakes_tarmac.instruction"),
+            cones: t!("ingame.school.lessons.brakes_tarmac.cones"),
+            colours: Some(&[GREEN]),
+        },
+        12 => Brief {
+            title: t!("ingame.school.lessons.handbrake_tarmac.title"),
+            instruction: t!("ingame.school.lessons.handbrake_tarmac.instruction"),
+            cones: t!("ingame.school.lessons.handbrake_tarmac.cones"),
+            colours: Some(&[GREEN]),
+        },
+        13 => Brief {
+            title: t!("ingame.school.lessons.soft_suspension.title"),
+            instruction: t!("ingame.school.lessons.soft_suspension.instruction"),
+            cones: t!("common.none"),
+            colours: None,
+        },
+        14 => Brief {
+            title: t!("ingame.school.lessons.hard_suspension.title"),
+            instruction: t!("ingame.school.lessons.hard_suspension.instruction"),
+            cones: t!("common.none"),
+            colours: None,
+        },
+        15 => Brief {
+            title: t!("ingame.school.lessons.scandinavian_flick.title"),
+            instruction: t!("ingame.school.lessons.scandinavian_flick.instruction"),
+            cones: t!("ingame.school.lessons.scandinavian_flick.cones"),
+            colours: Some(&[BLUE, GREEN]),
+        },
+        16 => Brief {
+            title: t!("ingame.school.lessons.special_stage.title"),
+            instruction: t!("ingame.school.lessons.special_stage.instruction"),
+            cones: t!("ingame.school.lessons.special_stage.cones"),
+            colours: Some(&[]),
+        },
+        _ => return None,
+    })
 }
 
 /// The lesson's number label, as the game's (`RSM_LESSON_NRB1`..`NRB6`, `RSM_LESSON_NRA1`..`NRA11`): group-relative,
@@ -133,9 +239,9 @@ pub fn number(lesson: u32) -> u32 {
 /// A verdict's line: 4 perfect, 1..3 passed (the grade shows as pips), else failed.
 pub fn verdict_text(verdict: u32) -> &'static str {
     match verdict {
-        4 => "Perfect",
-        1..=3 => "Passed",
-        _ => "Failed",
+        4 => t!("ingame.school.perfect"),
+        1..=3 => t!("ingame.school.passed"),
+        _ => t!("ingame.school.failed"),
     }
 }
 
@@ -144,90 +250,17 @@ pub fn verdict_text(verdict: u32) -> &'static str {
 pub struct Brief {
     pub title: &'static str,
     pub instruction: &'static str,
-    /// `\n`-separated lines, or `"None"`.
+    /// `\n`-separated lines.
     pub cones: &'static str,
+    /// Each line's cone; `None` for a lesson without a guide, whose `cones` says so.
+    pub colours: Option<&'static [Color32]>,
 }
 
-/// The lessons' briefs in lesson order (see [`brief`]).
-const BRIEFS: [Brief; 17] = [
-    Brief {
-        title: "Start Up And Basic Controls",
-        instruction: "Learn the basics of rally driving.",
-        cones: "Yellow rectangle - End lesson",
-    },
-    Brief {
-        title: "Basic Driving and Changing Gear",
-        instruction: "Practice basic car handling at lower speeds.",
-        cones: "None",
-    },
-    Brief {
-        title: "Brake Test: Gravel",
-        instruction: "Practice controlled braking on gravel.",
-        cones: "Green cones - Brake",
-    },
-    Brief {
-        title: "Road Positioning and Gears",
-        instruction: "Practice basic driving and sound race line positioning.",
-        cones: "Red cones - Brake\nGreen cones - Throttle\nBlue cones - Guidance",
-    },
-    Brief {
-        title: "Qualification Trial",
-        instruction: "Take the basic rally school graduation test.",
-        cones: "Red cones - Brake\nGreen cones - Throttle\nBlue cones - Guidance",
-    },
-    Brief {
-        title: "High Speed Passenger Ride",
-        instruction: "Richard Burns shows you how it's really done!",
-        cones: "None",
-    },
-    Brief {
-        title: "Handbrake Turn: Gravel",
-        instruction: "Learn the handbrake turn technique on gravel.",
-        cones: "Green cones - Handbrake corner",
-    },
-    Brief {
-        title: "Oversteer: Left Foot Braking",
-        instruction: "Learn to create oversteer using left-foot braking.",
-        cones: "Red brake cones.\nGreen throttle cones.",
-    },
-    Brief {
-        title: "Oversteer: Throttle Control",
-        instruction: "Learn to create oversteer by lifting off the throttle.",
-        cones: "Red cones - Lift off throttle\nGreen cones - Apply throttle",
-    },
-    Brief {
-        title: "Powerslide",
-        instruction: "Learn to use the powerslide technique.",
-        cones: "Blue cones - Initiate the powerslide",
-    },
-    Brief {
-        title: "Basic Handling: Tarmac",
-        instruction: "Learn to handle a rally car on tarmac surfaces.",
-        cones: "Yellow rectangle - End lesson",
-    },
-    Brief {
-        title: "Brake Test: Tarmac",
-        instruction: "Learn to brake efficiently and safely on tarmac.",
-        cones: "Green cones - Brake",
-    },
-    Brief {
-        title: "Handbrake Turn: Tarmac",
-        instruction: "Learn to apply the handbrake turn technique on tarmac.",
-        cones: "Green cones - Handbrake corners",
-    },
-    Brief { title: "Soft Suspension", instruction: "Try driving with soft suspension.", cones: "None" },
-    Brief { title: "Hard Suspension", instruction: "Try driving with hard suspension.", cones: "None" },
-    Brief {
-        title: "Scandinavian Flick",
-        instruction: "Learn to use the Scandinavian Flick technique.",
-        cones: "Blue cones - Initiate flick\nGreen cones - Accelerate",
-    },
-    Brief {
-        title: "Special Stage Trial",
-        instruction: "Put all you have learned to the final test!",
-        cones: "Regular Pacenotes",
-    },
-];
+/// The colours of the cones in the guides.
+const RED: Color32 = Color32::from_rgb(220, 60, 50);
+const GREEN: Color32 = Color32::from_rgb(70, 190, 80);
+const BLUE: Color32 = Color32::from_rgb(70, 130, 230);
+const YELLOW: Color32 = Color32::from_rgb(240, 200, 40);
 
 const RULE: Color32 = Color32::from_gray(60);
 const WIDTH: f32 = 560.0;
@@ -254,8 +287,11 @@ pub fn paint(ctx: &egui::Context, state: &HudView) {
 
 /// The lesson's label: its group-relative number and group, as the school's menu lists them.
 fn label(lesson: u32) -> String {
-    let group = if lesson < rbr_school::Lesson::FIRST_ADVANCED { "BASIC" } else { "ADVANCED" };
-    format!("LESSON {} · {group}", number(lesson))
+    if lesson < rbr_school::Lesson::FIRST_ADVANCED {
+        t!("ingame.school.lesson_basic", number = number(lesson))
+    } else {
+        t!("ingame.school.lesson_advanced", number = number(lesson))
+    }
 }
 
 /// A column of centred rows painted top down, `y` the next row's top.
@@ -312,16 +348,16 @@ impl Column<'_> {
     }
 
     /// The cone guide: each line with a cone of its colour, the lines' block centred.
-    fn cones(&mut self, lines: &str) {
+    fn cones(&mut self, lines: &str, colours: &[Color32]) {
         let font = FontId::proportional(15.0);
         let galleys: Vec<_> =
             lines.lines().map(|line| self.painter.layout_no_wrap(line.to_owned(), font.clone(), TEXT)).collect();
         let width = galleys.iter().map(|g| g.size().x).fold(0.0, f32::max) + 22.0;
         let left = self.x - width / 2.0;
-        for (line, galley) in lines.lines().zip(galleys) {
+        for (k, galley) in galleys.into_iter().enumerate() {
             let height = galley.size().y;
-            if let Some(colour) = cone_colour(line) {
-                cone(self.painter, Pos2::new(left + 7.0, self.y + height / 2.0), colour);
+            if let Some(colour) = colours.get(k) {
+                cone(self.painter, Pos2::new(left + 7.0, self.y + height / 2.0), *colour);
             }
             self.painter.galley(Pos2::new(left + 22.0, self.y), galley, TEXT);
             self.y += height + 4.0;
@@ -331,7 +367,10 @@ impl Column<'_> {
     /// The lesson's times side by side, each a small label over its value; `reached` (the verdict's tier) is gold.
     fn times(&mut self, school: &State, reached: Option<u32>) {
         let passed = reached.is_some_and(|v| (1..4).contains(&v));
-        let cells = [("Pass", school.pass, passed), ("Perfect", school.perfect, reached == Some(4))];
+        let cells = [
+            (t!("ingame.school.pass"), school.pass, passed),
+            (t!("ingame.school.perfect"), school.perfect, reached == Some(4)),
+        ];
         for (i, (name, time, hit)) in cells.into_iter().enumerate() {
             let x = self.x + if i == 0 { -80.0 } else { 80.0 };
             let at = |dy| Pos2::new(x, self.y + dy);
@@ -341,18 +380,6 @@ impl Column<'_> {
         }
         self.y += 44.0;
     }
-}
-
-/// The colour a cone-guide line names first, if any.
-fn cone_colour(line: &str) -> Option<Color32> {
-    let first = line.split_whitespace().next()?;
-    Some(match first.to_ascii_lowercase().as_str() {
-        "red" => Color32::from_rgb(220, 60, 50),
-        "green" => Color32::from_rgb(70, 190, 80),
-        "blue" => Color32::from_rgb(70, 130, 230),
-        "yellow" => Color32::from_rgb(240, 200, 40),
-        _ => return None,
-    })
 }
 
 /// A small traffic cone centred on `at`.
@@ -389,9 +416,9 @@ fn brief_panel(painter: &Painter, screen: Rect, school: &State) {
             c.text(brief.title, 26.0, LIT);
             c.gap(2.0);
             c.text(brief.instruction, 16.0, TEXT);
-            if brief.cones != "None" {
+            if let Some(colours) = brief.colours {
                 c.rule();
-                c.cones(brief.cones);
+                c.cones(brief.cones, colours);
             }
         }
         if school.timed() {
@@ -399,7 +426,7 @@ fn brief_panel(painter: &Painter, screen: Rect, school: &State) {
             c.times(school, None);
         }
         c.gap(10.0);
-        c.text("Enter or A: start the lesson", 13.0, DIM);
+        c.text(t!("ingame.school.start_lesson"), 13.0, DIM);
     });
 }
 
@@ -415,7 +442,15 @@ fn toast_panel(painter: &Painter, screen: Rect, toast: Toast) {
 fn verdict_panel(painter: &Painter, screen: Rect, school: &State, verdict: u32) {
     let title = brief(school.lesson).map(|b| b.title.to_uppercase());
     panel(painter, screen, |c| {
-        c.text(&format!("LESSON {} · {}", number(school.lesson), title.as_deref().unwrap_or_default()), 13.0, DIM);
+        c.text(
+            &t!(
+                "ingame.school.lesson_title",
+                number = number(school.lesson),
+                title = title.as_deref().unwrap_or_default()
+            ),
+            13.0,
+            DIM,
+        );
         let colour = match verdict {
             4 => ACCENT,
             1..=3 => LIT,

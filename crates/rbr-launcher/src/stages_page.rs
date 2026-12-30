@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use rbr_gameplay::weather::{Draws, Preset};
+use rbr_lang::t;
 use rbr_session::LapBook;
 
 use crate::get_page::GetMore;
@@ -57,7 +58,7 @@ impl Sizes {
 fn textures_fact(size: Option<u64>) -> Option<(&'static str, String)> {
     let size = size.filter(|&s| s > upscale::STAGE_BUDGET)?;
     let gb = size as f64 / (1u64 << 30) as f64;
-    Some(("Textures", format!("partly upscaled: all would add {gb:.1} GB")))
+    Some((t!("stages.textures"), t!("stages.textures_partly", gb = format_args!("{gb:.1}"))))
 }
 
 /// Deletes the added stage's `folder`, which must be a folder directly in `tracks` (`<files>/tracks/`): never
@@ -68,9 +69,9 @@ fn remove_added(tracks: &Path, folder: &Path) -> Result<(), String> {
         _ => false,
     };
     if !inside {
-        return Err(format!("{} is not a stage added to your files", folder.display()));
+        return Err(t!("stages.not_added", folder = folder.display()));
     }
-    std::fs::remove_dir_all(folder).map_err(|e| format!("couldn't remove {}: {e}", folder.display()))
+    std::fs::remove_dir_all(folder).map_err(|e| t!("stages.remove_failed", folder = folder.display(), error = e))
 }
 
 impl Form {
@@ -106,7 +107,8 @@ impl Form {
         self.stages_page.browser.start_page(self.map);
         let packs = self.pack_stages();
         let added = (0..self.catalog.maps.len()).filter(|&i| self.added_to(i).is_some_and(|dir| dir != packs)).count();
-        self.stages_page.browser.heading = format!("{} stages · {added} added by you", self.catalog.maps.len());
+        let stages = t!("stages.count", count = self.catalog.maps.len());
+        self.stages_page.browser.heading = format!("{stages} · {}", t!("browser.added_count", count = added));
         let physics_saves = self.physics_saves();
         let profile = self.championship.profile.clone();
         let (catalog, season) = (&self.catalog, &self.season);
@@ -115,16 +117,19 @@ impl Form {
         let facts = |row: &StageRow| {
             let weather = |preset| {
                 let found = catalog.stage_weather(season, row.number, preset, Draws::default());
-                found.map_or("none".to_owned(), |(_, w)| w.mat_words().1.to_owned())
+                found.map_or(t!("stages.no_weather").to_owned(), |(_, w)| {
+                    crate::catalog::wetness_word(w.mat_words().1).to_owned()
+                })
             };
             let (good, bad) = (weather(Preset::Good), weather(Preset::Bad));
-            let mut facts = vec![("Weather", if good == bad { good } else { format!("good {good} · bad {bad}") })];
+            let weather = if good == bad { good } else { t!("stages.weather_good_bad", good = good, bad = bad) };
+            let mut facts = vec![(t!("common.weather"), weather)];
             if row.circuit {
                 let book = LapBook::load(&physics_saves.path).unwrap_or_default();
                 let best = book.best(row.number, &profile);
                 facts.push((
-                    "Best lap",
-                    best.map_or("none yet".to_owned(), |b| rbr_render::hud::time_label(f64::from(b.lap))),
+                    t!("stages.best_lap"),
+                    best.map_or(t!("stages.no_lap").to_owned(), |b| rbr_render::hud::time_label(f64::from(b.lap))),
                 ));
             }
             let btb = catalog.maps.get(row.index).and_then(|m| m.btb()).filter(|_| upscaling);

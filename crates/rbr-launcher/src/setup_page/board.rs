@@ -6,6 +6,7 @@
 
 use egui::{pos2, vec2, Align2, Color32, CornerRadius, FontId, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Ui};
 use rbr_gameplay::setup::{Area, Setup};
+use rbr_lang::t;
 
 use super::charts::{DIFF, FRONT, REAR};
 use super::values::{find, Change, Field, WHEEL_AREAS};
@@ -79,12 +80,19 @@ impl View {
             Area::Geometry => pair("WheelAxisInclination", c[0].axis_inclination, c[2].axis_inclination),
             Area::RollBars => {
                 let bars = share(d.front_roll_bar, d.rear_roll_bar);
-                format!("{:.0}° lock · {:.0} % front", d.steering_lock.to_degrees(), 100.0 * bars)
+                t!(
+                    "setup.board.lock_and_bars",
+                    lock = format_args!("{:.0}", d.steering_lock.to_degrees()),
+                    front = format_args!("{:.0}", 100.0 * bars)
+                )
             }
-            Area::Brakes => format!("{:.0} % front", 100.0 * share(d.front_brake_pressure, d.rear_brake_pressure)),
-            Area::Differentials if shown.is_empty() => "none to set".to_owned(),
+            Area::Brakes => {
+                let front = share(d.front_brake_pressure, d.rear_brake_pressure);
+                t!("setup.percent_front", percent = format_args!("{:.0}", 100.0 * front))
+            }
+            Area::Differentials if shown.is_empty() => t!("setup.board.no_diffs").to_owned(),
             Area::Differentials => format!("{} Nm", shown.join(" · ")),
-            Area::Gears => gear.clone().map_or_else(String::new, |g| format!("drop gear {g}")),
+            Area::Gears => gear.clone().map_or_else(String::new, |g| t!("setup.board.drop_gear", gear = g)),
         });
         View {
             summaries,
@@ -103,14 +111,14 @@ impl View {
 /// What a row's leading values are.
 fn legend(area: Area) -> &'static str {
     match area {
-        Area::Tyres => "Pressure: front · rear (the left wheels)",
-        Area::Springs => "Spring rate: front · rear (the left wheels)",
-        Area::Dampers => "Slow bump: front · rear (the left wheels)",
-        Area::Geometry => "Camber (axis inclination): front · rear (the left wheels)",
-        Area::RollBars => "Steering lock · the front's share of the anti-roll stiffness",
-        Area::Brakes => "The front's share of the brake pressure",
-        Area::Differentials => "Locking torque of each diff the car has: centre, front, rear",
-        Area::Gears => "The drop gear's teeth",
+        Area::Tyres => t!("setup.legend.tyres"),
+        Area::Springs => t!("setup.legend.springs"),
+        Area::Dampers => t!("setup.legend.dampers"),
+        Area::Geometry => t!("setup.legend.geometry"),
+        Area::RollBars => t!("setup.legend.roll_bars"),
+        Area::Brakes => t!("setup.legend.brakes"),
+        Area::Differentials => t!("setup.legend.differentials"),
+        Area::Gears => t!("setup.legend.gears"),
     }
 }
 
@@ -216,7 +224,7 @@ const PARTS: [Part; 23] = [
 /// How the list names the areas: shorter than [`Area::name`].
 fn short(area: Area) -> &'static str {
     match area {
-        Area::RollBars => "Roll bars",
+        Area::RollBars => t!("setup.area.roll_bars"),
         _ => area.name(),
     }
 }
@@ -318,8 +326,7 @@ pub fn list(ui: &mut Ui, selected: Area, view: &View) -> Option<Area> {
         let tip = format!("{}\n{}", area.name(), legend(area));
         let tip = match count {
             0 => tip,
-            1 => format!("{tip}\n1 difference from the compared setup"),
-            n => format!("{tip}\n{n} differences from the compared setup"),
+            n => format!("{tip}\n{}", t!("setup.board.differences", count = n)),
         };
         if response.on_hover_text(tip).clicked() {
             picked = Some(area);

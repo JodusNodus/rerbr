@@ -2,6 +2,7 @@
 
 use egui::{pos2, vec2, Align, Align2, Layout, Mesh, Painter, Pos2, Rect, RichText, Sense, Shape, Ui};
 use rbr_gameplay::steering::{self, Settings, Stick};
+use rbr_lang::t;
 
 use super::{active, deg, Gamepad};
 use crate::kit;
@@ -13,13 +14,17 @@ impl Gamepad {
         let response = self.response(settings.stick);
         let target = |x| response.target(active(settings, x));
         let lock = target(travel);
-        heading(ui, "Steering response", &format!("{:.1}% lock", lock * 100.0));
+        heading(
+            ui,
+            t!("controls.gamepad.steering_response"),
+            &t!("controls.gamepad.percent_lock", percent = format_args!("{:.1}", lock * 100.0)),
+        );
         panel(ui, |ui| {
             ui.horizontal(|ui| {
-                legend(ui, "Steering lock", false);
+                legend(ui, t!("controls.gamepad.steering_lock"), false);
                 let (r, _) = ui.allocate_exact_size(vec2(15.0, 10.0), Sense::hover());
                 shade(ui.painter(), r);
-                caption(ui, "Deadzones");
+                caption(ui, t!("controls.gamepad.deadzones"));
             });
             let plot = Plot::new(ui, 146.0, 4, live.is_none(), |x| format!("{:.0}%", x * 100.0));
             let (inner, saturation) = settings.stick_shares();
@@ -32,29 +37,34 @@ impl Gamepad {
             }
             footer(
                 ui,
-                "Stick travel",
-                &format!("{:.1}% · {:.0} km/h · {} slip", travel * 100.0, self.speed, deg(self.slip)),
+                t!("controls.gamepad.stick_travel"),
+                &t!(
+                    "controls.gamepad.test_point",
+                    travel = format_args!("{:.1}", travel * 100.0),
+                    speed = format_args!("{:.0}", self.speed),
+                    slip = deg(self.slip)
+                ),
             );
             // Always a line, so that the charts below stay in place while a value is dragged.
-            let speed = self.speed;
+            let speed = format!("{:.0}", self.speed);
             kit::hint(
                 ui,
                 &match (response.lock * 100.0).round() {
-                    100.0 => format!("Full lock is available at {speed:.0} km/h."),
-                    lock => format!("Speed fade limits lock to {lock:.0}% at {speed:.0} km/h."),
+                    100.0 => t!("controls.gamepad.full_lock_at", speed = speed),
+                    lock => t!("controls.gamepad.lock_limited_at", percent = lock, speed = speed),
                 },
             );
         });
 
         ui.add_space(14.0);
         let now = ui.input(|i| i.time);
-        if kit::group_label(ui, "Turn and return", Some("Test")) {
+        if kit::group_label(ui, t!("controls.gamepad.turn_and_return"), Some(t!("controls.gamepad.test"))) {
             self.test_start = Some(now);
         }
         panel(ui, |ui| {
             ui.horizontal(|ui| {
-                legend(ui, "Steering lock", false);
-                legend(ui, "Stick input", true);
+                legend(ui, t!("controls.gamepad.steering_lock"), false);
+                legend(ui, t!("controls.gamepad.stick_input"), true);
             });
             let pulse = Pulse::new(settings.stick, lock / response.lock);
             let plot = Plot::new(ui, 86.0, 2, false, |x| format!("{} s", (x * pulse.duration * 100.0).round() / 100.0));
@@ -86,24 +96,32 @@ impl Gamepad {
         });
         if self.advanced {
             ui.add_space(14.0);
-            heading(ui, "Available lock", &format!("{:.1}%", response.lock * 100.0));
+            heading(ui, t!("controls.gamepad.available_lock"), &format!("{:.1}%", response.lock * 100.0));
             panel(ui, |ui| self.lock_chart(ui, settings.stick));
         }
     }
 
     fn lock_chart(&mut self, ui: &mut Ui, stick: Stick) {
         ui.horizontal(|ui| {
-            let fixed =
-                if self.by_slip { format!("At {:.0} km/h", self.speed) } else { format!("At {} slip", deg(self.slip)) };
+            let fixed = if self.by_slip {
+                t!("controls.gamepad.at_speed", speed = format_args!("{:.0}", self.speed))
+            } else {
+                t!("controls.gamepad.at_slip", slip = deg(self.slip))
+            };
             legend(ui, &fixed, false);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                kit::segmented(ui, "lock axis", &mut self.by_slip, &[(true, "Slip"), (false, "Speed")]);
+                kit::segmented(
+                    ui,
+                    "lock axis",
+                    &mut self.by_slip,
+                    &[(true, t!("controls.gamepad.slip")), (false, t!("controls.gamepad.speed"))],
+                );
             });
         });
         let (label, value, text, max) = if self.by_slip {
-            ("Slip angle", self.slip, deg(self.slip), 90.0)
+            (t!("controls.gamepad.slip_angle"), self.slip, deg(self.slip), 90.0)
         } else {
-            ("Forward speed", self.speed, format!("{:.0} km/h", self.speed), 350.0)
+            (t!("controls.gamepad.forward_speed"), self.speed, format!("{:.0} km/h", self.speed), 350.0)
         };
         let plot = Plot::new(ui, 120.0, 4, true, |x| format!("{}", x * max));
         plot.curve(|x| {
@@ -242,7 +260,7 @@ impl Plot {
             let r = ui
                 .interact(rect.expand(5.0), ui.auto_id_with("plot"), Sense::click_and_drag())
                 .on_hover_cursor(egui::CursorIcon::ResizeHorizontal)
-                .on_hover_text("Drag to change the test input.");
+                .on_hover_text(t!("controls.gamepad.drag_tip"));
             r.interact_pointer_pos()
                 .filter(|_| rect.width() > 0.0)
                 .map(|p| ((p.x - rect.left()) / rect.width()).clamp(0.0, 1.0))

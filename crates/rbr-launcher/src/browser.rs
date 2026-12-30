@@ -4,11 +4,10 @@
 
 use egui::{Align2, Color32, FontId, Key, Modifiers, Pos2, Rect, RichText, Sense, Stroke};
 
+use rbr_lang::t;
+
 use crate::kit;
 use crate::theme::{self, TEXT, TEXT_2, TEXT_3};
-
-/// The Source dropdown's first option: no source picked.
-pub const ALL_SOURCES: &str = "All sources";
 
 pub const GREY: Color32 = theme::TEXT_2;
 pub const DIM: Color32 = theme::TEXT_3;
@@ -231,14 +230,14 @@ pub fn header(ui: &mut egui::Ui, title: &str, subtitle: Option<&str>, get_more: 
     let mut clicks = HeaderClicks::default();
     kit::page_header(ui, title, subtitle, |ui| {
         if get_more.is_empty() {
-            clicks.back = ui.button("Back").on_hover_text("Back without changing the choice (Esc)").clicked();
+            clicks.back = ui.button(t!("common.back")).on_hover_text(t!("browser.back_tip")).clicked();
         }
         for (k, (label, tip)) in get_more.iter().enumerate() {
             if ui.button(*label).on_hover_text(*tip).clicked() {
                 clicks.get_more = Some(k);
             }
         }
-        clicks.random = ui.button("Random").on_hover_text("A random pick of the list as filtered").clicked();
+        clicks.random = ui.button(t!("browser.random")).on_hover_text(t!("browser.random_tip")).clicked();
     });
     clicks
 }
@@ -630,9 +629,10 @@ pub fn left_truncated(ui: &egui::Ui, text: &str, font: &FontId, width: f32) -> S
 
 /// The key hints of a browser: a page drives (and has no Back), a picker chooses.
 pub fn hint_keys(page: bool) -> Vec<(&'static str, &'static str)> {
-    let mut keys = vec![("↑↓", "Move"), ("↵", if page { "Drive" } else { "Choose" }), ("Ctrl D", "Favourite")];
+    let enter = if page { t!("browser.key_drive") } else { t!("browser.key_choose") };
+    let mut keys = vec![("↑↓", t!("browser.key_move")), ("↵", enter), ("Ctrl D", t!("browser.favourite"))];
     if !page {
-        keys.push(("Esc", "Back"));
+        keys.push(("Esc", t!("common.back")));
     }
     keys
 }
@@ -656,7 +656,7 @@ pub fn favourite_button(ui: &mut egui::Ui, favourite: bool) -> egui::Response {
         egui::FontSelection::Default,
         egui::Align::Center,
     );
-    RichText::new("Favourite").size(13.0).append_to(
+    RichText::new(t!("browser.favourite")).size(13.0).append_to(
         &mut job,
         ui.style(),
         egui::FontSelection::Default,

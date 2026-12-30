@@ -6,6 +6,8 @@
 
 use std::collections::HashMap;
 
+use rbr_lang::t;
+
 use super::{Fail, IniWrite};
 use crate::archive::safe_path;
 
@@ -88,7 +90,7 @@ fn guess(strings: &[u8]) -> Style {
 
 impl<'a> Header<'a> {
     pub fn new(data: &'a [u8]) -> Result<Header<'a>, Fail> {
-        let bad = || format!("{}: its script header is malformed", super::container::UNSUPPORTED);
+        let bad = || super::container::unsupported(t!("content.nsis.bad_script"));
         let (entries, count) = block(data, 2).ok_or_else(bad)?;
         let (strings, next) = (block(data, 3).ok_or_else(bad)?.0, block(data, 4).ok_or_else(bad)?.0);
         let size = count.checked_mul(ENTRY_SIZE).and_then(|n| n.checked_add(entries)).ok_or_else(bad)?;

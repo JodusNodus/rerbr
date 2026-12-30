@@ -15,6 +15,7 @@
 
 use rbr_formats::ai_ini::{Car, Driver, Master, Roster};
 use rbr_gameplay::crt::CrtRand;
+use rbr_lang::t;
 
 mod service;
 mod stage;
@@ -290,26 +291,28 @@ pub enum Bulletin {
 }
 
 impl Bulletin {
-    /// Simple English text (ours; the game's strings are in `strings.rbz`).
+    /// Simple text (ours; the game's strings are in `strings.rbz`).
     pub fn text(&self, name: &dyn Fn(i32) -> String) -> String {
         match *self {
-            Bulletin::Accident { driver, time, .. } => format!("{} lost {:.1} s in an accident", name(driver), time),
-            Bulletin::Shaken { driver, section, .. } => {
-                format!("{} was shaken by an accident in section {}", name(driver), section + 1)
+            Bulletin::Accident { driver, time, .. } => {
+                t!("season.news.lost_time", driver = name(driver), time = format_args!("{time:.1}"), count = 1)
             }
-            Bulletin::DamageRetire { driver } => format!("{} retired with a broken car", name(driver)),
-            Bulletin::Hurt { driver, .. } => format!("{} was hurt in an accident", name(driver)),
-            Bulletin::Dead { driver, .. } => format!("{} was badly injured and is out", name(driver)),
-            Bulletin::ManagerOrder { driver, .. } => format!("{} received team orders", name(driver)),
-            Bulletin::FalseStart { driver, .. } => format!("{} jumped the start", name(driver)),
+            Bulletin::Shaken { driver, section, .. } => {
+                t!("season.news.shaken", driver = name(driver), section = section + 1)
+            }
+            Bulletin::DamageRetire { driver } => t!("season.news.broken_car", driver = name(driver)),
+            Bulletin::Hurt { driver, .. } => t!("season.news.hurt", driver = name(driver)),
+            Bulletin::Dead { driver, .. } => t!("season.news.badly_injured", driver = name(driver)),
+            Bulletin::ManagerOrder { driver, .. } => t!("season.news.team_orders", driver = name(driver)),
+            Bulletin::FalseStart { driver, .. } => t!("season.news.false_start", driver = name(driver)),
             Bulletin::FalseStartRetire { driver, .. } => {
-                format!("{} was excluded for repeated false starts", name(driver))
+                t!("season.news.excluded", driver = name(driver))
             }
             Bulletin::ServicePenalty { driver, penalty } => {
-                format!("{} was penalised {penalty:.0} s for a late service", name(driver))
+                t!("season.news.late_service", driver = name(driver), seconds = format_args!("{penalty:.0}"))
             }
-            Bulletin::CarUnlock { .. } => "A new car is available".to_string(),
-            Bulletin::Uneventful { .. } => "An uneventful stage".to_string(),
+            Bulletin::CarUnlock { .. } => t!("season.news.new_car").to_string(),
+            Bulletin::Uneventful { .. } => t!("season.news.uneventful").to_string(),
         }
     }
 }

@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
 use rbr_formats::fmod;
+use rbr_lang::t;
 
 use crate::car_packs::{strip_end, BANKS};
 use crate::catalog::{Car, Physics};
@@ -155,12 +156,12 @@ fn unpack(home: &Path, src: &dyn Source, sound: &SoundFile, count: &mut Counter)
     src.extract(&wanted, &temp.0, &mut |n| count.add(n))?;
     let read = |end| fs::read(temp.0.join(name(end))).map_err(|e| format!("{}: {e}", name(end)));
     let bank = fmod::parse(read(BANK)?, &read(STRINGS)?).map_err(|e| e.to_string());
-    bank.and_then(|b| b.playable()).map_err(|e| format!("{}: this sound can't be played: {e}", name(BANK)))?;
+    bank.and_then(|b| b.playable()).map_err(|e| t!("cars.sound.unplayable", file = name(BANK), error = e))?;
     Ok(temp)
 }
 
 fn counter<'a>(report: Report<'a>, cancel: &'a AtomicBool) -> Counter<'a> {
-    Counter { step: "Adding car sound", done: 0, total: 0, report, cancel }
+    Counter { step: t!("cars.sound.adding"), done: 0, total: 0, report, cancel }
 }
 
 /// Makes `sound` the sound of `target`, replacing the one imported before.
@@ -177,7 +178,7 @@ fn import(
         fs::remove_dir_all(&dest).map_err(with_path(&dest))?;
     }
     fs::rename(&temp.0, &dest).map_err(with_path(&dest))?;
-    let place = format!("the {} plays it now", target.title);
+    let place = t!("cars.sound.plays_now", car = target.title);
     Ok(Outcome::added(&src.name(), KIND, sound.name(), &place, Goto::Cars))
 }
 
@@ -189,7 +190,7 @@ pub fn add(home: &Path, src: &dyn Source, targets: &[Target], report: Report, ca
         let result = match fits(&sound, targets) {
             Some(target) => import(home, src, &sound, target, &mut count),
             None => unpack(home, src, &sound, &mut count).map(|_| {
-                let ask = format!("Choose the car that {} is for", sound.name());
+                let ask = t!("cars.sound.choose_car", sound = sound.name());
                 Outcome::warning(&ask).going(Goto::Sound(sound))
             }),
         };
@@ -211,9 +212,8 @@ pub fn import_picked(home: &Path, picked: &[(SoundFile, Target)], report: Report
 /// The car browser's row for `car`'s imported sound, with the way back to its own; nothing without one.
 pub fn row(rows: &mut kit::Rows, home: &Path, car: &Car) {
     let Some(bank) = Target::of(car).and_then(|t| imported(home, &t.key)) else { return };
-    rows.row("Sound", |ui| {
-        let tip = "Delete the imported sound: the car plays its own again";
-        if kit::link(ui, "Remove").on_hover_text(tip).clicked() {
+    rows.row(t!("cars.sound.label"), |ui| {
+        if kit::link(ui, t!("common.remove")).on_hover_text(t!("cars.sound.remove_tip")).clicked() {
             let dir = home.join(DIR).join(&car.key);
             if let Err(e) = fs::remove_dir_all(&dir) {
                 eprintln!("launcher: {}: {e}", dir.display());

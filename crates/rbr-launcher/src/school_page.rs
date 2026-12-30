@@ -21,10 +21,11 @@ use egui::{Color32, RichText};
 use rbr_formats::data::Data;
 use rbr_formats::saves::{Kind, SaveDir};
 use rbr_formats::strings::Strings;
+use rbr_lang::t;
 use rbr_school::Lesson;
 
 use crate::browser::{DIM, GREY, STAR};
-use crate::catalog::car_label;
+use crate::catalog::shown_car_label;
 use crate::drive_page::Summary;
 use crate::kit;
 use crate::pages::{Issue, Page};
@@ -83,9 +84,9 @@ impl SchoolPage {
 /// description sentences, so the headers stay plain "Basic"/"Advanced" with the sentences under them.
 fn group_of(lesson: Lesson) -> (&'static str, &'static str) {
     if lesson.index() < Lesson::FIRST_ADVANCED {
-        ("Basic", "RSCD_BASIC")
+        (t!("school.basic"), "RSCD_BASIC")
     } else {
-        ("Advanced", "RSCD_ADV")
+        (t!("school.advanced"), "RSCD_ADV")
     }
 }
 
@@ -97,7 +98,7 @@ pub fn lesson_label(strings: Option<&Strings>, lesson: Lesson) -> String {
     strings
         .and_then(|s| s.get(&key))
         .map(|t| t.replace('\n', " ").trim().trim_end_matches('.').to_owned())
-        .unwrap_or_else(|| format!("Lesson {n}"))
+        .unwrap_or_else(|| t!("school.lesson", number = n))
 }
 
 /// The first lesson of `lesson`'s group.
@@ -118,9 +119,9 @@ fn group_lessons(lesson: Lesson) -> impl Iterator<Item = Lesson> {
 /// The player's best result: 0 is not passed, 1..3 passed with the grade, 4 perfect.
 pub fn result_text(grade: u32) -> String {
     match grade {
-        0 => "Not passed".to_owned(),
-        4 => "Perfect".to_owned(),
-        n @ 1..=3 => format!("Passed {n}/4"),
+        0 => t!("school.not_passed").to_owned(),
+        4 => t!("school.perfect").to_owned(),
+        n @ 1..=3 => t!("school.passed", grade = n),
         n => format!("{n}/4"),
     }
 }
@@ -221,20 +222,20 @@ fn cone_guide(ui: &mut egui::Ui, text: &str) {
 /// What the lesson plays before the drive, or instead of it.
 fn lesson_flow(lesson: Lesson) -> &'static str {
     if lesson.ride() {
-        "Ride along while Richard drives the stage (Enter skips). The ride counts as perfect."
+        t!("school.ride_about")
     } else if lesson.demonstrated() {
-        "Richard shows the lesson first (Enter skips it), then you drive it."
+        t!("school.demonstration_about")
     } else {
-        "No demonstration: you drive the lesson straight from the brief."
+        t!("school.no_demonstration_about")
     }
 }
 
 /// The lesson's surface, from its setup file (tarmac on the tarmac lessons, gravel on the others).
 pub fn surface_of(lesson: Lesson) -> &'static str {
     if lesson.setup_file().ends_with("tarmac.lsp") {
-        "Tarmac"
+        t!("common.tarmac")
     } else {
-        "Gravel"
+        t!("common.gravel")
     }
 }
 
@@ -273,12 +274,12 @@ impl Form {
         let saves = self.physics_saves();
         let profile = self.championship.profile.clone();
         let blocker = self.school_blocker();
-        let car = self.car().map_or_else(|| "none".to_owned(), car_label);
+        let car = self.car().map_or_else(|| t!("school.no_car").to_owned(), shown_car_label);
         let (mut drive, mut to_drive_page) = (None, false);
         let grades = self.school.results(&saves, &profile);
         let grade = |lesson: Lesson| grades[lesson.index() as usize];
         let selected = Lesson::new(self.school.selected).unwrap_or(Lesson::new(0).unwrap());
-        kit::page_header(ui, "School", Some("Richard teaches the rally driving skills, one lesson at a time."), |_| {});
+        kit::page_header(ui, t!("nav.school"), Some(t!("school.subtitle")), |_| {});
         let summary = {
             let school = &self.school;
             let sub = format!(
@@ -289,7 +290,7 @@ impl Form {
             );
             Summary { title: school.text(selected.title_key()), sub, problem: None, hover: None }
         };
-        let label = if selected.ride() { "Ride along" } else { "Drive lesson" };
+        let label = if selected.ride() { t!("school.ride_along") } else { t!("school.drive_lesson") };
         if self.launch_footer(ui, "school footer", summary, blocker.clone(), label, None) {
             drive = Some(selected);
         }
@@ -304,7 +305,11 @@ impl Form {
                     ui.horizontal(|ui| {
                         ui.label(RichText::new(group).size(12.0).family(theme::medium()).color(TEXT_2));
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            ui.label(RichText::new(format!("{passed} of {total} passed")).size(12.0).color(TEXT_3));
+                            ui.label(
+                                RichText::new(t!("school.passed_of", passed = passed, total = total))
+                                    .size(12.0)
+                                    .color(TEXT_3),
+                            );
                         });
                     });
                     kit::hint(ui, &school.text(key));
@@ -342,22 +347,24 @@ impl Form {
                 ui.label(school.text(&instruction));
                 cone_guide(ui, &school.text(&cones));
                 kit::panel(ui, |rows| {
-                    rows.row("Surface", |ui| _ = ui.label(surface_of(lesson)));
+                    rows.row(t!("common.surface"), |ui| _ = ui.label(surface_of(lesson)));
                     let times = school.times(&data, lesson).map_or_else(
-                        || "Untimed".to_owned(),
-                        |(perfect, pass)| format!("pass {}  ·  perfect {}", seconds(pass), seconds(perfect)),
+                        || t!("school.untimed").to_owned(),
+                        |(perfect, pass)| {
+                            t!("school.pass_and_perfect", pass = seconds(pass), perfect = seconds(perfect))
+                        },
                     );
-                    rows.row("Times", |ui| _ = ui.label(times));
-                    rows.row("Best", |ui| {
+                    rows.row(t!("school.times"), |ui| _ = ui.label(times));
+                    rows.row(t!("school.best"), |ui| {
                         ui.colored_label(result_colour(grade(lesson)), result_text(grade(lesson)));
                         if grade(lesson) > 0 {
                             grade_pips(ui, grade(lesson));
                         }
                     });
-                    rows.row("Car", |ui| {
-                        to_drive_page = kit::link(ui, "Change").clicked();
+                    rows.row(t!("common.car"), |ui| {
+                        to_drive_page = kit::link(ui, t!("school.change_car")).clicked();
                         ui.add(egui::Label::new(RichText::new(&car).color(TEXT)).truncate())
-                            .on_hover_text("The Rally page's car, on its default setup.");
+                            .on_hover_text(t!("school.car_tip"));
                     });
                 });
                 kit::hint(ui, lesson_flow(lesson));
@@ -374,13 +381,13 @@ impl Form {
     /// What blocks Drive lesson: a running viewer, what the Drive page's Start checks, or no car on the Drive page.
     fn school_blocker(&self) -> Option<Issue> {
         if self.child.is_some() {
-            return Some(Issue { text: "the viewer is running".into(), fix: None });
+            return Some(Issue { text: t!("nav.viewer_running").into(), fix: None });
         }
         if let Some(issue) = self.readiness() {
             return Some(issue);
         }
         let Some(car) = self.car() else {
-            return Some(Issue { text: "no car on the Drive page".into(), fix: None });
+            return Some(Issue { text: t!("nav.no_car_chosen").into(), fix: None });
         };
         self.drive_physics().refusal(car).map(|text| Issue { text: text.into(), fix: None })
     }

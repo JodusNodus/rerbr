@@ -1,6 +1,8 @@
 //! Building a championship: the itinerary drawn from the stage pool by the config, the clocks, conditions and
 //! services, and the field seated in the roster's teams and cars.
 
+use rbr_lang::t;
+
 use super::*;
 use crate::config::Surface;
 
@@ -28,7 +30,7 @@ fn default_team() -> Team {
 
 /// A rally's name from its stages: the first stage's name without a trailing variant (`II`, `2`, `B`) and `Rally`.
 pub fn rally_name(stages: &[StageRef]) -> String {
-    let base = stages.first().map(|s| s.name.as_str()).unwrap_or("Rally");
+    let base = stages.first().map(|s| s.name.as_str()).unwrap_or(t!("season.rally"));
     let words: Vec<&str> = base.split_whitespace().collect();
     let mut end = words.len();
     if end > 1 {
@@ -40,7 +42,7 @@ pub fn rally_name(stages: &[StageRef]) -> String {
             end -= 1;
         }
     }
-    format!("{} Rally", words[..end.max(1)].join(" "))
+    t!("season.rally_name", place = words[..end.max(1)].join(" "))
 }
 
 fn pool_stages<'a>(config: &EventConfig, stages: &'a [StageRef]) -> Vec<&'a StageRef> {
@@ -79,19 +81,21 @@ impl Event {
     pub fn plan(config: &EventConfig, stages: &[StageRef]) -> Result<Vec<RallyPlan>, String> {
         let Length { rallies, legs, stages: count } = config.length;
         if rallies == 0 || count == 0 {
-            return Err("an event needs rallies with stages".to_owned());
+            return Err(t!("season.no_stages").to_owned());
         }
         if legs == 0 || legs > count {
-            return Err("a rally's legs need a stage each".to_owned());
+            return Err(t!("season.short_legs").to_owned());
         }
         let pool = pool_stages(config, stages);
         if pool.is_empty() {
-            return Err("no stages in the pool".to_owned());
+            return Err(t!("season.empty_pool").to_owned());
         }
         let mut rng = CrtRand::srand(config.seed);
         let rally_surface = match config.surfaces {
             Surfaces::Only(s) if pool.iter().any(|p| p.surface == s) => vec![s; rallies as usize],
-            Surfaces::Only(s) => return Err(format!("no {:?} stages in the pool", s.name())),
+            Surfaces::Only(Surface::Gravel) => return Err(t!("season.no_gravel_stages").to_owned()),
+            Surfaces::Only(Surface::Tarmac) => return Err(t!("season.no_tarmac_stages").to_owned()),
+            Surfaces::Only(Surface::Snow) => return Err(t!("season.no_snow_stages").to_owned()),
             Surfaces::Mixed => calendar(&pool, rallies as usize, &mut rng),
         };
         let sizes = leg_sizes(count as usize, legs as usize);
@@ -119,7 +123,7 @@ impl Event {
         profile: &dyn Fn(&StageRef) -> StageProfile,
     ) -> Result<Event, String> {
         if plan.is_empty() || plan.iter().any(|r| r.legs.is_empty() || r.legs.iter().any(Vec::is_empty)) {
-            return Err("every rally needs a stage in each leg".to_owned());
+            return Err(t!("season.empty_leg").to_owned());
         }
         let most = |f: &dyn Fn(&RallyPlan) -> usize| plan.iter().map(f).max().unwrap_or(0).min(255) as u8;
         config.length = Length {

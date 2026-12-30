@@ -3,6 +3,7 @@
 //! and the Import page (the sidebar's): drop zone and the last import (`content::ui`).
 
 use egui::{Align, Layout, RichText};
+use rbr_lang::t;
 
 use crate::kit;
 use crate::pages::Page;
@@ -34,82 +35,43 @@ struct Site {
     url: &'static str,
 }
 
-const STAGE_SITES: [Site; 7] = [
-    Site {
-        title: "Richard Burns Rally disc",
-        host: "archive.org",
-        what: "The retail stages, cars and rally school, from the game's DVD image. Download the .iso, then drop it \
-               on Import or choose it with Import disc image… in Settings > General.",
-        url: DISC_URL,
-    },
-    Site {
-        title: "RallySimFans",
-        host: "rallysimfans.hu",
-        what: "The full set of stages. Install it, then add its folder with Add folder… in Settings > General.",
-        url: RSF_URL,
-    },
-    Site {
-        title: "BTBfin",
-        host: "btbfin.blogspot.com",
-        what: "BTB stages from the community. Download one, then add it on Import.",
-        url: BTB_URL,
-    },
-    Site {
-        title: "RBR Czech",
-        host: "rbr.onlineracing.cz",
-        what: "Stage installers; download one, then add the .exe on Import (it isn't run). Most stages from before \
-               mid-2023 work; newer ones are encrypted for RBR Czech's plugin and can't be used.",
-        url: RBR_CZ_URL,
-    },
-    Site {
-        title: "AC Rally Central",
-        host: "acrallycentral.com",
-        what: "Assetto Corsa rally tracks, each with its author's download. Download one, then add it on Import: it is \
-               converted to a stage, one for each layout.",
-        url: AC_RALLY_URL,
-    },
-    Site {
-        title: "Assetto Corsa Club",
-        host: "assettocorsa.club",
-        what: "Assetto Corsa track mods, roads and race tracks. Download one, then add it on Import: it is converted to a \
-               stage, one for each layout.",
-        url: AC_CLUB_URL,
-    },
-    Site {
-        title: "Cortomaltese",
-        host: "ko-fi.com",
-        what: "Stages by Cortomaltese on Ko-fi. Download one, then add it on Import.",
-        url: KOFI_CORTO_URL,
-    },
-];
+fn stage_sites() -> [Site; 7] {
+    [
+        Site { title: t!("get.site.disc_title"), host: "archive.org", what: t!("get.site.disc"), url: DISC_URL },
+        Site { title: "RallySimFans", host: "rallysimfans.hu", what: t!("get.site.rsf"), url: RSF_URL },
+        Site { title: "BTBfin", host: "btbfin.blogspot.com", what: t!("get.site.btbfin"), url: BTB_URL },
+        Site { title: "RBR Czech", host: "rbr.onlineracing.cz", what: t!("get.site.rbr_czech"), url: RBR_CZ_URL },
+        Site {
+            title: "AC Rally Central",
+            host: "acrallycentral.com",
+            what: t!("get.site.ac_rally"),
+            url: AC_RALLY_URL,
+        },
+        Site { title: "Assetto Corsa Club", host: "assettocorsa.club", what: t!("get.site.ac_club"), url: AC_CLUB_URL },
+        Site { title: "Cortomaltese", host: "ko-fi.com", what: t!("get.site.cortomaltese"), url: KOFI_CORTO_URL },
+    ]
+}
 
-const CODRIVER_SITES: [Site; 2] = [
-    Site {
-        title: "Co-drivers",
-        host: "luppisrbr.blogspot.com",
-        what: "Luppis's list of voices, each with its author's download. Download one, then add it on Import.",
-        url: VOICES_URL,
-    },
-    Site {
-        title: "Pace notes",
-        host: "luppisrbr.blogspot.com",
-        what: "Luppis's guide to the pace notes. V3 notes go with V3 co-drivers; add them on Import too.",
-        url: NOTES_URL,
-    },
-];
+fn codriver_sites() -> [Site; 2] {
+    [
+        Site {
+            title: t!("get.site.codrivers_title"),
+            host: "luppisrbr.blogspot.com",
+            what: t!("get.site.codrivers"),
+            url: VOICES_URL,
+        },
+        Site {
+            title: t!("get.site.notes_title"),
+            host: "luppisrbr.blogspot.com",
+            what: t!("get.site.notes"),
+            url: NOTES_URL,
+        },
+    ]
+}
 
-const SKIN_SITES: [Site; 1] = [Site {
-    title: "RBR Skins Center",
-    host: "rbrskinscenter.free.fr",
-    what: "Liveries for the cars, by car. Download one, then add it on Import: it goes to the car whose model it fits.",
-    url: SKINS_URL,
-}];
-
-const STAGES_WHAT: &str = "Download from one of these sites, then add the files on Import. ReRBR works out what \
-                           each one is.";
-const SKINS_WHAT: &str =
-    "Download a skin, then add it on Import, or with Import… in the car's Skin row, and choose it there.";
-const CODRIVERS_WHAT: &str = "Voices and pace notes. The lists are Luppis's; the voices are their authors'.";
+fn skin_sites() -> [Site; 1] {
+    [Site { title: "RBR Skins Center", host: "rbrskinscenter.free.fr", what: t!("get.site.skins"), url: SKINS_URL }]
+}
 
 /// What the Get more modal offers: gvrc.de's cars, the skin site, the stage sites or the co-driver links.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -123,10 +85,10 @@ pub enum GetMore {
 impl GetMore {
     fn title(self) -> &'static str {
         match self {
-            GetMore::Cars => "Get more cars",
-            GetMore::Skins => "Get more skins",
-            GetMore::Stages => "Get more stages",
-            GetMore::Codrivers => "Get more co-drivers",
+            GetMore::Cars => t!("get.more_cars"),
+            GetMore::Skins => t!("get.more_skins"),
+            GetMore::Stages => t!("get.more_stages"),
+            GetMore::Codrivers => t!("get.more_codrivers"),
         }
     }
 }
@@ -137,7 +99,7 @@ fn sites_ui(ui: &mut egui::Ui, sites: &[Site]) {
         for site in sites {
             rows.full(|ui| {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ui.button("Open site ↗").clicked() {
+                    if ui.button(t!("get.open_site")).clicked() {
                         crate::crash::open(site.url.as_ref());
                     }
                     ui.with_layout(Layout::top_down(Align::Min), |ui| {
@@ -159,7 +121,7 @@ fn sites_ui(ui: &mut egui::Ui, sites: &[Site]) {
 /// The heading of what is not ours, under our own packs, and what to do with it.
 fn community(ui: &mut egui::Ui, about: &str) {
     ui.add_space(8.0);
-    kit::group_label(ui, "From the community", None);
+    kit::group_label(ui, t!("get.community"), None);
     kit::hint(ui, about);
     ui.add_space(8.0);
 }
@@ -196,17 +158,13 @@ impl Form {
                     what.title(),
                     None,
                     |ui| {
-                        kit::group_label(ui, "From ReRBR", None);
+                        kit::group_label(ui, t!("get.from_rerbr"), None);
                         self.gallery_ui(ui, crate::official::Kind::Car);
                         community(ui, &about);
                         self.cars_body(ui);
                         ui.add_space(8.0);
-                        kit::hint(
-                            ui,
-                            "ReRBR downloads each car's physics, model and sounds into your cars folder; the game \
-                             folder isn't changed. Have the files already?",
-                        );
-                        import = kit::link(ui, "Import them").clicked();
+                        kit::hint(ui, t!("get.cars_what"));
+                        import = kit::link(ui, t!("get.import_them")).clicked();
                     },
                     |ui| action = crate::gvrc::cars_footer_ui(&foot, ui),
                 );
@@ -217,9 +175,9 @@ impl Form {
             }
             GetMore::Skins | GetMore::Stages | GetMore::Codrivers => {
                 let (subtitle, sites): (_, &[Site]) = match what {
-                    GetMore::Skins => (Some(SKINS_WHAT), &SKIN_SITES),
-                    GetMore::Stages => (None, &STAGE_SITES),
-                    _ => (Some(CODRIVERS_WHAT), &CODRIVER_SITES),
+                    GetMore::Skins => (Some(t!("get.skins_what")), &skin_sites()),
+                    GetMore::Stages => (None, &stage_sites()),
+                    _ => (Some(t!("get.codrivers_what")), &codriver_sites()),
                 };
                 kit::modal(
                     ctx,
@@ -232,19 +190,19 @@ impl Form {
                             ui.add_space(12.0);
                         }
                         if what == GetMore::Stages {
-                            kit::group_label(ui, "From ReRBR", None);
+                            kit::group_label(ui, t!("get.from_rerbr"), None);
                             self.gallery_ui(ui, crate::official::Kind::Stage);
-                            community(ui, STAGES_WHAT);
+                            community(ui, t!("get.stages_what"));
                             dirt = self.dirt_card_ui(ui);
                             ui.add_space(12.0);
                         }
                         sites_ui(ui, sites)
                     },
                     |ui| {
-                        close = ui.button("Done").clicked();
+                        close = ui.button(t!("get.done")).clicked();
                         ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                            ui.label(RichText::new("Downloaded something?").color(TEXT_2));
-                            import = kit::link(ui, "Import files…").clicked();
+                            ui.label(RichText::new(t!("get.downloaded")).color(TEXT_2));
+                            import = kit::link(ui, t!("get.import_files")).clicked();
                         });
                     },
                 )
@@ -267,12 +225,7 @@ impl Form {
 
     /// The Import page: the drop zone and the last import.
     pub fn import_page(&mut self, ui: &mut egui::Ui) {
-        kit::page_header(
-            ui,
-            "Import",
-            Some("ReRBR works out what each file is. Your downloads aren't changed."),
-            |_| {},
-        );
+        kit::page_header(ui, t!("common.import"), Some(t!("get.import_what")), |_| {});
         kit::body(ui, |ui| {
             egui::ScrollArea::vertical().id_salt("import").auto_shrink([false, false]).show(ui, |ui| {
                 ui.set_max_width(680.0);
@@ -285,7 +238,7 @@ impl Form {
                 }
                 self.supported_ui(ui);
                 ui.add_space(20.0);
-                kit::group_label(ui, "From a game you own", None);
+                kit::group_label(ui, t!("get.owned_game"), None);
                 if self.dirt_card_ui(ui) {
                     self.open_dirt();
                 }
