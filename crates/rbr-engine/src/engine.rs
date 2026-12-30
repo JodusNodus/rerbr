@@ -3,7 +3,7 @@
 
 use crate::class::{Actuation, Class, Idle, Intake};
 use crate::curve::Curve;
-use crate::ecu::{self, AntiLag, Events};
+use crate::ecu::{self, AntiLag, Events, Launch};
 use crate::friction::{self, Geometry};
 use crate::gas::{self, AFR, LAMBDA, LHV, P_REF, R, T_REF};
 use crate::turbo;
@@ -67,6 +67,11 @@ pub struct Spec {
 }
 
 impl Spec {
+    /// The turbo and control unit needed for anti-lag and launch control.
+    pub(crate) fn has_anti_lag(&self) -> bool {
+        self.turbo.is_some() && self.class.anti_lag
+    }
+
     /// The car's geometry and air path before calibration.
     pub fn new(class: Class, turbo: bool, v_d: f64, inlet_area: f64, rpm_limit: f64, rpm_idle: f64) -> Self {
         let geometry = Geometry::new(v_d, class.cylinders, class.compression);
@@ -222,6 +227,7 @@ pub struct State {
     pub dfco: bool,
     pub events: Events,
     pub anti_lag: AntiLag,
+    pub launch: Launch,
     /// Turbo: shaft speed (rad/s), wastegate opening and its integral, exhaust temperature (K) and pressure (Pa),
     /// the compressor's last flow (kg/s).
     pub omega_t: f64,
@@ -245,6 +251,7 @@ impl State {
             dfco: false,
             events: Events::new(),
             anti_lag: AntiLag::default(),
+            launch: Launch::Off,
             omega_t: 0.0,
             wastegate: 0.0,
             wastegate_i: 0.0,
@@ -308,21 +315,8 @@ pub fn step(spec: &Spec, s: &mut State, x: &Step) -> Out {
     let ecu_idle = spec.class.idle == Idle::Ecu;
 
     // Control unit: anti-lag, overrun cut, idle, spark, cuts.
-    let anti_lag = match spec.turbo {
-        Some(_) if spec.class.anti_lag => s.anti_lag.step(pedal, rpm, spec.rpm_limit, dt),
-        _ => false,
-    };
-    // Start mode: full pedal with every wheel stopped and the body nearly at rest, on anti-lag classes only. It
-    // ends the instant a wheel turns, the body moves or the pedal falls (all in the condition, every step); the
-    // turbo's state carries over.
-    let start = match spec.turbo {
-        Some(_) if spec.class.anti_lag => {
-            pedal > ecu::START_PEDAL
-                && x.body.abs() <= ecu::START_BODY
-                && x.wheels.iter().all(|&w| w.abs() <= ecu::START_RIM)
-        }
-        _ => false,
-    };
+    let anti_lag = spec.has_anti_lag() && s.anti_lag.step(pedal, rpm, spec.rpm_limit, dt);
+    let start = s.launch.step(pedal, x.wheels, x.body);
     // The limiter's cap: the start speed in start mode, the rev limit otherwise.
     let cap = if start { ecu::START_RPM * spec.rpm_limit } else { spec.rpm_limit };
     if !ecu_idle || pedal >= ecu::PEDAL_CLOSED || rpm < spec.rpm_idle + ecu::DFCO_OFF {

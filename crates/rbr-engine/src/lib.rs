@@ -19,6 +19,7 @@ pub mod solve;
 pub mod turbo;
 
 pub use cache::{set_calibration_cache, CALIBRATION_VERSION};
+pub use ecu::Launch;
 
 /// The car's engine in physical units, as NGP holds it after its car init, and what the car's metadata tells.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -105,6 +106,8 @@ pub struct Telemetry {
     pub cut: f32,
     /// Anti-lag is running.
     pub anti_lag: bool,
+    /// The launch control's state, including arming between steps.
+    pub launch: Launch,
     /// The blow-off valve's opening, 0..=1 (0 without a turbo): what vents the boost pipe while the throttle is shut.
     pub blow_off: f32,
     /// The air's pressure at the car, Pa (the step's [`Inputs::pressure`]); 0 before the first step.
@@ -127,7 +130,10 @@ pub trait Model: Send {
     /// Back to a new model's state, keeping what it built for the car: the stage's restart.
     fn restart(&mut self);
 
-    /// The state after the last step.
+    /// Arm at a standing start or cancel at the line. Moving away also cancels it.
+    fn set_launch_armed(&mut self, _armed: bool) {}
+
+    /// The current state, including launch control armed between steps.
     fn telemetry(&self) -> Telemetry {
         Telemetry::default()
     }

@@ -1661,8 +1661,7 @@ fn run_physical_set(
     } else {
         None
     };
-    let fresh = |perturb_note: &str| -> Option<(rerbr_car_physics::Car, Box<dyn WorldQuery + '_>)> {
-        let _ = perturb_note;
+    let fresh = || -> Option<(rerbr_car_physics::Car, Box<dyn WorldQuery + '_>)> {
         let car = attempt("build physical", &entry.name, || {
             build_physical_car(&entry.spec, prepared, engine, surface, None)
         })?;
@@ -1677,41 +1676,46 @@ fn run_physical_set(
         car.settle(dt, &mut *world, 2.0);
         Some((car, world))
     };
+    let standing_start = || {
+        let (mut car, world) = fresh()?;
+        car.set_launch_armed(true);
+        Some((car, world))
+    };
     if want.contains("trail") {
         for (b, s) in trail::scales() {
-            if let Some((mut car, mut world)) = fresh("trail") {
+            if let Some((mut car, mut world)) = standing_start() {
                 m.trail.extend(trail::run(&mut car, &mut *world, dt, b, s));
             }
         }
     }
     for v in trail_variants(want) {
-        if let Some((mut car, mut world)) = fresh("trail-variant") {
+        if let Some((mut car, mut world)) = standing_start() {
             m.trail.extend(trail::run_variant(&mut car, &mut *world, dt, v));
         }
     }
     if want.contains("pedal-sweep") {
         for p in pedal_sweep() {
-            if let Some((mut car, mut world)) = fresh("pedal-sweep") {
+            if let Some((mut car, mut world)) = standing_start() {
                 m.trail.extend(trail::run_fixed(&mut car, &mut *world, dt, 90., p, 0.22));
             }
         }
     }
     // Rest.
     if has(want, &["rest"]) {
-        if let Some((mut car, mut world)) = fresh("rest") {
+        if let Some((mut car, mut world)) = fresh() {
             let mut r = Runner2 { car: &mut car, world: &mut *world, dt };
             m.rest = r.rest();
         }
     }
     if has(want, &["accel", "top"]) {
-        if let Some((mut car, mut world)) = fresh("pace") {
+        if let Some((mut car, mut world)) = standing_start() {
             let mut r = Runner2 { car: &mut car, world: &mut *world, dt };
             m.pace = r.pace(0.0);
         }
     }
     if has(want, &["brake"]) {
         for (kmh, slot) in [(100.0, 0), (150.0, 1)] {
-            if let Some((mut car, mut world)) = fresh("brake") {
+            if let Some((mut car, mut world)) = standing_start() {
                 let mut r = Runner2 { car: &mut car, world: &mut *world, dt };
                 let b = r.brake(kmh, None, 0.0);
                 if slot == 0 {
@@ -1721,19 +1725,19 @@ fn run_physical_set(
                 }
             }
         }
-        if let Some((mut car, mut world)) = fresh("brake-threshold") {
+        if let Some((mut car, mut world)) = standing_start() {
             let mut r = Runner2 { car: &mut car, world: &mut *world, dt };
             m.brake100t = r.brake(100.0, Some(THRESHOLD_SLIP), 0.0);
         }
     }
     if has(want, &["coast"]) {
-        if let Some((mut car, mut world)) = fresh("coast") {
+        if let Some((mut car, mut world)) = standing_start() {
             let mut r = Runner2 { car: &mut car, world: &mut *world, dt };
             m.coast = r.coast(entry.drag_b, 0.0);
         }
     }
     if has(want, &["circle", "roll", "step", "lift", "brake-turn"]) {
-        if let Some((mut car, mut world)) = fresh("ramp") {
+        if let Some((mut car, mut world)) = standing_start() {
             let mut r = Runner2 { car: &mut car, world: &mut *world, dt };
             let trace = r.pad(manoeuvre(Kind::RampSteer, ENTRY_KMH, RAMP_RATE, 1.0), 0.0);
             m.ramp = analyse_ramp(&trace).ok();
@@ -1743,7 +1747,7 @@ fn run_physical_set(
             if has(want, &["step"]) {
                 for (slot, amp) in [(0, ramp.steer04), (1, ramp.steer09)] {
                     if let Some(amp) = amp {
-                        if let Some((mut car, mut world)) = fresh("step") {
+                        if let Some((mut car, mut world)) = standing_start() {
                             let mut r = Runner2 { car: &mut car, world: &mut *world, dt };
                             let trace = r.pad(manoeuvre(Kind::StepSteer, ENTRY_KMH, amp, 1.0), 0.0);
                             let step = analyse_step(&trace, amp).ok();
@@ -1759,7 +1763,7 @@ fn run_physical_set(
             if has(want, &["lift", "brake-turn"]) {
                 // The lift probe, from NGP's accepted share down (`probe_lift`).
                 let mut probe = |amp: f64| {
-                    let (mut car, mut world) = fresh("lift probe")?;
+                    let (mut car, mut world) = standing_start()?;
                     let mut r = Runner2 { car: &mut car, world: &mut *world, dt };
                     analyse_circle(&r.pad(manoeuvre(Kind::LiftInTurn, ENTRY_KMH, amp, 1.0), 0.0)).ok()
                 };
@@ -1768,7 +1772,7 @@ fn run_physical_set(
                 let target = found.and_then(|(share, _)| ngp_at(share));
                 if let Some(amp) = m.lift_amp {
                     if has(want, &["lift"]) {
-                        if let Some((mut car, mut world)) = fresh("lift") {
+                        if let Some((mut car, mut world)) = standing_start() {
                             let mut r = Runner2 { car: &mut car, world: &mut *world, dt };
                             let trace = r.pad(manoeuvre(Kind::LiftInTurn, ENTRY_KMH, amp, 1.0), 0.0);
                             m.lift = analyse_circle(&trace).ok();
@@ -1776,7 +1780,7 @@ fn run_physical_set(
                     }
                     if has(want, &["brake-turn"]) {
                         let mut trial = |steer, pedal, reference_inputs| {
-                            let (mut car, mut world) = fresh("brake-turn")?;
+                            let (mut car, mut world) = standing_start()?;
                             let mut r = Runner2 { car: &mut car, world: &mut *world, dt };
                             let circle =
                                 analyse_circle(&r.pad(manoeuvre(Kind::BrakeInTurn, ENTRY_KMH, steer, pedal), 0.0))

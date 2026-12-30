@@ -3,8 +3,8 @@
 
 use rbr_gameplay::car_damage::bodywork;
 use rbr_recording::car::{
-    Body, Brake, CarState, Contact, Driveline, Engine, Gears, Motion, Oil, Ratios, Sector, ShiftPoints, Strut, Tyre,
-    Wheel, GEARS, KELVIN, SECTORS, SHIFT_GEARS,
+    Body, Brake, CarState, Contact, Driveline, Engine, Gears, Launch, Motion, Oil, Ratios, Sector, ShiftPoints, Strut,
+    Tyre, Wheel, GEARS, KELVIN, SECTORS, SHIFT_GEARS,
 };
 use rbr_recording::pose::{to_car, WheelPose};
 use rerbr_car_contract::{CarPhysics, WheelRead};
@@ -103,6 +103,7 @@ impl Physical {
         let (pose, rest) = (self.pose(), &self.rest);
         let (acceleration, angular_acceleration) = self.car.body_acceleration();
         let cg = self.car.body().cg;
+        let (engine, launch) = self.engine();
         CarState {
             speed: pose.speed(),
             body: Body { root: Some([-cg[0], -cg[1], rest.model_origin - cg[2]]), ..self.body() },
@@ -111,7 +112,8 @@ impl Physical {
                 acceleration: to_car(pose.orientation, acceleration),
                 angular_acceleration: to_car(pose.orientation, angular_acceleration),
             },
-            engine: self.engine(),
+            engine,
+            launch,
             driveline: self.driveline(),
             wheels: self.wheel_states(),
             brake: self.control.brake,
@@ -140,7 +142,7 @@ impl Physical {
 
     /// Nothing of the engine breaks into misfires or steam. Its coolant is one lump, the radiator's the engine's; its own
     /// temperature is the oil's, by which its friction goes.
-    fn engine(&self) -> Engine {
+    fn engine(&self) -> (Engine, Launch) {
         let (drive, rest, heat) = (self.car.drive(), &self.rest, self.car.engine_heat());
         let engine = Engine {
             speed: drive.engine_speed,
@@ -158,11 +160,12 @@ impl Physical {
             ..Engine::default()
         };
         let (model, turbo) = self.car.engine_telemetry();
-        if turbo {
-            with_turbo(engine, &model)
-        } else {
-            engine
-        }
+        let launch = match model.launch {
+            rbr_engine::Launch::Off => Launch::Off,
+            rbr_engine::Launch::Armed => Launch::Armed,
+            rbr_engine::Launch::Active => Launch::Active,
+        };
+        (if turbo { with_turbo(engine, &model) } else { engine }, launch)
     }
 
     /// The gearbox turns with the engine and carries the clutch's torque, the final drive turns with the driven wheels and

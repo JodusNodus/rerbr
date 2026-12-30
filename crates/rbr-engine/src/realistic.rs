@@ -2,7 +2,7 @@
 
 use crate::calibrate::Calibration;
 use crate::engine::{self, Out, Spec, State, Step};
-use crate::{Inputs, Model, Params, Telemetry};
+use crate::{Inputs, Launch, Model, Params, Telemetry};
 use std::sync::{Mutex, PoisonError};
 
 /// One car's engine and its state.
@@ -84,6 +84,10 @@ impl Model for Realistic {
         self.last = Out::default();
     }
 
+    fn set_launch_armed(&mut self, armed: bool) {
+        self.state.launch = if armed && self.spec.has_anti_lag() { Launch::Armed } else { Launch::Off };
+    }
+
     fn telemetry(&self) -> Telemetry {
         let s = &self.state;
         Telemetry {
@@ -93,6 +97,7 @@ impl Model for Realistic {
             plate: s.plate as f32,
             cut: self.last.cut as f32,
             anti_lag: self.last.anti_lag,
+            launch: s.launch,
             blow_off: self.last.blow_off as f32,
             air_pressure: self.last.p_a as f32,
             fuel_power: (self.last.w_fuel * crate::gas::LHV) as f32,

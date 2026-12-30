@@ -155,6 +155,9 @@ Model and rules in `rbr_render::hud::model`, sprites in `hud::pace`, layout in `
   about the last one found, then along the whole path). Shown with `splits`, from the go to the finish, within 30 m of
   the ghost's path. Autopilot against `drive-tanner-corolla.bin`'s ghost on track-54_E: +1.87 s at 12.6 s, the ghost
   about 28 m up the road at 53 km/h.
+- Physical 0.1.63 shows LAUNCH above the gear. An amber outline means armed and a solid green fill means the
+  lower limiter is selected, independent of GO. The optional last word of CAR1 reports off, armed or active.
+  NGP and earlier records omit it. Only armed and active draw (`hud_symbols` shows all three).
 - The dial's rim flashes amber at 6 Hz and the gear is lit from the upshift point (CAR1's for the gear, else 5500
   rpm), in place of the lamp dot over the dial (ours, 2026-11-12). It has a mark at each 1000 rpm and no rpm number, the
   speed large under the gear (2026-12-28). The frame rate (`--fps`) is a pill at the top

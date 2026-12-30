@@ -437,8 +437,12 @@ impl Car {
         self.drive_state.clutch_torque
     }
 
-    /// The engine model's state after the last step and whether the car has a turbo (for presentation: gauges,
-    /// sound).
+    /// Arm launch control for one standing start or cancel it at the line. Placing the car clears it.
+    pub fn set_launch_armed(&mut self, armed: bool) {
+        self.drive_state.set_launch_armed(armed);
+    }
+
+    /// The engine model's current state and whether the car has a turbo (for gauges and sound).
     pub fn engine_telemetry(&self) -> (rbr_engine::Telemetry, bool) {
         (self.drive_state.telemetry(), self.driveline.engine_params.turbo)
     }

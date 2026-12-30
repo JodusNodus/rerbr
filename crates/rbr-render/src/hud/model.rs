@@ -28,7 +28,7 @@
 
 use rbr_formats::strings::Strings;
 use rbr_gameplay::car_damage::{self, level, CarriedDamage, Rules};
-use rbr_recording::car::{CarState, Tyre};
+use rbr_recording::car::{CarState, Launch, Tyre};
 use rbr_recording::course::{Course, StackKey};
 use rbr_recording::flow::{Flow, MessageBox};
 use rbr_recording::laps::Laps;
@@ -303,6 +303,8 @@ pub struct HudView {
     /// The turbo pressure, Pa, and the water temperature, degrees C (the digidash's).
     pub boost: Option<f32>,
     pub water: Option<f32>,
+    /// The launch control state reported by the car, independent of the countdown.
+    pub launch: Launch,
     /// The body damage, 0 to 1: the mean of the damage zones that dent a body (ours; the game's HUD shows none).
     pub body: Option<f32>,
     /// "WRONG WAY" and its alpha.
@@ -629,6 +631,7 @@ impl HudModel {
             progress,
             boost: state.map(|car| car.engine.boost_pressure),
             water: state.map(|car| car.engine.water()),
+            launch: state.map_or(Launch::Unreported, |car| car.launch),
             body: state.map(|car| body_damage(&car.dents)),
             wrong_way: Some(self.wrong_way.alpha()).filter(|a| *a != 0.0).map(|a| a.min(1.0)),
             warning: (self.warning.0 > 0)
@@ -864,6 +867,17 @@ mod tests {
             hud.answer(STEP_SECONDS, News { jumped: true, ..News::default() });
         }
         assert_eq!(hud.view().false_start, None);
+    }
+
+    #[test]
+    fn the_launch_light_clears_on_release_or_restart() {
+        let mut hud = HudModel::default();
+        for launch in [Launch::Armed, Launch::Active, Launch::Off] {
+            let car = CarState { launch, ..CarState::default() };
+            hud.answer(STEP_SECONDS, News { car: Some(&car), ..News::default() });
+            assert_eq!(hud.view().launch, launch);
+            assert_eq!(hud.fresh().view().launch, Launch::Unreported);
+        }
     }
 
     #[test]

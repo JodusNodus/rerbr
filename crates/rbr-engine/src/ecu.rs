@@ -68,9 +68,9 @@ pub const FIRE_RPM: f64 = 150.0;
 /// about 30 % throttle and none from half, so it blends out, Link G4+ anti-lag retard table; switched off at once the
 /// manifold the kick kept full gave 0.7 of the full torque at 10 % pedal for 0.06 s, where the 2017-21 World Rally
 /// Cars read 0.03-0.11 of their steady full-throttle g as the pedal comes up, `notes/engine-model.md`, Open).
-/// Start (launch) mode: on cars whose class ran anti-lag, with the pedal over `START_PEDAL`, every wheel under
-/// `START_RIM` and the body under `START_BODY`, the limiter sits at `START_RPM` of the rev limit, and while it cuts
-/// the fired events retard by `ALS_RETARD`, so a full-throttle standing start builds boost on the line. Link's launch
+/// Launch control, once armed on cars whose class ran anti-lag. With the pedal over `START_PEDAL`, every wheel at
+/// or below `START_RIM` and the body at or below `START_BODY`, the limiter sits at `START_RPM` of the rev limit.
+/// While it cuts, the fired events retard by `ALS_RETARD`, so a standing start builds boost on the line. Link's launch
 /// control limits the engine to a launch RPM for stationary starts, retards the ignition while active (their examples
 /// trim −30 to −35°) and adds fuel, and drops the trim as soon as a non-driven wheel turns (Link G4+ launch control);
 /// the 0.9 pedal, the 0.6 of the limit, the 0.5 m/s at the rim and the 1.0 m/s body speed are guesses: Link leaves the
@@ -90,6 +90,35 @@ pub const ALS_CUT: f64 = 0.3;
 pub const ALS_BOOST: f64 = 1.2e5;
 pub const ALS_BURN: f64 = 0.6;
 pub const ALS_FADE: f64 = 0.1;
+
+/// Launch control for one standing start.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Launch {
+    #[default]
+    Off,
+    /// Waiting for full pedal on the line.
+    Armed,
+    /// The launch limiter is selected, even while the engine is still climbing to it.
+    Active,
+}
+
+impl Launch {
+    /// A lift on the line lets the driver try again. Moving away ends the start even with the pedal released.
+    pub(crate) fn step(&mut self, pedal: f64, wheels: [f64; 4], body: f64) -> bool {
+        if *self == Self::Off {
+            return false;
+        }
+        *self = if body.abs() > START_BODY || wheels.iter().any(|w| w.abs() > START_RIM) {
+            Self::Off
+        } else if pedal > START_PEDAL {
+            Self::Active
+        } else {
+            Self::Armed
+        };
+        *self == Self::Active
+    }
+}
+
 /// The electronic throttle: 30 ms first order, 40 ms full travel (guess; Gorzelic 2012 model it as a 40 ms first-order
 /// lag).
 const ETB_TAU: f64 = 0.03;

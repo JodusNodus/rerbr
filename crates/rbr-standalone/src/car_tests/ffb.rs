@@ -120,6 +120,7 @@ pub(super) fn run(
         };
         for (name, text) in SCHEDULES.into_iter().filter(|(name, _)| want(name)) {
             let (mut car, mut world) = fresh()?;
+            car.set_launch_armed(true);
             let csv = drive(&mut car, &mut world, physical_dt, man(text)?, &mut physical_after(physical_dt, sens));
             write(&dir, &format!("{key}-physical-{surface}-{name}.csv"), &csv)?;
         }
