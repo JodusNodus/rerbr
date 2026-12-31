@@ -1,5 +1,10 @@
 //! The classic collision file (`CACHE/col.col`) of a BTB stage, built from its `CollisionModel=0` objects the way
-//! `rbr_rx.dll` does (`ColSplit` 0x10022c10, `.\col.cpp`). Rules and evidence: `notes/btb.md` "Collision".
+//! `rbr_rx.dll` does (`ColSplit` 0x10022c10, `.\col.cpp`). Addresses are the plugin's from its base 0x10000000. The bytes
+//! equal every plugin cache an install has (`tests/col.rs`), which hold 32-bit wraps, inside-out solids and the D3DX's own
+//! rounding, so those are kept too ([`build_with`]).
+//!
+//! No cache shows what the plugin does where a region's count of faces differs from its node's (it drops the region), a
+//! split leaves a side empty, or the root is a leaf or a region: the last two are errors here.
 
 use crate::inside_out::turned;
 use crate::track::Track;
@@ -30,7 +35,8 @@ struct Face {
     map: i32,
 }
 
-/// D3DX hands out every non-zero position component one unit in the last place smaller (the bits minus one).
+/// The native D3DX hands out every non-zero position component one unit in the last place smaller (the bits minus one: all
+/// 34,883 of Dylanda's, and all 18 caches built on Windows). UVs are the file's.
 pub fn shift_input(v: f32) -> f32 {
     let bits = v.to_bits();
     if bits & 0x7fff_ffff == 0 {
@@ -410,7 +416,8 @@ fn load_mesh(name: &str, bytes: &[u8], maps: &Maps, d3dx: D3dx) -> Result<Mesh, 
     let mesh = xfile::Mesh::decode(root, &file).map_err(fail)?;
     let texture = mesh.materials.as_ref().and_then(|m| m.materials.first()).and_then(|m| m.texture.as_deref());
     let map = maps.index(texture);
-    // D3DX refuses a mesh whose duplication indices point forward or at a non-original vertex: it never loads.
+    // D3DX refuses a mesh whose duplication indices point forward or at a non-original vertex: it never loads, and its
+    // objects have no faces in the cache (Crastazza's `VWPassat`, beside its `FreeLander`, which loads).
     let loads = mesh.duplication.as_ref().is_none_or(|d| {
         d.indices.iter().enumerate().all(|(i, &x)| x as usize <= i && d.indices.get(x as usize) == Some(&x))
     });
@@ -430,10 +437,15 @@ fn load_mesh(name: &str, bytes: &[u8], maps: &Maps, d3dx: D3dx) -> Result<Mesh, 
     })
 }
 
-/// The faces of every `CollisionModel=0` object (visible, or invisible with ReRBR's `CollisionOnly=1`), clone by clone, in the order the plugin gathers them.
+/// The faces of every `CollisionModel=0` object (visible, or invisible with ReRBR's `CollisionOnly=1`), clone by clone, in
+/// the order the plugin gathers them (0x10022770). The clones are the matrices of the `.xform`, whatever `cloneCount` says
+/// (Crastazza's `obj_124_2`: 22 against 5). An object whose mesh the archive lacks is skipped, as the plugin does
+/// (`Anavasi Portarias`' `obj_242_0`).
 fn gather(track: &Track, d3dx: D3dx) -> Result<Vec<Face>, String> {
     let objects = track.objects()?;
-    // A material whose diffuse texture `Textures.zip` lacks loads without one: its meshes get no map.
+    // A material whose diffuse texture `Textures.zip` lacks loads without one: its meshes get no map (Kuri Bush 1's
+    // `OBJ_RALLY`). So does one with a `.png` (Olocau Gatova) or with a space in its name (Burgknop reverse's `gras
+    // laub.dds`): the caches hold 0 there.
     let archive = rbr_formats::stage_files::in_dir(&track.folder, "Textures.zip")
         .ok_or_else(|| format!("{}: no Textures.zip", track.folder.display()))?;
     let zip = rbz::open(&archive).map_err(|e| format!("{}: {e}", archive.display()))?;

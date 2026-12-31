@@ -1,6 +1,6 @@
 //! The circuit record `rbr-standalone --live` writes after SCH1, only for a circuit session (`--laps`,
-//! `notes/session.md`): where the laps stand, for the viewer's lap panel (`rbr_render::hud::laps`). A reader without
-//! the record (an older process) shows no lap panel. Little-endian body:
+//! `notes/gameplay.md` "Sessions and circuits"): where the laps stand, for the viewer's lap panel
+//! (`rbr_render::hud::laps`). A reader without the record (an older process) shows no lap panel. Little-endian body:
 //!
 //! ```text
 //! u32 lap       the lap in progress, from 1; 0 before the first lap starts

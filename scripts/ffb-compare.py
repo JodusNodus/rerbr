@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Reads the CSVs `rbr-standalone --car-tests --ct-tests ffb` wrote (OUT/ffb/<car>-<physics>-<surface>-<schedule>.csv, the
 autopilot traces of the stage drives separately) and prints the force-feedback metrics per physics as markdown tables
-(measurement tooling, `notes/physical-car.md` "Force feedback, three physics"); with --plots DIR it draws the force
+(measurement tooling); with --plots DIR it draws the force
 against lateral g and front slip, the sine runs and the force's spectrum.
 
   scripts/ffb-compare.py OUT_DIR [--surface tarmac] [--plots DIR] [--lock-deg DEG]

@@ -1,7 +1,7 @@
 """limit_pace.py: the autopilot at each car's own limits on a stage, for the stage statistics against real drives.
 
   python3 -I -B harness/limit_pace.py limits --out DIR [--surface gravel|snow|tarmac] [--cars A,B]
-      [--physics ngp,experimental-brush] [--jobs N]
+      --physics ngp,physical [--jobs N]
   python3 -I -B harness/limit_pace.py search --out DIR [--surface S] [--rsf-stage 524] [--factors 0.8,0.9,1.0,1.1]
       [--top-speed 60] [--steps N] [--max-off M] [--cars A,B] [--physics P,Q] [--jobs N]
 
@@ -51,7 +51,7 @@ PAD_CIRCLE = ["--circle", f"{PAD_CENTRE[0]},{PAD_CENTRE[1]},{PAD_CENTRE[2]:.0f}"
 PAD_LOOSE = [*PAD_CIRCLE, "--circle-ramp", "0.4"]
 LIMIT_STAGE = 345
 # `--surface`: the circle (stage flags, circle flags, centre and radius) and the braking stage (rsf id or stage name)
-# per surface, as notes/tyre-evidence.md "Loose levels" measures them: snow's circle is pad-snow's
+# per surface: snow's circle is pad-snow's
 # (map 10's SnowOnGravel_Shallow) with the snow tyre, its braking map 10; tarmac's circle pad-tarmac's
 # (limit_recovery.py's), ramp 0.5, its braking RSF 568. RSF 345's circle lies on an 11.9° (21 %) slope
 # (z 9.6-24.5 m over the lap; plane fit, rms 0.5 m): gravel-flat is pad-gravel's (gravel 17, RSF 345's fine shallow)
@@ -220,7 +220,7 @@ def main():
         p = sub.add_parser(mode)
         p.add_argument("--out", required=True)
         p.add_argument("--cars", default=rally_gg.CARS)
-        p.add_argument("--physics", default="ngp,experimental-brush")
+        p.add_argument("--physics", default="ngp,physical")
         p.add_argument("--jobs", type=int, default=6)
         p.add_argument("--surface", choices=sorted(SURFACES), default="gravel",
                        help="the limits' surface (SURFACES): limits measures it, search plans with it")

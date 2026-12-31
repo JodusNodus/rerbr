@@ -1,7 +1,7 @@
 //! NGP's heat transfer: Newton's law of cooling against the actual air temperature, the tyre's convection to the air
 //! (still air plus a forced term that grows with speed^0.78), its conduction through the carcass to the air inside,
 //! and conduction through the tread. 1.02's model assumes air at 20 °C; NGP shifts its ambient temperatures by the
-//! difference. Where NGP's functions and data live: `notes/ngp.md`, "Replacements".
+//! difference. Where NGP's functions and data live: `rbr-recomp/notes/ngp-replacements.md`.
 
 use std::f32::consts::TAU;
 

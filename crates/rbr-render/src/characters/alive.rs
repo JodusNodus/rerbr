@@ -1,4 +1,4 @@
-//! What the in-car crew do of themselves (ours, 2026-12-24): their sway with the car, where the driver looks, their
+//! What the in-car crew do of themselves (ours): their sway with the car, where the driver looks, their
 //! blinks, the co-driver's speech and page turns, and the driver's hands moving round the rim. States stepped by the
 //! drive's frames and plain curves of them, no files, no nodes: [`super::incar`] poses the figures by them. Nothing is
 //! random, so a replay and a video repeat them.

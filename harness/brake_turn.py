@@ -18,6 +18,8 @@ the same runs.
 at HARD g: their lateral g. And `rally_wot.py sideslip`'s 2 s windows (the path's acceleration from the positions,
 the sideslip from the accelerometer's direction against it) above MOVING km/h with TURNING g of lateral or more, by
 the path's deceleration: the sideslip and the path's whole g. The game's true sideslip is beside its estimate.
+Crews slide widely: Finland 2021's gravel gives 12 deg in the median and 33 at the 90th percentile at 0.3-0.5 g,
+España 2019's tarmac -13, 2 and 15 deg at the 10th, 50th and 90th (0.4-0.75 g, 0.6-1.1 g of lateral).
 """
 import argparse
 import concurrent.futures
@@ -177,7 +179,7 @@ def main():
     r.add_argument("--out", required=True)
     r.add_argument("--material", type=int, default=49)
     r.add_argument("--car", default=corner_limit.CAR)
-    r.add_argument("--physics", default="experimental,experimental-brush")
+    r.add_argument("--physics", default="ngp,physical")
     r.add_argument("--jobs", type=int, default=8)
     sub.add_parser("read").add_argument("dir")
     sub.add_parser("real").add_argument("dir")

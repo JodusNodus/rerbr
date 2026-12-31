@@ -1303,9 +1303,9 @@ fn moment_about_line(line: Vec3, point: Vec3, at: Vec3, force: Vec3) -> f32 {
 /// radius along the ground normal projected into the wheel plane (spin axis `spin`, a unit vector), so the patch stays in
 /// the wheel's plane whatever the ground's cross slope. The body's own application point (`contact`, the centre less the
 /// radius along `n`: a sphere's) moves sideways by `R sin(tilt)` with the triangle the wheel is on, 18 mm at 3.5 deg,
-/// against a scrub of 3 mm, and a drive force at that lever steered the wheel with the mesh (`notes/physical-car.md`
-/// "Golf clarity"). A real tyre's patch moves about its section's half height times the tilt, the disc's none. The body's
-/// forces keep `contact`; `fallback` is used where the projection degenerates (the ground parallel to the spin axis).
+/// against a scrub of 3 mm, and a drive force at that lever steered the wheel with the mesh. A real tyre's patch moves
+/// about its section's half height times the tilt, the disc's none. The body's forces keep `contact`; `fallback` is
+/// used where the projection degenerates (the ground parallel to the spin axis).
 fn steer_patch(centre: Vec3, spin: Vec3, n: Vec3, radius: f32, fallback: Vec3) -> Vec3 {
     let down = n - spin * n.dot(spin);
     if down.length_squared() < 1e-6 {

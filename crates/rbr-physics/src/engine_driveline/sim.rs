@@ -1,8 +1,7 @@
 //! The engine's table kernels: a table lerp, a split of a unit fraction, a curve lookup and the blends of knot
-//! tables. `tests/engine_driveline_vectors.rs` checks each against recorded calls of the original. The float
-//! operations are f32: the x87 at 24-bit precision rounds each operation to f32, so a chain of them is the same as
-//! the f32 operations in the same order. Under NGP the x87 runs at 53 bits, so the lerps' x87 chains are
-//! [`fpu::round_x87`] steps and their results stay unrounded (`f64`).
+//! tables. The float operations are f32: the x87 at 24-bit precision rounds each operation to f32, so a chain of
+//! them is the same as the f32 operations in the same order. Under NGP the x87 runs at 53 bits, so the lerps' x87
+//! chains are [`fpu::round_x87`] steps and their results stay unrounded (`f64`).
 
 use super::layout::{CurveKnot, EngineDef, EngineOptions, EngineState, UnitSplit};
 use crate::fpu;

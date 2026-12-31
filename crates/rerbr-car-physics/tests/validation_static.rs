@@ -1,8 +1,7 @@
-//! Validation against textbook statics (`notes/physical-car-validation.md`, experiments S1-S4): axle loads from the
-//! centre of gravity, longitudinal load transfer and pitch gradient under a steady deceleration, lateral load
-//! transfer, its split by roll stiffness and the roll gradient in a steady cornering force. The expected values are
-//! closed forms from Gillespie (Fundamentals of Vehicle Dynamics, ch. 3, 8, 10) and Milliken & Milliken (ch. 16-18)
-//! on the car's own spec; nothing is read from NGP.
+//! Textbook statics: S1, axle loads from the centre of gravity; S2, longitudinal load transfer and pitch gradient under a
+//! steady deceleration; S3, lateral load transfer, its split by roll stiffness and the roll gradient in a steady cornering
+//! force. The expected values are closed forms from Gillespie (Fundamentals of Vehicle Dynamics, ch. 3 and 8) and
+//! Milliken & Milliken (Race Car Vehicle Dynamics, ch. 16-18) on the car's own spec; nothing is read from NGP.
 //!
 //! The steady force is a force at the centre of gravity (a d'Alembert stand-in for the acceleration), held in
 //! equilibrium by the tyres: for the longitudinal case the wheels are locked by the brake (a static force on the

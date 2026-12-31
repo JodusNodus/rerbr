@@ -3,7 +3,7 @@
 //! reads more than the trace captured fails the test instead of reading garbage.
 //!
 //! The bytes live in a map by default (`Mem::new`). `Mem::with_backend` puts them somewhere else, such as the
-//! memory of the step (`rbr-step`), with the same API. `Mem::with_pages` keeps them in [`Pages`],
+//! memory of the step (`rbr_physics::step`), with the same API. `Mem::with_pages` keeps them in [`Pages`],
 //! which a word access reads and writes directly, without a call through the backend.
 
 use crate::math::vec::{Vec3, Vec4};
@@ -19,7 +19,7 @@ pub mod runtime;
 pub use pages::{Pages, Snapshot as PagesSnapshot};
 
 /// The value the game gives a stack word the original reads without anything having written it in the step (residue,
-/// notes/physics.md "Stack residue is behaviour"): 0, which as a float lane is 0.0, so lanewise arithmetic on it makes
+/// `notes/physics.md` "Stack residue"): 0, which as a float lane is 0.0, so lanewise arithmetic on it makes
 /// no NaN, infinity or denormal.
 pub const RESIDUE: u32 = 0;
 

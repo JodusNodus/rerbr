@@ -8,7 +8,7 @@
 //! kind-6/subtype-21 animation records. The LocoMotion scene loader
 //! `LM_LoadScene` (`LocoMotion.dll` 1.02, `0x10018130`) reads the 6/21
 //! records and the 20/0 range (`AddNamedRange`); anything else in the
-//! 6/21 switch is skipped by its length. See `notes/formats.md` "Characters".
+//! 6/21 switch is skipped by its length.
 //!
 //! A 6/21 body is a controller binding: a NUL-terminated `<node>::<slot>`
 //! name, an inner header `[u32 len = 12][u32 type][u32 subtype][u32 1]`, a
@@ -18,7 +18,7 @@
 //!
 //! - `(7, 33)` sampled PRS (`LoadPRSSampled`, `0x10014660`): a sample
 //!   count word and the samples in one of three shapes, told apart by
-//!   length — times-then-matrices (the loader's order; 3,859 retail
+//!   length: times-then-matrices (the loader's order; 3,859 retail
 //!   bindings), interleaved `(time, matrix)` pairs (41 bindings in two
 //!   unreferenced prize-can files), or one pair whose count word (293)
 //!   disagrees with it (19 bindings in one unreferenced file).
@@ -104,13 +104,13 @@ pub enum Controller {
     /// [`Controller::SampledPrs`] in file order; only the two prize-can
     /// files (`anim2_REDBULL_BurnsCAN_01`, `anim2_REDBULL_playerCAN_a_01`,
     /// unreferenced by any script) use it, and the traced loader does not
-    /// read this order — how the game plays them is open.
+    /// read this order: how the game plays them is open.
     InterleavedPrs(SampledPrs),
     /// Inner (7, 33) with one 3x4 matrix and two unexplained words. Only
     /// `anim2_REDBULL_playerCAN_b_01` (referenced by no script) uses it:
     /// `count` is 293 and `head` runs `i * 293 * 52` over the 19 records
     /// in file order, as if each binding held 293 samples. Both meanings
-    /// are open — the loader would read `count` as a sample count and
+    /// are open: the loader would read `count` as a sample count and
     /// over-read the payload.
     SingleMatrix { count: u32, head: u32, matrix: [[f32; 4]; 3] },
     /// Inner (8, 31): three float tracks (the loader's `::x`, `::y`, `::z`).

@@ -81,17 +81,16 @@ const SUN_ALPHA_FINER: f32 = 3.0;
 @fragment
 fn fs_sun(v: Out) {
     // The cut-out texel at `SUN_ALPHA_FINER` levels finer than the map texel's footprint, one level (no anisotropy).
-    // Level 0 read the upscaled foliage (up to 4096 a card) scattered over each map texel: DiRT Ouninpohja's second
-    // cascade 3.1 ms, 0.95 so (2026-11-26). At the footprint (0.7 ms) the coarser alpha filled the crowns' gaps,
-    // flattening their sun-dapple; the implicit level's anisotropic filtering cost more on RSF and BTB.
+    // Level 0 reads the upscaled foliage (up to 4096 a card) scattered over each map texel, three times the time where
+    // foliage is dense. At the footprint the coarser alpha fills the crowns' gaps, flattening their sun-dapple; the
+    // implicit level's anisotropic filtering costs more.
     if (mode.alpha_test != 0u || mode.cutout != 0u) {
         let size = textureDimensions(texture0);
         let texels = v.uv0 * vec2<f32>(size);
         let across = max(length(dpdx(texels)), length(dpdy(texels)));
         let footprint = log2(max(across, 1e-6)) + mode.mip_bias;
         // The mask (`sun_cut.rs`) holds those texels side by side, from the texture's level `first`: the finer texel
-        // read from the texture is 8 texels from its neighbour's, a cache miss a fragment (Ouninpohja's cascades 8.35
-        // ms at 4096, 2026-12-16).
+        // read from the texture is 8 texels from its neighbour's, a cache miss a fragment.
         let mask = textureDimensions(cut_texture);
         let level = footprint - log2(f32(size.x) / f32(mask.x));
         var alpha: f32;

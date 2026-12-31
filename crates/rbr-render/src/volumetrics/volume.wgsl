@@ -8,8 +8,8 @@ const TILE_X: u32 = 16u;
 const TILE_Y: u32 = 9u;
 const TILE_BLOBS: u32 = 8u;
 const MAX_BLOBS: u32 = 2048u;
-// The Henyey-Greenstein asymmetries: the sun's forward lobe (the mist's `MIST_G`), the lamps' (the beams'
-// `BEAM_FORWARD`), and the sky's ambient (isotropic).
+// The Henyey-Greenstein asymmetries: the sun's forward lobe (the mist's `MIST_G`) and the lamps'; the sky's ambient is
+// isotropic.
 const SUN_G: f32 = 0.6;
 // The sun's share of the mist's light (`MIST_SUN` in `sky_lut.wgsl`, capped at `MIST_CAP` there): the lobe over the
 // haze, so the near part meets the stage's analytic far part at the range with no seam.
@@ -258,9 +258,9 @@ const STREET_GLOW_SHARE: f32 = 0.0005;
 
 // The lamps' scattered light at `world` (linear), per unit of `extinction`: the car's lamps as `lamps_at` lights the
 // dust (shadowed headlights, unshadowed tail lamps with the soft knee), and the nearest stage lamps as its street part.
-// The headlights' light is dimmed by the medium on its way from the lamp, and over the air (`air` of `extinction`)
-// scatters as the beams' pass scatters it (`BEAM_AIR`; at full the night fog was a flat grey wall); the dust keeps its
-// whole light. By day both are dark (their uniforms carry the dusk's share), so the lamps cost a loop but change nothing.
+// The headlights' light is dimmed by the medium on its way from the lamp, and over the air (`air` of `extinction`) is
+// cut to `BEAM_AIR` (at full the night fog is a flat grey wall); the dust keeps its whole light. By day both are dark
+// (their uniforms carry the dusk's share), so the lamps cost a loop but change nothing.
 fn lamp_light(world: vec3<f32>, ray: vec3<f32>, air: f32, extinction: f32) -> vec3<f32> {
     let beam_share = mix(1.0, BEAM_AIR, air / max(extinction, 1e-6));
     var sum = vec3<f32>(0.0);
@@ -360,7 +360,7 @@ fn cs_light(@builtin(global_invocation_id) id: vec3<u32>) {
     // mist's share while the lobe scatters the whole horizon's light. The dust's scatter rides its extinction, as its transmittance does: raw
     // density is not per metre.
     let lobe = v.sun.w * seen * SUN_SHARE * sun_phase;
-    // The shares were set on the display colour (`display_gain` in `shader.wgsl`): the mist keeps the colour it showed.
+    // The shares are set on the display colour (`display_gain` in `shader.wgsl`), so the mist takes the linear gain.
     let mist_gain = pow(v.mist_sky + lobe, 2.2);
     var table_sky: vec3<f32>;
     if (v.mist_sky < 0.99) {

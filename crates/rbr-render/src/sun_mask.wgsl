@@ -1,7 +1,7 @@
 // The sun's shadow over the main view (renderer addition, `renderer::sun_mask`, ours), appended to `shader.wgsl`: once
-// per pixel from the depth and the normals the prepass laid, before the stage is shaded, which reads it back (`sun_lit` with
-// `SUN_MASK`). The stage's shader keeps no filter of its own, so the soft shadows' search and taps cost it no
-// registers (with them in it, the stage's shading took 1 to 2 ms longer whether they ran or not).
+// per pixel from the depth and the normals the prepass laid, before the stage is shaded, which reads it back (`sun_lit`
+// with `SUN_MASK`). The stage's shader keeps no filter of its own, so the soft shadows' search and taps cost it no
+// registers, which slow all its shading whether they run or not.
 
 fn mask_world(p: vec2<i32>, depth: f32) -> vec3<f32> {
     let uv = (vec2<f32>(p) + 0.5) / vec2<f32>(textureDimensions(scene_depth));

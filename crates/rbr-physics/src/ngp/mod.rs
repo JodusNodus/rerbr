@@ -1,10 +1,10 @@
 //! NGP 7.4.778 (Next Generation Physics), ported (`notes/ngp.md`). NGP is the 1.02 physics plus its own functions,
-//! repointed constants and code edits in exe functions, and per-car values in its `.data`. The model functions now
-//! live in the subsystems (`spring_damper`, `tyre`, `engine_driveline`, `car_body`, `wheel`, `stage`); what stays here
-//! is [`sign`] and [`layout`]: NGP.dll's addresses, the game's records, the per-car init and the stage state.
+//! repointed constants and code edits in exe functions, and per-car values in its `.data`. The model functions
+//! live in the subsystems (`spring_damper`, `tyre`, `engine_driveline`, `car_body`, `wheel`, `stage`); here
+//! are [`sign`] and [`layout`]: NGP.dll's addresses, the game's records, the per-car init and the stage state.
 //!
 //! NGP's own code is SSE: every operation rounds to its type, unlike the exe's x87 code, which runs at 53-bit
-//! precision under NGP (`notes/ngp.md`, "x87 precision").
+//! precision under NGP (`notes/physics.md` "x87 and float rules").
 
 pub mod layout;
 

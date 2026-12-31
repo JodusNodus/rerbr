@@ -209,7 +209,8 @@ fn lap_line(route: &Route) -> Result<(route::Lap, Line, f64, f64, Vec<f64>), Str
         }
         Ok(s)
     };
-    // The car stands where rally stages' grids do, 3.7 m behind the line, and the lap is timed from there (`stage`).
+    // The car stands where rally stages' grids do, 3.7 m behind the line, and the lap is timed from there (`stage`). The
+    // venue's own standing grid (`grids.pssg`) is not on the lap: its pole lies 20 to 34 m off the road at all three.
     let start = (on(lap.line)? - stage::GRID_BEHIND - stage::SEAM_BEHIND).rem_euclid(ring.length());
     let along = |s: f64| (s - start).rem_euclid(ring.length());
     let splits = lap.splits.iter().map(|&p| on(p).map(along)).collect::<Result<Vec<_>, _>>()?;

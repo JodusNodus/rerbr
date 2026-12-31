@@ -1,8 +1,9 @@
-//! Brake discs' heat and the pad's fade (`notes/ac-physics-powertrain-review.md` item 1): each disc a lumped
-//! temperature, heated by the brake torque times the wheel's speed, cooled by convection growing with the car's
-//! speed (doubled by the vanes of a ventilated disc) and a radiation term, and the pad's friction a published curve of
-//! that temperature. Pure functions and one small state; the evidence per constant is in
-//! `notes/vehicle-dynamics-evidence.md` "Brakes".
+//! Brake discs' heat and the pad's fade: each disc a lumped temperature, heated by the work its brake takes from the
+//! wheel, cooled by convection growing with the car's speed (doubled by the vanes of a ventilated disc) and a radiation
+//! term, and the pad's friction a published curve of that temperature. Pure functions and one small state.
+//!
+//! The scale to hold it against: Brembo gives its WRC iron discs 450-550 °C as their best and 600 to 700 as critical
+//! (`brembo-wrc-brakes-page`). Without the vanes' share the discs of a Fiesta Rally2 pass 800 °C on a tarmac stage.
 
 /// The discs' temperature at the start, °C: a car at a stage start has come down a liaison section. A guess: a touring
 /// car's discs read 90-130 °C in gentle running and about 200 waiting on the grid after a warm-up lap
@@ -61,8 +62,9 @@ pub fn pad_mu_scale(temp_c: f32) -> f32 {
     last.1
 }
 
-/// Grey cast iron's specific heat, J/kg/K: 438.7 at 20 °C and 471.8 at 250 °C (measured, linear between, and the
-/// same slope beyond: about 520 at 600 °C, in line with the 500-600 the handbooks give).
+/// Grey cast iron's specific heat, J/kg/K: 438.7 at 20 °C and 471.8 at 250 °C (measured, ResearchGate 351888128, read on
+/// the web; linear between, and the same slope beyond: about 520 at 600 °C, in line with the 500-600 the handbooks
+/// give).
 pub fn iron_specific_heat(temp_c: f32) -> f32 {
     438.7 + (471.8 - 438.7) / 230.0 * (temp_c - 20.0)
 }
@@ -104,7 +106,9 @@ impl Disc {
     }
 
     /// Convection's coefficient at the car's speed `speed` (m/s), W/m²K: Limpert's `h = 0.04 k/D Re^0.8` for an
-    /// unvented disc in the flow of the car's speed over its diameter, not under natural convection's floor.
+    /// unvented disc in the flow of the car's speed over its diameter, not under natural convection's floor. It gives
+    /// about 90 at 60 km/h where a disc's analysis and its flow calculation give 58-60
+    /// (`mdpi-2020-disc-brakes-aero-thermal`), so the faces are not cooled too little.
     pub fn convection(&self, speed: f32) -> f32 {
         let d = 2.0 * self.radius;
         let re = speed.abs() * d / AIR_NU;

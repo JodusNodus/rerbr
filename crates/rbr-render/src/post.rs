@@ -179,23 +179,23 @@ pub(crate) struct Conditions {
 const WET_EXPOSURE: f32 = 0.2;
 const OVERCAST_SATURATION: f32 = 0.15;
 
-/// The saturation every frame takes (ours, 2026-12-15), as a camera's standard picture style renders colours a little
-/// over the scene's: the ColorChecker lit as the scene (`viewer --chart`) read x0.83 to x0.89 of its own chroma at the
-/// same grey through our light and tone curve, and whole frames x0.6 of 32 photographs' mid-tone chroma.
+/// The saturation every frame takes (ours), as a camera's standard picture style renders colours a little over the
+/// scene's: without it the ColorChecker lit as the scene (`viewer --chart`) reads x0.83 to x0.89 of its own chroma at
+/// the same grey through our light and tone curve, and whole frames x0.6 of 32 photographs' mid-tone chroma
+/// (`~/rerbr-dev/references/photos`).
 const SATURATION: f32 = 1.15;
 
 /// How many stops darker a sunlit day is exposed under our sun lighting (ours; times
 /// [`DayLight::sun_share`](crate::skylight::DayLight::sun_share), so cloud, twilight and night keep the meter's
-/// exposure, and times the share of the ground in view the clouds leave sunlit, [`Sunlit`]). The metered mean of a forest scene puts sunlit grass at about 195 of 255 on screen, a photo's 120 to 140.
-/// 0.9 since 2026-12-15 (1.5 before): against 32 photographs of rally and forest roads the sunlit frames' mid-tones sat
-/// 7 to 12 L* under the photos' while the rain's (no offset) matched, and the cameras' own exposures put a clear noon
-/// 1.5 to 3 stops over the sunny 16 rule (`notes/renderer.md` "Colour chart").
+/// exposure, and times the share of the ground in view the clouds leave sunlit, [`Sunlit`]). Without it the metered
+/// mean of a forest scene puts sunlit grass at about 195 of 255 on screen, a photograph's 120 to 140. At 1.5 the sunlit
+/// frames' mid-tones sit 7 to 12 L* under those of 32 photographs of rally and forest roads
+/// (`~/rerbr-dev/references/photos`), whose own exposures put a clear noon 1.5 to 3 stops over the sunny 16 rule.
 pub(crate) const SUN_EXPOSURE: f32 = 0.9;
 
-/// How many stops darker an overcast day is exposed (ours, 2026-12-05; [`cloud_stops`]). The meter exposes for the
-/// ground, and in an overcast sky's flat light white paint, a road's lines and the sky itself sit 2.5 to 3.5 stops over
-/// it, at the display's white: a white Delta's roof in a forest drew 249 to 253 of 255, 0.7% of the frame clipped,
-/// against 0.2% and a roof of 240 half a stop down (frame's mean 104 to 91; the same view under a clear sky 78).
+/// How many stops darker an overcast day is exposed (ours; [`cloud_stops`]). The meter exposes for the ground, and in
+/// an overcast sky's flat light white paint, a road's lines and the sky itself sit 2.5 to 3.5 stops over it, at the
+/// display's white: a white Delta's roof in a forest draws at 249 to 253 of 255 without it, at 240 with it.
 const CLOUD_EXPOSURE: f32 = 0.5;
 
 /// The overcast day's exposure offset for `atmosphere`, stops down ([`Sunlit::cloud`]): [`CLOUD_EXPOSURE`] in all, so
@@ -209,11 +209,10 @@ pub(crate) fn cloud_stops(atmosphere: &crate::atmosphere::Atmosphere, daylight: 
     (CLOUD_EXPOSURE - wet).max(0.0) * daylight
 }
 
-/// How much brighter a snow stage is exposed by day (ours, 2026-12-05): the meter draws the frame's mean light as a
-/// middle grey, the mean of land that reflects a fifth of its light, so snow drew grey (Pian's at 112 of 255,
-/// Komarov's at 159). The snow stage's land against the others' ([`crate::skylight::SNOW_KEY`]). Since the RSF snow
-/// stages take it by their folder or ground (`skylight::snowy`, 2026-12-15), open snow's 0.9 in place of the land's (4.5)
-/// drew their frames past five photographs of snowy roads (median L* 72 against 50).
+/// How much brighter a snow stage is exposed by day (ours): the meter draws the frame's mean light as a middle grey,
+/// the mean of land that reflects a fifth of its light, so without it snow draws grey. It is the snow stage's land
+/// against the others' ([`crate::skylight::SNOW_KEY`]). Open snow's 0.9 in place of the land's (a factor of 4.5) draws
+/// frames past five photographs of snowy roads (median L* 72 against 50).
 pub(crate) const SNOW_EXPOSURE: f32 = crate::skylight::SNOW_KEY;
 
 /// How far the day's light holds the overcast and snow exposures, 0 to 1, for the day's

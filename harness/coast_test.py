@@ -1,7 +1,7 @@
 """coast_test.py: a declutched coast-down, one car on one stage, through the Rust autopilot: its rolling resistance.
 
   python3 -I -B harness/coast_test.py --rsf-stage 568 --rsf-car Ford_Fiesta_Rally2_ngp7 --from 16.67 --out DIR
-      [--physics ngp|experimental|experimental-brush] [--to 2.78] [--drag B] [--steps N] [--stage NAME]
+      [--physics ngp|physical|physical-classic] [--to 2.78] [--drag B] [--steps N] [--stage NAME]
       [-- EXTRA rbr-standalone ARGS]
 
 The run is brake_test.py's with a pedal that quantizes to 0 (`--brake-pedal 0.001`: the u8 pedal rounds to 0): the
@@ -79,9 +79,9 @@ def pieces(rows, frm, to=TO, max_off=car_pace.CRASH_OFF):
 
 def car_drag(car, z=0.0):
     """The car's drag per mass b = rho Cd A / (2 m) (1/m): FrontArea, DragCoefficient and InverseMass of the car's
-    common.lsp (RBR_RSF's rsfdata, read at run time), rho NGP's atmosphere at height z (notes/ngp.md: T = 293.15 -
-    0.0065 z, p = 101300 (1 - 0.0065 z / 288.15)^5.255, rho = p / 287 T). The mass is the body's (the wheels'
-    bodies left out)."""
+    common.lsp (RBR_RSF's rsfdata, read at run time), rho NGP's atmosphere at height z (rbr-physics'
+    car_body/atmosphere.rs: T = 293.15 - 0.0065 z, p = 101300 (1 - 0.0065 z / 288.15)^5.255, rho = p / 287 T). The
+    mass is the body's (the wheels' bodies left out)."""
     path = os.path.join(os.environ["RBR_RSF"], "rsfdata", "cars", car, "common.lsp")
     with open(path, errors="replace") as f:
         text = f.read()

@@ -1,5 +1,5 @@
-//! NGP's atmosphere: temperature, pressure and density at the car's height, recomputed every engine step
-//! (`notes/ngp.md`, "Atmosphere"). The engine and heat models read them.
+//! NGP's atmosphere: temperature, pressure and density at the car's height, recomputed every engine step.
+//! The engine and heat models read them.
 //!
 //! The coefficients are the standard atmosphere's and the ideal gas law's, built in with the bits NGP 7.4.778 holds
 //! (its `.rdata` `0x10148a48..0x10148ad4`), so the physics stays bit-exact without reading them from the DLL.
@@ -55,7 +55,7 @@ pub fn atmosphere(height: f32) -> Atmosphere {
 mod tests {
     use super::*;
 
-    /// The bits NGP 7.4.778 holds, read from its DLL (2026-12-09).
+    /// The bits NGP 7.4.778 holds, read from its DLL.
     #[test]
     fn coefficients_are_ngp_778s() {
         assert_eq!(GROUND_TEMPERATURE.to_bits(), 0x4392_9333);
@@ -68,7 +68,7 @@ mod tests {
         assert_eq!(0.987_166_8_f32.to_bits(), 0x3f7c_b6f7);
     }
 
-    /// Tanner, z 684.1458 (`notes/ngp.md`, "Atmosphere").
+    /// Tanner, z 684.1458, as NGP computes it.
     #[test]
     fn tanner() {
         let a = atmosphere(684.1458);

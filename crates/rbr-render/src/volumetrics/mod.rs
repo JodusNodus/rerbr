@@ -42,13 +42,13 @@ pub(crate) const MAX_BLOBS: usize = 2048;
 /// The screen tiles the light pass reads dust through: 16 by 9, each holding this many blob indices at most.
 pub(crate) const TILES: (usize, usize) = (16, 9);
 pub(crate) const TILE_BLOBS: usize = 8;
-/// The dust's peak extinction, per metre, at a fresh blob's centre (ours, by eye against the road's dust colour;
-/// not measured: no GPU capture exists yet).
+/// The dust's peak extinction, per metre, at a fresh blob's centre (ours, a guess by eye against the road's dust
+/// colour).
 pub(crate) const DUST_EXTINCTION: f32 = 0.08;
 /// Fitted share of up-irradiance for the fallback horizon at night.
 pub(crate) const HORIZON: f32 = 0.03;
-/// The trail's wind, metres a second, and its settling (ours: a simple constant wind plus a slight settling, as the
-/// brief asks; no terrain following yet, that is step 4).
+/// The trail's wind, metres a second, and its settling (ours, a guess: a constant wind and a slight settling, which do
+/// not follow the terrain).
 pub(crate) const WIND: [f32; 3] = [0.5, -0.05, 0.2];
 
 /// One frame's bind group: the light pass writes one lit texture while reading the other as its history (there is

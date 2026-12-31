@@ -1,13 +1,13 @@
-//! Sky domes among the backdrop's meshes (ours): some RSF stages draw their sky as a sphere or box
-//! kilometres across, a sky face like the backdrop's terrain (519 Bois de Bie, 580 and 592 Helette, 602 and 603,
-//! 450 Gabiria and its versions, 126, 312, 332, 470, 482, 484, 489, 517, 558, 570, 631, 641; 469 and 473, the Longyou
-//! stages 574 to 577: 39 of the 659 readable variants). As a caster it roofs the whole stage: the sky's occlusion found
-//! every vertex shut in, and the stage went black under `lighting`. A dome is told from terrain by covering
-//! the stage from above: the backdrop's terrain lies under or around the stage, never over its middle. A BTB stage's
-//! terrain runs kilometres past the road, past its dome's edge (Cueva Santa), so a dome may pass [`CLEARANCE`] over
-//! the driveline instead, as `stage::btb` tells its sky layer: a low dome need not clear the stage's highest mesh
-//! (Bareyo's, at 397 m under a 399 m roof). The renderer leaves domes out (`Renderer::new`): the physically based sky
-//! and its clouds take their place, following the weather (user decision 2026-10-27).
+//! Sky domes among the backdrop's meshes (ours): some RSF stages draw their sky as a sphere or box kilometres across, a
+//! sky face like the backdrop's terrain (519 Bois de Bie, 580 and 592 Helette, 602 and 603, 450 Gabiria and its
+//! versions, 126, 312, 332, 470, 482, 484, 489, 517, 558, 570, 631, 641; 469 and 473, the Longyou stages 574 to 577: 39
+//! of the 659 readable variants). As a caster it roofs the whole stage: the sky's occlusion finds every vertex shut in,
+//! and the stage goes black. A dome is told from terrain by covering the stage from above: the backdrop's terrain lies
+//! under or around the stage, never over its middle. A BTB stage's terrain runs kilometres past the road, past its
+//! dome's edge (Cueva Santa), so a dome may pass [`CLEARANCE`] over the driveline instead, as `stage::btb` tells its
+//! sky layer: a low dome need not clear the stage's highest mesh (Bareyo's, at 397 m under a 399 m roof). The renderer
+//! leaves domes out (`Renderer::new`): the physically based sky and its clouds take their place, following the weather
+//! (user decision).
 
 use crate::stage::{Layer, Mesh};
 use glam::{Vec2, Vec3, Vec3Swizzles};

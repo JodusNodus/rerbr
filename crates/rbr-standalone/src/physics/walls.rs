@@ -7,7 +7,9 @@
 //!
 //! The latch that makes an emit a crossing is NGP's own rule: a segment from the body's centre to a vertex of its hull
 //! (NGP's collision rays) that straddles a wall segment's crossing edge sets the wall's latch in the step's collision
-//! pass, and the next raycast of the centre of gravity reads it inside an emitting segment ([`Walls::lane`]).
+//! pass, and the next raycast of the centre of gravity reads it inside an emitting segment ([`Walls::lane`]). NGP casts
+//! rays from its small boxes too (the wheels', by their size and place). Ours leaves them out: they are 0.3 to 0.4 m
+//! long, and NGP drops a ray under 0.32 m.
 
 use rbr_physics::math::vec::Vec4;
 use rbr_physics::rigid_body::impulse::contact_impulse;

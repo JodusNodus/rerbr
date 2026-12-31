@@ -1,6 +1,7 @@
-//! The co-driver over the helmets' intercom (ours, an option): only the band it carries. Measured in ten onboards with
-//! the intercom wired in, the voices lose 20 to 40 dB under 250 Hz and as much over 5 kHz and are not squashed: loud and
-//! quiet words are as far apart as in our recordings, so nothing else is done to them.
+//! The co-driver over the helmets' intercom (ours, an option): only the band it carries. In ten onboards with the
+//! intercom wired in (`~/rerbr-dev/references/onboards`, `voice.py`) the voices lose 20 to 40 dB under 250 Hz and as
+//! much over 5 kHz and are not squashed: loud and quiet words are as far apart as in our recordings, so nothing else is
+//! done to them.
 
 use super::struck::Biquad;
 

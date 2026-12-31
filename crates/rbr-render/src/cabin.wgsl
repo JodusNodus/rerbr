@@ -77,9 +77,9 @@ const CABIN_SUN_BOUNCE: f32 = 0.6;
 // day's light (`cabin_day_lit`) the lamps' bounce (`lamp_ground`).
 const CABIN_BOUNCE: f32 = 0.00004;
 
-// The headlights' bounce in the lit cabin (`cabin_irradiance`) over the physical value (ours, 2026-11-19): the road's
-// light through the glass on a dash of albedo 0.05 is about 0.002 cd/m2, black on screen (the dash, wheel and doors
-// had no form at night); 40 times that shows them as dark shapes (8 only as outlines). Night and dusk only.
+// The headlights' bounce in the lit cabin (`cabin_irradiance`) over the physical value (ours): the road's light through
+// the glass on a dash of albedo 0.05 is about 0.002 cd/m2, black on screen (the dash, wheel and doors have no form at
+// night); 40 times that shows them as dark shapes, 8 only as outlines. Night and dusk only.
 const CABIN_LAMP_LIGHT: f32 = 40.0;
 
 // The interior's ambient scale (rgb, `around` in `shade`) and its sunlit share (a), with the car's shadow `shadowed`,
@@ -148,15 +148,14 @@ const CABIN_SKY_THROUGH: f32 = 0.848;
 // The contact shading's share on the bounce: the bounce comes off the faces nearby, so they hide less of it.
 const CABIN_NEAR_BOUNCE: f32 = 0.5;
 
-// The sun's sheen on the cabin's faces without a finish (ours, 2026-11-11): a rough plastic's highlight (`sun_lobe` at
-// `CABIN_HIGHLIGHT.x`), at most `CABIN_HIGHLIGHT.y`. 0.035 of it until 2026-12-25, as much as a black gives back, when
-// the cabin's albedos were a fifth of real ones and a sunlit dash moved a few steps of 255 without it.
+// The sun's sheen on the cabin's faces without a finish (ours): a rough plastic's highlight (`sun_lobe` at
+// `CABIN_HIGHLIGHT.x`), at most `CABIN_HIGHLIGHT.y`. Uncapped, the lobe's grazing Fresnel lights the dash white.
 const CABIN_HIGHLIGHT: vec2<f32> = vec2<f32>(0.5, 0.006);
-// What of a face's albedo its surface mirrors (ours, 2026-12-25), about a dielectric's over the hemisphere: the lifted
-// albedos (`cabin_albedo`) are all a plastic gives back, of which a black's 0.04 is half this. The sky's light comes
-// from all about and gives it back all about; the sun's goes the mirror's way (the sheen, the finish's lobe), and the
-// rest of the face shows what the body under the surface scatters (`cabin_matt`). With the whole of it and the sheen on
-// top a black dash's end in the sun was lighter than the road, where a real one shows about a third of the road's light
+// What of a face's albedo its surface mirrors (ours), about a dielectric's over the hemisphere: the lifted albedos
+// (`cabin_albedo`) are all a plastic gives back, of which a black's 0.04 is half this. The sky's light comes from all
+// about and gives it back all about; the sun's goes the mirror's way (the sheen, the finish's lobe), and the rest of
+// the face shows what the body under the surface scatters (`cabin_matt`). With the whole of it and the sheen on top a
+// black dash's end in the sun is lighter than the road, where a real one shows about a third of the road's light
 // (albedos 0.04 and 0.15 to 0.2, the dash square to a sun 26 degrees up).
 const CABIN_SURFACE: f32 = 0.04;
 
@@ -230,34 +229,31 @@ fn cabin_day_lit(colour: vec3<f32>, v: VertexOut, n: vec3<f32>, view: vec3<f32>,
     return pow((albedo + inward) * around + (matt * ndl + sheen) * sun + cover, vec3<f32>(1.0 / 2.2));
 }
 
-// The window's and the bounce light's colour, `CABIN_NEUTRAL` of it taken out (ours, 2026-11-12): in shade the sky's
-// blue alone lights the cabin, and under the cabin's own exposure a black dash read deep blue (Fiesta Rally2, Luceram
-// 08:30: dash top 53 / 67 / 91 of 255, with the albedo below 102 / 108 / 120), where a camera or the eye balances for the light it is in. The sun past the
-// glass keeps its colour.
+// The window's and the bounce light's colour, `CABIN_NEUTRAL` of it taken out (ours): in shade the sky's blue alone
+// lights the cabin, and a black dash reads deep blue, where a camera or the eye balances for the light it is in. The
+// sun past the glass keeps its colour.
 const CABIN_NEUTRAL: f32 = 0.7;
-// The cabin textures' albedo (ours, 2026-11-12). They are painted for the game's light, a texel shown about as it is,
-// so at the display's 2.2 their darks come to an albedo of 0.003 to 0.02, a fifth of a black plastic's or cloth's
-// (0.04 to 0.05): dashes, wheels and door cards lay at black with no form, and the cabin's own exposure, lifting them,
-// burnt the labels out. `CABIN_GAMMA` in its place spreads less (a texel at 0.1 gives 0.025 for 0.006, one at 0.9
-// 0.84 for 0.79), and no face gives back less than about `CABIN_INWARD`, a soft knee (the least a real surface
-// mirrors of the cabin about it), where its reflection stays in the car. Tried: the
-// floor alone at 0.02 and as a rough dielectric's share (both painted the i20 WRC's dark flocked dash a flat grey,
-// its texture gone), a floor in proportion to the texel (the cabin's exposure takes it back), gamma 1.5 and 1.8.
-// Not on the dials' faces, whose light has a floor of its own (`CABIN_GAUGE_LEAST`). Each texture is then lifted to
-// real albedos (`cabin_albedo`, 2026-12-22).
+// The cabin textures' albedo (ours). They are painted for the game's light, a texel shown about as it is, so at the
+// display's 2.2 their darks come to an albedo of 0.003 to 0.02, a fifth of a black plastic's or cloth's (0.04 to 0.05):
+// dashes, wheels and door cards lie at black with no form. `CABIN_GAMMA` in its place spreads less (a texel at 0.1
+// gives 0.025 for 0.006, one at 0.9 0.84 for 0.79), and no face gives back less than about `CABIN_INWARD`, a soft knee
+// (the least a real surface mirrors of the cabin about it), where its reflection stays in the car. The floor alone at
+// 0.02, or as a rough dielectric's share, paints the i20 WRC's dark flocked dash a flat grey, its texture gone. Not on
+// the dials' faces, whose light has a floor of its own (`CABIN_GAUGE_LEAST`). Each texture is then lifted to real
+// albedos (`cabin_albedo`).
 const CABIN_GAMMA: f32 = 1.6;
 const CABIN_INWARD: f32 = 0.012;
 
-// The cabin's albedos (ours, 2026-12-22; `car::cabin::bake::calibrated`, whose bounce takes the same): a texel decoded
-// (`CABIN_GAMMA`) and lifted by its texture's power under `ALBEDO_MOST` (`mode.car.z`, `Shade::albedo_lift`: its
-// median face to a dark plastic's 0.04, its light texels kept), at least `CABIN_ALBEDO_LEAST` (black flock). The
-// dials' faces at the display's 2.2, as drawn.
+// The cabin's albedos (ours; `car::cabin::bake::calibrated`, whose bounce takes the same): a texel decoded
+// (`CABIN_GAMMA`) and lifted by its texture's power under `ALBEDO_MOST` (`mode.car.z`, `Shade::albedo_lift`: its median
+// face to a dark plastic's 0.04, its light texels kept), at least `CABIN_ALBEDO_LEAST` (black flock). The dials' faces
+// at the display's 2.2, as drawn.
 const CABIN_ALBEDO_LEAST: f32 = 0.01;
 
 // The lit dials' light on the cabin about them from dusk (ours): the light of the lit printing on a face, baked per
 // vertex (`car::cabin::bounce::Dial`), at the brightness the dials show (`backlit`) and in their colour
 // (`frame.cabin.y`, 8 bits a channel). The dials are drawn as bright as they read best, more than they give the cabin:
-// `DIAL_SPILL` of it lights the binnacle and the wheel's rim faintly and leaves the road's view alone (2026-12-24).
+// `DIAL_SPILL` of it lights the binnacle and the wheel's rim faintly and leaves the road's view alone.
 const DIAL_SPILL: f32 = 0.25;
 
 fn dial_light(v: VertexOut) -> vec3<f32> {
@@ -308,8 +304,8 @@ fn cabin_debug(colour: vec3<f32>, v: VertexOut, n: vec3<f32>, shadowed: f32, und
 fn cabin_sun(v: VertexOut, n: vec3<f32>, shadowed: f32, under_cloud: f32, outside: vec4<f32>) -> f32 {
     let to_sun = -frame.sun.xyz;
     var stage = outside.a;
-    // The first cascade's filtered compare a texel and a half off the face (`cabin_stage_lit`'s box until 2026-12-17:
-    // 0.12 ms on a slow GPU, its softer tree shadows barely seen).
+    // The first cascade's filtered compare a texel and a half off the face: softer tree shadows are barely seen here
+    // and cost more.
     if (frame.sun_shadow.x != 0.0 && frame.sun_shadow.z == 0.0 && dot(n, to_sun) > 0.0 && shadowed < 1.0) {
         stage = cabin_cascade(v.world + n * frame.sun_texels[0] * 1.5);
     }
@@ -354,10 +350,8 @@ fn cabin_irradiance(v: VertexOut, n: vec3<f32>, ndl: f32, shadowed: f32, under_c
     let seen_out = textureLoad(cabin_lights, vec2<i32>(1, 0), 0);
     let sun = v.sky.x * frame.cabin.x * shade.z * cloud;
     let baked = sky_through * seen_out.rgb * shade.y * v.bounce_sky + sun_through * sun * hue;
-    // The window light lost before the cabin adapts to shade (`seen_out.a`). No compression of the cabin's range since
-    // 2026-12-22: it lifted the light in deep shade up to 1.9 times and took a quarter off at the windows, for albedos a
-    // fifth to a hundredth of real ones (`cabin_albedo`, now lifted); without it the dash tops moved under a tenth, the
-    // shade by half a stop to one, measured against real cabins (`notes/renderer.md`, light audit).
+    // The window light lost before the cabin adapts to shade (`seen_out.a`). The cabin's range is not compressed: the
+    // albedos are real ones (`cabin_albedo`), and a compression lifts deep shade and takes light off at the windows.
     let indirect = (sky_through * window * contact + baked * mix(1.0, contact, CABIN_NEAR_BOUNCE)) * seen_out.a;
     var e = indirect + sun_through * ndl;
     let level = select(frame.dusk.w, 1.0, frame.night.x != 0.0);
@@ -379,9 +373,9 @@ fn cabin_irradiance(v: VertexOut, n: vec3<f32>, ndl: f32, shadowed: f32, under_c
     return e;
 }
 
-// The contact shading at the pixel (`contact_light`), its half-size texel. Over the 3 x 3 texels about it until
-// 2026-12-17 (one texel's 12 taps had left a fixed speckle over the dash; the frame's TAA now gathers it): 0.28 of the
-// cockpit's 3.1 ms lit pass on a slow GPU, the frames barely apart.
+// The contact shading at the pixel (`contact_light`), its half-size texel alone: one texel's 12 taps leave a speckle
+// that the frame's TAA gathers, and the mean of the 3 x 3 texels about it costs a tenth of the cockpit's lit pass on a
+// slow GPU.
 fn cabin_contact() -> f32 {
     let size = vec2<i32>(textureDimensions(sun_contact)) - 1;
     return textureLoad(sun_contact, clamp(pixel / 2, vec2<i32>(0), size), 0).r;
@@ -391,10 +385,10 @@ fn cabin_contact() -> f32 {
 // each side (1 to 4 texels by the map's detail), so that a tree's shadow falls on the dash and the door as a soft pool
 // of light: the penumbra of a crown some 6 m up, taken for every caster (no search for their depth, as `soft_filter`
 // makes). `texel_filter`'s taps for any width: the texels from `k` before the point's to `k` after weigh 1 - g, 1, ...,
-// 1 and g (g the point's fraction past its texel's corner), in k + 1 bilinear taps a side: the first pair weighted
-// 2 - g with its second texel's share 1 / (2 - g), each pair between at its shared corner, the last texel alone. One
-// filtered compare (2 x 2 texels) until 2026-11-10 drew stair-stepped blocks; taps 2 texels apart (until 2026-11-11)
-// left a dot grid, which the sun's sheen (`CABIN_HIGHLIGHT`) showed.
+// 1 and g (g the point's fraction past its texel's corner), in k + 1 bilinear taps a side: the first pair weighted 2 -
+// g with its second texel's share 1 / (2 - g), each pair between at its shared corner, the last texel alone. One
+// filtered compare (2 x 2 texels) draws stair-stepped blocks; taps 2 texels apart leave a dot grid, which the sun's
+// sheen (`CABIN_HIGHLIGHT`) shows.
 const CABIN_PENUMBRA: f32 = 0.06;
 
 fn cabin_stage_lit(world: vec3<f32>, n: vec3<f32>) -> f32 {

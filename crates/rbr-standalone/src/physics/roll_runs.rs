@@ -1,6 +1,8 @@
 //! Research probe (`--ignored`): the car rolling over and running into big terrain on made ground, against what real
-//! rollovers do (`notes/vehicle-dynamics-evidence.md`): how fast a tumbling car slows, how fast it turns, how high it
-//! hops, and how much of that hangs on things that must not matter (its heading, the step). Prints tables.
+//! rollovers do: how fast a tumbling car slows (0.44 g in the mean with a deviation of 0.063,
+//! `chen-2026-rollover-analysis-course`; 0.52 and 0.55 g over loose desert soil,
+//! `rose-beauchamp-2009-variable-deceleration-rollover`), how fast it turns, how high it hops, and how much of that hangs
+//! on things that must not matter (its heading, the step). Prints tables.
 
 use std::sync::Arc;
 

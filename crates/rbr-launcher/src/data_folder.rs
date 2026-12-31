@@ -1,9 +1,9 @@
-//! Where the player's files go, changed (issue #11): Settings' "Your files" row and the first start's page offer
-//! Change…. The files move to the chosen folder (renamed where it is on the same drive, else copied with progress and
-//! then removed), the paths the settings and the sources list keep into them follow, the platform's folder names the
-//! new one in its location file (`rbr_btb::player::LOCATION`), and the launcher starts again on it. Choosing a folder
-//! that already has ReRBR files uses them instead and leaves the current ones where they are. A moved folder that is
-//! not there at the start (its drive not connected) gets a page of its own rather than a new, empty one.
+//! Where the player's files go, changed: Settings' "Your files" row and the first start's page offer Change…. The files
+//! move to the chosen folder (renamed where it is on the same drive, else copied with progress and then removed), the
+//! paths the settings and the sources list keep into them follow, the platform's folder names the new one in its
+//! location file (`rbr_btb::player::LOCATION`), and the launcher starts again on it. Choosing a folder that already has
+//! ReRBR files uses them instead and leaves the current ones where they are. A moved folder that is not there at the
+//! start (its drive not connected) gets a page of its own rather than a new, empty one.
 
 use std::ffi::OsStr;
 use std::fs;

@@ -1,10 +1,9 @@
-//! The glue between the world and `rerbr-contacts` for our physical car's body (contract item 5,
-//! `notes/physical-car.md` "Body contacts"): after each car step, the ground mesh's faces under the box
-//! ([`WorldQuery::ground_triangles`]), the fixed scenery's hulls and the props near it go to [`rerbr_contacts::find`],
-//! each ground contact takes the friction of the material under it ([`rerbr_contacts::ground_frictions`]), the props
-//! step with the car's contacts in one solve ([`Props::step`]) and the car takes its impulses through
-//! [`CarPhysics::apply_impulse`]. The body is the convex hull of the car's own shape ([`CarPhysics::body_hull`]), else
-//! its box.
+//! The glue between the world and `rerbr-contacts` for our physical car's body: after each car step,
+//! the ground mesh's faces under the body's box ([`WorldQuery::ground_triangles`]), the fixed scenery's hulls and the
+//! props near it go to [`rerbr_contacts::find`], each ground contact takes the friction of the material under it
+//! ([`rerbr_contacts::ground_frictions`]), the props step with the car's contacts in one solve ([`Props::step`]) and
+//! the car takes its impulses through [`CarPhysics::apply_impulse`]. The body is the convex hull of the car's own shape
+//! ([`CarPhysics::body_hull`]), else its box.
 
 use std::sync::Arc;
 
@@ -203,6 +202,9 @@ impl Contacts {
         let now = BodyShape::of(&template, &pose);
         // The query box covers the swept shape: a crossing since the last step is found too.
         let (low, high) = rerbr_contacts::query_bounds(&now, self.prev.as_ref());
+        // Asked again every step: faces kept from a larger box are not the same faces (1 in 46 differed). The tree's
+        // walk tests turned boxes, so for this box it can skip a leaf whose face does meet it. An exact cache would
+        // need each leaf's path through the tree.
         world.ground_triangles(low.to_array(), high.to_array(), &mut self.ground);
         let mut contacts = {
             let props = self.props.near(low, high);

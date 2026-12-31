@@ -40,8 +40,9 @@ const PLAYGROUND: &str = "playground";
 
 /// Whether the physical car's soft tyre (20-60 °C) grips better than its medium tarmac (50-90 °C) or hard gravel one
 /// (50-100 °C) over a stage on a road of `road` started at `start`, °C. From the Fiesta Rally2 under the autopilot at a person's pace on RSF 179 (5 km
-/// and 9 km): the medium wins from (60, 33) up, they are level at (35, 54), the soft wins at (60, 15) and (35, 47)
-/// (`notes/tyre-catalogue.md` "Two dry tarmac tyres"); gravel the same ("Auto on dry gravel").
+/// and 9 km): the medium wins from (60, 33) up, they are level at (35, 54), the soft wins at (60, 15) and (35, 47).
+/// On gravel the soft wins from 35 °C at every road temperature tried (15-54 °C, RSF 158). Pirelli's chart gives the
+/// soft tarmac tyre to colder air, -5 to 10 °C, and weighs wear, which this leaves out.
 fn soft_grips(start: i32, road: i32) -> bool {
     start + road < 90
 }

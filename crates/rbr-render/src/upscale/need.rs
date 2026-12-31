@@ -31,7 +31,7 @@ const CELL: f32 = 32.0;
 const REACH: i32 = 8;
 /// The magnification in a frame [`COARSE_HEIGHT`] high from which a texel is too coarse to upscale: 4x as fine it still
 /// covers 8 pixels. The retail stages' road and object plates are under it over most of what they cover, the ground
-/// colour maps of the converted and track maker stages (0.5 to 4 m a texel) over it (2026-12-28).
+/// colour maps of the converted and track maker stages (0.5 to 4 m a texel) over it.
 const COARSE: f32 = 32.0;
 /// The frame height [`COARSE`] is meant at: a blur is as wide on the screen in any frame.
 const COARSE_HEIGHT: f32 = 2160.0;

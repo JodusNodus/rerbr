@@ -6,7 +6,7 @@
 use super::cut::check_slip;
 use super::layout::{Def, Gearbox, Pedals, State, Tuning, GEARS, RPM_PER_RAD_S};
 
-/// The gear logic's thresholds (see notes/physics.md "VCU").
+/// The gear logic's thresholds (`rbr-recomp/notes/physics/vcu.md` 3a).
 const HALF_LIMIT: f32 = 0.5;
 const LOW_PEDAL: f32 = 0.3;
 const HIGH_PEDAL: f32 = 0.9;

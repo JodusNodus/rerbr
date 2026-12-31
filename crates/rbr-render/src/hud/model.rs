@@ -184,8 +184,8 @@ pub fn lamp_values(car: &CarState) -> [f32; 5] {
     [engine.water(), car.brakes.working as f32, engine.health, car.battery, f32::from(u8::from(engine.runs))]
 }
 
-/// The body damage of the 64 zone values: the mean of the five worst of zones 1 to 31 but 19, the ones that dent a
-/// car (`notes/renderer.md` "Damage visuals"), so one hard hit shows. Ours.
+/// The body damage of the 64 zone values: the mean of the five worst of zones 1 to 31 but 19, the ones that dent a car,
+/// so one hard hit shows. Ours.
 pub fn body_damage(zones: &[f32]) -> f32 {
     let mut dents: Vec<f32> = (1..32).filter(|&z| z != 19).filter_map(|z| zones.get(z).copied()).collect();
     dents.sort_by(|a, b| b.total_cmp(a));
@@ -198,7 +198,7 @@ pub fn body_damage(zones: &[f32]) -> f32 {
 
 /// The HUD's messages (HUD +0x138, 1 to 6), with the 1.02 English text (`bstrings.eng`). The original's "Press escape
 /// to retire" lines are left out (the viewer has no retire key), and so is its stand-still prompt to call for
-/// assistance (ours, 2026-10-27).
+/// assistance (ours).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Message {
     Damaged,

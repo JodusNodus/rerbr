@@ -1,12 +1,10 @@
-//! The physical car's side of the slice-1 comparison (`notes/physical-car.md` item 1): for every RSF pack
+//! The physical car's pace on the flat plane: for every RSF pack
 //! (`RBR_CAR_PACKS`, else `RBR_RSF/rsfdata/cars`), one CSV row with the rest settle, standing-start
 //! acceleration and declutched full-pedal braking from 100 km/h on the flat plane, at the game's step.
-//! The NGP side is `rbr-standalone` on the flat pad (see the note's slice-1 summary); `harness/` scripts
-//! there are not reused beyond their manoeuvre definitions, which `support` mirrors. `--engine curve|realistic`
+//! `rbr-standalone --car-tests` drives the same beside NGP. `--engine curve|realistic`
 //! picks the engine model (default `curve`).
 //!
-//! The run's tyre is our brush on the library's default compound (decision 2: the tyre is not part of the car,
-//! and the car runs our tyre models only).
+//! The run's tyre is our brush on the library's default compound.
 
 use rerbr_car_contract::CarPhysics;
 use rerbr_car_physics::support::{accelerate, brake_from_100, settle, FlatPlane};

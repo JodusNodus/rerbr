@@ -39,6 +39,10 @@ that drive's own speed by driveline distance and read by the same 1 s fit: the l
 speeds, over the g the drive pulled. 1 is the real line; the driveline asks more wherever the crews straighten it.
 Corners and the fit from the first DIR.
 
+RSF stages that are a road the telemetry was logged on: 524 is Finland 2021's SS7 from 10.24 km to the finish (its
+path fits the GPS tracks at 8-9 m RMS), 531 the Arctic's Aittajarvi (SS9/10), 615 its Kaihuavaara (SS4/7), 422
+Sweden 2018's Torsby.
+
 `circle`: the same two figures of a `--circle X,Y,R` ramp (TRACE named `*.rR.trace`), while the car is within
 OFF_CIRCLE m of the circle: the car's limit on a flat pad, read as the corners are.
 """
@@ -584,7 +588,7 @@ def main():
     r.add_argument("--out", required=True)
     r.add_argument("--rsf-stage", type=int, default=524)
     r.add_argument("--car", default=CAR)
-    r.add_argument("--physics", default="experimental,experimental-brush")
+    r.add_argument("--physics", default="ngp,physical")
     r.add_argument("--levels", default=LEVELS)
     r.add_argument("--top-speed", type=float, default=50.0)
     r.add_argument("--race")

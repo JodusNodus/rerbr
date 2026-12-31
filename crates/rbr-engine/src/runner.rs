@@ -1,7 +1,11 @@
-//! A throttle on each cylinder's own runner (`notes/engine-model.md`, "Individual throttles"). The piston draws during
-//! its intake stroke alone and the short runner stores little, so most of a cycle's air has to pass the plate in a
-//! quarter of the time. The engine's step keeps one mean pressure: [`shares`] gives it the steady opening that fills the
-//! cylinders as much. A throttle before a plenum, which the cylinders draw from in turn, has none of this.
+//! A throttle on each cylinder's own runner. The piston draws during its intake stroke alone and the short runner stores
+//! little, so most of a cycle's air has to pass the plate in a quarter of the time. The engine's step keeps one mean
+//! pressure: [`shares`] gives it the steady opening that fills the cylinders as much. A throttle before a plenum, which
+//! the cylinders draw from in turn, has none of this. `harness/runner_check.py` holds it against two race cars' logs.
+//!
+//! A narrower place in the runner, such as a carburettor's choke, is left out. As a second orifice it gives none of its
+//! pressure back, and the fit makes up at full pedal what that costs. A venturi gives most of it back, but by how much
+//! no source says for these cars.
 
 use crate::curve::Curve;
 use crate::engine::residual;

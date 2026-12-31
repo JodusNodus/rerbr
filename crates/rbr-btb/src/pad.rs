@@ -1,7 +1,8 @@
 //! A flat pad: a real built-in BTB stage the game generates itself, a level square of one material for pace and
 //! handling measurement. A pad is an ordinary BTB track folder written by code (`track/`) and prepared by
 //! [`crate::stage::prepare`] (`stage/`), so physics, drawing, particles and weather go through the existing BTB path
-//! (`--btb 41`). Findings: `notes/btb.md` "The flat pad".
+//! (`--btb 41`). `--stage pad-<name>` (the physics program, `viewer pad-<name>`) prepares and drives it; the launcher
+//! never lists it.
 
 use crate::{stage, track, xwrite};
 use rbr_formats::markers::{TAG_END, TAG_FINISH, TAG_SPLIT, TAG_START};

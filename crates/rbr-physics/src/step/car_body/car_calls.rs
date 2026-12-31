@@ -38,7 +38,7 @@ pub(super) struct Car<'a> {
 
 impl Car<'_> {
     /// `E43PairWalk::MB560(this, a, b, c)`: the walk of `a` against `b` on `this`
-    /// (lane 3 is RESIDUE, NaN-fill verdict in notes/physics.md; only lanes 0-2 come back).
+    /// (lane 3 is RESIDUE, `notes/physics.md` "Stack residue"; only lanes 0-2 come back).
     fn walk(&mut self, this: u32, a: Vec3, b: u32) -> Vec3 {
         let c_at = self.scratch + C;
         let row = Vec4 { x: a.x, y: a.y, z: a.z, w: f32::from_bits(crate::step::RESIDUE) };

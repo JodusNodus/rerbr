@@ -2,12 +2,12 @@
 //! in an `rbr-recording` file, and the chase camera follows the body.
 //!
 //! Frames: the physics is z-up and the stage y-up, with `stage = (x, z, y)` of the physics (the start check in
-//! `rbr-recording`'s drive test). The car model has its front at `-z` and its up at `+y`. [`model_to_body`] maps it to the
-//! physics body frame, whose front is `-Y` and up `+Z` (`rbr_recording::pose`), and keeps `+X`. The stage swap is a
+//! `rbr-recording`'s drive test). The car model has its front at `-z` and its up at `+y`. [`model_to_body`] maps it to
+//! the physics body frame, whose front is `-Y` and up `+Z` (`rbr_recording::pose`), and keeps `+X`. The stage swap is a
 //! mirror and the pose a rotation, so `model_to_body` must mirror too: the model to the stage is then a proper
 //! rotation, as [`crate::coords::car_to_stage`] is, and the outer faces stay the front faces. A proper `model_to_body`
-//! turned the car inside out: back-face culling dropped the outside and showed the black interior (render-m10).
-//! So the model's `+X`, its left (the `l` tyres), is body `+X`, where wheels 0 and 2 are mounted.
+//! turns the car inside out: back-face culling drops the outside and shows the black interior. So the model's `+X`, its
+//! left (the `l` tyres), is body `+X`, where wheels 0 and 2 are mounted.
 //!
 //! The car's rigid offset to the model is the mean over the four wheels of their tyre centre (`WheelPose::centre`, the
 //! car-frame hub moved by the tyre's `HubOffset`) less `model_to_body(node)`, so the body meshes sit where the wheels
@@ -926,7 +926,7 @@ impl Playback {
             }
         }
         // The moving parts past the renderer's slots placed on the CPU, in parallel: the wheels, the steering wheel and
-        // the hung doors, some 40,000 vertices, took 0.8 ms of the frame one after the other.
+        // the hung doors are some 40,000 vertices.
         let mut span = crate::perf_log::span("parts: place");
         use rayon::prelude::*;
         let placed: Vec<_> = moving

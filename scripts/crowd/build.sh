@@ -17,7 +17,7 @@ CROWD_WORK=$(mkdir -p "$2" && cd "$2" && pwd)
 export ROCKETBOX CROWD_WORK
 shift 2
 out=$root/crates/rbr-render/assets/crowd
-# The figures' tone under the stage's light (pack.py measured; notes/renderer.md): brightness, saturation (percent).
+# The figures' tone under the stage's light (a guess): brightness, saturation (percent).
 TONE=${TONE:-"-modulate 92,80"}
 jobs=${JOBS:-8}
 mkdir -p "$CROWD_WORK"/{tex,ours,glb,prev,log}

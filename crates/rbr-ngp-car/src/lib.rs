@@ -1,4 +1,4 @@
-//! NGP car packs as car specs and back (experimental; design `notes/car-model.md`).
+//! NGP car packs as car specs and back (`notes/car-model.md`).
 //!
 //! [`import`] reads a pack's files into a [`rbr_car_spec::car::Car`]: a field of the core wherever a key has a clear
 //! physical meaning and unit (the table is [`slots`]), the pack's files verbatim in the `ngp` namespace with a hole

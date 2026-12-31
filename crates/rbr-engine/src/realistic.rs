@@ -1,4 +1,4 @@
-//! The `realistic` model: the calibrated mean-value engine behind the [`Model`] interface (`notes/engine-model.md`).
+//! The `realistic` model: the calibrated mean-value engine behind the [`Model`] interface.
 
 use crate::calibrate::Calibration;
 use crate::ecu::LaunchControl;

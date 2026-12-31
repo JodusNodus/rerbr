@@ -560,7 +560,6 @@ fn surface_under(world: &dyn WorldQuery, hit: &GroundHit, water_met: f32) -> Sur
         blend: b,
         // The static level alone: what a slide loses is the tyre's own (its grip table's locked column, from published
         // locked-wheel data), and the material's kinetic level on top would count it twice.
-        // `notes/physical-car.md` "Braking decomposed".
         friction: read.map(|s| s.friction_static),
         wetness: read.map(|s| s.wetness.clamp(0.0, 1.0)),
         soil_depth: read.map(|s| s.soil_depth),

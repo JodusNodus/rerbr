@@ -1,5 +1,6 @@
-//! Pace-note files of the Pacenote plugin (`notes/formats.md` "Pacenote plugin"): a stage's own notes
-//! saved as INI (the plugin's "BTB" format, NGPCarMenu's MyPacenotes), and where MyPacenotes keeps them.
+//! Pace-note files of the Pacenote plugin: a stage's own notes saved as INI (the plugin's "BTB" format, NGPCarMenu's
+//! MyPacenotes), and where MyPacenotes keeps them. The one reader and writer of the format: BTB stages' `pacenotes.ini`
+//! and the converters go through it too.
 //!
 //! A note file is `[PACENOTES] count = N` and `[P<k>]` sections with `type`, `distance` and `flag`, the three words of
 //! the game's pace-note record (`type`, `flags`, `distance`, as the `.dls` `Driveline` keys; NGPCarMenu `RBRAPI.h`).
@@ -11,6 +12,9 @@
 //!   its definition), bit 3 a take in bits 16-18; bit 0x100 keeps a setting call for the notes after the next one
 //!   (sticky) and on a spoken call means no `INTO`/`AND` from the gap to the next call; bits 0-13 as in 1.02
 //!   (`NARROWS`, `WIDEOUT`, `LONG`, ...).
+//!
+//! Luppis's V3 notes start with `PACENOTES_FILE` and `RANGES_FILE` notes that spell `Rbr.ini`, and set 0x100 on every
+//! note.
 //!
 //! MyPacenotes (`Plugins/NGPCarMenu.ini` `MyPacenotesPath`, default `Plugins\NGPCarMenu\MyPacenotes`) has a folder per
 //! stage, named as the stage list names it, and takes the note file modified last.

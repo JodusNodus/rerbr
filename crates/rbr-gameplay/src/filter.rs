@@ -166,9 +166,9 @@ impl Grid {
     }
 }
 
-/// The grid ReRBR's launcher wrote into the profiles it created before it wrote the game's (`ProfileFile::fresh`
-/// until 2026-10): every cell active with rise 0.3, fall 0.5 and a fade of 0.5 at 27, channel `k` selecting cell `k`.
-/// No game wrote it (a new profile has [`Grid::loaded`]'s grid), so such a profile counts as having none.
+/// The grid older ReRBR launchers wrote into the profiles they created (`ProfileFile::fresh` writes the game's): every
+/// cell active with rise 0.3, fall 0.5 and a fade of 0.5 at 27, channel `k` selecting cell `k`. No game wrote it (a new
+/// profile has [`Grid::loaded`]'s grid), so such a profile counts as having none.
 pub fn is_made_up(saved: &InputFilter) -> bool {
     saved.channels.iter().enumerate().all(|(k, ch)| {
         ch.select == k as u32

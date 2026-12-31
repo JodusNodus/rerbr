@@ -48,6 +48,18 @@ Definitions:
   resistance CRR per surface. `stages` moves each SENS parameter to its low and high value (`sens_<key>`: μ at both);
   mu_rss is the root sum of squares of the largest move per car/model parameter (σ and the ellipse left out: the
   calibration uses the same choice) and, for an unknown direction, of the other direction's.
+
+What it gave (data/implied-grip-stages.csv, data/implied-grip-calibration.csv; 553 stages of 2022-2026 with a route
+within 1 % of its length, 32 gravel events, 11 on tarmac, Sweden four times):
+
+- mu_route over the measured g-g p95 of |lateral| is 0.83 (0.73-0.90) in Finland 2021 and 0.74 (0.60-0.86) in
+  Monte-Carlo 2018. The gap is the line on a wide road against a narrow one, and either may be the right divisor for
+  another event: +-10 %.
+- Rally2 cars then corner at about 1.0 g on Finnish gravel (0.93-1.15 over the stages' ratios), 0.75 g on Sweden's
+  snow (0.69-0.85), 1.0-1.2 g on narrow tarmac (Croatia, Japan, Belgium) and 1.3-1.4 g on wide (Spain, Canarias).
+  Over all gravel events 0.87 g: Kenya and Sardegna are the lowest, Finland the highest.
+- Not in it: the road's camber and ruts, which are in the real g; whether a stage was wet or bare, which the timing
+  does not say. No telemetry calibrates snow: Sweden takes Finland's ratio, Monte-Carlo's gives 11 % more.
 """
 import argparse
 import csv

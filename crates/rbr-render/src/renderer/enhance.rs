@@ -132,9 +132,9 @@ impl ReflectionScale {
     }
 }
 
-/// The screen-space reflections ([`ScreenReflection`](super::reflection::ScreenReflection)): high (4 rays a pixel,
-/// 64 steps a ray), medium (2 and 48), low (1 and 32, grainier), or off for the reflection probes and the sky alone.
-/// The costliest pass in the wet: 5 to 6.5 ms at 1080p where a road fills the view at high (2026-10-26).
+/// The screen-space reflections ([`ScreenReflection`](super::reflection::ScreenReflection)): high (4 rays a pixel, 64
+/// steps a ray), medium (2 and 48), low (1 and 32, grainier), or off for the reflection probes and the sky alone. The
+/// costliest pass in the wet where a road fills the view.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Reflections {
     #[default]

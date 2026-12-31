@@ -1,6 +1,6 @@
 """handling.py: handling manoeuvres on a flat pad, per car and physics, through the Rust autopilot.
 
-  python3 -I -B harness/handling.py --out DIR [--physics ngp,experimental,experimental-brush]
+  python3 -I -B harness/handling.py --out DIR [--physics ngp,physical]
       [--cars Ford_Fiesta_Rally2_ngp7,VW_Golf_II_GTI_16V_GrpA_ngp6,Ford_Escort_Mk_II_RS_Grp4_ngp6]
       [--only ramp,step,sine,lift,brake,power] [--speed 80] [--sine-speeds 80,110] [--reactions 0.2,0.4] [--jobs 6]
       [--analyse-only] [--keep-traces] [--material 37] [--bin PATH] [--extra "FLAGS"]
@@ -69,7 +69,7 @@ import dev_env  # noqa: E402,F401  (dev.env: RBR_DATA, RBR_RSF, RBR_NGP_PHYSICS)
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BIN = os.path.join(REPO, "target", "release", "rbr-standalone")
 CARS = "Ford_Fiesta_Rally2_ngp7,VW_Golf_II_GTI_16V_GrpA_ngp6,Ford_Escort_Mk_II_RS_Grp4_ngp6"
-PHYSICS = "ngp,experimental,experimental-brush"
+PHYSICS = "ngp,physical"
 RATE = 0.015  # steering per s of the ramp steer
 SPUN = 60.0  # deg of body sideslip
 SLOW = 3.0  # m/s: under it the sideslip is not counted

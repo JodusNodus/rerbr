@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
-"""Tone operator sweep, offline: the post pass's tone curve on its own, per channel (main's, `viewer --tone channel`)
-against the hue-held shoulder (`viewer --tone hue`, `post.wgsl` `tone_curve`), for the ColorChecker's patches and the
-sRGB primaries and secondaries swept from -4 to +6 stops about the exposure that puts an 18% grey card at `KEY`.
+"""Tone operator sweep, offline: the post pass's tone curve on its own, per channel (`viewer --tone channel`) against
+the hue-held shoulder the game draws with (`viewer --tone hue`, `post.wgsl` `tone_curve`), for the ColorChecker's
+patches and the sRGB primaries and secondaries swept from -4 to +6 stops about the exposure that puts an 18% grey card
+at `KEY`.
 
     python3 -I scripts/tone-sweep.py [--stops FROM TO] [--patches NAME ...] [--chroma MIN]
 
 Prints, per patch and operator, the Oklab hue (degrees) against exposure relative to the patch's hue at 0 stops, in the
 steps where its Oklab chroma is over MIN (0.05: a colour, not a near white), then each operator's largest rotation from
-0 to +3 and to +5 stops (past +3 the hue-held operator whitens its brightest colours, `HUE_FADE`), and a red lamp (R 1, G 0.03, B 0.01) at 1 to 64 times white. Oklab's hue is exactly exposure-invariant
-(scaling LMS scales its cube roots), so a pure exposure change shows 0. The operators mirror post.wgsl's constants by
-hand (`TONE_*`, `VIBRANCE`, `HUE_*`, `post::SATURATION`): change both together.
+0 to +3 and to +5 stops (past +3 the hue-held operator whitens its brightest colours, `HUE_FADE`), and a red lamp
+(R 1, G 0.03, B 0.01) at 1 to 64 times white. Oklab's hue is exactly exposure-invariant (scaling LMS scales its cube
+roots), so a pure exposure change shows 0. The operators mirror post.wgsl's constants by hand (`TONE_*`,
+`VIBRANCE`, `HUE_*`, `post::SATURATION`): change both together.
 """
 import argparse
 import re

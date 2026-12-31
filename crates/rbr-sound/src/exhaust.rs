@@ -8,7 +8,7 @@
 //! update (0x4b0940). A rising engine speed ends the run. Each kind has one voice: a new pop stops the last.
 //!
 //! Ours: a turbo car's anti-lag ([`AntiLag`]), one short burst of pops with now and then a bang each time the throttle
-//! is lifted at speed, as a misfire gives only now and then. Under an engine model (ReRBR experimental physics)
+//! is lifted at speed, as a misfire gives only now and then. Under an engine model (Physical)
 //! the record says while the model's anti-lag runs (`Engine::anti_lag`); from its first run on, the burst
 //! plays each time that starts, and only then, so a car has one source of pops.
 
@@ -28,17 +28,16 @@ const ALS_RPM: f32 = 3500.0;
 const END_RPM: f32 = 2500.0;
 const EXHAUST_ONE_IN: u32 = 6;
 const BANG_ONE_IN: u32 = 16;
-/// The burst, on a lift as while an engine model's anti-lag runs: a random length in `BURST` s (real rally anti-lag
-/// pops for a median 0.5 s per lift), its pops a random gap in `GAP` apart. Real gaps run 0.045-0.3 s (10th to 90th
-/// percentile; onsets in two videos, a Polo GTI R5 from the roadside and a Hyundai i20 Rally2 on board;
-/// `notes/sound.md`); ours are sparser, for listening comfort (user, 2026-11-07). The lift's own burst was denser and
-/// quieter (0.35-0.9 s of pops 0.03-0.12 s apart at 0.45) until 2026-12-07 (user: too much crackling, the cracks not
-/// loud enough).
+/// The burst, on a lift as while an engine model's anti-lag runs: a random length in `BURST` s, its pops a random gap in
+/// `GAP` apart. Real ones: a Polo GTI R5 from the roadside (youtube Uv0AmwP-gSA, 36 bursts) pops for a median 0.48 s at
+/// 7.3 a second, a Hyundai i20 Rally2 on board (youtube azDl6hZIk3g, 30 bursts) for 0.55 s at 5.8, with gaps of 0.045 to
+/// 0.3 s (10th to 90th percentile). Ours are sparser, by ear: a denser and quieter burst crackles too much, and its
+/// cracks are not loud enough.
 const BURST: (f32, f32) = (0.3, 0.7);
 const GAP: (f32, f32) = (0.1, 0.35);
-/// The pops' pitch spread, and their gain against the misfire pops'. 2.5 matched real bangs' level over the rest of
-/// the sound (about 10 dB in the chase view, 7-8 in the car; `notes/sound.md`) but was too much to listen to (user,
-/// 2026-11-07).
+/// The pops' pitch spread, and their gain against the misfire pops', by ear. 2.5 gives them real bangs' level over the
+/// rest of the sound (about 10 dB in the chase view and 7 to 8 in the car; the two videos have 11 and 5.9), which is too
+/// much to listen to.
 const ALS_PITCH: (f32, f32) = (0.9, 1.1);
 const ALS_GAIN: f32 = 1.6;
 
@@ -394,11 +393,11 @@ mod tests {
         run(&mut e, &at(1.0, false), 10);
         let (n, model) = run(&mut e, &at(0.0, true), 286);
         assert!((1..=8).contains(&n) && model == n, "{n} {model}");
-        // It stops when the model's anti-lag does, and a lift no longer crackles on its own.
+        // It stops when the model's anti-lag does, and a lift does not crackle on its own.
         assert_eq!(run(&mut e, &at(0.0, false), 50), (0, 0));
         run(&mut e, &at(1.0, false), 10);
         assert_eq!(run(&mut e, &at(0.0, false), 200), (0, 0));
-        // A misfire still pops as before.
+        // A misfire still pops.
         assert_eq!(run(&mut e, &car(6000.0 / RPM_PER_RAD_S, 0.5), 1), (1, 0));
     }
 

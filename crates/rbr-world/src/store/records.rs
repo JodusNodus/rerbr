@@ -1,4 +1,4 @@
-//! The definition walk's records (`notes/physics.md` "Store seam", slice C4): each object the physics files, the
+//! The definition walk's records (`notes/physics.md` "Store seam"): each object the physics files, the
 //! setups and the options are built in, as a word record in the original's layout, keyed by its allocation address
 //! (the boot heap hands the addresses out in the original's order, so they are the original's and serve as ids).
 //! The walk and the definitions' constructors write them through [`Words`], with no memory around them: an access

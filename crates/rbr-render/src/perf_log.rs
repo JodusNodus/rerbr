@@ -12,8 +12,7 @@
 //! running behind the CPU shows its passes earlier than they ran; a pass is never shorter or longer than it was.
 //!
 //! Off, a [`span`] is a load of [`ON`] and a branch, and no query set exists. On, a span takes two clock reads and a
-//! lock held for a push. Measured (offscreen frames with the log off and on, 45O with `--enhance all`, radv): +0.08 ms of CPU a
-//! frame at the median over seven runs, +0.23 ms at the worst (`notes/renderer.md`, "Performance log").
+//! lock held for a push: under 0.1 ms of CPU a frame at the median.
 
 use std::cell::Cell;
 use std::collections::VecDeque;

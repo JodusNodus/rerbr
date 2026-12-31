@@ -95,7 +95,7 @@ pub const AIR_TEMP: f32 = 20.0;
 /// The road's over the air's where none is given, °C.
 pub const ROAD_OVER_AIR: f32 = rerbr_tyre_model::tread::ROAD_OVER_AIR as f32;
 
-/// The race the boot loads (lead decision 3a: a typed race configuration its caller fills, from a drive's `.auto` or
+/// The race the boot loads (a typed race configuration its caller fills, from a drive's `.auto` or
 /// the launcher): `IRBRGame::StartGame`'s map, car and tyre, and the settings the game takes from its menus.
 #[derive(Clone, Debug)]
 pub struct Race {
@@ -127,7 +127,7 @@ pub struct Race {
     pub championship: Option<ChampionshipOptions>,
     /// A rally school lesson (flow mode 7): the flow's `+0xca4`. None outside the school.
     pub lesson: Option<Lesson>,
-    /// A circuit session (`--laps`, `notes/session.md`): how it ends. None outside one.
+    /// A circuit session (`--laps`, `notes/gameplay.md` "Sessions and circuits"): how it ends. None outside one.
     pub laps: Option<EndRule>,
     /// `QueryPerformanceFrequency` (Wine's in the reference runs).
     pub frequency: u64,
@@ -777,7 +777,8 @@ fn build_with(data: &Data, stage_name: &str, app_state: u32, race: &Race, with_c
     if !stage_files::name(stage_name).eq_ignore_ascii_case(&race.weather.stage()) {
         return Err(format!("the race's weather loads {}, not {stage_name}", race.weather.stage()));
     }
-    // The game thread loads at PC=24 (`notes/ngp.md`, "x87 precision"), NGP's race steps on its own thread aside.
+    // The game thread loads at PC=24 (`notes/physics.md` "x87 and float rules"), NGP's race steps on its own thread
+    // aside.
     rbr_physics::fpu::set_precision(rbr_physics::fpu::Precision::Pc24);
     let pages = Pages::default();
     // The boot's memory is routed to its store (`store::boot_store`) from the lowest fixed-address block (the

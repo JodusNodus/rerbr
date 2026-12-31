@@ -4,8 +4,8 @@
 //! block) and DXT3 (BC2, 16 bytes per block); community stages add DXT5 and 32-bit RGBA. The header is the standard 124-byte block after the
 //! `DDS ` magic, with no DX10 extension. Mip levels follow the header from the largest down, each
 //! level stored row by row with no padding. Retail: 3,485 files, all DXT1 or DXT3, four mip levels,
-//! at most 2048 pixels wide, dimensions multiples of four (`all_retail_dds_parse`). Layout:
-//! `notes/formats.md` "Textures and sprites". Community car models (RSF's) also use DXT5 (BC3, interpolated alpha, 16 bytes per block).
+//! at most 2048 pixels wide, dimensions multiples of four (`all_retail_dds_parse`). Community car models (RSF's) also use
+//! DXT5 (BC3, interpolated alpha, 16 bytes per block), and 24- and 32-bit RGB with one level ([`to_rgba8`], [`with_mips`]).
 //! A DX10 header (FourCC `DX10` and a 20-byte extension) is read for BC1, BC2, BC3 and BC7 (converted BeamNG levels).
 
 use crate::le::u32_of;

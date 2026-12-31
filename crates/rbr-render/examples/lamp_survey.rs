@@ -7,7 +7,7 @@
 //! part whose texels at its triangles' centres are not red; a pale red that the glow drives to white passes), `dim`
 //! (glowing texels under a quarter bright), `same-place` (two lamps of a kind at one point), `bare` (a lit lamp with
 //! no glowing part within 0.25 m: the game shows it by its flare alone, which we do not draw), `wrong-way` (a lamp
-//! whose kind faces the other way: a forward lamp on a tail record). Night drives at Gabiria (2026-11-19) confirmed
+//! whose kind faces the other way: a forward lamp on a tail record). Night drives at Gabiria confirmed
 //! `no-glow`, `bare` and `wrong-way`; `white` missed the pale tails the glow saturates (Fiesta Rally3, Celica ST185).
 
 use glam::Vec3;

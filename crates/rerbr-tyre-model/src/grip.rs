@@ -108,12 +108,15 @@ pub struct Reference {
 }
 
 /// The factor on a ground's grip at its loose layer's depth, linear between the two depths (m) and held past them.
-/// Gravel: NGP's loosest gravel (30 mm) is 3 % under the firm one its Finland stands on (15 mm), the six dry gravel
-/// rallies' braking falls 5 to 14 % from Finland's; with this the loosest is 7 % under it, no more, to keep the stages
-/// near their authors' design (user decision 2026-11-11, `notes/tyre-evidence.md`).
+/// Gravel: NGP's loosest gravel (30 mm) is 3 % under the firm one its Finland stands on (15 mm). WRC crews' saturated
+/// braking on Estonia, Portugal, Sardegna, the Acropolis and the Safari of 2021 is 5 to 14 % under Finland's (live
+/// telemetry, `harness/rally_wot.py slip`), and CRREL's car held 0.68-0.74 on a scraped line against 0.56-0.59 on the
+/// ridge of stones beside it (TR-10-11, Fig. 13). With this the loosest is 7 % under the firm one, no more, to keep the
+/// stages near their authors' design (user decision).
 /// Dirt: packed earth holds near gravel's level and loose earth about two thirds of it (0.80-1.10 against 0.45-0.75;
-/// `notes/tyre-realism.md`), where NGP's Dirt_Soft (20 mm) is 0.90 of its Dirt_Hard (9 mm). Snow: the crews' levels
-/// are packed snow's, and tyres lose about a third on loose snow; NGP's deep snow (30 mm) is 0.96-0.98 of its shallow.
+/// `data/tyre-ranges.csv`), where NGP's Dirt_Soft (20 mm) is 0.90 of its Dirt_Hard (9 mm). Snow: the crews' levels
+/// are packed snow's, and road tyres lose 17-45 % on loose snow over packed (CRREL, `tr0713`); NGP's deep snow (30 mm)
+/// is 0.96-0.98 of its shallow.
 pub const GRAVEL_DEPTH_LEVEL: [(f64, f64); 2] = [(0.015, 1.0), (0.030, 0.96)];
 pub const DIRT_DEPTH_LEVEL: [(f64, f64); 2] = [(0.009, 1.0), (0.020, 0.80)];
 pub const SNOW_DEPTH_LEVEL: [(f64, f64); 2] = [(0.013, 1.0), (0.030, 0.92)];
@@ -124,16 +127,17 @@ fn depth_level([(d0, l0), (d1, l1)]: [(f64, f64); 2], depth: f64) -> f64 {
 
 /// Gravel's level at damp over NGP's: NGP's damp gravel materials (WaterFactor 0.25) carry the dry friction × 0.925
 /// (every `Gravel_*` id), and this takes that loss back out, so damp gravel grips as dry; wet keeps NGP's × 0.845-0.8525.
-/// A user decision (2026-11-09) on this evidence: the one gravel road measured dry and sprinkled skids locked at 1.06-1.18
-/// of dry (Moyer 1933), nothing measures a damp gravel loss, and wet ordinary gravel roads hold 0.76-0.90 of dry
-/// (González 2015, Paige-Green).
+/// A user decision on this evidence: the one gravel road measured dry and sprinkled skids locked at 1.06-1.18 of dry
+/// and holds 0.97-0.98 of it sideways (Moyer 1933), nothing measures a damp gravel loss, and wet ordinary gravel roads
+/// hold 0.76-0.90 of dry (González 2015, Paige-Green), a silty one saturated 0.70 (`buck-coutermarsh-shoop-2010`).
 pub const GRAVEL_DAMP_LEVEL: f64 = 1.0 / 0.925;
 
 /// The loose layer's depth, m, that heaps up whole ahead of a locked wheel: the published locked stops were on 5 cm of
-/// crushed limestone (NHTSA). A thinner one leaves less to heap up, linear to none (two points: those cars at 1.25-1.30 of
-/// an ABS stop and Finland's road at 1.07-1.14; `notes/tyre-evidence.md`, "Straight braking"). Between them there is only
-/// pea stone, about 25 mm deep, and it does not settle a steeper rise: its locked wheel's side force asks for a gain of
-/// 1.09-1.17 (`loose`'s test at that tyre's levels), its one lock straight ahead for 1.31.
+/// crushed limestone (NHTSA DOT HS 808 875). A thinner one leaves less to heap up, linear to none (two points: those
+/// cars at 1.25-1.30 of an ABS stop, and WRC cars on Finland 2021's road at 1.07-1.14 past half slip, live telemetry,
+/// `harness/rally_wot.py slip`). Between them there is only pea stone, about 25 mm deep, and it does not settle a
+/// steeper rise: its locked wheel's side force asks for a gain of 1.09-1.17 (`loose`'s test at that tyre's levels), its
+/// one lock straight ahead for 1.31.
 pub const HEAP_DEPTH: f64 = 0.05;
 
 impl Ground {

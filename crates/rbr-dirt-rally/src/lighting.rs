@@ -2,7 +2,7 @@
 //! effect in `postprocess/effects.xml` (`t~<location>~<area>~day`): the grade, the sun's tint, and from the haze the
 //! area's own weathers. The haze's amount and colour are the renderer's, by the weather and the country's climate. Which
 //! variant a DiRT Rally event runs is not on disk, so the `day` one stands for the stage; our weather rows still
-//! draw wet and overcast on top. Constants are calibrated against gameplay frames (`notes/dirt-rally.md`).
+//! draw wet and overcast on top. Constants are calibrated against frames of the games' play.
 use crate::binxml::{self, Element};
 use crate::install::Route;
 use std::fmt::Write;

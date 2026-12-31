@@ -1,7 +1,7 @@
 //! Reader for `.mat` surface-material grids.
 //!
-//! Layout (little-endian, from `notes/formats.md` "Stage files" and the
-//! loaders `FUN_0046a460` / `FUN_0046a290` in the official 1.02 exe):
+//! Layout (little-endian, from the loaders `FUN_0046a460` / `FUN_0046a290` in
+//! the official 1.02 exe):
 //!
 //! ```text
 //! u32 entry_count
@@ -24,7 +24,7 @@
 //!
 //! Bytes after the last entry are kept in [`MatFile::tail`]: the loader reads
 //! the entries by their count and never looks past them. Community stages
-//! append a `CMAP` block there (`notes/formats.md` "RSF stages"). All length
+//! append a `CMAP` block there. All length
 //! checks are bounds-checked; counts are never used for unchecked allocation.
 
 use crate::le::{self, Reader, Truncated};
@@ -37,7 +37,7 @@ use std::fmt::{self, Display, Formatter};
 /// (`0x520190`) keeps the width byte and the cell pointer per run, and the
 /// sampler (`0x520010`) reads `cells[clamp(floor(width * a))]` for the
 /// barycentric-weighted `a` the collision queries pass (`0x4fe810` and
-/// friends) — the first 16 bytes only, since the built height byte is 0
+/// friends): the first 16 bytes only, since the built height byte is 0
 /// and the second float argument is never read. The id indexes the exe's
 /// surface table at `0x7caf38` (`value = 88 * id + 3`; see
 /// `notes/formats.md` "Collision"). The height byte is written but never consumed

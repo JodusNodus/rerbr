@@ -1,6 +1,6 @@
 //! An NGP car pack read in place: the physics pack and the model the game loads it with.
 //!
-//! What RSF does when a car is chosen (notes/formats.md "RSF cars"): it copies the car's physics pack
+//! What RSF does when a car is chosen (`notes/formats.md` "RSF cars"): it copies the car's physics pack
 //! (`rsfdata/cars/<pack>/`, NGP keys in the retail `.lsp` layout) into one slot's physics folder (`Physics/s_i2003/`
 //! for slot 5) and rewrites that slot's `[CarNN]` in `Cars/Cars.ini` to the car's model folder (`Cars/<model>/`, the
 //! retail model layout). The game then loads the slot as a retail car. We read the pack and the model in place
@@ -238,15 +238,15 @@ pub enum Skin {
     Dir(PathBuf),
 }
 
-/// Whether `bytes` start like an RSF-protected file (`01 a0 00 00`, `.ini`s `01 a1 00 00`; lead survey of the RSF
-/// stages). We never decrypt them: a car with one is unloadable.
+/// Whether `bytes` start like an RSF-protected file (`01 a0 00 00`, `.ini`s `01 a1 00 00`). We never decrypt them: a car
+/// with one is unloadable.
 pub fn encrypted(bytes: &[u8]) -> bool {
     matches!(bytes.get(..4), Some([0x01, 0xa0 | 0xa1, 0, 0]))
 }
 
 /// A car the launcher resolved: `--car-pack DIR --car-model PATH [--car-bank PATH] [--car-key KEY]` or
-/// `--car-spec FILE --car-model PATH [--car-bank PATH] [--car-key KEY]` (a car spec in place of the pack;
-/// `notes/car-model.md` step 3), parsed and checked once here and shared by the viewer, `rbr-standalone` and
+/// `--car-spec FILE --car-model PATH [--car-bank PATH] [--car-key KEY]` (a car spec in place of the pack,
+/// `notes/car-model.md`), parsed and checked once here and shared by the viewer, `rbr-standalone` and
 /// `rbr-sound` (each binary forwards its unknown flags here and calls [`Flags::check`]).
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct Flags {

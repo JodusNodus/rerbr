@@ -29,7 +29,8 @@ pub struct Vec3 {
 
 /// Ours: the two words of a closed drive line's first record (`DriveLineRecord::unknown_u16`, "LOOP"). The loader keeps
 /// them as the entry's tag word, which nothing in the original reads. A line marked so is a circuit's: its last record
-/// repeats the first (position and tangent), and NGP's search wraps there (`notes/session.md`).
+/// repeats the first (position and tangent), and NGP's search wraps there (`notes/gameplay.md` "Sessions and
+/// circuits").
 pub const CLOSED_LINE_WORDS: [u16; 2] = [0x4c4f, 0x4f50];
 
 /// One record from kind `0x14`. The loader (`E09_LoadDriveLine`,
@@ -69,16 +70,18 @@ pub enum CollisionShape {
 }
 
 /// A triangle-like record. The loader reads three words but stores only each
-/// word's low byte in its runtime record; the words are kept here verbatim.
+/// word's low byte in its runtime record; the words are kept here verbatim. The
+/// tag is the face's material in the collision grid: `0x00` in retail, `0xff` on
+/// spectators.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CollisionFace {
     pub tag: u8,
     pub indices: [u32; 3],
 }
 
-/// One placement record after the per-mesh geometry. `interactive_id` and
-/// `values` are preserved without assigning meanings not established by the
-/// loader at `0x46e300`.
+/// One placement record after the per-mesh geometry. `interactive_id` names the
+/// `.lbs` `(1, 6)` instance drawn for it, by that instance's first word; `values` is
+/// the orientation, a quaternion x, y, z, w.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CollisionObject {
     pub interactive_id: u32,
@@ -92,7 +95,8 @@ pub struct CollisionObject {
 pub struct CollisionMesh {
     /// NUL-terminated string bytes, excluding the terminator.
     pub name: Vec<u8>,
-    /// Raw loader `kind`; the game maps several values to `CSigStuff` types.
+    /// Raw loader `kind`: 0 static, 1 cone, 2 block, 3 sign, 6 banner, 7 log, 8 log pole, 9 fence bar, 10 fence
+    /// pole. The game maps several to `CSigStuff` types ([`Self::game_object_type`]).
     pub kind: u32,
     /// Byte stored at mesh `+0x30` by `FUN_0046e300`. No consumer of it is
     /// traced in the loader; retail values match the `.col` surface-id

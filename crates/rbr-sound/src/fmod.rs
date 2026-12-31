@@ -68,7 +68,7 @@ pub const MIX: f32 = 1.0;
 /// the most a bank is raised or lowered (30 dB). The 57 RSF banks measure -36 to -1 dB in the car and -31 to +1 dB
 /// outside by plain RMS (the Fiesta Rally2's -28 dB, the 208 R2's +1 dB), so one car could be all engine and the next
 /// all tyres. The targets are the RSF banks' median when they were matched by RMS to the retail engine on the same
-/// drive (tanner under NGP); by the ear's weighting those lay 10 dB apart in the car (`notes/sound.md`).
+/// drive (tanner under NGP); by the ear's weighting those lay 10 dB apart in the car.
 const LOUDNESS: [f32; 2] = [0.151, 0.216];
 const MAX_TRIM: f32 = 32.0;
 const KMH_PER_MS: f32 = 3.6;
@@ -140,7 +140,7 @@ const MODEL_POP: f32 = 0.95;
 /// An engine recording that plays only off the throttle carries its own crackle when its level in 5 ms frames stands
 /// this many dB over its median at the 95th percentile (ours: the steady overrun recordings of the Fiesta Rally2, Fiesta
 /// R5, Fabia R5 and 208 R2 banks give 2.8 to 4.6 dB, the crackling ones of the Focus Mk II WRC, i20 WRC 2021, Impreza
-/// WRC S9 and Escort Cosworth banks 6.2 to 21; `notes/sound.md`).
+/// WRC S9 and Escort Cosworth banks 6.2 to 21).
 const CRACKLE_SPREAD: f32 = 6.0;
 /// NGP's speeds under this (km/h) are 0 (`0x10147118`).
 const STILL_KMH: f32 = 1.0;

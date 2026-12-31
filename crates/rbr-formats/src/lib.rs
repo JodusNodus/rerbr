@@ -1,46 +1,46 @@
-//! Readers for Richard Burns Rally (2004) data file formats.
-//!
-//! The game's `.rbz` archives are plain ZIP files (stored + deflate), read by
-//! the game through a statically linked minizip `unzip.c`. See
-//! `notes/formats.md` "Archives".
+//! Readers for Richard Burns Rally (2004) data file formats, and those of its community's tools and the RSF install.
+//! Each module's header shows its layout; `notes/formats.md` has what spans several files.
 //!
 //! What every reader is made of, here and in the other crates: `le` (little-endian reads that cannot panic), `ini`
-//! and `rbz` (an archive's entry).
+//! and `rbz` (an archive's entry). `data` finds a file over the install, the patch and our own base (`embedded`).
 //!
-//! Car data: `Cars/Cars.ini` (`cars`), the car `.ini` format (`ini`) and its part sections and
-//! materials (`car_parts`). See `notes/formats.md` "Cars". Car models (`Cars/<CAR>/<car>.sgc`): `sgc`, see
-//! `notes/formats.md` "Car models"; CHELALIC archives and repair data are also covered.
+//! Car data: `Cars/Cars.ini` (`cars`), the car `.ini` format (`ini`), its part sections and
+//! materials (`car_parts`), the model (`Cars/<CAR>/<car>.sgc`, `sgc`), the repair tree (`repair`), our moving needles
+//! (`car_gauges`), an NGP pack and its model (`car_pack`) and its headline specs (`car_specs`). `dat` reads the
+//! CHELALIC archives.
+//!
+//! Physics scripts: `lsp` parses them, `lsp_keys`, `lsp_keys_ngp` and `lsp_tables` say what a key is, `prime_lsp` and
+//! `world` hold what a run without game files needs of them. `ngp` reads the constants of the player's `NGP.dll`.
 //!
 //! Stage readers cover `.mat` material grids, `.fnc` fence groups and texture
 //! tables, `.trk` driveline/collision chunks, `.col` collision trees, and
 //! `.dls` AnimData tables. `markers` reads the stage's start, split, finish and
 //! pace-note keys from the `Driveline` set of the `.dls`. Unknown fields remain
-//! raw where the loader does not establish their meaning; see
-//! `notes/formats.md` "Stage files", `notes/formats.md` "Collision" and
-//! `notes/formats.md` "Markers".
+//! raw where the loader does not establish their meaning.
 //!
 //! Stage geometry `lbs` reads the same chunk framing and parses the render
-//! geometry and object lanes; see `notes/formats.md` "Stage geometry". `stage_textures` maps a stage's
-//! texture names to archive paths (`TextureFilenameMap.dat`), and `dds` reads the block-compressed
-//! textures inside those archives (`notes/formats.md` "Textures and sprites").
+//! geometry and object lanes. `stage_textures` maps a stage's
+//! texture names to archive paths (`TextureFilenameMap.dat`), and `dds` reads the
+//! textures inside those archives.
 //!
 //! Animated scenery: `sgs` reads the `SGS` character models (same 3DS Max
 //! export framing as `sgc`, with skinned meshes and a LocoMotion node table)
-//! and `sga` the `SGA` controller bindings; see `notes/formats.md` "Characters". `lua` parses the character scripts that load
-//! and drive them (`notes/renderer.md` "Characters").
+//! and `sga` the `SGA` controller bindings. `lua` parses the character scripts that load
+//! and drive them (`notes/renderer.md` "Characters"), which `scripts` finds.
 //!
-//! Sound: `audio` reads `Root/audio.dat` (`notes/formats.md` "Audio"). `fmod` reads the FMOD Studio banks of car packs
-//! (`AudioFMOD/<name>.bank`): their recordings and their events' parameter sheets (`notes/formats.md` "Audio").
+//! Sound: `audio` reads `Root/audio.dat`. `fmod` reads the FMOD Studio banks of car packs
+//! (`AudioFMOD/<name>.bank`): their recordings and their events' parameter sheets; `fmod_ini` the player's volumes for
+//! them. `pacenote` reads the Pacenote plugin's voices and note files.
 //!
 //! `stage_files` finds a stage's files, retail (`Maps/track-54_E.*`) or in a folder of its own; `rsf` reads the
-//! RallySimFans stage folders (`notes/formats.md` "RSF stages").
+//! RallySimFans stage folders, cars and settings. `rbrhud` reads RBRHUD's cockpit dials.
 //!
-//! `times` reads `misc/times.ini`, the default reference times of each stage (`notes/formats.md` "Saves and times").
+//! `times` reads `misc/times.ini`, the default reference times of each stage. `ai_ini` reads the championship's drivers
+//! and tables.
 //!
 //! `ghost` reads and writes the ghost car files (`.gho`, `.ghc`); see `notes/renderer.md`.
 //!
-//! `arp` reads the rally-school animated replays (`.arp`) and samples the demonstration car; see
-//! `notes/formats.md` "Animated replay".
+//! `arp` reads the rally-school animated replays (`.arp`) and samples the demonstration car.
 //!
 //! `bnk` reads the menu graphics bank (`Generic/PC_Generic_<width>.bnk`): its texture pages and sprites, the stage
 //! pictures among them.
@@ -55,7 +55,7 @@
 //! and the 1.02 patch (and the patch's self-extracting `.exe`).
 //!
 //! `saves` reads and writes the game's own save files: the encrypted profile (`pf<name>.rbr`) with the championship
-//! season inside it, and the records table (`pfresult.rst`); see `notes/formats.md` "Saves and times".
+//! season inside it, and the records table (`pfresult.rst`).
 
 #[cfg(test)]
 #[global_allocator]

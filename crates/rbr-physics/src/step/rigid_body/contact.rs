@@ -62,7 +62,7 @@ struct ContactCalls<'a> {
 impl BodyCalls for ContactCalls<'_> {
     /// Slot 80 `(frame point*, out*)`: the response through the kind dispatch.
     fn response(&mut self, point: Vec4) -> Vec4 {
-        // The fourth lane is `RESIDUE`: nothing reads it (NaN-fill verdict, notes/physics.md).
+        // The fourth lane is `RESIDUE`: nothing reads it (`notes/physics.md` "Stack residue").
         let (velocity, w) =
             crate::step::entities::dispatch::response(self.host, &mut self.mem, self.this, self.scratch - 0xc, point);
         velocity.extend(w.unwrap_or(f32::from_bits(crate::step::RESIDUE)))

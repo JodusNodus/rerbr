@@ -4,8 +4,8 @@ use rbr_gameplay::format::{Format, FormatEnd, StepView};
 
 use crate::{Course, EndRule, LapTiming, TimingEvent};
 
-/// A circuit session's rules for the stage loop. The course's line must be closed (`notes/session.md`), so the
-/// car's distance wraps at the lap line.
+/// A circuit session's rules for the stage loop. The course's line must be closed (`notes/gameplay.md` "Sessions and
+/// circuits"), so the car's distance wraps at the lap line.
 #[derive(Debug, Clone)]
 pub struct LapRules {
     timing: LapTiming,

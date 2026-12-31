@@ -1,32 +1,27 @@
 # Importing the disc
 
-For players with the Richard Burns Rally DVD and no install. The launcher's **Import disc image…** (Settings ›
-General, or the first start's page) reads the disc image and copies what ReRBR uses into your files'
-folder once. This includes stages, cars, rally school maps and speech (`audio.dat`), HUD and stage pictures
-and other content. Driving and menu sounds come with ReRBR. The image is only read and can go
-afterwards. It becomes a source in the list, like an RBR or RallySimFans install. NGP is not on the disc:
-Settings › General › Physics downloads NGP 7.4.778 for you. The retail cars need it.
+If you have the Richard Burns Rally DVD and no installed game, ReRBR can take the stages, the cars and the rally school from
+the disc's image.
+
+1. Choose the `.iso` with **Import disc image…** in Settings > General, or on the first start's page about the game. You can
+   also drop it, or the disc's folder, on the launcher.
+2. ReRBR copies what it uses, about 2.6 GB, into your files' folder. Nothing on the disc is installed or run.
+3. The disc is then in the list of games in Settings > General, like an installed one. The image is no longer needed.
+
+The retail cars drive on NGP 7's physics, which is not on the disc. Settings > General > Physics downloads it.
+
+An error or Cancel changes nothing, and an earlier import stays as it was. Importing an image of the same name again
+replaces its copy.
+
+## Which discs work
+
+The DVD with English, French and German works. Other DVD editions are not tested. A CD edition, with the game on several
+discs, cannot be imported.
 
 ## On the command line
 
 ```sh
-rerbr --import-disc ~/Downloads/"Richard Burns Rally.iso"
+rerbr --import-disc "Richard Burns Rally.iso"
 ```
 
-It prints its steps, writes `<your files>/sources/Richard Burns Rally/` and adds it to the sources
-(`<your files>/sources.ini`).
-
-## What it does
-
-The image is read as it is (ISO 9660, the installer's InstallShield cabinets, no patch): nothing is installed and
-nothing on the disc runs. It copies the installer's `Root` files (but its programs and the retail `physics.rbz`) and
-its content groups (`Maps`, `Cars`, `Generic`, `SGA`, `SGS`, `Textures`, `PixelShaders`, `VertexShaders`,
-`sescenes`), laid out as an installed game: about 2.6 GB. It first checks a few known files and stops before writing
-when the image is not the game.
-
-The work happens in a temporary folder beside the import, which takes its place at the end. After an error or Cancel
-it is removed, so an earlier import stays as it was. Importing the same image again replaces its copy.
-
-It reads the layout of the English, French and German DVD; other DVD editions may differ. CD editions (the cabinets
-split over several discs) are refused. Only the InstallShield cabinet versions of this disc
-(6 and later) are read.
+The copy goes into `sources/Richard Burns Rally/` in your files' folder, named after the image.

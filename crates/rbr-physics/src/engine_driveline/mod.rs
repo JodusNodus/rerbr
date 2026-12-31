@@ -1,5 +1,5 @@
 //! Engine and driveline: the drive accessors, the drive workers, the stage's drive line and the engine kernels.
-//! `tests/engine_driveline_vectors.rs` checks each port against recorded calls of the original.
+//! `layout` holds the typed views of the game memory.
 
 pub mod axle;
 pub mod brake;

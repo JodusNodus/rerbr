@@ -1,5 +1,5 @@
-//! Dry tarmac at the catalogue's reference size, pressure and temperature. See "Sliding level" in
-//! notes/tyre-catalogue.md. Run with --nocapture to see the absolute levels and the post-peak ratios.
+//! Dry tarmac at the catalogue's reference size, pressure and temperature. Where the types' levels
+//! come from: `data/tyres/SOURCES.md`. Run with --nocapture to see the absolute levels and the post-peak ratios.
 
 use rerbr_tyre_model::catalogue;
 use rerbr_tyre_model::rig::settle;
@@ -32,7 +32,8 @@ fn settled_on(grip: f32, wetness: f32, load: f32, speed: f32, degrees: f32, brak
 }
 
 /// Xia, Lu & Tong (SAE 2020-01-0896), 4.8 kN, 60 km/h, end of the braking sweeps.
-/// Measured |Fy/Fx| bands, read off its figures 3 to 5.
+/// Measured |Fy/Fx| bands, read off its figures 3 to 5. The paper does not say which side of its plots brakes: the
+/// negative one is taken (peak 5.4 kN, 5.65 on the other, where the side force falls up to 0.06 more).
 #[test]
 fn braking_in_a_turn_opposes_the_slide_in_both_directions() {
     for (degrees, band) in [(2.0, 0.10..=0.13), (5.0, 0.25..=0.31), (8.0, 0.42..=0.48)] {
@@ -89,9 +90,10 @@ fn side_peak(wetness: f32, speed: f32) -> (f32, f32) {
     (4..=80).map(|i| i as f32 / 4.0).map(|a| (side(wetness, speed, a), a)).max_by(|a, b| a.0.total_cmp(&b.0)).unwrap()
 }
 
-/// Past the peak a rolling tyre's side force falls and then levels out (`notes/tyre-evidence.md`, "The fall past the side
-/// peak"). Bands: SAE 2006-01-3607 to a GT86's rear axle on track tyres at 10.5°, Richardson's slick at 14° (0.89-0.94, read
-/// to 0.02), a shaved road radial (SAE 2006-01-0559) to WRC crews' whole g at 20° and 30°.
+/// Past the peak a rolling tyre's side force falls and then levels out. It follows the slip angle, not
+/// the sliding speed (SAE 760029). Bands: SAE 2006-01-3607 to a GT86's rear axle on track tyres at 10.5°, Richardson's
+/// slick at 14° (0.89-0.94, read to 0.02), a shaved road radial (SAE 2006-01-0559) to WRC crews' whole g at 20° and
+/// 30°.
 #[test]
 fn side_force_falls_past_the_peak_as_measured() {
     let (peak, angle) = side_peak(0.0, 15.0);

@@ -1,6 +1,7 @@
 //! Playing a BTB stage: a stage of its own, a folder stage (`rbr_formats::stage_files`) named `track-<number>_M` whose
-//! files [`prepare`] writes into a folder of ours (`notes/btb.md` "Playing"). The RSF plugin makes the game load retail
-//! map 41 instead; ReRBR has no file opener to hook, so nothing of map 41 is kept but what [`SKY_MAP`] says.
+//! files [`prepare`] writes into a folder of ours. The RSF plugin makes the game load retail map 41 instead, and swaps the
+//! files under it (`notes/btb.md` "Playing"); ReRBR has no file opener to hook, so nothing of map 41 is kept but what
+//! [`SKY_MAP`] and [`RETAIL`] say.
 
 use crate::classic;
 use crate::track::{Physics, Track};
@@ -11,7 +12,7 @@ use std::path::{Path, PathBuf};
 /// The variant letter of a prepared stage's name: its files are the same whatever the weather, so there is one.
 pub const LETTER: char = 'M';
 /// The retail map whose presentation a BTB stage borrows: the weather rows (and their `TrackSettings.ini` sky sections,
-/// `Season::of_btb`), the particles' wind and the time of day's site. One place to change it. Physics inputs
+/// `Season::of_btb`) and the particles' wind; its place is its own. One place to change it. Physics inputs
 /// (wear, wetness, wet meshes, `.mat` entry) come from the row as for any stage.
 pub const SKY_MAP: u32 = 41;
 /// The stage whose `Maps/` files dress a BTB stage (`SKY_MAP`'s variant [`LETTER`]).
@@ -29,7 +30,7 @@ const EXTENSIONS: [&str; 7] = ["lbs", "dls", "mat", "trk", "col", "fnc", "ini"];
 /// leave it out. A track folder's own fences ([`OWN_FENCES`]) take the `.fnc`'s place.
 const RETAIL: [&str; 2] = ["fnc", "ini"];
 /// A track folder's own `.fnc` (ours: the track maker's rally tapes and nets), prepared in place of map 41's. No other
-/// BTB stage carries one (none of the 108 installed BTB folders, nor the RSF install's `RX_CONTENT/Tracks`, 6 Dec).
+/// BTB stage carries one (none of an RSF install's 108 folders).
 pub const OWN_FENCES: &str = "track-1_M.fnc";
 
 /// The stage name of the BTB stage `number` prepared in `out`: `<out>/track-<number>_M`.

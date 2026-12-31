@@ -145,14 +145,14 @@ impl layout::GroundCalls for Ground<'_> {
 
     fn ray_blocks_init(&mut self) {
         // The array constructor of the probe's eight ray objects, each counted as the run it was. The words it seeds
-        // are read by nothing (NaN-fill verdict, notes/physics.md): the collect overwrites the records it hands out.
+        // are read by nothing (`notes/physics.md` "Stack residue"): the collect overwrites the records it hands out.
         for _ in 0..8 {
             self.host.ran_direct();
         }
     }
 
     fn ray_blocks_fini(&mut self) {
-        // The array destructor's clears: counted only (NaN-fill verdict, notes/physics.md).
+        // The array destructor's clears: counted only (`notes/physics.md` "Stack residue").
         for _ in 0..8 {
             self.host.ran_direct();
         }
@@ -195,7 +195,8 @@ impl layout::GroundCalls for Ground<'_> {
 
     fn cast_ray(&mut self, a: Vec3, b: Vec3) -> (u32, [u32; 16]) {
         self.host.ran_direct();
-        // The start's lane w is `RESIDUE` (NaN-fill verdict, notes/physics.md); the hit goes to the binding's hit scratch and comes back as words.
+        // The start's lane w is `RESIDUE` (`notes/physics.md` "Stack residue"); the hit goes to the binding's hit
+        // scratch and comes back as words.
         let a = a.extend(f32::from_bits(crate::step::RESIDUE));
         let mut edges = EdgeDirect { host: self.host, mem: self.mem.clone() };
         let hits = self.hits.as_mut().expect("the probe collected its entities before its casts");
@@ -276,7 +277,7 @@ pub(super) fn wheel_step_at(host: &dyn Host, mem: &mut Mem, wheel: u32, dt: f32)
 
 /// Whether a call into the held tyre or strut runs direct (`held`), counted as a run ([`Host::ran_direct`]): the
 /// getters' bindings read their object's image words only (`TyreTail_Get10`, `TyreTail_Get14`, `CBase::GetName`), and
-/// the wheel reads none of the words the host call leaves on the stack (`notes/physics.md` "Store seam").
+/// the wheel reads none of the words the host call leaves on the stack (`notes/physics.md` "Stack residue").
 /// The step runs the player's car, whose state it holds: a wheel of anything else is not stepped.
 const HELD: &str = "the wheel step holds the car's state";
 
@@ -351,7 +352,7 @@ struct WalkVec<'a> {
 
 impl FrameWalk for WalkVec<'_> {
     fn walk_vector(&mut self, entity: u32, a: Vec3, b: u32) -> Vec3 {
-        // Lane 3 is RESIDUE (NaN-fill verdict, notes/physics.md); only lanes 0-2 of the result are read.
+        // Lane 3 is RESIDUE (`notes/physics.md` "Stack residue"); only lanes 0-2 of the result are read.
         let w = f32::from_bits(crate::step::RESIDUE);
         let row = Vec4 { x: a.x, y: a.y, z: a.z, w };
         let done = crate::step::entities::mb560(self.host, &mut self.mem, entity, row, b, self.scratch + 0x10);

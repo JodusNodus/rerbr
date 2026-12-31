@@ -1,7 +1,7 @@
 """pad_start.py: flat-out standing starts on the flat pad, per car, surface and physics.
 
   python3 -I -B harness/pad_start.py [--cars Ford_Fiesta_Rally2_ngp7] [--surfaces tarmac,gravel]
-      [--physics ngp,experimental] [--slips none,0.05,0.1,0.15,0.2,0.3] [--all] [--jobs 6] [--bin PATH]
+      [--physics ngp,physical] [--slips none,0.05,0.1,0.15,0.2,0.3] [--all] [--jobs 6] [--bin PATH]
 
 Each run is `rbr-standalone --autopilot OUT --boot --stage pad-<surface> --rsf-car CAR --physics P --flat-out
 [--drive-slip K --clutch-help off] --top-speed 80 --steps 26000 --trace-speed`: a flat-out standing start on the
@@ -27,7 +27,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BIN = os.path.join(REPO, "target", "release", "rbr-standalone")
 CARS = "Ford_Fiesta_Rally2_ngp7"
 SURFACES = "tarmac,gravel"
-PHYSICS = "ngp,experimental"
+PHYSICS = "ngp,physical"
 SLIPS = "none,0.05,0.1,0.15,0.2,0.3"
 
 

@@ -22,7 +22,7 @@ added=$(awk '/^\+\+\+ /{file = substr($0, 7); next}
     /^@@ /{split($3, at, /[+,]/); line = at[2]; next}
     /^\+/{print file ":" line++ ": " substr($0, 2)}' <<<"$diff")
 
-rule "A comment states the rule and why it holds; the date goes in the area's note:" \
+rule "A comment states the rule and why it holds; git has the date:" \
     "$(grep -E '(^|[[:space:]])//.*\b20[0-9]{2}-[0-9]{2}-[0-9]{2}\b' <<<"$added")"
 rule "Never branch on an error's text: give the error a type and match on it:" \
     "$(grep -E '(is_err_and\(|Err\((e|err|error)\) if ).*\.(contains|starts_with|ends_with)\(' <<<"$added" | grep -v 'assert')"
@@ -44,6 +44,9 @@ unlisted=$(for all in crates/*/tests/all.rs; do
     done
 done)
 rule "A test file that tests/all.rs does not list never runs: add its mod line there:" "$unlisted"
+
+# A reference to a note or a section that went, a note the guide does not list, a note that became a log.
+scripts/notes-check.py || fail=1
 
 # The generated measurements and version are checkable. Changes in feel, advice and evidence need a reader.
 python3 scripts/physics-docs.py --base "$base" || fail=1

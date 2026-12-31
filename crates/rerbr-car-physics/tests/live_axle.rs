@@ -1,7 +1,7 @@
-//! A live rear axle (`notes/physical-car.md` "Live axle") on a car written by hand, against textbook mechanics: the axle
-//! stays one rigid piece on its links, its springs resist roll by their spacing squared, a Panhard rod's height is its roll
-//! centre, the propeller shaft's torque presses the left wheel down, and links that aim at the anti-squat line hold the
-//! tail up (Gillespie, Fundamentals of Vehicle Dynamics, ch. 2, 7 and 8; Milliken & Milliken, ch. 17).
+//! A live rear axle on a car written by hand, against textbook mechanics: the axle stays one rigid piece on its links, its
+//! springs resist roll by their spacing squared, a Panhard rod's height is its roll centre, the propeller shaft's torque
+//! presses the left wheel down, and links that aim at the anti-squat line hold the tail up (Gillespie, Fundamentals of
+//! Vehicle Dynamics, ch. 2, 7 and 8; Milliken & Milliken, Race Car Vehicle Dynamics, ch. 17).
 
 use crate::common;
 

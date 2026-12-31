@@ -1,11 +1,11 @@
 //! The stage's own lamps (renderer addition, ours; the game has no lights): street lamps, floodlights and flares that a
-//! stage only paints. The night stages (126 Sardian Night, 401 Vinec-Skalsko NIGHT, 466 and 467 Odry snow Night) draw
-//! a sprite of each lamp's light: a white texture whose alpha is the light's shape, a cone under a lamp head
+//! stage only paints. The night stages (126 Sardian Night, 401 Vinec-Skalsko NIGHT, 466 and 467 Odry snow Night) draw a
+//! sprite of each lamp's light: a white texture whose alpha is the light's shape, a cone under a lamp head
 //! (`bulbglo_long`, `spot_long`) or a star about a flare (`flare`). The game draws them alpha-tested, a hard white
 //! shape. Here each sprite is a lamp ([`find`]): at the sprite's brightest point (its texture's peak alpha), pointing
 //! from there along the sprite toward the rest of its light (down a cone; none for a star). At night the lamps light
-//! the stage (`street_sum` in `night.wgsl`), the rain and the particles, and each shows as a bulb
-//! (`stage_lamps_pass`); the sprites, the game's painted beams, are no longer drawn (`Renderer::set_stage_lamps`).
+//! the stage (`street_sum` in `night.wgsl`), the rain and the particles, and each shows as a bulb (`stage_lamps_pass`);
+//! the sprites, the game's painted beams, are not drawn (`Renderer::set_stage_lamps`).
 
 use crate::foliage::test_texels;
 use crate::skylight::LUMA;

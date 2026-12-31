@@ -1,11 +1,10 @@
-//! Our HUD's look (decision 2026-10-17: modern and simple, with every feature of the original; the layout after EA
-//! WRC): the clock at the top left with the gap to the ghost and a passed split under it and the stage's progress
-//! across the top (`top`, `splits`), the frame rate at the top right, the pace card, result panels and the race's
-//! calls in the middle (`centre`, `splits`, `countdown`), the dial at the bottom right (`dial`), the car's status at
-//! the bottom left (`car_status`) and the telemetry the player asked for beside the dial and under the status
-//! (`telemetry`). Shapes and the launcher's font on the menu's dark panels, not the minidash or digidash art: the
-//! figures heavy, their names and units small and dim, colour only where it says something. The pace notes are our
-//! vector icons (`pace_vector`).
+//! Our HUD's look (decided: modern and simple, with every feature of the original; the layout after EA WRC): the clock
+//! at the top left with the gap to the ghost and a passed split under it and the stage's progress across the top
+//! (`top`, `splits`), the frame rate at the top right, the pace card, result panels and the race's calls in the middle
+//! (`centre`, `splits`, `countdown`), the dial at the bottom right (`dial`), the car's status at the bottom left
+//! (`car_status`) and the telemetry the player asked for beside the dial and under the status (`telemetry`). Shapes and
+//! the launcher's font on the menu's dark panels, not the minidash or digidash art: the figures heavy, their names and
+//! units small and dim, colour only where it says something. The pace notes are our vector icons (`pace_vector`).
 
 use crate::fonts::{medium, regular, semibold};
 use egui::{Align2, Color32, FontId, Pos2, Rect, Vec2};

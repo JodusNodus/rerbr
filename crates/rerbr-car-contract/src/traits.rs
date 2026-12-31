@@ -1,11 +1,10 @@
-//! The world–car contract (ours, `notes/physical-car.md` "The world–car contract", slice 1): a car the world
-//! steps and reads, and the world queries the car makes. Plain values, SI, in the game's frame as
-//! [`CarPose`] is (z up — body `+Z` is world up, the car drives along body `-Y`, and a pose's position is
-//! its body-frame origin, its velocity that point's; see [`crate::pose`] for the proved axes and the
+//! The world–car contract's traits: a car the world steps and reads, and the world queries the car makes. Plain values,
+//! SI, in the game's frame as [`CarPose`] is (z up: body `+Z` is world up, the car drives along body `-Y`, and a
+//! pose's position is its body-frame origin, its velocity that point's; see [`crate::pose`] for the proved axes and the
 //! quaternion's sense).
 //!
-//! Only what a car fills or the world reads is here; a field no car fills yet is left out, not stubbed. Contract
-//! item 5 (the body against the world): the car states its collision shape in [`BodyRead`], the world finds the
+//! Only what a car fills or the world reads is here; a field no car fills is left out, not stubbed. For
+//! the body against the world, the car states its collision shape in [`BodyRead`], the world finds the
 //! contacts and resolves them, and the car takes the result through [`CarPhysics::apply_impulse`].
 
 use crate::control::CarControl;

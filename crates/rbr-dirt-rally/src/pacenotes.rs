@@ -6,8 +6,9 @@
 //! side the subcall's (1 left, 2 right). A subcall joined to the next of its side (distance link 12) is the entry of a
 //! corner that tightens: one note, graded by the second angle. What no corner fits goes at the call plus the lead. The
 //! grade is the `angle`, the corner's turn in degrees (the corners the calls name turn 17, 30, 46, 60, 75, 102 and 166
-//! degrees on average for angles 15, 30, 40, 50, 65, 100 and 140). Subcalls of other types are not decoded and leave no
-//! note (`notes/dirt-rally.md`).
+//! degrees on average for angles 15, 30, 40, 50, 65, 100 and 140). Subcalls of other types leave no note
+//! ([`crate::route::Subcall`]). `rbr-dirt-rally pacenotes-eval` prints how the calls of every rally route place: 96 % find
+//! a corner, against 66 % with the sides swapped, and no codriver was heard over them.
 use crate::route::{Call, Subcall};
 use rbr_btb_writer::pacenotes::{self as graded, wrap, Note, ARM, FLAG_TIGHTENS, TAG_CREST, TAG_JUMP};
 #[cfg(test)]

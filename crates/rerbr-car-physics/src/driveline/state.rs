@@ -589,8 +589,8 @@ mod tests {
     fn braked_wheels_at_rest_stall_an_engaged_engine_and_stay_at_rest() {
         // First gear, clutch released, the brakes on at rest: the brakes hold the wheels against the idle hold's
         // torque through the clutch, so the engine stops (0, not a creep speed shared with the wheels) and the
-        // wheels do not turn. Before, the drive was added after the brake's hold: the wheels turned a little each
-        // step and the engine ran at the speed they shared (tens of rpm at 1/720 s).
+        // wheels do not turn. Adding the drive after the brakes' hold turns them a little each step, with the
+        // engine at the speed they share (tens of rpm at 1/720 s).
         let d = test_driveline();
         let dt = 1.0 / 720.0;
         let run = |brake: f32, brake_max: f32, throttle: f32| {
@@ -712,8 +712,8 @@ mod tests {
 
     #[test]
     fn a_braked_wheel_at_rest_stays_there() {
-        // A locked wheel under a tyre torque the brake can hold stays at rest every step (it used to
-        // take one free step whenever its spin was exactly zero, chattering between 0 and a creep).
+        // A locked wheel under a tyre torque the brake can hold stays at rest every step: one free step
+        // where its spin is exactly zero would chatter between 0 and a creep.
         let d = test_driveline();
         let mut s = test_state(&d, 0, 100.0);
         let mut spins = [0.0f32; 4];
@@ -764,8 +764,8 @@ mod tests {
         // AWD power consistency: the clutch must lock to the torque-share weighted shaft speed
         // (16 rad/s here, not the plain mean 20), and the impulse that equalises the slip must use
         // the squared shares over the (unequal) wheel inertias, or the post-step slip is left
-        // standing. Both were wrong with the plain mean and the linear share mean: the engine was
-        // dragged toward the mean's speed at full capacity.
+        // standing. With the plain mean and the shares unsquared the engine is dragged toward the
+        // mean's speed at full capacity.
         let mut d = test_driveline();
         d.rear_split = 0.7;
         let dt = 1.0 / 720.0;

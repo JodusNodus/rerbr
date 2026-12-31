@@ -49,7 +49,9 @@ pub struct Source {
 const COVER_TEXEL: f64 = 2.;
 
 /// The stage's `settings.ini`: the sun and the renderer's own air, north the stage's +z (as for AC's frame). The
-/// bakes carry DiRT Rally's own ambient, so the clear sky's blue is kept only in part (`sky_tint`).
+/// bakes carry DiRT Rally's own ambient, so the clear sky's blue is kept only in part (`sky_tint`, by eye on five routes:
+/// at 0 Wales' roads turn brown, at 0.3 Pikes Peak's asphalt blue). The sun's direction is every converter's constant, not
+/// the area's `rotationangle`, whose zero is unknown (`notes/dirt-rally.md`).
 const SETTINGS_INI: &str =
     "[SETTINGS]\nsunDirection=-0.843359,-0.503774,0.186968\n\n[ReRbrAir]\nmist=0\nsky_tint=0.2\nnorth=0, 0, 1\n";
 

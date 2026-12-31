@@ -696,11 +696,10 @@ pub(crate) fn parse(
         return Err("--steer-breakdown needs --recording or --autopilot, and no --live".into());
     }
     if args.physics.is_physical() {
-        // Our physical car (slices 4 and 5): headless autopilot stage runs, and the live drive
-        // (`notes/physical-live-plan.md`). Its times, records, ghosts and replays are kept under its own physics id
-        // (`physical@version`). What needs NGP's car or a part ours lacks is refused: harness recordings, school and laps
-        // off the live drive, a championship the same, the measurement modes (they drive NGP's car), tyre tuning and the trial
-        // force models (their inputs are NGP's).
+        // Our physical car: headless autopilot stage runs, and the live drive. Its times, records, ghosts and replays
+        // are kept under its own physics id (`physical@version`). What needs NGP's car or a part ours lacks is refused:
+        // harness recordings, school and laps off the live drive, a championship the same, the measurement modes (they
+        // drive NGP's car), tyre tuning and the trial force models (their inputs are NGP's).
         if args.autopilot.is_none() && !args.live {
             return Err("--physics physical needs --autopilot or --live".into());
         }

@@ -11,12 +11,14 @@ The 1.02 gameplay loop around the physics step, pure and checked against the ori
 | `camera_go` | Start orbit timer that gives the go (live play) |
 | `control` | Quantized control bytes to the 0x20-byte payload |
 | `filter`, `ini` | Input filter grid (built-in, or `PC_InputFilter.ini`'s keys), `Step`, `Pack` |
+| `steering` | A gamepad's stick and the keys, shaped beside the filter (ours) |
 | `poll` | Device poll (`USInputManagerImpl::Tic`, NGP's ignition and gears), RSF session replay, Wine's view of a Linux device |
 | `ffb` | Wheel force-feedback command, 1.02 and NGP |
 | `driveline` | Stage distance and track-direction dot from `.trk`; wrong-way test |
 | `timing` | Time card and timekeeper: start, splits, finish, still counter; the f32 clock |
 | `markers` | Marker ticker: start/split/finish/end events, pace-note lookahead |
 | `race_clock` | HUD race clock: countdown, go, jump start, assistance penalty, help gate |
+| `fall`, `stuck` | A car that fell off the world, or is held against a wall, gets the call for help (`fall` is ours) |
 | `flow` | Flow modes and gates; finish timer, retires (no time limit), `CSigEndRace`, end pages |
 | `pause_menu` | Pause menu items per mode, confirm boxes, retire |
 | `result` | Stage result: running, finished or retired, time, penalties, splits |

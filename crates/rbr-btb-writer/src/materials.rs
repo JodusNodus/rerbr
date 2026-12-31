@@ -16,10 +16,10 @@ pub struct Extras {
     pub sheen: Option<[f32; 2]>,
     /// `(ksAmbient, ksDiffuse)` as the material gives them; `normalise_light` turns them into `ReRbrLight`.
     pub light: Option<[f32; 2]>,
-    /// `ksAmbient + ksDiffuse` of a foliage shader's material ; `normalise_light` turns it into
-    /// `ReRbrLight` against the track's foliage.
+    /// `ksAmbient + ksDiffuse` of a foliage shader's material; `normalise_light` turns it into `ReRbrLight` against the
+    /// track's foliage.
     pub foliage: Option<f32>,
-    /// `ReRbrGrass`: what CSP's GrassFX does on this material .
+    /// `ReRbrGrass`: what CSP's GrassFX does on this material.
     pub grass: rbr_btb::scene::Grass,
     /// `ReRbrLayer*`: the renderer sums a multilayer material per pixel.
     pub layers: Option<Layers>,

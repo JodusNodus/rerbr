@@ -26,7 +26,7 @@ class PhysicsDocs(unittest.TestCase):
         self.assertTrue(any("PHYSICAL_VERSION" in error for error in self.errors_with(docs.GUIDE, stale)))
 
     def test_broken_fragment_is_caught_even_when_the_file_exists(self):
-        broken = docs.read(docs.GUIDE) + "\n[braking](tyre-model.md#missing-braking-section)\n"
+        broken = docs.read(docs.GUIDE) + "\n[braking](force-feedback.md#missing-braking-section)\n"
         self.assertTrue(any("missing-braking-section" in error for error in self.errors_with(docs.GUIDE, broken)))
 
     def test_new_limit_with_commas_in_its_reason_requires_a_register_update(self):
@@ -60,7 +60,7 @@ class PhysicsDocs(unittest.TestCase):
     def test_a_guess_near_a_source_does_not_pass_for_sourced(self):
         self.assertEqual(docs.basis("The tread's loss (Gent & Walter, ch. 10: 0.1-0.3; a guess inside that)."), "guess")
         self.assertEqual(docs.basis("The tread's loss (Gent & Walter, ch. 10)."), "source")
-        self.assertIsNone(docs.basis("The tread's loss, 0.2 at 2000 rpm (see `notes/tyre-catalogue.md`)."))
+        self.assertIsNone(docs.basis("The tread's loss, 0.2 at 2000 rpm (see `notes/water.md`)."))
 
     def test_a_number_beside_another_constant_needs_its_own_ground(self):
         self.assertTrue(docs.follows("1.0 - PFZ1"))

@@ -1,7 +1,6 @@
-//! Validation of the steering torque (`notes/physical-car-validation.md`, experiment K2): the front tyres' force about
-//! each wheel's own steering line, the force feedback's source (`Car::steering`). Weight centring against the virtual
-//! work of the load (independent of the axis and lever code), the scrub radius's pull under split-grip braking, and the
-//! pneumatic trail's collapse past the peak slip.
+//! The steering torque: the front tyres' force about each wheel's own steering line, the force feedback's source
+//! (`Car::steering`). K2a, weight centring against the virtual work of the load (independent of the axis and lever code);
+//! K2b, the scrub radius's pull under split-grip braking; K2c, the pneumatic trail's collapse past the peak slip.
 
 use crate::validation_support;
 use rerbr_car_contract::{CarControl, CarPhysics, GroundHit, SurfaceRead, WorldQuery};

@@ -1,6 +1,6 @@
 # NGP 7.4.778 .lsp key tables
 
-NGP's copies of the stock key tables and the stock records it renames, read from a snapshot of the game running NGP. Layout reference; the runtime reader `rbr_formats::ngp` now reads these names and offsets from the player's DLL. Context: [notes/ngp.md](../notes/ngp.md#ngp-lsp-keys).
+NGP's copies of the stock key tables and the stock records it renames, read from a snapshot of the game running NGP. Layout reference; `rbr_formats::ngp` reads these names and offsets from the player's DLL at run time. Context: [notes/ngp.md](../notes/ngp.md#ngp-lsp-keys).
 
 ## Extended tables
 

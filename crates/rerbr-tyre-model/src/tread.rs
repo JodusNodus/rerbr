@@ -1,9 +1,9 @@
-//! The physical car's tyre temperature (ours, `notes/tyre-catalogue.md` "Tyre temperature"): per wheel a thin skin of
+//! The physical car's tyre temperature (ours): per wheel a thin skin of
 //! the tread, the tread under it and the carcass, heated by the patch's friction power and the rolling resistance,
 //! cooled by the air and the road, with the grip a published curve of the tread's temperature. The structure and the
-//! convection, conduction and heat-share functions are [`crate::thermal`]'s (the experimental physics' tyre); none of
+//! convection, conduction and heat-share functions are [`crate::thermal`]'s; none of
 //! NGP's numbers is used here: the capacities from the rubber's published properties and the size, the road
-//! coupling from West & Limebeer's, the working window from the maker's table. Grades are in `data/tyres/SOURCES.md`.
+//! coupling from West & Limebeer's, the working window from the maker's table (`data/tyres/SOURCES.md`).
 //!
 //! Flows, W: into the tread the share of the tread blocks' deformation cycle the rubber keeps ([`deformation_heat`]);
 //! into the skin the tyre's share of the rest of the slip power, the surface's friction; from the skin conduction into
@@ -15,9 +15,9 @@
 use crate::thermal::{convection, Temperatures, RUBBER_CONDUCTIVITY, TYRE_SHARE};
 use serde::Deserialize;
 
-/// Whether the brush's grip follows the tread's temperature: on (user decision 2026-12-17, with the preheated start
+/// Whether the brush's grip follows the tread's temperature: on (user decision, with the preheated start
 /// [`Tread::start`]), since the heating matches Pirelli's window and pressure rise under a person's driving
-/// (`notes/tyre-catalogue.md`, "Tyre temperature"). Off, the temperatures are tracked and reported and the factor is 1.
+/// ([`RIM_SHARE`]). Off, the temperatures are tracked and reported and the factor is 1.
 pub const GRIP_FROM_TEMPERATURE: bool = true;
 
 /// The share of the abrasion a wet road takes away, at wetness 1, a guess: friction lost in a water film wears little
@@ -38,7 +38,7 @@ const WEAR_GRIP_LOSS: f64 = 0.10;
 
 /// The grip factor of a tread worn by `worn` (0 new to 1): 1 new, falling as the square of the wear (the blocks' edges
 /// round off slowly and the tread goes off at its end). Not a summer road tyre's, whose dry
-/// grip rises as it wears (`notes/tyre-catalogue.md` "Tyre wear").
+/// grip rises as it wears (`data/tyres/SOURCES.md` "Tyre wear").
 pub fn wear_grip(worn: f64) -> f64 {
     1.0 - WEAR_GRIP_LOSS * worn * worn
 }
@@ -66,7 +66,11 @@ const GROOVE_SHARE: f64 = 0.17;
 /// The skin's thickness, m. A setting of ours, the size of the model's top node: the depth heat reaches in a corner's
 /// time, sqrt(α t) with α = k/(ρ c) = 1e-7 m²/s and t about 2.5 s; 1 to 10 s give 0.3 to 1 mm.
 const SKIN: f64 = 0.0005;
-/// The areal densities of a tyre's tread band and sidewall, kg/m²: 20.2 and 5.9 (Gent & Walter, ch. 10, a car tyre's bands), for the carcass's mass: band and sidewalls less the tread rubber.
+/// The areal densities of a tyre's tread band and sidewall, kg/m²: 20.2 and 5.9 (Gent & Walter, ch. 10, a car tyre's
+/// bands), for the carcass's mass: band and sidewalls less the tread rubber. The tarmac type's tyre comes to 10.1 kg,
+/// where makers' weigh 9.5-11.5; the gravel type's to 10.0, where theirs weigh 12.1-16.2
+/// (`michelin-recommendations-2018-03`, `versenyabroncs-hankook-rally-weights`,
+/// `dmack-2011-wrc-technical-information`): it lacks a gravel tyre's stronger carcass and warms too fast.
 const BAND_DENSITY: f64 = 20.2;
 const SIDEWALL_DENSITY: f64 = 5.9;
 /// The road's conduction coefficient over the patch, W/(m²·K): Kelly & Sharp's as West & Limebeer take it (VSD 2022,
@@ -86,17 +90,19 @@ const TREAD_CARCASS_CONDUCTION: f64 = 218.1;
 /// fitted coefficient). Set to match Pirelli's measured pressure rise on a tarmac stage (`pirelli-ra-asphalt-pdf`: the
 /// medium RA7 from 1.6 bar cold to 2.0-2.3 hot, a mean gas temperature of 66-97 °C, 81 in the middle, from a cold start at
 /// the air's) under a driver at a person's intensity (the autopilot's plan at 10 and 8 m/s², |a| p95 1.04 g against
-/// 1.03 g on a recorded drive): on RSF 179 0.25 gives the carcass 68 °C at most, 0.4 79, 0.5 87 (`notes/tyre-catalogue.md`
-/// "Tread deformation"). A view factor's size: the rim barrel sees part of the disc, the upright, calliper and air the rest.
+/// 1.03 g on a recorded drive): on RSF 179 0.25 gives the carcass 68 °C at most, 0.4 79, 0.5 87. The sheet's text has
+/// 2.2-2.5 bar hot, 86-119 °C, which would ask for a larger share. A view factor's size: the rim barrel sees part of
+/// the disc, the upright, calliper and air the rest.
 const RIM_SHARE: f64 = 0.4;
 /// A wet road's extra cooling of the tread over a dry one, per unit wetness, on both the road's conduction and the
-/// air's convection (spray and the water film). Set to match the rolling tread's cooling to the sidewall's of Ejsmont
-/// et al. 2015, a proxy (`notes/tyre-catalogue.md`).
+/// air's convection (spray and the water film). Set to match the one measurement, a sidewall 6-7 K cooler in the wet at
+/// 50 km/h (`ejsmont-2015-road-wetness-rolling-resistance`, Figs 14-16): a tread rolling at 80 km/h runs 6.7 K cooler.
 const WET_COOLING: f64 = 0.8;
 /// The tread rubber's loss tangent, tan δ, at its working temperature. A guess, no rally compound is measured: at
 /// 60 °C, the rolling-resistance indicator, passenger treads have 0.06-0.15 for low resistance and 0.23-0.29
 /// "moderate" (US 12,371,552 B2, 2025; US 5,239,009; US 8,071,668: 0.063-0.102); three road treads strained by 1-10 %
-/// at 20 °C have 0.24-0.34 (`tolpekina-persson-2019-three-tread-compounds`, Fig. 6).
+/// at 20 °C have 0.24-0.34 (`tolpekina-persson-2019-three-tread-compounds`, Fig. 6). A slick's tread has 0.28-0.30 from
+/// 40 to 80 °C (`surrey-fina-2016-friction-of-racing-tyres`), which would add 8-12 % of heat.
 const TREAD_TAN_DELTA: f64 = 0.25;
 
 /// The share of a tread block's elastic energy the rubber keeps as heat over one load and release (the rest is given
@@ -288,7 +294,7 @@ pub struct Input {
     /// The brake disc's radiation onto the rim, W.
     pub rim_power: f64,
     /// The share of the surface friction's return to the tyre (the rest is dissipated in or on the ground: the
-    /// shear plane in a loose layer is in the soil, not at the rubber, 0.1.21 gravel-heat review); 1 on a hard
+    /// shear plane in a loose layer is in the soil, not at the rubber); 1 on a hard
     /// surface.
     pub surface_share: f64,
     /// The patch (m², 0 off the ground) and the road's wetness (0-1).

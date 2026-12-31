@@ -1,6 +1,7 @@
-//! Validation of the longitudinal mechanics (`notes/physical-car-validation.md`, experiments L1-L3): coast-down
-//! (Gillespie ch. 4, Wong ch. 3: `m dv/dt = -(C_rr m g + 1/2 rho C_d A v^2)`, closed form), all-wheels-locked braking
-//! (`z = mu_k`, Gillespie ch. 3, Limpert) and the ideal brake distribution against the car's bias.
+//! The longitudinal mechanics: L1, the coast-down (Gillespie, Fundamentals of Vehicle Dynamics, ch. 4; Wong, Theory of
+//! Ground Vehicles, ch. 3: `m dv/dt = -(C_rr m g + 1/2 rho C_d A v^2)`, closed form); L2, braking with all wheels locked
+//! (`z = mu_k`, Gillespie ch. 3); L3, the ideal brake distribution against the car's bias (Limpert, Brake Design and
+//! Safety, ch. 7).
 
 use crate::validation_support;
 use validation_support::*;

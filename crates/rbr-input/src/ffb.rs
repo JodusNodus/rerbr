@@ -323,7 +323,7 @@ pub mod load {
     /// NGP's curve's base.
     const BASE: f32 = 0.975;
     /// The force the suggestion puts the player's usual cornering (the 90th percentile) at: the median of where the
-    /// user's own settings put it over 22 car and surface loads (0.63; `notes/ngp.md` "Force feedback"). At 0.5 the
+    /// user's own settings put it over 22 car and surface loads (0.63). At 0.5 the
     /// suggestion was above the user's setting in 19 of them.
     pub const TARGET: f32 = 0.65;
     /// A force past this is the wheel maxed out.
@@ -492,7 +492,7 @@ pub mod load {
     }
 
     /// The fewest seconds of a car's load the page gives advice from: from 20 s of a drive the suggestion was within
-    /// 15 % of the whole drive's 47-100 % of the time, from 60 s 73-100 % (`notes/ngp.md` "Force feedback").
+    /// 15 % of the whole drive's 47-100 % of the time, from 60 s 73-100 %.
     pub const ADVICE_SECONDS: f32 = 60.0;
     /// From this share maxed out the wheel maxes out often. Of all the driving: 4.5 % of it was 13 % of the hard
     /// cornering, where the force should tell the grip.

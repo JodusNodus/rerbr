@@ -5,7 +5,7 @@
 //! the files are written only once all have downloaded, and the cache beside them is left as it is.
 //!
 //! The cache of upscaled textures there (`upscale::CACHE`) is looked after while no viewer runs ([`Cache`]): the plain
-//! files a build before 2026-11-13 left are packed, at the launcher's start and after each drive, and the Graphics
+//! files an earlier build left are packed, at the launcher's start and after each drive, and the Graphics
 //! page shows its size with "Clear…".
 
 use std::fs;

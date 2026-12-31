@@ -121,7 +121,7 @@ mod tests {
         }
     }
 
-    /// SPW's ArcGIS geometry service (`Utilities/Geometry/GeometryServer/project`, inSR 4326, outSR 3812), 2026-11-26.
+    /// SPW's ArcGIS geometry service (`Utilities/Geometry/GeometryServer/project`, inSR 4326, outSR 3812).
     #[test]
     fn lambert_matches_spw_geometry_service() {
         let reference = [

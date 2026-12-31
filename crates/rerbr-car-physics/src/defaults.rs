@@ -1,9 +1,5 @@
-//! Documented defaults for what the car spec's core does not give this physics (slice 2's input: each of
-//! these wants a core field mapped in `rbr-ngp-car`, never a per-car value here). One place, all guesses:
-//! changing a car means adding its field to the core, not adding a row here.
-//!
-//! The surface a build reads layered values for is tarmac (slice 1 drives on the tarmac plane; the world's
-//! surface read still decides the tyre's friction).
+//! What the car spec's core does not give this physics, in one place, each number with what it rests on. A car that needs
+//! another value gets a field in the core, never a row here.
 
 use rbr_car_spec::car::GearboxKind;
 
@@ -32,8 +28,9 @@ pub const SPRING_BASE: f32 = 0.75;
 
 /// Bump-stop rate, N/m along the strut, where the corner gives none. A guess: a simulated rallycross car's equivalent
 /// stop is 250 kN/m (`kth-2015-rallycross-jump-simulation`, table 11); a VW Rabbit's in a simulation start at 26-53 and
-/// stiffen (`deleys-parada-1986-rollover-vol2`, table 32). Many rally stops are hydraulic, and no force curve of one is
-/// held.
+/// stiffen (`deleys-parada-1986-rollover-vol2`, table 32). Many rally stops are hydraulic and mostly damp, an i20 R5's
+/// over its last 24 to 27 mm (`scribd-i20-r5-tb007-damper-ride-height`). No force curve of one is held, so a car that
+/// states no damping for its stop has none.
 pub const FALLBACK_BUMP_STOP_RATE: f32 = 80_000.0;
 /// Motion ratio at init where the core gives no derived view, the element taken at the wheel: a setting (see
 /// [`FALLBACK_BUMP_STOP_LENGTH`]).
@@ -41,8 +38,8 @@ pub const FALLBACK_MOTION_RATIO: f32 = 1.0;
 /// Fallbacks at the wheel for a corner whose core gives no spring or damper, and for an axle whose core gives no
 /// anti-roll bar. They are stated at the wheel; the build turns them into the element's rates through the
 /// corner's motion ratio at init (`element = wheel × MR²`, MR = J_z, the wheel's rise per metre of element
-/// travel), as the core's own rates are along the element (spec v5). Every NGP pack states all of them; an AC or
-/// synthetic car is what reaches these. `notes/vehicle-dynamics-evidence.md` "Wheels, brakes, suspension, steering".
+/// travel), as the core's own rates are along the element. Every NGP pack states all of them; an AC or
+/// synthetic car is what reaches these.
 ///
 /// Spring rate, N/m at the wheel, by the variant's surface: gravel 30 kN/m (modern Rally2/Rally4 gravel springs
 /// 16-38 kN/m at the wheel: `peugeot-sport-2021-208-rally4-user-guide`, `globalmotorsport-peugeot-citroen-rally-springs`,
@@ -94,9 +91,9 @@ pub const CLUTCH_CAPACITY_FACTOR: f32 = 1.6;
 /// near-linear rise still climbing at full (`driveline::clutch::bite_fraction`). LuK's road clutch: zero torque to about
 /// 35 % of the release bearing's travel released (the air gap), then the cushion spring's slow rise at the kiss
 /// point turning near-linear to full clamp (`luk-clutch-course`, a maker's measured diagram); torque against
-/// bearing position a third-order polynomial set by the cushion (`linkoping-2014-dry-clutch-modeling`). The window
-/// sits inside the note's 45-55 % to 85-95 % (pedal % taken as bearing %, free play left out) and leaves the last
-/// 15 % of pedal travel as the fully-engaged region a released pedal rests in. Shape medium, ends low.
+/// bearing position a third-order polynomial set by the cushion (`linkoping-2014-dry-clutch-modeling`). Read off that
+/// diagram the window may start at 45-55 % and end at 85-95 % (pedal % taken as bearing %, free play left out); this one
+/// leaves the last 15 % of pedal travel as the fully-engaged region a released pedal rests in. Shape medium, ends low.
 pub const CLUTCH_BITE_START: f32 = 0.55;
 pub const CLUTCH_BITE_END: f32 = 0.85;
 /// What a broken driveshaft leaves turning in the differential, kg m²: the side gear, the inner joint (about 1.5 kg at
@@ -147,21 +144,21 @@ pub const FALLBACK_BRAKE_COEFFICIENT: f32 = 0.25;
 pub const FALLBACK_TORQUE_CUT: f32 = 0.5;
 pub const FALLBACK_INLET_AREA: f32 = 0.0018;
 /// Shift times, s, where the core gives none and states no gearbox kind (the packs give all three). A guess, 0.25 s in
-/// all: between a paddle box's 40-110 ms (`notes/vehicle-dynamics-evidence.md`) and an H-pattern by hand, 0.40-0.50 s
-/// in the median ([`shift_phases`]). The split into three is ours.
+/// all: between a paddle box's 40-110 ms (40-80, `hpacademy-314-paddle-shift-motec-m1`; 69 up and 111 down measured,
+/// `tudelft-2015-paddle-shift-gearbox`) and an H-pattern by hand, 0.40-0.50 s in the median ([`shift_phases`]). The split
+/// into three is ours.
 pub const SHIFT_LATENCY: f32 = 0.05;
 pub const GEAR_DISENGAGE: f32 = 0.08;
 pub const GEAR_ENGAGE: f32 = 0.12;
 
 /// The shift's phase times `[latency, gear out, engage]`, s, by the core's `driveline.gearbox_kind`, up or down, where
-/// the core states no phase time (`notes/vehicle-dynamics-evidence.md` "Driveline", `SHIFT_LATENCY` row; no maker
-/// splits a shift into its phases, so the splits are guesses on whole-shift times): a paddle actuator about 50 ms up
-/// (Geartronics bench up < 50 ms, down < 80 ms, `geartronics-paddleshift-quick-setup`; MoTeC 40-80 ms,
-/// `hpacademy-314-paddle-shift-motec-m1`), 1.5 × down; a sequential lever 0.12 s either way (the drum's 70-80 ms,
-/// `stockhammer-2026-motorcycle-shift-drum-actuation`, plus the hand); an H-pattern 0.40 s (throttle off to on in
-/// three cars' track logs: 0.40-0.50 s in the median, 0.27-0.39 s in the quicker quarter; `revs-hd122pw0365`,
-/// `revs-tt103jr6546`, `libxrk-toyota-86-fuji-2025`). No kind: [`SHIFT_LATENCY`], [`GEAR_DISENGAGE`], [`GEAR_ENGAGE`]
-/// both ways. Paddle and H-pattern medium, the lever low.
+/// the core states no phase time (no maker splits a shift into its phases, so the splits are guesses on whole-shift
+/// times): a paddle actuator about 50 ms up (Geartronics bench up < 50 ms, down < 80 ms,
+/// `geartronics-paddleshift-quick-setup`; MoTeC 40-80 ms, `hpacademy-314-paddle-shift-motec-m1`), 1.5 × down; a
+/// sequential lever 0.12 s either way (the drum's 70-80 ms, `stockhammer-2026-motorcycle-shift-drum-actuation`, plus
+/// the hand); an H-pattern 0.40 s (throttle off to on in three cars' track logs: 0.40-0.50 s in the median, 0.27-0.39 s
+/// in the quicker quarter; `revs-hd122pw0365`, `revs-tt103jr6546`, `libxrk-toyota-86-fuji-2025`). No kind:
+/// [`SHIFT_LATENCY`], [`GEAR_DISENGAGE`], [`GEAR_ENGAGE`] both ways. Paddle and H-pattern medium, the lever low.
 pub fn shift_phases(kind: Option<GearboxKind>, down: bool) -> [f32; 3] {
     match kind {
         None => [SHIFT_LATENCY, GEAR_DISENGAGE, GEAR_ENGAGE],
@@ -183,8 +180,8 @@ pub const HAND_SHIFT_THROTTLE: f32 = 0.2;
 /// `tno-2016-wltp-correction-algorithms`). The mass is a rally wheel's from catalogues: OZ gravel 15" and tarmac
 /// 17-18" rims 8.6-9.9 kg (`oz-racing-2026-rally-motorsport-wheels`), gravel tyres 12.7-13.6 kg and a 235/40R18
 /// tarmac tyre 12-14 kg (`hoosier-2023-gravel-rally-tyre-sizing`, `rallystore-pirelli-ra-235-40r18`): 22.3 kg on
-/// both sizes, whose outer radius is about 0.322 m. The disc, hub and driveshaft end add 0.1 kg·m² (an estimate, the
-/// note's). A rally wheel at R 0.322 m: 1.49 kg·m² (NGP's coast implies about 1.3, `notes/physical-car.md`).
+/// both sizes, whose outer radius is about 0.322 m. The disc, hub and driveshaft end add 0.1 kg·m² (an estimate).
+/// A rally wheel at R 0.322 m: 1.49 kg·m² (NGP's coast implies about 1.3).
 /// Medium: the mass's scaling with R² (a smaller wheel's lighter rim and tyre) is an estimate.
 pub const WHEEL_FORM_FACTOR: f32 = 0.6;
 pub const WHEEL_ASSEMBLY_MASS: f32 = 22.3;
@@ -209,22 +206,26 @@ pub const EFFICIENCY_AWD: f32 = 0.89;
 
 /// Drag area of the downforce devices per square metre of lift area squared, 1/m²: the form of induced drag, `Cd·A_dev =
 /// WING_DRAG × (Cl·A)²`, added to the body's drag area for a source whose drag is the body's alone (an NGP file's). Fitted
-/// on real cars: the 2017-21 World Rally Cars at full throttle on straights (WRC telemetry, 244 tarmac drives) have a drag
+/// on real cars: the 2017-21 World Rally Cars at full throttle on straights (webappsdata.wrc.com, 244 tarmac drives) have a drag
 /// area of 1.74 m² against their files' 0.81 m² with 3.54 m² of lift area, (1.74 - 0.808) / 3.54²; the same rule on the
-/// 2006 files gives 0.82 and 1.08 m² against the 2004 20 % WRC model's 0.85 (Dominy & Richardson, SAE 2004-01-3508)
-/// (`notes/tyre-evidence.md` "The experimental profiles' aero", `notes/engine-model.md`). The lift area is the file's
-/// downforce at its reference speed over `0.5 ρ v²`, at this physics' air.
+/// 2006 files gives 0.82 and 1.08 m² against the 2004 20 % WRC model's 0.85 (Dominy & Richardson, SAE 2004-01-3508).
+/// Seven tarmac rallies read alone give 1.47-1.76 m², median 1.66, for which this would be 0.063-0.068
+/// (`harness/rally_wot.py fit`). The lift area is the file's downforce at its reference speed over `0.5 ρ v²`, at this
+/// physics' air.
 pub const WING_DRAG: f32 = 0.074;
 /// The share of an NGP file's downforce the real cars have, both axles, the balance kept, inferred from telemetry:
 /// their hard straight braking gains with the dynamic pressure as 1.3-1.5 m² of lift area would give (nine tarmac
-/// rallies, the 1.74 m² drag taken off) where the game's i20 Coupe WRC reads 2.4-3.1 m² with the file's 3.54
-/// (`notes/tyre-evidence.md` "The files' downforce against these"). Applied only to a downforce an NGP file states; the
-/// devices' drag stays on the file's figure.
+/// rallies of webappsdata.wrc.com, the 1.74 m² drag taken off) where the game's i20 Coupe WRC reads 2.4-3.1 m² with
+/// the file's 3.54.
+/// Weak: the rallies read from 0.9 to 3.1 (`harness/rally_wot.py`), all of one class of car, and their corners show no
+/// gain, the fastest tenth level in g from 40 to 170 km/h on seven tarmac rallies. Applied only to a downforce an NGP
+/// file states; the devices' drag stays on the file's figure.
 pub const NGP_DOWNFORCE_LEVEL: f32 = 0.5;
-/// The loss from engine to road of a four-wheel-drive car, as a share of the engine's torque, where the source is an NGP
-/// file: the real 2017-21 World Rally Cars lose 17-20 % to the road from their sheets' 380 PS (the low end taken, user
-/// 2026-11-11; `notes/engine-model.md` "Wheel power"), where the files' `DriveTrainLoss_NGP` is 12 %. The efficiency is
-/// the file's or this, the lower; two-wheel-drive files keep theirs (8-10 %, no telemetry of one).
+/// The loss from engine to road of a four-wheel-drive car, as a share of the engine's torque, where the source is an
+/// NGP file: the real 2017-21 World Rally Cars put 221-234 kW on the road (webappsdata.wrc.com,
+/// `harness/rally_wot.py fit`) of their sheets' 380 PS (280 kW), 17-20 % less, the low end by the owner's decision,
+/// where the files' `DriveTrainLoss_NGP` is 12 %. The efficiency is the file's or this, the lower; two-wheel-drive
+/// files keep theirs (8-10 %, no telemetry of one).
 pub const AWD_LOSS: f32 = 0.17;
 
 /// Tread width, m, where a car's core states no tyre width. A guess: rally tyres have 0.14-0.185 m of tread on gravel
@@ -270,7 +271,7 @@ mod tests {
 
     #[test]
     fn the_default_wheel_inertia_is_a_rally_wheel_s() {
-        // A rally wheel at R 0.322 m: 0.6 x 22.3 kg x 0.322^2 + 0.1 = 1.49 kg m^2 (the note's ~1.5).
+        // A rally wheel at R 0.322 m: 0.6 x 22.3 kg x 0.322^2 + 0.1 = 1.49 kg m^2.
         assert!((wheel_spin_inertia(0.322) - 1.487).abs() < 0.005, "{}", wheel_spin_inertia(0.322));
         // Smaller wheels are lighter and closer in: R 0.30 m about 1.15.
         assert!((wheel_spin_inertia(0.30) - 1.15).abs() < 0.01, "{}", wheel_spin_inertia(0.30));

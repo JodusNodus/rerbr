@@ -1,5 +1,5 @@
 //! The car browser: the Cars page, or the picker the Drive, Circuit and Championship pages open. A page header, a filter
-//! bar (search, the scopes all / favourites / recent / added / cannot start, class, drive and sort), the list with its
+//! bar (search, the scopes all / favourites / recent / cannot start, class, drive, source and sort), the list with its
 //! header row and key hints, and the highlighted car's inspector on the right (the car turning, its facts, its buttons).
 //! A car RSF has not downloaded stays in its class, greyed with the reason, and cannot be chosen. [`lines`] makes the
 //! list from the rows and what the player filtered, apart from any drawing; the keys and the list's plumbing are the
@@ -117,8 +117,7 @@ fn vehicle_name(car: &Car) -> String {
     car.vehicle_folder().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
-/// Where the car comes from, as the detail panel says it: the same car can be both RSF's and added (one key,
-/// [`catalog::pack_key`]), listed twice.
+/// Where the car comes from, as the detail panel says it.
 pub fn source(car: &Car) -> String {
     match Source::of(car) {
         Source::Pack => match car.pack_version.as_deref().unwrap_or_default() {

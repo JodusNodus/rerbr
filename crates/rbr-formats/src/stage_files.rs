@@ -1,6 +1,8 @@
-//! Where a stage's files are. A retail stage is named by its track (`track-54_E`) and its files are in the install's
+//! Where a stage's files are: `.lbs`, `.trk`, `.dls`, `.col`, `.mat`, `.fnc` and `.ini` (the game's loader is
+//! `CPC_TrackLoaderDaemon::vf1c`, 0x46f330; it never reads the `.bws` beside them). A retail stage is named by its track
+//! (`track-54_E`) and its files are in the install's
 //! `Maps/`. A stage in a folder of its own, as RallySimFans installs them (`Maps/<id>-<name>/track-<id>_<letter>.*`,
-//! `notes/formats.md` "RSF stages"), is named by the path of its files without the extension
+//! [`crate::rsf::stages`]), is named by the path of its files without the extension
 //! (`/rsf/Maps/101-Autiovaara II/track-101_O`); so is a BTB stage's prepared folder (`rbr_btb::stage`). The loaders take
 //! either form through these functions, so a stage name stays one string from the command line to every reader.
 

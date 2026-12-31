@@ -1,6 +1,6 @@
-//! Settings offers NGP 7 and ReRBR's physical car. The NGP-based experimental profiles were retired
-//! 2026-12-22 (the `ngp-frozen` build runs them): a saved choice naming one reads as the physical car,
-//! and `rerbr --physics NAME` refuses it. Recordings keep their original profile.
+//! Settings offers NGP 7 and ReRBR's physical car. A saved choice naming one of the retired NGP-based experimental
+//! profiles (the `ngp-frozen` build runs them) reads as the physical car, and `rerbr --physics NAME` refuses it.
+//! Recordings keep their original profile.
 
 use egui::Ui;
 use rbr_lang::t;
@@ -17,9 +17,8 @@ pub enum PhysicsProfile {
     /// NGP 7's, as the original drives.
     #[default]
     Ngp,
-    /// Our physical car (`rerbr-car-physics`) in place of NGP's
-    /// (`notes/physical-car.md` "Live drive"): every car (a retail slot car's spec from NGP's archive), the player's clutch help and automatic gears;
-    /// times, records, ghosts and replays kept per version.
+    /// Our physical car (`rerbr-car-physics`) in place of NGP's: every car (a retail slot car's spec from NGP's
+    /// archive), the player's clutch help and automatic gears; times, records, ghosts and replays kept per version.
     Physical,
     /// The physical car on the Classic tyres ([`TyreSet`]): a profile of its own to `rbr-standalone`, so its times,
     /// records, ghosts, replays and championships are apart. Not a choice in Settings: the tyre set's

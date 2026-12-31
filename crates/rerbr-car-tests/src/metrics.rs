@@ -17,7 +17,7 @@ pub struct Pace {
     pub t60: Option<f64>,
     pub t100: Option<f64>,
     pub t150: Option<f64>,
-    /// Time from the launch to 400 m of path, s (the note's 400 m time; `car_pace` has no 400 m
+    /// Time from the launch to 400 m of path, s (`car_pace` has no 400 m
     /// column, so this is the path distance from the launch sample).
     pub t400: Option<f64>,
     /// Top speed in the window, km/h.
@@ -448,7 +448,7 @@ impl Ramp {
 
 /// The roll/pitch test's metrics from a ramp run: roll and pitch (rad, the trace's body columns)
 /// and the strut travel changes (m) at the first rise through 0.4 g and 0.8 g, each a ±0.125 s
-/// mean (the script's `beta_at` window). The note's circle at 0.4 g and 0.8 g, read off the ramp.
+/// mean (the script's `beta_at` window). They stand for a steady circle at 0.4 g and 0.8 g, read off the ramp.
 ///
 /// Travel is a change from the straight datum (the 0.5 s before the run, at the entry speed):
 /// the two cars' absolute travels sit on different datums (NGP's recorded travel is a strut
@@ -660,10 +660,10 @@ pub fn brake_pedal_toward(tried: &[(f64, f64)], target: f64) -> f64 {
 
 // ---------- rest ----------
 
-/// The rest test's metrics (the note's table): the centre of gravity's height, each corner's hub
+/// The rest test's metrics: the centre of gravity's height, each corner's hub
 /// height (its wheel centre above the ground plane, from the wheel pose's centre) and the static
 /// loads, each a mean over the trace's last 0.5 s. NGP's cg read is 0 (no read gives it plainly),
-/// so its height is its solid origin's — the comparison slice 1/2 measured CG height by.
+/// so its height is its solid origin's.
 #[derive(Clone, Copy, Debug)]
 pub struct Rest {
     pub cg_height: f64,
@@ -838,7 +838,7 @@ pub struct StageSample {
     pub off: f64,
 }
 
-/// One closed-loop stage run measured (the note's stage row): the time to `target`, the distance reached,
+/// One closed-loop stage run measured: the time to `target`, the distance reached,
 /// the largest distance off the line, the minimum speed in each corner range and the speed profile against
 /// distance (km/h in 1 m bins from the start).
 #[derive(Clone, Debug, Default)]

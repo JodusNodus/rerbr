@@ -41,7 +41,7 @@ pub fn state_address(car: u32) -> u32 {
     car + STATE
 }
 
-/// `CCar` members the car-body ports read and write (rbr-recomp `notes/physics/car-body.md` 2a).
+/// `CCar` members the car-body ports read and write (`rbr-recomp/notes/physics/car-body.md` 2a).
 pub const STEP_COUNT: u32 = 0x950;
 pub const SNAPSHOT_ON: u32 = 0x9e4;
 pub const PARTIAL_CONTACT: u32 = 0x9e8;
@@ -278,7 +278,7 @@ impl<S: CarFields> CarStore for S {
         self.field(car, slot::override_timer)
     }
 
-    /// The car speed (+0x15fc), m/s (rbr-recomp `notes/physics/car-body.md` 2a, inferred).
+    /// The car speed (+0x15fc), m/s (`rbr-recomp/notes/physics/car-body.md` 2a, inferred).
     fn speed(&self, car: u32) -> f32 {
         self.field(car, slot::speed)
     }
@@ -298,12 +298,12 @@ impl<S: CarFields> CarStore for S {
         self.car_definition(car).steering_rack_ratio
     }
 
-    /// The drag coefficient `Cd` (`def + 0x4490`, `notes/physics.md` "Car body": `DragCoefficient`).
+    /// The drag coefficient `Cd` (`def + 0x4490`, `DragCoefficient`).
     fn drag_coefficient(&self, car: u32) -> f32 {
         self.car_definition(car).drag_coefficient
     }
 
-    /// The frontal area `A` (`def + 0x4480`, `notes/physics.md` "Car body": `FrontArea`).
+    /// The frontal area `A` (`def + 0x4480`, `FrontArea`).
     fn frontal_area(&self, car: u32) -> f32 {
         self.car_definition(car).frontal_area
     }
@@ -376,7 +376,7 @@ impl<S: CarFields> CarStore for S {
         solid_vec3(self, car + 0x370)
     }
 
-    /// The inverse mass (`def + 0x16c`, `notes/physics.md` "Car body"): `Sim7AD0` divides by it.
+    /// The inverse mass (`def + 0x16c`): `Sim7AD0` divides by it.
     fn inverse_mass(&self, car: u32) -> f32 {
         self.solid_definition(self.def_address(car)).inverse_mass
     }

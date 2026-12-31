@@ -1,6 +1,6 @@
-//! NGP's car behind the world–car contract (`rerbr_car_contract::CarPhysics`, contract item 4): a wrapper over
-//! the boot's [`Playback`] whose step is today's step, with reads through `rbr_physics::step::read` (typed reads,
-//! contract items 1–3). This is what the closeness tests run NGP through; the live and headless paths keep their
+//! NGP's car behind the world–car contract (`rerbr_car_contract::CarPhysics`): a wrapper over
+//! the boot's [`Playback`] whose step is today's step, with reads through `rbr_physics::step::read` (typed
+//! reads). This is what the closeness tests run NGP through; the live and headless paths keep their
 //! own routes.
 
 use rbr_physics::step::runner::{Playback, Runner};

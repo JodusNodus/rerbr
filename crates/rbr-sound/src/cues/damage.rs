@@ -5,7 +5,7 @@
 //!   [`GLASS_GAP`] s (a scrape emits nearly every step).
 //! - The bodywork ([`PANELS`]): a loose panel knocks as a wheel jolts the car ([`JOLT`]) and may bounce once more, and the
 //!   air shakes it at speed ([`FLUTTER`]). By the bodywork's damage (`CarState::bodywork`) over [`BODY_LEVEL`], silent
-//!   at "light", which the first touch of a bank gives (user, 2026-12-07).
+//!   at "light", which the first touch of a bank gives.
 //! - A tyre bursts as it is cut ([`Extra::Puncture`]); one that was low as the stage began does not again. On tarmac its
 //!   rim grinds by the load on it and the wheel's speed over [`RIM_SPEED`] m/s ([`Extra::RimTarmac`]; on loose ground
 //!   `crate::flat`). NGP cuts no tyre: its "lost" one is a worn tread.

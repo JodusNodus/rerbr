@@ -1,4 +1,4 @@
-//! The physical car's damage (`notes/physical-damage.md`): the game's damage state on our car's contacts, and (phase 2) what
+//! The physical car's damage (`docs/physical-reference.md` "Damage"): the game's damage state on our car's contacts, and what
 //! the damaged parts do to its physics ([`Damage::effects`]). Each step's crush of the body ([`crate::physics::contacts::Contacts::crushes`]) goes to
 //! the zone and functor table of the body point it is at ([`Zones`]) and through the rules at the race's damage level
 //! ([`rerbr_car_damage::crush`]) on the state the HUD (CDM1),
@@ -92,9 +92,8 @@ pub struct Damage {
 }
 
 /// Whether the wheel-load rules (top mount up, steering rod, hub: [`rerbr_car_damage::wheel`]) act on the physical car's
-/// damage words. ON (`notes/physical-damage.md` "Phase 4", `notes/physical-car.md` "Ground steps on gravel"): with the
-/// ground query's two faults fixed, whole clean stages on tarmac and gravel stay under the thresholds, so only the car's
-/// hits wear its parts.
+/// damage words. Whole clean stages on tarmac and gravel stay under the thresholds, so only the car's hits wear its parts.
+/// A drive that wears them without one has met a ledge or landed hard.
 pub const WHEEL_LOAD_RULES: bool = true;
 
 /// The seed of the handler's draws: the game's reset leaves it 1 (`reset_damage` sets the flag words, the seed's among
@@ -327,8 +326,8 @@ impl Damage {
         self.state.kill_engine();
     }
 
-    /// What the damaged parts do to the car's physics (phase 2): the parts' words as [`Effects`], by the part tables of
-    /// `notes/physical-damage.md`. The level Off wears no part (the original's, phase 1), so it has no effect either.
+    /// What the damaged parts do to the car's physics: the parts' words as [`Effects`]. The level Off wears no part, as in
+    /// the original, so it has no effect either.
     pub fn effects(&self) -> Effects {
         if self.state.level() == Level::Off {
             return Effects::NONE;

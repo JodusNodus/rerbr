@@ -4,9 +4,9 @@
 //! Records, times and ghosts are kept per line ([`PhysicsId::line`]): a major or minor raise starts them afresh, a patch
 //! keeps them. A replay runs only on its exact version ([`PhysicsId::is_current`]), since it is stepped again.
 //!
-//! The NGP-based experimental profiles were retired 2026-12-22: `ngp-frozen`'s build still runs them. Their names and
-//! last versions stay known ([`RETIRED_VERSIONS`]) so times pages still list and label their runs, but no retired id is
-//! current and a replay recorded under one is refused (it plays on the `ngp-frozen` build).
+//! The NGP-based experimental profiles run only in the build of the tag `ngp-frozen`. Their names and last versions are
+//! known here ([`RETIRED_VERSIONS`]) so times pages still list and label their runs, but no retired id is current and a
+//! replay recorded under one is refused (it plays on the `ngp-frozen` build).
 
 /// Every `--physics` profile and its version now: NGP 7's, and our physical car on its Pro and on its Classic tyres.
 pub const VERSIONS: [(&str, &str); 3] =

@@ -1,8 +1,8 @@
-//! The map's backdrop: what lies under the vector layers. `Stage` is today's render from above (as before),
-//! `Ortho` the SPW 2023 orthophoto's cached tiles, `Lidar` the baked LiDAR tiles (`rbr_track_maker::lidar_map`),
-//! `None` a plain ground. `Ortho` and `Lidar` come from the stage's project folder, never fetched: `--map-data DIR`
-//! names it, else the installed stage's `tm-build.json` `source` (the route path, whose parent's parent is the
-//! project) does. With neither only `Stage` and `None` are offered.
+//! The map's backdrop: what lies under the vector layers. `Stage` is the stage rendered from above, `Ortho` the SPW
+//! 2023 orthophoto's cached tiles, `Lidar` the baked LiDAR tiles (`rbr_track_maker::lidar_map`), `None` a plain ground.
+//! `Ortho` and `Lidar` come from the stage's project folder, never fetched: `--map-data DIR` names it, else the
+//! installed stage's `tm-build.json` `source` (the route path, whose parent's parent is the project) does. With neither
+//! only `Stage` and `None` are offered.
 
 use std::path::{Path, PathBuf};
 

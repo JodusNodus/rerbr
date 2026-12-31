@@ -417,7 +417,7 @@ fn the_physical_car_throws_props() {
 
 /// The hull the physical car collides as is the car model's collision body, placed as the viewer places the model on
 /// our car: its lowest point over the wheels' contact level at rest, its length and width against the wheelbase, the
-/// track and the tyres (`notes/physical-car.md` "Body contacts"). Skipped without the data env.
+/// track and the tyres. Skipped without the data env.
 #[test]
 fn the_physical_car_s_hull_sits_where_the_model_is_drawn() {
     for car_name in [FIESTA, "Citroen_C2_GT_S1600_ngp6", "Alpine_A110_Rally_RGT_ngp6"] {

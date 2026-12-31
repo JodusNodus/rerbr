@@ -1,4 +1,4 @@
-//! Body deformation and scrape from the physics damage (rbr-recomp `notes/car-damage-visuals.md`, section 3).
+//! Body deformation and scrape from the physics damage (`rbr-recomp/notes/car-damage-visuals.md`, section 3).
 //!
 //! The damage handler's 64 zone values (0 to 1, `handler+0x3808`) reach HedgeHog3D by `CSigCarDamage`, which copies them
 //! into `g_carDamage` (`CHH_World::OnCarDamage`, HH 0x10066e90). Each damageable panel (`.sgc` subtype 3) has one list of
@@ -8,10 +8,10 @@
 //! target 0's deltas are the offsets) and writes `w * 0.01` into the colour stream, which `CarPaint` and `CarPaintInt`
 //! read as the scrape amount (`oD0.w`). Normals are not changed.
 //!
-//! Window cracks ([`Cracks`], section 4 of the note, from the HH asm): a `CSigCarDamage` with event code 3 or 4
+//! Window cracks ([`Cracks`], section 4 of that note, from the HH asm): a `CSigCarDamage` with event code 3 or 4
 //! (`CHH_Car::OnCarDamage`, HH 0x10016d50) projects `Textures\WS_Broken.dds` onto one window (`Unk16f00` 0x10016f00,
-//! `ProjectUVs` 0x100165d0), and the car draws that window again with the projected uvs, blended by the texture's
-//! alpha (HH 0x100161e0).
+//! `ProjectUVs` 0x100165d0), and the car draws that window again with the projected uvs, blended by the texture's alpha
+//! (HH 0x100161e0).
 
 use crate::lights::Switch;
 use glam::Vec3;

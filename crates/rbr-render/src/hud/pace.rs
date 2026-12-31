@@ -249,7 +249,7 @@ pub fn link_follows(notes: &[Note], k: usize) -> bool {
     false
 }
 
-/// The symbol's label, as the co-driver calls it (rbr-recomp `notes/sound.md` 10.1).
+/// The symbol's label, as the co-driver calls it (`rbr-recomp/notes/sound.md` 10.1).
 pub fn label(symbol: &Symbol) -> &'static str {
     if let Kind::Text(word) = symbol.kind {
         return word;

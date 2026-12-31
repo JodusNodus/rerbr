@@ -17,8 +17,7 @@ use std::collections::BTreeMap;
 /// The rays over a point's hemisphere at first; then about how many more all the points' come to and the most a point
 /// takes of them, by how uneven its light still is ([`uneven`]) and how few points lie about it to even it out
 /// ([`Points::crowds`]): a dark roof looks closely, the thousands of points on a cage's padding roughly. With as many
-/// for every surface (until 2026-12-25) a handful found the windows from the Alpine's headlining, which the rain's light
-/// showed in blotches.
+/// for every surface a handful find the windows from a headlining, and its light comes out in blotches.
 const RAYS: usize = 24;
 const RAYS_AGAIN: f32 = 1.5e6;
 const RAYS_MOST: f32 = 1024.0;
@@ -359,14 +358,15 @@ const ALBEDO_MOST: f32 = 0.9;
 /// The cabin's textures' decoding (`CABIN_GAMMA` in `cabin.wgsl`).
 const CABIN_GAMMA: f32 = 1.6;
 
-/// The cabin's albedos (ours, 2026-12-22; `cabin_albedo` in `cabin.wgsl`). Its textures are painted for the game's
-/// light, darker than its materials: decoded (`CABIN_GAMMA`), the median cabin pixel in view lay at 0.007 (GR Yaris)
-/// to 0.056 (quattro A2) where dark plastic, cloth and carbon are about 0.04 to 0.05, and the cabin measured a fifth to
-/// a hundredth of a real one's luminance (`notes/renderer.md`, light audit). Within a car the textures differ as much
-/// (the Clio Rally3's main atlas 0.004 at its median face, its other 0.037). Each texture's albedos are lifted by a
-/// power under [`ALBEDO_MOST`] ([`albedo_lift`]) so that its median face, by area inside the cabin, is
-/// [`DARK_ALBEDO`], its light texels (a white cage, a coloured button) where they were: a scale lifting the dark
-/// texture with them washed the GR Yaris's wheel buttons out. None is under [`ALBEDO_LEAST`] (black flock and velvet).
+/// The cabin's albedos (ours; `cabin_albedo` in `cabin.wgsl`). Its textures are painted for the game's light, darker
+/// than its materials: decoded (`CABIN_GAMMA`), the median cabin pixel in view lies at 0.007 (GR Yaris) to 0.056
+/// (quattro A2) where dark plastic, cloth and carbon are about 0.04 to 0.05, and a cabin so lit has a fifth to a
+/// hundredth of a real one's luminance (dash tops 100 to 400 cd/m2 by day, `~/rerbr-dev/references/light`). Within a
+/// car the textures differ as much (the Clio Rally3's main atlas 0.004 at its median face, its other 0.037). Each
+/// texture's albedos are lifted by a power under [`ALBEDO_MOST`] ([`albedo_lift`]) so that its median face, by area
+/// inside the cabin, is [`DARK_ALBEDO`], its light texels (a white cage, a coloured button) where they are: a scale
+/// lifting the dark texture with them washes the GR Yaris's wheel buttons out. None is under [`ALBEDO_LEAST`] (black
+/// flock and velvet).
 const DARK_ALBEDO: f32 = 0.04;
 const ALBEDO_LEAST: f32 = 0.01;
 /// The least power [`albedo_lift`] gives (a texel at 0.004 lifted to 0.04 takes 0.57).

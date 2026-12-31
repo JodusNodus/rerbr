@@ -1,6 +1,6 @@
 //! Rigid body: the free body the car's and the wheels' physics steps integrate. `layout` holds the typed views of
-//! the game memory (the only raw offsets); the other modules are the ported functions. `rigid_body/README.md` (git
-//! 9c28c0b8) has the plan, the names and the open questions.
+//! the game memory (the only raw offsets); the other modules are the ported functions. The names are
+//! `rbr-recomp/notes/physics/rigid-body.md`'s.
 
 pub mod contact;
 pub mod contact_list;

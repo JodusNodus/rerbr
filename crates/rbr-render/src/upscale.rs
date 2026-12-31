@@ -34,17 +34,17 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc;
 
 /// The upscaling model, 4x: Real-ESRGAN's general WDN v3 (BSD-3), a compact network. On liveries, signs and the
-/// cockpit's grain as good as UltraSharp, crisper on lettering, about 3x faster (2026-10-26).
+/// cockpit's grain as good as UltraSharp, crisper on lettering, about 3x faster.
 pub const MODEL: &str = "RealESRGAN_General_WDN_x4_v3";
 /// The largest side an upscaled texture gets: as sharp as 8192 on the Fiesta R5's liveries, at a third of the memory.
 pub const MAX: u32 = 4096;
-/// The largest side the in-car view's textures get when the frame is at least [`INTERIOR_HEIGHT`] high: at 4K a
-/// 4096 cockpit is magnified on the dash (the Fiat 131 Grp4's, about 0.8 texels a pixel), 8192 is sharper there
-/// (user, 2026-11-01). Up to 350 MB of GPU memory for a cockpit the dials draw on (an `RGBA8` target).
+/// The largest side the in-car view's textures get when the frame is at least [`INTERIOR_HEIGHT`] high: at 4K a 4096
+/// cockpit is magnified on the dash (the Fiat 131 Grp4's, about 0.8 texels a pixel), 8192 is sharper there. Up to 350
+/// MB of GPU memory for a cockpit the dials draw on (an `RGBA8` target).
 pub const INTERIOR_MAX: u32 = 8192;
 /// The largest side the stage's backdrop textures get, at any frame size: the panorama strips some stages stand round
 /// the stage (462 Odry's 4096x512, 337 Torre Vecchia's 4096x256) span a whole turn, so a 4K view of them is magnified
-/// about 6x (user, 2026-11-01).
+/// about 6x.
 pub const BACKDROP_MAX: u32 = 8192;
 /// The frame height, after the render scale, from which the in-car view's textures get [`INTERIOR_MAX`]: 4K's 2160
 /// and a little under it.
@@ -53,15 +53,15 @@ pub const INTERIOR_HEIGHT: u32 = 1800;
 /// sharpen.
 pub const MIN: u32 = 32;
 /// The most GPU memory upscaling may add to a stage's textures: past it those that show least for it keep their own
-/// ([`stage_plan`]; user, 2026-12-11, until then a stage over 3 GB in all kept all its own); the car and cockpit are
-/// upscaled either way. The retail and most BTB stages add under 1 GB all upscaled.
+/// ([`stage_plan`]; user's call); the car and cockpit are upscaled either way. The retail and most BTB stages add under
+/// 1 GB all upscaled.
 pub const STAGE_BUDGET: u64 = 3 << 30;
 /// The share of the screen area a stage texture covers that upscaling must sharpen for it to be upscaled
 /// ([`stage_plan`]): an atlas of a road and the hills behind it is, for its road.
 pub const SHARPER: f64 = 0.25;
 /// The share of all the road sees that upscaling a stage texture must sharpen per megapixel upscaled ([`stage_plan`]): a
 /// megapixel takes about 4 s on the first load (RX 9060 XT). Under it lie the many textures of the converted stages that
-/// hardly show; the retail stages' plates are over it (2026-12-28).
+/// hardly show; the retail stages' plates are over it.
 pub const WORTH: f64 = 0.0005;
 /// The player's folder's subfolder the launcher keeps the upscaler in.
 pub const DIR: &str = "Upscaler";
@@ -419,8 +419,8 @@ fn write_cached(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     std::fs::rename(&part, path)
 }
 
-/// The DDS file of the cache file `path`. A plain `.dds` beside it (the cache up to 2026-11-13) is read in its place
-/// and packed into it.
+/// The DDS file of the cache file `path`. A plain `.dds` beside it (an older build's cache) is read in its place and
+/// packed into it.
 fn read_cached(path: &Path) -> Option<Vec<u8>> {
     let plain = path.with_extension("");
     if let Ok(bytes) = std::fs::read(&plain) {
@@ -458,7 +458,7 @@ fn cache_files(cache: &Path) -> impl Iterator<Item = (PathBuf, u64)> {
         .filter_map(|file| Some((file.path(), file.metadata().ok().filter(|m| m.is_file())?.len())))
 }
 
-/// `cache`'s plain `.dds` files (the cache up to 2026-11-13), each with its size.
+/// `cache`'s plain `.dds` files (an older build's cache), each with its size.
 pub fn plain_files(cache: &Path) -> Vec<(PathBuf, u64)> {
     cache_files(cache).filter(|(path, _)| path.extension().is_some_and(|e| e == "dds")).collect()
 }

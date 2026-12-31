@@ -66,7 +66,7 @@ impl Level {
     /// which it fades out and by which it has faded to none ([`density`]; `frame.grass` in `shader.wgsl`). Past the
     /// full distance the clumps thin as one over the distance at their own size, dithered out by rank, and the ground
     /// takes the field's look as they go (`thatch`); the last [`FADE`] of the reach fades them out. The same for every
-    /// stage, ours and converted (whose full distance ours took, 2026-11-25).
+    /// stage, ours and converted.
     const fn profile(self) -> [f32; 4] {
         let [share, full, reach] = match self {
             Level::Light => [0.5, 30.0, 100.0],
@@ -75,11 +75,10 @@ impl Level {
         [share, full, (1.0 - FADE) * reach, reach]
     }
 
-    /// The profile in a view of `view_projection` drawn `height` pixels high ([`Level::profile`]): its reach no
-    /// farther than a card of [`SPECK`]'s height stays [`SPECK`]'s lines tall, over `height`'s lines but never fewer
-    /// than 1080, so the field ends as its cards become specks, which only flicker, whatever the view's field of view
-    /// (ours, 2026-12-02; per-view lines and the least fade band, 2026-12-07). Views shorter than 1080 lines keep the
-    /// 1080-line reach; taller ones reach farther, up to the level's own reach.
+    /// The profile in a view of `view_projection` drawn `height` pixels high ([`Level::profile`]): its reach no farther
+    /// than a card of [`SPECK`]'s height stays [`SPECK`]'s lines tall, over `height`'s lines but never fewer than 1080,
+    /// so the field ends as its cards become specks, which only flicker, whatever the view's field of view (ours).
+    /// Views shorter than 1080 lines keep the 1080-line reach; taller ones reach farther, up to the level's own reach.
     pub(crate) fn in_view(self, view_projection: Mat4, height: u32) -> [f32; 4] {
         let [share, full, _, reach] = self.profile();
         // The view's vertical scale: a metre at a metre spans this much of half the view's height.

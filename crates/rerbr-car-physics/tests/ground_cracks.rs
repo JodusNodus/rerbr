@@ -1,5 +1,5 @@
-//! A crack in the ground under a wheel's centre ray is not a gap under the tyre (`notes/physical-car.md`, "Cracks in the
-//! ground"): the wheel takes the contact of the tyre's two edge rays, as NGP's probe does, and stays on the ground.
+//! A crack in the ground under a wheel's centre ray is not a gap under the tyre: the wheel takes the contact of the
+//! tyre's two edge rays, as NGP's probe does, and stays on the ground.
 
 use std::cell::RefCell;
 

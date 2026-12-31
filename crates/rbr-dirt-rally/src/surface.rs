@@ -2,8 +2,8 @@
 //! trailing `+` marking a driven one (`DRT+`); `audio/materials.xml`'s closing comment lists them with their sound and
 //! force-feedback class, `wet_materials_remap.xml` the wet code each dry one becomes. The game declares no grip of its
 //! own (its car physics files are encrypted), so a code takes the RBR surface of its kind by name, as the AC
-//! converter's names do (`notes/dirt-rally.md`); ids from `data/physics-lsp-fields.md`, dry, their weather from the
-//! stage's `mat.ini` rows ([`weathers`]).
+//! converter's names do; ids from `data/physics-lsp-fields.md`, dry, their weather from the stage's `mat.ini` rows
+//! ([`weathers`]).
 //!
 //! DiRT Rally 2.0 names most ground by a two-letter kind and a digit, the area's variant of it (`GD2`, `TS0`). Its
 //! `surface_materials.xml` (`game_1.dat`, [`Materials`]) gives every material a `base_name` and the numbered codes
@@ -14,7 +14,7 @@
 //! `GLL/GLF/GLS+ > GLE+` and `GWS+ > GMW+` medium gravel. The file's `MECHANICS` give each the depth of its loose
 //! layer, which orders the gravels' ids ([`known`]). Only `SSS+` (`> SWL_`, the loose-snow
 //! class, no DiRT Rally code) keeps the packed-snow guess ([`inferred`]); every code of the 40 areas' collision (first routes)
-//! resolve. `ROK+` and `RBK+` (rock, 14 areas) inherit `TRM_`, the hard class, and stay DiRT Rally's 49.
+//! resolves. `ROK+` and `RBK+` (rock, 14 areas) inherit `TRM_`, the hard class, and stay DiRT Rally's 49.
 //! DiRT Rally has its own `GD2`/`GM2` and no materials file ([`rbr`]).
 
 use rbr_formats::le::cstr_at;
@@ -165,9 +165,8 @@ fn known(code: &str) -> Option<Surface> {
     Some(Surface::Id(id))
 }
 
-/// What a DiRT Rally 2.0 code takes when `surface_materials.xml` is not at hand or its chain reaches no DiRT Rally
-/// code: the guesses made by the code's name before the file was read (`GLL`... forest gravel, `SSS` packed snow,
-/// whose base class `SWL_` is DiRT Rally's loose snow; `GWS`). Lists only codes with no ancestor in the table.
+/// What a DiRT Rally 2.0 code takes whose chain reaches no DiRT Rally code: `SSS`, packed snow by its name (a guess: its
+/// base class `SWL_` is DiRT Rally's loose snow).
 fn inferred(code: &str) -> Option<Surface> {
     Some(Surface::Id(match code {
         "SSS" => 117,

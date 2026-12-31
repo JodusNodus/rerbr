@@ -1,4 +1,4 @@
-//! Airborne tyre thermal time on the physical car (`notes/tyre-catalogue.md` "Tyre temperature"): a tyre off
+//! Airborne tyre thermal time on the physical car: a tyre off
 //! the ground steps no contact, so its thermal state must go on stepping through `Tyre::airborne` — the
 //! budget's seconds run and the tread cools in the air at the wheel's own speed — instead of freezing at
 //! take-off until touchdown.

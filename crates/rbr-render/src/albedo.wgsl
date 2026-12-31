@@ -1,10 +1,11 @@
 // The retail textures were painted for the game's dim baked light, and read too bright and too saturated under the
-// physical sun (`notes/renderer.md` "Enhancements"): neutral mid-bright surfaces (tarmac, rock, concrete: mean 0.33
-// against 0.05 to 0.2 quoted) lose up to `ALBEDO_NEUTRAL_CUT` of their luminance, snow and white paint (over 0.7) keep
-// it, and the chroma of strongly saturated colours (grass, foliage: 0.74 against 0.6 to 0.7 quoted) is eased by up to
-// `ALBEDO_CHROMA_CUT`. Linear in and out, one rule for every surface but those whose textures hold their real reflectance
-// (`mode.tint.w`: `stage::DrawState::measured`). Shared by the stage shader and the bounce's
-// surfaces (`bounce_surface.wgsl`), so that the light bounced between surfaces has the albedo they are drawn with.
+// physical sun: neutral mid-bright surfaces (tarmac, rock, concrete: mean 0.33 against 0.05 to 0.2) lose up to
+// `ALBEDO_NEUTRAL_CUT` of their luminance, snow and white paint (over 0.7) keep it, and the chroma of strongly
+// saturated colours (grass, foliage: 0.74 against 0.6 to 0.7) is eased by up to `ALBEDO_CHROMA_CUT`. The real
+// surfaces' ranges are a guess: no source was checked. Linear in and out, one rule for every surface but those whose
+// textures hold their real reflectance (`mode.tint.w`: `stage::DrawState::measured`). Shared by the stage shader and
+// the bounce's surfaces (`bounce_surface.wgsl`), so that the light bounced between surfaces has the albedo they are
+// drawn with.
 const ALBEDO_NEUTRAL_CUT: f32 = 0.4;
 const ALBEDO_CHROMA_CUT: f32 = 0.15;
 

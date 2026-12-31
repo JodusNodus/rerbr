@@ -1,78 +1,57 @@
-# Force feedback from the tyres
+# Force feedback
 
-By default ReRBR sends the wheel NGP 7's force. NGP adds up the torque the car's suspension and tyres put on the
-steering rack, smooths it, and puts it through a curve that flattens it towards full force. The launcher's Settings >
-Experimental "Force feedback: From the tyres" switch builds the force the way Assetto Corsa EVO does. It changes only
-what the wheel feels. The car drives the same, and records, ghosts and championship results are kept.
+What the steering wheel does depends on the physics you drive.
 
-ReRBR's own physical car always takes its force from the tyres, so these switches show only with NGP 7 as the car model.
+- **NGP 7** sends NGP's own force by default. You can choose **From the tyres** instead.
+- **Experimental (Physical)** always takes the force from its front tyres, so it has no such choice.
 
-You can also switch while driving: on an NGP car the pause menu's Force feedback page has Force (NGP 7 or From the tyres)
-and, with From the tyres, Road texture. The change starts when you resume, so you can compare them on the
-same corner, and it is kept for the next drive.
+None of this changes how the car drives. Times, ghosts and championships are kept.
 
-## What it does
+## NGP 7: choosing the force
 
-Each front tyre on the ground pushes sideways on the road. That push acts a little behind the centre of the tyre, at a
-distance called the pneumatic trail. The steering geometry adds the car's own caster trail on top. The force on the
-wheel is the sideways push times that lever, added up over both front tyres and sent in a straight line. Twice the torque gives
-twice the force, until the wheel reaches full force.
+NGP adds up the torque the suspension and tyres put on the steering rack, smooths it, and flattens it towards full force.
+**From the tyres** takes only the sideways push of the front tyres and sends it in a straight line. Twice the torque
+gives twice the force until the wheel is at its maximum.
 
-The pneumatic trail is longest while the tyre grips and shrinks as it starts to slide. So the wheel gets heavier as
-you corner harder, peaks a little before the front tyres run out of grip, then goes light as the front washes out. I
-find that lightening the most useful part, because it tells you about understeer before the car does.
-
-## Compared with NGP's force
+A front tyre pushes a little behind its centre, and the steering geometry adds a lever of its own. As the tyre starts to
+slide, its push moves towards the centre. The wheel gets heavier as you corner harder, peaks shortly before the front
+tyres run out of grip and then goes light, which tells you the front is about to run wide.
 
 | | NGP's force | From the tyres |
-|---|---|---|
-| Near the front's grip limit | keeps building on some cars, the Alpine A110 RGT up to 10° of slip | peaks at 4-6° of slip, then goes light |
-| Torque steer and the pull under braking | felt | absent |
-| Bumps through the suspension | felt | felt only when they change the tyres' grip, or with Road texture |
-| Mapping | NGP's curve | a straight line |
-| At a standstill | a small centring force | none |
+| --- | --- | --- |
+| Near the front's grip limit | Keeps building on some cars | Peaks at 4 to 6° of slip, then goes light |
+| Torque steer and the pull under braking | Felt | Absent |
+| Bumps | Felt | Felt only when they change the tyres' grip, or with **Road texture** |
+| Standing still | A small centring force | None |
 
-The same sensitivity gives each car a different weight. On a 40 m circle the Fiesta Rally2 was 0.73 times as heavy as
-with NGP's force, and the A110 RGT 1.15 times. Set the car's sensitivity again after switching, on the Controls page or
-in the pause menu while driving. Both forces use the same sensitivity setting, so a change applies to both.
+Turn it on in **Settings → General → Physics** under **Experimental force feedback**, or while driving on the pause
+menu's **Force feedback** page. A change on the pause menu starts when you resume, so you can compare both on the same
+corner.
 
-## The car's own steering levers
+**Road texture** adds the bumps the front wheels ride over. Gravel and grass are rough, tarmac and snow are smooth. It
+adds no steady pull, and it has a limit so a rock kicks the wheel without slamming it. It needs **From the tyres**. A high
+**Smoothing** takes the texture away again.
 
-Each front wheel's lever is the caster trail NGP's steering geometry gives it at that moment. It changes with the
-suspension's travel and the steering angle, and differs from car to car: from 15 mm (Trabant) to 43 mm (Punto S2000),
-24 mm for the median car. The Rally2, S2000 and kit cars, at about 40 mm, are heavier than the rest (set the
-sensitivity again). Every car goes lighter as you turn the wheel further: at half lock about 0.7-0.9 of a fixed 25 mm
-lever's force, at full lock in a hairpin about half. The front's lightening at the grip limit stays. ReRBR's own
-physical car (the development preview) takes the force about each front wheel's real steering line: the tyres' sideways
-force at the car's own caster trail, the braking and drive force at its scrub radius, and the weight's centring from
-caster and kingpin inclination, so it pulls under braking on uneven grip and centres at a standstill. A car with little
-caster (the Golf, 1.5°) is lighter than with the old fixed 25 mm; the sensitivity, strength and smoothing work for it
-as for NGP's. On a multilink front suspension, Physical also accounts for the wheel moving along its steering axis
-as it turns. With [experimental bushings](cars.md#experimental-suspension-bushings), the tyre
-forces and the steering axis follow the loaded wheel. A car whose data states its power steering is lighter by that share, on NGP 7 too: the Fabia R5 evo by half.
+## Physical
 
-## Road texture (a trial)
+Physical works out the torque about each front wheel's real steering line. The sideways push acts at the car's caster
+trail, braking and drive at its scrub radius, and the car's weight centres the wheel. So it pulls when one side brakes
+on better grip, it centres at a standstill, and it carries the road's bumps without a switch. With
+[multilink suspension](cars.md#multilink-suspension-in-physical) or
+[bushings](cars.md#experimental-suspension-bushings) the steering line follows the loaded wheel.
 
-The "Force feedback: Road texture" switch adds the bumps the front wheels ride over to the force from the tyres. They
-come from the physics: NGP's own steering torque has them, in the wheels' braking, drive and vertical forces about the
-steering axis, which the force from the tyres leaves out. They are added at 5-30 Hz, so there is no steady pull, and capped, so
-hitting a rock kicks the wheel without slamming it to full force. ReRBR's own physical car already carries the bumps in
-its steering force, so it has no such switch.
+When the front wheels lock, their sideways push collapses and the wheel goes light. Ease off the brakes to get it back.
 
-NGP's gravel is two to five times as rough as its tarmac, so the two feel apart. The switch does nothing unless "From the
-tyres" is on. If the wheel's smoothing setting is high, it smooths the texture away too.
+## Setting the weight
 
-## Why AC EVO's shape fits
+Cars differ. The lever of the steering geometry runs from 15 mm on the Trabant to 43 mm on the Punto S2000 over 102 NGP
+cars, so the Rally2, S2000 and kit cars are heavy and a Golf with its small caster is light. Every car goes lighter as
+you turn the wheel further. A car that states its power steering is lighter by that share, half on the Fabia R5 evo.
 
-I recorded Assetto Corsa EVO's force from its telemetry in a GT4, an MX-5 and an A110 S. It matches the front tyres'
-aligning moment plus their sideways force times 36-45 mm, sent in a straight line. ReRBR's tyres have a shorter
-pneumatic trail than AC EVO's, so 40 mm here leaves too little lightening. With 25 mm the torque peaks at 4-6° of front
-slip and keeps 0.69-0.86 of its peak at 10°, close to AC EVO's. That is also the typical NGP car's own: over 102
-cars, NGP's steering geometry gives a median of 24 mm, from 15 mm (Trabant) to 43 mm (Punto S2000); the Rally2 cars
-have 38-43 mm.
+- **Strength** is how strong the wheel is for every car. Set it once for your wheel.
+- **Sensitivity** is per car and surface. Higher feels lighter. Raise it when the wheel often reaches its maximum. Set it
+  again when you change the force, because both forces use the same value.
+- **Smoothing** takes the rattle out of the wheel. The force then follows the car a few milliseconds later.
 
-When the front wheels lock under braking, their sideways force collapses and the wheel goes light: on tarmac to about
-half within 0.2 s, on gravel nearly to nothing.
-
-The measurements are in [notes/ngp.md](../notes/ngp.md), section "Force feedback". The code is in
-`crates/rbr-ffb/src/tyre_ffb.rs`.
+How NGP's force is built and what the tyres' force was compared with is in the engineering note on
+[NGP's force feedback](../notes/ngp.md#force-feedback).

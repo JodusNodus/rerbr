@@ -1,7 +1,12 @@
-//! Engine models (ours, experimental): a model gives the net crank torque in place of NGP's torque formula
-//! (`rbr_physics::engine_driveline::engine_output::torque`) in NGP's engine wrapper (`rbr_step::engine_driveline::engine_output`). [`model`] builds one by
-//! name for a car's [`Params`]; the host builds a fresh one at each start, and steps it once per physics step with
-//! that step's [`Inputs`].
+//! The physical car's engine. A [`Model`] gives the net crank torque of a step from that step's [`Inputs`]; [`model`]
+//! builds one by name for a car's [`Params`]. `realistic` is the mean-value engine Physical drives, `curve` the plain
+//! torque curve some tests compare it with.
+//!
+//! `realistic`, from the pedal to the crank: [`ecu`] (pedal table, idle, cuts, limiter, anti-lag, launch), [`gas`] and
+//! [`runner`] (what the throttle passes), [`engine`] (the step: filling, charge, torque), [`turbo`], [`friction`].
+//! [`class`] guesses the hardware a car does not state, [`calibrate`] fits the engine to the car's full-load curve and
+//! [`cache`] keeps the fits. How it works, how to test it and what a change upstream of the fit can show:
+//! `docs/physical-reference.md`, "Engine, driveline, brakes and air".
 
 pub mod bench;
 pub mod cache;
@@ -22,7 +27,7 @@ pub mod turbo;
 pub use cache::{set_calibration_cache, CALIBRATION_VERSION};
 pub use ecu::Launch;
 
-/// The car's engine in physical units, as NGP holds it after its car init, and what the car's metadata tells.
+/// The car's engine in physical units and what its metadata tells. The names in backticks are those of an NGP file.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Params {
     /// The full-throttle torque curve's knots: engine speed (rad/s) and torque as a fraction of [`Self::max_torque`]
@@ -74,7 +79,7 @@ pub struct Car {
     pub turbocharger: Option<class::Turbocharger>,
 }
 
-/// One physics step's inputs, as NGP's engine wrapper reads them while the engine runs.
+/// One physics step's inputs.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Inputs {
     /// The step, s (1/720).
@@ -85,20 +90,20 @@ pub struct Inputs {
     pub wheels: [f32; 4],
     /// The car's speed along its forward direction, m/s; the start mode's signal.
     pub body_speed: f32,
-    /// The throttle the control unit passes on (engine +0x20), 0..=1: the pedal, or the control unit's blip or cut.
+    /// The throttle the shift passes on, 0..=1: the pedal, or the shift's blip or cut.
     pub throttle: f32,
-    /// The control unit's shift cooldown is running (NGP scales its torque by [`Params::torque_cut`] then).
+    /// A shift's cut is running: [`Params::torque_cut`] of the torque is left.
     pub shift_cut: bool,
-    /// NGP's damage factor, 1 for an intact engine.
+    /// The share of the indicated torque damage and heat leave, 1 for an intact engine.
     pub damage: f32,
     /// The air at the car: pressure (Pa) and temperature (K).
     pub pressure: f32,
     pub temperature: f32,
-    /// The 1.02 engine sim's friction torque (state +0x270, N·m): oil starvation, overheating, damage.
+    /// Friction on top of the engine's own, N·m: a crank short of oil.
     pub friction: f32,
-    /// NGP's stall history: no speed above its stall speed within its 0.15 s ring, and below it now.
+    /// The engine is dead: it neither fires nor idles.
     pub stalled: bool,
-    /// The 1.02 engine sim's engine temperature (state +0x23c), K.
+    /// The oil's temperature, K.
     pub engine_temperature: f32,
 }
 
@@ -132,7 +137,7 @@ pub struct Telemetry {
 /// An engine model: one per car and run.
 pub trait Model: Send {
     /// This step's net crank torque, N·m, positive driving the crank: indicated torque less friction and pumping,
-    /// what the drivetrain takes whole (NGP's own formula goes through its wrapper's /1.05).
+    /// what the drivetrain takes whole.
     fn torque(&mut self, input: &Inputs) -> f32;
 
     /// The most torque the engine holds against while it stands dead, N·m: what turns it over, its friction at rest and

@@ -47,7 +47,7 @@ crate::object! {
 const WHEEL_DIAGNOSTICS: u32 = 0xe80;
 
 crate::object! {
-    /// `CSpringDamper::CState` (rbr-recomp `notes/physics/renames/spring-damper.csv`; the strut's at `wheel+0x670`).
+    /// `CSpringDamper::CState` (`rbr-recomp/notes/physics/renames/spring-damper.csv`; the strut's at `wheel+0x670`).
     pub struct StateObj, size 0x3c {
         vtable @ 0x00: u32,
         second_vtable @ 0x04: u32,
@@ -78,7 +78,7 @@ const FADE_POINTER: u32 = ControllerObj::fade.at;
 const MODE: u32 = ControllerObj::mode.at;
 const HIGH_SPEED_HOLD: u32 = ControllerObj::high_speed_hold.at;
 
-/// `CSpringDamper::CDef` members (rbr-recomp `notes/physics/renames/spring-damper.csv`). The reals are CReal headers;
+/// `CSpringDamper::CDef` members (`rbr-recomp/notes/physics/renames/spring-damper.csv`). The reals are CReal headers;
 /// each value is at +0xc.
 const DEFINITION_DEBUG_ID: u32 = 0x18;
 const DEFINITION_BUMP_STOP_POS: u32 = 0x1c;
@@ -98,7 +98,7 @@ const DEFINITION_HS_BREAK_REBOUND: u32 = 0xec;
 const DEFINITION_HS_DAMP_BUMP: u32 = 0xfc;
 const DEFINITION_HS_DAMP_REBOUND: u32 = 0x10c;
 
-/// `CSpringDamper::CSetup` members (rbr-recomp `notes/physics/renames/spring-damper.csv`), CReal headers as in the
+/// `CSpringDamper::CSetup` members (`rbr-recomp/notes/physics/renames/spring-damper.csv`), CReal headers as in the
 /// definition.
 const SETUP_SPRING_FREE_LENGTH: u32 = 0x0c;
 const SETUP_SPRING_RATE: u32 = 0x1c;

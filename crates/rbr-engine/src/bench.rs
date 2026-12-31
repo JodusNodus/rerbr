@@ -1,12 +1,12 @@
 //! A test bench for the tests and `examples/curves.rs`: the model at a fixed speed (a dyno), or free in neutral
-//! with the car's inertia, integrated as the drivetrain takes the model's torque (ω += T/I·dt, `notes/engine-model.md`).
+//! with the car's inertia, integrated as the drivetrain takes the model's torque (ω += T/I·dt).
 
 use crate::calibrate;
 use crate::engine::RPM;
 use crate::realistic::Realistic;
 use crate::{Inputs, Model};
 
-/// NGP's step, s.
+/// The game's step, s.
 pub const DT: f32 = 1.0 / 720.0;
 /// A fixed-speed run holds its speed with the wheels turning and the body moving: no start mode. Settings of the bench.
 const ROLLING_WHEELS: [f64; 4] = [100.0; 4];

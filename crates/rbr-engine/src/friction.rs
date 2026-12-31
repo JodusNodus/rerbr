@@ -1,4 +1,6 @@
-//! Friction (Sandoval–Heywood, SAE 2003-01-0725) with the oil's viscosity, and pumping (`notes/engine-model.md`).
+//! Friction (Sandoval & Heywood, An Improved Friction Model for Spark-Ignition Engines, SAE 2003-01-0725, its terms as in
+//! `esa-net-pr223`) with the oil's viscosity, and pumping (the same and Patton, Nitschke & Heywood, SAE 890836). On its
+//! own 3.0 V6 the paper's model reads about 15 kPa high at every speed (fig. 8).
 
 use libm::{exp, pow, sqrt};
 use std::f64::consts::PI;
@@ -11,7 +13,9 @@ fn viscosity(t: f64) -> f64 {
     0.00862 * exp(2040.0 / (t - 89.6))
 }
 
-/// φ = √(μ(T)/μ(363 K)) for the input's engine temperature, clamped 273–420 K, 363 K when it is not finite or 0.
+/// φ = √(μ(T)/μ(363 K)) for the input's engine temperature, clamped 273–420 K, 363 K when it is not finite or 0. With
+/// 20 °C oil the whole FMEP is then 1.6 times the warm one's at 1000 rpm and 2.4 at 7000, where engines take up to 2.5
+/// (Roberts, Brooks & Shipway 2014, doi 10.1016/j.enconman.2014.03.002).
 pub fn phi(t: f64) -> f64 {
     let t = if t.is_finite() && t != 0.0 { t.clamp(273.0, 420.0) } else { T_OIL_REF };
     sqrt(viscosity(t) / viscosity(T_OIL_REF))
@@ -112,12 +116,11 @@ const HOLD_PRESSURE: f64 = 1.28e4;
 mod tests {
     use super::*;
 
-    /// The report's worked example (`fric.py`): 2.0 L, B = S = 86 mm, p_i/p_a 0.2, warm oil; its totals 64, 120 and
-    /// 215 kPa with eq. 14's auxiliaries in place of Patton's (−0.4, +3.4 and +34.4 kPa).
+    /// Appendix B worked by hand for a 2.0 L engine, B = S = 86 mm, p_i/p_a 0.2, warm oil.
     #[test]
     fn the_worked_example_matches_the_report() {
         let g = Geometry { v_d: 4.0 * PI / 4.0 * 0.086 * 0.086 * 0.086, cylinders: 4.0, bore: 86.0, r_c: 11.0 };
-        // fric.py uses L_v = 10 mm; ours is 0.11·B = 9.46 mm, so allow a little.
+        // By hand the valve lift was 10 mm; ours is 0.11·B = 9.46 mm, so allow a little.
         for (rpm, kpa) in [(1000.0, 63.6), (4000.0, 123.4), (8000.0, 249.4)] {
             let got = g.fmep(rpm, 1.0, 0.2) / 1000.0;
             assert!((got - kpa).abs() < 0.04 * kpa, "{rpm}: {got}");

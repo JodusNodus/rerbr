@@ -1,4 +1,4 @@
-//! A tyre that loses its air and runs on its rim (ours, `notes/physical-damage.md` "Phase 4"). Pure state and rules the
+//! A tyre that loses its air and runs on its rim (ours). Pure state and rules the
 //! brush ([`crate::wheel::Brush`]) carries once it is given a rim ([`crate::wheel::Brush::with_flat`]); a tyre without
 //! one is the tyre as it was, bit for bit.
 //!

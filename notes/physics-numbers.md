@@ -20,7 +20,7 @@ That order is where to look for facts next.
 
 - **May lie in**: the lowest and highest believable value, from evidence or judgement (the file's `range from`).
   **Evidence** is where held sources put a value of ours that they do not bear out; [for and
-  against](data-hunt.md#values-evidence-puts-elsewhere).
+  against](physical-realism.md#what-would-settle-it).
 - **In a drive**: the greatest change with the number at either end, over the drives' own noise. The autopilot drove a
   Golf on tarmac and gravel, wet too where the number is about water, and a Fabia R5 on gravel, on Physical 0.1.69. It
   keeps to a plan of speeds, so its times say little of the grip at the limit; the outcomes do.
@@ -61,7 +61,7 @@ inside a formula or as a fallback where it is used, which the script does not re
 | `ETA_V_TURBO` | [(1000.0, 0.82), (1500.0, 0.85), … | 0.8 to 1.02 | turbo cars, always | pull g -3.0 % (gravel, turbo) | +33 % a 1993 2.0 turbo engine: s from 5 bar to 90 % of the full torque at 3000 rpm | A turbo's volumetric efficiency on the manifold's density over rpm | engine.rs |
 | `TAU_EXHAUST` | 0.3 | 0.05 to 1 | turbo cars, when the load changes | throttle used -0.4 % (gravel, turbo) | +39 % a 1993 2.0 turbo engine: s from 5 bar to 90 % of the full torque at 3000 rpm | The exhaust temperature's lag, s, first order | turbo.rs |
 | `PEDAL_CLOSED` | 0.02 | 0.005 to 0.05 | ECU-idle cars, closed-pedal lifts |  | +38 % a 2012 1.6 engine: kPa in the manifold idling; pulling nothing at 2500 rpm | Overrun fuel cut | ecu.rs |
-| `PI_ETA_IG` | 0.38 | 0.32 to 0.42 | turbo cars' calibration; cap in ruleless classes | stage time -0.1 % (gravel, turbo) | +32 % a 1993 2.0 turbo engine: s from 5 bar to 90 % of the full torque at 3000 rpm | The boost target's assumptions | calibrate.rs |
+| `PI_ETA_IG` | 0.38 | 0.32 to 0.42 | turbo cars' calibration; cap in ruleless classes | stage time -0.1 % (gravel, turbo) | +32 % a 1993 2.0 turbo engine: s from 5 bar to 90 % of the full torque at 3000 rpm | The first boost target's assumptions | calibrate.rs |
 | `ETA_C_EDGE` | 0.15 | 0.1 to 0.6 | turbo cars, full boost at low rpm | throttle used -0.6 % (gravel, turbo) | -31 % a 1993 2.0 turbo engine: s from 5 bar to 90 % of the full torque at 3000 rpm | Compressor efficiency over flow only | turbo.rs |
 | `ALS_AIR_END` | 0.12 | 0.11 to 0.3 | anti-lag cars, picking up the pedal | pull g +5.7 % (gravel, turbo) | +2.0 % a 2023 1.6 turbo engine: N m lost opening the pedal to 0.4 in 0.4; 2; 8 s after a lift at 5000 rpm | The anti-lag map, a guess | ecu.rs |
 | `V_BOOST` | 2.0 | 1.5 to 8 | turbo cars, boost rising or falling | stage time +0.3 % (gravel, turbo) | +20 % a 2023 1.6 turbo engine: s from 5 bar to 90 % of the full torque at 2000 rpm | A turbo engine's volumes over the displacement | engine.rs |
@@ -141,7 +141,7 @@ inside a formula or as a fallback where it is used, which the script does not re
 | `RAM_RATIO` | 0.3 | 0.2 to 0.5 | always when moving, over the fan's air | steering weight -0.1 % (gravel, turbo) |  | The ram air at the core is this share of the car's speed | heat.rs |
 | `METAL_HEAT_CAPACITY` | 200.0 | 100 to 400 | always, only how fast the water warms | steering weight -0.1 % (gravel, turbo) |  | ---- Masses and sizes, per kW of peak power The engine metal that follows the coolant's temperature, J/K per … | heat.rs |
 | `IDLE_FLOOR_P` | 0.1 | 0.08 to 0.2 | ECU-idle cars, closed pedal, near idle | steering weight -0.1 % (gravel, turbo) |  | The idle loop's least air over idle with the fuel on | ecu.rs |
-| `PI_CAP` | 3.5 | 3.3 to 4.5 | turbo cars' calibration; cap in ruleless classes |  |  | The boost target's assumptions | calibrate.rs |
+| `PI_CAP` | 3.5 | 3.3 to 4.5 | turbo cars' calibration; cap in ruleless classes |  |  | The first boost target's assumptions | calibrate.rs |
 | `IDLE_GAIN` | 2.0 | 0.5 to 5 | curve engine only, below idle |  |  | The idle governor's gain, N·m per rad/s of speed error | curve_model.rs |
 | `IDLE_MAX_FRACTION` | 0.35 | 0.15 to 0.6 | curve engine only, far below idle |  |  | The idle hold's most torque, as a share of peak torque | curve_model.rs |
 | `IDLE_PEDAL` | 0.05 | 0.005 to 0.1 | curve engine only, below idle |  |  | The throttle under which the idle hold acts | curve_model.rs |
@@ -276,7 +276,7 @@ inside a formula or as a fallback where it is used, which the script does not re
 | `TREAD_NEW` | 8.0e-3 | Groove depth of a new tyre, 8 mm | source | ADAC's 2026 | brush.rs |
 | `ROAD_TEXTURE` | 0.7e-3 | Mean profile depth of the road's macrotexture, 0.7 mm, which drains with the grooves and keeps a lifted … | source | LCA 2017 | brush.rs |
 | `V_TOTAL` | 24.98 | Total hydroplaning speed, m/s | source | NASA TN D-2056 | brush.rs |
-| `DRAIN_SPEED` | 6.3 | Drainage speed of the tread, m/s | set to match | Williams & Evans, ASTM STP 793, 1983; SWOV R-73-08, 1973; TRR 621 | brush.rs |
+| `DRAIN_SPEED` | 6.3 | Drainage speed of the tread, m/s | set to match | Williams & Evans, ASTM STP 793, 1983; SWOV R-73-08, 1973; TRR 621; autobild-contidrom-sportscars; continental-2021-test-report | brush.rs |
 | `FILM_EXP` | 0.43 | The onset's film exponent | source | Ketabdari et al., PLOS ONE 2022 | brush.rs |
 | `LIFT_AT` | 2.2 | Speed over v_on at which a patch on a road without texture is wholly lifted, unless `V_TOTAL` is higher | set to match |  | brush.rs |
 | `TEXTURE_LIFT` | 50.0 | The road texture's share of the speed of whole lift, m/s, at a texture and film of 0.7 mm, ∝ texture and … | set to match |  | brush.rs |
@@ -302,18 +302,18 @@ inside a formula or as a fallback where it is used, which the script does not re
 | `CRUSHED_LAYER` | 0.0275 | The thickness of the crushed layer under the flange, m | source | kth-2015-rallycross-jump-simulation | flat.rs |
 | `ROLLING_LOSS` | 0.02 | The rolling radius a tyre loses with all its air | source | IOP Conf. Ser. 252, 2017 | flat.rs |
 | `PINCH_ENERGY` | 220.0 | The crushed layer's energy at which the wall is cut, J | source | DOT 139 | flat.rs |
-| `GRAVEL_DEPTH_LEVEL`, `DIRT_DEPTH_LEVEL`, `SNOW_DEPTH_LEVEL` | [(0.015, 1.0), (0.030, 0.96)]; [(0.009, 1.0), (0.020, … | The factor on a ground's grip at its loose layer's depth, linear between the two depths and held past them | decision |  | grip.rs |
-| `GRAVEL_DAMP_LEVEL` | 1.0 / 0.925 | Gravel's level at damp over NGP's | decision | Moyer 1933; González 2015 | grip.rs |
-| `HEAP_DEPTH` | 0.05 | The loose layer's depth, m, that heaps up whole ahead of a locked wheel | source | tyre-evidence.md`, "Straight braking" | grip.rs |
+| `GRAVEL_DEPTH_LEVEL`, `DIRT_DEPTH_LEVEL`, `SNOW_DEPTH_LEVEL` | [(0.015, 1.0), (0.030, 0.96)]; [(0.009, 1.0), (0.020, … | The factor on a ground's grip at its loose layer's depth, linear between the two depths and held past them | decision | TR-10-11, Fig. 13 | grip.rs |
+| `GRAVEL_DAMP_LEVEL` | 1.0 / 0.925 | Gravel's level at damp over NGP's | decision | Moyer 1933; González 2015; buck-coutermarsh-shoop-2010 | grip.rs |
+| `HEAP_DEPTH` | 0.05 | The loose layer's depth, m, that heaps up whole ahead of a locked wheel | source | DOT HS 808; Finland 2021 | grip.rs |
 | `GRAVEL_ALPHA0_DEG` | 6.3 | Gravel's shear law reaches 1 - 1/e of the friction at this slip angle on dry deep gravel, degrees | source | TR-10-11 p. 11 | loose.rs |
 | `GRAVEL_WET_ALPHA0_DEG` | 9.7 | The same on wet gravel | source | SAE 2010-01-0374 | loose.rs |
 | `GRAVEL_DEPTH_ALPHA0_DEG` | [(0.009, 3.4), (0.0175, 4.8), (0.025, GRAVEL_ALPHA0_DEG)] | Dry gravel's α0, degrees, at NGP's loose layer depths, m | set to match | Gee-Clough & Sommer 1981; El-Razaz 1988; Metz 1993; Hindiyeh 2013 | loose.rs |
-| `SNOW_HELD_LEVEL` | 0.40 | The share of snow's level the snow held in the tread carries | source | Baliga & Hiregoudar, Chalmers MSc 2018; Albinsson et al., AVEC'16, Fig. 7; Hjort et al., AVEC'24, Fig. 2b; Coupe WRC 2020 | loose.rs |
+| `SNOW_HELD_LEVEL` | 0.40 | The share of snow's level the snow held in the tread carries | source | Baliga & Hiregoudar, Chalmers MSc 2018; Albinsson et al., AVEC'16, Fig. 7; Hjort et al., AVEC'24, Fig. 2b; Arctic 2021; Sweden 2018 | loose.rs |
 | `SNOW_HELD_STIFFNESS` | 0.14 | The held snow's share of the longitudinal slip stiffness | source | Baliga & Hiregoudar 2018 | loose.rs |
 | `PFZ1` | 0.88241 | MF 6.1 example, `VERTICAL_STIFFNESS`'s pressure term | source | MF 6.1; Yoon & Kim 2021 | pressure.rs |
-| `PPY1`, `PPY2` | 0.34039; 1.1056 | MF 6.1 example, the cornering stiffness against pressure and the pressure's share in the load that sets its … | source | MF 6.1 | pressure.rs |
+| `PPY1`, `PPY2` | 0.34039; 1.1056 | MF 6.1 example, the cornering stiffness against pressure and the pressure's share in the load that sets its … | source | MF 6.1; arXiv 2305.18422 | pressure.rs |
 | `PKY2`, `PKY4` | 3.313; 2.7364 | MF 6.1 example, the load shape of the cornering stiffness, which `PPY2` bends | source | MF 6.1 | pressure.rs |
-| `LOAD_OVER_SET_LOAD` | 0.5 / 0.69 | The brush's `fz0` over the set's `Fz0`, so the load the cornering stiffness's pressure term is read at | source | tyre-catalogue.md`, "Reference point" | pressure.rs |
+| `LOAD_OVER_SET_LOAD` | 0.5 / 0.69 | The brush's `fz0` over the MF 6.1 example's `Fz0`, so the load the cornering stiffness's pressure term is … | source | MF 6.1 | pressure.rs |
 | `PPX1`, `PPX2` | -0.8733; 0.7035 | MF 6.1 example, the longitudinal slip stiffness against pressure, linear and quadratic | source | MF 6.1 | pressure.rs |
 | `PCFY3` | 0.69715 | MF 6.1 example, the lateral carcass stiffness against pressure | source | MF 6.1 | pressure.rs |
 | `QSY8` | -0.4 | MF 6.1 example, the rolling resistance against pressure, `(p / p0)^QSY8` | source | MF 6.1 | pressure.rs |
@@ -326,14 +326,14 @@ inside a formula or as a fallback where it is used, which the script does not re
 | `RUBBER_DENSITY` | 1052.0 | The tread rubber's density, kg/m³ | source | Polymers 15 2023 | tread.rs |
 | `TREAD_SPECIFIC_HEAT`, `CARCASS_SPECIFIC_HEAT` | 2400.0; 1600.0 | The tread's specific heat, J/(kg·K), and the carcass's | source | VSD 2022, Table 2 | tread.rs |
 | `GROOVE_SHARE` | 0.17 | The share of the tread band's area the grooves take, from the tread rule of the FIA 2006 | source | FIA 2006; pirelli-citroen-racing-trophy-2011; ep4605249b1-michelin-rally-block | tread.rs |
-| `BAND_DENSITY`, `SIDEWALL_DENSITY` | 20.2; 5.9 | The areal densities of a tyre's tread band and sidewall, kg/m² | source | Gent & Walter, ch. 10 | tread.rs |
+| `BAND_DENSITY`, `SIDEWALL_DENSITY` | 20.2; 5.9 | The areal densities of a tyre's tread band and sidewall, kg/m² | source | Gent & Walter, ch. 10; michelin-recommendations-2018-03; versenyabroncs-hankook-rally-weights; dmack-2011-wrc-technical-information | tread.rs |
 | `ROAD_CONDUCTION` | 12_000.0 | The road's conduction coefficient over the patch, W/(m²·K) | source | VSD 2022, Table 2 | tread.rs |
 | `ROAD_SHARE` | 0.55 | The share of the patch that conducts to the road | source | VSD 2022, Table 2, eq. 14 | tread.rs |
 | `TREAD_CARCASS_CONDUCTION` | 218.1 | The conductance between the tread and the carcass per tread area, W/(m²·K) | source | west-e-thesis-2020 | tread.rs |
-| `RIM_SHARE` | 0.4 | The share of the brake disc's radiation that reaches the rim and through it the tyre's carcass and gas | set to match | Stefanelli et al., Vehicles 6 2024; pirelli-ra-asphalt-pdf; tyre-catalogue.md` "Tread deformation" | tread.rs |
-| `WET_COOLING` | 0.8 | A wet road's extra cooling of the tread over a dry one, per unit wetness, on both the road's conduction and … | set to match | Ejsmont et al. 2015 | tread.rs |
+| `RIM_SHARE` | 0.4 | The share of the brake disc's radiation that reaches the rim and through it the tyre's carcass and gas | set to match | Stefanelli et al., Vehicles 6 2024; pirelli-ra-asphalt-pdf | tread.rs |
+| `WET_COOLING` | 0.8 | A wet road's extra cooling of the tread over a dry one, per unit wetness, on both the road's conduction and … | set to match | ejsmont-2015-road-wetness-rolling-resistance | tread.rs |
 | `ROLLING_SPEED` | [5.184e-7, 0.0, 5.184e-7, 0.0, 0.0, 5.184e-7, 0.0] | The speed term of the rolling resistance per material class, per² | source | SAE J2452; Ground Vehicles, eq. 1.1 | wheel.rs |
-| `ROLLING_OVER_FREE` | 3.05 / std::f64::consts::PI | The radius a tyre rolls on over its unloaded one where its type states none | source | Standards Manual 2005 | wheel.rs |
+| `ROLLING_OVER_FREE` | 3.05 / std::f64::consts::PI | The radius a tyre rolls on over its unloaded one where its type states none | source | Standards Manual 2005; motorsport-1991-ford-sierra-cosworth-4x4-test | wheel.rs |
 | `DENSITY` | 1300.0 | kg/m³, NGP's gravel material 17 | the game's |  | wheel.rs |
 | `COMPLIANCE` | 1.5e-7 | m/Pa, inferred | inferred |  | wheel.rs |
 | `MAX_SPEED` | 8.0 | m/s, set to match the ramp and the slides | set to match |  | wheel.rs |
@@ -352,7 +352,7 @@ inside a formula or as a fallback where it is used, which the script does not re
 | `WOBBLE_TILT` | 0.07 | The largest tilt of a wobbling axle, rad, at a hub damage of one half or more (the game's | the game's |  | damage.rs |
 | `GEARBOX_BAND` | 10_000.0 | The torque a gearbox holds a gear against when it is whole, N·m | the game's |  | damage.rs |
 | `FALLBACK_BUMP_STOP_LENGTH`, `FALLBACK_DROOP_STOP_LENGTH` | 0.14; 0.32 | Fallbacks for a car whose core states no strut terms at all | the game's |  | defaults.rs |
-| `SPRING_RATE`, `SPRING_RATE_TARMAC` | 30_000.0; 55_000.0 | Fallbacks at the wheel for a corner whose core gives no spring or damper, and for an axle whose core gives no … | source | vehicle-dynamics-evidence.md` "Wheels, brakes, suspension, steering"; peugeot-sport-2021-208-rally4-user-guide; globalmotorsport-peugeot-citroen-rally-springs; … | defaults.rs |
+| `SPRING_RATE`, `SPRING_RATE_TARMAC` | 30_000.0; 55_000.0 | Fallbacks at the wheel for a corner whose core gives no spring or damper, and for an axle whose core gives no … | source | peugeot-sport-2021-208-rally4-user-guide; globalmotorsport-peugeot-citroen-rally-springs; peugeotsport-store-208-t16-r5-springs; … | defaults.rs |
 | `UNSPRUNG_MASS` | 45.0 | Unsprung mass per corner, kg, where the core gives none | source | oz-racing-2026-rally-motorsport-wheels; hoosier-2023-gravel-rally-tyre-sizing; apracing-2019-brake-calipers; beissbarth-1999-in-situ-shock-absorber-test-patent | defaults.rs |
 | `CLUTCH_CAPACITY_FACTOR` | 1.6 | Clutch capacity as a multiple of the engine's peak torque, where the core states no … | source | citroen-racing-c3-rally2-tech-sheet; luk-clutch-course | defaults.rs |
 | `CLUTCH_BITE_START`, `CLUTCH_BITE_END` | 0.55; 0.85 | The clutch pedal's bite-point curve, as pedal-released fractions | source | luk-clutch-course; linkoping-2014-dry-clutch-modeling | defaults.rs |
@@ -361,9 +361,9 @@ inside a formula or as a fallback where it is used, which the script does not re
 | `FALLBACK_BRAKE_COEFFICIENT`, `FALLBACK_TORQUE_CUT`, `FALLBACK_INLET_AREA` | 0.25; 0.5; 0.0018 | Fallbacks for an engine whose core lacks the figures | the game's |  | defaults.rs |
 | `WHEEL_FORM_FACTOR`, `WHEEL_ASSEMBLY_MASS`, `WHEEL_ASSEMBLY_RADIUS`, `WHEEL_HUB_INERTIA` | 0.6; 22.3; 0.322; 0.1 | Where the core states no wheel spin inertia | source | zegelaar-1998-tyre-dynamic-response; tno-2016-wltp-correction-algorithms; oz-racing-2026-rally-motorsport-wheels; hoosier-2023-gravel-rally-tyre-sizing; … | defaults.rs |
 | `EFFICIENCY_FWD`, `EFFICIENCY_RWD`, `EFFICIENCY_AWD` | 0.94; 0.92; 0.89 | Driveline efficiency, engine to wheels, where the core gives none, by layout | source | yan-2019-manual-transmission-efficiency-torque; patel-2012-manual-transmission-power-losses; kakavas-2016-hypoid-axle-efficiency; … | defaults.rs |
-| `WING_DRAG` | 0.074 | Drag area of the downforce devices per square metre of lift area squared, 1/m² | set to match | SAE 2004-01-3508; tyre-evidence.md` "The experimental profiles' aero" | defaults.rs |
-| `NGP_DOWNFORCE_LEVEL` | 0.5 | The share of an NGP file's downforce the real cars have, both axles, the balance kept, inferred from telemetry | inferred | tyre-evidence.md` "The files' downforce against these" | defaults.rs |
-| `AWD_LOSS` | 0.17 | The loss from engine to road of a four-wheel-drive car, as a share of the engine's torque, where the source … | decision | engine-model.md` "Wheel power" | defaults.rs |
+| `WING_DRAG` | 0.074 | Drag area of the downforce devices per square metre of lift area squared, 1/m² | set to match | webappsdata.wrc.com; SAE 2004-01-3508 | defaults.rs |
+| `NGP_DOWNFORCE_LEVEL` | 0.5 | The share of an NGP file's downforce the real cars have, both axles, the balance kept, inferred from telemetry | inferred | webappsdata.wrc.com | defaults.rs |
+| `AWD_LOSS` | 0.17 | The loss from engine to road of a four-wheel-drive car, as a share of the engine's torque, where the source … | decision | webappsdata.wrc.com | defaults.rs |
 | `VISCOUS_EXPONENT` | 0.5 | How a viscous coupling's torque rises with the speed difference, `T ~ dw^this`, where the core rates it | source | r3vlimited-2020-bmw-325ix-viscous-coupler-bench | defaults.rs |
 | `BODY_OVERHANG` | 0.40 | The body's collision box, built from the wheels at init | source | fia-homologation-a5576-peugeot-306-s16 | defaults.rs |
 | `BODY_HEIGHT` | 1.40 | The box's roof over the tyres' contact level at init, m | source | volkswagen-2012-polo-r-wrc-press-kit; tech-racingcars-golf | defaults.rs |
@@ -389,15 +389,15 @@ inside a formula or as a fallback where it is used, which the script does not re
 
 | Number | Value | What it is | Rests on | Named beside it | In |
 | --- | --- | --- | --- | --- | --- |
-| `DT` | 1.0 / 720.0 | NGP's step, s | the game's |  | bench.rs |
+| `DT` | 1.0 / 720.0 | The game's step, s | the game's |  | bench.rs |
 | `DT` | 1.0 / 720.0 | The calibration's step, s | the game's |  | calibrate.rs |
 | `WASTEGATE_PORTS` | 3.0 | The wastegate's port in nozzles | inferred |  | calibrate.rs |
 | `DRIVE_RATIO_MAX` | 2.0 | The largest exhaust over intake manifold pressure at steady WOT | inferred |  | calibrate.rs |
 | `GRID` | 250.0 | K's grid between the knots, rpm | inferred |  | calibrate.rs |
-| `TURBO_FRICTION_MAX` | 1.0 | A turbo's friction scale at most | source | SAE 2003-01-0725 | calibrate.rs |
+| `TURBO_FRICTION_MAX` | 1.0 | A turbo's friction scale at most | source | SAE 2003-01-0725; SAE 890836; Heywood eq. 13.6 | calibrate.rs |
 | `ETA_FUEL_AIR` | [(6.0, 0.344), (8.0, 0.383), (9.5, 0.400), (11.0, 0.419)] | The fuel–air cycle's indicated efficiency at φ 1/λ = 1.136 | source | Heywood fig. 5-9 | calibrate.rs |
 | `FRICTION_FADE` | 5.0 | Friction fades in over this speed, rad/s, as in `realistic` | inferred |  | curve_model.rs |
-| `SPARK_C` | 2.8e-4 | Spark torque ratio η_ign = max(0, 1 − 2.8e-4·Δθ²), Δθ degrees from MBT | source | US 6363317 | ecu.rs |
+| `SPARK_C` | 2.8e-4 | Spark torque ratio η_ign = max(0, 1 − 2.8e-4·Δθ²), Δθ degrees from MBT | source | US 6363317; Guzzella & Onder, fig. 2.34; Heywood 1988, fig. 15-3b | ecu.rs |
 | `IDLE_RETARD`, `IDLE_ADVANCE_ROOM`, `IDLE_RETARD_ROOM` | 27.0; 10.0; 15.0 | Idle | source | arXiv 2012.02859; US 7418943 | ecu.rs |
 | `IDLE_AIR_HZ`, `IDLE_SPARK_HZ` | 0.5; 3.0 | The idle loops' bandwidths, Hz | inferred |  | ecu.rs |
 | `IDLE_AIR_MAX_LIFT` | 0.10 | The idle air's ceiling, the plate's area at 10 % position | source | hpacademy.com | ecu.rs |
@@ -421,7 +421,7 @@ inside a formula or as a fallback where it is used, which the script does not re
 | `STROKE` | 0.25 | The share of the cycle a cylinder draws in | inferred |  | runner.rs |
 | `OMEGA_STAR` | 15_000.0 | The reference rotor's design shaft speed, rad/s | source | Guarda 2020, fig. 2 | turbo.rs |
 | `INERTIA` | 1.7e-5 | Shaft inertia, kg·m² | source | Perge 2017; Chung 2016 | turbo.rs |
-| `LOSS_A`, `LOSS_B` | 0.002; 2.5e-6 | Bearing losses | source | Chung 2017; Perge 2017 | turbo.rs |
+| `LOSS_A`, `LOSS_B` | 0.002; 2.5e-6 | Bearing losses | source | Chung 2017; Perge 2017; Guzzella & Onder p. 50 | turbo.rs |
 | `T_EM_IDLE` | 793.15 | The exhaust's temperature at no flow, K, from which it rises in line with the flow | inferred |  | turbo.rs |
 | `T_EM_MOTORED` | 573.15 | What cylinders that pump air without burning it leave it at, K | inferred |  | turbo.rs |
 | `RETARD_EXHAUST` | 0.5 | Half the work the spark's retard takes reaches the turbine | inferred |  | turbo.rs |

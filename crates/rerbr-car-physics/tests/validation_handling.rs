@@ -1,9 +1,9 @@
-//! Validation of the linear handling against the bicycle model (`notes/physical-car-validation.md`, experiments
-//! H1-H3): the steady-state circle at constant speed (ISO 4138 in spirit: constant speed, fixed steering, steady
-//! state read after the transient) and the steer-angle needed against the Ackermann geometry, and the step-steer
-//! yaw response (ISO 7401) against the bicycle built to the rig as run (its coasting speed, the wheels' headings
-//! projected on the road at the rolled travels, the tyres' aligning moments). Theory: Gillespie ch.
-//! 6 (`delta = L/R + alpha_f - alpha_r`, the understeer gradient `K = W_f/C_f - W_r/C_r`), Milliken ch. 5, 8.
+//! The linear handling against the bicycle model: H1, the steady-state circle at constant speed (ISO 4138 in spirit:
+//! constant speed, fixed steering, steady state read after the transient) and the steer angle needed against the Ackermann
+//! geometry; H2 and H3, the step-steer yaw response (ISO 7401) against the bicycle built to the rig as run (its coasting
+//! speed, the wheels' headings projected on the road at the rolled travels, the tyres' aligning moments). Theory:
+//! Gillespie, Fundamentals of Vehicle Dynamics, ch. 6 (`delta = L/R + alpha_f - alpha_r`, the understeer gradient
+//! `K = W_f/C_f - W_r/C_r`); Milliken & Milliken, Race Car Vehicle Dynamics, ch. 5 and 8.
 //!
 //! The expected steer angle is the bicycle's, with the lateral force each axle must carry for the measured
 //! acceleration, the slip angles read off the tyre's own steady force curve at the loads the roll model of S3 gives
@@ -67,9 +67,9 @@ fn bicycle_delta(p: &Params, speed: f64, r: f64) -> (f64, f64, f64) {
 
 /// H1: the steering the steady circle needs against the bicycle model's, for three speeds at about a fifth of a g
 /// (ISO 4138's constant-speed, fixed-steering procedure). The understeer gradient `K = (delta - L/R) / (a_y / g)`
-/// follows. Tolerances: K within 0.75 deg/g (the steer angle itself is a small difference of large terms: 1 to 2 degrees): the bicycle leaves out what a real car adds at
-/// that size (static camber and toe moved K by 0.16 deg/g in a run without them; the twist beam's roll steer and the
-/// camber change with roll are the rest).
+/// follows. Tolerances: K within 0.75 deg/g (the steer angle itself is a small difference of large terms: 1 to 2
+/// degrees): the bicycle leaves out what a real car adds at that size (static camber and toe moved K by 0.16 deg/g in a
+/// run without them; the twist beam's roll steer and the camber change with roll are the rest).
 #[test]
 fn h1_steady_state_circle_and_understeer_gradient() {
     if no_car() {

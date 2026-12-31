@@ -1,8 +1,8 @@
-//! Typed views of the memory the tyre functions read and write: the scratch (`CScratch`, `this`), its
-//! state (`m_state`, the pointer at `this+0x14`) and the tyre setup (`m_def`, at `this+0x10`). The offsets
-//! are the original's (rbr-recomp `notes/physics/tyre.md` 2a-2c, `notes/physics/renames/tyre.csv`). The lift and lower
-//! of the typed state (`typed.rs`) and the block loads and stores (`kernels.rs`) are the only code that knows them;
-//! the physics works on the typed values.
+//! Typed views of the memory the tyre functions read and write: the scratch (`CScratch`, `this`), its state
+//! (`m_state`, the pointer at `this+0x14`) and the tyre setup (`m_def`, at `this+0x10`). The offsets are the
+//! original's (`rbr-recomp/notes/physics/tyre.md` 2a-2c, `rbr-recomp/notes/physics/renames/tyre.csv`). The lift and
+//! lower of the typed state (`typed.rs`) and the block loads and stores (`kernels.rs`) are the only code that knows
+//! them; the physics works on the typed values.
 
 pub mod car;
 mod construct;
@@ -64,7 +64,7 @@ pub const STATE_TREAD_COVERAGE: u32 = 0x58;
 /// `m_state+0x64`: the temperature of the air inside the tyre, K (the gas state at `+0x60`).
 pub const STATE_INNER_AIR_TEMPERATURE: u32 = 0x64;
 
-// The CDef words (`m_def`), named by the tweak keys of `CTyre::CDef` (rbr-recomp `notes/physics/tyre.md` 2c).
+// The CDef words (`m_def`), named by the tweak keys of `CTyre::CDef` (`rbr-recomp/notes/physics/tyre.md` 2c).
 /// `m_def+0x1c`: the tweak key `DebugId`, read as the signal owner id.
 pub const DEF_DEBUG_ID: u32 = 0x1C;
 /// `m_def+0x3c`: the tweak key `ReferenceFriction`.

@@ -1,5 +1,5 @@
 //! Plausible params of one car per kind, for the tests and `examples/curves.rs`: not read from game files, made-up
-//! torque curves on each kind's published figures (`/tmp/engine-model/cars.txt` magnitudes).
+//! torque curves of each kind's published magnitude.
 
 use crate::{Car, Params};
 

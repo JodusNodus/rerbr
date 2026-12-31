@@ -1,4 +1,4 @@
-//! Steering input (ours, `notes/steering-input.md`): a gamepad stick and the keys, shaped beside the 1.02 filter.
+//! Steering input (ours, `notes/gameplay.md` "Steering input"): a gamepad stick and the keys, shaped beside the 1.02 filter.
 //!
 //! The device side ([`stick`]) reads a stick's round gate as square and takes its dead zone and saturation; the poll
 //! then selects the filter's stick cell ([`STICK_CELL`]), which the 1.02 poll never selects. In the filter
@@ -12,9 +12,9 @@ pub const STICK_CELL: u32 = 1;
 /// The filter's `STEER::BUTTON_DIGITAL` cell: keys and buttons.
 pub const BUTTON_CELL: u32 = 3;
 
-/// The speed curve's `k` leaves 0 at this speed (m/s, the fade's speed: `crate::filter::notify_a`). Fitted on the
-/// wheel drives (`harness/steer_fit.py`, `notes/steering-input.md`): a square from about 3.5 m/s, linear only at walking
-/// pace. A slide releases the curve ([`Stick::response`]).
+/// The speed curve's `k` leaves 0 at this speed (m/s, the fade's speed: `crate::filter::notify_a`). Fitted to the lock
+/// one driver with a G923 used (`harness/steer_fit.py`; 174k steps on tarmac, 371k on snow): a square from about 3.5
+/// m/s on both, linear only at walking pace. A slide releases the curve ([`Stick::response`]).
 const CURVE_FROM: f32 = 1.5;
 /// Its rise per m/s above [`CURVE_FROM`], up to 1 (a square).
 const CURVE_SLOPE: f32 = 0.5;
@@ -217,9 +217,9 @@ pub fn k(speed: f32) -> f32 {
     ((speed - CURVE_FROM) * CURVE_SLOPE).clamp(0.0, 1.0)
 }
 
-/// The stick's target `x` (-1..1) at `speed`: `m + (m^2 - m) k` of its size `m` with `k` the share `curve` of [`k`],
-/// so more of the travel goes to small angles the faster the car, while the end of the travel gives full lock at
-/// every speed (OpenCMR2's response, `notes/steering-input.md`).
+/// The stick's target `x` (-1..1) at `speed`: `m + (m^2 - m) k` of its size `m` with `k` the share `curve` of [`k`], so
+/// more of the travel goes to small angles the faster the car, while the end of the travel gives full lock at every
+/// speed (OpenCMR2's response, `StageObject_ShapeThumbstickSteering`).
 pub fn shaped(x: f32, speed: f32, curve: f32) -> f32 {
     shape(x, (k(speed) * curve).clamp(0.0, 1.0))
 }

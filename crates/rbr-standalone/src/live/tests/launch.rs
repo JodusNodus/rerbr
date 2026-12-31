@@ -2,7 +2,7 @@
 //! through the viewer's input payload (`rbr_recording::input::Input`, the path a controller takes) as a player would:
 //! clutch pedal up, full throttle, sequential shifts at the shift lights. Ignored (a measurement, several boots):
 //! `cargo test -p rbr-standalone --release -- --ignored live_launch --nocapture` with `RBR_DATA`, `RBR_PATCH`,
-//! `RBR_RSF`, `RBR_NGP_PHYSICS` set. Prints a table; `notes/physical-car.md` "Live launch" keeps the numbers.
+//! `RBR_RSF`, `RBR_NGP_PHYSICS` set. Prints a table.
 
 use super::*;
 use rbr_recording::input::Input;

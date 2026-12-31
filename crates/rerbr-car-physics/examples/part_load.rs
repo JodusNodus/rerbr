@@ -1,8 +1,14 @@
-//! Net torque at fixed rpm, free-rev decay and pickup after a lift. See notes/part-throttle.md.
+//! Net torque at fixed rpm, free-rev decay and pickup after a lift.
 //!   part_load [--csv|--sensitivity|--knots|--modulation|--road|--pull|--shaft] PACK_OR_CAR_JSON...
 //!   part_load --balance TURBO_CAR   (stdin: rpm initial_pedal history_ticks pedals... at 720 Hz)
 //!   part_load --pressure CAR_JSON   (stdin: rpm pedal plate, fractions, one observation per line)
 //! An RSF folder or zip needs its install or RBR_RSF for class and year.
+//!
+//! No flag prints tables to read. `--csv` and `--sensitivity` (the same car with its assumptions moved) go to files that
+//! `harness/part_load.py` sums up and `harness/rally_wot.py pedal --model` reads. `--knots` recalibrates on the curve
+//! sampled differently, `--modulation` works the pedal, `--road` and `--pull` hold and roll the car in gear, `--shaft`
+//! follows a turbo's shaft through a lift, `--balance` prints where the torque of each step goes, `--pressure` compares the
+//! manifold from the pedal with the manifold from the measured plate (`harness/gt86_pressure.py`).
 #[path = "part_load/balance.rs"]
 mod balance;
 #[path = "common/engine_car.rs"]

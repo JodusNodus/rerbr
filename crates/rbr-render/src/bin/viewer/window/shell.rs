@@ -265,9 +265,9 @@ impl Shell {
         };
         let window = Arc::new(event_loop.create_window(attributes.clone().with_fullscreen(fullscreen))?);
         let instance = renderer::instance();
-        // Kept to the process's end: dropped with the window, the Vulkan loader unloaded the driver, its layers and
-        // itself while the exit handlers they had registered (MangoHud's, set by `MANGOHUD=1`) were still to run, and
-        // the exit after every drive crashed (SIGSEGV or `free(): invalid pointer`, 2026-11-03).
+        // Kept to the process's end: dropped with the window, the Vulkan loader unloads the driver, its layers and
+        // itself while the exit handlers they have registered (MangoHud's, set by `MANGOHUD=1`) are still to run, and
+        // the exit crashes (SIGSEGV or `free(): invalid pointer`).
         std::mem::forget(instance.clone());
         let surface = instance.create_surface(window.clone())?;
         let gpu = renderer::request_gpu(&instance, Some(&surface))?;

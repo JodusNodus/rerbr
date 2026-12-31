@@ -1,5 +1,5 @@
 //! Our engine loops (`scripts/engine-loops`) as an in-memory FMOD bank, so they play as a bank car's engine does: a
-//! car's own, the folder `Engine/` (`docs/cars.md` "Sound"), and the default banks' ([`crate::default_bank`]).
+//! car's own, the folder `Engine/` (`docs/cars.md` "The folder"), and the default banks' ([`crate::default_bank`]).
 //!
 //! A loop is `<view>_<load>_<rpm>.ogg`: `ext` outside or `int` in the car, `on` or `off` the throttle, mono at
 //! 44.1 kHz, whole engine cycles from the crank angle its neighbours start at. Each plays between its neighbours' rpm

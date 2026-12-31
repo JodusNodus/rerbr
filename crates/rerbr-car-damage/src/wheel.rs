@@ -15,8 +15,9 @@
 //!   wheel matrix's second row), positive for the contact pushing the wheel in below its centre.
 //!
 //! The level's wheel share (`+0x3C38 + 0x38 w`: 0 off, 0.5, 0.8, 1) is the damage factor each input is multiplied by,
-//! so at the level Off no load reaches a limit. The limits are NGP's per-car constants (`ngp::layout::car_init`,
-//! `wheel_init`): the wheel definition's defaults (`def_ctor`: top mount 32000 N to 70000 N, hub 8000 N m to 60000 N m;
+//! so at the level Off no load reaches a limit. Our car takes the level's own threshold for it (0, 0.2, 0.7, 1), one
+//! strength for body, suspension and tyres (`rbr-standalone`'s `physical/damage.rs`). The limits are NGP's per-car
+//! constants (`ngp::layout::car_init`, `wheel_init`): the wheel definition's defaults (`def_ctor`: top mount 32000 N to 70000 N, hub 8000 N m to 60000 N m;
 //! no installed pack states its own key) and the steering rod's 28000 N to 60000 N, each times the car's factor
 //! ([`Tuning::factor`]).
 

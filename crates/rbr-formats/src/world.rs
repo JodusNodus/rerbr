@@ -2,9 +2,9 @@
 //! time step, and the world part of `physics.lsp`, from the generated [`crate::world_tables`].
 //!
 //! The material table is what the physical car's world reads where the stage boot would read the material manager
-//! (`rbr_physics::step::read::StageWorld::surface`, the ground hit's wetness and soil depth); the solids are what
+//! (`rbr_world::StageWorld`'s surfaces, the ground hit's wetness and soil depth); the solids are what
 //! its contacts read of each placed prop; [`nodes`] is `physics.lsp`'s tree with the material manager's entries built
-//! from the table, for a stage boot with no `physics.rbz`. `notes/physical-car.md` "Milestone: no NGP at runtime".
+//! from the table, for a stage boot with no `physics.rbz`.
 
 use crate::lsp::Node;
 use crate::world_tables::{SOLIDS, TOKENS};

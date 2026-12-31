@@ -1,5 +1,5 @@
 //! Downloading NGP and cars from gvrc.de, so that a game folder without NGP, or a player without cars, is set up from
-//! the launcher: the Settings page's "Download NGP 7.4.778…" and "Download cars…", `launcher --download-ngp` and
+//! the launcher: Settings' "Download NGP 7…" and Get more cars… on the Cars page, `launcher --download-ngp` and
 //! `launcher --download-cars [NAME…]`.
 //!
 //! The list is gvrc.de's `carList.ini`, the one RBRCIT (the Windows car installer) reads and WorkerBee maintains: `[Plugins]`
@@ -448,7 +448,7 @@ impl Downloads {
 
 impl Form {
     /// Whether NGP can be downloaded: with an install the game folder is a Richard Burns Rally folder; with no
-    /// install (phase 7) the download goes to the player folder anyway. Either way NGP 7.4.778's `physics.rbz`
+    /// install the download goes to the player folder anyway. Either way NGP 7.4.778's `physics.rbz`
     /// (none, or another version's) or its DLL is missing.
     pub fn can_download_ngp(&self) -> bool {
         let there = match self.no_install {

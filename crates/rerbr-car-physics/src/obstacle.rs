@@ -1,4 +1,4 @@
-//! A wheel against what stands beside the ground under it (`notes/physical-damage.md` "Wheels against rocks and kerbs"): the
+//! A wheel against what stands beside the ground under it (found by `rerbr_contacts::wheel`): the
 //! tyre's own vertical curve pushes it off the obstacle, and the suspension's arms hold the wheel against that push up to
 //! their strength. Past it they give, and the wheel moves back in the body.
 

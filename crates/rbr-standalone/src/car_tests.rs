@@ -1,19 +1,16 @@
-//! `--car-tests`: the closeness tests (`notes/physical-car.md`, decision 7). The selected `--car-pack`
-//! and model, or each pack directory in the RSF survey, runs the pad manoeuvres twice —
-//! bare NGP through [`NgpCar`](crate::physics::ngp_car::NgpCar) on the booted pad, and our physical car
-//! built from the same pack's spec core — our car runs only our own engine and tyre models. The one
-//! pairing is `plain`: our car on our brush (`--ct-tyre catalogue|classic|brush-default`, default `catalogue`,
-//! the catalogue's type sized by the spec) against bare NGP, our engine `--ct-engine
-//! curve|realistic` (default `curve`). The report's headline bar is that pairing's.
-//! (`rerbr-car-tests`) compares them metric by metric against the noise floor and the note's bands.
+//! `--car-tests`: the closeness tests. The selected `--car-pack` and model, or each pack directory in the RSF survey,
+//! runs the pad manoeuvres twice: bare NGP through [`NgpCar`](crate::physics::ngp_car::NgpCar) on the booted pad, and
+//! our physical car built from the same pack's spec core. Our car runs on our own engine and tyre models: `--ct-tyre
+//! catalogue|classic|brush-default` (default `catalogue`, the catalogue's type sized by the spec) and `--ct-engine
+//! curve|realistic` (default `curve`). The report calls this one pairing `plain`, and its headline bar is for it.
+//! `rerbr-car-tests` compares the two metric by metric against the noise floor and its bands.
 //!
-//! NGP has no placement path from `Playback` (`NgpCar::place` is unimplemented: no boot, pad-start
-//! or restart path places the car at an arbitrary pose), so each run restarts from the boot
-//! snapshot at the pad start (bit-exact), and the noise floor's start-pose perturbation is omitted
-//! (its steering perturbation alone is reported). The physical car is placed at the pad start pose
-//! header each run. The launch (accel, top), braking and coast run NGP with clutch help off, as `harness/brake_test.py`
-//! drives them (the pedal must declutch, and launch under the same clutch law as ours); the other tests run with the runner's aids (the pad
-//! runs' defaults unless `--clutch-help` and friends say otherwise), recorded in the report.
+//! NGP's car cannot be placed at a chosen pose (`NgpCar::place` is unimplemented), so each of its runs restarts from
+//! the boot snapshot at the pad start (bit-exact), and the noise floor disturbs the steering alone, not the start pose.
+//! The physical car is placed at the pad's start pose for each run. The launch (accel, top), braking and coast run NGP
+//! with clutch help off, as `harness/brake_test.py` drives them: the pedal must declutch, and launch under the same
+//! clutch law as ours. The other tests run NGP with the runner's aids (the pad runs' defaults unless `--clutch-help`
+//! and friends say otherwise), recorded in the report.
 
 use std::collections::HashSet;
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -56,7 +53,7 @@ const BRAKE_TURN_PEDAL: f32 = 0.4;
 /// [`BRAKE_TURN_MATCH`] of it; the closest run counts.
 const BRAKE_TURN_TRIES: usize = 4;
 const BRAKE_TURN_MATCH: f64 = 0.02;
-/// The stage test's cars (`--ct-tests stage` without `--ct-cars`): one per layout, the slice-4 starters.
+/// The stage test's cars (`--ct-tests stage` without `--ct-cars`): one per layout.
 const STAGE_CARS: [&str; 3] = ["Ford_Fiesta_Rally2_ngp7", "Citroen_C2_GT_S1600_ngp6", "Alpine_A110_Rally_RGT_ngp6"];
 /// Keep the 5 km ceiling for explicitly selected RSF stages.
 const STAGE_TARGET_M: f64 = 5000.0;
@@ -240,7 +237,7 @@ fn specs() -> Vec<Spec> {
         Box::new(|m| m.ramp.as_ref().map(|r| if r.os { 0.0 } else { 1.0 })),
     );
     // The understeer gradient (steer per g between 0.4 g and 0.9 of the peak, fraction of lock
-    // per g): the note's deg/g band has no per-car lock in the contract, so the 10 % band stands.
+    // per g): a band in deg/g would need each car's lock, which the contract does not name, so the band is 10 %.
     add(
         "circle",
         "understeer_gradient",
@@ -984,7 +981,7 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
             }
             // --- NGP, clutch help off for the launch, braking and coast when the runner's aids have it on: the clutch
             // pedal does nothing under the aid, so the launch driver's clutch law (the same one ours is driven by)
-            // reaches NGP only without it (`notes/physical-car-validation.md` "Braking and launch") ---
+            // reaches NGP only without it ---
             if orig_clutch_help && has(&want, &["brake", "coast", "accel", "top"]) {
                 if let Some((mut ngp2, snapshot2)) =
                     attempt("boot (clutch help off)", &entry.name, || boot_ngp(args, data, stage, entry, false))

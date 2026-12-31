@@ -10,7 +10,7 @@ Reimplementation of Richard Burns Rally for the next era of rally sims. Not a mo
 - **NGP 7 physics.** NGP 7.4.778 from your install, or downloaded by the launcher when you have none.
 - **Experimental physics that go beyond NGP.** ReRBR's own suspension, drivetrain, tyres and damage. You choose them in
   Settings > General > Physics. [Compare the models](docs/experimental-physics.md),
-  [choose tyres](docs/tyre-model.md) or [adjust a setup](docs/experimental-physics.md#setting-up-a-car).
+  [choose tyres](docs/experimental-physics.md#choosing-tyres) or [adjust a setup](docs/experimental-physics.md#setting-up-a-car).
 - **Our own cars.** An Alpine A110 1600S, Lancia Rally 037, Peugeot 205 Turbo 16, Ford Sierra RS Cosworth 4x4, VW
   Golf II GTI 16V and Citroën Saxo Super 1600, modelled from scratch. The launcher downloads them, and they drive on
   the experimental physics.
@@ -75,8 +75,8 @@ Graphical fidelity: The goal isn't to make everything look the best it can, but 
   Corsa ([how it works](docs/assetto-tracks.md)):
   - *Grip.* Each AC surface becomes the nearest of RBR's surface classes, so grip and bumps come close to AC's but
     don't match them.
-  - *Looks.* Colour textures are kept. Normal and specular maps, Custom Shaders Patch effects (except its trees),
-    track scripts and animated scenery are left out.
+  - *Looks.* Colour textures, normal maps and highlights are kept, and Custom Shaders Patch's trees and grass. Its other
+    effects, reflections, track scripts and animated scenery are left out.
   - *Route.* The stage follows the track's AI line, `ai/fast_lane.ai`. A layout without one can't be imported, and
     Import lists it with the reason.
   - *Tyres.* One tyre model covers the whole stage: gravel if more than half the route is gravel or dirt, otherwise
@@ -136,8 +136,8 @@ motion, with both NGP and Physical cars. This is new: please report what works a
 **ReRBR on Linux or macOS, or on another PC than SimHub?** Copy the file as above on the PC with SimHub, set the
 address in ReRBR to that PC's, such as `192.168.1.20:6778`, and allow UDP port 6778 through its firewall.
 
-**Not sent yet:** steering wheel angle, oil temperature and pressure, damage, wheel slip and lock, lights, and your best
-time. On circuits the lap time is the whole session's. **Send NGP telemetry**, just above, is a different format for tools
+**Not sent yet:** steering wheel angle, oil pressure, damage, wheel slip and lock, lights, and your best time. NGP cars have
+no oil temperature. On circuits the lap time is the whole session's. **Send NGP telemetry**, just above, is a different format for tools
 made for NGP; SimHub doesn't need it.
 
 ## Contributing

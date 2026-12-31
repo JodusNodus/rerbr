@@ -1,9 +1,10 @@
-//! DiRT Rally stages as BTB stages for ReRBR. Readers of the player's own DiRT Rally install (the Feral Linux port's
-//! loose files: gzip'd PSSG scenes, Codemasters binary XML, JPAK collision), and the import of one route into a BTB stage
-//! with the BTB writing `rbr_btb_writer` shares. Game files are read in place and never copied into the repository;
-//! `notes/dirt-rally.md` has the verified findings.
+//! DiRT Rally stages as BTB stages for ReRBR. Readers of the player's own DiRT Rally or DiRT Rally 2.0 install (gzip'd PSSG
+//! scenes, Codemasters binary XML, JPAK collision; loose files in the first, NeFS archives in the second), and the import
+//! of one route into a BTB stage with the BTB writing `rbr_btb_writer` shares. Game files are read in place and never
+//! copied into the repository; `notes/dirt-rally.md` holds what spans the modules.
 //!
 //! - `install`: the data folder and its routes (`tracks/locations/<location>/<area>/route_<n>`);
+//! - `nefs`, `exe`, `lng`: DiRT Rally 2.0's archives and its texts;
 //! - `pssg`, `mesh`, `material`, `texture`: the drawn world;
 //! - `objects`, `trees`: the props and trees placed in it (`objects.ens`, `trees.bin`);
 //! - `binxml`, `route`: the course, timing, calls and names;

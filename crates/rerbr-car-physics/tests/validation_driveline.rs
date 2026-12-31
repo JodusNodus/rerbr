@@ -1,10 +1,12 @@
 //! The driveline against the same shafts as separate turning bodies: crank, gearbox input, centre differential, the axles'
 //! shafts and cages and the wheels, joined by gears whose forces are solved with the accelerations, and rubbing on each
-//! other in the clutch, the locks and the brakes, in steps too short to matter (`notes/physical-car-validation.md`,
-//! "Against shafts and gears"). The car solves all of it at once, one step's impulses in wheel terms.
+//! other in the clutch, the locks and the brakes, in steps too short to matter. The car solves all of it at once, one
+//! step's impulses in wheel terms.
 //!
 //! It checks the mechanics: ratios, splits, which side each lock pushes, what sticks and what slips, the clutch's reaction on
-//! the crank. It cannot check the clutch's and locks' sizes, which both share.
+//! the crank. It cannot check the clutch's and locks' sizes, which both share. It fails with the centre's split swapped,
+//! the overrun's loss left out, a lock's share doubled or its ramps swapped, the centre lock held under the handbrake, or a
+//! linear viscous law.
 
 use crate::common;
 

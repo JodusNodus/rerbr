@@ -1,4 +1,4 @@
-//! The retail DVD image as a source (`notes/sources.md` "ISO"): read unpatched, without mounting or the installer
+//! The retail DVD image as a source (`notes/sources.md` "The retail disc"): read unpatched, without mounting or the installer
 //! (`rbr_formats::iso9660`, `rbr_formats::installshield`), and only what ReRBR uses copied out, once, into
 //! `<player>/sources/<name>/`, laid out as an installed game: the installer's `Root` files at the top (but its
 //! programs and the retail `physics.rbz`: NGP is its own source) and the content groups ([`CONTENT`]: the stages and

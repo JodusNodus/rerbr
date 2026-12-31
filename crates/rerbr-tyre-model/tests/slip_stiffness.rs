@@ -1,8 +1,7 @@
-//! The catalogue's slip stiffnesses and lateral relaxation at the reference size (`notes/tyre-catalogue.md`, "Slip
-//! stiffness and relaxation"). Print-only: `cargo test -p rerbr-tyre-model --test all slip_stiffness -- --ignored
-//! --nocapture`. Per type and load 2/4/6 kN, dry tarmac, 15 m/s: Cα (secant at 1°, per rad) and Cx (secant at
-//! κ 0.01), the peak slip angle, and the lateral force's rise to 63 % of its settled value after a 2° step at 15 and
-//! 30 m/s (time, and the distance it makes: the relaxation length).
+//! The catalogue's slip stiffnesses and lateral relaxation at the reference size. Print-only: `cargo test -p
+//! rerbr-tyre-model --test all slip_stiffness -- --ignored --nocapture`. Per type and load 2/4/6 kN, dry tarmac, 15
+//! m/s: Cα (secant at 1°, per rad) and Cx (secant at κ 0.01), the peak slip angle, and the lateral force's rise to 63 %
+//! of its settled value after a 2° step at 15 and 30 m/s (time, and the distance it makes: the relaxation length).
 
 use rerbr_tyre_model::catalogue;
 use rerbr_tyre_model::rig::settle;

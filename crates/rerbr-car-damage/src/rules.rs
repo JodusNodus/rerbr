@@ -420,7 +420,7 @@ const ENGINE_FROM_LEVEL: i32 = 2;
 /// to 0.3 m (`brown-1995-festiva-rigid-pole-tests`, `4n6xprt-narrow-object-frontal-impact-equations`).
 const ACTUATOR_THRESHOLD: f32 = 7500.0;
 
-/// A step's `blows` on our car (`notes/physical-damage.md` "Crush"), by the game's part tables but not its sums: a part
+/// A step's `blows` on our car (`rerbr_contacts::crush` measures them), by the game's part tables but not its sums: a part
 /// several zones reach takes the one that goes deepest past its threshold, once, so the damage does not depend on how
 /// many points of the body met the object. The zones take their dents at every level, the parts from Safe up.
 pub fn crush(state: &mut DamageState, tuning: Tuning, blows: &[Blow]) -> Outcome {

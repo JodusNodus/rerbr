@@ -100,11 +100,12 @@ fn the_golf_tarmac_figures_are_the_validated_ones() {
     assert!(f.axles.iter().all(|a| [a.wheel_rate, a.sprung_mass, a.ride_frequency, a.roll_stiffness]
         .iter()
         .all(|v| v.is_finite() && *v > 0.0)));
-    close(f.front_weight_share, 0.62, 0.02, "front weight share (notes/physical-car-validation.md)");
+    close(f.front_weight_share, 0.62, 0.02, "front weight share");
     close(f.cg_height, 0.531, 0.02, "CG height");
     close(f.static_stability_factor, 1.36, 0.03, "static stability factor");
     close(f.brake_front_share, 0.81, 0.01, "set brake share");
-    // `0.624 + 0.2145 a` (notes/physical-car-validation.md): 0.80 at 0.8 g.
+    // `b / L + a h / L` (Limpert, Brake Design and Safety, ch. 7) with 62.4 % of the weight in front and `h` 0.531 m over
+    // the 2.475 m wheelbase: 0.80 at 0.8 g.
     close(f.ideal_brake_front_share[1], 0.624 + 0.2145 * 0.8, 0.02, "ideal share at 0.8 g");
     // The rear is a twist beam, the front a strut.
     assert!(f.axles[1].twist_beam && !f.axles[0].twist_beam);

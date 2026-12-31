@@ -1,9 +1,13 @@
 //! The whole car's momentum, turning and energy over drives at the game's step: what the road, the weight and the springs put
-//! in against what the body, the hubs and the wheels have (`notes/physical-car-validation.md`, "Nothing from nowhere").
-//! Where `validation_multibody` checks the forces of an instant, this checks that steps of 1/720 s add up to them, over
-//! waves, a drop with the landing on the bump stops, and a roll through the air.
+//! in against what the body, the hubs and the wheels have (Newton's and Euler's laws). Where `validation_multibody` checks
+//! the forces of an instant, this checks that steps of 1/720 s add up to them, over waves, a drop with the landing on the
+//! bump stops, and a roll through the air.
 //!
-//! It checks the mechanics and the stepping, from the car's reads alone; not the tyres' or the springs' forces.
+//! It checks the mechanics and the stepping, from the car's reads alone; not the tyres' or the springs' forces. It fails
+//! without the gyroscopic term, the hubs' share of the body's turn, the wheels' reaction, half the Coriolis term, the
+//! tyres' aligning moment, the hubs' weight, or with the road's force at the hub.
+//!
+//! Left out on both sides: the body does not take the reaction of the crank's own spin.
 
 use crate::common;
 use crate::validation_support;

@@ -186,7 +186,7 @@ impl Install {
 /// `carparts/<option>/` whose `metadata.ini` names it `Headlights` (`Lights` on the BMW M3 E36) in `[rsf_info]` with
 /// an `on` word in its `state` (`on`, `on+`, `All on`, `On, inner off`), else a `light_on/` folder beside the model
 /// (the Fiesta Rally3 Evo, which has no `carparts/`). RSF's picker copies the chosen option's files over the model's;
-/// we only read this one's, for the headlights' colour and points (`notes/formats.md` "RSF cars").
+/// we only read this one's, for the headlights' colour and points.
 pub fn headlights_on(model: &Path) -> Option<PathBuf> {
     let mut options: Vec<PathBuf> = cars::resolve(model, "carparts")
         .and_then(|parts| std::fs::read_dir(parts).ok())
@@ -347,7 +347,7 @@ impl NightPick {
 /// A group with several on variants takes the full one (`All on`, `Mounted, all on`, `Full`); a bare `On`
 /// over a qualified one (`On` over `On (Safari)`); a headlights group the high beam (`highbeam`, `On, high
 /// beam`, the headlight key's default). Of variants still tied (the quattro A2's outer and inner pods, its
-/// 1983 and 1984 Africa lights) the first by folder name (user, 2026-11-05: "just take whatever").
+/// 1983 and 1984 Africa lights) the first by folder name (the owner's choice: nothing in the files ranks them).
 pub fn night_options(model: &Path) -> NightPick {
     let (bare, meta): (Vec<ModelOption>, Vec<ModelOption>) = model_options(model).into_iter().partition(|o| o.bare);
     let mut pick = NightPick::default();

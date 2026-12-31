@@ -233,8 +233,7 @@ const BUILTIN_DAMAGE: [&[u8]; 8] = [
 ];
 
 impl CoDriverBank {
-    /// The built-in co-driver's countdown and damage calls, install or not (one voice with the default pack;
-    /// `notes/standalone-plan.md` "Direction").
+    /// The built-in co-driver's countdown and damage calls, install or not: one voice with the default pack.
     pub fn builtin() -> Result<CoDriverBank, String> {
         let decode = |bytes: &&[u8]| Wave::decode_ogg(bytes);
         let mut numbers: Vec<Wave> = BUILTIN_NUMBERS.iter().map(decode).collect::<Result<_, _>>()?;

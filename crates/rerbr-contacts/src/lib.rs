@@ -1,9 +1,7 @@
-//! Body contacts (ours, contract item 5; `notes/physical-car.md` "Body contacts"): a car's collision shape (the convex
-//! hull of its model's body, else a box) against the world's triangles and convex hulls, and the impulses that resolve
-//! the contacts. Pure functions over plain
-//! shapes: the world reads its geometry (`rbr-physics`' read side) and the glue (`rbr-standalone`'s
-//! `physics/contacts.rs`) hands it here and applies the impulses through `CarPhysics::apply_impulse`; this crate
-//! knows no image, no stage and no car model.
+//! Body contacts (ours): a car's collision shape (the convex hull of its model's body, else a box) against the world's
+//! triangles and convex hulls, and the impulses that resolve the contacts. Pure functions over plain shapes: the world
+//! reads its geometry (`rbr-world`) and the glue (`rbr-standalone`'s `physics/contacts.rs`) hands it here and applies
+//! the impulses through `CarPhysics::apply_impulse`; this crate knows no image, no stage and no car model.
 //!
 //! - [`find`](fn@find): the shape's sample points ([`BodyTemplate`]: a box's 26 lattice points, a hull's vertices and points on
 //!   its edges and faces) against the ground triangles (behind a face, inside its prism, either shallow or having
@@ -23,8 +21,7 @@
 //! - [`slope::under`]: what a wheel touches of the ground where that is not one plane, a bank's or a sloped kerb's edges.
 //! - [`Props`] (`props`): the movable props as bodies of their own, stepped with the car's contacts in one solve.
 //!
-//! Material values: `notes/vehicle-dynamics-evidence.md` (source ids there); the solver's own settings are labelled
-//! as such.
+//! A material value has its source beside it; the solver's own settings are labelled as such.
 
 use glam::{DMat3, DQuat, Mat3};
 

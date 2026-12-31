@@ -3,7 +3,7 @@
 //! `RBR_DATA` is the extracted retail 1.0 install. `RBR_PATCH` (optional) is the 1.02 patch's
 //! `files/Main_group` folder (`original/patch-1.02/files/Main_group`). The patch replaces some files
 //! (the car shaders in `Fog/`, the executables), so a file the patch has wins over the install's, per
-//! file. Names are DOS paths matched ignoring case, as in [`cars::resolve`]. See `notes/formats.md` "Shaders and vertex layouts".
+//! file. Names are DOS paths matched ignoring case, as in [`cars::resolve`].
 //!
 //! A car from outside the install (an RSF car, [`crate::rsf`]) takes one `Cars.ini` slot ([`Data::with_car`]): its
 //! entry replaces the slot's in [`Data::car_slots`], and `Cars\` paths the install lacks resolve under its root. A
@@ -13,8 +13,8 @@
 //! `notes/sources.md`) answer what the install and the patch lack, in their order, before the car root. Without
 //! layers nothing changes.
 //!
-//! Our own fallback files come last, after the car root ([`crate::embedded`], `notes/standalone.md` "Standalone
-//! data layer"): the repo's `base/` tree, compiled into the binary. Retail and patch always win, so nothing
+//! Our own fallback files come last, after the car root ([`crate::embedded`], `notes/sources.md` "What is
+//! built in"): the repo's `base/` tree, compiled into the binary. Retail and patch always win, so nothing
 //! changes while an install is present.
 
 use crate::cars;
@@ -110,7 +110,7 @@ impl Data {
 
     /// The file's bytes for `dos_path`: the existing layers' file by path ([`resolve`](Self::resolve)), else the
     /// embedded base layer's bytes at the path. `None` when neither has it. The readers of base-able files
-    /// (`notes/standalone.md` "Standalone data layer") use this; every other reader keeps [`resolve`](Self::resolve).
+    /// (`notes/sources.md` "What is built in") use this; every other reader keeps [`resolve`](Self::resolve).
     ///
     /// Traced like [`resolve`](Self::resolve): the layer that answered (`embedded` for the compiled-in base).
     pub fn read(&self, dos_path: &str) -> Option<Vec<u8>> {

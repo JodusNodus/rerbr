@@ -1,5 +1,7 @@
 //! AC collides with either side of a physical face; RBR only with its front. Invisible AC wall sheets are
-//! often wound away from the road, so a car would pass straight through them.
+//! often wound away from the road, so a car would pass straight through them. They are turned, not doubled: RBR's
+//! point test takes a point up to 0.5 m behind a face, so a copy facing the other way would hold a car that stands
+//! that near the front of the first.
 use rbr_btb_writer::{
     geometry::{cross, dot, sub, Grid, Triangle},
     road::Line,

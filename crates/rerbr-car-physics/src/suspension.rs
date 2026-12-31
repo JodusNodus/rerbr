@@ -50,7 +50,7 @@ pub(crate) fn mix(spread: f32, own: f32, other: f32) -> f32 {
     0.5 * (1.0 + spread) * own + 0.5 * (1.0 - spread) * other
 }
 
-/// One corner's built parameters (from the core, tarmac layered values; everything along the strut
+/// One corner's built parameters (from the core with its variant and setup applied; everything along the strut
 /// unless said).
 #[derive(Clone, Debug)]
 pub struct Corner {

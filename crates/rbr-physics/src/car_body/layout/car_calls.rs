@@ -282,13 +282,13 @@ pub fn vote_probe_at<S: CarStore>(mem: &mut S, calls: &mut impl VoteCalls<S>, a:
     vote_probe(mem, calls, probe)
 }
 
-/// `CCar::Vf98x` (0x4e6dd0, thiscall, no args) (name ours). With the countdown `+0x15e4` at zero (ordered; NaN is not zero): the
-/// drive line's sample (`Split17C`) is negated, the sampler votes on the probe, and slot 97 takes the voted block (the
-/// probe on a miss) and the sample; then `M6840(1)` and slot 18. Otherwise the countdown falls by the app's tick and is
-/// stored as 0 when it goes negative (NaN stays). Nothing happens for a null car. `line` holds the drive line. `residue`,
-/// when given, is the w lane of the probe, the sample and the vote's output (frame words the original does not write:
-/// the sampler and the vote store three lanes; the vote, `Normalize`, the hit's copy and slot 97 read four: the pose's
-/// w, car `+0x14c`); without it the lane is 0 (the runner's, notes/physics.md "Stack residue is behaviour").
+/// `CCar::Vf98x` (0x4e6dd0, thiscall, no args) (name ours). With the countdown `+0x15e4` at zero (ordered; NaN is not
+/// zero): the drive line's sample (`Split17C`) is negated, the sampler votes on the probe, and slot 97 takes the voted
+/// block (the probe on a miss) and the sample; then `M6840(1)` and slot 18. Otherwise the countdown falls by the app's
+/// tick and is stored as 0 when it goes negative (NaN stays). Nothing happens for a null car. `line` holds the drive
+/// line. `residue`, when given, is the w lane of the probe, the sample and the vote's output (frame words the original
+/// does not write: the sampler and the vote store three lanes; the vote, `Normalize`, the hit's copy and slot 97 read
+/// four: the pose's w, car `+0x14c`); without it the lane is 0 (the runner's, `notes/physics.md` "Stack residue").
 pub fn run_countdown<S: CarStore + crate::car_body::layout::CarFields>(
     mem: &mut S,
     line: &impl StageStore,
@@ -358,13 +358,14 @@ pub trait RespawnCalls<S = Mem> {
     }
 }
 
-/// `CCar::Slot97(sel, sample)` (0x4e5270, thiscall, `ret 8`, the car's slot 97; name ours: the respawn pose). Builds a frame from the sample `s` and
-/// the up vector (0, 0, 1): `a = normalize(s x up)`, `b = a x s`; the rows (`a`, `s`, `b`) become the quaternion `q`
-/// (`ToQuat`). The output vector is `sel + 0.4 * b`. With the car's word at +0x9f0 set, `q` is normalized after the
-/// product `(0.8 * s, 1) * q`... and +0x9f0 clears, with the output's z raised by 0.4. Then slot 96 takes the output and
-/// `q`. Nothing happens for a null car. Only `ToQuat` takes the variant; the rest isn't checked under NGP. `b_w` is
-/// the basis `b`'s lane 3 as the original stages it in three lanes and reads four (the output's w, car `+0x14c`):
-/// the caller passes the residue (`rbr_step::RESIDUE`; evidence in notes/physics.md "Stack residue is behaviour").
+/// `CCar::Slot97(sel, sample)` (0x4e5270, thiscall, `ret 8`, the car's slot 97; name ours: the respawn pose). Builds a
+/// frame from the sample `s` and the up vector (0, 0, 1): `a = normalize(s x up)`, `b = a x s`; the rows (`a`, `s`,
+/// `b`) become the quaternion `q` (`ToQuat`). The output vector is `sel + 0.4 * b`. With the car's word at +0x9f0 set,
+/// `q` is normalized after the product `(0.8 * s, 1) * q`... and +0x9f0 clears, with the output's z raised by 0.4. Then
+/// slot 96 takes the output and `q`. Nothing happens for a null car. Only `ToQuat` takes the variant; the rest isn't
+/// checked under NGP. `b_w` is the basis `b`'s lane 3 as the original stages it in three lanes and reads four (the
+/// output's w, car `+0x14c`): the caller passes the residue (`crate::step::RESIDUE`; `notes/physics.md` "Stack
+/// residue").
 pub fn respawn_pose<S: CarStore>(
     mem: &mut S,
     calls: &mut impl RespawnPoseCalls<S>,

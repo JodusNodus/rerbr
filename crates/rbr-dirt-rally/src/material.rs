@@ -78,9 +78,10 @@ pub fn is_vista(m: &Material) -> bool {
     m.shader.starts_with("terrain_track_vista")
 }
 
-/// DiRT Rally 2.0's terrain (`terrain_array.fx`, New Zealand): its ground is a 2D texture array (`TDiffuse`, 17 slices of
-/// 2048, `TNormal`) picked per vertex by a rule not read yet, over the section's baked colour map (`TColourMap`, a
-/// real colour picture of the ground, not Greece's lavender tint), which is what such a material is drawn with.
+/// DiRT Rally 2.0's terrain (`terrain_array.fx`: New Zealand, Poland, Argentina, Scotland): its ground is a 2D texture
+/// array (`TDiffuse`, 17 slices of 2048, `TNormal`) picked per vertex (`shade::split_array`), over the section's baked
+/// colour map (`TColourMap`, a real colour picture of the ground, not Greece's lavender tint), which is what such a
+/// material is drawn with where it is not shaded.
 pub fn is_array(m: &Material) -> bool {
     m.shader == "terrain_array.fx"
 }

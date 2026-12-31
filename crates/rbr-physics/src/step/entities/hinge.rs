@@ -685,7 +685,7 @@ struct D860Host<'a> {
 
 impl crate::entities::hinge_offset::OffsetCalls for D860Host<'_> {
     fn carry(&mut self, receiver: u32, a: [f32; 3], b: u32) -> [f32; 3] {
-        // Lane 3 is RESIDUE (NaN-fill verdict, notes/physics.md); lanes 0-2 come back.
+        // Lane 3 is RESIDUE (`notes/physics.md` "Stack residue"); lanes 0-2 come back.
         let out = self.frame - 0x10;
         let row = Vec4 { x: a[0], y: a[1], z: a[2], w: f32::from_bits(crate::step::RESIDUE) };
         let done = crate::step::entities::mb560(self.host, &mut self.mem, receiver, row, b, out);

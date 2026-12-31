@@ -258,11 +258,11 @@ pub const STRUT: u32 = 0xEC4;
 /// The `CBase` whose dirty flag `M3D030` sets (`this+0x5b0`).
 pub const STRUT_TWEAK: u32 = 0x5B0;
 /// `this+0x5bc`: the strut's length: `M3D030` stores the blend of the name's floats here, and `M3DD30` and `M3B900`
-/// read it as the strut's travel (`m_strutLength`, rbr-recomp `notes/physics/renames/wheel.csv`).
+/// read it as the strut's travel (`m_strutLength`, `rbr-recomp/notes/physics/renames/wheel.csv`).
 pub const STRUT_LENGTH: u32 = 0x5BC;
 /// `this+0x5c0`: the real of the strut's velocity (its value is `STRUT_VEL`), made dirty before the step's store.
 pub const STRUT_VEL_TWEAK: u32 = 0x5C0;
-/// `this+0x5cc`: the strut's velocity, clamped to +-100 (`m_strutVel`, rbr-recomp `notes/physics/wheel.md` 2a).
+/// `this+0x5cc`: the strut's velocity, clamped to +-100 (`m_strutVel`, `rbr-recomp/notes/physics/wheel.md` 2a).
 pub const STRUT_VEL: u32 = 0x5CC;
 /// The strut definition's `+0x28` (`InnerBumpRubberPos`, the bump stop) and `+0x38` (`OuterBumpRubberPos`, the droop stop).
 pub const STRUT_INNER_BUMP_POS: u32 = 0x28;

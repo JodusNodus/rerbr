@@ -1,5 +1,6 @@
 //! The calibration: from the car's params to the engine's [`Spec`], at the reference air and oil, by running the
-//! model's own step to steady states (`notes/engine-model.md`), and its report.
+//! model's own step to steady states, and its report. Steady full pedal then gives the car's torque curve back whatever
+//! the constants upstream of K are, so that curve cannot test them: part load, manifold pressure, motoring and spool can.
 
 use crate::class::{self, Actuation, Class, Idle, Intake};
 use crate::curve::Curve;
@@ -17,9 +18,10 @@ pub const DT: f64 = 1.0 / 720.0;
 /// Williams and Mégane and 45 to 47.5 on the 1.6 Saxo, `fia-homologation-a5433-renault-clio-16s-williams`,
 /// `fia-homologation-a5564-citroen-saxo-vts`).
 const PER_CYLINDER_BORE: f64 = 0.045;
-/// The boost target's assumptions (guesses): η_ig 0.38, where road engines measure 0.32 to 0.39 and the fuel–air cycle
-/// gives 0.38 to 0.42, η_v 0.95, and the bound in a class without a boost rule, over the installed cars' most, 3.27
-/// (at 2.5 it held the Group N, R4, Rally3 and Rally4 cars' boost and their K went over the fuel–air cycle's).
+/// The first boost target's assumptions (guesses): η_ig 0.38, where road engines measure 0.32 to 0.39 (EPA's maps) and the
+/// fuel–air cycle gives 0.38 to 0.42 (Heywood 1988, fig. 5-9), and the bound in a class without a boost rule, over the
+/// installed cars' most, 3.27 (at 2.5 it holds the Group N, R4, Rally3 and Rally4 cars' boost and their K goes over the
+/// fuel–air cycle's).
 const PI_ETA_IG: f64 = 0.38;
 const PI_CAP: f64 = 3.5;
 /// The turbine nozzle's search range, m² (a setting).
@@ -40,10 +42,10 @@ const GRID: f64 = 250.0;
 /// to 0.39, tuned ones more.
 const ETA_BAND: (f64, f64) = (0.30, 0.55);
 /// A turbo's friction scale at most: the engine of [`crate::friction`]'s source itself (Sandoval & Heywood, SAE
-/// 2003-01-0725). NGP's braking (BrakeCoefficient·MaxTorque) grows with the boosted torque, friction does not: every
-/// installed turbo's fit is 2.07–4.39, and at 2 the Rally2's friction and pumping at 6000 rpm (5.1 bar) were over the
-/// 3.8 its restrictor leaves, its closed pedal over EPA's road engines' (turbos among them) and its friction's growth
-/// over the published 2.1–2.7 (`notes/engine-model.md`).
+/// 2003-01-0725). NGP's braking (BrakeCoefficient·MaxTorque) grows with the boosted torque, friction does not: the
+/// installed turbos ask for 2.07–4.39. At 2 a Rally2's friction and pumping at 6000 rpm take 5.1 bar, over the 3.8 that
+/// 214 kW through a 32 mm restrictor at the fuel–air cycle's best leaves for them, and grow faster with the revs than
+/// the 2.1 to 2.7 times from 2000 to 6000 rpm that Sandoval, Patton (SAE 890836) and Heywood (eq. 13.6) give.
 const TURBO_FRICTION_MAX: f64 = 1.0;
 /// The fuel–air cycle's indicated efficiency at φ 1/λ = 1.136: 0.344 at r_c 6, 0.383 at 8, 0.400 at 9.5 and 0.419
 /// at 11 (Heywood fig. 5-9, p_1 1 atm, T_1 388 K, 5 % residual), the most any engine converts.
@@ -298,9 +300,8 @@ fn limit_boost(spec: &Spec, w_choke: f64, rpm: f64, pi: f64) -> f64 {
 /// The boost targets made consistent with one K: each knot's boost scaled by its K over the knots' median from idle up
 /// (the charge a flat K needs), then limited. The first estimate's η_ig leaves out the turbine's back pressure. The
 /// boost scaled is the one the steady WOT made, if under the target: the charge, and so K, came from it. Scaling the
-/// target there instead inflated an off-boost knot's target (turbo sample 1.90 bar at 1000 rpm for 1.06 made), and the
-/// targets interpolated from it up to the next knot asked for more charge than one K needs, so K dipped on boost
-/// (1.32e6 at 1750 against 1.58e6).
+/// target there instead inflates an off-boost knot's target, and the targets interpolated from it up to the next knot
+/// ask for more charge than one K needs, so K dips on boost.
 fn retarget(spec: &mut Spec, car: &Car) {
     let k: Vec<(f64, f64, f64)> = parallel(&car.knots, |&(rpm, t_wot)| {
         let (s, out) = bare_wot(spec, rpm);
@@ -662,8 +663,8 @@ fn aim_open(spec: &Spec, car: &Car, runs: &[(State, Out)]) -> Curve {
 
 /// An NA engine's K over [`k_max`] goes to the charge: η_v at that grid point scaled by K/K_max (inferred: no engine
 /// beats the fuel–air cycle, and race NA engines breathe over 1). A turbo's K stays: there the excess comes with the
-/// boost cap, the restrictor, the turbine's sizing and the friction scale together (`notes/engine-model.md`, open
-/// items). Returns whether η_v moved.
+/// boost cap, the restrictor, the turbine's sizing and the friction scale together, and a η_v that took it would run over
+/// 1.2 where the restrictor holds the air. Returns whether η_v moved.
 fn breathe(spec: &mut Spec, car: &Car) -> bool {
     if spec.turbo.is_some() {
         return false;
@@ -683,9 +684,9 @@ fn breathe(spec: &mut Spec, car: &Car) -> bool {
 }
 
 /// A turbo's K where its steady WOT boost misses the target (the turbo cannot make that boost at that speed) is held
-/// at the median of the on-boost knots' K, so the table is an upper bound there rather than met by an inflated K
-/// (`notes/engine-model.md`). Where the identity gives less than the median (a table weaker than
-/// physics) K stays. The held grid points with the table's torque.
+/// at the median of the on-boost knots' K, so the table is an upper bound there rather than met by an inflated K. Where
+/// the identity gives less than the median (a table weaker than physics) K stays. The held grid points with the table's
+/// torque.
 fn hold_off_boost(spec: &mut Spec, car: &Car, runs: &[(State, Out)]) -> Vec<(f64, f64)> {
     let Some(t) = &spec.turbo else { return Vec::new() };
     let on = |rpm: f64, s: &State| s.p_boost >= ON_BOOST * t.pi_wot.at(rpm) * P_REF;

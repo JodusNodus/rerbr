@@ -2,6 +2,7 @@
 //! curves -- OUT_DIR [CAR_FOLDER ...]`. Without folders it runs the synthetic samples; with them (needs `RBR_RSF`)
 //! the installed RSF cars'. Writes `OUT_DIR/<car>_steady.csv` (rpm, pedal, the model's net torque, NGP's
 //! (1 − t)·B + t·V at t = pedal) and `OUT_DIR/<car>_transients.csv` (scenario and the bench's rows).
+//! `examples/plot.py` draws them.
 
 #[path = "../tests/rsf/mod.rs"]
 mod rsf;

@@ -22,8 +22,8 @@ struct Levels {
     noise: [f32; BANDS],
 }
 
-/// The median of 15 cabins on and off load (`notes/sound.md` "Rally cabin"), the noise 3 dB lower: the road and the air
-/// that make the rest play on their own.
+/// The median of 15 cabins on and off load (`~/rerbr-dev/references/onboards`, `orders.py`), the noise 3 dB lower: the
+/// road and the air that make the rest play on their own.
 const ON: Levels = Levels {
     tone: [f32::NAN, f32::NAN, f32::NAN, -13.0, -18.0, -25.0, -28.0, -35.0, -42.0, -55.0],
     noise: [-24.0, -21.0, -20.0, -21.0, -21.0, -28.0, -30.5, -34.0, -37.0, -45.0],
@@ -33,7 +33,7 @@ const OFF: Levels = Levels {
     noise: [-21.0, -18.0, -17.0, -18.0, -20.0, -27.0, -29.5, -34.0, -37.0, -46.0],
 };
 /// The most noise a loop heard from outside keeps, dB under the whole of it: with the tyres, what lies between the engine's
-/// notes as seven real cars go by (`notes/sound.md` "Rally cabin"). Above and below it is the loop's own.
+/// notes as seven real cars go by (`~/rerbr-dev/references/trackside`, `exhaust.py`). Above and below it is the loop's own.
 const OUTSIDE: [f32; BANDS] =
     [f32::INFINITY, f32::INFINITY, -19.0, -16.0, -17.0, -20.0, -21.0, f32::INFINITY, f32::INFINITY, f32::INFINITY];
 /// How much louder than the loops have it the engine is off the throttle, dB, and the rpm from which it is, which leaves
@@ -45,9 +45,9 @@ const TONE_RANGE: [f32; 2] = [0.6, 2.8];
 /// How sharp [`pulses`] are, how much each firing's differ, and the most firings a cycle has.
 const SHARP: f32 = 4.0;
 const UNEVEN: f32 = 0.15;
-/// From 354 Hz up, how strong what differs from cylinder to cylinder is against what they share, as a gain: in 30 cabins
-/// the half orders stand 6 dB under the firing's multiples; our loops had none. Set 2 dB higher, as two loops that cross
-/// over differ each in its own way.
+/// From 354 Hz up, how strong what differs from cylinder to cylinder is against what they share, as a gain: in 30
+/// cabins (`parts.py`) the half orders stand 6 dB under the firing's multiples, and our loops have none. Set 2 dB
+/// higher, as two loops that cross over differ each in its own way.
 const CYLINDERS: f32 = 0.6;
 /// How early or late a cylinder's pulse can come, in firings, as its pipe is shorter or longer: cylinders that differ in
 /// strength alone make the whole engine throb.

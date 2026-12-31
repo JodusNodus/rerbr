@@ -1,6 +1,5 @@
-//! Where on the car each of its sounds comes from, as the listener has it (ours, a proof of concept; 1.02 gives its
-//! voices' positions to DirectSound 3D). The mixer's stage (`crate::mixer::stage`, off unless asked for) plays each
-//! sound at its place. Pure.
+//! Where on the car each of its sounds comes from, as the listener has it (ours; 1.02 gives its voices' positions to
+//! DirectSound 3D). The mixer's stage (`crate::mixer::stage`) plays each sound at its place. Pure.
 //!
 //! The places are the car's own ([`Placer::layout`]): its wheels where the physics has them, its engine and exhaust where its
 //! model does ([`Points`]). They are fixed in its frame and taken from one frame's camera and car together, so neither a

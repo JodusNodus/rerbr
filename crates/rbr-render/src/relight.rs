@@ -1,6 +1,6 @@
-//! Relighting a stage's baked vertex light for another sun (explore/time-of-day, ours). The opaque unlit draws'
-//! vertex light holds the bake's sun: their luminance fits `a + b * facing` of the variant's `SunDir`.
-//! The shader takes `b * facing(bake sun)` out and puts `b * facing(drawn sun)` in.
+//! Relighting a stage's baked vertex light for another sun (ours). The opaque unlit draws' vertex light holds the bake's
+//! sun: their luminance fits `a + b * facing` of the variant's `SunDir`. The shader takes `b * facing(bake sun)` out and
+//! puts `b * facing(drawn sun)` in.
 //! Foliage (alpha-tested draws) does not follow the sun this way: its vertices take the normal of the ground they stand
 //! on ([`Ground`]), so that grass and bushes shift with the ground around them.
 //!

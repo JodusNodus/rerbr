@@ -1,7 +1,7 @@
 //! The BTB meshes of an RSF install (`RBR_RSF`): every `.x` and `.xform` in
 //! every `RX_CONTENT/Tracks/*/Objects.zip` parses, and every `objectlist.ini`
 //! `file=`/`xform=` name resolves to a zip entry. Skipped when `RBR_RSF` is
-//! unset or has no BTB stages. Also see `notes/btb.md` "Meshes".
+//! unset or has no BTB stages.
 
 use rbr_btb::{xfile, xform};
 use rbr_formats::rbz;

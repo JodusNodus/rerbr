@@ -9,11 +9,17 @@ The words are listed in data/exe-words.txt, one range a line:
 The boot's words come from runs of an `exe-reads` build of rbr-standalone, which writes the words a run reads before
 writing them (`RBR_EXE_READS`, rbr_physics::mem::exe_reads); `--reads FILE...` merges such dumps into the list.
 A run reads only the virtual-table slots it calls, so every virtual table is taken whole (`whole_vtables`): each one the
-code installs (its address an operand in `.text`) and each one a listed word lies in. A slot no run had called read
-zero, and the call through it went to 0 or was declined (CMountedRigidBody's 0x73e62c table and its scratch's 0x73fb6c
-when a mounted part came off, 2026-11-03). Nothing is transcribed: every word comes from the binary, whose SHA-256 is checked.
+code installs (its address an operand in `.text`) and each one a listed word lies in. A slot no run had called would
+read zero, and the call through it would go to 0 or be declined (CMountedRigidBody's 0x73e62c table and its scratch's
+0x73fb6c when a mounted part comes off). Nothing is transcribed: every word comes from the binary, whose SHA-256 is checked.
 
-Run from the repo root:
+To add the words of a run, from the repo root (DRIVE: the arguments of the drive that reads them):
+
+    cargo build --release -p rbr-standalone --features rbr-physics/exe-reads
+    RBR_EXE_READS=DUMP target/release/rbr-standalone DRIVE
+    python3 -I -B scripts/gen-exe-data.py --reads DUMP --write
+
+All its arguments:
 
     python3 -I -B scripts/gen-exe-data.py [--exe PATH] [--reads DUMP...] [--write]
 

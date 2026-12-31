@@ -1,11 +1,22 @@
 """A real Toyota GT86's track logs replayed on the physical car: its yaw rate from the driver's steering alone.
 
-The car uses published numbers, independent measurements and estimates. The logs are a track car's
-(`--logs`, by default the reference library's `m3rlin45-gt86-track-logs-2025-26`). Steering, pedals and gears drive
-`examples/replay.rs` at the logged speed, and the car's yaw rate is scored against the gyro in the turns, as the logs'
-own project scores its models. `--check` also holds the car on the real motion and compares the axles' side force, which
-judges the slides and the rear: nobody catches a car that drives freely. Method, results and what they mean:
-notes/gt86-replay.md.
+The logs (`--logs`, by default the reference library's `m3rlin45-gt86-track-logs-2025-26`, MIT licence, from
+https://github.com/m3rlin45/motorsports_data_notebook) are 125 sessions of one road car on Japanese circuits. Scored are 41
+dry ones: 14 days from 2025-06 to 2026-01, 4,128 turns, one engine. The car ran track tyres (Yokohama A052 and A050,
+Bridgestone RE-71RS, NS-4A, some unnamed), ours runs the catalogue's `rally-tarmac-dry` in 255/40 R17 on a flat plane. So the
+logs judge how force builds and falls and one axle against the other, which share a tyre. They say nothing of a rally tyre's
+grip level, its best temperature or loose ground.
+
+The free drive: steering, pedals and gears drive `examples/replay.rs`, the pedals hold the logged speed, and the car's yaw
+rate is scored against the gyro in the turns, 100 sqrt(sum of squared error / sum of squared yaw), as the logs' own project
+scores its models. Nobody catches a car that drives freely, so this score favours a rear that grips too well: in one trial 5 %
+less rear side grip took it from 4 spins to 367. It does not see the grip level either: `grip` 0.9 to 1.1 leaves the error outside
+slides between 15.3 and 17.4 %, and no guess of the physics at either end of its range moves it by 0.15.
+
+The held drive (`--check`, both kept in data/gt86-replay.csv): the car is kept on the real yaw rate and sideslip by side
+forces at its axles, and what they have to be is our error in axle force (`axle_forces`). It judges the rear and the slides.
+Our own drive put in as the real one comes back within 0.01, and 5 to 10 % less grip of ours moves the real rows by 0.006 at
+most. `calibrated` says what the car's numbers rest on.
 
     cargo build --release -p rerbr-car-physics --example replay
     ./dev gt86                                              # --check: both drives beside the scores kept in data/gt86-replay.csv
@@ -80,7 +91,7 @@ FIXED = {
     # Cd S, area G. Historical lift estimate from damper travel against speed alone.
     "aero": {"drag_coefficient": 0.27, "frontal_area": 1.97, "downforce": {"front": -190.0, "rear": 0.0, "reference_speed": 27.78}},
     "torque": TORQUE, "engine": {"idle_rpm": 800.0, "rev_limit_rpm": 7450.0, "inertia": 0.15, "displacement": 0.001998},
-    # Ratios S; the 4.3 final drive is the logs' project's (docs/tire_model.md).
+    # Ratios S; the 4.3 final drive is stated by the logs' project.
     "gears": {"gear_ratios": [3.626, 2.188, 1.541, 1.213, 1.0, 0.767], "reverse_ratio": 3.437, "final_drive": 4.3},
     # Discs S; the torque at full pedal is the log's 1.3 g at 100 bar (D); the split G.
     "brakes": {"total_torque": 5200.0, "front_share": 0.68, "disc_radius": [0.147, 0.145], "disc_mass": [7.5, 5.5]},
@@ -239,16 +250,24 @@ def values(changes):
 
 
 def calibrated(changes):
-    """The logged track car. Independent estimates and the seven-day development split are in notes/gt86-replay.md."""
+    """The logged track car. The guesses were chosen on `DEVELOPMENT`'s days; `VALIDATION`'s judge them."""
     return values({
-        "steering_lock": math.pi * 2.48, "rack_per_turn": .149 / 2.48,  # S Toyota ZN6 service manual
-        "steering_ratio": 15.1,  # D from slow turns in earlier sessions, gt86_calibration.py
-        "aero": FIXED["aero"] | {"downforce": {"front": -35., "rear": -65., "reference_speed": 27.78}},  # D Fuji pots
-        "engine": FIXED["engine"] | {"inlet_area": math.pi * .0325**2},  # S nominal 65 mm, see notes/part-throttle.md
-        "brakes": FIXED["brakes"] | {"front_share": .76},  # G effective split in hard braking including rear pressure relief
-        "tyre_rate": 230e3,  # G 255/40 R17 at 2 bar, estimated from similar tyres
+        # S Toyota ZN6 service manual: 149 mm of rack travel in 2.48 turns, overall ratio 13.1.
+        "steering_lock": math.pi * 2.48, "rack_per_turn": .149 / 2.48,
+        # D from slow turns in earlier sessions, gt86_calibration.py. It holds the tyres' scrub and the steering's geometry.
+        "steering_ratio": 15.1,
+        # D gt86_calibration.py from the Fuji pots, 33 and 63 N of lift, under the wheel rates and drag height assumed above.
+        "aero": FIXED["aero"] | {"downforce": {"front": -35., "rear": -65., "reference_speed": 27.78}},
+        "engine": FIXED["engine"] | {"inlet_area": math.pi * .0325**2},  # S nominal 65 mm, gt86_pressure.py
+        # G effective split in hard braking including rear pressure relief: near 1.15 g the front carries about 72 % of the
+        # weight, the engine brakes the rear, and Toyota's electronic distribution varies the split.
+        "brakes": FIXED["brakes"] | {"front_share": .76},
+        # G 255/40 R17 at 2 bar, from similar tyres: a narrower 225/45 R17 has 204 kN/m (doi.org/10.3390/electronics10111359,
+        # equation 5).
+        "tyre_rate": 230e3,
         "cg_height": .43, "yaw_inertia": 2300.,  # G lowered track car, within the regression uncertainty
-        # G effective torsional stiffness at each front hub. A separate input loss replaces it.
+        # G effective torsional stiffness at each front hub. A separate input loss replaces it. It brings the gentle and medium
+        # turns' error down from a rigid front's 27.1 and 11.1 % to 15.0 and 9.2 % and stands for no single rubber's rate.
         "toe_stiffness": 0. if changes.get("compliance") else 30e3,
     } | changes)
 
@@ -345,7 +364,7 @@ def countersteering(s):
 
 
 def turns(s):
-    """The project's turns (its docs/lapsim_m4/measurement.md): steering past 10 deg over 12 m/s, gaps under 1 s joined, 1 s
+    """The turns of the logs' project: steering past 10 deg over 12 m/s, gaps under 1 s joined, 1 s
     or longer; its classes by the 95th percentile of lateral g over the car's 1.2512."""
     joined, catching = [], countersteering(s)
     for a, b in spans((np.abs(s["steer"]) > math.radians(10)) & (s["v"] > 12)):
@@ -444,7 +463,7 @@ def shift_gaps(gear):
 def shift_requests(gear, dt):
     """The gear channel reports a completed shift. Start the model's shift within the intervening neutral gap."""
     request = gear.copy()
-    # Rear wheel and engine speeds already agree about half a second before the report.
+    # Rear wheel and engine speeds already agree about half a second before the report (gt86_calibration.py).
     # An H-pattern request takes another 0.325 s to the middle of clutch engagement.
     lead = round(.84 / dt)
     for a, b in shift_gaps(gear):
@@ -472,19 +491,24 @@ def drive(logs, p, *, bushings=False, **options):
                 s, spec, folder, grip=p["grip"], compliance=given, **options, **s.get("conditions", {})), logs))
 
 
-COURSE_LAG = .08  # s, the GPS's course behind the gyro
-ANTENNA = 2.15  # m ahead of the rear axle, fitted: notes/gt86-replay.md, "Grip against slip angle"
+# s, the GPS's course behind the gyro, known to 0.01-0.02 s: 0.01 s moves the real surplus at 3-5 deg by 0.03 at either axle, the
+# other rows by 0.02 at most.
+COURSE_LAG = .08
+ANTENNA = 2.15  # m ahead of the rear axle, fitted
 
 
 def on_real_motion(s):
     """The log with the motion to hold the car on: the real yaw rate, and the sideslip at the rear axle. That is the GPS's
     course less the gyro's heading, less what the turning adds at the antenna. Both straights a corner lies between set it
     to zero; it is unknown (NaN) where they are 25 s apart, the GPS lost its course, or the two disagree by 6 % of the turn.
-    The id is its own: a session's free and held drive share a folder.
+    The id is its own: a session's free and held drive share a folder. On the Revs cars, whose sideslip was measured
+    (revs_replay.py), this reading is within 0.5 and 0.7 deg 90 % of the time, up to 7 deg.
 
     `grip` is what the real tyres gave, as an angle: the direction of the force the accelerometer feels is their side force over
     their load on any road, banked or over a crest, once the body's lean is off. The box's own tilt drifts, so each log's
-    straights set it to zero."""
+    straights set it to zero. These circuits lean into their turns by 1.5 deg in the middle (10/90 %: -0.3 to 4.0), which on a
+    flat plane reads as 0.05-0.07 too much side force. Between passes of the same place at different speeds the reading grows
+    by 1.030 of the path's side acceleration, as the lean alone gives."""
     t, yaw, v, course = s["t"], s["yaw"], s["v"], s["gps_yaw_rate_dps"]
     lost = np.abs(course) >= 75  # a lost fix reads up to thousands
     course = np.radians(np.interp(t + COURSE_LAG, t[~lost], course[~lost]))

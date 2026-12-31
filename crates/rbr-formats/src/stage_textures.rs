@@ -14,15 +14,16 @@
 //!    is `new`, `normal` or `worn`.
 //! 3. [`FilenameMap::resolve`] maps that request through `TextureFilenameMap.dat`
 //!    (`ResolveFilename`). The map has no entry for most requests, which then
-//!    stay as they are. Some entries point at a sibling stage's archive.
+//!    stay as they are. Some entries point at a sibling stage's archive. A file
+//!    that is not there stops the game with an error.
 //!
-//! Shadow textures (`ShadowTexture<N>`) use `<track>_textures\<name>` directly.
+//! Shadow textures (`ShadowTexture<N>`) use `<track>_textures\<name>` directly: a
+//! stream of u32 width, u32 height and a byte of brightness per texel.
 //! Specular textures try `<track>_textures\<weather>\<wear>\<stem>.dds` and fall
 //! back to `<track>_textures\<weather>\<stem>.dds`.
 //!
 //! The weather and wear are chosen at run time. [`DEFAULT_WEATHER`] and
 //! [`DEFAULT_WEAR`] are the values the retail archives are checked with.
-//! Notes: `notes/formats.md` "Stage geometry".
 
 use crate::le::{Reader, Truncated};
 use std::collections::HashMap;

@@ -418,9 +418,9 @@ impl Renderer {
 
     /// The clouds where they are due this frame ([`CloudVolume::update`](super::cloud_volume::CloudVolume::update)), in
     /// a submission of their own before every pass that reads their shadow map: the reflection cube, the mirrors and
-    /// the road meter, then the view. Drawn with the view's pass, the road meter's first frame saw no cloud's shadow
-    /// and every later one the last frame's; a screenshot (its frames at one time, which hold the first's exposure)
-    /// of a car in a cloud's shadow under broken cloud was exposed for the sun, 1.2 to 1.7 stops dark (2026-12-22).
+    /// the road meter, then the view. Drawn with the view's pass, the road meter's first frame would see no cloud's
+    /// shadow and every later one the last frame's; a screenshot (its frames at one time, which hold the first's
+    /// exposure) of a car in a cloud's shadow under broken cloud would be exposed for the sun, 1.2 to 1.7 stops dark.
     fn draw_clouds(&self, profiler: &mut Option<Profiler>, view_projection: Mat4, sky_view_projection: Mat4) {
         let Some(day) = self.day_light().filter(|_| self.cloud_volume.on()) else { return };
         let eye = camera::eye(view_projection);

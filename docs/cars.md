@@ -11,8 +11,7 @@ marked **checked** and what else we ask of a car of ours.
 vw-golf-ii-gti-16v-gra/
 ├── car.json                              the car: name, class, physics, lamps
 ├── ngp.json                              its values on NGP's physics (optional)
-├── sources.md                            where car.json's numbers come from
-├── MODEL.md                              where the model comes from, and its licence
+├── {sources,MODEL}.md                    where car.json's numbers come from; where the model comes from, and its licence
 ├── Cars/
 │   └── vw-golf-ii-gti-16v-gra/           the model, named as the car
 │       ├── vw-golf-ii-gti-16v-gra.sgc                         meshes, nodes, collision bodies
@@ -40,14 +39,22 @@ vw-golf-ii-gti-16v-gra/
   `skins/<livery>/textures/` with only the textures that differ, each replacing one of the model's by name. The
   launcher offers them by folder name beside the model's own. A car of ours wears its heritage paint, after its period works
   car, and has the maker's plain colour as the skin `stock`: a model with `skins/stock/` lists as "Heritage" and "Stock".
-- **Sound (checked).** `Engine/` holds seamless loops at steady rpm: `ext` as heard outside or `int` in the car, `on` or
-  `off` the throttle, mono OGG Vorbis at 44.1 kHz, at least two rpm for each of the four. A loop holds a whole number of
-  engine cycles (two turns each) and starts at the same crank angle as the others, so they cross over in step.
-  The game crossfades them over the rpm and the throttle and sets the level itself. Our cars' are rendered by
-  `scripts/engine-loops`, with no recording in them. A player's car may have an FMOD bank instead,
-  `AudioFMOD/<name>.bank` with `<name>.strings.bank`, which wins over `Engine/`. With neither the car plays ReRBR's
-  default engine bank, picked by `car.json`'s `name`, `group`, `year` and turbo. A sound the player imports for the car or
-  names in `AudioFMOD.ini` replaces any of them.
+
+## Sound
+
+`Engine/` holds seamless loops at steady rpm (**checked**): `ext` as heard outside or `int` in the car, `on` or `off` the
+throttle, mono OGG Vorbis at 44.1 kHz, at least two rpm for each of the four. A loop holds a whole number of engine cycles
+(two turns each) and starts at the same crank angle as the others, so they cross over in step. The game crossfades them over
+the rpm and the throttle and sets the level itself. Our cars' are rendered by `scripts/engine-loops`, with no recording in
+them.
+
+The first of these that is there plays:
+
+1. a sound the player imports for the car;
+2. the bank `AudioFMOD.ini` names;
+3. the car's own FMOD bank, `AudioFMOD/<name>.bank` with `<name>.strings.bank`;
+4. `Engine/`;
+5. ReRBR's default engine bank, picked by `car.json`'s `name`, `group`, `year` and turbo.
 
 ## car.json
 
@@ -75,7 +82,7 @@ For Physical, put `corners.<wheel>.tyre_start_pressure` in the setup patch for L
 Use **gauge Pa at the stage start**, including any warmers. For example, 180000 gives 180 kPa in
 the garage and 1.80 bar on the HUD. A setup range for that field takes precedence over the existing
 `tyre_pressure` range. Keep `tyre_pressure` for NGP. A stated tyre spring rate applies at the
-catalogue reference pressure. See [older cars and saved setups](../notes/physical-setup.md).
+catalogue reference pressure. See [older cars and saved setups](physical-reference.md#what-each-setup-key-does).
 
 ### Multilink suspension in Physical
 
@@ -122,7 +129,7 @@ against the stops and rack limits, since the table extends slightly beyond them.
 
 Compare the settled camber, toe, bump and droop with the source car. Check bump steer through travel
 and both wheel angles at lock against measurements in the car's own tests. The
-[published comparisons](../notes/physical-car-validation.md#published-five-link-suspensions) show how a
+[published comparisons](../crates/rerbr-car-physics/tests/multilink/benchmarks.rs) show how a
 reasonable static alignment can still miss the toe curve. Physical uses five rigid rods, one motion ratio
 and a fixed height for the first outer joint during steering. Bush deflection and other spring arrangements
 need separate evidence.
@@ -143,7 +150,7 @@ seconds, the damping coefficient divided by stiffness. Choose one model per axle
 
 Each mode gives the hub or axle movement per metre of deflection of one spring. Give `translation`
 in m/m, `rotation` in rad/m and positive `stiffness` in N/m. A moment can then displace the hub
-just as a force can turn it. The [GT86 trial](../notes/gt86-replay.md#front-bushing-trial) uses this
+just as a force can turn it. The [GT86 trial](../harness/gt86_replay.py) (`--bushing-trial`) uses this
 **guess** for a front axle. At the left hub, 1 kN to the left without a moment moves it 0.5 mm
 left and turns it 0.10° right.
 
@@ -159,7 +166,7 @@ left and turns it 0.10° right.
 
 Run the [handling probe](#checking-a-new-axle) with `figures` to see the response of each equipped
 axle to 1 kN rearward and inward at the left patch. The opposite wheel stays unloaded on this rig.
-Check the [static load cases](../notes/physical-car-validation.md#suspension-bushing-trial) before
+Check the [static load cases](../crates/rerbr-car-physics/tests/bushings/race.rs) before
 driving. Compare toe and camber as well as displacement. Record the load application point,
 whether the brake is held, and whether the wheel is free to rise. The answers can change sign.
 
@@ -228,22 +235,19 @@ by the car's shape on the outside's (`e_…`) parts.
 
 - **Textures (checked):** DDS with mips, sides a power of two, at most 4096. 2048 is the norm; 4096 is for a sheet
   the driver sits next to (the cabin, the instruments) and for the paint, which carries a livery's lettering.
-- **Texture space:** share a sheet out by what is seen. Most of a cabin's surface faces away from the driver: at one
-  density for all, only a quarter of the used space was on what the Golf's driver sees. Weighted by distance and
-  view, its steering wheel got 2.5 times and its dashboard 1.6 times the pixels per mm on the same sheet, and the trim and the
-  wheels (one layout for all five) fit 2048 at the sharpness they had at 4096.
+- **Texture space:** share a sheet out by what is seen. Most of a cabin's surface faces away from the driver, so weigh each
+  part by its distance and view: the steering wheel and the dashboard get the most pixels per mm. The wheels share one layout.
 - **Folder size (checked):** 100 to 200 MB for a car of ours, liveries included, the meshes at most 36 MB. A livery is
   about 24 MB when only the paint is its own, with a small sheet for the trim it colours, and 45 MB with the whole trim.
-- **Triangles:** no limit set. The Golf's frame rate has not been measured.
+- **Triangles:** no limit set.
 
 ## Licence and provenance
 
 The model of a car of ours is our own work under the program's licence, GPL-3.0-or-later. Nothing in it comes from another
 game's or a community car's model. Marks and names of others that a car shows (the maker's badge, the sponsors and
-crew of a livery that reproduces a period one) are drawn by us, stay their owners', and are listed in `MODEL.md`.
-`MODEL.md` says how the model
-was made and states the licence (**checked**: the file has a `Licence:` line). `sources.md` gives the source of every
-number in `car.json`.
+crew of a livery that reproduces a period one) are drawn by us and stay their owners'. The folder's `MODEL` file lists them,
+says how the model was made and states the licence (**checked**: it has a `Licence:` line). Its `sources` file gives the source
+of every number in `car.json`.
 
 ## Where cars live
 
@@ -252,7 +256,7 @@ number in `car.json`.
 | A car of ours, source | `cars/<id>/` in rerbr-cars; this repository holds no car | us |
 | A car from a ReRBR pack ([packs.md](packs.md)) | `<player>/official/vehicles/<id>/` | the launcher, from the pack |
 | A copy an earlier ReRBR left | `<player>/vehicles/<id>/` with a `builtin-version` file | nobody any more: it drives as it is, as version 0 of the pack of its id, and goes when that pack is installed |
-| A player's car | `<player>/vehicles/<id>/` | an import (Assetto Corsa: `ac-…`) or the player; it stands before a pack's of the same id |
+| A player's car | `<player>/vehicles/<id>/` | the player; it stands before a pack's of the same id |
 
 ## The checks' car
 
@@ -270,4 +274,4 @@ baseline, `data/playground-ngp.json`, holds the model's hash: record it anew (`s
 
 ## Adding a car
 
-In rerbr-cars: its `docs/process.md`. Nothing changes here.
+In rerbr-cars, as `rerbr-cars/docs/process.md` says. Nothing changes here.

@@ -9,10 +9,11 @@ ReRBR is a Rust rally simulator. It reads an existing RBR or RSF install in plac
 you add. No original code runs. The 1.02 data words are built in (`rbr_formats::exe_data`). The default NGP
 profile reads the player's NGP 7.4.778 tables from `NGP.dll` and physics data from `physics.rbz`.
 
-The NGP simulation must match recordings of the original bit for bit. Gameplay began as the original's and
+The NGP simulation matches recordings of the original bit for bit
+([what "done" means](../notes/verification.md#done-means)). Gameplay began as the original's and
 differs where [gameplay.md](../notes/gameplay.md) says so. ReRBR's own
-[physical car](../notes/physical-car.md) is in preview. The renderer, sound, HUD, cameras and launcher are
-ours. See the [Rust plan](../notes/rust-plan.md) for scope and milestones.
+[physical car](physical-reference.md) is in preview. The renderer, sound, HUD, cameras and launcher are
+ours. What is out of scope is among the [decisions](../notes/status.md#decisions).
 
 ## Set up
 
@@ -47,9 +48,11 @@ another car folder in its place. Without it the tests that need a car skip. For 
 | `RBR_NGP_PHYSICS` | an NGP 7.4.778 `physics.rbz` with NGP cars in slots 2, 4, 5 and 6 | below |
 | `RBR_NGP_DLL` | NGP 7.4.778's `Plugins/NGP.dll`, in place of the install's | the NGP package; the reader checks its SHA-256 |
 | `RBR_NGP` | a folder with `7.4.778/physics.rbz` and NGP car `.lsp` files under `cars-rsf/` | the NGP package and the car packs |
-| `RBR_RSF` | the game folder (the first source) in use when set (an unsaved developer override pairing the game data with sample community packs) | your own install |
+| `RBR_RSF` | a RallySimFans install | your own install |
 | `RBR_CAR_PACKS` | folders holding NGP pack folders and zips (`:`-separated), for `rbr-ngp-car`'s tests and `scripts/ngp-car-spec-drive-check.sh`; unset skips them | your own packs |
 | `RBR_SAVES` | the `SavedGames` files 1.02 wrote: `pf<name>.rbr`, `.acm`, `pfresult.rst` | play 1.02 once (a new profile, no records) and copy the folder |
+
+`dev.env.example` also has the folders of the scripts and the harness, which default to places inside `RBR_DEV`.
 
 **From your disc.** `DISC` is the retail disc's `.iso` or folder, `PATCH` the official 1.02 patch (`RBR_v102.zip` or
 the patch `.exe`). `OUT` must be new or empty and takes 2.8 GB.
@@ -81,9 +84,7 @@ export RBR_NGP_PHYSICS=$PWD/ngp-physics.rbz
 eval "$(scripts/fetch-test-data.sh ~/rerbr-test-data)"   # sets RBR_RECORDINGS
 ```
 
-The published RSF sessions store hashes of game and car-pack files. `harness/session.py --strip` prepares
-those bundles, and the compatibility tests read the recordings. The archived comparator can resolve the
-original drive's setup from `RBR_RSF` and check its hash.
+What the recordings hold: [verification.md](../notes/verification.md#recordings).
 
 ## Running it
 
@@ -117,7 +118,7 @@ On Windows the launcher and the viewer open no console window. Started from Expl
 ## Code map
 
 Each crate in the Cargo workspace lives in `crates/<name>/`. [AGENTS.md](../AGENTS.md) indexes the
-crates, scripts and notes. Follow one physics step in [NGP](physics-map.md) or
+crates, scripts and notes. Follow one physics step in [NGP](../notes/physics.md#step) or
 [Physical](physical-reference.md). The local caches, builds and packages in `build/`, `target/`
 and `dist/` stay out of git.
 
@@ -135,8 +136,7 @@ and `dist/` stay out of git.
   `SavedGames` each, `SaveDir::physics`) are kept per line, `profile@major.minor` (`PhysicsId::line`, the folder named
   `profile@major.minor.0`). A change that moves the car differently under a profile raises its version: a patch keeps
   the players' records and times, a minor or major raise starts them afresh. A replay plays only on its exact version
-  (kept beside it, `.rrp.physics`). The retired experimental profiles' versions stay in the same table as
-  known-but-never-current entries, so their times still list and label; their replays play on `ngp-frozen`.
+  (kept beside it, `.rrp.physics`).
 - Physical steps a drive to the same bits on every system. Its code takes `sin`, `powf`, `hypot` and the like from the
   `libm` crate, never from the floats' own methods (the system's library answers those, and the last digit differs), and
   turns with `DQuat`, never glam's `f32` `Quat` (its SIMD differs by processor). `rbr-standalone`'s test
@@ -178,8 +178,7 @@ system set to it starts in it (`rbr-launcher/src/language.rs`). The launcher's a
 
 ## Checks
 
-When the checks run and who runs them: `AGENTS.md`, "Checks: when and who". They are split by cost, from the repository
-root:
+When the checks run and who runs them: `AGENTS.md`, "Checks: when and who". From the repository root:
 
 ```sh
 scripts/rust-check.sh    # every merge
@@ -225,33 +224,35 @@ Some changes need more:
 | sound | a short audio render |
 | a file format | a test that parses every retail file it covers |
 | A change meant to alter how the car drives, or the gate | `scripts/gate.sh` checks the checks' car, a Golf, on Playground with the limits in `data/playground-gate.csv` and checks two mixed-loop traces for equality. A metric that moved from its baseline in the same file fails it; `--rebaseline` writes the measured values there after a deliberate change. |
-| Physical's steering, tyres, suspension or chassis | `./dev gt86` drives a real GT86's logged steering on the held-out days, and holds the car on the real motion on all days. It fails when the yaw rate or an axle's side force is further from the real car's than in `data/gt86-replay.csv`; `--write` keeps new ones with the change. It needs the [logs](../notes/gt86-replay.md) and is skipped without them. |
+| Physical's steering, tyres, suspension or chassis | `./dev gt86` drives a real GT86's logged steering on the held-out days, and holds the car on the real motion on all days. It fails when the yaw rate or an axle's side force is further from the real car's than in `data/gt86-replay.csv`; `--write` keeps new ones with the change. It needs the logs [`harness/gt86_replay.py`](../harness/gt86_replay.py) names and is skipped without them. |
 | NGP port, its world or its step | `./dev ngp-gate [PACK]` replays the fixed Golf controls and compares the state with the Playground baseline. |
 
 ## Working on the physics
 
 Physical becomes more real by closing a known miss or replacing a guess with a fact, one at a time, and the checks keep
 what was won. These steps hold for every change to it: parameters, defaults, imported values, surface data and the shared
-world too.
+world too. How it works is in the [reference](physical-reference.md).
 
 **Before the edit**
 
-1. **Start from a gap**: a [known miss](../notes/physical-realism.md#against-the-real-thing), a
-   guess ([the most felt first](../notes/physics-numbers.md#guesses-the-most-felt-first)), or something felt in a drive.
-   Trace it to the mechanism and the number that cause it.
-2. **Look first.** Read what the number rests on, why it was [decided](../notes/physics-decisions.md) and what would change
-   that, and the area's note. Then search the reference library by the quantity (`~/rerbr-dev/references/sources`, its
-   `INDEX*.md` list it by subject): a work read for one number often holds another.
+1. **Start from a gap**: a [known miss](../notes/physical-realism.md#against-the-real-thing), an [open
+   point](../notes/physical-realism.md#what-would-settle-it), a guess ([the most felt
+   first](../notes/physics-numbers.md#guesses-the-most-felt-first)), or something felt in a drive. Trace it to the mechanism
+   and the number that cause it.
+2. **Look first.** Read the comment beside the number, why it was [decided](../notes/physics-decisions.md) and what would
+   change that. Then search the reference library by the quantity (`~/rerbr-dev/references/sources`, its `INDEX*.md` list it
+   by subject): a work read for one number often holds another.
 3. **Say what should move**: which [outcomes](../notes/verification.md#locked-outcomes), which way, and which should not.
 
 **The edit**
 
 4. **Fix the cause, one thing at a time.** A number with a source is not bent to make up for an error elsewhere: two errors
    that cancel are still two errors. No exception for one car, tyre or stage.
-5. **Say in the comment of every number what it rests on**: a named source (a paper, a maker, a web address, an entry of
-   the reference library), what it was fitted to or set to match, that it is inferred, the owner's decision, the game's, or a
-   setting. Where there is nothing, call it a guess and put the range it may lie in into `data/physics-guesses.csv`.
-   A new value needs a new reason, so the comment changes with it. A tyre type's values say it in `data/tyres/SOURCES.md`.
+5. **Say in the comment of every number what it rests on**: the real source by name (a paper, a maker, a web address, an
+   entry of the reference library, a log and the script that reads it), what it was fitted to, that it is inferred, the
+   owner's decision, the game's, or a setting. A note is no source. Where there is nothing, call it a guess and put the
+   range it may lie in into `data/physics-guesses.csv`. A new value needs a new reason, so the comment changes with it. A
+   tyre type's values say it in `data/tyres/SOURCES.md`.
 6. **Keep what tests apart from what tunes.** Hold some of the data back before choosing a number on it. What chose the
    number no longer tests it: its rows turn to `set from`.
 
@@ -260,44 +261,39 @@ world too.
 7. **Compare with step 3 and with the real thing.** An outcome that moved unforeseen is a finding: explain it before going
    on. Follow the [outcome rules](../notes/verification.md#locked-outcomes); what gets less real is the owner's choice. For
    steering, tyres and chassis also run `./dev gt86`, the real track drives.
-8. **Bring the docs along.** Follow the change through the [player guide](experimental-physics.md), [tyre
-   guide](tyre-model.md) and [force feedback](force-feedback.md): setup advice, choices, limitations and records. When
-   `PHYSICAL_VERSION` changes, make the first entry under [Recent changes](experimental-physics.md#recent-changes) a
-   `### Physical X.Y.Z` heading and explain the effect; earlier versions stay as history. Compare the [Physical
-   reference](physical-reference.md) or [NGP map](physics-map.md), the area's notes and the
-   [decisions](../notes/physics-decisions.md) with the code and tests. Write down the evidence, what is uncertain, what was
-   tried and rejected, and what would justify another decision. Keep a pending proposal apart from the model in this
-   checkout.
+8. **Put each fact in its one place** (`AGENTS.md`, "Where a fact goes") and take out what the change made untrue.
+   - Why it is so, and what was tried and dropped: a row in the [decisions](../notes/physics-decisions.md).
+   - A gap opened or closed: [what would settle it](../notes/physical-realism.md#what-would-settle-it).
+   - A mechanism the code cannot show at a glance: the [reference](physical-reference.md).
+   - What a player notices: the [guide](experimental-physics.md) and [force feedback](force-feedback.md). A new
+     `PHYSICAL_VERSION` becomes the `### Physical X.Y.Z` heading under [Recent
+     changes](experimental-physics.md#recent-changes), one or two plain sentences, and the one before it a row of the table
+     there. After a release the rows older than it go.
 9. **Run** `python3 scripts/physics-docs.py --write`, which refreshes the tables, the chart and the list of numbers from the
    repository's data and never accepts new results, and read its diff. Then `scripts/guide-check.sh`: it fails on stale
-   tables, on a number that says nothing about its ground, and on one that changed under its old comment. It cannot judge
-   whether an explanation holds. In the handoff, name the pages reviewed and what changed, or why they still hold.
+   tables, on a number that says nothing about its ground, on one that changed under its old comment, and on a reference to a
+   note that is gone. It cannot judge whether an explanation holds. In the handoff, name the pages reviewed and what
+   changed, or why they still hold.
 
 When editing the documentation check itself, run `python3 -B scripts/test_physics_docs.py`.
 
 ### NGP recording comparisons
 
-The original game is the oracle, frozen at tag `ngp-frozen`: the recording tooling (the harness plugin and its
-scripts) lives on that tag, and main reads the published recordings (`scripts/fetch-test-data.sh`).
-`rbr-standalone --boot` loads a recorded drive's stage and car from the game files, runs the Rust step and compares
-the car and wheels after every step against the recording. There is no per-call check against the original: a branch
-no recorded drive reaches is not checked.
+Recordings of the original game are the evidence for the NGP port. `rbr-standalone --boot --recording FILE` loads a recorded
+drive's stage and car from the game files, runs the Rust step and compares the car and wheels with the recording after every
+step. [verification.md](../notes/verification.md) says which differences are allowed and where they are masked,
+[physics.md](../notes/physics.md) has the float rules.
 
-A short list of documented differences is allowed (the default NaN sign, stale stack words the original never reads,
-heap addresses, frame-loop words). [verification.md](../notes/verification.md) has the commands and the masks,
-[physics.md](../notes/physics.md) the float rules.
+New recordings need the tools on the tag `ngp-frozen`. `scripts/pack-test-data.sh` packs a release of them here.
 
-New recordings are made from the `ngp-frozen` tag's tooling; a release set is packed here with
-`scripts/pack-test-data.sh` and fetched with `scripts/fetch-test-data.sh`.
-
-The C++98 reconstruction of the 1.02 binaries, used for the ports, lives in the frozen rbr-recomp repository with
-every note as of the split under the same paths. Paths under `src/`, `symbols/` and `types/` in comments refer to it.
+rbr-recomp holds the C++98 reconstruction of the 1.02 programs that the ports were made from. It is frozen. Paths under
+`src/`, `symbols/` and `types/` in comments refer to it.
 
 ## Reference shots
 
-`scripts/render-shots.py` renders the 49 shots of `data/shots.json` at 1080p with every enhancement on. They are the
-README pictures and the reference for graphics changes. The README's 22 show ReRBR's own six cars, driven by the
-Physical car (`"physics": "physical"` in the shot's settings); the others show community cars under NGP. The script
+`scripts/render-shots.py` renders the shots of `data/shots.json` at 1080p with every enhancement on. They are the
+README pictures and the reference for graphics changes. The README's show ReRBR's own cars on Physical
+(`"physics": "physical"` in the shot's settings); the others show community cars on NGP. The script
 needs release builds of `rerbr`, `viewer` and `rbr-standalone`, an install with NGP, the stages and cars the shots
 name (ours as [packs](packs.md)), and the upscaler for the same textures. Its docstring lists the options.
 
@@ -326,41 +322,16 @@ A README clip comes from a replay: `viewer --replay FILE --video clip.webp --vid
 1280x720 --no-hud --view chase --enhance all,grass --detail ultra`. A `.webp` path writes an animated WebP, and
 `--video-span FROM,TO` encodes only those game seconds, without sound.
 
-## Benchmark
+## Sweeps and the benchmark
 
-`scripts/bench.py` measures the frame rate of the worst case we know: the autopilot drives Gabiria in heavy rain from
-the cockpit of the Fiat 131, fullscreen, every graphics option at its most and the frame rate uncapped, and the
-viewer's performance log times 90 s from the go. It prints average fps, the 1% and 0.1% lows, frame time percentiles,
-hitches and the costliest GPU passes and CPU spans, the median of 3 runs. The same release builds and install as the
-reference shots, and a display; the window takes the screen for a few minutes. `--out NEW --compare BASE` compares two
-results. The scene's choice and a baseline are in [renderer.md](../notes/renderer.md#benchmark-2026-11-02).
+Each script's first lines say how to run it and what it needs.
 
-## Rally school sweep
-
-`scripts/school-sweep.sh` drives every rally school lesson headless with the autopilot (`-l` lessons, `-c` car slots
-or RSF pack folders, `-j` jobs) and prints each drive's verdict, race end and why the drive stopped, in about a
-minute. It checks the school's wiring end to end: every lesson should end by its box, its finish, the school or a
-retire. It does not check the judging; the autopilot fails most timed lessons, and it gets stuck in lessons 1 and 8.
-
-## Stage sweep
-
-`scripts/stage-sweep.sh` drives every stage folder of the RSF install (`RBR_RSF`) headless with the autopilot (`-s`
-stages, `-w` weathers, `-c` car slots, `rsf:ID` RSF cars or pack folders, `-n` step limit, `-j` jobs, `-o` folder;
-`RBR_STANDALONE` names another binary) and writes a row a drive to `sweep.tsv`: whether the stage loads, how far the
-car got, how the drive and the race ended, the worst distance off and height under the driveline, NaN lines and the
-error. It is resumable (a drive with a log is skipped) and opens no input device. A stuck or off-road drive is mostly
-the autopilot's (hairpins, props); results: [verification.md](../notes/verification.md#stage-sweep).
-
-## Disc-less smoke
-
-`scripts/discless-smoke.sh` checks that ReRBR runs with no retail install: it assembles a fresh temporary player
-home (no install) from an NGP 7.4.778 download, car packs and BTB stage sources (`-n`/`-c`/`-s`, or
-`RBR_DISCLESS_*`), asks the launcher for the exact commands (`rerbr --command`) and drives every startable stage
-with them: `rbr-standalone --boot` plus the autopilot (default 60000 steps), one viewer `--screenshot` (chase,
-HUD on) and, once, a few seconds of `rbr-sound` from an autopilot replay. All program logs are scanned for
-panic/error/"not found"/"missing" against `data/discless-allowlist.txt`; any new line fails the run with one
-`discless-smoke: PASS/FAIL` line. Needs a display for the screenshots (as for the reference shots); nothing is
-read or written outside the temp dir.
+| Script | What it answers |
+| --- | --- |
+| `scripts/bench.py` | The frame rate in the worst case we know: heavy rain on Gabiria from the Fiat 131's cockpit, every graphics option at its most. `--compare BASE` sets two results side by side. It takes the screen for a few minutes |
+| `scripts/school-sweep.sh` | Whether every rally school lesson ends as it should, by its box, its finish, the school or a retire. The autopilot fails most timed lessons and gets stuck in lessons 1 and 8: that is no fault |
+| `scripts/stage-sweep.sh` | Whether every stage of a RallySimFans install loads and holds the car ([how to read it](../notes/verification.md#stage-sweep)) |
+| `scripts/discless-smoke.sh` | Whether ReRBR runs without any RBR install, from an empty player folder to a drive, a picture and a sound |
 
 ## Packaging
 
@@ -387,14 +358,14 @@ artifacts only.
 - Windows: `ReRBR-<version>-windows-x86_64.zip`. Run the script in Git Bash with the MSVC toolchain and cmake. The C
   runtime is linked in, so players need no Visual C++ redistributable. Microsoft's DXC (`dxcompiler.dll`, pinned
   release, its licences beside it) goes in next to the programs: wgpu compiles the shaders with it in place of FXC
-  ([renderer.md](../notes/renderer.md#decisions)). The zip is unsigned; the README says how to get past SmartScreen.
+  ([renderer.md](../notes/renderer.md#how-a-frame-is-made)). The zip is unsigned; the README says how to get past SmartScreen.
 
 **Updates.** The launcher tells players about a newer release. On Windows and Linux its popup installs it too, when the release
 has an `update.txt`: the zip's and the AppImage's names, sizes and SHA-256 under our signature. Without one, and on macOS,
 the popup opens the release's page. So, once the draft has its packages and before publishing it:
 
 ```sh
-scripts/sign-release.sh v0.1.0-alpha.12   # downloads the draft's two files, writes dist/update.txt, prints the upload command
+scripts/sign-release.sh v<version>   # downloads the draft's two files, writes dist/update.txt, prints the upload command
 ```
 
 To try an update before publishing, start an older package on Windows or Linux with `RERBR_RELEASES` set to the address of a

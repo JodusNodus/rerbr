@@ -1,6 +1,5 @@
 //! The NTweak apply walk: one `.lsp` group applied to a tweak object. The group comes as the reader's items
-//! (`rbr_formats::lsp`); the reader sees each retail file as the game's tokenizer does
-//! (`rbr-formats/tests/lsp_tokens.rs`).
+//! (`rbr_formats::lsp`); the reader sees each retail file as the game's tokenizer does.
 //!
 //! For each item, in order:
 //! - a leading quoted string names the object: a copy goes to the token heap and the object points at it;

@@ -46,8 +46,18 @@ fn about(area: Area) -> &'static str {
     }
 }
 
-/// The rule of thumb of the value `key` (general, not measured on this car), or what it does where the physics says so
-/// or the pads show it (`notes/cameras-hud-launcher.md`, the hints' audit).
+/// The rule of thumb of the value `key` (general, not measured on this car), or what it does where NGP's code says so
+/// (`rbr_physics::spring_damper::step`, `rbr_physics::vcu::locks`) or the i20 on the pads shows it, one value changed:
+/// - pressure: NGP's factor scales the tyre's stiffness, and 1.8 to 2.6 bar move the limits 1.1 % at most;
+/// - ride height: +10 mm of spring length or platform lifts the car about 10 mm, the helper's length 0.4 mm a mm, its
+///   rate (5 or 20 N/mm) nothing, as it is closed at rest;
+/// - roll bars: at the limit of the steady circle the car slides 13.1°, 10.7° with the front bar doubled, 13.5° with the
+///   rear's; under braking in the turn they work the other way round (24°, 33° and 15°), so the hints say "in a steady
+///   corner";
+/// - brakes: 55 to 70 % on the front moves the slide under braking by less than 1°, the centre diff locking.
+///
+/// Not checked: the diffs' "less turn-in" (mixed under braking), what is said of the response, the top mount (0.17° of
+/// camber a slot on the i20's front).
 fn hint(key: &str) -> &'static str {
     match key {
         "Pressure" => t!("setup.hint.pressure"),
