@@ -58,8 +58,8 @@ on soil, NGP's sweep against it).
 - Model: the brush's patch (`brush::patch`, combined slip unchanged) with a flat friction (no fall with sliding speed;
   on gravel the shear law below in place of the brush's cubic), plus a berm: from a braking slip of `BERM_FROM` 0.8 (or
   the longitudinal full slide, |sx| = 3 μ_x Fz/Cx, if later) to lock the braking force rises by a smoothstep to `PLOUGH`
-  1.3 times the free rolling peak (on gravel a share of the rise by the layer's depth, `grip::GRAVEL_HEAP`: 1.05 at 9 mm,
-  1.09 at 15 mm, 1.3 from 25 mm), against the sliding velocity (with the friction); between the full slide and 0.8 it
+  1.3 times the free rolling peak (on gravel `gravel_berm`'s share of the rise, the layer's depth over 5 cm: 1.05 at 9
+  mm, 1.09 at 15 mm, 1.18 at 30 mm), against the sliding velocity (with the friction); between the full slide and 0.8 it
   stays at the peak. The braking slip takes the speed floored at 0.5 m/s, so the berm fades out at standstill. No berm
   when driving. On snow (surface class 3) none (`SNOW_PLOUGH` 1.0,
   "Snow's berm on the rally roads" in [Real stage telemetry (WRC, snow)](#real-stage-telemetry-wrc-snow)); on two
@@ -133,9 +133,10 @@ on soil, NGP's sweep against it).
   brake onsets: "Snow's berm on the rally roads").
 - Ours: the smoothstep and its start at 0.8 (no intermediate slips are published; chosen on the trade-off below: a berm
   from the full slide holds the wheels off lock at the Fiesta's full-pedal brake torque), no berm when driving (the data
-  are braked; a spinning tyre's sinkage resistance is unmeasured), the berm on gravel by the loose layer's depth
-  (1.09 at 15 mm, where the user drove it, 2026-11-11; PLOUGH from 25 mm, the pea stone's depth by its ruts), PLOUGH
-  independent of speed (no trend at 40-80 km/h), NGP's soil lateral force kept to 10 m/s of sideways speed on gravel and held there
+  are braked; a spinning tyre's sinkage resistance is unmeasured), the berm on gravel linear in the loose layer's depth
+  to PLOUGH at 5 cm (`gravel_berm`, 2026-11-11: the data are 5 cm layers, NGP's gravels 9-30 mm; 1.09 at 15 mm, where
+  Finland's braking past 50 % slip is 1.07-1.14 of its force at 22-32 %; other soils keep PLOUGH), PLOUGH independent of
+  speed (no trend at 40-80 km/h), NGP's soil lateral force kept to 10 m/s of sideways speed on gravel and held there
   (`gravel_soil_share`, 2026-11-11, "Slides on gravel": NGP's lateral ploughing is 3-4 % of the peak at 30° and 15 m/s,
   ~10 % at 25 m/s, out of reach of Coutermarsh's 1-1.5 m/s, and the real cars' whole g does not rise with sideslip).
 - Carcass at the limit (`brush::step_dynamic`, both surfaces): sliding at the limit, the deflections take the steady
@@ -463,9 +464,9 @@ loose layer (labels as above):
   significant trend (Gee-Clough & Sommer 1981 via El-Razaz, Leeds PhD 1988, Fig 2.5; quoted, fig ±0.3); McAllister's
   38 field soils the same sign (ibid., quoted); Metz's B gravel 0.19, meadow 0.15, ploughed 0.07 per deg (table);
   pea stone α0 ~6° against loose wet gravel ~11° (Coutermarsh Fig. 15, confounded with moisture and site).
-- The layers: TR-10-11's pea stone (Coutermarsh's curve) is 0.64 cm stone on recycled asphalt, its ruts to the
-  asphalt 2.5-4.4 cm (p. 11); repeated hard turns built it up to 10 cm (slalom spots 4-9.5 cm), over 20 cm in places;
-  Clegg CBR 4-15 loose against 67-188 for the exposed competent layer (p. 18, Table A2; quoted, table). Hindiyeh's lot is "a layer of gravel
+- The layers: TR-10-11's pea stone (Coutermarsh's curve) is 0.64 cm stone on recycled asphalt, its layer depth not
+  stated; repeated hard turns built it up to 10 cm (slalom spots 4-9.5 cm), over 20 cm in places; Clegg CBR 4-15 loose
+  against 67-188 for the exposed competent layer (p. 18, Table A2; quoted, table). Hindiyeh's lot is "a layer of gravel
   with asphalt underneath", swept bare in places (quoted; α90 2.6-3.3° per axle). Krueger's ATV tyre on 25-50 mm loose
   limestone over a very stiff base: C_α/Fz 4.6 / ~2.8 / 2.4 /rad at 50 / 185 / 320 lbf (Fig 3.32, p. 101, fig ±0.5
   lbf/deg). El-Razaz's Schwanghart (7.50-16 tractor tyre) on gravel: 0.33-0.50 peak at 15-25°, ~3-3.5 /rad (Fig 2.7, fig

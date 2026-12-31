@@ -39,10 +39,10 @@ inside a formula or as a fallback where it is used, which the script does not re
 | Rests on | Tyres | Car | Engine | Body hits | Damage | Water | Ground | Wheel feel | All |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | Decision | 6 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 7 |
-| Guess | 19 | 75 | 59 | 1 | 1 | 49 | 1 | 0 | 205 |
+| Guess | 18 | 75 | 59 | 1 | 1 | 49 | 1 | 0 | 204 |
 | Set to match | 14 | 1 | 2 | 1 | 0 | 0 | 1 | 1 | 20 |
 | Inferred | 2 | 3 | 21 | 0 | 0 | 1 | 1 | 0 | 28 |
-| Source | 68 | 37 | 23 | 5 | 0 | 3 | 2 | 0 | 138 |
+| Source | 69 | 37 | 23 | 5 | 0 | 3 | 2 | 0 | 139 |
 | The game's | 2 | 13 | 2 | 0 | 15 | 0 | 0 | 0 | 32 |
 | Setting | 9 | 30 | 19 | 38 | 0 | 14 | 2 | 3 | 115 |
 
@@ -79,7 +79,6 @@ inside a formula or as a fallback where it is used, which the script does not re
 | `WASTEGATE_BAND` | 1.0e5 | 4e+04 to 2e+05 | electronic-throttle turbo cars, near full boost | pull g -3.5 % (gravel, turbo) |  | The wastegate, a guess | turbo.rs |
 | `OIL_SHARE` | 0.10 | 0.04 to 0.25 | always | pull g -2.7 % (gravel, turbo) | -2.0 % a made four-wheel-drive car on tarmac: yaw gained 1 s after lifting off in a turn in deg/s | The oil's share of that heat, from piston cooling and the bearings' film | heat.rs |
 | `RESTRICTOR_LOSS` | 0.2 | 0.05 to 0.35 | restricted cars, high flow | throttle used +0.2 % (gravel, turbo) | -14 % a 2023 1.6 turbo engine: s from 5 bar to 90 % of the full torque at 2000 rpm | The restrictor's discharge coefficient and its loss k_r at choke | turbo.rs |
-| `GRAVEL_HEAP` | [(0.015, 1.0), (0.025, 10.0 / 3.0)] | 0.015 to 0.015; 1 to 1; 0.018 to 0.044; 2.7 to 3.4 | braking near lock on gravel deeper than 15 mm | not run | -11 % a gravel tyre at walking pace on 25 mm of stones: locked over its side peak; over its driving peak | The factor on a locked wheel's gain over the rolling one on gravel deeper than the row's | grip.rs |
 | `TREAD_TAN_DELTA` | 0.25 | 0.12 to 0.35 | always | stage time -0.6 % (wet tarmac) | -8.1 % rally-tarmac-dry: tread in C and wear in 1/1000 after 30 s at 6 deg | The tread rubber's loss tangent, tan δ, at its working temperature | tread.rs |
 | `ALS_SPARK_FADE` | 0.20 | 0.05 to 0.28 | anti-lag cars, picking up the pedal | stage time -0.3 % (gravel, turbo) | +3.8 % a 2023 1.6 turbo engine: N m lost opening the pedal to 0.4 in 0.4; 2; 8 s after a lift at 5000 rpm | The anti-lag map, a guess | ecu.rs |
 | `TAU_WASTEGATE` | 0.125 | 0.05 to 0.4 | electronic-throttle turbo cars, near full boost | pull g -2.6 % (gravel, turbo) |  | The wastegate, a guess | turbo.rs |
@@ -307,7 +306,8 @@ inside a formula or as a fallback where it is used, which the script does not re
 | `PINCH_ENERGY` | 220.0 | The crushed layer's energy at which the wall is cut, J | source | DOT 139 | flat.rs |
 | `GRAVEL_DEPTH_LEVEL`, `DIRT_DEPTH_LEVEL`, `SNOW_DEPTH_LEVEL` | [(0.015, 1.0), (0.030, 0.96)]; [(0.009, 1.0), (0.020, … | The factor on a ground's grip at its loose layer's depth, linear between the two depths and held past them | decision |  | grip.rs |
 | `GRAVEL_DAMP_LEVEL` | 1.0 / 0.925 | Gravel's level at damp over NGP's | decision | Moyer 1933; González 2015 | grip.rs |
-| `GRAVEL_ALPHA0_DEG` | 6.3 | Gravel's shear law reaches 1 - 1/e of the friction at this slip angle on dry deep gravel, degrees | source | TR-10-11 p. 11 | loose.rs |
+| `HEAP_DEPTH` | 0.05 | The loose layer's depth, m, that heaps up whole ahead of a locked wheel | source | tyre-evidence.md`, "Straight braking" | grip.rs |
+| `GRAVEL_ALPHA0_DEG` | 6.3 | Gravel's shear law reaches 1 - 1/e of the friction at this slip angle on dry deep gravel, degrees | source | TR-10-11 p. 18 | loose.rs |
 | `GRAVEL_WET_ALPHA0_DEG` | 9.7 | The same on wet gravel | source | SAE 2010-01-0374 | loose.rs |
 | `GRAVEL_DEPTH_ALPHA0_DEG` | [(0.009, 3.4), (0.0175, 4.8), (0.025, GRAVEL_ALPHA0_DEG)] | Dry gravel's α0, degrees, at NGP's loose layer depths, m | set to match | Gee-Clough & Sommer 1981; El-Razaz 1988; Metz 1993; Hindiyeh 2013 | loose.rs |
 | `SNOW_HELD_LEVEL` | 0.40 | The share of snow's level the snow held in the tread carries | source | Baliga & Hiregoudar, Chalmers MSc 2018; Albinsson et al., AVEC'16, Fig. 7; Hjort et al., AVEC'24, Fig. 2b; Coupe WRC 2020 | loose.rs |

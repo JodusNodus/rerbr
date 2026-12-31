@@ -60,7 +60,7 @@ One row a ground, dry and wet where the ground is both, and every number is the 
 | Ground | Row's material, dry / wet | Levels rest on | Grade |
 |---|---|---|---|
 | `tarmac` | 37 / 39 | semi-slick stops, WRC apex g; wet: TRL, Veith, wet stages; the dry types' wet side by a GT86's logs, 0.77 of dry (`notes/tyre-evidence.md`, "A dry tyre's cornering in the wet"). Locked over braking 0.85 (0.826 on the gravel and snow types): 0.83 of the side peak at 30° (user decision 2026-12-27). Side over braking 1.04-1.06 keeps the side peak where it was before `slide_slip`'s fall (0.1.47) | proxy |
-| `gravel` | 49 / 51 (15 mm deep) | WRC Finland 2021: slides (side) and saturated braking (user decisions 2026-11-11 and 12, `notes/tyre-evidence.md`). Locked 1.09 of braking here, 1.3 from 25 mm (pea stone; NHTSA's 5 cm), by the depth between | inferred |
+| `gravel` | 49 / 51 (15 mm deep) | WRC Finland 2021: slides (side) and saturated braking (user decisions 2026-11-11 and 12, `notes/tyre-evidence.md`). Locked 1.09 of braking here, 1.3 on 5 cm (NHTSA), by the depth between | inferred |
 | `dirt` (small rocks too) | 133 / 135 | `data/tyre-ranges.csv`; locked 1.05: a locked car tyre on dry dirt holds or gains (Cabrera et al. 2018, Fig. 7c), no stop compares it with ABS | proxy, G |
 | `grass` | 97 / 99 | road tyres on grass; locked 0.9 dry and 0.7 wet: NHTSA (SAE 1999-01-1287) 0.70 of ABS on very wet grass, about ABS's on dry | proxy |
 | `rough` | 129 / 130 | between dirt and grass | G |

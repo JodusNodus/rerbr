@@ -105,7 +105,7 @@ fn tarmac() -> Vec<Row> {
 
 fn loose() -> Vec<Row> {
     let g = rig("rally-gravel-hard", GRAVEL);
-    // Coutermarsh & Shoop's stones left ruts of 25-44 mm, thrown-up rims and all: 25 mm is our guess at the layer.
+    // Coutermarsh & Shoop give no depth for their stones: 25 mm is the guess the loose tyre was fitted to them at.
     let mut slow = g.clone().load(6700.0).kmh(5.4);
     slow.x.surface.soil_depth = [0.025; 2];
     let peak = slow.side();

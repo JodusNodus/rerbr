@@ -129,13 +129,10 @@ fn depth_level([(d0, l0), (d1, l1)]: [(f64, f64); 2], depth: f64) -> f64 {
 /// (González 2015, Paige-Green).
 pub const GRAVEL_DAMP_LEVEL: f64 = 1.0 / 0.925;
 
-/// The factor on a locked wheel's gain over the rolling one ([`Grip::locked`]'s part over 1) on gravel deeper than the
-/// row's ([`depth_level`]); a thinner layer leaves less to heap up, linear to none. The whole heap, a locked wheel at 1.3 of
-/// the rolling peak, is on two layers: pea stone, 1.31 at walking pace (0.85 against driving's 0.65, `coutermarsh2010`) and
-/// 1.24 from 48 km/h (0.80, `buck-coutermarsh-shoop-2010` Table 4), and 5 cm of crushed limestone, 1.25-1.30 of an ABS stop
-/// (`nhtsa-1999-abs`). So it is whole by the thinner one's depth, which is a guess: the stones' ruts, dug to the asphalt,
-/// were 25-44 mm to the top of rims the tyres threw up. 25 mm, as [`crate::loose::GRAVEL_DEPTH_ALPHA0_DEG`] takes them.
-pub const GRAVEL_HEAP: [(f64, f64); 2] = [(0.015, 1.0), (0.025, 10.0 / 3.0)];
+/// The loose layer's depth, m, that heaps up whole ahead of a locked wheel: the published locked stops were on 5 cm of
+/// crushed limestone (NHTSA). A thinner one leaves less to heap up, linear to none (two points: those cars at 1.25-1.30 of
+/// the rolling peak and Finland's road at 1.07-1.14; `notes/tyre-evidence.md`, "Straight braking").
+pub const HEAP_DEPTH: f64 = 0.05;
 
 impl Ground {
     /// NGP's surface class `class` as a ground: classes 0 and 5 are one thing on soil and another on a hard surface.
@@ -220,11 +217,7 @@ impl Table {
             // Both axes slide at brake * locked. Keep that friction fixed.
             grip.locked /= gain;
         }
-        let heap = if ground == Ground::Gravel {
-            (depth / on_dry.depth).clamp(0.0, 1.0) * depth_level(GRAVEL_HEAP, depth)
-        } else {
-            1.0
-        };
+        let heap = if ground == Ground::Gravel { depth.clamp(0.0, HEAP_DEPTH) / on_dry.depth } else { 1.0 };
         Grip { locked: 1.0 + (grip.locked - 1.0) * heap, ..grip }
     }
 
@@ -305,8 +298,7 @@ mod tests {
 
     #[test]
     fn a_locked_wheel_heaps_up_a_deeper_gravel_more() {
-        // Nothing without stones, the row's own at its depth, and whole on the pea stone as on NHTSA's 5 cm.
-        for (depth, locked) in [(0.0, 1.0), (0.015, 1.09), (0.025, 1.3), (0.05, 1.3)] {
+        for (depth, locked) in [(0.0, 1.0), (0.015, 1.09), (0.05, 1.3), (0.08, 1.3)] {
             assert!((gravel(depth, 0.8925, 0.0).locked - locked).abs() < 1e-3, "{depth}");
         }
     }
