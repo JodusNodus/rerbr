@@ -217,7 +217,7 @@ pub const GEARBOX_DRAG: [f32; 2] = [0.8, 0.0026];
 /// much at 48). A front-drive car's driven axle takes 4.8 over a free one out of gear
 /// (`tno-2016-wltp-correction-algorithms`, 6.2).
 pub const FINAL_DRIVE_DRAG: [f32; 2] = [1.4, 0.026];
-/// A wheel's bearings, seals and rubbing brake pads, N m: ours, between 0.7 of a free wheel of one car
+/// A wheel's bearings, seals and rubbing brake pads, N m: a guess between 0.7 of a free wheel of one car
 /// (`tno-2016-wltp-correction-algorithms`, 6.2), 1.9 of road cars' coast-downs (Control-Tec 2015, CARB 13-313, fig. 1)
 /// and 2.8 (`michelin-2003-tyre-rolling-resistance`, 50 N a car with the differential, at any speed). No reading of a rally
 /// car's pads was found.
