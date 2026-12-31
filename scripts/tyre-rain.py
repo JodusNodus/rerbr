@@ -10,9 +10,9 @@ Run the two sweeps in one scripts/heavy.sh. OUT gets tyre-rain.csv, tyre-damp.cs
 
 The maps are sampled 0.8 m either side of the drive line, weighted by distance, all on fine clean tarmac at 4 kN,
 without wake or car. Trials against the shipped types: `uncorrected` without the full wets' damp adhesion gain,
-`lateral` with it sideways only, `x4` to `x10` with 4-10 % along the wheel too, `both2` to `both6` a gain on the dry tyre, `half`
-and `off` less of the damp loss, `q60` to `q100` that share of the dry-to-wet change by damp, `film` more loss with
-speed on the dry tyre and less on the wet one, `wet+1` 1 % more on the wet row.
+`lateral` with it sideways only, `x4` to `x10` with 4-10 % along the wheel too, `both2` to `both6` a gain on the dry
+tyre, `half` and `off` less of the damp loss, `q60` to `q100` that share of the dry-to-wet change by damp, `film` more
+loss with speed on the dry tyre and less on the wet one, `wet+1` 1 % more on the wet row.
 """
 import argparse
 from collections import defaultdict

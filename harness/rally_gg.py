@@ -48,6 +48,18 @@ and Sweden 2017-20. Their ReRBR rows are of tyre models that are gone.
 Between cornering and braking (40-60 degrees) the p95 of the whole g is 0.87-1.01 of the one in pure cornering:
 Catalunya 2022 0.87-0.89, Portugal 0.89-0.92, Finland 0.95-0.99, Ypres 0.96-1.01, Croatia 0.97
 (~/rerbr-dev/hunt-analysis/scripts/gg_shape.py; 72-115 drives each). That is the least the limit can be.
+
+What `rally_wot.py` reads from the same telemetry of the 2017-21 cars, medians:
+
+- `launch`: 10, 25 and 50 m after 1.39, 2.22 and 3.26 s on tarmac (Spain 2021; Germany 2019 the same within 0.02 s) and
+  1.66, 2.63 and 3.76 s on gravel (Finland 2021). The positions lag, so the first 10 m may be up to 0.25 s shorter. Free
+  of that, 10 to 50 m take 2.02-2.30 s on seven gravel rallies. The wheels pass 40 km/h after 0.8-0.9 s on tarmac.
+- `lift`: 4th at 60-80 km/h slows by 0.09 g, 5th by 0.085 and at 80-100 by 0.105-0.13, 6th by 0.09-0.10 (tarmac,
+  Germany 2019 and Spain 2021).
+- An upshift at full throttle costs 0.11, 0.07, 0.06 and 0.05 s of drive from 2nd, 3rd, 4th and 5th, 0.01-0.02 either
+  way (Germany 2019, the accelerometer from 0.2 s before to 0.4 s after 472-678 shifts of each).
+- Both pedals are down for 12 % of the driving in Finland, 11 in Sardinia and 7 in Spain (2021), by driver from 2 to
+  19 %.
 """
 import argparse
 import bisect
