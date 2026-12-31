@@ -459,11 +459,7 @@ Physical runs no NGP code, but these numbers came from NGP and no published repl
 6. The studded tyre's level on ice, and fresh or wet snow. Loose snow over packed takes 8 % of a studded tyre's grip here, 17-45 % of
    road tyres' (CRREL TR0713). A tyre without studs keeps nearly all its grip sliding on ice, where road tyres lose 10-50 %.
 7. Understeer gradient: 5.6 % of yaw gain unexplained; bump and roll steer unprobed.
-8. [Part throttle](part-throttle.md) depends on intake dimensions, linkage, ECU mapping and the turbo fit.
-   Cars with a throttle per cylinder follow [two race cars' logs](part-throttle.md#individual-throttles-against-the-race-logs)
-   within 9% of a full pull on average since 0.1.68. Their pedals were not recorded.
-   The [anti-lag release](part-throttle.md#anti-lag-release-in-0167) is smoother in 0.1.67. The real
-   pedal and spark maps, and the torque available just after the lift, remain uncertain.
+8. The real pedal and spark maps of a rally car, and its torque just after a lift, are not known.
 9. The trail-braking paper cannot be replayed faithfully: its surface friction and control scales differ or are
    unknown.
 10. Rolling resistance has no speed term on loose ground and the snow value is a guess.
@@ -474,5 +470,4 @@ Physical runs no NGP code, but these numbers came from NGP and no published repl
 Experimental was retired (the `ngp-frozen` tag runs it). `rerbr-tyre-model` and `rbr-engine` stayed as
 Physical's tyre and engine; `rbr-tyre`, its hook in NGP's step and the experimental-only paths left with it
 (`loose::eval`, the soil shares, `CORNERING_OVER_NGP`, the pack calibration, thermal's heat step).
-`notes/engine-model.md` documents Physical's engine and keeps its name. The evidence Physical cites moved
-from `notes/tyre-model.md` to `notes/tyre-evidence.md`, with references updated.
+The evidence Physical cites moved from `notes/tyre-model.md` to `notes/tyre-evidence.md`, with references updated.
