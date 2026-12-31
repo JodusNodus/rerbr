@@ -136,8 +136,8 @@ motion, with both NGP and Physical cars. This is new: please report what works a
 **ReRBR on Linux or macOS, or on another PC than SimHub?** Copy the file as above on the PC with SimHub, set the
 address in ReRBR to that PC's, such as `192.168.1.20:6778`, and allow UDP port 6778 through its firewall.
 
-**Not sent yet:** steering wheel angle, oil temperature and pressure, damage, wheel slip and lock, lights, and your best
-time. On circuits the lap time is the whole session's. **Send NGP telemetry**, just above, is a different format for tools
+**Not sent yet:** steering wheel angle, oil pressure, damage, wheel slip and lock, lights, and your best time. NGP cars have
+no oil temperature. On circuits the lap time is the whole session's. **Send NGP telemetry**, just above, is a different format for tools
 made for NGP; SimHub doesn't need it.
 
 ## Contributing
