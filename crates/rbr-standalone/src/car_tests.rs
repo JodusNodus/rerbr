@@ -984,7 +984,7 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
             }
             // --- NGP, clutch help off for the launch, braking and coast when the runner's aids have it on: the clutch
             // pedal does nothing under the aid, so the launch driver's clutch law (the same one ours is driven by)
-            // reaches NGP only without it (`notes/physical-car-validation.md` "Braking and launch") ---
+            // reaches NGP only without it ---
             if orig_clutch_help && has(&want, &["brake", "coast", "accel", "top"]) {
                 if let Some((mut ngp2, snapshot2)) =
                     attempt("boot (clutch help off)", &entry.name, || boot_ngp(args, data, stage, entry, false))

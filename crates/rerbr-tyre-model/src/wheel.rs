@@ -575,8 +575,9 @@ impl Brush {
 
 /// Side force from sweeping gravel out of the rut. Mass flow is density times submerged side area times
 /// transverse speed. Hold the force above 8 m/s to avoid ever-increasing grip in a slide. This is a
-/// calibration on ramp steers and slides, with no measured force behind it: a hold at 6 / 8 / 10 m/s gives
-/// four cars' ramps 0.81 / 0.83 / 0.85 g on NGP's material 33. Use actual motion,
+/// calibration on ramp steers and slides, with no measured force behind it: on 30 mm of loose gravel a hold at
+/// 6, 8 and 10 m/s gives four cars' ramps 0.81, 0.83 and 0.85 g (NGP 0.84) and slides at 30-45° 0.92, 0.94 and
+/// 0.98 g (NGP 0.87). Use actual motion,
 /// excluding camber thrust. This force acts at the patch centre, outside the rubber shear budget,
 /// with neither pneumatic trail nor tread friction heat.
 ///

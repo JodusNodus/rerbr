@@ -1,12 +1,12 @@
-//! Validation of the ride dynamics against the linear heave/pitch theory (`notes/physical-car-validation.md`,
-//! experiment R1): the sprung body on the four ride springs (wheel spring and tyre in series) with the dampers,
-//! free vibration after a kick. Theory: Gillespie ch. 8 (ride rate, natural frequency, damping ratio) and the
-//! two-degree-of-freedom heave and pitch model of Milliken & Milliken ch. 16-17 (Olley's "flat ride" is the case
-//! where the modes decouple), on the sprung body (the car less its hubs, the centre of gravity and pitch inertia of
-//! what is left). Each wheel is the quarter car's hub: the dynamic stiffness at a wheel is
-//! `(kw + c s)(mu s² + kt) / (mu s² + kw + c s + kt)`, the wheel's spring and damper carrying the body against the
-//! hub, which the tyre holds to the ground (Gillespie ch. 5, 8), and the characteristic equation is solved for its
-//! complex roots near the body's two modes.
+//! The ride against the linear heave and pitch theory: the sprung body on the four ride springs (wheel spring and tyre
+//! in series) with the dampers, free vibration after a kick. Theory: Gillespie, Fundamentals of Vehicle Dynamics, ch. 5
+//! and 8 (ride rate, natural frequency, damping ratio) and the two-degree-of-freedom heave and pitch model of Milliken
+//! & Milliken, Race Car Vehicle Dynamics, ch. 16-17 (Olley's "flat ride" is the case where the modes decouple), on the
+//! sprung body (the car less its hubs, the centre of gravity and pitch inertia of what is left). R1 checks the
+//! frequencies, R2 the damping and the step's own, D1 a damper's curve. Each wheel is the quarter car's hub: the
+//! dynamic stiffness at a wheel is `(kw + c s)(mu s² + kt) / (mu s² + kw + c s + kt)`, the wheel's spring and damper
+//! carrying the body against the hub, which the tyre holds to the ground (Gillespie ch. 5, 8), and the characteristic
+//! equation is solved for its complex roots near the body's two modes.
 
 use crate::validation_support;
 use validation_support::*;

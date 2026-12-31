@@ -8,7 +8,8 @@
 //!
 //! What the tyre leaves out is known and measured here: a tip slides against its own force, where the tyre has the whole
 //! patch slide along the wheel's slip; the patch builds its force over its own length too; and a turning patch also pushes
-//! sideways.
+//! sideways, out of the bend, 444 N at 4 kN on a 5 m bend without slip. Tried in the tyre, that push changed no circle of
+//! the Golf's by more than 0.05 m of radius, so it stays out.
 
 use rerbr_tyre_model::brush;
 use rerbr_tyre_model::catalogue;

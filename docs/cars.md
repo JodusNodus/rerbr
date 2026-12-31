@@ -82,7 +82,7 @@ For Physical, put `corners.<wheel>.tyre_start_pressure` in the setup patch for L
 Use **gauge Pa at the stage start**, including any warmers. For example, 180000 gives 180 kPa in
 the garage and 1.80 bar on the HUD. A setup range for that field takes precedence over the existing
 `tyre_pressure` range. Keep `tyre_pressure` for NGP. A stated tyre spring rate applies at the
-catalogue reference pressure. See [older cars and saved setups](../notes/physical-setup.md).
+catalogue reference pressure. See [older cars and saved setups](physical-reference.md#what-each-setup-key-does).
 
 ### Multilink suspension in Physical
 
@@ -129,7 +129,7 @@ against the stops and rack limits, since the table extends slightly beyond them.
 
 Compare the settled camber, toe, bump and droop with the source car. Check bump steer through travel
 and both wheel angles at lock against measurements in the car's own tests. The
-[published comparisons](../notes/physical-car-validation.md#published-five-link-suspensions) show how a
+[published comparisons](../crates/rerbr-car-physics/tests/multilink/benchmarks.rs) show how a
 reasonable static alignment can still miss the toe curve. Physical uses five rigid rods, one motion ratio
 and a fixed height for the first outer joint during steering. Bush deflection and other spring arrangements
 need separate evidence.
@@ -166,7 +166,7 @@ left and turns it 0.10° right.
 
 Run the [handling probe](#checking-a-new-axle) with `figures` to see the response of each equipped
 axle to 1 kN rearward and inward at the left patch. The opposite wheel stays unloaded on this rig.
-Check the [static load cases](../notes/physical-car-validation.md#suspension-bushing-trial) before
+Check the [static load cases](../crates/rerbr-car-physics/tests/bushings/race.rs) before
 driving. Compare toe and camber as well as displacement. Record the load application point,
 whether the brake is held, and whether the wheel is free to rise. The answers can change sign.
 

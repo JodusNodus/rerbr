@@ -1,11 +1,13 @@
 //! The physical car against the same car as free rigid bodies on joints ([`joints`]): one travel per wheel, tabulated paths
 //! and virtual work on one side, twelve and more accelerations with the arms' forces solved on the other. The real car
 //! drives over waves in steps too short to lag; at instants of the drive the joints take its state and its tyres' and
-//! springs' forces, and say how the body and the wheels accelerate and what the rack holds
-//! (`notes/physical-car-validation.md`, "Against free bodies on joints").
+//! springs' forces, and say how the body and the wheels accelerate and what the rack holds.
 //!
 //! It checks the mechanics: the paths, what each force does to them, what the body and the rack feel. It cannot check the
-//! tyres' and springs' forces or a car's numbers, which both sides share.
+//! tyres' and springs' forces or a car's numbers, which both sides share. It fails with the patch not moved by the
+//! carrier's turn, brakes that do not turn the carrier, the hub's mass by its rise alone, a live axle's other wheel left
+//! out, or the steering ratio at the wrong travel. Not covered: a twist beam's roll steer (the arms are hinged alone),
+//! static camber and toe (taken out), an axle held by more links than it needs.
 //!
 //! What the car leaves out is known and measured here: the wheels' spin turns the body whole, where the joints have it turn
 //! the carriers (so the travels and the rack), and the rack feels the road's force at the patch as on a wheel held to its

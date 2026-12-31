@@ -1,7 +1,9 @@
 //! Experimental linearised suspension compliance. At fixed spring travel and rack, a hub force and
 //! moment do work on each elastic coordinate. Its extension moves and turns the upright. Summing
 //! the outer products gives a reciprocal compliance matrix, including the coupling between forces
-//! and rotations. All directions are in ISO car axes at design height. See notes/physical-car.md.
+//! and rotations. All directions are in ISO car axes at design height. The slopes stay those of the
+//! design height through travel, steer, damage and heat, and bush torsion and flex of the arms and
+//! the column are left out.
 
 mod links;
 

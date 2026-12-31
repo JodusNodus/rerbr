@@ -1,8 +1,9 @@
-//! Validation of the steering geometry (`notes/physical-car-validation.md`, experiment K1): Ackermann. For a turn
-//! of radius R at low speed the inner and outer wheels must turn `cot(d_o) - cot(d_i) = t / L` (Gillespie 6.1; Milliken 18);
-//! the Ackermann share is `(d_i - d_o)` over the ideal difference. Two expectations: the model's own fallback (a front
-//! with no hardpoints is a `Straight` table: a rack turning both wheels by the same steering arm, parallel steer, 0 %)
-//! and a real road car's, which carries 50 to 100 % (the steering arms toed in): the Golf's sourced front.
+//! The steering geometry: Ackermann. For a turn of radius R at low speed the inner and outer wheels must turn
+//! `cot(d_o) - cot(d_i) = t / L` (Gillespie, Fundamentals of Vehicle Dynamics, ch. 6; Milliken & Milliken, Race Car Vehicle
+//! Dynamics, ch. 18); the Ackermann share is `(d_i - d_o)` over the ideal difference. Two expectations: the model's own
+//! fallback (a front with no hardpoints is a `Straight` table: a rack turning both wheels by the same steering arm,
+//! parallel steer, 0 %) and a real road car's, which carries 50 to 100 % (the steering arms toed in): the Golf's
+//! sourced front.
 
 use crate::validation_support;
 use validation_support::*;
