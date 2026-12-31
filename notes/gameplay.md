@@ -292,8 +292,8 @@ The viewer compares against `misc/times.ini` without `--saves` (`rbr_render::hud
   replay requires), `.rrp.fingerprint` (its stage's and car's files), `.rrp.damage` (its `--damage-in`) and `.rrp.setup` (a byte copy of the drive's `--setup` file, of whatever kind; the replay builds its car from
   this copy, not from the launcher's current setup). A replay runs the drive's frames on a fresh boot and compares each frame's
   digest (the physical car's own, `Physical::digest`: its car and wheel blocks, engine speed and gear), so a changed car, spec file,
-  setup, build or install stops it at the first frame that differs. Circuit sessions, school lessons and championship stages run on it (live, since 2026-12-18; `physical-car.md`, "Circuit and
-  school", "Championship"): they read the physical car's sample, never NGP's parked car, and the lesson drives the player's pack car with
+  setup, build or install stops it at the first frame that differs. Circuit sessions, school lessons and championship stages run on it live ([a game step](../docs/physical-reference.md#a-game-step)):
+  they read the physical car's sample, never NGP's parked car, and the lesson drives the player's pack car with
   its own setup.
 - Ours (user decision, 2026-12-24): a stage nobody has a record on has none (`record::NO_TIMES`): its first finish is the
   record and its splits show no difference. The game's row for such a stage is 5:00, 10:00 and 20:00, which every

@@ -238,7 +238,7 @@ The world part of NGP's `physics.lsp` is also a generated table, `world_tables.r
 its reader `world.rs`: the 256 manager entries with NGP.dll's `stage[0]` words over them (a real is a `CReal` at `key + 0xc`,
 the class and the flags words at `+0x148` and `+0x158`), the scenery solids' definitions in `prime.lsp`'s order, gravity
 and the time step, and the file's root group as tokens (`world::nodes()`, which `load::physics_file` walks in place of the
-file). `notes/physical-car.md` "Milestone: no NGP at runtime".
+file). Physical's [stage](../docs/physical-reference.md#the-stage-under-the-car) boots from it.
 
 ## Textures and sprites
 

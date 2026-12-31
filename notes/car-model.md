@@ -9,7 +9,7 @@ refused with its version and the advice to install or convert the car again (`Ca
 reads it with `rbr_ngp_car::read_car`, which also puts what a car with an NGP pack may lack in its field: where a double
 wishbone's hardpoints stand in the car's frame, and a garage range kept in NGP's name. The design plans that motivated
 this note (`notes/ac-physics-integration.md`, `notes/ac-physics-driveline.md`, `notes/ac-physics-suspension.md`) are
-research now; our physics' route is [physical-car.md](physical-car.md).
+research now; how our physics reads the car is in [physical-reference.md](../docs/physical-reference.md#from-file-to-wheel).
 
 ## Principles
 
@@ -432,6 +432,6 @@ No sound bank: a spec car without one plays the default bank of its core's engin
   nothing is drawn coming off).
 
 The physical car needs no namespace: the Physical setup page's ranges are the spec's own (`sources.md` "Setup ranges", grade S); the physical car reads the namespace for
-two frame words only (the force feedback's sensitivity, the whine's torques; `notes/physical-car.md` "Setup ranges of a car with no NGP data"). The
+two frame words only (the force feedback's sensitivity, the whine's torques). The
 launcher lists the car, and NGP refuses it with a plain reason; so a player with no NGP packs has it.
 
