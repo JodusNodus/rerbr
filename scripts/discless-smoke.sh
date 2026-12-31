@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # End-to-end check that ReRBR runs with no retail install: it assembles a fresh temporary player home (no install),
 # asks the launcher for the exact commands (`rerbr --command`) and drives every given BTB stage with them, so a
-# disc-less regression fails here. See notes/standalone.md ("No-install launcher") and data/discless-allowlist.txt.
+# disc-less regression fails here. See notes/sources.md ("What an install still gives") and data/discless-allowlist.txt.
 #
 #   scripts/discless-smoke.sh -n NGP -c CAR -s STAGE [-c CAR... -s STAGE...] [-C CARS] [-d CODRIVER]
 #     [-m CAR-NAME] [-N STEPS] [-a AT] [-S SECONDS] [-k] [-o DIR]
 #
 # Inputs (arguments or env vars): the NGP 7.4.778 download (the folder with physics.rbz and NGP.dll), car packs and
 # BTB stage sources (folders), and optionally a co-driver pack. A car pack is either a whole added-cars folder
-# (with cars.ini, as the launcher's Settings > Download cars makes) or a pack folder inside one
+# (with cars.ini, as the launcher's Get more cars makes) or a pack folder inside one
 # (<cars>/rsfdata/cars/<pack>, which finds its tree by itself and is driven by default); a bare physics pack with
 # no tree is refused, since without its model and bank the car cannot start. A stage source is a BTB folder (with
 # track.ini). Each is symlinked, never copied, into the layout the no-install launcher expects: NGP 7.4.778/,

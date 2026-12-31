@@ -2,7 +2,7 @@
 
 A pack is one of ReRBR's own cars or stages as an archive with a version, kept and updated apart from the game. It is
 an ordinary car folder ([cars.md](cars.md)) or BTB stage folder with one more file in it, `rerbr-pack.json`, the
-manifest. The plan for publishing packs is in [the sources note](../notes/sources.md#official-content-packs).
+manifest. How they are published: [the sources note](../notes/sources.md#our-packs).
 
 ## Getting one
 
@@ -62,7 +62,7 @@ removes the copy once the pack is installed.
 | `kind` | `car` or `stage` |
 | `name`, `about`, `version` | What the player sees, `about` in one line. A published version never changes: a fix is a new version. The pictures are not the pack's: they are in the published list |
 | `folder` | The installed folder's name. Times, ghosts and setups are kept under it, so it stays the same in every version |
-| `driving` | A counter. Raise it when a version drives differently (the road, its grip, the car's physics), so that times from before are not compared with times after. A change of looks or sound leaves it |
+| `driving` | A counter. Raise it when a version drives differently (the road, its grip, the car's physics), so that times from before can be told from times after. A change of looks or sound leaves it. No program reads it yet: today the times of both versions stand in one list |
 | `min_rerbr` | The oldest ReRBR that plays it. A car's is the one it is packed with: `rerbr --pack` takes no other |
 | `licence`, `credits` | The pack's licence, and a line for each work in it whose licence asks for credit; `[]` for none |
 

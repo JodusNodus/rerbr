@@ -5,7 +5,7 @@
 //! Every source here is of the RBR family: an RBR install, a RallySimFans install, or a disc image imported once
 //! ([`import`]) into `<player>/sources/<name>/`. Installs are read in place and never written. `Data` takes them as
 //! layers in list order ([`List::game_folders`]); where two have the same stage or car, the first one's is listed and
-//! the others are "also in" (`catalog::Catalog::found_in`). An empty list is the disc-less setup (phase 7).
+//! the others are "also in" (`catalog::Catalog::found_in`). An empty list is a setup without an install.
 //!
 //! Before the list, the settings file's `install_folder` was the one game folder (and `no_install = on` none): a
 //! player folder without `sources.ini` takes its list from those ([`List::load`]). The launcher still writes

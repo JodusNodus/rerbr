@@ -6,13 +6,13 @@
 # stay zero or fixed is pinned, so a regression that changes it fails.
 #
 # No retail Scripts.rbz disc-less: no retail animals or birds, no in-car crew; our crowd and flip helpers draw
-# (built in; notes/standalone.md, A list).
+# (built in; notes/sources.md, "What an install still gives").
 characters: no retail items \(Scripts\.rbz: not found\), our crowd only
 crew: not loaded: Scripts\.rbz: not found
-# No retail fence cloth: the procedural stand-ins draw in its place (notes/standalone.md, A list).
+# No retail fence cloth: the procedural stand-ins draw in its place (rbr_render::fences).
 ^fences: no texture \S+ in missing; stand-in$
 # The car and its interior load with nothing missing (the counts are pinned at zero).
 0 missing textures
 ^missing textures: 0,
-# No retail menu bank: the HUD draws our own vector pace icons (notes/standalone.md, A list).
+# No retail menu bank: the HUD draws our own vector pace icons (hud::stock::pace_vector).
 ^stage pictures: Generic\\PC_Generic_1280\.bnk: not found$

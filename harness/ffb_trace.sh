@@ -18,8 +18,8 @@ name=${2:-}
 [[ "$name" =~ ^[A-Za-z0-9_-]+$ ]] || { sed -n '2,13p' "$0" >&2; exit 1; }
 proton=${RBR_PROTON:-}
 # the lock every wheel run holds
-trace=${RBR_FFB_TRACE:?set RBR_FFB_TRACE to the FFB trace directory (notes/verification.md)}
-toolchain=${RBR_TOOLCHAIN:?set RBR_TOOLCHAIN to the MSVC 7.1 toolchain (notes/verification.md)}
+trace=${RBR_FFB_TRACE:?set RBR_FFB_TRACE to the FFB trace directory (dev.env.example)}
+toolchain=${RBR_TOOLCHAIN:?set RBR_TOOLCHAIN to the MSVC 7.1 toolchain (dev.env.example)}
 lock=${RSF_LOCK:-/tmp/rbr-rsf-run.lock}
 [[ "$lock" =~ ^/[A-Za-z0-9._/-]+$ && "$proton" =~ ^(/[A-Za-z0-9._/-]+)?$ ]] ||
   { echo "bad RSF_LOCK or RBR_PROTON" >&2; exit 1; }

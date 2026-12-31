@@ -690,7 +690,7 @@ struct Form {
     circuit: circuit_page::CircuitPage,
     /// The content sources (`sources.ini`; none before any is set, as with `--data` alone).
     sources: Option<sources::List>,
-    /// Disc-less mode (phase 7): the list has no source, the player folder is the game folder.
+    /// Disc-less mode: the list has no source, the player folder is the game folder.
     no_install: bool,
     /// The first game folder, and the first NGP `physics.rbz` of the sources.
     folder: install::Folder,

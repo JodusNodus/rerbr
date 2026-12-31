@@ -2,9 +2,9 @@
 """Regenerate the `base/` fallback files from the retail install.
 
 Reads the retail install (`RBR_DATA`, else `--data`) and writes into `base/`
-ONLY the subset the code reads (notes/standalone.md "Standalone data layer").
+ONLY the subset the code reads (notes/sources.md "What is built in").
 Small functional game data, committed as generated tables; assets are never
-written. Two layers, by who may change the file (notes/standalone.md):
+written. Two layers, by who may change the file:
 
 - Embedded-only: read ONLY from the compiled-in copy, never from disc. These
   hash identical between the vanilla retail install and the RSF install, so no

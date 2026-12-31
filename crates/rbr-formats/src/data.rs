@@ -13,8 +13,8 @@
 //! `notes/sources.md`) answer what the install and the patch lack, in their order, before the car root. Without
 //! layers nothing changes.
 //!
-//! Our own fallback files come last, after the car root ([`crate::embedded`], `notes/standalone.md` "Standalone
-//! data layer"): the repo's `base/` tree, compiled into the binary. Retail and patch always win, so nothing
+//! Our own fallback files come last, after the car root ([`crate::embedded`], `notes/sources.md` "What is
+//! built in"): the repo's `base/` tree, compiled into the binary. Retail and patch always win, so nothing
 //! changes while an install is present.
 
 use crate::cars;
@@ -110,7 +110,7 @@ impl Data {
 
     /// The file's bytes for `dos_path`: the existing layers' file by path ([`resolve`](Self::resolve)), else the
     /// embedded base layer's bytes at the path. `None` when neither has it. The readers of base-able files
-    /// (`notes/standalone.md` "Standalone data layer") use this; every other reader keeps [`resolve`](Self::resolve).
+    /// (`notes/sources.md` "What is built in") use this; every other reader keeps [`resolve`](Self::resolve).
     ///
     /// Traced like [`resolve`](Self::resolve): the layer that answered (`embedded` for the compiled-in base).
     pub fn read(&self, dos_path: &str) -> Option<Vec<u8>> {

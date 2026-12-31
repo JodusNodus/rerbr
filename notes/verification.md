@@ -1,88 +1,22 @@
 # Verification
 
-NGP 7's port is frozen at tag `ngp-frozen`. The current NGP regression uses fixed inputs on Playground.
-Physical is checked by the Playground gate, `rerbr-car-tests` and its autopilot traces.
-A branch no recorded drive reaches is not checked. Allowed differences are in `notes/rust-plan.md` ("Done means");
-[Masks](#masks) tells where each is applied.
+How the checks work and what they prove. Which check to run when: `AGENTS.md`. How to run each one: its script's docstring or
+the [development guide](../docs/development.md).
 
-## Dev setup
+## Done means
 
-One Linux x86_64 PC. Copy `dev.env.example` to `dev.env` (gitignored; worktrees read the main checkout's);
-`scripts/dev-env.sh` loads it for the scripts and the harness (`harness/dev_env.py`), filling the folders below
-from `RBR_DEV` (`~/rerbr-dev`). All values are absolute paths. The original runs vanilla 1.02 (retail data plus the
-1.02 patch; [below](#the-original-binaries)), started with Proton's `umu-run`.
+For the NGP port: fed a recorded drive's inputs, it gives the original's car and wheel state bit for bit after every physics
+step, over the whole drive, and the same stage events (splits, finish, timing). A branch no recorded drive reaches is not
+checked. Only these differences are allowed, each with evidence that the original differs from its own recording:
 
-| Variable | What |
-| --- | --- |
-| `RBR_RECORDINGS` | the published recordings (`scripts/fetch-test-data.sh`): `drive-*.bin` drives and `rsf/` sessions |
-| `RBR_RSF`, `RBR_NGP_PHYSICS`, `RBR_DATA`, `RBR_PATCH` | the installs and data used for content compatibility and the archived comparator |
+- the sign of a default NaN, negative on x86 and positive on arm64, which no comparison or arithmetic sees;
+- words the original fills from uninitialised stack or heap and that nothing reads later, lane 3 of its vectors among them;
+- heap addresses, which are counted and not compared;
+- words the game writes once for each rendered frame, outside the step.
 
-The variables for running the original game retired with the recording tooling to the `ngp-frozen` tag and are no
-longer set by `scripts/dev-env.sh`; it defaults only what the remaining scripts read (`RBR_TOOLCHAIN` and
-`RBR_FFB_TRACE` for `harness/ffb_trace.sh`, `RBR_RUNS` for the sweeps).
-
-### The original binaries
-
-| Source | Notes |
-| --- | --- |
-| Retail 1.0 disc | data extracted to `original/retail-1.0/install/`; the disc exe has a copy-protection wrapper and is not used |
-| Official 1.02 patch | InstallShield SFX: `scripts/is_sfx_extract.py`, then `unshield`, into `original/patch-1.02/files/`. The target: `Main_group/RichardBurnsRally_SSE.exe` (game), `HedgeHog3D.dll` (3D engine), `LocoMotion.dll` (driver animation) |
-| RSF install | a player's RallySimFans install: read it, never modify it. Its exe differs from 1.02 only by the large-address flag, the checksum, one code byte at file offset `0xb225` and trailing zeros |
-| Vanilla 1.02 test install | retail data with the 1.02 patch laid over it, ours to run. It needs `trackinfo.dat` in the game root (29 bytes, `"rbr pc version 0.42"`; copy in `original/install-generated/`) |
-
-## Recording the original: retired
-
-The harness plugin (`RBRRecompHarness.dll`), `play.sh`/`record.sh`, `slots.sh`, `v1-drive.sh`, `drive-trial.sh`,
-`matrix.py`, `diverge.py`, the peeks, the early-stop mode and the RSF session recording (`scripts/rsf-session.sh`,
-`scripts/rsf-autopilot.sh`, `scripts/ngp-run.sh`) are retired: they recorded the original game and proved NGP
-refactors, and both are frozen now. They run on the `ngp-frozen` tag. Main reads and packages the published
-recordings with `crates/rbr-recording` and `harness/session.py`. The most recent original comparison tools are
-preserved at `dfa33a13b`.
-
-## Recordings
-
-FRM1, one frame per `CPhysics::StepForward` call. Layout: `crates/rbr-recording/src/lib.rs` (little-endian; `FRM1` magic, pre/post step counters, the `StepForward` argument substeps, car block, the 0x20 car-control payload, the car, four 0xa00 wheel blocks). The car is `CCar` (`*0x8ef660`); each wheel the first 0xa00 bytes of a `CWheel` (car+0x470), zeroes where the pointer was invalid. No frame boundaries. Reader: `crates/rbr-recording` (`rec_info`, `drive_path`).
-
-Recordings live in `RBR_RECORDINGS` (not in git) as `drive-<name>.bin` with `drive-<name>.auto` (the `StartGame` numbers). Each drive also has `drive-<name>.playback.bin`; the older drives have two identical playback runs `ref-<name>-1/2.bin` and `ref-<name>-1.bin.mask` (tanner-corolla: `ref1.bin`, `ref1.bin.mask`), made by rbr-recomp's `drive-setup.sh`.
-
-### Making a drive
-
-New recordings are made with the retired tooling on the `ngp-frozen` tag. The drives already published
-(`scripts/fetch-test-data.sh`) are the set main checks against.
-
-### Peek probes
-
-`RBRRecompPeek.txt` lines are `name <chain> <type>`: chain starts at `*0xADDR`, adds `+0xNN` or `*`; types `f32`, `u32`, `u8`, `i32`. A bad read (`IsBadReadPtr`) gives a marker (`f32` 0x7fc00000, all ones, or i32 minimum). Output `<name>.peek.bin` starts with `PEK1`, version 1, probe count, then each probe's type and name, then records of a u32 step and one value per probe. Peeks pin gameplay state FRM1 does not hold (race clock, timing, filter).
-
-```sh
-cargo run -p rbr-recording --bin peek_info -- <file>   # a peek file recorded by the tag's tooling
-```
-
-### RSF sessions
-
-Recorded RSF sessions (NGP 7.5.779 drives with FRM1+RSS1 per attempt, recorded by the retired
-`scripts/rsf-session.sh` on the `ngp-frozen` tag). A session's folder:
-
-| Path | What |
-| --- | --- |
-| `<n>/physics.bin`, `<n>/session.bin` | attempt n's FRM1 and RSS1 |
-| `<n>/attempt.txt` | plugin tick, RSF car in slot 5 at attempt start (`rsf_car_id`, `rsf_car_physics`, `car_name` from `Cars.ini [Car05]`), `setup=` |
-| `<n>/files/`, `<n>/setup.lsp` | opened files by lower-case relative path (`session.py --files`); starting setup (`session.py --setup`) |
-| `audio.wav`, `audio.txt` | whole session's game output (f32, native rate) |
-| `config/` | at session start: controller profiles, RBRControls and NGPCarMenu settings, RSF's `cars_data.json` |
-| `devices.txt`, `meta.txt` | the game's devices and the settings that shape input and FFB, before and after |
-| `harness.log`, `watch.log` | plugin log, session watcher's log |
-
-Read one with `harness/session.py` (`.venv/bin/python -I -B harness/session.py $RBR_RECORDINGS/rsf/<name>/1/session.bin`);
-the RSS1 record formats are its docstring.
-
-Published sessions (`data/test-data.recordings`, `rsf/`): `session.bin` through `session.py --strip` (each FIL1 but the player's saved setups and `.acm` holds `sha256:<hex>`), no `files/`, `setup.lsp` only when a saved setup; `rsf_compare.py` takes a missing setup from `RBR_RSF` by `attempt.txt`'s `setup=`, or for `physics/<slot>/` from the pack's own folder, whichever matches the digest (`install_file`).
-
-Replay an attempt as `rbr-launcher`'s command does for a pack car: `rbr-standalone --boot --recording <n>/physics.bin --stage track-<map>_<letter> --weather W --tyre T --ngp-physics $RBR_NGP_PHYSICS --rsf-car $RBR_RSF/rsfdata/cars/<pack>` (map, weather, tyre from `GAM1`, the pack from `attempt.txt`; the launcher passes the same car resolved as `--car-pack/--car-model/--car-bank/--car-key`).
-
-Polling: the exe feeds the car from NGP's input thread (about 1000 Hz); the car control input runs on the step thread. RBRControls.dll makes its own devices, reads properties and HID (`DeviceIoControl`), bundles SDL (raw input, HIDAPI, XInput, DirectInput); JoyKey sends keys with `SendInput`: `MOD1` counts these, none recorded. Wine's dinput has one vtable per interface whose A methods call the W ones through it, so hooks pass nested calls through (a TLS guard) and record the outer call only. Wine's winedevice holds wheel and shifter as `/dev/input/event*` (winebus's SDL bus); FFB ioctls and writes traced without root by `harness/ffb_trace.sh` (notes/ngp.md "Force feedback").
-
-A stage load opens the car pack's three `setups/d_*.lsp`, RSF scans every `rsfdata/Physics/*/setups/`, and its choice is a saved setup opened from `SavedGames/<pack>/` seconds before the first step. Check: struts' effective damping in the first frame (`wheel+0x670` `CSpringDamper::CState` +0xc bump, +0x10 rebound, the setup's values with no fade) matches the picked file in all six drive2 attempts (four saved setups, two defaults).
+[Masks](#masks) names the words. The port is frozen at the tag `ngp-frozen`, so on main only the [NGP gate](#ngp-on-playground)
+runs with every merge that touches it. Physical is held by its [locked outcomes](#locked-outcomes), the
+[Playground gate](#driving-gates) and the closeness tests of `rerbr-car-tests`.
 
 ## Locked outcomes
 
@@ -148,35 +82,32 @@ Why the 69 were dropped:
 
 ## Driving gates
 
-`scripts/gate.sh` drives the checks' car, a Golf (`docs/cars.md`), on Playground without installed data. Two mixed-loop traces must
-match byte for byte. The mixed loop, the same on dry tarmac tyres, and the smooth, washboard and jump courses each require a finish and satisfy the
-measured limits in `data/playground-gate.csv`; the courses build and drive side by side. Each metric that moved
-from its baseline (the file's last column) prints with the change and fails the gate; `scripts/gate.sh --rebaseline` writes the measured
-values as the baseline when all are within their limits. Update the limits when an intentional change moves a metric
-outside its range. Failed runs keep their traces and console logs under `target/playground-tests/`.
+`scripts/gate.sh` drives the checks' car, a Golf ([docs/cars.md](../docs/cars.md)), on Playground and needs no installed data.
+
+- Two traces of the mixed loop must be the same byte for byte.
+- The mixed loop, the same on dry tarmac tyres, and the smooth, washboard and jump courses each have to finish within the
+  measured limits of `data/playground-gate.csv`.
+- A metric that moves from its baseline, the file's last column, fails the gate too. After a deliberate change
+  `scripts/gate.sh --rebaseline` writes the measured values, when all are within their limits. Widen a limit only for a change
+  that is meant to move it.
+- A failed run keeps its traces and logs under `target/playground-tests/`.
 
 ### NGP on Playground
 
-`./dev ngp-gate [PACK]` runs the fixed Golf controls at one physics period per frame on the
-0.38 verification straight, smooth gravel, washboard and jumps. It uses ReRBR's Golf model, the
-VW Golf II GTI 16V GrpA pack (revision 25; unpacked or its zip, by default the zip in `$RBR_RSF/rsfdata/cars`) and `RBR_NGP_PHYSICS` from NGP 7.4.778.
-It boots with an empty game-data folder on the prepared courses ([playground.md](playground.md)). The stage and
-car fixture hashes and the checkpoints are in `data/playground-ngp.json`. The checkpoints cover every
-recorded car and wheel digest, grouped in 512-frame blocks so a failure names the first differing block.
+`./dev ngp-gate [PACK]` drives fixed controls in ReRBR's Golf model with the VW Golf II GTI 16V GrpA pack and NGP 7.4.778 on
+four prepared courses: the tarmac straight, smooth gravel, the washboard and the jumps ([playground.md](playground.md)). It
+boots with an empty game folder. `data/playground-ngp.json` holds the hashes of the courses and the car, and a digest of
+every recorded car and wheel word for each block of 512 frames, so a failure names the first block that differs.
 
-The reference from `30950ab7f` covers 61,756 physics steps. The tarmac drive reached 39.6 m/s and braked to a stop,
-the two gravel runs crossed the washboard's distance window, and the jump run crested at 3.89 m and
-landed on the flat runout. To record a proposed baseline, add `--record NEW.json` and review the diff
-before replacing the checked-in JSON. That file holds hashes and counts.
-
-A rebuilt Golf model changes every checkpoint, because the car record holds the model's node numbers. Its last
-baseline change was only that: the frame traces of jumps and washboard are byte for byte those of the old model.
+For a new baseline, write one with `--record NEW.json` and review the difference before replacing the file. A rebuilt Golf
+model changes every checkpoint, because the car's record holds the model's node numbers. That alone is no physics change:
+the frame traces of the old and the new model are then the same.
 
 ### Original recorded drive
 
-The last original-game comparison matched 84,084 frames of drive2 attempt 5 on retail `track-10_O`
-in the Ford Focus RS WRC 06. The comparison, its tests, the performance wrapper and the original-session
-FFB step comparison are available from the archived checkout.
+The port matched the original on 84,084 frames of drive2 attempt 5 (`track-10_O`, Ford Focus RS WRC 06). `rbr-standalone --boot
+--recording FILE` on main still compares the car and the wheels with a recording after every step. The wider comparison
+(gameplay reads, sound, the session's force feedback, step cost) is in the archived checkout:
 
 ```sh
 git worktree add --detach /tmp/rerbr-legacy-verification dfa33a13b
@@ -184,110 +115,95 @@ cd /tmp/rerbr-legacy-verification
 ./dev legacy-gate
 ```
 
-The archive uses the data and Python environment described by that checkout's `docs/development.md`.
-Pass `--perf BASE_BIN` there to compare step cost. The wider poison, aids and driverless matrix lives on
-`ngp-frozen`.
+It uses the data and the Python environment that checkout's development guide describes. The matrix over more cars and
+surfaces, the runs with poisoned memory and the tools that record the original game run on the tag `ngp-frozen`.
 
-## Masks
+## Recordings
 
-Allowed differences, and where each is applied:
+`RBR_RECORDINGS` holds them; they are not in git. `scripts/fetch-test-data.sh` downloads the published set
+(`data/test-data.recordings`). A recording is the only evidence of what the original did, and new ones need the tag's tools.
 
-| Class | Applied in |
+| File | Holds | Layout |
+| --- | --- | --- |
+| `drive-<name>.bin`, `.auto` | FRM1: the controls, the car and the four wheels, one frame for each physics step; the `StartGame` numbers | `rbr-recording/src/lib.rs` |
+| `drive-<name>.playback.bin` | The same controls played back in the original: two runs of one drive show which words it does not repeat | as above |
+| `<name>.peek.bin` | PEK1: gameplay values FRM1 lacks (race clock, timing, the input filter), one record for each step | `rbr-recording/src/peek.rs` |
+| `rsf/<name>/<n>/` | A RallySimFans session's attempt, [below](#rsf-sessions) | `harness/session.py` |
+
+### RSF sessions
+
+Real drives in RallySimFans with NGP 7.5.779. `<n>` is the attempt.
+
+| Path | What |
 | --- | --- |
-| Frame artifacts: car+0x824, control word 0x18, car+0x658, car+0x674 (frame-driven, shift by whole frames) | the recording compare's static mask (`compare.rs`) |
-| Lane 3 of vectors filled from stale stack: car+0x8ec … +0x150c, car+0x1cc; wheel+0x99c, +0x9bc, +0x9dc | the recording compare's static mask (`compare.rs`) (the C++ gate's mask) |
-| Words ever NaN, inf or \|x\| > 1e20 in the reference | the recording compare's static mask (`compare.rs`) |
-| Words differing between two reference runs and the count runs (about 170, heap shifts) | `REF.mask` (written by the tag's `diverge.py`) |
-| Proven stale-stack words (car+0x161c, 0x22c, 0x32c, 0x38c, 0x15dc, …; wheel+0x73c) | `rbr-step/src/runner/compare.rs` `STALE_CAR`/`STALE_WHEEL` ([physics.md](physics.md#step): residue sites) |
-| wheel+0x9ac (stack garbage in the recording) | `compare.rs` static mask, recording compare only |
-| Frame-loop words car+0x660, +0x670, +0x814 (`CCar::Vf28x` 0x4ea020, once a rendered frame) | `compare.rs` `FRAME_LOOP_CAR`, recording compare only |
-| Wheel+0x6ec (w lane of the contact point, from the never-initialised w of the strut ray's start, +0xa3c: heap residue) | `compare.rs` `HEAP_WHEEL` |
-| Heap pointers | counted, not compared |
+| `<n>/physics.bin`, `<n>/session.bin` | The attempt's FRM1, and its RSS1: devices, controls, sounds, force feedback, opened files |
+| `<n>/attempt.txt` | The RSF car in slot 5 at the start (`rsf_car_id`, `rsf_car_physics`, `car_name`) and `setup=` |
+| `<n>/setup.lsp` | The starting setup, when it was a saved one |
+| `config/`, `devices.txt`, `meta.txt` | Controller profiles, RBRControls and NGP settings, the devices, the input settings |
+| `audio.wav`, `audio.txt` | The session's sound |
 
-A word joins the stale lists only with evidence that the original differs from its own recording.
+A published session is stripped (`session.py --strip`): an opened file is only its SHA-256, except the player's own setups
+and the `.acm` profile.
 
-## Comparing RSF sessions
+Facts for reading one:
 
-The archived `harness/rsf_compare.py` compares physics, input, force feedback and sound per attempt.
-See [the archived checkout command](#original-recorded-drive). That checkout's `notes/verification.md`
-holds the report fields, alignment rules and recorded results. The input chain check can also run on
-published sessions from the current checkout.
+- The game feeds the car from NGP's input thread, about 1000 times a second. The car's control filter runs on the step's
+  thread.
+- An attempt opens the pack's three `setups/d_*.lsp` and scans every `rsfdata/Physics/*/setups/`. The setup it drives is the
+  saved one opened from `SavedGames/<pack>/` just before the first step, or else a default. The struts' damping in the first
+  frame confirms it (`wheel+0x670`: bump at `+0xc`, rebound at `+0x10`, the setup's own values).
+- Wine shows the wheel and the shifter as `/dev/input/event*`; `harness/ffb_trace.sh` traces what is written to them.
 
 ### Input chain check
 
-`target/release/input_check SESSION_DIR [ATTEMPT...]` (`crates/rbr-input/src/bin/input_check`, `cargo build
---release -p rbr-input --bin input_check`; `scripts/compat-check.sh` runs it over every `$RBR_RECORDINGS/rsf/*` session
-with CTL1 and an `.acm`): each CTL1 payload against the chain's for polls delivered before it. Chain, delivery rules
-and assumptions for what the session lacks are `session.rs`'s docstring
-(`crates/rbr-input/src/bin/input_check/session.rs`).
+`input_check SESSION_DIR [ATTEMPT...]` (`rbr-input`) runs a session's device reads through our input chain and compares each
+control payload with the recorded one. `scripts/compat-check.sh` runs it over every session. Delivery rules and assumptions:
+`crates/rbr-input/src/bin/input_check/session.rs`.
 
-Verdicts: PASS needs DLV1 with every delivery's raw control equal to our poll group's (`deliveries equal D of N`; CTL1
-is no gate there, a playback supplies the steering); without DLV1 every call equal after the delivery search is
-PASS-BY-SEARCH (weaker evidence, gates as a pass, shown as such); anything else FAILs, as does a DLV1 session whose
-check does not pair DLV1. Calls with flags 0x30 (pause menu, reset) are skipped. An attempt without an `.acm`, or whose `.acm` has no record naming the session's devices, is not compared
-(exit 3 when no attempt is): telem-wheel1's harness wheel appeared as two devices and its profile names the one that
-never moved, so the game's bindings there are unknown (2026-12-09). (`deliveries equal D of N`: D == N on
-all 7 DLV1 sessions with an `.acm`.)
+- A session that records when the game took each read (DLV1) is compared at those reads.
+- In one that does not, a payload may also match one of the reads around the estimated one. That proves less.
+- An attempt without an `.acm` that names the session's devices is not compared.
+- Exit code 0: every payload is equal. 1: one differs. 3: no attempt could be compared.
 
-drive2 (G923 + T500 RS, record 6, no DLV1): every call of attempts 1-6 equal after the search (PASS-BY-SEARCH); by the
-delivery estimate alone 45097/45138, 45398/45448, 61030/61118, 39997/40355, 83953/84046, 195467/195689. Through our
-bindings (the `.acm` imported) drive2 gives the same numbers. drive1, ngp-pair1, rsf-test1/2: no CTL1 or no `.acm`.
-DLV1 sessions on cachy (ffb-e5/e6, ffbtrace-e2e1..e4): deliveries all equal (e2e2 37455 of 37455); their calls take the
-playback's controls, not the wheel's (CTL1 word 4, steering, differs: e2e2 19183 of 30363).
+## Masks
+
+Words the recording compare leaves out. Each is named, with its evidence, in `crates/rbr-physics/src/step/runner/compare.rs`.
+
+| Class | Words | In `compare.rs` |
+| --- | --- | --- |
+| Frame counters | car+0x824, +0x658, +0x674 | `static_mask` |
+| Ever NaN, infinite or above 1e20 in the recording | per recording | `static_mask` |
+| A wheel's stack garbage in the recording | wheel+0x9ac | `static_mask` |
+| Stale stack: lane 3 of vectors and what is blended from it | 23 car words, 4 a wheel | `STALE_CAR`, `STALE_WHEEL` |
+| Written once a rendered frame (`CCar::Vf28x`) | car+0x660, +0x670, +0x814 | `FRAME_LOOP_CAR` |
+| Heap residue: w of the contact point, from the strut ray's start | wheel+0x6ec | `HEAP_WHEEL` |
+| The w lane of a wheel body's position and window start under NGP | wheel+0x14c, +0x33c | `NGP_PADDING_WHEEL` |
+| Run noise: the recorded load never changes the word and our boot holds another value | per recording, until either side changes it | `Compare::at_start_of` |
+
+Differing stale words are counted and printed apart, never dropped. A word joins a list only with evidence that the original
+differs from its own recording.
 
 ## Stage sweep
 
-`scripts/stage-sweep.sh` (docs/development.md). Full-install sweep (car 5 unless named, NGP physics, 2M-step limit, 443 stage folders of the RSF install):
+`scripts/stage-sweep.sh` drives every stage of a RallySimFans install with the autopilot. It checks loading and the ground, not
+the driving:
 
-- Load: 417 stages load; the 26 that do not are RSF-encrypted (`.lbs`, or 432's textures in 431's archive). No
-  panic, no NaN, no car through the ground on any drive (the lowest, 10.3 m under the driveline, is 641 wet sliding
-  down the bank 20 m off the road at 3.7 m/s).
-- Weather 0 / 1 / 2: 349 / 352 / 346 finish, 59 / 55 / 63 stuck, 9 / 10 / 8 off the road. Weather 0 and a dry
-  weather-2 row on another variant drive the same steps (the variants share the road); weather 1 (normal wear) changes
-  the drive on a third of the stages, a wet row on all.
-- Cars: the 42 installed RSF cars (`rsf:ID`; `cars.json` lists 60 more, not installed) finish 141 (tarmac,
-  209-232 s), 113 (gravel, 139-154 s) and 162 (snow, 153-167 s).
-- The stuck and off-road drives are the autopilot's: of weather 0's 68, 22 in hairpins under 5 m/s, 5 rolled, 36
-  over 2 m off the driveline at speed, 5 on the road at speed. Those 5: 620 at 460 m (every car) hits a 1.4 m `.col` wall corner
-  standing 1 m into a village street at (-172.5, 566.5), 19 g; 571, 641, 456 stop at different points with cars 2, 4
-  and 6; 346 finishes with them. The autopilot steers around the `.trk` heavy props only, not `.col` walls.
-- Stages with a `.lb2` get stuck twice as often (10 of 32 against 58 of 385); the `.lb2` holds only render chunks
-  (geometry, object lanes, visibility) and the `.lbs` the interactive objects and start, so physics misses nothing.
-
-## Rust checks
-
-`scripts/rust-check.sh` runs fmt, clippy and tests for crates changed since the merge base with `main`, clippy for their
-dependents too. `scripts/daily-check.sh` checks everything and runs both gates. The default tests
-run with repository data. `scripts/compat-check.sh` checks the whole workspace with data from `dev.env`,
-including the tests for retail and RSF content.
-
-The refactor comparisons (`same-build.sh`, `same-image.py`, `same-boot.sh` and `--boot-digest`) are archived
-on the `ngp-frozen` tag.
+- A stage that does not load is encrypted by RallySimFans (26 of 443 folders: the `.lbs`, or the textures of 432 in the
+  archive of 431). Any other is a fault.
+- No panic, no NaN, no car through the ground. A car far below the drive line can be one that slid down a bank.
+- About one drive in six gets stuck or leaves the road, and that is the autopilot's: hairpins under 5 m/s, and walls in the
+  `.col`, which it does not see. It steers around the `.trk` props only.
+- Weather 1 (normal wear) changes the drive on a third of the stages, a wet row on all.
 
 ## Measuring cost
 
-Compare instructions and allocations (`rbr-counters`), not wall time. `rbr-standalone --boot` prints them per step,
-and `viewer --frames N` prints them per frame with the GPU idle. The archived performance wrapper compares
-two builds' step over alternating runs. Instructions and cycles are per thread, no root: macOS `thread_selfcounts`, Linux `perf_event_open` (user space,
-summed over a hybrid CPU's PMUs; needs `perf_event_paranoid` at most 2). Elsewhere they read 0.
+Compare instructions and allocations (`rbr-counters`), not wall time: busy cores raise the step's time by 60 to 80 % and its
+instructions by under 0.1 %. `rbr-standalone --boot` prints them for each step, `viewer --frames N` for each frame. On Linux
+they need `perf_event_paranoid` at most 2.
 
-- The allocation counts are sharded a thread each, on their own cache lines: one shared pair made the viewer's
-  parallel BTB load (`rbr_btb::scene`) 9 times slower than under the system allocator (Mont Ventoux 26.7 s against
-  3.1 s; sharded 3.4 s).
-
-- Cores busy raises stepping time 60-80 %, instructions under 0.1 %; the lowest of 3 runs is the figure, since load
-  only adds. An oversubscribed machine still adds up to 0.15 %, and an edit outside the step moved it 0.2-0.3 %
-  (code layout and inlining), so under 0.5 % is no change. Cycles move 30-40 % between runs on a loaded machine.
-- The archived `scripts/perf-step.sh` measures drive2 attempt 5 (13000 steps). The count is not linear in the code: an extra arm in
-  `Mem::pages_for` stopped `Mem::u32` inlining and cost 9 %. Most allocations left are the engine's two-level blend
-  tables, loaded as nested vectors on each damper step; then the car body's scatter points, the edge pairs and
-  gameplay's substep list.
-- GPU: `scripts/perf-gpu.py VIEWER_ARGS --frames N` gives GPU ms per pass per frame from Metal System Trace (viewer's
-  work only). The GPU clock moves it 30 % between runs (states Minimum to Medium in one run), so it ranks passes; for
-  build-to-build changes it needs a template with the performance state fixed (`PERF_GPU_TEMPLATE`, made in
-  Instruments; `xctrace` sets neither that nor GPU counters). Start view: stage 2.0-3.6 ms of 2.6-4.5 ms.
-
-Detail (plugin modes, C++ transplant flow, timings): rbr-recomp `harness/README.md`.
-- Constant-block survey (the progress meter of their retirement): build with `--features rbr-physics/image-survey`
-  and run a drive with `RBR_IMAGE_SURVEY=<path>`: the reads of each `ConstBlocks` owner after the handover, a line
-  `OWNER READS` each, written as the run's blocks drop (stderr without the path).
+- Take the lowest of three runs, since other load only adds.
+- Under 0.5 % is no change: code layout and inlining alone move the count by 0.2 to 0.3 %.
+- The count does not follow the lines of code. One more arm in `Mem::pages_for` stopped `Mem::u32` from being inlined and
+  cost 9 %.
+- For the GPU, `scripts/perf-gpu.py` ranks the passes of one build, on macOS only. The GPU's clock moves the times by 30 %
+  between runs, so two builds need a fixed performance state.
