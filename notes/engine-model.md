@@ -122,9 +122,10 @@ engine (`notes/physical-car.md`, "Alignment after slice 2").
   faster than a step), more the longer the step. The Fiesta Rally2's standing launch (`--car-tests`, pad-tarmac, plain)
   gave t60 2.44 / 2.11 / 2.04 s at 7 ms / 1/720 / 1/1440 s, now 2.02 / 2.02 / 2.02 s (`a_launch_does_not_depend_on_the_step`);
   the turbo's step costs 4.2 µs against 2.5.
-- η_v: turbo 0.95 flat (four-valve heads peak at 0.95–0.99 [Garrett turbo selection]; on the manifold's density at
-  full load, air from fuel flow × λ × 14.1, EPA's road DI turbos: Ford 1.6 0.84–0.91, Mazda 2.5T 0.88–0.99, Ford 2.7 0.92–1.00
-  at 1500–3500 rpm [EPA]; none over 1, so a value over 1 has no support); NA the WOT table's shape, peak 1
+- η_v: turbo 0.82 / 0.85 / 0.92 / 1.00 / 1.02 / 0.95 at 1000 / 1500 / 2500 / 4000 / 6000 / 8000 rpm since 0.1.70. EPA's road
+  engines at full load, on the manifold's density: 0.80–0.85 at 1500, 0.87–0.93 at 2500, 0.95–1.04 at 4000, 0.97–1.06 at
+  6000 [EPA] (the turbos to 3500 rpm, over it the NA engines, one with its own air meter). A rally cam may fill less at low
+  speed (guess), and 8000 is a guess. Pressure and torque show only η_v·K, never the two apart. NA the WOT table's shape, peak 1
   (inferred: the table is mostly breathing), then raised where K would top the fuel–air cycle (Torque). Road NA engines
   peak at 0.87–0.88 [Heywood] fig. 6-8; the installed NA cars now peak at 1.12–1.19, the two S2000s at 1.25–1.27.
 - Residual gas: η_res = (r_c − (p_em/p_im)^(1/γ))/(r_c − 1), the ideal cycle's (generic, Heywood; the pressure
@@ -220,10 +221,10 @@ throttle fills less than the same area before a shared plenum. Every car with `I
   throttle at 10 to 90 % pedal at 6000 rpm (0.34-0.40 / 0.50-0.56 / 0.65-0.72 / 0.77-0.82 / 0.86-0.91 at 30 to 70 % from
   6500 down to 5500 rpm), the real cars 0.31 / 0.49 / 0.67 / 0.81 / 0.92 there (± 0.03-0.04, the tarmac and the gravel
   rows pooled by their errors); the 1:1 plate before it (a guess: neither source shows a default) gave 0.49 / 0.71 /
-  0.86 / 0.96 / 0.99. No other class is measured. WOT, the closed pedal and the Scorecard do not move (its rows solve
+  0.86 / 0.96 / 0.99. One Rally2 is logged ([below](#anti-lag-and-the-turbo-against-the-same-log)). WOT, the closed pedal and the Scorecard do not move (its rows solve
   for the pedal), nor the dump start (i20 3.23 / 4.03 s to 100 km/h on the tarmac and gravel pads, Fiesta Rally2 3.89 /
   4.49; the slip starts within 0.01 s). MoTeC M1 aims at a share of airflow through its throttle area table [HPA M1
-  DBW], which opens the plate more than 1:1 at small openings (inferred). No rally map is public. HPA 138's 40 % pedal →
+  DBW], which opens the plate more than 1:1 at small openings (inferred). HPA 138's 40 % pedal →
   30 % throttle (pedal^1.3, used before) is a Haltech street 350Z tuned to hold a steady speed [HPA 138]; with it the
   DBW samples gave about half BeamNG's power at 10–20 % pedal.
 - The idle air adds to the aim; anti-lag's kick overrides it (inferred; [MoTeC DBW] unreachable). Blips and shift cuts
@@ -373,12 +374,14 @@ throttle fills less than the same area before a shared plenum. Every car with `I
   it above an rpm and a throttle and holds it for a deactivation time after both fall under them [Link ALS manual], 5 s
   typical [HPA Link ALS]; [MoTeC ALS] names the conditions without a number. Kick 20 % of the throttle area: a Link
   user's about 20 % [Link ALS forum]; [Link e-throttle ALS] (about 20 %, 25 % in the closed-pedal cells) was unreachable
-  at the audit. As an area (inferred: a 15 % lift opens 5 % of the area, and the turbo ran down). Retard 60° (guess):
+  at the audit. As an area (inferred: a 15 % lift opens 5 % of the area, and the turbo ran down). 16.5 % since 0.1.70, a
+  C3 R5's logged plate ([below](#anti-lag-and-the-turbo-against-the-same-log)). Retard 60° (guess):
   Link's retard table is an offset, −25 to −50° typical [Link retard]; the same user ran about −50°. Fuel +20 %, cut 30
   % (guess): that user ran a cut of about 60 and fuel 0–2 % [Link ALS forum]; another cuts up to about 40 % of
   the fuel on the lowest throttle row [HPA ALS]. Boost aim 1.2 bar gauge (guess). 60 % of the cut firings' fuel burns in
   the manifold (guess), and the retard's lost work heats the exhaust as at idle (Turbo); the exhaust sits at the 1150 °C
-  cap within 1 s. At full anti-lag the BOV stays shut to keep the charge.
+  cap within 1 s. At full anti-lag the BOV stays shut to keep the charge, and a car that moves its throttle for
+  its anti-lag has none.
 - [Release in 0.1.67](part-throttle.md#anti-lag-release-in-0167). Keep the full kick through 10% pedal.
   From 10 to 12% return the plate target, cut, fuel trim, vent and boost control linearly to normal.
   The cable cars hand back to their spring gate. The anti-lag flag follows the extra air request.
@@ -412,7 +415,8 @@ throttle fills less than the same area before a shared plenum. Every car with `I
   ∝ ν and pressure rise ∝ ν², ν = ω/ω* (inferred). ω* 15 000 rad/s, a 390 m/s tip (about 380 on [GT1548]'s map).
 - Continuous surge band 0.05 (guess). Efficiency ellipse in flow only, η_c 0.75 peak, 0.4 floor (guess). The Π axis
   made the steady state bistable (inferred).
-- Restrictor choked flow (generic) [NASA], C_D 0.95, 20 % pressure loss (guess), solved with the compressor by root
+- Restrictor choked flow (generic) [NASA], C_D 0.95, 20 % pressure loss (guess), the boost target up to the choke itself
+  (until 0.1.69 a margin of 0.95 besides), solved with the compressor by root
   finding (inferred: a two-step oscillation otherwise). Sizes by group and year: none before 1990 and none on Group B;
   Group A 40 mm 1990–91, 38 mm 1992–94, 34 mm from 1995 (WRC from 1997 the same, as Group A cars); Group N 40, 36 and
   32 mm the same years [Appendix J] (1990–91 "must be 40 mm" in every event; from 1992 "compulsory in rallies", allowed
@@ -439,7 +443,10 @@ throttle fills less than the same area before a shared plenum. Every car with `I
   steady torque there falls short of the table. Where the identity gives less than the median (Group A, Rally4 at
   low rpm: tables weaker than physics), K stays. NA cars unchanged. Tested: steady WOT ≤ table + 0.1 % everywhere,
   = table within 0.5 % at every knot not held.
-- Held, 250 rpm steps (with the residual gas): turbo sample 500–1250 rpm (worst 9 % short); R5, Rally2 and WRC
+- The grid keeps every knot of the table (`every_knot_of_the_table_is_on_the_grid`). Until 0.1.69 the round speed beside a
+  knot read from rad/s replaced it, so the turbine's sizing and the held K missed it: the median came from two knots of nine
+  on the old turbo sample, which was held at its highest K, 1.64 for 1.52 MJ/kg.
+- Held, 250 rpm steps (with the residual gas, before 0.1.70): turbo sample 500–1250 rpm (worst 9 % short); R5, Rally2 and WRC
   2014–2020 250–1250 (8.5–16 %); Xsara WRC 2006 250–1250 (20 %); Focus WRC 2006 250–1250 (27 %); Alpine
   A110 RGT 1750 (12 %); Fiesta Rally4 2500 (2.8 %), 208 Rally4 2250 (1.5 %), Fiesta R2 2250 (2.0 %), Delta HF 2750
   (0.4 %). No other car is held.
@@ -490,9 +497,14 @@ throttle fills less than the same area before a shared plenum. Every car with `I
   With 400 °C an older
   model (no residual gas, before the retarget) gave the steady WOT boost two branches; 520 °C passes the path test.
   The shaft's spin-down after a lift without anti-lag (4500 rpm fixed, from WOT: stopped within 0.8 s) is set by the
-  compressor's work and the losses, the same before and after; no measured spin-down was found.
-  Intercooler effectiveness 0.7 (guess; a road top-mount measured 0.57, 0.91 with water spray [Ma'arof 2020]).
-- Boost target π_wot(n), first from the table with η_ig 0.38, η_v 0.95, capped (class, else 3.5 abs) and by the
+  compressor's work and the losses, the same before and after. [A C3 R5's](#anti-lag-and-the-turbo-against-the-same-log)
+  is the one measured.
+  Intercooler effectiveness 0.9 under a boost limit of 2.5 bar (R5, Rally2, WRC 1.6) since 0.1.70: on a tarmac test road
+  a C3 R5's charge stays within 5 °C of the outside air for most of a lap and peaks at 25–30 °C
+  (`feup-2020-citroen-c3-r5-dynamics`, read off a plot). One car; the others are a guess. 0.7 on
+  the others (guess; a road top-mount measured 0.57, 0.91 with water spray [Ma'arof 2020]).
+- [Boost against a C3 R5's log](#boost-against-a-c3-r5s-log).
+- Boost target π_wot(n), first from the table with η_ig 0.38 and that η_v, capped (class, else 3.5 abs) and by the
   restrictor [FIA 261], [FIA 255A], then made consistent with one K (above).
 - Wastegate aim. Electronic (DBW): p_a + (π_wot(n)·p_a − p_a)·min(1, θ/θ_open(n)), θ the throttle's aim position,
   as race ECUs' boost aim tables over rpm × throttle [HPA M1 boost], [HPA Link boost] (inferred: those tables reach
@@ -521,7 +533,8 @@ throttle fills less than the same area before a shared plenum. Every car with `I
   15.9 s of 171 s with 125 ms (most 34 kPa), 0.3 s with 10 ms (most 17 kPa); split 2 438.02 against 437.82 s. Tested: steady torque at any pedal the same
   within 2 % + 1 N·m from closed or from WOT, every 250 rpm from idle and every 10 % (worst 1.7 %, near zero torque).
   Tested too: the most torque over rpm (idle to RPMLimit − 200) rises with every 10 % of pedal on every sample.
-- Blow-off: opens at 0.3 bar over the manifold, full at 0.4 bar, empties the pipe in about 0.1 s (guess).
+- Blow-off: opens at 0.3 bar over the manifold, full at 0.4 bar, empties the pipe in about 0.1 s (guess). None on a car
+  with anti-lag and an electronic throttle since 0.1.70 ([why](#anti-lag-and-the-turbo-against-the-same-log)).
 - Telemetry for the sound (`Telemetry`, never read back): the blow-off valve's opening (0 in anti-lag, stays open
   while the manifold is under vacuum, as a real one does; tested on a lift at 5000 rpm) and the step's air pressure.
   `rbr-standalone` `physical/state.rs` puts it in the car's state (`notes/sound.md` "Engine").
@@ -543,6 +556,51 @@ throttle fills less than the same area before a shared plenum. Every car with `I
   rally time-to-torque exists to say which is closer to real; the road 1.6 THP holds 20 bar BMEP from 1750 rpm
   [SAE 2018-01-1423], so a slow spot at 1750 has no support (inferred).
 
+### Boost against a C3 R5's log
+
+The log's boost and charge temperature on a 3.5 km tarmac test road, read off plots (`feup-2020-citroen-c3-r5-dynamics`,
+figs 42–43), beside the Fabia R5 evo at full pedal. The charge temperature set the cooler; the boost set nothing.
+
+| | C3 R5 | 0.1.69 | 0.1.70 |
+| --- | ---: | ---: | ---: |
+| Boost at 4000 / 5000 / 6000 rpm, bar absolute | 2.28 / 2.09 / 1.78 | 2.46 / 2.46 / 2.04 | 2.24 / 2.21 / 1.86 |
+| Charge at full boost, °C | 25–30 | 59–62 | 32–33 |
+
+- The full-pedal curves stay. The Fabia misses its own by 8 N m at 2250 rpm, the 205 T16 by 13 at 3250 (12 before).
+- Fabia R5 evo at 5000 rpm: half pedal 283 → 266 N m, 0.7 361 → 344.
+- The older turbos keep the 0.7 cooler.
+- Left out: exhaust drawn back over the valve overlap (a real mechanism, but no car states its cams), a cap on K and an aim
+  for the efficiency (no mechanisms of their own, and they cost low-end torque and spool).
+- What would show it wrong: a Rally2 log with 2.45 bar at 4000–5000 rpm or a charge near 60 °C.
+
+### Anti-lag and the turbo against the same log
+
+The log's shaft speed, plate, spark and boost, read off plots by two readers (`feup-2020-citroen-c3-r5-dynamics`), beside the
+2023 1.6 sample. Another turbo of the class may be of another size, so the ranges are wide.
+
+| | C3 R5 | 0.1.69 | 0.1.70 |
+| --- | ---: | ---: | ---: |
+| Shaft speed left 0.5 / 1 s after anti-lag is switched off | 0.65–0.81 / 0.48–0.65 | 0.33 / 0.25 | 0.62 / 0.40 |
+| Flat out from 3000 rpm, 43 to 92 % of the shaft's speed, s | 0.8–1.15 | 0.46 | 0.76 |
+| Manifold 1 s after a lift at 4000 / 5000 rpm, bar absolute | 1.4–1.75 / 1.1–1.45 | 2.00 / 1.89 | 1.80 / 1.62 |
+
+- **The rotor is heavier** (`W_REF` 0.15 → 0.12, so a larger wheel for the same flow). 0.10–0.12 fits the log and the 65–69 mm
+  wheels of the World Rally Cars' FIA forms fit 0.09–0.11. Under 0.12 the 1993 sample takes longer than any of Chalmers'
+  turbos. No 1980s turbo is measured: the Sierra and the 205 T16 follow the same rule.
+- **No blow-off valve** where the control unit moves the throttle for its anti-lag. The C3's pipe still holds 1.45–1.6 bar half
+  a second after its anti-lag is switched off, and its guide names only the boost limiter's valve. Cars that kick a cable
+  throttle keep theirs, a guess: without it the 1993 sample's torque jumps from 26 to 45 % within 1.5 % pedal.
+- **Anti-lag's plate** at 33–38°, 0.15–0.20 of its area. Ours opened 0.20, now 0.165. The C3 retards 35–39°, ours 60 (guess, kept: the
+  cut and the plate were set with it).
+- From a shut pedal to 90 % of a full one, without anti-lag, 0.1.69 → 0.1.70: Fabia R5 evo 0.96 → 1.04 s at 3500 rpm, 0.58 → 0.63 at 5000; Sierra
+  1.28 → 1.37 and 0.62 → 0.65; 205 T16 2.49 → 2.70 and 1.03 → 1.13. After a lift of up to a second at 4000–5000 rpm with
+  anti-lag the Fabia has 90 % back within 0.08 s, before and after.
+- From 5 bar at 2500 rpm the Fabia takes 0.97 → 2.03 s. Its table is still rising there, and that rise is a guess.
+- The C3's pedal map in stage mode holds the plate at 34–38° up to 45 % pedal and has it fully open from about 84 %. Our table comes from
+  the World Rally Cars and is not changed: one car's map in one mode, and its low half is the anti-lag's plate.
+- Still off: the manifold after a lift holds more than the log's, and the exhaust in a long lift, 1110–1150 °C, is probably 100 °C too hot (inferred
+  from its probe's 985–1010).
+
 ## Against measured engines
 
 EPA's steady maps of nine road engines [EPA], warm, at a fixed speed. Road engines run λ 1, EGR and VVT and are not race
@@ -551,19 +609,24 @@ engines; they bound the physics, not the calibration. Ours beside them: [the loc
 - BMEP at 100 kPa MAP, 1500 / 2500 rpm: road turbos 8.7–11.0 / 7.6–9.3 bar (Ford 1.6 8.68 / 9.26, Ford 2.7 8.92 / 7.62,
   Honda 1.5 10.95 / 8.07, Mazda 2.5T 9.20 / 8.88). At 90 kPa, 2500 rpm: road NA 7.8–9.3 (Chevy 2.5 7.79, Mazda 2.0 9.12,
   Mazda 2.5 9.32). The table sets the torque per bar of boost: a Rally2's 432 N·m from 1620 cc is 33.5 bar BMEP, at least
-  13.4 bar per bar at the 2.5 bar abs cap [Škoda Rally2 engine], [FIA 261], where road turbos make about 9–10: our modern
-  turbo stands far over the road engines here for that reason.
+  13.4 bar per bar at the 2.5 bar abs cap [Škoda Rally2 engine], [FIA 261], where road turbos make about 9–10.
+- A road turbo is the wrong yardstick at 100 kPa: it phases its cams for economy there. EPA's engines with little overlap make
+  10.7–11.3 bar per bar, its NA engines at full load 11.4–11.9. The rally turbos are held to 10–13 bar at 2500 rpm and 8.5–12
+  at 1500: the C3 R5's boost, the makers' torque and the filling above in one balance. An inference, no bench point.
 - K as an efficiency on the fuel at λ 0.88 (K·AFR·λ/LHV) at 4000 rpm: road 0.32–0.39 (gross indicated, from their fuel-cut
   friction and turbine pressure: K 1.07–1.30 MJ/kg at λ 1), the fuel–air cycle 0.40 at r_c 9.5 and 0.42 at 11 [Heywood].
 - Share of the 100 kPa torque at 50 kPa, 2500 rpm: road turbos 27 % (Honda 42 %). Zero torque at 18.5–27.2 kPa.
 - Warm idle MAP: Toyota 2.5 22.3 kPa (777 rpm), Mazda 2.5 23.4–25.6 (670–700), Mazda 2.0 28.5 (767). Idle spark −1.9 to
   8.9° BTDC on those three.
-- Closed pedal with the fuel cut, BMEP at 2000 / 4000 / 5000 rpm: −1.08 to −1.48 / −1.74 to −2.00 / −2.16 to −2.50 bar at
-  16–43 kPa MAP (Chevy 2.5, Honda 1.5T, Mazda 2.5, Mazda 2.5T, Toyota 2.5). EPA's points stop at 5000–5760 rpm, NGP's is
+- Closed pedal with the fuel cut, BMEP at 2000 / 4000 / 5000 rpm: −1.27 to −1.48 / −1.74 to −2.00 / −2.16 to −2.40 bar at
+  16–43 kPa MAP (Honda 1.5T, Mazda 2.5, Mazda 2.5T, Toyota 2.5). The Chevy 2.5's motored sheet (−1.08 … −2.50) is left out: it
+  does not say where its throttle stood. EPA's points stop at 5000–5760 rpm, NGP's is
   at the limit. The manifold on the overrun cut at 2000 rpm: 15.8–26.5 kPa.
+- Closed pedal without a fuel cut: a 1963 Corvette Grand Sport on Webers (`kegelman-2017-revs-database`) lifts at −0.73 to −1.23
+  bar at 2365–2594 rpm (12 lifts) and −1.7 to −2.0 at 4000 (one), its driveline's drag included. The 1978 sample is held to it.
 - Exhaust (turbine inlet on turbos, ports on NA): warm idle 296–430 °C at the NA ports; the turbos' lightest loads at
   1000–1300 rpm 340–518 °C near MBT and 593–657 °C on the Ford 1.6 retarded to −10 to −11.5°; under the fuel cut
-  199–266 °C (Honda) and 329–422 °C (Mazda 2.5T); at 12.7–13.2 bar BMEP, 1500 rpm 585–732 °C; at the most flow
+  199–266 °C (Honda) and 329–422 °C (Mazda 2.5T); at 12–14 bar BMEP, 1500 rpm 585–732 °C and 2500 rpm 684–811; at the most flow
   828–954 °C.
 - Full-load λ: road turbos 0.91–1.01, NA 0.73–1.06 (ours 0.88).
 

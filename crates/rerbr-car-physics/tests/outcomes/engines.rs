@@ -1,5 +1,6 @@
 //! What the engine model makes of its four samples (`rbr_engine::samples`): how much a pedal gives, how it comes back
 //! after a lift, and its pressures, braking and heat beside road engines'.
+use rbr_engine::class::Idle;
 use rbr_engine::engine::{step, Out, Spec, State, Step, RPM};
 use rbr_engine::gas::{AFR, LAMBDA, LHV};
 use rbr_engine::realistic::Realistic;
@@ -49,6 +50,39 @@ fn spool(spec: &Spec, rpm: f64) -> f64 {
     steps.map_or(f64::NAN, |i| i as f64 * calibrate::DT)
 }
 
+/// What a C3 R5's log shows of its turbo alone (`feup-2020-citroen-c3-r5-dynamics`, figs. 42 and 43), driven again: the
+/// share of its full speed it keeps 0.5 and 1 s after anti-lag is switched off with the plate a sixth open; and the
+/// seconds from 43 to 92 % of it on an open plate, the engine running up from 3000 rpm as logged.
+fn turbo_alone(spec: &Spec) -> ([f64; 2], f64) {
+    let mut spec = spec.clone();
+    spec.class.anti_lag = false;
+    let (mut s, _) = calibrate::wot(&spec, 4300.0);
+    let full = s.omega_t;
+    let left = [0.5, 0.5].map(|more| {
+        calibrate::settle(&spec, &mut s, 4000.0, 0.16, more);
+        s.omega_t / full
+    });
+    let mut s = calibrate::part(&spec, 3000.0, 0.16).0;
+    (s.omega_t, s.p_im, s.p_boost) = (0.43 * full, 1.055e5, 1.208e5);
+    let steps = (1..=(5.0 / calibrate::DT) as usize).find(|i| {
+        let t = *i as f64 * calibrate::DT;
+        let rpm = (3000.0 + 600.0 * t + 900.0 * t * t).min(5000.0);
+        step(&spec, &mut s, &Step::at(rpm / RPM, 1.0, calibrate::DT));
+        s.omega_t >= 0.92 * full
+    });
+    (left, steps.map_or(f64::NAN, |i| i as f64 * calibrate::DT))
+}
+
+/// The manifold's pressure at `rpm` a second after a lift from full pedal over a quarter of a second, a driver's: bar.
+fn off_the_pedal(spec: &Spec, rpm: f64) -> f64 {
+    let (mut s, _) = calibrate::wot(spec, rpm);
+    for i in 0..(1.0 / calibrate::DT) as usize {
+        let pedal = (1.0 - i as f64 * calibrate::DT / 0.25).max(0.0);
+        step(spec, &mut s, &Step::at(rpm / RPM, pedal, calibrate::DT));
+    }
+    s.p_im / 1e5
+}
+
 /// `spools`: the engine speed at which a turbo first makes boost to wait for.
 fn sample(name: &str, m: &Realistic, spools: Option<u32>) -> Vec<Row> {
     let spec = m.spec();
@@ -67,10 +101,15 @@ fn sample(name: &str, m: &Realistic, spools: Option<u32>) -> Vec<Row> {
         let what = format!("{name}: share of the full torque with 0.2; 0.4; 0.6 of the pedal at {rpm} rpm");
         row(what, bench::shares(m, f64::from(rpm), [0.2, 0.4, 0.6]))
     };
+    // Without a fuel cut a shut pedal still burns some, and the one engine measured so lifts no lower than 2365 rpm.
+    let slow = if spec.class.idle == Idle::Stop { 2500 } else { 2000 };
     let mut rows = vec![
         share(2500),
         share(5000),
-        is("bar with the pedal shut at 2000; 4000 rpm".into(), &[coasting(spec, 2000.0), coasting(spec, 4000.0)]),
+        is(
+            format!("bar with the pedal shut at {slow}; 4000 rpm"),
+            &[coasting(spec, slow.into()), coasting(spec, 4000.0)],
+        ),
         is("bar with the pedal shut at 5000 rpm".into(), &[coasting(spec, 5000.0)]),
         is(
             "kPa in the manifold idling; pulling nothing at 2500 rpm".into(),
@@ -83,15 +122,22 @@ fn sample(name: &str, m: &Realistic, spools: Option<u32>) -> Vec<Row> {
         let lifted = bench::lifted(m, 5000.0);
         let lost = [0.4, 2.0, 8.0].map(|seconds| bench::pickup(&lifted, 5000.0, seconds).0);
         let celsius = |s: State| s.t_em - 273.15;
-        let laden = pedal_where(|x| bar(spec, calibrate::part(spec, 1500.0, x).1.torque) - 13.0);
+        let (left, up) = turbo_alone(spec);
+        let laden = pedal_where(|x| bar(spec, calibrate::part(spec, 2500.0, x).1.torque) - 13.0);
         rows.extend([
             is("N m lost opening the pedal to 0.4 in 0.4; 2; 8 s after a lift at 5000 rpm".into(), &lost),
             is(format!("s from 5 bar to 90 % of the full torque at {rpm} rpm"), &[spool(spec, rpm.into())]),
+            is("share of the turbo's speed left 0.5; 1 s after anti-lag is switched off".into(), &left),
+            is("s flat out from 3000 rpm for the turbo to go from 43 to 92 % of its speed".into(), &[up]),
+            is(
+                "bar in the manifold 1 s after a lift at 4000; 5000 rpm".into(),
+                &[off_the_pedal(spec, 4000.0), off_the_pedal(spec, 5000.0)],
+            ),
             is(
                 "C in the exhaust idling; at the most power".into(),
                 &[celsius(calibrate::part(spec, spec.rpm_idle, 0.0).0), celsius(hot)],
             ),
-            is("C in the exhaust at 13 bar at 1500 rpm".into(), &[celsius(calibrate::part(spec, 1500.0, laden).0)]),
+            is("C in the exhaust at 13 bar at 2500 rpm".into(), &[celsius(calibrate::part(spec, 2500.0, laden).0)]),
             is("bar at 1500 rpm with 100 kPa in the manifold".into(), &[at(1500.0, 100.0)]),
             is(
                 "torque at 2500 rpm with 50 kPa in the manifold over 100 kPa's".into(),
@@ -117,7 +163,7 @@ fn sample(name: &str, m: &Realistic, spools: Option<u32>) -> Vec<Row> {
 pub fn measure() -> Vec<Row> {
     let names = [
         ("na", "a 2012 1.6 engine", None),
-        ("turbo", "a 2023 1.6 turbo engine", Some(2000)),
+        ("turbo", "a 2023 1.6 turbo engine", Some(3000)),
         ("old", "a 1978 2.0 engine", None),
         ("cable_turbo", "a 1993 2.0 turbo engine", Some(3000)),
     ];

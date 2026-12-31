@@ -84,17 +84,17 @@ pub const START_RIM: f64 = 0.5;
 pub const START_BODY: f64 = 1.0;
 
 /// The anti-lag map, a guess (`notes/engine-model.md`). Keep full air on a partial lift. On pickup, release the extra
-/// opening and cuts first, then the spark limit as the driver asks for more load. A C3 R5's
-/// stage log (`feup-2020-citroen-c3-r5-dynamics`) holds the plate at 0.15 to 0.20 of its area off the pedal, for over
-/// 3 s, with 1.2 to 1.6 bar of boost before it. Tuners take 25 to 50° off the timing and cut up to about 40 % of the
-/// fuel (`link-retard-table`, `hpa-als-forum`).
+/// opening and cuts first, then the spark limit as the driver asks for more load. A C3 R5's log from a tarmac test
+/// road, read off a plot (`feup-2020-citroen-c3-r5-dynamics`), holds the plate at 33 to 38° off the pedal, 0.15 to 0.20
+/// of its area, with 1.2 to 1.5 bar of boost before it, and takes 35 to 39° off the timing. Tuners take 25 to 50° off
+/// and cut up to about 40 % of the fuel (`link-retard-table`, `hpa-als-forum`).
 const ALS_AIR_END: f64 = 0.12;
 const ALS_SPARK_FADE: f64 = 0.20;
 pub const ALS_ARM: f64 = 0.45;
 pub const ALS_LIFT: f64 = 0.1;
 pub const ALS_REARM: f64 = 0.3;
 pub const ALS_TIMEOUT: f64 = 3.0;
-pub const ALS_AREA: f64 = 0.2;
+pub const ALS_AREA: f64 = 0.165;
 pub const ALS_RETARD: f64 = 60.0;
 pub const ALS_TRIM: f64 = 0.2;
 pub const ALS_CUT: f64 = 0.3;
@@ -148,7 +148,7 @@ pub fn etb(position: f64, target: f64, dt: f64) -> f64 {
 /// the plate at 80 % of the pedal, the rest of the plate over the last fifth. Fitted through the model's steady torque
 /// to the 2017-21 World Rally Cars' pedal map, whose share of the range from the shut to the open throttle is 0.31 /
 /// 0.49 / 0.67 / 0.81 / 0.92 at 30 to 70 % (the WRC's telemetry, 17 rallies: `notes/engine-model.md`, Throttle); a 1:1
-/// plate gave 0.49 / 0.71 / 0.86 / 0.96 / 0.99. No other class is measured.
+/// plate gave 0.49 / 0.71 / 0.86 / 0.96 / 0.99.
 pub fn dbw_plate(pedal: f64) -> f64 {
     if pedal <= 0.2 {
         pedal

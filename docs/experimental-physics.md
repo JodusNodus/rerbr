@@ -159,6 +159,20 @@ Knowing the tyre, load, surface, temperature and speed makes a comparison much m
 
 ## Recent changes
 
+### Physical 0.1.70
+
+Turbo engines breathe closer to measured ones between idle and full throttle, and their turbos are as heavy as the one in
+a logged Citroën C3 R5. All our turbo cars wait about a tenth longer for full boost once it is gone, so keep the revs up in
+hairpins. A short lift with anti-lag costs the Fabia R5 evo no more than before.
+
+In the Fabia and other Rally2, R5 and 2011-on World Rally Cars the intercooler cools the air as it does on that Citroën, so
+the same pull takes less boost. At 5000 rpm in third, half pedal pulls about 6% less. That leaves more travel to
+work with. Cars with anti-lag and an electronic throttle no longer dump their boost when you lift.
+
+Full throttle keeps its curve on all our cars, but for 3% at 2250 rpm on the Fabia. Cars without a turbo are the same.
+[Boost](../notes/engine-model.md#boost-against-a-c3-r5s-log) and [anti-lag](../notes/engine-model.md#anti-lag-and-the-turbo-against-the-same-log)
+beside the Citroën's log
+
 ### Physical 0.1.69
 
 The Lancia 037 pulls much harder in the first half of the pedal. At 4000 rpm 20% pedal gives about three quarters

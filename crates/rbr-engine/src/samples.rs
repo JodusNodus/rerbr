@@ -48,20 +48,27 @@ pub fn na() -> Params {
     params("sample_na", "Group R2", 2012, &knots, 190.0, 8200.0, 1000.0, 0.30, false, 0.0004, 0.00199, 0.5, 0.14)
 }
 
-/// A Rally2: 1.6 L turbo, DBW, anti-lag, 32 mm restrictor (Fiesta Rally2 magnitudes).
+/// A Rally2: 1.6 L turbo, DBW, anti-lag, 32 mm restrictor (Fiesta Rally2 magnitudes). The torque is a Fabia R5 evo's:
+/// 425 N m to 4750 rpm and 212 kW beyond are the maker's, the rise below 3500 a guess.
 pub fn turbo() -> Params {
     let knots = [
-        (0.0, 0.45),
-        (1000.0, 0.55),
-        (2500.0, 0.82),
-        (3200.0, 0.92),
-        (4000.0, 0.98),
-        (4400.0, 1.0),
-        (5500.0, 0.8),
-        (6500.0, 0.66),
-        (7500.0, 0.55),
+        (1000.0, 0.212),
+        (1500.0, 0.294),
+        (2000.0, 0.435),
+        (2500.0, 0.647),
+        (3000.0, 0.859),
+        (3500.0, 0.965),
+        (4000.0, 0.993),
+        (4500.0, 1.0),
+        (4750.0, 1.0),
+        (5000.0, 0.953),
+        (5500.0, 0.866),
+        (6000.0, 0.788),
+        (6500.0, 0.715),
+        (7000.0, 0.642),
+        (7500.0, 0.572),
     ];
-    params("sample_turbo", "Rally 2", 2023, &knots, 460.0, 7500.0, 1200.0, 0.25, true, 0.0004, 0.00174, 0.35, 0.13)
+    params("sample_turbo", "Rally 2", 2023, &knots, 425.0, 7500.0, 1200.0, 0.25, true, 0.0004, 0.00174, 0.35, 0.13)
 }
 
 /// A Group 4 car of 1978: 2.0 L NA, cable, a carburettor choke per cylinder, a fixed idle stop (Fiat 131 magnitudes).

@@ -400,10 +400,10 @@ The last column is an independent test at fixed pressure (`crates/rerbr-car-phys
 kPa MAP four of the five naturally aspirated engines are close to the [EPA road
 range](engine-model.md#against-measured-engines) of 7.8–9.3 bar. The Escort is lower. Exclude the 037 from that
 comparison because the curve includes blower work and boost while the air path does not. At 100 kPa the three turbos
-all exceed the road range of 7.6–9.3 bar. Their
-50/100 kPa torque ratios (Sierra 39%, 205 36%, Fabia 41%) are within the road range of 27–42%.
-Check absolute torque per unit air before reshaping a pedal curve. The road data alone cannot
-set a rally engine's efficiency or cylinder filling.
+all exceed the road range of 7.6–9.3 bar, which [phased cams](engine-model.md#against-measured-engines) lower; since 0.1.70 the
+Sierra and 205 give 12.3 bar and the Fabia 13.3 against a rally balance of 10–13. Their
+50/100 kPa torque ratios (Sierra 39%, 205 36%, Fabia 40%) are within the road range of 27–42%.
+Check absolute torque per unit air before reshaping a pedal curve.
 
 ## What supplies the torque after a lift
 
@@ -662,26 +662,15 @@ over 10 N·m. The last column requires a change under 1 N·m at full pedal at th
 
 | Trial on 102 imports | Largest input change (N·m) | Cars at 30% | At full | At 30% with full nearly unchanged |
 | --- | ---: | ---: | ---: | ---: |
-| Shift every interior point by −0.01 or +0.01 rpm | 0.0144 or less | 8 | 1 | 8 |
-| Split each segment at its midpoint | <0.00002 | 11 | 6 | 6 |
-| Keep through the first point at or above the limit | 0 | 31 | 5 | 27 |
+| Shift every interior point by −0.01 or +0.01 rpm | 0.0144 or less | 0 | 0 | 0 |
+| Split each segment at its midpoint | <0.00002 | 9 | 8 | 4 |
+| Keep through the first point at or above the limit | 0 | 30 | 12 | 26 |
 
-On the nine ReRBR cars (106 speed pairs), either shift changed output by under 0.003 N·m at
-both pedals. Even the largest effects of splitting and trimming were only 1.16 and 1.21 N·m.
-The Fabia retained 1 or 14 exact knot speeds on the fitting grid depending on shift direction,
-yet its fitted turbine area barely moved. Counting missing knots alone overstates the problem.
-
-Two controls on the [calibration](../crates/rbr-engine/src/calibrate.rs) at 3000 rpm and 30% pedal
-separate different causes. Both used isolated builds with their own caches.
-
-- Fiesta Mk VIII R2, +0.01 rpm. The 250 rpm grid keeps the lower of two points less than 1 rpm
-  apart. A retained point can lose exact knot membership. In `size_turbine` alone, accept a knot
-  within 1 rpm instead. The fitted area then stays at 246 mm² and the change from 115.9 to 168.1 N·m
-  falls below 0.001 N·m. Changing only `hold_off_boost` leaves the jump intact.
-- Audi quattro A1, −0.01 rpm. Neither change, even together, prevents the shift from 92.2 to 134.1 N·m.
-  Moving **only** the knot exactly at idle just below it reproduces the shift and the change in fitted
-  turbine area from 224 to 187 mm². The fit samples from idle up. Full torque moves less than 0.03 N·m.
-  A tolerance on exact membership alone leaves this boundary sensitive.
+A shift moves nothing since 0.1.70 (8 cars before it, up to 52 N·m). Every knot now stands on the
+[calibration's](../crates/rbr-engine/src/calibrate.rs) grid whatever its rounding, and a knot within
+1 rpm of idle counts as the one at idle. Splitting still weighs a segment more in the turbine's fit,
+and trimming takes speeds out of it. On the nine ReRBR cars at 30% that is 14 N·m on the Fabia at
+3000 rpm (213 to 227), where its table's rise is a guess, 5 on the Sierra and 2 or less on the others.
 
 ## Mechanical throttles
 
@@ -1137,9 +1126,8 @@ Files share roads and drivers. The lightest bin is too small to settle the 10% t
 3. For each car establish the fitted throttle count, effective area and linkage or ECU mode. A sweep on
    load with pedal, plate, rpm, MAP, boost and torque together would distinguish errors in each step.
    Include 1500–3500 rpm. The [EPA pressure comparison](engine-model.md#against-measured-engines)
-   flags excessive torque per unit pressure on road-turbo evidence. On the Physical Fiesta Rally2 at
-   2500 rpm and 100 kPa the bench gives 14.0 bar mean effective pressure against 7.6–9.3
-   on road turbos. It cannot by itself establish the right value for a rally engine.
+   puts a restricted rally turbo at 10–13 bar mean effective pressure at 2500 rpm and 100 kPa by a balance.
+   The Fabia R5 evo gives 13.3 since 0.1.70. A bench point would replace the balance.
 
 ## Reproduce
 
