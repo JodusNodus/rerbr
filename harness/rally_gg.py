@@ -40,6 +40,10 @@ How far the telemetry can be trusted (it states no licence and is not in git):
   or 5 s, and some of 2018 are numbered one stage off.
 - 1 s windows blend slips, so a level against slip takes 0.1 s samples. A bin's p95 is a lower bound of the grip: the
   drivers need not be at the limit in it.
+
+Between cornering and braking (40-60 degrees) the p95 of the whole g is 0.87-1.01 of the one in pure cornering:
+Catalunya 2022 0.87-0.89, Portugal 0.89-0.92, Finland 0.95-0.99, Ypres 0.96-1.01, Croatia 0.97
+(~/rerbr-dev/hunt-analysis/scripts/gg_shape.py; 72-115 drives each). That is the least the limit can be.
 """
 import argparse
 import bisect

@@ -46,7 +46,8 @@ use crate::tread;
 /// and ice take tarmac's, a guess: VTI 748A's model with no texture term stays near the hard surface's and CRREL's has
 /// one figure for main roads and ice (`richmond-1995-crrel`), but old road tyres on ice at 8 km/h measured 0.018-0.041
 /// (`crrel-1983-ice-allseason`). WRC cars on gravel at speed lose 0.04-0.05 g more than on tarmac (live telemetry,
-/// `harness/rally_wot.py`), these with the ground's bumps a half to three quarters of it.
+/// `harness/rally_wot.py`, 130-180 km/h flat out), against 0.008 between these two: more wheel slip, a gravel car's
+/// guards and its second spare are in the measured figure too.
 pub const ROLLING_RESISTANCE: [f32; 7] = [0.0095, 0.018, 0.0095, 0.015, 0.02, 0.0095, 0.05];
 
 /// The speed term of the rolling resistance per material class, per (m/s)²: `f = f0 + f2 v²` (the form of SAE J2452's

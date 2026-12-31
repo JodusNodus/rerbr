@@ -32,7 +32,8 @@ fn settled_on(grip: f32, wetness: f32, load: f32, speed: f32, degrees: f32, brak
 }
 
 /// Xia, Lu & Tong (SAE 2020-01-0896), 4.8 kN, 60 km/h, end of the braking sweeps.
-/// Measured |Fy/Fx| bands, read off its figures 3 to 5.
+/// Measured |Fy/Fx| bands, read off its figures 3 to 5. The paper does not say which side of its plots brakes: the
+/// negative one is taken (peak 5.4 kN, 5.65 on the other, where the side force falls up to 0.06 more).
 #[test]
 fn braking_in_a_turn_opposes_the_slide_in_both_directions() {
     for (degrees, band) in [(2.0, 0.10..=0.13), (5.0, 0.25..=0.31), (8.0, 0.42..=0.48)] {
