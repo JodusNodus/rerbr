@@ -153,7 +153,7 @@ fn section(out: &mut String, bank: &mut TextureZip, name: &str, m: &Material, gr
 }
 
 /// `(SpecularColor, SpecularPower)` of a prop with a specular map: the maps hold the intensity, the shader's own
-/// constants are not on disk.
+/// constants are not on disk. By eye: at 1.0 and 16 DiRT Rally's painted cars read white in the sun.
 const HIGHLIGHT: (f32, f32) = (0.5, 40.);
 
 /// A prop or tree's mesh in its own space, written once as a model (a `.x`) and drawn by its placements. The

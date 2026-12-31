@@ -8,8 +8,8 @@ use crate::route;
 
 /// The Pikes Peak routes offered: sections 1 and 2 (routes 2 and 4). Route 0 (the full climb) converts, route 6
 /// (section 3) is refused by the import, for the same reason: 45 driveline points (112 m, 13.6 km up the climb) have no
-/// road collision, only a surface 4 m below facing down, so a car sinks through it (autopilot drive of route 0,
-/// 2026-11-27). All three areas alike. Offer them when the import reads that stretch.
+/// road collision, only a surface 4 m below facing down, so a car sinks through it (an autopilot's drive of route 0).
+/// All three areas alike. Offer them when the import reads that stretch.
 const PIKES_PEAK_OFFERED: [u32; 2] = [2, 4];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -5,12 +5,13 @@
 //! triangle is 4 bytes: its first vertex in 10 bits, a sheet (3 bits, unused here) and the code's slot (3 bits), then
 //! the second and third vertex as offsets from the first. Layout as Ego Engine Modding's `Formats/TrackQuadTree` reads
 //! DiRT Showdown's (cited in `notes/references/README.md`); on the install, every cell's triangles decode within its
-//! vertices and the gate centres lie on them (`notes/dirt-rally.md`).
+//! vertices and the gate centres lie on them.
 //!
 //! DiRT Rally 2.0 keeps the header, the codes (`GHD+`), the triangle record and its slot, and the counts (positive
 //! now), but a `VCQT` block (version 1, the box as origin and size) sits at 96 and the vertices start at 144: 16 bytes
 //! each, little endian `f32` x and z as fractions of the box, `f32` y absolute, a pad word. The cell says which it is
-//! (`VCQT` at 96); on the Greece area every cell's triangles decode within its vertices. Positions are in DiRT Rally's frame.
+//! (`VCQT` at 96); in all 172 routes every cell's triangles decode within its vertices, and all 111,689 gates lie on them
+//! within 0.5 m. Positions are in DiRT Rally's frame.
 use rbr_formats::le;
 
 use crate::install::Route;
@@ -92,7 +93,8 @@ pub fn cell(b: &[u8]) -> Result<Vec<Face>, String> {
 }
 
 /// Every collision triangle of the route, once. A triangle crossing cells is stored in each, quantised over each
-/// box (up to 21 copies, a millimetre apart); copies with the same corners to the centimetre are dropped.
+/// box (up to 21 copies, a millimetre apart); copies with the same corners to the centimetre are dropped, as a node of
+/// nothing but copies has no halves to split into (`rbr_btb::col`).
 pub fn read(route: &Route) -> Result<Vec<Face>, String> {
     let bytes = route.read("track.jpk")?;
     let mut faces = Vec::new();

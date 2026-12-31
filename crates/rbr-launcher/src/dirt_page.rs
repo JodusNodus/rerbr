@@ -19,7 +19,7 @@ use crate::kit;
 use crate::theme::*;
 use crate::Form;
 
-/// What a converted stage takes on disk, GB: its textures are 0.4 to 0.75 and the rest 0.1 or so (`notes/dirt-rally.md`).
+/// What a converted stage takes on disk, GB: its textures are 0.4 to 0.75 and the rest 0.1 or so.
 const GB_PER_STAGE: f64 = 0.6;
 
 /// The routes of a folder the player chose.

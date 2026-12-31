@@ -23,7 +23,8 @@ use std::sync::Arc;
 
 /// Texels the rasterised coverage is grown past its triangles: the filter reads across an island's border.
 const GROW: usize = 3;
-/// The share of the colour map's hue the diffuse keeps.
+/// The share of the colour map's hue the diffuse keeps, by eye against the Steam store's pictures (app 310560): a map's
+/// tints (pink on one section's roads, blue on another's rock) go beyond the ground's own colour.
 const TINT: f32 = 0.3;
 /// The layers in the order the shader sums them.
 const LAYERS: [&str; 4] = ["TDiffuseSpecMap1", "TDiffuseSpecMap2", "TDiffuseSpecMap3", "TDiffuseSpecMap4"];
@@ -143,7 +144,7 @@ fn plan(m: &Material, node: &str) -> Option<Plan> {
     let magic = if colour.is_some() { 2. } else { 1. };
     // The road shader's blend (read from its DXBC): the height maps lie at their layer's coordinates, so they ride in the
     // layers' alpha (a layer's offset rides along: the blended texture is rolled by it). Other terrain shaders keep the
-    // plain weights.
+    // plain weights, as their blend (`DetailBlendPower`) is unread: Turini's snow meets its rock in straight edges.
     let blend = (m.shader == "terrain_road.fx" && present.starts_with(&[0, 1, 2]))
         .then(|| {
             let scale = *m.constants.get("DetailBlendScale")?.first()?;
@@ -361,7 +362,7 @@ fn resized(pixels: &[u8], from: (usize, usize), to: (usize, usize)) -> Vec<u8> {
 
 /// The macro colour times the lightmap at the larger of their sizes (and whether there is a colour map). A lightmap's colour
 /// is its own sky tint and sun; the renderer lights the ground, so it is divided by its bright texels' mean (the
-/// lightmap's white) and only its darkening is kept.
+/// lightmap's white) and only its darkening is kept, 0.8 of it by eye.
 fn diffuse(
     lightmap: Option<(usize, usize, Vec<u8>)>,
     colour: Option<(usize, usize, Vec<u8>)>,
@@ -452,8 +453,7 @@ fn finish_diffuse((size, mut image, tinted): (usize, Vec<f32>, bool), atlas: &Co
         // the covered texels' mean is the renderer's neutral, and the stored value half the multiplier (`magic` doubles it).
         for p in image.chunks_exact_mut(3) {
             (0..3).for_each(|k| p[k] = p[k] / mean[k].max(0.02) * 0.5);
-            // Its hue is half taken: a map's tints (pink on one section's roads, blue on another's rock) go beyond
-            // the ground's own colour, its light and dark are kept.
+            // Only a share of its hue is taken ([`TINT`]); its light and dark are kept.
             let grey = 0.3 * p[0] + 0.59 * p[1] + 0.11 * p[2];
             (0..3).for_each(|k| p[k] = (grey + (p[k] - grey) * hue).clamp(0., 1.));
         }

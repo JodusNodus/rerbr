@@ -150,8 +150,8 @@ impl Texture {
         rbr_image::encode(false, self.width, self.height, rgba)
     }
 
-    /// A specular map (`TSpecularMap`: red the intensity) as a grey `.dds`, which the renderer's highlight takes
-    /// per channel.
+    /// A specular map (`TSpecularMap`) as a grey `.dds`, which the renderer's highlight takes per channel. Red is taken
+    /// for the intensity, a guess (rock 4 to 15 of 255, a painted car 90; its green is 120 to 216).
     pub fn specular_dds(&self) -> Vec<u8> {
         let mut rgba = self.rgba();
         rgba.chunks_exact_mut(4).for_each(|p| (p[1], p[2], p[3]) = (p[0], p[0], 255));
