@@ -12,7 +12,8 @@
 //! geometry too (`notes/formats.md` "Stage geometry"), so a renderer takes positions as they are. The `.xform`
 //! matrices place a mesh with `p * M` (row vectors); the effects light with the normal taken the same way
 //! ([`place_point`], [`place_normal`]). The driveline, written in the physics frame (z up), becomes `(x, z, y)`;
-//! `spawn.ini` is already in the scene frame. `notes/btb.md` "Drawing" has the evidence.
+//! `spawn.ini` is already in the scene frame. Pirttikulma shows it: its driveline's ends then lie inside the box of its
+//! placements, with the road under them, and the spawn 610 m on along the line's tangent.
 //!
 //! # Effects
 //!
@@ -145,10 +146,11 @@ pub struct Material {
     /// set 2's u is 0 at the shore and 1 in open water ([`Mesh::uvs`]). Zeros are still water.
     pub water: Option<[f32; 2]>,
     /// ReRBR's `ReRbrOneSided=1`: the faces are not seen from behind (a converted stage's mesh with a second copy of its
-    /// faces for the other side). The plugin draws both sides.
+    /// faces for the other side: drawn from both sides, the wrong copy's light shows). The plugin draws both sides.
     pub one_sided: bool,
     /// ReRBR's `ReRbrMeasured=1`: the textures hold the surfaces' real reflectance (a physically lit game's), and are not
-    /// eased as those painted for a dim baked light are.
+    /// eased as those painted for a dim baked light are (a grey road line, 0.31, would come out darker than its road,
+    /// 0.22).
     pub measured: bool,
     /// ReRBR's `ReRbrGrass`: what the stage's grass ([`Scene::grass`]) does on this material (converted stages).
     pub grass: Grass,
@@ -239,7 +241,8 @@ pub struct Mesh {
     pub blend: Vec<f32>,
     /// Triangle list.
     pub indices: Vec<u32>,
-    /// Index into [`Scene::materials`]; `None` when the mesh's material has no `materials.ini` section.
+    /// Index into [`Scene::materials`]; `None` when the mesh's material has no `materials.ini` section (139 meshes of a
+    /// 72-folder install: Cauterets' `vieuxpylone`, one of La Serra).
     pub material: Option<usize>,
 }
 
@@ -526,8 +529,8 @@ impl Textures {
     }
 }
 
-/// The strength of a `ReRbrSheen` that gives none: what the Assetto Corsa import wrote before the key carried it, its
-/// sheen calibrated against AC's own renders on its dark road textures (`notes/assetto.md`, 2026-11-19).
+/// The strength of a `ReRbrSheen` that gives none, as stages of an older Assetto Corsa import do: they keep the look they
+/// were made with, a sheen calibrated against AC's own renders on its dark road textures.
 pub const LEGACY_SHEEN_STRENGTH: f32 = 0.1;
 
 /// `ReRbrSheen`'s `[roughness, strength]` ([`Material::sheen`]): a roughness over 0, a strength 0 to 1.

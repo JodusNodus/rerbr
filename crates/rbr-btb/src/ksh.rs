@@ -1,5 +1,6 @@
 //! The `CACHE/ksh.ksh` collision meshes the RSF plugin `rbr_rx.dll` writes (`WriteKSH` 0x1001dee0), which become the
-//! `(3, 0x16)` chunk of `trk.trk`. Rules and their evidence: `notes/btb.md` "Collision meshes (ksh)".
+//! `(3, 0x16)` chunk of `trk.trk`. Every plugin cache of an install is rebuilt byte for byte but for the placements' keys
+//! (`tests/ksh.rs`; 45,294 placements).
 //!
 //! One mesh per `objectlist.ini` object with `CollisionModel` 1 or 2: the name `.ksh`, six flag bytes (the first is
 //! `CollisionModel == 1`), a zero `u32`, eight box corners, twelve triangles, then one placement per clone (the
@@ -34,7 +35,8 @@ const FACES: [[u32; 3]; 12] = [
 /// The `ksh.ksh` bytes and their mesh count (`CollisionModel` 1 or 2 objects), for [`crate::classic::trk`].
 ///
 /// The first word of each placement is the address of its matrix in the plugin's heap, different on every run: it is
-/// written as 0 here (the game keeps no use of it, and no byte of the file depends on it).
+/// written as 0 here. No other byte depends on it, and nothing reads it: a key names a handle of the `.lbs`'s `(1, 6)`
+/// records, which a BTB `.lbs` lacks.
 pub fn build(track: &Track, d3dx: D3dx) -> Result<(u32, Vec<u8>), String> {
     let objects = track.objects()?;
     let mut zip = None;
@@ -101,7 +103,7 @@ fn mesh_corners(name: &str, bytes: &[u8]) -> Result<[[f32; 3]; 8], String> {
 }
 
 /// A position as `D3DXLoadMeshFromX` returns it: one unit of the bit pattern below the file's value (towards zero),
-/// zero kept (`notes/btb.md`).
+/// zero kept ([`crate::col::shift_input`]). Unchecked under Wine: its one cache has no box taken from a mesh.
 fn d3dx_load(v: f32) -> f32 {
     if v == 0.0 {
         v
