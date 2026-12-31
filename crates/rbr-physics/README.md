@@ -1,9 +1,8 @@
 # rbr-physics
 
-Bit-exact ports of the 1.02 physics functions, plus NGP 7.4.778's own (precision: `src/fpu.rs`). Behaviour, precision
-and porting rules: [notes/physics.md](../../notes/physics.md). Checks against the recordings:
-[notes/verification.md](../../notes/verification.md). The step in physics terms and where each quantity lives:
-[docs/physics-map.md](../../docs/physics-map.md).
+Bit-exact ports of the 1.02 physics functions, with NGP 7.4.778's own. The step in order, where each quantity is, the float
+rules, the porting rules and the store seam: [notes/physics.md](../../notes/physics.md). NGP's side:
+[notes/ngp.md](../../notes/ngp.md). What checks it: [notes/verification.md](../../notes/verification.md).
 
 ## Code style
 
@@ -21,39 +20,27 @@ decompile. [`tyre/heat_transfer.rs`](src/tyre/heat_transfer.rs) is the reference
 - Constants are plain literals or `std` constants (`TAU`, `293.14`, `0.78_f32 as f64`), not bit patterns, where the
   value is exactly the same.
 - Exactness first: every kept computation keeps its operation order and rounding (`fpu` helpers for the x87 chains,
-  comments for unordered compares like `maxss`). A rename never changes a result; the recorded drives prove it.
+  comments for unordered compares like `maxss`).
 
-## Modules
+## The original's classes by module
 
-Raw offsets live only in each module's layout code. Tests are in `tests/`.
+| Module | Ports |
+| --- | --- |
+| `vcu` | CVehicleControlUnit |
+| `spring_damper` | CSpringDamper, E48 |
+| `tyre` | CTyre and the CScratch step |
+| `wheel` | CWheel, E51Wheel |
+| `car_body` | CCar, CCarBody, damage, lights, aero |
+| `engine_driveline` | CDrive, drive line, CEngine, E39-E43 |
+| `rigid_body` | CSolid, E47 |
+| `entities` | CEntity, frames, CGround, CHingedRigidBody |
+| `physics_core` | CPhysics step, detectors, mounted bodies, passenger, E45/E46 |
+| `collision` (in `rbr-world`) | E33 bodies, E34 brake walls, E36-E38 |
+| `ntweak` (in `rbr-world`) | the walk that applies a `.lsp` file's keys |
 
-| Module | Ports | Layout |
-| --- | --- | --- |
-| `vcu` | CVehicleControlUnit | `layout.rs` |
-| `spring_damper` | CSpringDamper, E48 | `layout.rs` |
-| `tyre` | CTyre and the CScratch step | `layout/` |
-| `wheel` | CWheel, E51Wheel | `layout/` |
-| `car_body` | CCar, CCarBody, damage, lights, aero | `layout/` |
-| `engine_driveline` | CDrive, drive line, CEngine, E39-E43 | `layout/` |
-| `rigid_body` | CSolid, E47 | `layout/` |
-| `collision` | E33 bodies, E34 brake walls, E36-E38 | `layout/` |
-| `entities` | CEntity, frames, CGround, CHingedRigidBody | `layout/` |
-| `physics_core` | CPhysics step, detectors, mounted bodies, passenger, E45/E46 | `layout/` |
-| `ngp` | NGP.dll's own functions | - |
-| `load`, `ntweak` | car definitions and setups from `.lsp`, the NTweak apply walk | `layout/`, `ntweak/layout.rs` |
-| `stage` | the stage's physics world from `.col` and `.mat` | `layout/` |
-| `math`, `fpu` | rsqrt/rcp tables (`data/`), ftol, quaternions, x87 rounding | - |
-| `mem`, `snapshot`, `store` | game memory, snapshot reader, the storage seam | `store/layout.rs` |
-
-The per-module READMEs (port plans, working names, open questions) were removed; comments that cite them say
-`<module>/README.md` (git 9c28c0b8), readable with `git show 9c28c0b8:rust/rbr-physics/src/<module>/README.md`.
-
+`math` and `fpu` are in `rbr-math`; `mem`, the stage and the storage's foundation in `rbr-world`. This crate names them again.
 
 ## ports.csv
 
 One row per ported function: `addr,module,rust_item`. Add the row in the commit that adds the port and keep rows
-sorted by address. `tests/ports_manifest.rs` checks that each module and item exists.
-
-## Related crates
-
-- `crates/rbr-standalone`: runs the pure Rust step against a recording (`--boot`).
+sorted by address. `tests/ports_manifest.rs` checks that each module and item exists, in this crate, `rbr-math` or `rbr-world`.
