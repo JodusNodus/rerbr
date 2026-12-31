@@ -1,6 +1,15 @@
 """The physical car's tyre temperatures against a real GT86's: its track logs driven by `gt86_replay.py`, the model's skin
 against the infrared readings of the tread, its carcass against the gas temperature the tyre pressure gives.
-What is found: notes/gt86-replay.md, "Tyre heat".
+
+What it gives on 27 drives of ten minutes or more, 13 of them from cold tyres, session means after five minutes:
+
+- Real surface 72-76 °C. Our tread, which grip, wear and the HUD read, 57-70. Our skin, which nothing reads, 32-35: the road
+  takes its heat too easily and the tread gives it too little (`gt86_trials.py weather`).
+- Real gas 60-69 °C on the cold starts, our carcass 52-64. The rises of tread and carcass over 9.5 minutes stay within 6 K of
+  the real ones, and the absolute pressure rises by 10 %.
+- A real lap's cornering stays within 2 % from 50 to 100 °C of surface (387 laps) and is 2-3 % less at 40-50 (8 laps). Ours
+  takes up to 3 % at 90-100 °C.
+- These are track tyres: the warm-up and the width of the window carry over as mechanisms, a rally tyre's temperatures do not.
 
     cargo build --release -p rerbr-car-physics --example replay
     python3 harness/gt86_heat.py                            # needs numpy and duckdb
@@ -16,7 +25,7 @@ import gt86_replay as gt86
 
 WHEELS = gt86.WHEELS
 ATMOSPHERE_BAR = 1.01325
-# The pressure sensor at speed v reads 1 / (1 + KAPPA v^2) of the gas's (the logs' docs/tire_model.md 2.2a': 3 % at 200 km/h).
+# The pressure sensor at speed v reads 1 / (1 + KAPPA v^2) of the gas's (the logs' project, its tyre model's 2.2a': 3 % at 200 km/h).
 KAPPA = 0.03 / (200 / 3.6) ** 2
 
 
@@ -34,7 +43,7 @@ def weather(logs, session):
 
 
 def first_refresh(t, pressure, valve, lap):
-    """First live TPMS pair, using the logger's first-lap rule (docs/tire_model.md §1.0a′).
+    """First live TPMS pair, using the logger's first-lap rule (the logs' project, its tyre model's §1.0a′).
     Check the packets before interpolation and speed correction. Neither implies a new reading.
     """
     changed = np.flatnonzero((pressure != pressure[0]) | (valve != valve[0]))

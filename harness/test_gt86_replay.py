@@ -22,7 +22,7 @@ class ReplayTest(unittest.TestCase):
         return log["t"], drive
 
     def test_rack_does_not_turn_too_tightly_at_low_speed(self):
-        # Eight development sessions at 9–10 m/s and 60–110° handwheel, notes/gt86-replay.md.
+        # Eight development sessions at 9–10 m/s and 60–110° handwheel have median ratios of 15.22 to 17.45.
         t, drive = self.circle(14, 9.5, 2, 100)
         steady = t > 10
         self.assertFalse(drive["stopped"][steady].any())

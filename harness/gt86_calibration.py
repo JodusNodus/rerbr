@@ -1,4 +1,11 @@
-"""Estimate GT86 replay inputs without using yaw error (notes/gt86-replay.md).
+"""Estimate three inputs of `gt86_replay.py`'s calibrated car from the logs, without using yaw error.
+
+- Steering: the median effective ratio over 18 sessions before the scored ones (2025-03 to 2025-05) is 15.12, middle half
+  14.87 to 15.56. It includes tyre scrub and steering geometry; no column stiffness or steering delay can be told apart.
+- Lift at 100 km/h: 33 N in front and 63 behind over 14 flying laps at Fuji (odd laps 30/61, even 36/66), from the damper
+  travel of the log `fuji_a_2248.csv` in https://github.com/m3rlin45/libxrk's test data.
+- Gear reports: engine and driven wheels agree a median 0.46 s before the logger names a higher gear (1,677 changes) and
+  0.56 s before a lower one (1,200).
 
     python3 harness/gt86_calibration.py  # NumPy, DuckDB and SciPy
 """

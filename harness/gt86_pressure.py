@@ -1,4 +1,12 @@
-"""Check the throttle and intake separately on the Fuji GT86 log. See notes/part-throttle.md.
+"""Check the throttle and intake separately on the Fuji GT86 log: manifold over barometric pressure from the driver's pedal
+through the physical car's electronic pedal table, and from the plate's own travel.
+
+The log (`fuji_a_2248.csv`, from https://github.com/m3rlin45/libxrk's test data) has pedal, plate, manifold and barometric
+pressure together. At 27.5-42.5 % pedal the mean absolute error is 0.142 from the pedal and 0.008 from the plate at 4500-6000
+rpm (14 runs), 0.198 and 0.013 at 6000-7300 (36 runs): the air flow through a known plate holds, a race car's pedal table
+reads this road car's pressure too low. The bore is Toda Racing's nominal 65 mm for the FA20, tried from 62 to 68. The plate
+sensor's zero is assumed, 15.98 tried from 13 to 19; at 5-25 % pedal that is enough to blur the two apart. It says nothing of
+torque.
 
     cargo build --release -p rerbr-car-physics --example part_load
     python3 harness/gt86_pressure.py [fuji_a_2248.csv]
