@@ -27,7 +27,7 @@ pub const IDLE_RETARD_ROOM: f64 = 15.0;
 pub const IDLE_AIR_HZ: f64 = 0.5;
 pub const IDLE_SPARK_HZ: f64 = 3.0;
 /// The idle air's ceiling, the plate's area at 10 % position (Haltech's DBW idle maximum starts at about 10 %,
-/// hpacademy.com webinar 138).
+/// hpacademy.com webinar 138). At 7 % the Escort Cosworth, Delta HF and Celica ST185 idle on the ceiling.
 pub const IDLE_AIR_MAX_LIFT: f64 = 0.10;
 /// The idle loops run with the pedal closed below idle + 800 rpm (the overrun cut's band, inferred).
 pub const IDLE_BAND: f64 = 800.0;
@@ -99,7 +99,9 @@ const START_HOLD: f64 = 1.0;
 /// to 1.5 bar of boost before it, and takes 35 to 39° off the timing. Tuners take 25 to 50° off and cut up to about 40 %
 /// of the fuel (`link-retard-table`, `hpa-als-forum`). What it is worth: a Fiesta Rally3's engine on the dyno gives 276
 /// N·m with it and 206 without, two seconds into a cycle that opens the throttle fast from 3000 rpm (Urbański, thesis,
-/// Silesian University of Technology 2024, table 27).
+/// Silesian University of Technology 2024, table 27). How it lets go: World Rally Cars show no burst as the pedal leaves
+/// its stop. With the throttle at 8, 14, 25, 43, 70 and 98 % on the way up they pull 0.03, 0.03, 0.11, 0.25, 0.47 and 0.93
+/// of the full pedal's (655 pickups on 17 rallies, WRC telemetry at 10 Hz).
 const ALS_AIR_END: f64 = 0.12;
 const ALS_SPARK_FADE: f64 = 0.20;
 pub const ALS_ARM: f64 = 0.45;
@@ -178,8 +180,9 @@ pub fn etb(position: f64, target: f64, dt: f64) -> f64 {
 /// to the 2017-21 World Rally Cars' pedal map, whose share of the range from the shut to the open throttle is 0.31 /
 /// 0.49 / 0.67 / 0.81 / 0.92 at 30 to 70 % (the WRC's telemetry on 17 rallies over 4000 rpm, by `harness/rally_wot.py
 /// pedal`, its throttle channel taken as the pedal); a plate that follows the pedal gives 0.49 / 0.71 / 0.86 / 0.96 /
-/// 0.99. Its low speeds are a guess. A C3 R5's stage map holds the plate at 34 to 38° up to 45 % pedal, partly its
-/// anti-lag's doing, and has it fully open from about 84 % (`feup-2020-citroen-c3-r5-dynamics`): one car in one mode.
+/// 0.99. Its low speeds are a guess: the telemetry has 32,457 samples under 4000 rpm in 393 drives, but only 14 lie
+/// between a stage's first and last full pull. A C3 R5's stage map holds the plate at 34 to 38° up to 45 % pedal, partly
+/// its anti-lag's doing, and has it fully open from about 84 % (`feup-2020-citroen-c3-r5-dynamics`): one car in one mode.
 pub fn dbw_plate(pedal: f64) -> f64 {
     if pedal <= 0.2 {
         pedal

@@ -2,8 +2,8 @@
 //! wheel, cooled by convection growing with the car's speed (doubled by the vanes of a ventilated disc) and a radiation
 //! term, and the pad's friction a published curve of that temperature. Pure functions and one small state.
 //!
-//! The scale to hold it against: Brembo gives its WRC iron discs 450-550 °C as their best, over 600 as critical on
-//! tarmac (`brembo-wrc-brakes-page`). Without the vanes' share the discs of a Fiesta Rally2 pass 800 °C on a tarmac stage.
+//! The scale to hold it against: Brembo gives its WRC iron discs 450-550 °C as their best and 600 to 700 as critical
+//! (`brembo-wrc-brakes-page`). Without the vanes' share the discs of a Fiesta Rally2 pass 800 °C on a tarmac stage.
 
 /// The discs' temperature at the start, °C: a car at a stage start has come down a liaison section. A guess: a touring
 /// car's discs read 90-130 °C in gentle running and about 200 waiting on the grid after a warm-up lap

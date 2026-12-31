@@ -1,15 +1,14 @@
 //! Engine, clutch, gearbox and wheel spins: the engine through `rbr-engine`'s `Model` (the car's data - curve,
 //! inertia, idle, limit, braking, inlet and shift cut - built into [`rbr_engine::Params`] from the core in
 //! [`Driveline::build`]; [`crate::BuildOptions`] picks the model, `realistic` by default), a stick-slip friction
-//! clutch (capacity from the pedal through the bite curve), the
-//! gear ratios and final drive, the differentials by kind (the
-//! core's `DiffKind`: open locks nothing; locked is rigid; a torque-biasing diff is a slipping clutch of
-//! its power or coast share of half the carrier torque, at least its preload; viscous locks in proportion
-//! to its speed difference; a mapped diff locks up to its scale torque times the largest of its
-//! throttle, brake and speed map values at the current pedals and speed), and brakes from the core's
-//! per-wheel maximum torque. The clutch, differentials and brakes are solved
-//! together in angular impulses (`state/solve.rs`). A lock brings its two outputs to the same speed
-//! within its torque limit, with both brakes available to hold a locked axle.
+//! clutch (capacity from the pedal through the bite curve), the gear ratios and final drive, the differentials by kind
+//! (the core's `DiffKind`: open locks nothing; locked is rigid; a torque-biasing diff is a slipping clutch of its power
+//! or coast share of half the carrier torque, at least its preload; viscous rises with the square root of its speed
+//! difference where the core rates it, else in proportion to it; a mapped diff locks up to its scale torque times the
+//! largest of its throttle, brake and speed map values at the current pedals and speed), and brakes from the core's
+//! per-wheel maximum torque. The clutch, differentials and brakes are solved together in angular impulses
+//! (`state/solve.rs`). A lock brings its two outputs to the same speed within its torque limit, with both brakes
+//! available to hold a locked axle.
 //! Gear shifts are the
 //! control's flags, timed by the core's shift times with the documented defaults where the core lacks them,
 //! and phased: through the latency (the request not yet at the actuator) the old gear drives on; the

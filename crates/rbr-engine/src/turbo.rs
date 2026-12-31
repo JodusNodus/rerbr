@@ -30,7 +30,8 @@ const ETA_C_MIN: f64 = 0.4;
 /// coefficient of 0.55 at Π 2 and η_c 0.75. A GT1548's measured map gives 383 m/s there (Guarda 2020, fig. 2).
 pub const OMEGA_STAR: f64 = 15_000.0;
 /// The turbine's efficiency, turbine and bearings' mechanical losses apart (a guess). Steady maps peak at 0.69 to 0.78
-/// (Guarda 2020; `brunel-2012`), and an engine's pulses average less.
+/// (Guarda 2020; `brunel-2012`), and an engine's pulses average less: a 33 mm wastegated turbine 0.62 where a steady flow
+/// gives 0.78 (Marelli & Capobianco 2011, Energy 36, 459-465, table 1).
 pub const ETA_T: f64 = 0.65;
 /// Shaft inertia, kg·m²: Perge 2017's measured passenger-car rotor with a 52 mm compressor (measured rotors 1.70e-5 and,
 /// a 2.0 L engine's, 2.72e-5, Chung 2016; Chalmers' T45 1.16e-5 and GT1548 5.5e-6 for smaller engines).
@@ -107,7 +108,9 @@ pub const AIM_OPEN_RATIO: f64 = 0.95;
 /// The blow-off valve opens over 0.3–0.4 bar across the throttle and empties the boost pipe in about 0.1 s (inferred). A
 /// car whose control unit moves the throttle and keeps anti-lag has none: a C3 R5's pipe still holds 1.45 to 1.6 bar half
 /// a second after its anti-lag is switched off (`feup-2020-citroen-c3-r5-dynamics`), and its guide names only the boost
-/// limiter's valve (`scribd-citroen-c3-rally2-user-guide-e`).
+/// limiter's valve (`scribd-citroen-c3-rally2-user-guide-e`). No source tells whether a car with a cable throttle and
+/// anti-lag has one. It does here: without it the cable_turbo sample jumps from 26 to 45 % of its torque within 1.5 % of
+/// the pedal.
 pub const BOV_OPEN: f64 = 0.3e5;
 pub const BOV_FULL: f64 = 0.4e5;
 const BOV_EMPTY: f64 = 0.1;

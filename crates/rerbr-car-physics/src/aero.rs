@@ -1,9 +1,9 @@
 //! Aerodynamics from the core's `Aero`: drag from the drag area, downforce at the axles from the stated
 //! forces at their reference speed (growing with its square), both with the air's density ([`crate::air`]).
 //!
-//! Neither follows the body's yaw, pitch or height. A 20 % model of a World Rally Car loses front downforce with yaw,
-//! which is worth 0.3-0.4 s on a 2 km stage (`dominy-richardson-2004`). Its drag area is about 0.85 m², its lift area
-//! about -0.75, its centre of pressure 30 % of the wheelbase from the front.
+//! Neither follows the body's yaw, pitch or height. A 20 % model of a World Rally Car gains drag and loses front
+//! downforce with yaw, worth at most 0.3-0.4 s on a 2 km stage (`dominy-richardson-2004`). Its drag area is about 0.85
+//! m², its lift area about -0.75, its centre of pressure 30 % of the wheelbase from the front.
 
 use crate::air::STATED_DENSITY;
 use crate::defaults;

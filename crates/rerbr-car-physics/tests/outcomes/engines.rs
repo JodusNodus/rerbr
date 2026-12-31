@@ -7,6 +7,9 @@
 //! economy and make 7.6-11.0 bar: a rally turbo there is a balance of a C3 R5's logged boost, the makers' torque and the
 //! filling, not a bench point. With little overlap EPA's own engines make 10.7-11.3 bar per bar. An engine without a fuel cut
 //! still burns some fuel on a shut pedal, so the 1978 sample stands beside a car on Webers, its driveline's drag included.
+//! The shares of the full torque by pedal have no range: benches measure them by the plate and no source says how a rally
+//! car's pedal moves it. One plate half open gave 96 % of the full torque on a Mitsubishi 1.5 at 2500 rpm (Khalaf et al.,
+//! journal.ump.edu.my/ijame, fig. 2b), a quarter open 74 % on a Honda at 2800 (Yontar & Doğu, S0016236118310019).
 use rbr_engine::class::Idle;
 use rbr_engine::engine::{step, Out, Spec, State, Step, RPM};
 use rbr_engine::gas::{AFR, LAMBDA, LHV};

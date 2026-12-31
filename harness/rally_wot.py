@@ -78,6 +78,12 @@ given (pad runs: flat out, then `--brake-from` with `--brake-pedal` or `--brake-
 Driving bins under 100 km/h are not the tyre's curve: with thrust to spare, a window shows a small force there when the
 grip was missing. Not known: which shafts the telemetry's speed reads; braking loads the front wheels more, in the game
 as well.
+
+What the World Rally Cars of 2017-21 give. Flat out in Spain in 2021: 0.50, 0.38, 0.30, 0.21 and 0.14 g at 90-100, 110-120,
+130-140, 150-160 and 170-180 km/h, and 1.39, 2.22, 3.26 and 4.90 s to 10, 25, 50 and 100 m (94 starts). Lifted there: 0.145
+and 0.101 g in 6th at 100-120 and 80-100 km/h, 0.085 and 0.089 in 5th and 4th at 60-80; 0.085-0.115 on gravel. An upshift
+costs 0.05-0.11 s of drive. At the wheels 221-234 kW from 6500 to 7500 rpm on seven tarmac rallies, at 1390 kg. The flat-out
+samples lie at 524 m in the median in Spain, 330-560 on five of the seven, where a restrictor has 0.94-0.96 of its air.
 """
 import argparse
 import base64

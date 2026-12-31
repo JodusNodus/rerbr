@@ -137,8 +137,8 @@ impl Spec {
     /// six and a Ford V8 (C. F. Taylor, The Internal-Combustion Engine in Theory and Practice, vol. 1, fig. 6-19) and
     /// over 1600 tests of aviation engines (NACA Report 190). The brake power correction of directive 80/1269/EEC, §6.4,
     /// asks for 3.09 % from 30 to 15 °C; `model.rs` holds ours to it. It covers 288 to 308 K at full pedal: outside that
-    /// and at part pedal this is an estimate. The turbo's charge goes through the compressor and the intercooler,
-    /// outside those tests.
+    /// and at part pedal this is an estimate, and so it is for an engine whose curve has a blower in it (the Lancia 037's).
+    /// The turbo's charge goes through the compressor and the intercooler, outside those tests.
     fn volumetric_efficiency(&self, rpm: f64, t: f64) -> f64 {
         let reference = self.eta_v.at(rpm);
         // Calibration uses f64 and the live air comes in as f32. Keep reference air identical in both.
