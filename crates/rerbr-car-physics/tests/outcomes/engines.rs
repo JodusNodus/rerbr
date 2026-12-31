@@ -1,6 +1,7 @@
 //! What the engine model makes of its four samples (`rbr_engine::samples`): how much a pedal gives, how it comes back
 //! after a lift, and its pressures, braking and heat beside road engines'.
-use rbr_engine::engine::{step, Spec, State, Step, RPM};
+use rbr_engine::engine::{step, Out, Spec, State, Step, RPM};
+use rbr_engine::gas::{AFR, LAMBDA, LHV};
 use rbr_engine::realistic::Realistic;
 use rbr_engine::{bench, calibrate, samples};
 use rerbr_car_tests::outcomes::{row, Row};
@@ -55,7 +56,10 @@ fn sample(name: &str, m: &Realistic, spools: Option<u32>) -> Vec<Row> {
     let unloaded = pedal_where(|x| calibrate::part(spec, 2500.0, x).1.torque);
     // The highest pressure a naturally aspirated engine reaches with some throttle left, and the air's own for a turbo.
     let filled = if spools.is_some() { 100.0 } else { 90.0 };
-    let pedal = pedal_where(|x| kpa(2500.0, x) - filled);
+    let at = |rpm, aim| bar(spec, calibrate::part(spec, rpm, pedal_where(|x| kpa(rpm, x) - aim)).1.torque);
+    let power = |knot: &&(f64, f64, f64)| knot.0 * knot.2;
+    let rated = m.calibration().wot.iter().max_by(|a, b| power(a).total_cmp(&power(b))).expect("the knots").0;
+    let (hot, full) = calibrate::wot(spec, rated);
     let is = |what: String, values: &[f64]| {
         row(format!("{name}: {what}"), values.iter().map(|v| *v as f32).collect::<Vec<_>>())
     };
@@ -67,27 +71,31 @@ fn sample(name: &str, m: &Realistic, spools: Option<u32>) -> Vec<Row> {
         share(2500),
         share(5000),
         is("bar with the pedal shut at 2000; 4000 rpm".into(), &[coasting(spec, 2000.0), coasting(spec, 4000.0)]),
+        is("bar with the pedal shut at 5000 rpm".into(), &[coasting(spec, 5000.0)]),
         is(
             "kPa in the manifold idling; pulling nothing at 2500 rpm".into(),
             &[kpa(spec.rpm_idle, 0.0), kpa(2500.0, unloaded)],
         ),
-        is(
-            format!("bar at 2500 rpm with {filled} kPa in the manifold"),
-            &[bar(spec, calibrate::part(spec, 2500.0, pedal).1.torque)],
-        ),
+        is(format!("bar at 2500 rpm with {filled} kPa in the manifold"), &[at(2500.0, filled)]),
+        is("share of the fuel's energy on the pistons at 4000 rpm".into(), &[spec.k.at(4000.0) * AFR * LAMBDA / LHV]),
     ];
     if let Some(rpm) = spools {
         let lifted = bench::lifted(m, 5000.0);
         let lost = [0.4, 2.0, 8.0].map(|seconds| bench::pickup(&lifted, 5000.0, seconds).0);
-        let power = |knot: &&(f64, f64, f64)| knot.0 * knot.2;
-        let rated = m.calibration().wot.iter().max_by(|a, b| power(a).total_cmp(&power(b))).expect("the knots").0;
         let celsius = |s: State| s.t_em - 273.15;
+        let laden = pedal_where(|x| bar(spec, calibrate::part(spec, 1500.0, x).1.torque) - 13.0);
         rows.extend([
             is("N m lost opening the pedal to 0.4 in 0.4; 2; 8 s after a lift at 5000 rpm".into(), &lost),
             is(format!("s from 5 bar to 90 % of the full torque at {rpm} rpm"), &[spool(spec, rpm.into())]),
             is(
                 "C in the exhaust idling; at the most power".into(),
-                &[celsius(calibrate::part(spec, spec.rpm_idle, 0.0).0), celsius(calibrate::wot(spec, rated).0)],
+                &[celsius(calibrate::part(spec, spec.rpm_idle, 0.0).0), celsius(hot)],
+            ),
+            is("C in the exhaust at 13 bar at 1500 rpm".into(), &[celsius(calibrate::part(spec, 1500.0, laden).0)]),
+            is("bar at 1500 rpm with 100 kPa in the manifold".into(), &[at(1500.0, 100.0)]),
+            is(
+                "torque at 2500 rpm with 50 kPa in the manifold over 100 kPa's".into(),
+                &[at(2500.0, 50.0) / at(2500.0, 100.0)],
             ),
         ]);
     } else {
@@ -95,6 +103,13 @@ fn sample(name: &str, m: &Realistic, spools: Option<u32>) -> Vec<Row> {
             "bar to turn it over at full pedal at 4000 rpm; 6000 over 2000 rpm".into(),
             &[motored(spec, 4000.0), motored(spec, 6000.0) / motored(spec, 2000.0)],
         ));
+        let reaching = |o: &Out| o.torque / (o.torque + o.friction + o.pumping);
+        rows.push(is(
+            "share of the pistons' work at the crank at full pedal at 2000 rpm; at the most power".into(),
+            &[reaching(&calibrate::wot(spec, 2000.0).1), reaching(&full)],
+        ));
+        let idling = calibrate::part(spec, spec.rpm_idle, 0.0).1;
+        rows.push(is("air at the most power over the air idling".into(), &[full.w_cyl / idling.w_cyl]));
     }
     rows
 }
