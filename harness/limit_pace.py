@@ -1,7 +1,7 @@
 """limit_pace.py: the autopilot at each car's own limits on a stage, for the stage statistics against real drives.
 
   python3 -I -B harness/limit_pace.py limits --out DIR [--surface gravel|snow|tarmac] [--cars A,B]
-      [--physics ngp,experimental-brush] [--jobs N]
+      --physics ngp,physical [--jobs N]
   python3 -I -B harness/limit_pace.py search --out DIR [--surface S] [--rsf-stage 524] [--factors 0.8,0.9,1.0,1.1]
       [--top-speed 60] [--steps N] [--max-off M] [--cars A,B] [--physics P,Q] [--jobs N]
 

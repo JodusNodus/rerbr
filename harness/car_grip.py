@@ -1,7 +1,7 @@
 """car_grip.py: the steady circle's car-level lateral g in the real telemetry's terms
 (rally_gg.py's figures). The kinematic v²/R overstates what an accelerometer reads by 5-11 %.
 
-  python3 -I -B harness/car_grip.py --out DIR [--cars A,B] [--physics ngp,experimental-brush]
+  python3 -I -B harness/car_grip.py --out DIR [--cars A,B] --physics ngp,physical
       [--surfaces gravel,snow,tarmac] [--radii 40] [--ramps R] [--extra "FLAGS" --tag T] [--jobs N] [--csv OUT]
 
 Drives each car x physics x surface x radius x ramp on limit_pace.py's circle (SURFACES: gravel RSF 345, snow
@@ -20,9 +20,7 @@ car_pace.analyse_circle's hold (first latch to first slide):
 - `ratio`: glat_g / kin_g, the factor from the circle row to an accelerometer's reading;
 - `hold_s`: the hold's length (s).
 
-`--extra "FLAGS" --tag=T` adds rbr-standalone flags (a run named with T), such as `--extra="--tyre-tuning
-gravel=F" --physics experimental-brush` for the brush's grip on a surface times F (`rbr_tyre::Tuning`: tarmac, gravel,
-snow, ice).
+`--extra "FLAGS" --tag=T` adds rbr-standalone flags to every run, which are then named with T.
 
 target/release/rbr-standalone must be built; RBR_DATA, RBR_RSF and RBR_NGP_PHYSICS come from dev.env.
 """

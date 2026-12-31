@@ -1,6 +1,6 @@
 """rally_gg.py: whole-car g on a stage, the autopilot's traces against real rally telemetry, filtered alike.
 
-  python3 -I -B harness/rally_gg.py run --out DIR [--rsf-stage 524] [--cars A,B] [--physics ngp,experimental-brush]
+  python3 -I -B harness/rally_gg.py run --out DIR [--rsf-stage 524] [--cars A,B] --physics ngp,physical
       [--steps N] [--jobs N]
   python3 -I -B harness/rally_gg.py stats FILE... [--csv OUT] [--speed-lag S]
 
