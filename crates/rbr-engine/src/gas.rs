@@ -17,7 +17,7 @@ pub const KAPPA_EXHAUST: f64 = 0.33 / 1.33;
 pub const P_REF: f64 = 101_325.0;
 pub const T_REF: f64 = 293.15;
 /// Gasoline's lower heating value, J/kg, the stoichiometric air-fuel ratio and the full-load λ (generic; λ:
-/// x-engineer).
+/// x-engineer; EPA's road engines run 0.73-1.06 there).
 pub const LHV: f64 = 43.4e6;
 pub const AFR: f64 = 14.7;
 pub const LAMBDA: f64 = 0.88;

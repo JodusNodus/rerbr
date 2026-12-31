@@ -39,7 +39,8 @@ pub fn rotor(w_star: f64, pi_star: f64) -> (f64, f64) {
     let d = sqrt(w_star / (W_REF * u));
     (INERTIA * d * d * d * d * d, OMEGA_STAR * u / d)
 }
-/// Bearing losses: a·ω + b·ω² (our reading of rF2's `TurboFriction`, a torque and a power that ramps with speed).
+/// Bearing losses: a·ω + b·ω² (our reading of rF2's `TurboFriction`, a torque and a power that ramps with speed). At
+/// 80 000 rpm 192 W, between two rigs' 95 W ([Chung 2017]) and 350-500 W ([Perge 2017]).
 /// rF2's `TurboStaticFrictionWatts` (100 W, against its numerical problems at low spool speeds) is left out: a
 /// constant power is a torque without bound as the shaft slows, and it stopped the shaft at idle, where [Guzzella]
 /// p. 50 has it spinning, if slowly.

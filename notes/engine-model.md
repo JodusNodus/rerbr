@@ -545,35 +545,26 @@ throttle fills less than the same area before a shared plenum. Every car with `I
 
 ## Against measured engines
 
-EPA's steady maps of nine road engines [EPA] (2026-11; the locked outcomes [hold the samples to
-them](#held-against-real-engines)), warm, steady at a fixed speed. Road engines run λ 1, EGR and VVT and are not race
-engines; they bound the physics, not the calibration. "Was" is before this round (`a5ea4790`).
+EPA's steady maps of nine road engines [EPA], warm, at a fixed speed. Road engines run λ 1, EGR and VVT and are not race
+engines; they bound the physics, not the calibration. Ours beside them: [the locked outcomes](#held-against-real-engines).
 
-- BMEP at 100 kPa MAP, 1500 / 2500 rpm: road turbos 8.7–11.0 / 7.6–9.3 bar (Ford 1.6 8.68 / 9.26, Ford 2.7 8.92 /
-  7.62, Honda 1.5 10.95 / 8.07, Mazda 2.5T 9.20 / 8.88); turbo sample 16.5 / 14.9 (was 15.5 / 14.0), Fiesta Rally2
-  14.9 at 2500, cable_turbo 9.8 / 12.7. At 90 kPa, 2500 rpm: road NA 7.8–9.3 (Chevy 2.5 7.79, Mazda 2.0 9.12, Mazda
-  2.5 9.32); na 8.2, old 7.8. The table sets the torque per bar of boost: a Rally2's 432 N·m from 1620 cc is 33.5 bar
-  BMEP, at least 13.4 bar per bar at the 2.5 bar abs cap [Škoda Rally2 engine], [FIA 261]; road turbos make about
-  9–10. K as an efficiency on the fuel at λ 0.88 (K·AFR·λ/LHV) at 4000 rpm: road 0.32–0.39 (gross indicated, from
-  their fuel-cut friction and turbine pressure: K 1.07–1.30 MJ/kg at λ 1; the band read 0.36–0.44 before, EPA's
-  efficiency at λ 1 against a key at λ 0.88), the fuel–air cycle 0.40 at r_c 9.5 and 0.42 at 11 [Heywood]; turbo
-  sample 0.48, Fiesta Rally2 0.48, na 0.42 (0.44 before the ceiling), old 0.41, cable_turbo 0.39.
-- Share of the 100 kPa torque at 50 kPa, 2500 rpm: road turbos 27 % (Honda 42 %); turbo sample 43 %, Rally2 43 %,
-  cable_turbo 39 %. Zero torque at 18.5–27.2 kPa on the road engines; na 21.6, old 22.0, cable_turbo 18.5, turbo and
-  Rally2 16.2–16.3 (was 20.4–25.2).
-- Warm idle MAP: Toyota 2.5 22.3 kPa (777 rpm), Mazda 2.5 23.4–25.6 (670–700), Mazda 2.0 28.5 (767); na 28.4, old
-  24.6, cable_turbo 24.4, turbo and Rally2 16.3 (was 33.2, 27.1, 30.0, 20.3 and 20.6). Idle spark −1.9 to 8.9° BTDC
-  on those three.
-- Closed pedal with the fuel cut, BMEP at 2000 / 4000 / 5000 rpm: road −1.08 to −1.48 / −1.74 to −2.00 / −2.16 to
-  −2.50 bar at 16–43 kPa MAP (Chevy 2.5, Honda 1.5T, Mazda 2.5, Mazda 2.5T, Toyota 2.5); na −1.66 / −2.22 / −2.60,
-  turbo −1.68 / −2.37 / −2.88, cable_turbo −1.66 / −2.36 / −2.88 (was −2.17 to −2.43 / −2.84 to −3.23 / −3.21 to
-  −3.67); old (fixed stop, fuelled) −0.92 / −1.83 / −2.24. EPA's points stop at 5000–5760 rpm, NGP's is at the limit.
-  The manifold on the overrun cut at 2000 rpm: road 15.8–26.5 kPa, ours 20.3.
+- BMEP at 100 kPa MAP, 1500 / 2500 rpm: road turbos 8.7–11.0 / 7.6–9.3 bar (Ford 1.6 8.68 / 9.26, Ford 2.7 8.92 / 7.62,
+  Honda 1.5 10.95 / 8.07, Mazda 2.5T 9.20 / 8.88). At 90 kPa, 2500 rpm: road NA 7.8–9.3 (Chevy 2.5 7.79, Mazda 2.0 9.12,
+  Mazda 2.5 9.32). The table sets the torque per bar of boost: a Rally2's 432 N·m from 1620 cc is 33.5 bar BMEP, at least
+  13.4 bar per bar at the 2.5 bar abs cap [Škoda Rally2 engine], [FIA 261], where road turbos make about 9–10: our modern
+  turbo stands far over the road engines here for that reason.
+- K as an efficiency on the fuel at λ 0.88 (K·AFR·λ/LHV) at 4000 rpm: road 0.32–0.39 (gross indicated, from their fuel-cut
+  friction and turbine pressure: K 1.07–1.30 MJ/kg at λ 1), the fuel–air cycle 0.40 at r_c 9.5 and 0.42 at 11 [Heywood].
+- Share of the 100 kPa torque at 50 kPa, 2500 rpm: road turbos 27 % (Honda 42 %). Zero torque at 18.5–27.2 kPa.
+- Warm idle MAP: Toyota 2.5 22.3 kPa (777 rpm), Mazda 2.5 23.4–25.6 (670–700), Mazda 2.0 28.5 (767). Idle spark −1.9 to
+  8.9° BTDC on those three.
+- Closed pedal with the fuel cut, BMEP at 2000 / 4000 / 5000 rpm: −1.08 to −1.48 / −1.74 to −2.00 / −2.16 to −2.50 bar at
+  16–43 kPa MAP (Chevy 2.5, Honda 1.5T, Mazda 2.5, Mazda 2.5T, Toyota 2.5). EPA's points stop at 5000–5760 rpm, NGP's is
+  at the limit. The manifold on the overrun cut at 2000 rpm: 15.8–26.5 kPa.
 - Exhaust (turbine inlet on turbos, ports on NA): warm idle 296–430 °C at the NA ports; the turbos' lightest loads at
   1000–1300 rpm 340–518 °C near MBT and 593–657 °C on the Ford 1.6 retarded to −10 to −11.5°; under the fuel cut
   199–266 °C (Honda) and 329–422 °C (Mazda 2.5T); at 12.7–13.2 bar BMEP, 1500 rpm 585–732 °C; at the most flow
-  828–954 °C. Turbo sample: idle 661 °C, fuel cut 300, pedal 0.15 at 1500 rpm (12.8 bar) 564, rated 899
-  (was 1035, 708, 727, 924); cable_turbo idle 598, rated 968.
+  828–954 °C.
 - Full-load λ: road turbos 0.91–1.01, NA 0.73–1.06 (ours 0.88).
 
 ## Real cars on track (2026-12-28, scratch analysis; nothing changed)
@@ -644,8 +635,8 @@ Four made engines (`rbr_engine::samples`) are in the [locked outcomes](verificat
 the range of the road engines under [Against measured engines](#against-measured-engines) or
 [Friction and pumping](#friction-and-pumping-frictionrs): torque with the pedal shut, at a manifold pressure and by the pedal,
 the manifold at idle and at no torque, motoring, exhaust heat, spool, and the torque lost on the pickup from anti-lag.
-[Where they stand](physical-realism.md#against-the-real-thing). The retired scorecard held more rows on the same sources
-(mechanical efficiency, exhaust on the cut, bearing loss, K as an efficiency): `git show 4af3367a3:data/engine-targets.csv`.
+[Where they stand](physical-realism.md#against-the-real-thing). What sets a number instead is cited at its constant: the
+manifold and the exhaust on the cut, the bearing loss, the rotor's inertia, λ at full load.
 
 ## In game
 
