@@ -7,6 +7,7 @@ use crate::validation_support;
 use validation_support::*;
 
 use rerbr_car_contract::{CarControl, CarPhysics, GroundHit, SurfaceRead, WorldQuery};
+use rerbr_car_physics::defaults;
 use rerbr_car_physics::support::{placed_pose, FlatPlane};
 
 fn launch(speed: f32) -> rerbr_car_physics::Car {
@@ -77,10 +78,12 @@ fn standing_water_slows_the_car_by_its_drag_coasting_and_braking() {
     }
 }
 
-/// L1: coast-down in neutral from 35 m/s: the speed after 15 s and 40 s against the closed form
-/// `v(t) = sqrt(a/b) tan(atan(v0 sqrt(b/a)) - t sqrt(ab))`, `a = C_rr g`, `b = rho C_d A / (2 m)`. Model's own inputs:
-/// `C_rr` 0.0095 (the tyre's tarmac value), rho the car's air's (20 °C at the plane), `C_d A` from the spec;
-/// the speed within 1 % (0.35 m/s).
+/// L1: coast-down in neutral from 35 m/s: the speed after 15 s and 40 s against the closed form of
+/// `v' = -(a + c v + b v^2)`, which with `u = v + c / 2b` and `e = a - c^2 / 4b` is
+/// `u(t) = sqrt(e/b) tan(atan(u0 sqrt(b/e)) - t sqrt(eb))`. `a` is `C_rr g` and what the wheels and one final drive drag at
+/// rest, `c` what the final drive adds with speed, `b = rho C_d A / (2 m)`. Model's own inputs: `C_rr` 0.0095 (the tyre's
+/// tarmac value), the drags, rho the car's air's (20 °C at the plane), `C_d A` from the spec; the speed within 1 %
+/// (0.35 m/s). Without the drags it ends 0.7 m/s faster.
 #[test]
 fn l1_coast_down_follows_the_closed_form() {
     if no_car() {
@@ -88,11 +91,15 @@ fn l1_coast_down_follows_the_closed_form() {
     }
     let spec = golf_resolved();
     let cda = spec.aero.cd_a().unwrap();
-    let a = 0.0095 * G;
-    let b = f64::from(rerbr_car_physics::air::Air::default().density()) * cda / (2.0 * spec.mass.unwrap());
     let mut car = launch(35.0);
+    let (mass, radius) = (spec.mass.unwrap(), f64::from(car.corner(0).radius));
+    let [still, rising] = defaults::FINAL_DRIVE_DRAG.map(f64::from);
+    let a = 0.0095 * G + (4.0 * f64::from(defaults::WHEEL_DRAG) + still) / (radius * mass);
+    let c = rising / (radius * radius * mass);
+    let b = f64::from(rerbr_car_physics::air::Air::default().density()) * cda / (2.0 * mass);
+    let (e, shift) = (a - c * c / (4.0 * b), c / (2.0 * b));
     let v0 = f64::from(car.pose().speed());
-    let theory = |t: f64| (a / b).sqrt() * ((v0 * (b / a).sqrt()).atan() - t * (a * b).sqrt()).tan();
+    let theory = |t: f64| (e / b).sqrt() * (((v0 + shift) * (b / e).sqrt()).atan() - t * (e * b).sqrt()).tan() - shift;
     let mut t = 0.0f64;
     for (mark, _) in [(15.0, 0), (40.0, 1)] {
         while t < mark {

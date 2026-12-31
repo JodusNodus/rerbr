@@ -258,7 +258,7 @@ pub enum Layout {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Driveline {
     pub layout: Option<Layout>,
-    /// Share of the engine's power reaching the wheels, 0 to 1.
+    /// Share of the engine's power reaching the wheels at its most torque, 0 to 1. What oil and bearings drag is in it.
     pub efficiency: Option<f64>,
     /// Inertia of the gearbox's input and output side, kg m².
     pub gearbox_inertia: Option<[f64; 2]>,

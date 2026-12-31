@@ -391,7 +391,7 @@ impl DriveState {
 #[cfg(test)]
 mod tests {
     use super::super::diff::fixture as diff;
-    use super::super::ShiftPhases;
+    use super::super::{Drag, ShiftPhases};
     use super::*;
     use rbr_car_spec::{parts::DiffKind, Layout};
 
@@ -436,6 +436,7 @@ mod tests {
             diffs: [diff(DiffKind::Open, 0.0, 0.0), diff(DiffKind::Open, 0.0, 0.0), diff(DiffKind::Open, 0.0, 0.0)],
             centre_release: None,
             efficiency: 0.9,
+            drag: Drag::default(),
             clutch_capacity: 640.0,
             shifts: [ShiftPhases { latency: 0.05, disengage: 0.08, engage: 0.12 }; 2],
             shift_rpms: Vec::new(),
@@ -443,6 +444,9 @@ mod tests {
             fx: super::super::DriveFx::NONE,
         }
     }
+
+    /// A car's, where a test is about it.
+    const DRAG: Drag = Drag { gearbox: [0.8, 0.0026], final_drive: [1.4, 0.026], wheel: 1.7 };
 
     fn test_state(d: &Driveline, gear: i32, engine_speed: f32) -> DriveState {
         let mut s = DriveState::new(rbr_engine::model("curve", &d.engine_params).unwrap().unwrap(), d.peak_power());
@@ -582,6 +586,54 @@ mod tests {
             step_drive(&mut s, &d, dt, &CarControl { throttle: 1.0, ..CarControl::default() }, &mut spins);
             let got = spins.iter().map(|w| (w - spin) / dt).sum::<f32>();
             assert!((got / (s.clutch_torque * ratio) - share).abs() < 1e-3, "at {spin}: {got} N m");
+        }
+    }
+
+    #[test]
+    fn what_drags_without_torque_is_part_of_the_stated_loss() {
+        // The clutch slips at the engine's most torque: whatever the gear and the speed drag, the wheels get the stated
+        // 0.9 of it. Counted beside the stated loss, the drag takes up to another 0.02.
+        let (mut d, dt) = (test_driveline(), 1.0 / 720.0);
+        d.drag = DRAG;
+        d.clutch_capacity = d.peak_torque;
+        for (gear, spin) in [(1, 5.0f32), (1, 50.0), (6, 150.0)] {
+            let mut s = test_state(&d, gear, 800.0);
+            let mut spins = [spin; 4];
+            step_drive(&mut s, &d, dt, &CarControl { throttle: 1.0, ..CarControl::default() }, &mut spins);
+            assert!((s.clutch_torque - d.peak_torque).abs() < 0.1, "{} N m", s.clutch_torque);
+            let got = spins.iter().map(|w| (w - spin) / dt).sum::<f32>();
+            assert!((got / (d.peak_torque * d.ratio(gear)) - 0.9).abs() < 2e-3, "gear {gear} at {spin}: {got} N m");
+        }
+    }
+
+    #[test]
+    fn what_drags_without_torque_stops_a_slow_roll_and_holds_a_light_push() {
+        // Out of gear the four wheels' 1.7 N m and the two final drives' 1.4 over them hold 7.7 N at each tyre.
+        let mut d = test_driveline();
+        d.drag = DRAG;
+        for sign in [-1.0f32, 1.0] {
+            let rolled = |force: f32| {
+                let mut s = test_state(&d, 0, d.idle_rad_s);
+                let (mut spins, c) = ([0.5 * sign; 4], CarControl::default());
+                for _ in 0..720 {
+                    spins = s.step(
+                        &d,
+                        1.0 / 720.0,
+                        &c,
+                        &spins,
+                        &[1.0; 4],
+                        &[force * sign; 4],
+                        &[0.0; 4],
+                        &[0.31; 4],
+                        &[0.0; 4],
+                        0.0,
+                        0.0,
+                    );
+                }
+                spins
+            };
+            assert!(rolled(7.0).iter().all(|w| w.abs() < 1e-6), "{sign}: {:?}", rolled(7.0));
+            assert!(rolled(9.0).iter().all(|w| w * sign < -0.1), "{sign}: {:?}", rolled(9.0));
         }
     }
 

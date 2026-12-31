@@ -30,11 +30,13 @@ per gear), so a wheel flaring over a crest reads as acceleration: medians, and H
 drivers' cars: not in the data) and together, then each trace (`rbr-standalone --trace-speed` of a flat-out run on a
 flat pad).
 
-`fit`: least squares of `k m a = Pw(rpm) / v - rho CdA v^2 / 2 - Crr m g` for the wheel power Pw at each 500 rpm
+`fit`: least squares of `k m a = p (Pw(rpm) / v - rho CdA v^2 / 2) - Crr m g` for the wheel power Pw at each 500 rpm
 from 6000 to 8500 and the drag area CdA: the same rpm comes at different speeds in different gears, which is what
-separates the two. `k` is the rotating parts' share (K: the wheels' 3.2 % and 0.10 kg m^2 of engine through each gear,
-assumed); the mass (crew and fuel in), Crr and rho are given. The 5-95 % range is a bootstrap over the files. A trace
-of the game checks the method: it reads the file's `Cd * A / 1.204` within about 10 % and the power within 3 %.
+separates the two. Both are at sea level: `p` is the air's pressure at the sample's height over sea level's (standard
+atmosphere), which a choked restrictor's air, and with it the power, follows. `k` is the rotating parts' share (K: the
+wheels' 3.2 % and 0.10 kg m^2 of engine through each gear, assumed); the mass (crew and fuel in), Crr and rho at sea level
+are given. The 5-95 % range is a bootstrap over the files. A trace of the game checks the method: it reads the file's
+`Cd * A / 1.204` within about 10 % and the power within 3 %.
 
 `launch`: the standing start of each stage or trace, from the last standstill before the car first passes 60 km/h:
 the time to MARKS m of path (the telemetry's from its GPS positions, whose first seconds come 0.3 to 1 s apart; a
@@ -82,8 +84,9 @@ as well.
 What the World Rally Cars of 2017-21 give. Flat out in Spain in 2021: 0.50, 0.38, 0.30, 0.21 and 0.14 g at 90-100, 110-120,
 130-140, 150-160 and 170-180 km/h, and 1.39, 2.22, 3.26 and 4.90 s to 10, 25, 50 and 100 m (94 starts). Lifted there: 0.145
 and 0.101 g in 6th at 100-120 and 80-100 km/h, 0.085 and 0.089 in 5th and 4th at 60-80; 0.085-0.115 on gravel. An upshift
-costs 0.05-0.11 s of drive. At the wheels 221-234 kW from 6500 to 7500 rpm on seven tarmac rallies, at 1390 kg. The flat-out
-samples lie at 524 m in the median in Spain, 330-560 on five of the seven, where a restrictor has 0.94-0.96 of its air.
+costs 0.05-0.11 s of drive. At the wheels 230-247 kW from 6500 to 7500 rpm in sea level's air, at 1390 kg, on eight tarmac
+rallies: Spain 2018, 2019 and 2021, Corsica and Germany 2019, Croatia, Ypres and Monza 2021. Each one's mean is 231-241 kW,
+239 in the middle. They were driven at 240-540 m (Monza 180, Ypres 50), where a restrictor has 0.94-0.97 of that air.
 """
 import argparse
 import base64
@@ -209,7 +212,7 @@ def course(p, q):
 
 
 def samples(rows, half):
-    """(speed m/s, gear, level acceleration m/s^2, rpm) per sample."""
+    """(speed m/s, gear, level acceleration m/s^2, rpm, air pressure over sea level's) per sample."""
     t = [r["t"] for r in rows]
     out = []
 
@@ -232,7 +235,7 @@ def samples(rows, half):
             if abs((turn + 180) % 360 - 180) / (span / 2) > COURSE or long[-1]["t"] - long[0]["t"] < 2.7 or run < 20:
                 continue
             acc += G * (long[-1]["alt"] - long[0]["alt"]) / run
-        out.append((r["v"] / 3.6, r["gear"], acc, r["rpm"]))
+        out.append((r["v"] / 3.6, r["gear"], acc, r["rpm"], (1 - 2.25577e-5 * r.get("alt", 0.0)) ** 5.25588))
     return out
 
 
@@ -256,7 +259,7 @@ def table(args):
     game = sources(argparse.Namespace(paths=args.paths[1:], cars=None)) if args.paths[1:] else {}
     cells = {name: {} for name in list(real) + list(game)}
     for name, files in list(real.items()) + list(game.items()):
-        for v, gear, acc, _ in (s for f in files.values() for s in f):
+        for v, gear, acc, *_ in (s for f in files.values() for s in f):
             cells[name].setdefault((gear, int(v * 3.6 // 10) * 10), []).append(acc / G)
     need = {name: 10 if name in real else 1 for name in cells}
     print("gear km/h   " + "  ".join(f"{name[:22]:>22}" for name in cells))
@@ -269,10 +272,10 @@ def table(args):
 def solve(s, args):
     a = np.zeros((len(s), len(NODES) + 1))
     y = np.zeros(len(s))
-    for i, (v, gear, acc, rpm) in enumerate(s):
+    for i, (v, gear, acc, rpm, air) in enumerate(s):
         k = min(int((rpm - NODES[0]) // 500), len(NODES) - 2)
         f = (rpm - NODES[k]) / 500.0
-        a[i, k], a[i, k + 1], a[i, -1] = (1 - f) / v, f / v, -0.5 * args.rho * v * v
+        a[i, k], a[i, k + 1], a[i, -1] = air * (1 - f) / v, air * f / v, -0.5 * air * args.rho * v * v
         y[i] = K[gear] * args.mass * acc + args.crr * args.mass * G
     w = np.ones(len(s))
     for _ in range(5):
@@ -711,7 +714,7 @@ def main():
         p.add_argument("paths", nargs="+")
         p.add_argument("--cars")
         p.add_argument("--mass", type=float, default=1390.0)
-        p.add_argument("--rho", type=float, default=1.17)
+        p.add_argument("--rho", type=float, default=1.204 if name == "fit" else 1.17)
     p.add_argument("--crr", type=float, default=0.015)
     sub.choices["pedal"].add_argument("--model")
     sub.choices["slip"].add_argument("--cda", type=float, required=True)
