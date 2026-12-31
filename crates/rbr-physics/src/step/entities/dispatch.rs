@@ -1,7 +1,6 @@
 //! The entities' virtual slots as plain functions: each matches the receiver's kind
 //! (`crate::entities::layout::kind_of`) and runs what that class's slot holds, with values, in place of a call
-//! by address. Each counts as a run (`Host::ran_direct`), as the call did. Which class holds what is from the vtables
-//! (`data/entity-dispatch.md` lists only the receivers the recorded drives called by address).
+//! by address. Each counts as a run (`Host::ran_direct`), as the call did. Which class holds what is from the vtables.
 
 use crate::collision::grid_copy::{ContactEnd, FramedGrid};
 use crate::collision::layout as collision;

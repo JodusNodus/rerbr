@@ -110,7 +110,7 @@ const CBASE_UNK44: u32 = 0x52f480;
 /// (`E43PairWalk::MFc10`, 0x519c10), 0 from the empty hook (`NTweak::CBase::Unk44`, 0x52f480, `ret`) and the `ret n`
 /// stand-ins ([`runner::is_ret`]), whose eax no caller reads. The call's words are not written: no later reader reads
 /// them (`notes/physics.md` "Stack residue"). Counted as a run ([`Host::ran_direct`]). Any other target is
-/// not one a recorded drive reaches by these calls (`data/entity-dispatch.md` 2d), and stops.
+/// not one a recorded drive reaches by these calls, and stops.
 pub(crate) fn call_trivial(host: &dyn Host, target: u32, this: u32) -> u32 {
     let eax = match target {
         entities::NODE_OF => this,
