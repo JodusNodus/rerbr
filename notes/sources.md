@@ -11,7 +11,8 @@ Code: `rbr-launcher/src/sources`.
 
 - A game folder has `Maps` and `Cars`. One with `rsfdata/` is a RallySimFans install.
 - Installs are read in place and never written. What the player adds is copied into their own folder.
-- The order decides duplicates: a stage or car is listed once, from the first source that has it, and "also in" the others.
+- The order decides duplicates: a stage or car is listed once, from the first source that has it, and "also in" the others. The
+  same are retail maps of one number, RallySimFans' stages of one id, BTB stages of one folder name and cars of one key.
 - The first game folder is `RBR_DATA`. The others are layers under it (`RBR_DATA_LAYERS`), which only the viewer gets: the
   physics boots from one game folder. This holds because every install and disc has every retail map.
 - The first RallySimFans source is `RBR_RSF`: its plugins and cars.
@@ -31,7 +32,7 @@ and the layer that answered.
 | `Cars.ini`'s slot 5, which every pack car takes | `base/` | First: RallySimFans changes the file |
 | `prime.lsp`'s object list | `rbr_formats::prime_lsp` | Never |
 | The 1.02 program's data words | `rbr_formats::exe_data` | Never |
-| The 1.02 patch's sound levels and its one script change | the code | Never |
+| The 1.02 patch's sound levels (its `audio.ini`) and its one script change | `rbr-sound`'s constants, `rbr_formats::scripts` | Never |
 | Driving and menu sounds, the co-driver, crowd, marshals, crew, helicopter, fences, particles, sky | `crates/*/assets` and the code | Never |
 
 `base/README.md` has the rules for a new file, `scripts/gen-base-tables.py` writes them, and a test compares each with the
@@ -40,8 +41,10 @@ retail file.
 ## What an install still gives
 
 - The stages' own files (`Maps`), their texture archives and `Maps/TextureFilenameMap.dat`, and a retail stage's sun
-  direction (`Maps/TrackSettings.ini`). A RallySimFans stage's `TrackSettings<id>.ini` also gives its weathers and fog.
-- The retail cars' models.
+  direction (`Maps/TrackSettings.ini`). A RallySimFans stage's `TrackSettings<id>.ini` gives its weathers, its sun direction and
+  the time of day its author states.
+- The retail cars' models. NGP's own `physics.rbz` has no data for these cars, so under NGP they only stand in for a pack car
+  without a model.
 - The animals and birds (`Root/Scripts.rbz`, `SGS`, `SGA`), and the numbering of the car's parts, which counts the
   spectators the original loads before the car (`rbr-standalone/src/handles.rs`).
 - The rally school: its maps, its speech (`Root/audio.dat`, which RallySimFans renames to `audio.dat.disabled`) and its
@@ -58,7 +61,7 @@ its outline. `scripts/discless-smoke.sh` drives such a setup from an empty playe
 
 | Kind | Gives | Kept as |
 | --- | --- | --- |
-| Retail DVD image | Retail stages and cars, the rally school | Copied to `sources/<name>/` |
+| Retail DVD image | Retail stages and cars, the rally school | Copied to `sources/<name>/`, once the player confirms it in the sources list |
 | ReRBR pack | One of our cars or stages | `official/` |
 | BTB stage, classic stage | A stage | `tracks/` |
 | Assetto Corsa track | A BTB stage per layout | Converted into `tracks/` |
@@ -68,7 +71,8 @@ its outline. `scripts/discless-smoke.sh` drives such a setup from an empty playe
 | Co-driver pack, pace notes | Calls and notes | `codrivers/`, `notes/` |
 | NGP 7.4.778 | The NGP physics | `NGP 7.4.778/` |
 
-Each kind is one module (`rbr-launcher/src/content/kind`).
+Each kind is one module (`rbr-launcher/src/content/kind`), but for DiRT Rally: nothing is dropped there, the player picks the
+install and the routes (`content/dirt.rs`).
 
 ## The retail disc
 
@@ -116,3 +120,5 @@ untested; a CD set splits the cabinets over its discs and is refused.
   read on what was measured from Street View (`rerbr-tracks/notes/track-maker.md`).
 - CD editions: volumes over several images, with an image to test on.
 - A car or RallySimFans plugin from a second RallySimFans source is not found.
+- A classic stage is not drawn without an install: its textures are looked up through `Maps/TextureFilenameMap.dat`, and the
+  viewer stops when that file is missing (`Stage::load_textures`).

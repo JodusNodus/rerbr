@@ -8,7 +8,7 @@
 #
 # Inputs (arguments or env vars): the NGP 7.4.778 download (the folder with physics.rbz and NGP.dll), car packs and
 # BTB stage sources (folders), and optionally a co-driver pack. A car pack is either a whole added-cars folder
-# (with cars.ini, as the launcher's Settings > Download cars makes) or a pack folder inside one
+# (with cars.ini, as the launcher's Get more cars makes) or a pack folder inside one
 # (<cars>/rsfdata/cars/<pack>, which finds its tree by itself and is driven by default); a bare physics pack with
 # no tree is refused, since without its model and bank the car cannot start. A stage source is a BTB folder (with
 # track.ini). Each is symlinked, never copied, into the layout the no-install launcher expects: NGP 7.4.778/,

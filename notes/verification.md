@@ -157,16 +157,13 @@ Facts for reading one:
 ### Input chain check
 
 `input_check SESSION_DIR [ATTEMPT...]` (`rbr-input`) runs a session's device reads through our input chain and compares each
-control payload with the recorded one. `scripts/compat-check.sh` runs it over every session that can be compared. Delivery
-rules and assumptions: `crates/rbr-input/src/bin/input_check/session.rs`.
+control payload with the recorded one. `scripts/compat-check.sh` runs it over every session. Delivery rules and assumptions:
+`crates/rbr-input/src/bin/input_check/session.rs`.
 
-| Verdict | Means |
-| --- | --- |
-| PASS | The session holds the deliveries (DLV1), and each one's raw control equals ours |
-| PASS-BY-SEARCH | No deliveries in the session: every call is equal after a search for its delivery. Weaker, but passes |
-| FAIL | Anything else |
-
-An attempt without an `.acm` that names the session's devices is not compared; exit code 3 means none was.
+- A session that records when the game took each read (DLV1) is compared at those reads.
+- In one that does not, a payload may also match one of the reads around the estimated one. That proves less.
+- An attempt without an `.acm` that names the session's devices is not compared.
+- Exit code 0: every payload is equal. 1: one differs. 3: no attempt could be compared.
 
 ## Masks
 
@@ -181,6 +178,7 @@ Words the recording compare leaves out. Each is named, with its evidence, in `cr
 | Written once a rendered frame (`CCar::Vf28x`) | car+0x660, +0x670, +0x814 | `FRAME_LOOP_CAR` |
 | Heap residue: w of the contact point, from the strut ray's start | wheel+0x6ec | `HEAP_WHEEL` |
 | The w lane of a wheel body's position and window start under NGP | wheel+0x14c, +0x33c | `NGP_PADDING_WHEEL` |
+| Run noise: the recorded load never changes the word and our boot holds another value | per recording, until either side changes it | `Compare::at_start_of` |
 
 Differing stale words are counted and printed apart, never dropped. A word joins a list only with evidence that the original
 differs from its own recording.
@@ -207,5 +205,5 @@ they need `perf_event_paranoid` at most 2.
 - Under 0.5 % is no change: code layout and inlining alone move the count by 0.2 to 0.3 %.
 - The count does not follow the lines of code. One more arm in `Mem::pages_for` stopped `Mem::u32` from being inlined and
   cost 9 %.
-- For the GPU, `scripts/perf-gpu.py` ranks the passes of one build. Its clock moves the times by 30 % between runs, so two
-  builds need a fixed performance state.
+- For the GPU, `scripts/perf-gpu.py` ranks the passes of one build, on macOS only. The GPU's clock moves the times by 30 %
+  between runs, so two builds need a fixed performance state.

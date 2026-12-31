@@ -17,7 +17,7 @@ Rules:
 - An archive's members are stored as loose files at their member path: `base/Misc/track_w.ini` stands in for
   `misc.rbz` → `Misc/track_w.ini` (the prime list is already a Rust table, `rbr_formats::prime_lsp`).
 
-Lookup (`rbr_formats::data::Data`): the skin, the 1.02 patch, the install, the install top and the car root win, in
-that order, by path; the embedded base answers last for the install-first files, through the bytes API
+Lookup (`rbr_formats::data::Data`): the skin, the 1.02 patch, the install, the install top, the other game folders and
+the car root win, in that order, by path; the embedded base answers last for the install-first files, through the bytes API
 (`Data::read` for files, `Data::member` for archive members), traced as `embedded`. `Data::resolve` never returns
 the embedded files (they have no path). While an install is present, install-first files read it, unchanged.
