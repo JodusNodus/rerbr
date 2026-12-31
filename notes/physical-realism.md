@@ -58,11 +58,11 @@ real ranges for the Fabia, the 037 and the Sierra; the GT86's replay ([gt86-repl
 <!-- outcomes:start -->
 | What stands behind an outcome | Outcomes |
 | --- | --- |
-| Tested against evidence that set none of our numbers | 19 (readings in the real range: 20 of 33) |
-| Beside the evidence a number of ours was set from | 31 (readings in the real range: 40 of 54) |
+| Tested against evidence that set none of our numbers | 43 (readings in the real range: 47 of 74) |
+| Beside the evidence a number of ours was set from | 45 (readings in the real range: 54 of 73) |
 | Grip by ground, inside [its range](../data/tyre-ranges.csv), which most of the levels were set from | 63 |
 | A decision alone | 5 |
-| Nothing: it only shows what a change does | 212 |
+| Nothing: it only shows what a change does | 211 |
 
 A reading outside its range is bold.
 
@@ -71,23 +71,47 @@ A reading outside its range is bold.
 | Outcome | Ours | Real | Evidence |
 | --- | --- | --- | --- |
 | a dry tarmac tyre: deg at its greatest aligning moment over deg at its side peak | **0.45** | 0.29 to 0.41 | proxy: fitted sets of TNO; MF 6.1 and Continental; a road tyre at 48 km/h: Svendenius, Lund 2007, fig 5.4 |
+| a dry tarmac tyre at 4.4 kN: side at 1; 3; 5 deg over 8 deg's | 0.2782; 0.6778; 0.9015 | 0.27 to 0.41; 0.64 to 0.8; 0.85 to 0.93 | proxy: six racing slicks on Avon's drum, 2.9-5.9 kN; a 1963 Corvette and a 1965 Ferrari on track (Stanford's Revs drives) |
+| a dry tarmac tyre at 4.4 kN: mm of aligning arm at 0.5 deg; of greatest moment over side at 8 deg | **24.4**; **12.64** | 29 to 66; 14 to 29 | proxy: racing slicks on Avon's drum, 3.4-4.9 kN |
+| a dry tarmac tyre at 4.4 kN leaned 3 deg: side at 7 deg into the lean; away from it over upright | 0.9915; **0.9968** | 0.92 to 1.14; 0.73 to 0.9 | proxy: racing slicks on Avon's drum, 2.9-5.9 kN, where a wide tread leans hardest |
 | a dry tarmac tyre: braking stiffness over the load | 31.89 | 23.8 to 42.8 | proxy: winter and summer road tyres on VTI's trailer, 70 km/h: Svendenius, Lund 2007, table 7.1 |
 | a dry tarmac tyre at 4.8 kN: side left at 5 deg braking at 3/4 of its peak; at 8 deg at half; most braking at 8 deg | 0.7399; 0.856; **0.8173** | 0.66 to 0.78; 0.82 to 0.92; 0.74 to 0.8 | proxy: a road tyre 195/55R16 on a flat belt, 60 km/h: SAE 2020-01-0896 figs 3-5 |
+| a dry tarmac tyre at 4.8 kN: side left at 5 deg braking at half its peak; most braking at 5 deg | 0.9461; 0.8871 | 0.86 to 0.95; 0.85 to 0.93 | proxy: a road tyre 195/55R16 on a flat belt, 60 km/h: SAE 2020-01-0896 figs 3-5 |
+| a dry tarmac tyre: braking at slip 0.5 over its peak | 0.8262 | 0.75 to 0.95 | proxy: fitted sets of road tyres 0.75-0.87; racing slicks 0.90-0.95: Harsh & Shyrokau 2019 |
 | a dry tarmac tyre: m rolled to 63 % of its side force at 1 deg | 0.4335 | 0.3 to 0.9 | proxy: a road tyre 205/65R15 on a rig, 2-6 kN, 30-70 km/h: Alcázar Vargas et al., Sensors 2022 |
 | a dry tarmac tyre: % more cornering stiffness for 50 kPa more at 4; 6.3 kN | -12; **-8.005** | -18 to 5.7; -3.3 to 3.6 | inferred: road tyres and a slick, which disagree: Goodyear arXiv 2305.18422 fig 9; op het Veld, Eindhoven 2008; Richardson, Chalmers 2017 |
+| a gravel tyre at walking pace on 25 mm of stones: a locked wheel's side at 20; 30 deg over a rolling one's | **0.3818**; 0.5395 | 0.42 to 0.7; 0.42 to 0.7 | proxy: an all-terrain road tyre: SAE 2010-01-0374 figs 15-16, pea stone |
+| a gravel tyre at walking pace on thin gravel: side at 5; 10 deg over 20 deg's | 0.7268; 0.9293 | 0.68 to 0.8; 0.8 to 0.95 | proxy: a small block tyre on 8 mm of loose gravel over concrete: Sato & Tajiri 2006; an SUV on dry gravel: Acosta, Ilmenau 2020 |
+| a gravel tyre at walking pace on thin gravel: side left braking at slip 0.2 at 5; 10; 20 deg | **0.4621**; **0.6297**; **0.8333** | 0.51 to 0.61; 0.69 to 0.79; 0.91 to 1 | proxy: a small block tyre on 8 mm of loose gravel over concrete: Sato & Tajiri 2006 |
+| a gravel tyre at walking pace on thin gravel: side left driving at slip 0.2 at 5; 10; 20 deg | 0.3731; 0.533; **0.7665** | 0.3 to 0.4; 0.46 to 0.56; 0.63 to 0.73 | proxy: a small block tyre on 8 mm of loose gravel over concrete: Sato & Tajiri 2006 |
+| a gravel tyre on wet gravel at 72 km/h: deg at 90 % of its side peak | 17 | 9 to 22 | measured: a WRC car's rear tyres on a wet stage: Croft-White, Cranfield 2006, figs 4.32-4.33 |
 | a gravel tyre at walking pace on 25 mm of stones: locked over its side peak; over its driving peak | **1.043**; **1.151** | 1.45 to 1.6; 1.25 to 1.47 | proxy: the same tyre, one locked test on pea stone: SAE 2010-01-0374 |
 | a gravel tyre at 6 deg: turning force left braking at 57 % of its side force | 0.8933 | 0.75 to 0.95 | inferred: a military tyre on soft soil: Janosi 1981 in El-Razaz, Leeds 1988, fig 6.40 |
-| a dry tarmac tyre on ice: deg at its side peak; side at 20 deg over it; locked over its braking peak | 4; **0.9432**; **0.9074** | 4 to 5.1; 0.59 to 0.86; 0.77 to 0.88 | proxy: road tyres: TR0713; SAE 2010-01-0374 fig 8; VTI R875 fig 3 and table 46 |
+| a studded tyre on packed snow: braking peak at 6 kN over 2 kN | 0.9522 | 0.95 to 1.05 | proxy: a road winter tyre on VTI's trailer: Svendenius, Lund 2007, table 7.1 |
+| a studded tyre on ice: deg at 90 % of its side peak; side at 20 deg over it; locked over its braking peak | 3; 0.8263; **0.75** | 2.7 to 6.5; 0.74 to 0.96; 0.79 to 0.98 | proxy: studded road tyres on ice rigs: VTI 354 (1990); VTI notat 14-1997; Traficom 29/2019 |
+| a dry tarmac tyre on ice: slip at its braking peak; braking at slip 0.45 over it | 0.04; **0.9684** | 0.03 to 0.06; 0.47 to 0.9 | proxy: road tyres without studs: Ružinskas; VTI's trailer 2024 and ice rig 1990 |
+| a dry tarmac tyre on ice: deg at its side peak; side at 20 deg over it; locked over its braking peak | 4; **0.9432**; 0.9074 | 4 to 5.5; 0.57 to 0.86; 0.42 to 1 | proxy: road tyres without studs: CRREL TR0713; VTI R875; VTI notat 14-1997; VTI 354 (1990); VTI's trailer 2024 |
 | a 2012 1.6 engine: kPa in the manifold idling; pulling nothing at 2500 rpm | 28.34; 21.37 | 22.3 to 50; 18.5 to 27.2 | proxy: road engines: EPA's maps; tuners' idles (engine-model.md) |
 | a 2012 1.6 engine: bar at 2500 rpm with 90 kPa in the manifold | 8.2 | 7.8 to 9.3 | proxy: three road engines: EPA's maps (engine-model.md) |
 | a 2012 1.6 engine: bar to turn it over at full pedal at 4000 rpm; 6000 over 2000 rpm | 1.634; 2.522 | 1.6 to 2.6; 2.45 to 2.75 | proxy: road engines of 1975-2000: Patton et al. figs 15-19; Heywood eq 13.6 |
+| a 2012 1.6 engine: share of the pistons' work at the crank at full pedal at 2000 rpm; at the most power | 0.8915; 0.7926 | 0.85 to 0.95; 0.7 to 0.8 | proxy: road engines, typical: Heywood p. 49 |
+| a 2012 1.6 engine: air at the most power over the air idling | 67.99 | 30 to 70 | proxy: road engines: Heywood p. 287 |
 | a 2023 1.6 turbo engine: kPa in the manifold idling; pulling nothing at 2500 rpm | **15.68**; **15.61** | 22.3 to 50; 18.5 to 27.2 | proxy: road engines: EPA's maps; tuners' idles (engine-model.md) |
 | a 2023 1.6 turbo engine: bar at 2500 rpm with 100 kPa in the manifold | **14.26** | 7.6 to 9.3 | proxy: four road turbos: EPA's maps (engine-model.md) |
+| a 2023 1.6 turbo engine: share of the fuel's energy on the pistons at 4000 rpm | **0.4707** | 0.32 to 0.4 | proxy: road engines: EPA's maps; the fuel-air cycle at most: Heywood fig 5-9 (engine-model.md) |
+| a 2023 1.6 turbo engine: bar at 1500 rpm with 100 kPa in the manifold | **15.74** | 8.7 to 11 | proxy: four road turbos: EPA's maps (engine-model.md) |
+| a 2023 1.6 turbo engine: torque at 2500 rpm with 50 kPa in the manifold over 100 kPa's | **0.4306** | 0.27 to 0.42 | proxy: two road turbos: EPA's maps (engine-model.md) |
 | a 1978 2.0 engine: kPa in the manifold idling; pulling nothing at 2500 rpm | 24.5; 21.68 | 22.3 to 50; 18.5 to 27.2 | proxy: road engines: EPA's maps; tuners' idles (engine-model.md) |
 | a 1978 2.0 engine: bar at 2500 rpm with 90 kPa in the manifold | 7.856 | 7.8 to 9.3 | proxy: three road engines: EPA's maps (engine-model.md) |
 | a 1978 2.0 engine: bar to turn it over at full pedal at 4000 rpm; 6000 over 2000 rpm | **1.576**; **2.446** | 1.6 to 2.6; 2.45 to 2.75 | proxy: road engines of 1975-2000: Patton et al. figs 15-19; Heywood eq 13.6 |
+| a 1978 2.0 engine: share of the pistons' work at the crank at full pedal at 2000 rpm; at the most power | 0.8897; **0.8077** | 0.85 to 0.95; 0.7 to 0.8 | proxy: road engines, typical: Heywood p. 49 |
+| a 1978 2.0 engine: air at the most power over the air idling | 67.63 | 30 to 70 | proxy: road engines: Heywood p. 287 |
 | a 1993 2.0 turbo engine: kPa in the manifold idling; pulling nothing at 2500 rpm | 25.33; 18.72 | 22.3 to 50; 18.5 to 27.2 | proxy: road engines: EPA's maps; tuners' idles (engine-model.md) |
 | a 1993 2.0 turbo engine: bar at 2500 rpm with 100 kPa in the manifold | **12.51** | 7.6 to 9.3 | proxy: four road turbos: EPA's maps (engine-model.md) |
+| a 1993 2.0 turbo engine: share of the fuel's energy on the pistons at 4000 rpm | 0.3806 | 0.32 to 0.4 | proxy: road engines: EPA's maps; the fuel-air cycle at most: Heywood fig 5-9 (engine-model.md) |
+| a 1993 2.0 turbo engine: bar at 1500 rpm with 100 kPa in the manifold | 9.656 | 8.7 to 11 | proxy: four road turbos: EPA's maps (engine-model.md) |
+| a 1993 2.0 turbo engine: torque at 2500 rpm with 50 kPa in the manifold over 100 kPa's | 0.391 | 0.27 to 0.42 | proxy: two road turbos: EPA's maps (engine-model.md) |
+| rally-tarmac-dry: braking at slip 0.02; 0.05; 0.1; 0.3 | **0.5905**; 1.142; 1.39; 1.291 | 0.6 to 0.95; 0.92 to 1.3; ?; ? | inferred: crews' braking g by slip, WRC Germany 2019, Spain 2021 and 2022; a GT86 on semi-slicks (tyre-evidence.md, data-hunt.md) |
 | rally-gravel-hard: braking at slip 0.02; 0.05; 0.1; 0.3 | 0.2879; 0.548; 0.7327; 0.8048 | ?; 0.31 to 0.57; 0.44 to 0.75; 0.64 to 0.9 | inferred: crews' median braking g by slip, five gravel rallies of the WRC 2022-23, 0.04 either way for the channels' delay (tyre-evidence.md) |
 
 **Set from**
@@ -98,31 +122,45 @@ A reading outside its range is bold.
 | a dry tarmac tyre at 15 deg over its side peak | 0.9284 | 0.89 to 0.99 | proxy: a racing slick at 14 deg: Richardson, Chalmers 2017; a GT86's track tyres at 13-20 deg (gt86-replay.md); a shaved road radial falls further |
 | a dry tarmac tyre's side grip in the wet over the dry | 0.752 | 0.73 to 0.77 | proxy: a GT86's track tyres in its own logs (gt86-replay.md) |
 | a dry tarmac tyre's side grip at 1 kN over 4 kN | 1.127 | 1.06 to 1.14 | proxy: four published road sets (gt86-replay.md) |
-| a dry tarmac tyre's side grip at 280 kPa over 220 | 0.9886 | 0.977 to 1.033 | proxy: fitted sets of TNO; MF 6.1 and Continental for 50 kPa more, which disagree in sign |
+| a dry tarmac tyre's side grip at 280 kPa over 220 | 0.9886 | 0.91 to 1.033 | proxy: fitted sets of TNO; MF 6.1 and Continental for 50 kPa more, which disagree in sign; racing slicks lose 5-9 %: Avon and Hoosier |
 | a gravel tyre's side grip on gravel | 1.007 | 0.97 to 1.01 | inferred: WRC cars' g in slides at 60-160 km/h, Finland 2021 (tyre-evidence.md) |
 | a gravel tyre at 45 deg over its side peak | 1 | 0.96 to 1.06 | inferred: a WRC car at 28-32 deg: Croft-White, Cranfield 2006 |
 | damp gravel's side grip over dry | 0.9905 | 0.92 to 1.03 | proxy: tyres of 1933 towed at 15 deg over a sprinkled gravel road: Moyer, HRB Proc. 13 |
 | a studded tyre's side grip on packed snow | 0.8834 | 0.69 to 0.98 | inferred: WRC cars' corners, Sweden 2022-23 and Arctic 2021 (tyre-realism.md) |
 | a studded tyre locked over braking on packed snow | 1 | 0.93 to 1 | proxy: winter tyres on hard packed snow: VTI's trailer; Hjort et al., AVEC'24 |
-| a dry tarmac tyre from 2 to 6 kN: power of the load in its side peak; in its cornering stiffness | 0.8744; 0.6157 | 0.8 to 0.94; 0.56 to 0.91 | proxy: road tyres: Goodyear arXiv 2305.18422 figs 9, 15; fitted sets of MF 6.1, TNO and Continental; Milliken RCVD fig 2.9 |
+| a dry tarmac tyre from 2 to 6 kN: power of the load in its side peak; in its cornering stiffness | 0.8744; 0.6157 | 0.68 to 0.94; 0.45 to 0.91 | proxy: road tyres: Goodyear arXiv 2305.18422 figs 9, 15; fitted sets of MF 6.1, TNO and Continental; Milliken RCVD fig 2.9; racing slicks on Avon's drum, 2.9-5.9 kN |
 | a dry tarmac tyre: deg at its side peak; slip at its braking peak | 8; 0.1 | 5.6 to 8.5; 0.08 to 0.18 | proxy: fitted sets of road and racing tyres; Milliken RCVD fig 2.9 |
+| a dry tarmac tyre from 2 to 6 kN: power of the load in its greatest aligning moment | 1.839 | 1.6 to 1.95 | proxy: fitted sets of TNO; MF 6.1 and Continental, the contact from their MF-Swift |
 | a dry tarmac tyre locked over its braking peak at 32; 64; 100 km/h | 0.8076; 0.7408; **0.6845** | 0.73 to 0.82; 0.66 to 0.76; 0.59 to 0.67 | proxy: a road tyre 195/55R15 on a trailer, two asphalts: TRL PPR496 figs 6-9 |
 | a dry tarmac tyre locked over its braking peak on wet tarmac at 32; 64; 100 km/h | **0.6898**; **0.5748**; **0.5204** | 0.64 to 0.67; 0.52 to 0.57; 0.49 to 0.52 | proxy: the same under 1 mm of water: TRL PPR496 figs 10-13 |
 | a dry tarmac tyre's braking peak at 50 km/h: damp over dry; damp over wet | 0.8067; **1.1** | 0.7 to 0.85; 1 to 1.06 | proxy: new road tyres: Bachmann, Darmstadt 1998; ASTM STP 793 (Liedl & Köhler, Williams & Evans); SWOV R-73-08 |
 | a gravel tyre at walking pace on 25 mm of stones: side at 5; 10; 20 deg over its peak | 0.5028; 0.7553; 0.945 | 0.4 to 0.6; 0.65 to 0.85; 0.88 to 0.97 | proxy: an all-terrain road tyre on wet gravel and pea stone: SAE 2010-01-0374 fig 15, 0.05 up for a stiffer rally tyre |
 | a gravel tyre at walking pace on 25 mm of stones: deg at 90 % of its side peak | 16.25 | 12 to 22 | proxy: an all-terrain road tyre on wet gravel and pea stone: SAE 2010-01-0374 fig 15; a WRC tyre from 12: Croft-White, Cranfield 2006 |
+| a gravel tyre at walking pace on 25 mm of stones: cornering stiffness over the load | 6.618 | 2.8 to 7 | proxy: an all-terrain road tyre: SAE 2010-01-0374 fig 15, 7 for a stiffer rally tyre ours |
 | a gravel tyre from 2 to 6 kN: power of the load in its cornering stiffness | 0.616 | 0.47 to 0.81 | inferred: an ATV tyre on 25-50 mm of loose limestone: Krueger, Auburn 2007, fig 3.32 |
 | a studded tyre on packed snow: deg at 90 % of its side peak; slip at its braking peak | 8.5; 0.32 | 7 to 9; 0.28 to 0.5 | proxy: road winter tyres: SAE 2010-01-0374 fig 8; VTI's trailer (Baliga & Hiregoudar, Chalmers 2018; Hjort et al., AVEC'24) |
 | a studded tyre on packed snow: braking stiffness over the load; braking at slip 0.4 over slip 0.1 | 14.2; 1.208 | 9 to 14.4; 1 to 1.25 | proxy: road winter and studded tyres on VTI's trailer: Svendenius, Lund 2007, table 7.1; Baliga & Hiregoudar, Chalmers 2018 |
+| a studded tyre on packed snow: cornering stiffness over the load; side at 17; 30 deg over its peak | 10.51; 1; 1 | 5 to 12; 0.95 to 1; 0.9 to 1 | proxy: road tyres: SAE 2010-01-0374 fig 8; CRREL TR0713 fig 13 |
+| a studded tyre on 30 mm of loose snow over packed snow: side; braking | **0.92**; **0.92** | 0.73 to 0.83; 0.55 to 0.7 | proxy: the same road tyres without studs on both snows: CRREL TR0713 |
+| locked at 50 km/h over braking at slip 0.15: a gravel tyre on thin gravel; a studded tyre on packed snow | **1.114**; 1.101 | 1.12 to 1.59; 1 to 1.18 | proxy: road cars locked and with ABS: NHTSA DOT HS 808 875; Macnabb, ESV 1998; studded road tyres: Ichihara & Mizoguchi, HRB SR 115 |
+| a dry tarmac tyre on ice: cornering; braking stiffness over the load | 5.129; 6.608 | 3.7 to 5.5; 3.6 to 6.7 | proxy: road tyres: CRREL TR0713; Svendenius, Lund 2007, table 7.1 |
 | a 2012 1.6 engine: bar with the pedal shut at 2000; 4000 rpm | **-1.636**; **-2.187** | -1.48 to -1.08; -2 to -1.74 | proxy: five road engines with the fuel cut: EPA's maps (engine-model.md) |
+| a 2012 1.6 engine: bar with the pedal shut at 5000 rpm | **-2.571** | -2.5 to -2.16 | proxy: five road engines with the fuel cut: EPA's maps (engine-model.md) |
+| a 2012 1.6 engine: share of the fuel's energy on the pistons at 4000 rpm | 0.419 | 0.32 to 0.42 | proxy: road engines: EPA's maps; the fuel-air cycle at most: Heywood fig 5-9 (engine-model.md) |
 | a 2023 1.6 turbo engine: share of the full torque with 0.2; 0.4; 0.6 of the pedal at 5000 rpm | 0.1625; 0.5217; 0.8064 | -0.04 to 0.29; 0.34 to 0.57; 0.51 to 0.94 | inferred: WRC cars' g by pedal over 4000 rpm on 17 rallies, 2017-21, with a shut pedal's pull of 7 % (engine-model.md) |
 | a 2023 1.6 turbo engine: bar with the pedal shut at 2000; 4000 rpm | **-1.619**; **-2.067** | -1.48 to -1.08; -2 to -1.74 | proxy: five road engines with the fuel cut: EPA's maps (engine-model.md) |
+| a 2023 1.6 turbo engine: bar with the pedal shut at 5000 rpm | -2.338 | -2.5 to -2.16 | proxy: five road engines with the fuel cut: EPA's maps (engine-model.md) |
 | a 2023 1.6 turbo engine: s from 5 bar to 90 % of the full torque at 2000 rpm | 0.7361 | 0.54 to 1.6 | simulation: road turbos in GT-Power: Chalmers (engine-model.md) |
 | a 2023 1.6 turbo engine: C in the exhaust idling; at the most power | **659.6**; 908.4 | 296 to 657; 828 to 954 | proxy: road engines: EPA's maps (engine-model.md) |
+| a 2023 1.6 turbo engine: C in the exhaust at 13 bar at 1500 rpm | **565.1** | 585 to 732 | proxy: four road turbos: EPA's maps (engine-model.md) |
 | a 1978 2.0 engine: bar with the pedal shut at 2000; 4000 rpm | **-0.9012**; -1.802 | -1.48 to -1.08; -2 to -1.74 | proxy: five road engines with the fuel cut: EPA's maps (engine-model.md) |
+| a 1978 2.0 engine: bar with the pedal shut at 5000 rpm | -2.217 | -2.5 to -2.16 | proxy: five road engines with the fuel cut: EPA's maps (engine-model.md) |
+| a 1978 2.0 engine: share of the fuel's energy on the pistons at 4000 rpm | 0.4135 | 0.32 to 0.42 | proxy: road engines: EPA's maps; the fuel-air cycle at most: Heywood fig 5-9 (engine-model.md) |
 | a 1993 2.0 turbo engine: bar with the pedal shut at 2000; 4000 rpm | **-1.589**; **-2.054** | -1.48 to -1.08; -2 to -1.74 | proxy: five road engines with the fuel cut: EPA's maps (engine-model.md) |
+| a 1993 2.0 turbo engine: bar with the pedal shut at 5000 rpm | -2.336 | -2.5 to -2.16 | proxy: five road engines with the fuel cut: EPA's maps (engine-model.md) |
 | a 1993 2.0 turbo engine: s from 5 bar to 90 % of the full torque at 3000 rpm | 1.392 | 0.54 to 1.6 | simulation: road turbos in GT-Power: Chalmers (engine-model.md) |
 | a 1993 2.0 turbo engine: C in the exhaust idling; at the most power | 595.6; **959.7** | 296 to 657; 828 to 954 | proxy: road engines: EPA's maps (engine-model.md) |
+| a 1993 2.0 turbo engine: C in the exhaust at 13 bar at 1500 rpm | 586.4 | 585 to 732 | proxy: four road turbos: EPA's maps (engine-model.md) |
 | rally-snow: braking at slip 0.02; 0.05; 0.1; 0.3 | 0.2632; 0.5147; 0.6692; 0.8085 | ?; 0.45 to 0.56; 0.58 to 0.68; 0.73 to 0.81 | inferred: crews' median braking g by slip, WRC Sweden 2022-23, 0.04 either way for the channels' delay (tyre-evidence.md) |
 | the Golf rolling from 60 km/h on tarmac; gravel; snow: resistance over its weight | 0.0102; 0.0182; 0.0148 | 0.007 to 0.0135; 0.015 to 0.025; 0.01 to 0.03 | proxy: road cars on Swedish roads: VTI 748A; CRREL TR-10-11 on rally gravel; VTI 971A and CRREL 95-7 on packed snow, where the range is ours |
 <!-- outcomes:end -->
@@ -174,18 +212,18 @@ A reading outside its range is bold.
 
 | Constant | Value | Evidence | Kind |
 | --- | --- | --- | --- |
-| Cornering stiffness per load `c_alpha` | dry tarmac types 24.5 /rad, others 22.9 | Between a car-mounted slick's 30-32 and road radials; Toyo R888R 21.9-22.3 (MegaRide with Calspan 2024) | proxy |
-| Load exponent of cornering stiffness `M_CY` | 0.6 | Goodyear load sweep (arXiv 2305.18422); its two sets give 0.47 and 0.69 | proxy |
+| Cornering stiffness per load `c_alpha` | dry tarmac types 24.5 /rad, others 22.9 | Between a car-mounted slick's 30-32 and road radials; Toyo R888R 21.9-22.3 (MegaRide with Calspan 2024); Avon's slicks on a drum about 28 at 4 kN (`avon-racing-tyre-data-2001-2003`) | proxy |
+| Load exponent of cornering stiffness `M_CY` | 0.6 | Goodyear load sweep (arXiv 2305.18422); its two sets give 0.47 and 0.69; Avon's slicks 0.26-0.85, median 0.62 | proxy |
 | Load exponent of longitudinal stiffness `M_CX` | 1.2 | Mean of two MF sets' 1.31 and 1.08; brush theory gives 1 | proxy |
-| Longitudinal over cornering stiffness | 1.4, ×1.1 on hard surfaces | MF and TMeasy sets 1.62 and 1.15; the 1.1 from the braking peak's slip (band floor κ 0.08) | proxy |
-| Peak force load exponents `N_MU_Y`, `N_MU_X` | 0.87, 0.93; straight on below the reference load (0.1.59) | Goodyear sweep; partly fitted to NGP's load tables; below, four published road sets (`gt86-replay.md`) | proxy, NGP-fit |
+| Longitudinal over cornering stiffness | 1.4, ×1.1 on hard surfaces | MF and TMeasy sets 1.62 and 1.15; the 1.1 from the braking peak's slip (band floor κ 0.08); Hoosier's slicks 1.0-1.6 (`github-race-tyre-tir-2026`) | proxy |
+| Peak force load exponents `N_MU_Y`, `N_MU_X` | 0.87, 0.93; straight on below the reference load (0.1.59) | Goodyear sweep; partly fitted to NGP's load tables; below, four published road sets (`gt86-replay.md`). Avon's slicks fall faster, 0.66-0.89 | proxy, NGP-fit |
 | Stribeck curve `V_S`, exponent, Coulomb ratio, decay | 7 m/s, 3, 0.8, 0.008 | Fitted to TRL PPR496: locked over peak 0.73-0.82, 0.66-0.76, 0.59-0.67 at 32, 64, 100 km/h | set to match |
 | Lateral fall by slip `slide_slip`, dry | 0.3 on dry tarmac tyres and Classic, 0.2 on the others | Rolling tyres past the peak (`tyre-evidence.md` "The fall past the side peak"); no speed effect (SAE 760029) | set to match, owner decisions 2026-12-26, 12-28 |
 | Lateral fall on wet, `slide_slip`'s wet value, `WET_LEAD_LOSS` | 0.5 (Classic 0.75), 0.4 | 0.97 of the wet peak at 20° (SAE 2006-01-0559), 0.955 at 21° (Beauregard & McNall), 0.87 at 32° (TRR 621) | set to match |
 | Carcass stiffness and damping | 450 kN/m; 1000 and 425 N·s/m | MF-Swift sets 288-382 kN/m, measured 163-234; Rill's passenger values | proxy, range 350-550 ours |
 | Lateral relaxation | carcass `Cα / (1.5 R)` | Bench 0.3-0.9 m; ours 0.48 m | proxy |
 | Camber thrust over cornering stiffness | 0.05 | MF 6.1 example 0.047-0.052; brush theory 0.031-0.055 | proxy (one set) |
-| Camber loss of peak friction | −0.7 % lateral at 3° | MF 6.1 example; two other sets state none | proxy (one set) |
+| Camber loss of peak friction | −0.7 % lateral at 3° | MF 6.1 example (`PDY3` 2.5); Avon's and Hoosier's slicks 3.4-3.8; two other sets state none | proxy |
 | Wet locked-wheel loss `WET_COULOMB_LOSS` | 0.25 | TRL PPR496 wet: 0.64-0.67, 0.52-0.57, 0.49-0.52 | set to match |
 | Thin-film loss, dry and wet tarmac tyre | 0.0050 and 0.0014 per m/s | Rally de España 2018 rain against 2019 dry; Reimpell & Sponagel's 0.2 mm curve | owner decision 2026-12-13 |
 | Damp level `DAMP_LOSS` | 0.098 (original target 0.82 of dry) | Persson 2004, SWOV R-73-08, Williams & Evans, Bachmann's 0.70-0.85 | owner decision 2026-11-09 |
@@ -204,6 +242,10 @@ slip (0.1.44; road tyres 36.3-41.7 m).
 - The aligning moment peaks at 0.45 of the side peak's angle, real tyres' at 0.29-0.41: the trail that falls evenly with
   saturation (Hsu & Gerdes, for the torque they measured on a car) peaks later than the patch's own. So the wheel goes light a
   little late.
+- The aligning moment is weak: at 4.4 kN its arm is 24 mm at 0.5° and 13 mm at 8°, on Avon's slicks 29-66 and 14-29. Slicks are
+  wider than a rally tyre, so part of it may be theirs. It is felt in the wheel and hardly moves the car.
+- Leaning a tyre 3° hardly changes its side grip at 7° (0.99 either way). Avon's slicks give 0.92-1.14 of upright leaned into the
+  corner and 0.73-0.90 leaned out of it. The camber terms are one fitted road set's, so camber matters less here than on a real car.
 - Side force under braking (2026-12-27): the 0.94 against 0.86-0.92 listed here was no fault. The band was read off the
   plot's driving side and at our tyre's angle, not its saturation (`tyre-evidence.md` "Braking and turning at once").
 - The threshold stop is shorter than the road-tyre band because the band is road tyres. Semi-slicks stop in
@@ -526,7 +568,8 @@ Physical runs no NGP code, but these numbers came from NGP and no published repl
 4. The heat split between rubber and gravel is from mechanism alone, and the rubber share follows the surface class,
    not the layer's depth. Firm 9 mm gravel has no temperature effect on force.
 5. The whole car braking and turning at once has only the crews' whole g to be held against, a lower bound.
-6. The studded tyre's level on ice, and fresh or wet snow.
+6. The studded tyre's level on ice, and fresh or wet snow. Loose snow over packed takes 8 % of a studded tyre's grip here, 17-45 % of
+   road tyres' (CRREL TR0713). A tyre without studs keeps nearly all its grip sliding on ice, where road tyres lose 10-50 %.
 7. Understeer gradient: 5.6 % of yaw gain unexplained; bump and roll steer unprobed.
 8. [Part throttle](part-throttle.md) depends on intake dimensions, linkage, ECU mapping and the turbo fit.
    Cars with a throttle per cylinder follow [two race cars' logs](part-throttle.md#individual-throttles-against-the-race-logs)
