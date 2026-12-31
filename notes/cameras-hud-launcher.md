@@ -48,10 +48,10 @@ Ours views, nudges and FOV rules in `rbr_render::views`; the chase's field of vi
   the cockpit, bonnet and bumper share one (`--fov`), the chase has its own (`--chase-fov`). Written at once to the
   launcher's `[launcher] fov` / `chase_fov` (one setting with the Display page's sliders; the launcher rereads it
   when the viewer exits). Reset leaves it.
-- Triple screens (ours, 2026-11-08, [renderer.md](renderer.md#triple-screens-ours-2026-11-08)): `--fov` and
+- Triple screens (ours, 2026-11-08, [renderer.md](renderer.md#triple-screens)): `--fov` and
   `--chase-fov` set the centre screen's field of view; every camera, the start orbit and the helicam included, draws
   the three; the HUD and the menus go on the centre.
-- Curved panels (ours, 2026-11-23, [renderer.md](renderer.md#curved-panels-ours-2026-11-23)): `--fov`, `--chase-fov`
+- Curved panels (ours, 2026-11-23, [renderer.md](renderer.md#curved-panels)): `--fov`, `--chase-fov`
   and the Camera page set the whole panel's field of view, converted to the centre segment's in `Screens::screens`
   only; the HUD and the loading screen go in the middle, at most 16:9 wide, the pause menu over the whole panel
   (`Running::layout`).

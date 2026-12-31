@@ -231,7 +231,7 @@ A decision that replaces another moves the old one there in the same change.
 - 2026-12-03 (user): the retail look (the renderer with `lighting` off) is removed: our lighting is the only way the
   renderer draws. Its passes, shader branches, cloud faces and shadow light maps went; `--enhance lighting,cabin,
   anisotropy,decals,water` and the saved `lighting` key are accepted and ignored ([renderer.md](renderer.md),
-  "Enhancements"; [standalone.md](standalone.md)).
+  "Settings"; [standalone.md](standalone.md)).
 - 2026-12-03 (user): the windscreen's reflection of the cabin is removed (its mirror pass, about 1.2 ms a frame at
   1080p, and the bulkhead drawn only in it): over a dark dash it barely showed, and the pass mirrored the printed sun
   strip into itself. A curved-glass proof of concept (depth march, branch `render/windscreen-reflection-bake`) looked

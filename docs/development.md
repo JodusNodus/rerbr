@@ -333,7 +333,7 @@ the cockpit of the Fiat 131, fullscreen, every graphics option at its most and t
 viewer's performance log times 90 s from the go. It prints average fps, the 1% and 0.1% lows, frame time percentiles,
 hitches and the costliest GPU passes and CPU spans, the median of 3 runs. The same release builds and install as the
 reference shots, and a display; the window takes the screen for a few minutes. `--out NEW --compare BASE` compares two
-results. The scene's choice and a baseline are in [renderer.md](../notes/renderer.md#benchmark-2026-11-02).
+results. The scene's choice is in [renderer.md](../notes/renderer.md#benchmark).
 
 ## Rally school sweep
 
@@ -387,7 +387,7 @@ artifacts only.
 - Windows: `ReRBR-<version>-windows-x86_64.zip`. Run the script in Git Bash with the MSVC toolchain and cmake. The C
   runtime is linked in, so players need no Visual C++ redistributable. Microsoft's DXC (`dxcompiler.dll`, pinned
   release, its licences beside it) goes in next to the programs: wgpu compiles the shaders with it in place of FXC
-  ([renderer.md](../notes/renderer.md#decisions)). The zip is unsigned; the README says how to get past SmartScreen.
+  ([renderer.md](../notes/renderer.md#how-a-frame-is-made)). The zip is unsigned; the README says how to get past SmartScreen.
 
 **Updates.** The launcher tells players about a newer release. On Windows and Linux its popup installs it too, when the release
 has an `update.txt`: the zip's and the AppImage's names, sizes and SHA-256 under our signature. Without one, and on macOS,
