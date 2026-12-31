@@ -1268,7 +1268,7 @@ fn telemetry_packets_follow_the_frames_they_are_sent_after() {
     });
 }
 
-/// Contract item 1: the typed pose reads equal the answer's body at every frame of a booted drive (the autopilot's own
+/// The typed pose reads equal the answer's body at every frame of a booted drive (the autopilot's own
 /// Sense reads them now). Bit for bit, in the bits.
 #[test]
 fn typed_pose_reads_match_the_answer_s_body_at_every_frame() {
@@ -1342,7 +1342,7 @@ fn presentation_records_match_the_lowered_image_at_every_frame() {
     });
 }
 
-/// Contract item 2: the ground query hits where the wheel probe's centre ray hit, over a booted drive's wheel
+/// The ground query hits where the wheel probe's centre ray hit, over a booted drive's wheel
 /// probes. The probe's centre block (wheel `+0xc20`, its record at `+0x10`) is compared where it holds a hit;
 /// the centre ray's start and end are its held copies (`+0xdb0`/`+0xdc0`). On this drive the query agrees at
 /// every probe hit (point, tags and blend).
@@ -1721,7 +1721,7 @@ fn the_ngp_car_reset_repeats_a_fresh_drive() {
     });
 }
 
-/// Contract item 4: NGP's car behind `CarPhysics` steps bit-identically to the direct `Playback` path (identical
+/// NGP's car behind `CarPhysics` steps bit-identically to the direct `Playback` path (identical
 /// frame bytes every step), refuses a foreign `dt` and an unimplemented `place`.
 #[test]
 fn the_ngp_car_wrapper_steps_identically_to_the_direct_path() {

@@ -292,7 +292,7 @@ fn every_pack_accelerates_and_brakes() {
     }
 }
 
-/// Contract item 5: an impulse changes the body's momenta by exactly the impulse and its moment about the centre of
+/// An impulse changes the body's momenta by exactly the impulse and its moment about the centre of
 /// gravity (`Δp = J`, `I Δω = r × J`), the kinetic energy it gives a body at rest is `|J|²/2m + (r×J)·I⁻¹(r×J)/2`,
 /// and the opposite impulse at the same point takes it all back.
 #[test]
