@@ -185,7 +185,7 @@ What the replays of real drives show and a locked outcome cannot. The GT86 is a 
 | --- | --- | --- | --- |
 | Tyre on tarmac, force shape | [Rows above](#against-the-real-thing); a slide holds a little more than road tyres do | TRL PPR496, MF sets, SAE 2020-01-0896 | No rally tyre measured |
 | Tyre on tarmac, level | Threshold stop 29.4 m, inside semi-slicks' 28.8-31.0 m (0.1.44) | Auto Bild tyre tests; [tyre-realism.md](tyre-realism.md) | No rally tyre measured |
-| Tyre on gravel, shape | Load exponent and saturation in range; a locked wheel gains less than on pea stone | Coutermarsh & Shoop, Krueger, Croft-White | No rally-tyre gravel curve at stage speed |
+| Tyre on gravel, shape | Load exponent and saturation in range; a locked wheel gains what it did on pea stone | Coutermarsh & Shoop, Krueger, Croft-White | No rally-tyre gravel curve at stage speed |
 | Tyre on gravel, level | Car 0.89-0.91 g against 0.93-1.15 g inferred | WRC Finland telemetry, stage times | Level set on the Experimental chassis, not re-derived on Physical |
 | Snow | Three-car pad comparison after 0.1.49 | [Arctic and Sweden](tyre-realism.md#studded-tyres-on-snow) | Fresh and wet snow |
 | Ice | [Reference-wheel peaks](../data/physics-outcomes.csv) vary with type and studs | Road-tyre ice rigs | Studded level 0.77 is inferred ([tyre-realism.md](tyre-realism.md)) |
@@ -251,8 +251,8 @@ slip (0.1.44; road tyres 36.3-41.7 m).
 - The shear displacement scales with load, so the small-slip slope follows `Fz^0.6` laterally while the level at
   every load stays the same (Physical 0.1.12; Experimental keeps a fixed displacement).
 - The displacement grows with layer depth (3.4°, 4.8°, 6.3° at 9, 17.5, 25 mm) and with wetness (9.7° deep and wet).
-- A locked or nearly locked wheel builds a berm: from 0.8 braking slip the force rises to 1.3 times the
-  level at 50 mm depth, in proportion to depth. No berm under drive.
+- A locked or nearly locked wheel builds a berm: from 0.8 braking slip the force rises to 1.09 times the
+  level at 15 mm depth and 1.3 from 25 mm. No berm under drive.
 - A separate soil-displacement side force (`gravel_drag`, `−ρ A v|v|`, capped at 8 m/s) acts at the patch centre.
 - Since 0.1.21 the slip work on a gravel or snow share does not heat the tread, and tread temperature does not scale
   the force there. On a mixed surface both follow the rubber share, `1 − gravel − snow`.
@@ -282,7 +282,8 @@ slip (0.1.44; road tyres 36.3-41.7 m).
 - Physical sits below the pea-stone curve at every angle. This is the load-scaled displacement: the test point is
   6.7 kN, where the scale is 1.115. The curve is an all-terrain road tyre at walking speed, and Krueger's load
   exponent supports the scaling. Kept on purpose (0.1.21).
-- A locked wheel's gain is under the pea stone's: the berm scales with depth, and the test states none. Our 25 mm is a guess.
+- On the pea stone's 25 mm (our guess from its ruts) a locked wheel gains what the test's did over driving, and less over
+  the side peak: our rally tyre grips more sideways than braking, that road tyre the other way round.
 - The whole car is 2-3 % under the inferred stage band, as NGP is. The band comes from stage times with ±10 %
   transfer, on cambered roads with ruts; the pad is flat.
 

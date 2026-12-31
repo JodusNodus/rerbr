@@ -140,8 +140,8 @@ pub fn driving_slip(vsx: f64, vx: f64, vr: f64) -> f64 {
 }
 
 /// Gravel's shear law reaches 1 - 1/e of the friction at this slip angle on dry deep gravel, degrees ([`shear`]):
-/// Coutermarsh & Shoop's pea stone (Fig. 15; 0.64 cm stone on recycled asphalt, the loose depth under the test not
-/// stated, hard turns built it up to 10 cm, TR-10-11 p. 18) fitted: 6.28° (rms 0.0012 μ/max over 1-38°), rounded.
+/// Coutermarsh & Shoop's pea stone (Fig. 15; 0.64 cm stone on recycled asphalt, its ruts 25-44 mm deep to the asphalt,
+/// TR-10-11 p. 11) fitted: 6.28° (rms 0.0012 μ/max over 1-38°), rounded.
 /// NGP's deeper gravel (25-30 mm) takes it ([`GRAVEL_DEPTH_ALPHA0_DEG`]).
 pub const GRAVEL_ALPHA0_DEG: f64 = 6.3;
 /// The same on wet gravel (NGP's WaterFactor 1): Coutermarsh & Shoop's wet gravel (SAE 2010-01-0374, Fig. 15) fitted:

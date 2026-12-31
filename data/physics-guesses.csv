@@ -28,6 +28,7 @@ crates/rbr-engine/src/ecu.rs,ALS_BOOST,5e+04,1.6e+05,,both,"anti-lag cars, off t
 crates/rbr-engine/src/turbo.rs,WASTEGATE_BAND,4e+04,2e+05,,both,"electronic-throttle turbo cars, near full boost","pull g -3.5 % (gravel, turbo)",
 crates/rerbr-car-physics/src/driveline/heat.rs,OIL_SHARE,0.04,0.25,,both,always,"pull g -2.7 % (gravel, turbo)",-2.0 % a made four-wheel-drive car on tarmac: yaw gained 1 s after lifting off in a turn in deg/s
 crates/rbr-engine/src/turbo.rs,RESTRICTOR_LOSS,0.05,0.35,,judgement,"restricted cars, high flow","throttle used +0.2 % (gravel, turbo)",-14 % a 2023 1.6 turbo engine: s from 5 bar to 90 % of the full torque at 2000 rpm
+crates/rerbr-tyre-model/src/grip.rs,GRAVEL_HEAP,0.015; 1; 0.018; 2.7,0.015; 1; 0.044; 3.4,,both,braking near lock on gravel deeper than 15 mm,not run,-11 % a gravel tyre at walking pace on 25 mm of stones: locked over its side peak; over its driving peak
 crates/rerbr-tyre-model/src/tread.rs,TREAD_TAN_DELTA,0.12,0.35,,evidence,always,stage time -0.6 % (wet tarmac),-8.1 % rally-tarmac-dry: tread in C and wear in 1/1000 after 30 s at 6 deg
 crates/rbr-engine/src/ecu.rs,ALS_SPARK_FADE,0.05,0.28,,both,"anti-lag cars, picking up the pedal","stage time -0.3 % (gravel, turbo)",+3.8 % a 2023 1.6 turbo engine: N m lost opening the pedal to 0.4 in 0.4; 2; 8 s after a lift at 5000 rpm
 crates/rbr-engine/src/turbo.rs,TAU_WASTEGATE,0.05,0.4,,both,"electronic-throttle turbo cars, near full boost","pull g -2.6 % (gravel, turbo)",
