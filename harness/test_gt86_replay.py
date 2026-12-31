@@ -73,13 +73,30 @@ class ReplayTest(unittest.TestCase):
         turn = np.where((t > 8) & (t < 16), .5 - .5 * np.cos((t - 8) * np.pi / 4), 0.)
         yaw, slip = .4 * turn, -np.radians(6.) * turn
         at_antenna = yaw + np.gradient(slip + np.arctan(gt.ANTENNA * yaw / 25.), t)
-        s = dict(id="gps", t=t, v=np.full_like(t, 25.), yaw=1.03 * yaw,
+        s = dict(id="gps", t=t, v=np.full_like(t, 25.), yaw=1.03 * yaw, lat=np.zeros_like(t), vert_g=-np.ones_like(t),
                  gps_yaw_rate_dps=np.degrees(np.interp(t - gt.COURSE_LAG, t, at_antenna)))
         between = (t > 6) & (t < 18)
         found = gt.on_real_motion(s)["hold"][between, 1]
         np.testing.assert_allclose(np.degrees(found), np.degrees(slip[between]), atol=.3)
         s["gps_yaw_rate_dps"][600] = 4500.
         self.assertTrue(np.isnan(gt.on_real_motion(s)["hold"][between, 1]).all())
+
+    def test_a_banked_road_is_not_taken_for_grip(self):
+        # Our own free drive as the real one, on a road leaning 2 degrees into the turn, felt by a box mounted 1 degree askew.
+        log = self.log(9, 29, 3, 60)
+        log["v"] -= np.clip(log["t"] - 3, 0, None)
+        free, = gt.run([log], {})
+        turning, bank = (free["side_front"] + free["side_rear"]) / 1300 / gt.G, np.radians(2.) * np.clip((log["t"] - 3) / 3, 0, 1)
+        side, load = turning - bank, 1 + turning * bank
+        askew = np.radians(1.) + .0297 * side  # the body leans 1.7 degrees per g
+        log |= dict(yaw=free["yaw_rate"], gps_yaw_rate_dps=np.degrees(free["yaw_rate"]),
+                    lat=side * np.cos(askew) + load * np.sin(askew), vert_g=side * np.sin(askew) - load * np.cos(askew))
+        log |= gt.on_real_motion(log) | {"hold": np.c_[free["yaw_rate"], free["beta"]]}
+        rows = gt.axle_forces([log], gt.run([log], {}))
+        for axle in ("front", "rear"):
+            ours, real, corners = rows[f"side force over load, {axle}, 3-5 deg"]
+            self.assertEqual(corners, 1)
+            self.assertAlmostEqual(real, np.tan(np.arctan(ours) - np.radians(2.)), delta=.01)
 
     def test_slow_circles_recover_steering_despite_different_rolling_radii(self):
         # The front wheels trace concentric circles around a point on the rear axle line.
