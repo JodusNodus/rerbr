@@ -34,9 +34,10 @@ fn params(
         inlet_area,
         cable_throttle: None,
         runner_throttle_bore: None,
+        electronic_throttle_bore: None,
         torque_cut,
         inertia,
-        car: Car { folder: folder.into(), group: Some(group.into()), year: Some(year), idle: None },
+        car: Car { folder: folder.into(), group: Some(group.into()), year: Some(year), ..Car::default() },
     }
 }
 

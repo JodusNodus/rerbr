@@ -502,6 +502,9 @@ pub fn calibrate(params: &Params) -> (Spec, Calibration) {
     } else if let Some(bore) = params.runner_throttle_bore {
         (class.actuation, class.intake) = (Actuation::Cable, Intake::PerCylinder);
         plates(bore)
+    } else if let Some(bore) = params.electronic_throttle_bore {
+        (class.actuation, class.intake) = (Actuation::Dbw, Intake::Single);
+        PI / 4.0 * bore * bore
     } else if class.intake == Intake::PerCylinder {
         car.inlet.max(plates(PER_CYLINDER_BORE))
     } else {

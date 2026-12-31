@@ -1,6 +1,6 @@
 # Part throttle in Physical
 
-Physical 0.1.62–0.1.68, 2026-12-30. **Keep the nonlinear air path. Confidence in any one car's pedal travel
+Physical 0.1.62–0.1.69, 2026-12-31. **Keep the nonlinear air path. Confidence in any one car's pedal travel
 is low.** Three things can make a car pull hard on a small input. The linkage or ECU can open the
 plate quickly, that opening can already pass most of the air at low rpm, and the engine can make too
 much torque for the measured pressure. A full-power curve alone cannot separate them.
@@ -10,9 +10,10 @@ much torque for the measured pressure. A full-power curve alone cannot separate 
 **Keep the three cable updates. No further pedal remap is justified by these data.**
 The 2001 Saxo has four throttles where Physical selected one. Since 0.1.68 it, the Escort and the
 Alpine have [their own runners](#individual-throttles-since-0168). The Fabia surge came from
-[anti-lag control](#anti-lag-release-in-0167), revised in 0.1.67.
+[anti-lag control](#anti-lag-release-in-0167), revised in 0.1.67. Since 0.1.69 every car
+[states its hardware](#the-037s-slides-since-0169) and none takes it from its group and year.
 
-Physical 0.1.66 (`80467cf02`), car specs `e5a8aae`. The Saxo, Escort, Alpine and 037 are at 0.1.68. The table uses **30% pedal** throughout.
+Physical 0.1.66 (`80467cf02`), car specs `e5a8aae`. The Saxo, Escort and Alpine are at 0.1.68, the 037 at 0.1.69. The table uses **30% pedal** throughout.
 The first two numbers are simulated crank N·m at 4000 rpm [on the bench](#what-the-cars-do).
 The last two are km/h **added over continued coasting** in one second in third, from the indicated
 rpm. In `rerbr-cars` run `target/release/examples/pedal_response --road --full-approach` on each
@@ -25,8 +26,8 @@ reapply as the car crosses the target. Each car has its own gearing and time off
 | Golf II GTI | 92.6 | 77.9 | 7.28 | 5.41 | Keep staged 35/52 mm. The second plate's 20° start remains an estimate. |
 | Volvo 242 VOC | 85.1 | 71.3 | 5.86 | 4.01 | Keep the 54 mm drum and rod estimate. The near-stop check supports progression. |
 | Fabia R5 evo | 150.6 | 190.4 | 9.02 | 6.96 | Keep the pedal map. Change how anti-lag releases the stored charge. |
-| 205 T16 Evo 2 | 148.2 | 145.1 | 9.49 | 7.60 | Keep the fallback until inlet regulation is represented. Reject the bore-only change. |
-| Rally 037 Evo 1 | 137.2 | 130.9 | 10.23 | 9.10 | Keep the blower implicit in the torque curve. A slide alone cannot represent bypass flow. Its class still gives it a throttle per cylinder. |
+| 205 T16 Evo 2 | 148.2 | 145.1 | 9.49 | 7.60 | One 48 mm plate, a guess for the 60.1 mm plate behind the regulator, until inlet regulation is represented. Reject the bore-only change. |
+| Rally 037 Evo 1 | 240.3 | 231.8 | 15.38 | 15.12 | Two plates of the slides' area before one plenum. Their travel is a guess. Keep the blower implicit in the torque curve: a slide alone cannot represent bypass flow. |
 | Saxo Super 1600 | 107.6 | 104.7 | 11.16 | 10.90 | Four 47.5 mm throttles, each on its own runner. The 34 mm restrictions are left out. |
 | Escort RS1800 | 113.2 | 107.1 | 8.65 | 8.96 | Four 48 mm throttles, each on its own runner. Direct travel is a guess. |
 | Alpine A110 | 96.9 | 92.1 | 10.53 | 10.13 | Four 45 mm throttles, each on its own runner. Direct travel is a guess. |
@@ -55,8 +56,8 @@ pedal is the same. Held crank torque in N·m from closed, before → after, at t
   in the table above were 11.75 / 11.34 (Saxo), 9.63 / 9.94 (Escort), 12.18 / 11.97 (Alpine) and 12.43 / 9.62 (037) km/h.
 - No ramp of [the sweep](#picking-up-the-pedal-in-our-cars) or on the road loses force while pressing, before or after. The
   Saxo's fuel still returns in one step just above 2% pedal. In the slow sweep the step grew from 36 to 46 N·m.
-- **The 037 moves without better evidence.** Its class gives it a throttle per cylinder. The car has two slides before a shared
-  plenum and a blower, so neither the old nor the new light pedal describes it. It waits for [its own intake](#the-other-six-cars).
+- **The 037 moved without better evidence**, as its class gave it a throttle per cylinder. It has had
+  [its own intake](#the-037s-slides-since-0169) since 0.1.69.
 - Of the 102 RSF packs 19 without a turbo and with a throttle per cylinder move, the other 83 keep every figure. At 4000 rpm the
   median share of full torque at 10, 20, 30 and 50% pedal goes from −2, 28, 72 and 97% to 25, 38, 56 and 85%. Full pedal
   moves by at most 0.06 N·m and torque never falls as the pedal opens.
@@ -75,6 +76,35 @@ Every band improved on both cars. What is left has a sign: the Corvette pulls le
 and .83 against .93) and the Ferrari less at 12–20% (.20 against .33). The same logs led to
 this choice of pulses and travel, so they are no independent proof, and they never saw the pedal. The bands' windows overlap
 and some hold two runs.
+
+### The 037's slides since 0.1.69
+
+[B-210, 06/01 ET, p. 57](https://historicdb.fia.com/car/lancia-lancia-rally-151-aro-1995) gives two slide openings of
+50.9 × 57.6 mm, and its blower's two outlets measure 50 × 57 mm (p. 64). The slides stand
+[downstream of the blower](https://www.lanciarally037.com/corsatecnica.htm), before one plenum. The car now has two plates of that area, 61.1 mm each, in place of the four 45 mm runners its group gave it. **The
+size and the layout are the form's. How far the slides open for a given pedal is a guess.** Held crank torque in N·m:
+
+| Layout, 4000 rpm | 10% | 20% | 30% | 50% | 100% |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Four 45 mm runners, 0.1.68 | 68 | 98 | 137 | 212 | 263 |
+| **Two plates, straight with the pedal, 0.1.69** | 71 | 195 | 240 | 259 | 263 |
+| Slide area straight with the pedal | 227 | 254 | 259 | 261 | 263 |
+| Slide area with pedal^1.6 | 70 | 206 | 246 | 260 | 263 |
+| Slide area with pedal² | 11 | 128 | 220 | 258 | 263 |
+
+- The plates follow the pedal as on our other cars whose linkage is unknown. They open like a slide on a mildly
+  progressive linkage. A slide moved straight by the pedal would work almost as a switch.
+- The trials ran at 11 : 1. The chosen row has the car's own 7.5 : 1, which takes 11 N·m at 10% and 12 at 20%.
+- The blower stays in the full-load curve, and the relief valve on the manifold is left out.
+- **The car is harder to hold on a narrow road.** The game's autopilot (`./car drive` in rerbr-cars) takes the open
+  stages 178 and 179 about 1% quicker than at 0.1.68, clean at 0.7 and 0.85 of the grip. On the narrow 159, tarmac, it spins in both
+  versions, but at 0.8, 0.85 and 0.9 it now gets stuck or rolls, and at 0.1.68 it finished all three. It presses the same
+  pedal for a corner's exit and gets more torque. That shows what the guess costs, not whether it is right.
+- The other eight cars state what their group used to give them, with better numbers where a source had one. Across 2000 to
+  8000 rpm and every pedal position their held torque moves by at most 5.8 N·m, and by 0.4 at full pedal. The Golf's does not move.
+  Compression changed on the Sierra (8.5 to 7.2), Saxo (11 to 12.5), Alpine and Escort (11 to 11.5) and Volvo (11 to 10).
+
+A pressure on both sides of the slides at part load, or the linkage's drawing, would settle the opening.
 
 ### Anti-lag release in 0.1.67
 

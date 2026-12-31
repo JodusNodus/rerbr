@@ -38,6 +38,11 @@ engine (`notes/physical-car.md`, "Alignment after slice 2").
 
 ## Class (`class.rs`)
 
+- These rules are for imported cars, whose packs do not say what their engine is fitted with. **Our cars state it** since
+  Physical 0.1.69: the throttle's kind and size, `engine.idle_control`, `cylinders`, `compression_ratio` and
+  `turbocharger` ([fields](car-model.md)), each with its source or marked a guess in rerbr-cars. What a car states goes
+  before its group's rule and its folder's facts. A car that states everything has the same engine whatever its name,
+  group and year (`engine_response.rs`), and `./car check` there fails on anything left out (`Engine::left_to_the_class`).
 - Actuation, ALS, restrictor and boost cap by RSF group and year: the FIA articles per class [FIA 254], [FIA 254A],
   [FIA 255], [FIA 255A], [FIA 260], [FIA 261] and Appendix J 1985–2001 [Appendix J]; DBW from 1999 in WRC
   [Impreza WRC]; the year from `cars_data.json`, else the group's middle era (inferred: the RSF list has years for
@@ -52,8 +57,7 @@ engine (`notes/physical-car.md`, "Alignment after slice 2").
   engines of those classes ran twin-choke carburettors, mechanical-injection slides or ITBs, which tuners run on
   alpha-N [HPA Alpha-N]). The 911 SC RS (Group B) has Kugelfischer mechanical injection; the road 911 SC, whose
   intake the Group 4 car's page gives, is K-Jetronic, one throttle [tech-racingcars 911] (open).
-- An ECU idle loop from 1987, a fixed idle stop before (inferred: carburettors and mechanical injection); a car's own data
-  (`engine.idle_control`) go before the rule.
+- An ECU idle loop from 1987, a fixed idle stop before (inferred: carburettors and mechanical injection).
 - Facts by folder: cylinders (Audi A2 5 [tech-racingcars Audi A2]; the other quattros and the 200 5, M1, M3 E36, Stratos,
   Exige S and 911 GT3 RS 6, Vantage 8, Fiesta Mk VIII R2 3 (known engines, no source read), which moved their engine
   braking by 1 to 3 % and the 200's torque at 2500 rpm by -4 %; 911 SC, SC RS 6 [tech-racingcars 911]; Fiesta
@@ -193,6 +197,7 @@ throttle fills less than the same area before a shared plenum. Every car with `I
 
 - By default a cable gives lift = pedal with no lag, for one throttle or [a throttle per cylinder](#individual-throttles).
   Direct travel is a guess: the historic recordings measure a linkage under the bonnet, leaving pedal travel unknown.
+- `engine.electronic_throttle_bore` is one plate before a plenum on the drive-by-wire map and lag below.
 - A nonempty `engine.cable_throttle` specifies butterflies feeding a common plenum. It overrides the
   inferred actuation, intake and `inlet_area`. Each travel curve runs from (0,0) to (1,1) with
   increasing pedal fraction and nondecreasing shaft travel fraction. A secondary can stay shut
@@ -202,8 +207,8 @@ throttle fills less than the same area before a shared plenum. Every car with `I
   Idle and overrun switches still follow the pedal. As with other cables, a turbo gets a spring
   wastegate outside anti-lag. The calibration cache's key holds the bores and linkage.
   The [cable trials](part-throttle.md#cable-linkage-trials) led to explicit bores and estimated
-  linkages on the source Golf, Sierra and Volvo. [The 037 slide and turbo pickup](part-throttle.md#the-other-six-cars)
-  remain research questions.
+  linkages on the source Golf, Sierra and Volvo. [The 037's slides](part-throttle.md#the-037s-slides-since-0169) are two plates of
+  their area. Their opening law and the turbo pickup remain research questions.
 - DBW: plate aim = the pedal table (`ecu::dbw_plate`: the pedal itself to 20 %, two thirds of its slope from there to 60
   % of the plate at 80 % of the pedal, the rest over the last fifth), then the ETB, 30 ms first order and 40 ms full
   travel (guess; [Gorzelic] model the throttle as a 40 ms first-order lag, "taken at 40 msec", an assumption). Race ECUs

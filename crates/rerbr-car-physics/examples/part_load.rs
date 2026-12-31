@@ -142,9 +142,11 @@ fn survey(d: &Driveline) {
     let name = p.car.folder.replace('"', r#""""#);
     let year = p.car.year.map(|y| y.to_string()).unwrap_or_default();
     let turbo = p.turbo;
-    let inlet = match (&p.cable_throttle, p.runner_throttle_bore) {
-        (Some(body), _) => body.area(),
-        (_, Some(bore)) => f64::from(c.cylinders) * std::f64::consts::FRAC_PI_4 * bore * bore,
+    let bores = |count: u32, bore: f64| f64::from(count) * std::f64::consts::FRAC_PI_4 * bore * bore;
+    let inlet = match (&p.cable_throttle, p.runner_throttle_bore, p.electronic_throttle_bore) {
+        (Some(body), ..) => body.area(),
+        (_, Some(bore), _) => bores(c.cylinders, bore),
+        (.., Some(bore)) => bores(1, bore),
         _ => f64::from(p.inlet_area),
     } * 1e6;
     let cda = s.cda * 1e6;
@@ -332,7 +334,7 @@ mod tests {
         let car = engine_car::read(&pack).unwrap();
         fs::remove_dir_all(root).unwrap();
         let mut p = rbr_engine::samples::turbo();
-        p.car = rbr_engine::Car { folder: car.name, group: car.group, year: car.year, idle: None };
+        p.car = rbr_engine::Car { folder: car.name, group: car.group, year: car.year, ..Default::default() };
         let mut engine = Realistic::new(&p);
         assert_eq!(p.car.year, Some(2006));
         assert_eq!(engine.spec().class.actuation, Actuation::Dbw);

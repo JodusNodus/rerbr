@@ -32,7 +32,7 @@ pub use shift::ShiftPhases;
 pub use state::DriveState;
 
 use crate::defaults;
-use rbr_car_spec::car::{Car as SpecCar, IdleControl};
+use rbr_car_spec::car::{Car as SpecCar, Engine, IdleControl};
 use rbr_car_spec::parts::DiffKind;
 use rbr_car_spec::Layout;
 
@@ -127,6 +127,56 @@ fn carrier_speed(rear_share: f64, ends: [f64; 4]) -> f64 {
     (1.0 - rear_share) * (0.5 * a + 0.5 * b) + rear_share * (0.5 * c + 0.5 * d)
 }
 
+/// A stated value, which has to be a finite number over `least`.
+fn over(least: f64, field: &str, value: Option<f64>) -> Result<Option<f64>, String> {
+    match value {
+        Some(v) if !(v.is_finite() && v > least) => {
+            Err(format!("engine.{field}: expected a finite value over {least}"))
+        }
+        v => Ok(v),
+    }
+}
+
+/// The runners' and the electronic throttle's bore, m. A car has one kind of throttle.
+fn throttle_bores(engine: &Engine) -> Result<(Option<f64>, Option<f64>), String> {
+    let runner = over(0.0, "runner_throttle_bore", engine.runner_throttle_bore)?;
+    let electronic = over(0.0, "electronic_throttle_bore", engine.electronic_throttle_bore)?;
+    if [!engine.cable_throttle.is_empty(), runner.is_some(), electronic.is_some()].iter().filter(|s| **s).count() > 1 {
+        return Err("engine: one of cable_throttle, runner_throttle_bore and electronic_throttle_bore".into());
+    }
+    if runner.is_some() && engine.turbo == Some(true) {
+        return Err("engine.runner_throttle_bore: not with a turbo".into());
+    }
+    Ok((runner, electronic))
+}
+
+/// What the core states of the hardware the engine model otherwise takes from the car's group and year.
+fn stated_hardware(engine: &Engine) -> Result<rbr_engine::Car, String> {
+    use rbr_engine::{class, gas::P_REF};
+    if engine.cylinders == Some(0) {
+        return Err("engine.cylinders: expected at least one".into());
+    }
+    let turbocharger = match &engine.turbocharger {
+        Some(_) if engine.turbo != Some(true) => return Err("engine.turbocharger: engine.turbo is not true".into()),
+        Some(t) => Some(class::Turbocharger {
+            restrictor: over(0.0, "turbocharger.restrictor_bore", t.restrictor_bore)?,
+            boost_cap: over(P_REF, "turbocharger.boost_limit", t.boost_limit)?.map(|limit| limit / P_REF),
+            anti_lag: t.anti_lag,
+        }),
+        None => None,
+    };
+    Ok(rbr_engine::Car {
+        idle: engine.idle_control.map(|by| match by {
+            IdleControl::Ecu => class::Idle::Ecu,
+            IdleControl::Stop => class::Idle::Stop,
+        }),
+        cylinders: engine.cylinders,
+        compression: over(1.0, "compression_ratio", engine.compression_ratio)?,
+        turbocharger,
+        ..Default::default()
+    })
+}
+
 impl Driveline {
     pub fn build(spec: &SpecCar) -> Result<Driveline, String> {
         let engine = &spec.engine;
@@ -156,6 +206,7 @@ impl Driveline {
         // `engine_inertia` above), and the core's braking, inlet, shift cut and turbo flag, with the
         // documented fallbacks in `defaults` only where the core lacks a value (an AC or synthetic car).
         // A missing displacement stays 0: the library derives one from the peak torque.
+        let (runner_throttle_bore, electronic_throttle_bore) = throttle_bores(engine)?;
         let engine_params = rbr_engine::Params {
             torque_knots: curve
                 .points
@@ -189,15 +240,8 @@ impl Driveline {
                         .map_err(|why| format!("engine.cable_throttle: {why}"))?,
                 )
             },
-            runner_throttle_bore: match engine.runner_throttle_bore {
-                Some(bore) if !(bore.is_normal() && bore > 0.0) => {
-                    return Err("engine.runner_throttle_bore: expected a positive, finite bore diameter".into())
-                }
-                Some(_) if engine.turbo == Some(true) || !engine.cable_throttle.is_empty() => {
-                    return Err("engine.runner_throttle_bore: not with a turbo or a cable_throttle".into())
-                }
-                bore => bore,
-            },
+            runner_throttle_bore,
+            electronic_throttle_bore,
             torque_cut: engine
                 .torque_cut
                 .filter(|v| v.is_finite())
@@ -208,10 +252,7 @@ impl Driveline {
                 folder: spec.name.clone(),
                 group: spec.group.clone(),
                 year: spec.year,
-                idle: engine.idle_control.map(|by| match by {
-                    IdleControl::Ecu => rbr_engine::class::Idle::Ecu,
-                    IdleControl::Stop => rbr_engine::class::Idle::Stop,
-                }),
+                ..stated_hardware(engine)?
             },
         };
         let mut d = Driveline {
