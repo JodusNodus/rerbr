@@ -47,6 +47,10 @@ pub fn autoshift_control(
 /// where World Rally crews wait (`rbr_engine::ecu::START_RPM` has them and the manuals).
 const LAUNCH_REV_FRACTION: f32 = 0.72;
 
+/// How long the test driver stands on launch control before letting the clutch go, s (a setting): the Rally2 car's boost
+/// is up after one, and a maker's 0-100 starts with it up.
+const LAUNCH_WAIT: f32 = 2.0;
+
 /// The test driver's standing-start launch (ours): full throttle up to [`LAUNCH_REV_FRACTION`] of the
 /// limit and a part throttle holding it there (the band a `start::Launch` driver uses), while the clutch
 /// pedal is worked to hold the engine there under load: the pedal releases at a base rate that grows
@@ -228,7 +232,14 @@ fn launch_to(car: &mut Car, world: &mut dyn WorldQuery, max_seconds: f32, until_
         if drive.gear >= 1 {
             first = true;
         }
-        let (throttle, clutch) = launch.control(drive.engine_speed, drive.rev_limit, launch_slip(car), STEP);
+        // Launch control holds the revs itself, for a pedal held down.
+        let holds = car.engine_telemetry().0.launch != rbr_engine::ecu::Launch::Off;
+        let (throttle, clutch) = if holds && (speeds.len() as f32) * STEP < LAUNCH_WAIT {
+            (1.0, 1.0)
+        } else {
+            let (throttle, clutch) = launch.control(drive.engine_speed, drive.rev_limit, launch_slip(car), STEP);
+            (if holds { 1.0 } else { throttle }, clutch)
+        };
         let flags = launch_shift_flags(car, &drive, first, launch.done, top_gear);
         let control = CarControl { steering: hold_straight(car), throttle, clutch, flags, ..Default::default() };
         car.step(STEP, &control, world);
