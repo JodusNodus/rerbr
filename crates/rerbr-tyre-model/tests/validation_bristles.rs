@@ -1,8 +1,7 @@
 //! The hard-ground tyre ([`Brush`]) against the thing its formulas stand for: a contact patch of bristles, each one
 //! entering at the front, stretched by the ground, sliding once friction no longer holds its share of the load and leaving
 //! at the back, on a patch that a spring and a damper tie to the rim. The bristles have the tyre's own numbers (stiffnesses,
-//! friction law, half length, carcass) and none of its solutions: no cubic, no combined slip, no relaxation length
-//! (`notes/physical-car-validation.md`, "Against a bed of bristles").
+//! friction law, half length, carcass) and none of its solutions: no cubic, no combined slip, no relaxation length.
 //!
 //! It checks the mechanics, not the numbers, which both share. The friction is one level for the patch at the wheel's
 //! sliding speed, as the law was fitted: a bristle without mass whose friction falls with its own speed has no single answer.

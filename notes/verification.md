@@ -78,7 +78,7 @@ Why the 69 were dropped:
 - 13 are another tyre, soil or snow than any stage has, or a range too wide to say anything.
 - 9 are a fifth engine sample's, made as a real car. This repository holds none.
 - 3 are whole-car stops with locked wheels, which showed the test driver and not the tyre. A row on the tyre replaces them.
-- 1 is a term left out on purpose: cornering stiffness against temperature (`tyre-catalogue.md`).
+- 1 is a term left out on purpose: cornering stiffness against temperature (`physics-decisions.md`).
 
 ## Driving gates
 

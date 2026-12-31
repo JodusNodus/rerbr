@@ -1,6 +1,5 @@
 //! One wheel's tyre behind a car-neutral interface: what a car asks of a tyre model and what it gets back,
-//! in the car's own signs (the ones `rerbr-car-physics` stepped its slice-1 brush with). The tyre is not
-//! part of the car (user decision 2026-12-11, `notes/physical-car.md` decision 2): a car fits a wheel of a
+//! in the car's own signs. The tyre is not part of the car: a car fits a wheel of a
 //! stated size, the run picks the tyre model and compound, and every car runs on any of them. Only our models
 //! implement it (the brush here, [`Brush`]; NGP's tyre stays in NGP's own physics); no model's internals
 //! shape these inputs.
@@ -16,7 +15,7 @@
 //! reads report. `rolling_moment` is the rolling resistance's moment on the wheel about its spin axis
 //! (positive in the spin direction, so negative while rolling forward): it is a moment on the wheel, not
 //! a force on the car — the car applies it to the wheel's spin, and the slip it builds is what drags the
-//! car (NGP's own form, `notes/tyre-evidence.md` "Rolling resistance"); its coefficient is the compound's for
+//! car (NGP's own form); its coefficient is the compound's for
 //! the material class under the wheel ([`ROLLING_RESISTANCE`]). `loaded_radius` is the hub's height
 //! over the ground under the load: the tyre's deflection
 //! under load is the tyre model's, not the car's, so the car places the hub by it while the slips above
@@ -46,8 +45,9 @@ use crate::tread;
 /// 10-20 cm grass 0.05-0.07 at 10-18 m/s (`pytka-2019-grass-airfield-rolling-resistance`; low). The fallback material
 /// and ice take tarmac's, a guess: VTI 748A's model with no texture term stays near the hard surface's and CRREL's has
 /// one figure for main roads and ice (`richmond-1995-crrel`), but old road tyres on ice at 8 km/h measured 0.018-0.041
-/// (`crrel-1983-ice-allseason`).
-/// `notes/tyre-evidence.md` "Rolling resistance", `notes/vehicle-dynamics-evidence.md` "Body and environment".
+/// (`crrel-1983-ice-allseason`). WRC cars on gravel at speed lose 0.04-0.05 g more than on tarmac (live telemetry,
+/// `harness/rally_wot.py`, 130-180 km/h flat out), against 0.008 between these two: more wheel slip, a gravel car's
+/// guards and its second spare are in the measured figure too.
 pub const ROLLING_RESISTANCE: [f32; 7] = [0.0095, 0.018, 0.0095, 0.015, 0.02, 0.0095, 0.05];
 
 /// The speed term of the rolling resistance per material class, per (m/s)²: `f = f0 + f2 v²` (the form of SAE J2452's
@@ -70,15 +70,16 @@ const ROLLING_KNEE: f32 = 0.1;
 
 /// The radius a tyre rolls on over its unloaded one where its type states none ([`BrushCompound::rolling_over_free`]):
 /// ETRTO's rolling circumference of a radial car tyre at 60 km/h, 3.05 of the design diameter (Standards Manual 2005)
-/// against π.
+/// against π. A works Sierra 4x4 does about 135 mph at 7500 rpm in seventh
+/// (`motorsport-1991-ford-sierra-cosworth-4x4-test`): 134 on this radius, 138 on the unloaded one.
 pub const ROLLING_OVER_FREE: f64 = 3.05 / std::f64::consts::PI;
 
 /// The index of grass in the per-class tables: NGP's class 5 on soil (on a hard surface the class is ice).
 pub const GRASS: usize = 6;
 
 /// The surface under the wheel as the world gives it: two materials, each with its class, friction (wetness included),
-/// wetness and soil depth, and how much of the contact each has. Decision 3 (`notes/physical-car.md`): the world gives
-/// the class; each compound gives its friction for the class.
+/// wetness and soil depth, and how much of the contact each has. The world gives the class; each compound gives its
+/// friction for the class.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Surface {
     /// The materials' classes (the first whole at blend 0).
@@ -289,7 +290,7 @@ pub fn loaded_radius(outer: f64, load: f64, v: &Vertical) -> f64 {
 /// A brush compound: everything the brush needs that is the tyre's, not the car's — the brush calibration
 /// ([`brush::Calibration`], its friction levels left to the grip table), the carcass stiffness its force
 /// dynamics relax over, the contact half-length at the calibration load, the rolling resistance
-/// coefficient, the vertical behaviour, and the compound's grip on every ground (decision 3: the world gives the
+/// coefficient, the vertical behaviour, and the compound's grip on every ground (the world gives the
 /// class and the material's friction, the compound its friction for the class).
 #[derive(Clone, Copy, Debug)]
 pub struct BrushCompound {
@@ -370,10 +371,8 @@ pub(crate) const UNIT_CALIBRATION: Calibration = Calibration {
 /// The built-in default brush compound: one documented parameter set (a nominal load, slip stiffnesses of a
 /// racing radial at that load, friction levels of dry tarmac, a guess at the carcass and vertical
 /// stiffnesses and rolling resistance), so a car runs with no install data at all. Every number is a guess
-/// in the sense of `notes/physical-car.md`'s defaults (slice 1's set, moved here from the car crate when the
-/// tyre stopped being the car's), except the rolling resistance ([`ROLLING_RESISTANCE`]; no pack states its
-/// own). A run that cares
-/// takes a catalogue compound instead (`crate::catalogue`). It takes every material's friction as it is (no opinion per
+/// except the rolling resistance ([`ROLLING_RESISTANCE`]; no pack states its own). A run that cares takes a
+/// catalogue compound instead (`crate::catalogue`). It takes every material's friction as it is (no opinion per
 /// ground), a wheel locked on a paved road at 0.95 over 1.15 of it.
 pub fn default_compound() -> BrushCompound {
     let calibration = Calibration {
@@ -401,7 +400,7 @@ pub fn default_compound() -> BrushCompound {
     }
 }
 
-/// The brush (brush-v1) behind [`Tyre`], on one compound: the slice-1 sign mapping (the brush's
+/// The brush (brush-v1) behind [`Tyre`], on one compound, with the sign mapping (the brush's
 /// longitudinal velocity is forward-negative and its forces oppose sliding, so with `v_forward`/`v_left`
 /// the contact speeds and `spin` positive rolling forward, the inputs are `vx = -v_forward`,
 /// `vy = v_left` plus the camber slip, and the forces on the car are `forward = -fx`, `left = fy`; the
@@ -576,11 +575,12 @@ impl Brush {
 
 /// Side force from sweeping gravel out of the rut. Mass flow is density times submerged side area times
 /// transverse speed. Hold the force above 8 m/s to avoid ever-increasing grip in a slide. This is a
-/// calibration from the ramp and slide comparison in notes/physical-car-validation.md. Use actual motion,
+/// calibration on ramp steers and slides, with no measured force behind it: a hold at 6 / 8 / 10 m/s gives
+/// four cars' ramps 0.81 / 0.83 / 0.85 g on NGP's material 33. Use actual motion,
 /// excluding camber thrust. This force acts at the patch centre, outside the rubber shear budget,
 /// with neither pneumatic trail nor tread friction heat.
 ///
-/// Material 17 density and the firm end of the gravel compliance range (notes/tyre-evidence.md, Loose surfaces).
+/// Material 17 density and the firm end of NGP's gravel compliances.
 /// Approximate sink as compliance times mean patch pressure up to the layer depth. Multiplying by length
 /// first keeps the area bounded by load even as the tyre lifts. The world supplies depth, not compaction.
 fn gravel_drag(load: f64, length: f64, width: f64, depth: f64, lateral: f64) -> f64 {
@@ -735,7 +735,7 @@ impl Tyre for Brush {
         let vr = f64::from(x.spin * x.radius);
         let camber_slip = brush::camber_slip_velocity(f64::from(x.camber_sin), vr);
         // The rubber's share of the contact: on a loose layer the shear plane is in the soil, so the tread's temperature
-        // and its surface-friction heat act only here (0.1.21 gravel-heat review).
+        // and its surface-friction heat act only here.
         let hard = if self.loose.is_some() { x.surface.hard_share() } else { 1.0 };
         // Two materials under one wheel are two tyres side by side, each on its own ground alone: the loose one on soil.
         let loose = |k: usize| self.loose.as_ref().filter(|_| x.surface.is_soil(k));
@@ -888,7 +888,7 @@ impl Tyre for Brush {
                 // Use the same smoothed torque as the spin solve, including the approach to lock. On soil only
                 // the hysteresis share heats the tyre: the coefficient over a loose layer carries the soil's
                 // compaction work (the hard surface's coefficient is the tyre's own), so the rolling power enters
-                // scaled by their ratio (0.1.21 gravel-heat review).
+                // scaled by their ratio.
                 rolling_power: -f64::from(rolling_moment) * f64::from(x.spin) * rolling_heat_share,
                 surface_share: hard,
                 rim_power: self.rim_heat,
@@ -1013,7 +1013,7 @@ mod tests {
     #[test]
     fn on_soil_the_surface_and_soil_rolling_heat_stay_in_the_soil() {
         // The loose layer takes the surface friction's return and the compaction share of the rolling power; the
-        // blocks' kept deformation heat (the force still passes through the blocks) stays in the tyre (0.1.21).
+        // blocks' kept deformation heat (the force still passes through the blocks) stays in the tyre.
         let ty = crate::catalogue::for_kind(4);
         let built = ty.build(&ty.reference_size());
         let mut tyre =

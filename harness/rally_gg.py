@@ -1,6 +1,6 @@
 """rally_gg.py: whole-car g on a stage, the autopilot's traces against real rally telemetry, filtered alike.
 
-  python3 -I -B harness/rally_gg.py run --out DIR [--rsf-stage 524] [--cars A,B] [--physics ngp,experimental-brush]
+  python3 -I -B harness/rally_gg.py run --out DIR [--rsf-stage 524] [--cars A,B] --physics ngp,physical
       [--steps N] [--jobs N]
   python3 -I -B harness/rally_gg.py stats FILE... [--csv OUT] [--speed-lag S]
 
@@ -11,8 +11,8 @@ target/release/rbr-standalone must be built; RBR_DATA, RBR_RSF and RBR_NGP_PHYSI
 `stats` reads each FILE: an autopilot trace (`.trace`: its `glong glat` columns, the specific force on the body's
 forward and +X axes in g, `rbr-standalone/src/autopilot/drive.rs`) or a WRC+ merged telemetry CSV
 (`df_telemetrymergeddata_*.csv`, RallyDataJunkie; 10 Hz; `speed` km/h, `accx` lateral +left and `accy` longitudinal
-+deceleration, both in 0.01 g, `brk` 0-100: units and axes inferred, notes/tyre-evidence.md). Both become one series at
-10 Hz (a trace is averaged over 0.1 s bins; the telemetry is taken as sampled, sorted by time) and pass a 3-sample
++deceleration, both in 0.01 g, `brk` 0-100: units and axes inferred from the two checks below). Both become one series
+at 10 Hz (a trace is averaged over 0.1 s bins; the telemetry is taken as sampled, sorted by time) and pass a 3-sample
 median (the telemetry's single-sample spikes); with `--speed-lag S` a trace's speed then passes a first-order lag
 of S s, so the game's braking from the speed reads as through a lagging GPS-like channel. Then, on samples over
 MOVING km/h:
@@ -27,6 +27,39 @@ MOVING km/h:
   the speed's rate of change (near 1 if accy is +deceleration in 0.01 g), and the lateral channel (accx/100) against
   v times the GPS course's rate (near 1 if accx is +left in 0.01 g), with that GPS lateral's p90 (an accelerometer-free
   lateral figure; the course over 1 s smooths it).
+
+How far the telemetry can be trusted (it states no licence and is not in git):
+
+- The accelerometer's scale is uncertain by 15-20 %: its lateral channel reads 0.77-0.85 of the speed times the
+  course's rate in Finland 2021, the course smoothed over 1 s, and 0.59-0.75 in Wales 2017. Its longitudinal channel
+  reads 0.4-0.7 of `speed`'s rate of change, which is the wheels', and within 0.04 g of the positions' in a braking.
+- `speed` is the drivetrain's: 0.95 of the GPS speed coasting, and 15-30 % under the car's at 0.6-1.0 g of braking on
+  gravel. Slip and the g of a braking come from the positions instead (`rally_wot.py slip`).
+- Positions run 0.19-0.20 s (0.15-0.26) behind the accelerometer. 0.05 s of that left in is 0.014 of slip at 0.9 g and
+  110 km/h, and moves the g of a slip bin by up to 0.04.
+- 15 % of the steps are 0.2 s, the newest row comes first, single samples spike to 10 g, some files hold rows stamped 0
+  or 5 s, and some of 2018 are numbered one stage off.
+- 1 s windows blend slips, so a level against slip takes 0.1 s samples. A bin's p95 is a lower bound of the grip: the
+  drivers need not be at the limit in it.
+
+data/rally-telemetry-gravel.csv and -snow.csv keep the figures per drive: Finland 2021 and Wales 2017, the Arctic 2021
+and Sweden 2017-20. Their ReRBR rows are of tyre models that are gone.
+
+Between cornering and braking (40-60 degrees) the p95 of the whole g is 0.87-1.01 of the one in pure cornering:
+Catalunya 2022 0.87-0.89, Portugal 0.89-0.92, Finland 0.95-0.99, Ypres 0.96-1.01, Croatia 0.97
+(~/rerbr-dev/hunt-analysis/scripts/gg_shape.py; 72-115 drives each). That is the least the limit can be.
+
+What `rally_wot.py` reads from the same telemetry of the 2017-21 cars, medians:
+
+- `launch`: 10, 25 and 50 m after 1.39, 2.22 and 3.26 s on tarmac (Spain 2021; Germany 2019 the same within 0.02 s) and
+  1.66, 2.63 and 3.76 s on gravel (Finland 2021). The positions lag, so the first 10 m may be up to 0.25 s shorter. Free
+  of that, 10 to 50 m take 2.02-2.30 s on seven gravel rallies. The wheels pass 40 km/h after 0.8-0.9 s on tarmac.
+- `lift`: 4th at 60-80 km/h slows by 0.09 g, 5th by 0.085 and at 80-100 by 0.105-0.13, 6th by 0.09-0.10 (tarmac,
+  Germany 2019 and Spain 2021).
+- An upshift at full throttle costs 0.11, 0.07, 0.06 and 0.05 s of drive from 2nd, 3rd, 4th and 5th, 0.01-0.02 either
+  way (Germany 2019, the accelerometer from 0.2 s before to 0.4 s after 472-678 shifts of each).
+- Both pedals are down for 12 % of the driving in Finland, 11 in Sardinia and 7 in Spain (2021), by driver from 2 to
+  19 %.
 """
 import argparse
 import bisect

@@ -1,10 +1,11 @@
-//! The tyre catalogue (ours, `notes/tyre-catalogue.md`): a few shared tyre types (`data/tyres/*.json`, built into
+//! The tyre catalogue (ours): a few shared tyre types (`data/tyres/*.json`, built into
 //! the binary) that grip the same on every car, sized by the car's stated tyre. A [`Type`] states its curves at its
-//! own reference load on a reference size; [`Type::build`] scales them to a [`Size`] by the size law below and gives
-//! the brush compound (and the loose tyre where the type has one). Pure: no NGP, no run-time files.
+//! own reference load on a reference size (`data/tyres/SOURCES.md` has what they rest on); [`Type::build`] scales them
+//! to a [`Size`] by the size law below and gives the brush compound (and the loose tyre where the type has one). Pure:
+//! no NGP, no run-time files.
 //!
-//! The size law (grades in `data/tyres/SOURCES.md`): with V the annulus volume, the brush's `fz0` follows the rated
-//! load, `fz0 = fz0_ref (V / V_ref)^0.8` (ETRTO's load formula); the slip stiffness at `fz0` is the type's
+//! The size law (its constants below say what they rest on): with V the annulus volume, the brush's `fz0` follows the
+//! rated load, `fz0 = fz0_ref (V / V_ref)^0.8` (ETRTO's load formula); the slip stiffness at `fz0` is the type's
 //! `c_alpha · fz0`; the vertical stiffness `4.3 · 2 fz0 / h` (h the sidewall with tread); the contact half length
 //! at `fz0` from the pressure balance `fz0 / (2 w f p)`; the lateral carcass stiffness `Cα(fz0) / (1.5 R)`.
 //!
@@ -31,12 +32,14 @@ pub const VERTICAL_OVER_LOAD_PER_HEIGHT: f64 = 4.3;
 pub const PATCH_FILL: f64 = 0.8;
 /// The lateral carcass relaxation length over the outer radius, `σ = 1.5 R` (0.48 m on the tarmac size). A guess: three
 /// MF-Swift sets give 0.9 to 1.8 at the reference load, six summer tyres 0.25 to 0.42 m at 3 kN and 0.47 to 0.83 at 6
-/// (`lboro-2024-utane-tyre-fingerprinting`, Fig. 7.52).
+/// (`lboro-2024-utane-tyre-fingerprinting`, Fig. 7.52). Higuchi's 205/60R15 has 0.62 m at 4 kN and 0.5° of slip,
+/// falling to 0.07 at 4° (Pacejka, Fig. 7.8). A passenger tyre's grows by 0.021 m for each m/s, 0.68 m at 15 m/s and
+/// 4 kN (`vera-2022-sensors`, eq. 6), which the brush leaves out.
 pub const SIGMA_OVER_RADIUS: f64 = 1.5;
 
 /// The longitudinal over cornering slip stiffness at fz0: the mean of the MF and TMeasy sets' 1.62 and 1.15 (D),
-/// inside the slick's measured Kx/Fz 29-36 at Cα/Fz 22.9 (`notes/tyre-catalogue.md`, "Slip stiffness and
-/// relaxation"). Not the brush's `HARD_KX_OVER_KY` (1.54, NGP-fit), which the other paths keep.
+/// inside a slick's measured Kx/Fz 29-36 at Cα/Fz 22.9 (the A2RL racer's). [`crate::wheel::default_compound`] alone
+/// takes the stiffer `brush::HARD_KX_OVER_KY`.
 pub const CX_OVER_CY: f64 = brush::KX_OVER_KY;
 
 /// A tyre's stated size, m. `rim_radius` and `tread_width` fall back to the type's reference proportions; a stated
@@ -79,8 +82,8 @@ pub struct LooseData {
     pub longitudinal: Vec<f64>,
 }
 
-/// A set of tyres, one of which a car runs whole: today's rally tyres, or the 1970s' and 80s' (`notes/tyre-catalogue.md`
-/// "The Classic set").
+/// A set of tyres, one of which a car runs whole: today's rally tyres, or the 1970s' and 80s'
+/// (`data/tyres/SOURCES.md`, "The Classic set").
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Set {
@@ -173,11 +176,11 @@ impl Type {
         self.build_at(size, None)
     }
 
-    /// The type on `size` at the running pressure `pressure_kpa` (`None`: the type's reference, where the result is
-    /// bit-identical to [`Type::build`]'s of before pressure was an input). The value moves the contact half length
+    /// The type on `size` at the running pressure `pressure_kpa` (`None`: the type's reference, where every factor
+    /// is exactly 1). The value moves the contact half length
     /// (`p0 / p`), the vertical stiffness (a stated `size.vertical_stiffness` is at the reference pressure and moves
     /// the same), the cornering and longitudinal slip stiffnesses and the lateral carcass stiffness (the peak frictions
-    /// are held), each by [`crate::pressure::Factors`] (MF 6.1 example set; grades in `data/tyres/SOURCES.md`). The
+    /// are held), each by [`crate::pressure::Factors`] (MF 6.1 example set). The
     /// pressure is held to ±50 % of the reference (no panic on any value; non-finite is the reference). The loose
     /// tyre (soil) takes the shared parts only, the vertical and the lateral carcass stiffness: its slip stiffnesses
     /// and levels stay, as no published pressure term is for a tyre on soil (MF 6.1 is a hard-road model).

@@ -1,5 +1,5 @@
 //! Every catalogue tyre on every kind of ground against the friction published for tyres like it
-//! (`data/tyre-ranges.csv`, `notes/tyre-realism.md`): each stays inside its range. The table:
+//! (`data/tyre-ranges.csv`): each stays inside its range. The table:
 //! `cargo test -p rerbr-car-physics --test all tyre_ranges -- --nocapture`.
 use crate::common;
 
@@ -51,7 +51,7 @@ fn every_tyre_on_every_ground_is_inside_its_published_range() {
 }
 
 /// With no standing water, a full wet should not corner worse as saturated tarmac drains.
-/// The low-speed comparison is a proxy from road tyres (notes/tyre-realism.md).
+/// The low-speed comparison is a proxy from road tyres (SWOV R-73-08; ASTM STP 793).
 #[test]
 fn full_wets_keep_the_saturated_side_peak_as_tarmac_drains() {
     for set in [Set::Pro, Set::Classic] {
@@ -86,7 +86,7 @@ fn full_wets_brake_near_their_wet_peak_on_damp_tarmac_without_raising_locked_gri
         let mut baseline = ty.clone();
         baseline.grip.tarmac_damp_adhesion_gain = 0.0;
         // Fresh road treads brake about as well on damp as wet at 50.
-        // At 120 some patterns lose grip on damp (notes/tyre-realism.md).
+        // At 120 some patterns lose grip on damp (SWOV R-73-08).
         for (speed, low, high) in [(50, 0.97, 1.06), (120, 0.90, 1.02)] {
             let damp = rig(&ty.name, 38).kmh(speed as f32);
             let wet = rig(&ty.name, 39).kmh(speed as f32);
@@ -99,7 +99,7 @@ fn full_wets_brake_near_their_wet_peak_on_damp_tarmac_without_raising_locked_gri
     }
 }
 
-/// The Classic set's grip over the Pro tyre's of the same kind (`notes/tyre-catalogue.md` "The Classic set"): on its own
+/// The Classic set's grip over the Pro tyre's of the same kind (`data/tyres/SOURCES.md`, "The Classic set"): on its own
 /// ground, side and brake.
 #[test]
 fn the_classic_tyres_hold_their_share_of_the_pro_ones() {

@@ -75,7 +75,7 @@ the driver's line all affect how much of that grip it can use.
 The bars show the [plausible ranges](../data/tyre-ranges.csv) we use to check the model.
 They come from other tyres or are inferred from whole cars. We used some of the same evidence
 to choose the levels. Staying in a band tells us the result is plausible. It cannot prove the
-tyre is accurate. [How we chose the ranges](../notes/tyre-realism.md#strongest-evidence)
+tyre is accurate. [Where each value comes from](../data/tyres/SOURCES.md)
 
 ### What if I leave tarmac tyres on for a gravel section?
 

@@ -16,7 +16,7 @@ describes that experiment.
 | Chassis, driveline, brake and aero assumptions | [Vehicle dynamics evidence](vehicle-dynamics-evidence.md) |
 | Each constant's value, kind and source | [What Physical's numbers rest on](physics-numbers.md), written from the comments beside them |
 | Experiments by version, with their numbers | `notes/physical-car-validation.md` |
-| Design and build history | `notes/physical-car.md`, `notes/tyre-catalogue.md`, `notes/physical-setup.md` |
+| Design and build history | `notes/physical-car.md`, `notes/physical-setup.md` |
 
 ## Evidence kinds
 
@@ -109,22 +109,22 @@ A reading outside its range is bold.
 | a 1993 2.0 turbo engine: kPa in the manifold idling; pulling nothing at 2500 rpm | 25.3; 19.14 | 22.3 to 50; 18.5 to 27.2 | proxy: road engines: EPA's maps; tuners' idles (engine-model.md) |
 | a 1993 2.0 turbo engine: share of the fuel's energy on the pistons at 4000 rpm | 0.3815 | 0.32 to 0.4 | proxy: road engines: EPA's maps; the fuel-air cycle at most: Heywood fig 5-9 (engine-model.md) |
 | a 1993 2.0 turbo engine: torque at 2500 rpm with 50 kPa in the manifold over 100 kPa's | 0.3888 | 0.27 to 0.42 | proxy: two road turbos: EPA's maps (engine-model.md) |
-| rally-tarmac-dry: braking at slip 0.02; 0.05; 0.1; 0.3 | **0.5905**; 1.142; 1.39; 1.291 | 0.6 to 0.95; 0.92 to 1.3; ?; ? | inferred: crews' braking g by slip, WRC Germany 2019, Spain 2021 and 2022; a GT86 on semi-slicks (tyre-evidence.md, data-hunt.md) |
-| rally-gravel-hard: braking at slip 0.02; 0.05; 0.1; 0.3 | 0.2879; 0.548; 0.7327; 0.8048 | ?; 0.31 to 0.57; 0.44 to 0.75; 0.64 to 0.9 | inferred: crews' median braking g by slip, five gravel rallies of the WRC 2022-23, 0.04 either way for the channels' delay (tyre-evidence.md) |
+| rally-tarmac-dry: braking at slip 0.02; 0.05; 0.1; 0.3 | **0.5905**; 1.142; 1.39; 1.291 | 0.6 to 0.95; 0.92 to 1.3; ?; ? | inferred: crews' braking g by slip in Germany 2019 and Spain 2021-22: harness/rally_wot.py slip; a GT86 on semi-slicks: libxrk-toyota-86-fuji-2025 |
+| rally-gravel-hard: braking at slip 0.02; 0.05; 0.1; 0.3 | 0.2879; 0.548; 0.7327; 0.8048 | ?; 0.31 to 0.57; 0.44 to 0.75; 0.64 to 0.9 | inferred: crews' median braking g by slip on five gravel rallies of 2022-23 with 0.04 either way for the channels' delay: ~/rerbr-dev/hunt-analysis/scripts/brake_slip.py |
 
 **Set from**
 
 | Outcome | Ours | Real | Evidence |
 | --- | --- | --- | --- |
-| a dry tarmac tyre at 30 deg over its side peak | 0.827 | 0.73 to 0.9 | proxy: fitted road tyres' full slide; a road racing tyre; Croft-White, Cranfield 2006, figs 4.29-4.30 |
-| a dry tarmac tyre at 15 deg over its side peak | 0.9284 | 0.89 to 0.99 | proxy: a racing slick at 14 deg: Richardson, Chalmers 2017; a GT86's track tyres at 13-20 deg (gt86-replay.md); a shaved road radial falls further |
-| a dry tarmac tyre's side grip in the wet over the dry | 0.752 | 0.73 to 0.77 | proxy: a GT86's track tyres in its own logs (gt86-replay.md) |
-| a dry tarmac tyre's side grip at 1 kN over 4 kN | 1.127 | 1.06 to 1.14 | proxy: four published road sets (gt86-replay.md) |
+| a dry tarmac tyre at 30 deg over its side peak | 0.827 | 0.73 to 0.9 | proxy: road Magic Formula sets 0.73-0.83; locked road tyres 0.73-0.82 (TRL PPR496); a rally car's 0.71-0.83 (Croft-White 2006 figs 4.29-4.30); WRC cars in Spain 2021 0.80-0.90 (harness/rally_wot.py sideslip) |
+| a dry tarmac tyre at 15 deg over its side peak | 0.9284 | 0.89 to 0.99 | proxy: a racing slick at 14 deg (Richardson 2017); a GT86's track tyres at 13-20 deg (m3rlin45-gt86-track-logs-2025-26); a shaved road radial falls further (SAE 2006-01-0559) |
+| a dry tarmac tyre's side grip in the wet over the dry | 0.752 | 0.73 to 0.77 | proxy: a GT86's track tyres in its own logs: m3rlin45-gt86-track-logs-2025-26 |
+| a dry tarmac tyre's side grip at 1 kN over 4 kN | 1.127 | 1.06 to 1.14 | proxy: TNO 205/60R15; Continental 225/50R18; the MF 6.1 and MF 5.2 examples |
 | a dry tarmac tyre's side grip at 280 kPa over 220 | 0.9886 | 0.91 to 1.033 | proxy: fitted sets of TNO; MF 6.1 and Continental for 50 kPa more, which disagree in sign; racing slicks lose 5-9 %: Avon and Hoosier |
-| a gravel tyre's side grip on gravel | 0.9979 | 0.97 to 1.01 | inferred: WRC cars' g in slides at 60-160 km/h, Finland 2021 (tyre-evidence.md) |
+| a gravel tyre's side grip on gravel | 0.9979 | 0.97 to 1.01 | inferred: WRC cars' g in slides at 60-160 km/h in Finland 2021: harness/rally_wot.py sideslip |
 | a gravel tyre at 45 deg over its side peak | 1 | 0.96 to 1.06 | inferred: a WRC car at 28-32 deg: Croft-White, Cranfield 2006 |
 | damp gravel's side grip over dry | 0.9904 | 0.92 to 1.03 | proxy: tyres of 1933 towed at 15 deg over a sprinkled gravel road: Moyer, HRB Proc. 13 |
-| a studded tyre's side grip on packed snow | 0.8834 | 0.69 to 0.98 | inferred: WRC cars' corners, Sweden 2022-23 and Arctic 2021 (tyre-realism.md) |
+| a studded tyre's side grip on packed snow | 0.8834 | 0.69 to 0.98 | inferred: WRC cars' corners in Sweden 2022-23 and the Arctic 2021: ~/rerbr-dev/hunt-analysis/scripts/snow_places.py; harness/rally_wot.py sideslip |
 | a studded tyre locked over braking on packed snow | 1 | 0.93 to 1 | proxy: winter tyres on hard packed snow: VTI's trailer; Hjort et al., AVEC'24 |
 | a dry tarmac tyre from 2 to 6 kN: power of the load in its side peak; in its cornering stiffness | 0.8744; 0.6157 | 0.68 to 0.94; 0.45 to 0.91 | proxy: road tyres: Goodyear arXiv 2305.18422 figs 9, 15; fitted sets of MF 6.1, TNO and Continental; Milliken RCVD fig 2.9; racing slicks on Avon's drum, 2.9-5.9 kN |
 | a dry tarmac tyre: deg at its side peak; slip at its braking peak | 8; 0.1 | 5.6 to 8.5; 0.08 to 0.18 | proxy: fitted sets of road and racing tyres; Milliken RCVD fig 2.9 |
@@ -163,7 +163,7 @@ A reading outside its range is bold.
 | a 1993 2.0 turbo engine: C in the exhaust idling; at the most power | 605.4; **960.1** | 296 to 657; 828 to 954 | proxy: road engines: EPA's maps (engine-model.md) |
 | a 1993 2.0 turbo engine: C in the exhaust at 13 bar at 2500 rpm | **626.9** | 684 to 811 | proxy: four road turbos: EPA's maps (engine-model.md) |
 | a 1993 2.0 turbo engine: bar at 1500 rpm with 100 kPa in the manifold | 9.678 | 8.5 to 12 | inferred: a restricted rally turbo by a balance: a C3 R5's logged boost and the makers' torque (engine-model.md) |
-| rally-snow: braking at slip 0.02; 0.05; 0.1; 0.3 | 0.2632; 0.5147; 0.6692; 0.8085 | ?; 0.45 to 0.56; 0.58 to 0.68; 0.73 to 0.81 | inferred: crews' median braking g by slip, WRC Sweden 2022-23, 0.04 either way for the channels' delay (tyre-evidence.md) |
+| rally-snow: braking at slip 0.02; 0.05; 0.1; 0.3 | 0.2632; 0.5147; 0.6692; 0.8085 | ?; 0.45 to 0.56; 0.58 to 0.68; 0.73 to 0.81 | inferred: crews' median braking g by slip in Sweden 2022-23 with 0.04 either way for the channels' delay: ~/rerbr-dev/hunt-analysis/scripts/brake_slip.py |
 | the Golf rolling from 60 km/h on tarmac; gravel; snow: resistance over its weight | 0.0102; 0.0182; 0.0148 | 0.007 to 0.0135; 0.015 to 0.025; 0.01 to 0.03 | proxy: road cars on Swedish roads: VTI 748A; CRREL TR-10-11 on rally gravel; VTI 971A and CRREL 95-7 on packed snow, where the range is ours |
 <!-- outcomes:end -->
 
@@ -184,11 +184,11 @@ What the replays of real drives show and a locked outcome cannot. The GT86 is a 
 | Subsystem | State | Main evidence | Largest open item |
 | --- | --- | --- | --- |
 | Tyre on tarmac, force shape | [Rows above](#against-the-real-thing); a slide holds a little more than road tyres do | TRL PPR496, MF sets, SAE 2020-01-0896 | No rally tyre measured |
-| Tyre on tarmac, level | Threshold stop 29.4 m, inside semi-slicks' 28.8-31.0 m (0.1.44) | Auto Bild tyre tests; [tyre-realism.md](tyre-realism.md) | No rally tyre measured |
+| Tyre on tarmac, level | Threshold stop 29.4 m, inside semi-slicks' 28.8-31.0 m (0.1.44) | Auto Bild tyre tests; [tyre types](../data/tyres/SOURCES.md#grip) | No rally tyre measured |
 | Tyre on gravel, shape | Load exponent and saturation in range; a locked wheel gains less than on pea stone | Coutermarsh & Shoop, Krueger, Croft-White | No rally-tyre gravel curve at stage speed |
 | Tyre on gravel, level | Car 0.89-0.91 g against 0.93-1.15 g inferred | WRC Finland telemetry, stage times | Level set on the Experimental chassis, not re-derived on Physical |
-| Snow | Three-car pad comparison after 0.1.49 | [Arctic and Sweden](tyre-realism.md#studded-tyres-on-snow) | Fresh and wet snow |
-| Ice | [Reference-wheel peaks](../data/physics-outcomes.csv) vary with type and studs | Road-tyre ice rigs | Studded level 0.77 is inferred ([tyre-realism.md](tyre-realism.md)) |
+| Snow | Three-car pad comparison after 0.1.49 | [Arctic and Sweden](../data/tyres/SOURCES.md#grip) | Fresh and wet snow |
+| Ice | [Reference-wheel peaks](../data/physics-outcomes.csv) vary with type and studs | Road-tyre ice rigs | Studded level 0.77 is inferred ([tyre types](../data/tyres/SOURCES.md#grip)) |
 | Tyre heat | Stage tread 62-75 °C in the maker's 50-90 °C window; a real GT86's warm-up on tarmac within 6 K ([gt86-replay.md](gt86-replay.md)) | Pirelli windows, West & Limebeer, Ejsmont; 27 logged drives | Heat split between rubber and gravel unmeasured; the skin 40 K too cold (nothing reads it) |
 | Rolling resistance | Coast 0.0094 tarmac, 0.0176 gravel, both in band | CRREL coast-down, Bosch, HDM-4 | No speed term on loose ground; snow value a guess |
 | Statics, ride, load transfer | Within 0.03-3.6 % of theory | Gillespie, Milliken | Tested on one car (the Golf) |
@@ -197,156 +197,6 @@ What the replays of real drives show and a locked outcome cannot. The GT86 is a 
 | Driveline | Diffs by kind, clutch, phased shifts | Maker data, bench papers | Active centre capacity, viscous curve at speed |
 | Engine | [Rows above](#against-the-real-thing), four made engines | Road-engine benches (proxy) | Part-load torque high against road engines |
 | Aero | Drag and downforce corrected from WRC telemetry | 244 tarmac drives, Dominy & Richardson | No measured Cd or Cl of any real rally car |
-
-## Tyre on tarmac
-
-**Mechanism** (`brush.rs`, called through `wheel.rs`):
-
-- A steady brush with Pacejka's theoretical slips: an adhering part and a sliding part, force along the slip vector,
-  a friction ellipse for combined slip.
-- Friction falls from its static to its sliding level, times Burckhardt's speed factor: braking by the sliding speed (a
-  Stribeck curve), sideways by the slip (the angle), with a separate speed loss for water on the road. Both axes slide on one
-  friction. A rolling tyre above 16.7 m/s keeps its slip curve's shape; only the locked wheel keeps the full fall.
-- Stiffness and peak friction follow load by power laws. Camber adds thrust as an equivalent slip and costs peak
-  friction by MF 6.1's term.
-- Rill's first-order carcass dynamics give the relaxation, exact to standstill. A bore-torque model (`bore.rs`,
-  connected in 0.1.47) gives the parking and turn-slip moment: about 250 N·m a front wheel steered on the spot (Golf),
-  3-30 rolling. It turns the car; the force feedback fades it out under 1 m/s with the tyre's other forces.
-- The aligning moment turns over in reverse. The tyre rolls on less than its unloaded radius: gravel and studded types on
-  0.957 of it, modern tarmac types on 0.979 (makers' rolling circumferences, `data/tyres/SOURCES.md`), the old tarmac types
-  on ETRTO's 0.971 for a car tyre, which was every type's until 2026-12-27.
-- Between tarmac and a loose surface each carries its share of the load on its own law (until 0.1.46 a trace of gravel made
-  the whole tyre a gravel one). Loose earth and grass shear in the soil, so the tread's temperature does not act there.
-- The ground under a wheel is the stage's mesh and bumps under 2 m long, spread over the lengths as measured roads' are and
-  averaged over the tyre's patch, with their slope (0.1.52). How rough each material is against the others is NGP's; the
-  gravels are IRI 4 to 13. No rally road's roughness is measured ([physical-car.md](physical-car.md) "The ground's bumps").
-- Wet: a thin-film loss with speed from 60 km/h, partial hydroplaning by tread depth, and a damp level.
-
-**Held elsewhere:** the slide's direction at 2, 5 and 8° against SAE 2020-01-0896 (`rerbr-tyre-model`'s
-`tests/sliding_level.rs`) and the peak grips (`data/tyre-ranges.csv`). The Fiesta stops from 100 km/h in 29.4 m at threshold
-slip (0.1.44; road tyres 36.3-41.7 m).
-
-**Out of band and why:**
-
-- A locked wheel at 100 km/h keeps 0.02 more than TRL's road tyres, at 32 km/h wet too: it slides on the friction the slide at
-  30° sets (`tyre-evidence.md` "The fall past the side peak").
-- The aligning moment peaks at 0.45 of the side peak's angle, real tyres' at 0.29-0.41: the trail that falls evenly with
-  saturation (Hsu & Gerdes, for the torque they measured on a car) peaks later than the patch's own. So the wheel goes light a
-  little late.
-- The aligning moment is weak: at 4.4 kN its arm is 24 mm at 0.5° and 13 mm at 8°, on Avon's slicks 29-66 and 14-29. Slicks are
-  wider than a rally tyre, so part of it may be theirs. It is felt in the wheel and hardly moves the car.
-- Leaning a tyre 3° hardly changes its side grip at 7° (0.99 either way). Avon's slicks give 0.92-1.14 of upright leaned into the
-  corner and 0.73-0.90 leaned out of it. The camber terms are one fitted road set's, so camber matters less here than on a real car.
-- Side force under braking (2026-12-27): the 0.94 against 0.86-0.92 listed here was no fault. The band was read off the
-  plot's driving side and at our tyre's angle, not its saturation (`tyre-evidence.md` "Braking and turning at once").
-- The threshold stop is shorter than the road-tyre band because the band is road tyres. Semi-slicks stop in
-  28.8-31.0 m (Auto Bild, BMW M2 CS), which brackets ours.
-
-## Tyre on gravel
-
-**Mechanism** (`loose.rs` `physical`, `wheel.rs`):
-
-- On a gravel share of the surface the force follows the Janosi-Hanamoto soil shear law, `μ Fz (1 − exp(−u))` along
-  the slip, with `u` the slip over a shear displacement. It has no peak and no fall: it rises to its level.
-- The shear displacement scales with load, so the small-slip slope follows `Fz^0.6` laterally while the level at
-  every load stays the same (Physical 0.1.12; Experimental keeps a fixed displacement).
-- The displacement grows with layer depth (3.4°, 4.8°, 6.3° at 9, 17.5, 25 mm) and with wetness (9.7° deep and wet).
-- A locked or nearly locked wheel builds a berm: from 0.8 braking slip the force rises to 1.3 times the
-  level at 50 mm depth, in proportion to depth. No berm under drive.
-- A separate soil-displacement side force (`gravel_drag`, `−ρ A v|v|`, capped at 8 m/s) acts at the patch centre.
-- Since 0.1.21 the slip work on a gravel or snow share does not heat the tread, and tread temperature does not scale
-  the force there. On a mixed surface both follow the rubber share, `1 − gravel − snow`.
-
-**What no constant holds:**
-
-| Constant | Value | Evidence | Kind |
-| --- | --- | --- | --- |
-| Load exponent of the slope | 0.6 | Krueger, Auburn MSc 2007, Fig. 3.32: about 0.65 on loose limestone, band 0.47-0.81 | measured |
-| Longitudinal load exponent on gravel | 1.2 (the tarmac value) | None | guess |
-| No fall past saturation | | Croft-White (Cranfield 2006), WRC car: 0.96-1.06 at 28-32°, saturation 9-22° | measured (the only stage-speed bound) |
-
-**Score at 0.1.21**, what no locked outcome holds:
-
-| Row | Physical | NGP | Band | Kind |
-| --- | --- | --- | --- | --- |
-| Slip angle at 90 % of the level, stage speed | 13° | 7.5° | 9-22° | inferred |
-| Side force at 30-38° over the maximum | 0.991 | 0.960 | 0.97-1.00 | measured |
-| Locked over free-rolling side force, 20-30° | 0.43 | 0.50 | 0.42-0.70 | proxy |
-| Peak braking slip | 0.38 | 0.24 | 0.4-0.7 | proxy |
-| Fiesta ramp peak g | 0.908 | 0.914 | 0.93-1.15 | inferred (stage times) |
-| Lancer Evo II ramp peak g | 0.890 | 0.884 | none | diagnostic |
-| Fiesta full-pedal stop from 100 km/h | 0.864 g | 0.781 g | above 0.47 g | bound |
-
-**Out of band and why:**
-
-- Physical sits below the pea-stone curve at every angle. This is the load-scaled displacement: the test point is
-  6.7 kN, where the scale is 1.115. The curve is an all-terrain road tyre at walking speed, and Krueger's load
-  exponent supports the scaling. Kept on purpose (0.1.21).
-- A locked wheel's gain straight ahead is under the pea stone's: the berm scales with depth, and our 25 mm is a guess from
-  that test's ruts. Its side force is low because our rally tyre grips harder sideways than braking and that road tyre the
-  other way round: at the road tyre's levels it is as measured (a test in `loose.rs`).
-- The whole car is 2-3 % under the inferred stage band, as NGP is. The band comes from stage times with ±10 %
-  transfer, on cambered roads with ruts; the pad is flat.
-
-**Combined slip and the locked wheel.** At lock the force lies along the sliding velocity, so the part that turns the
-car is near zero in every model and in Coutermarsh & Shoop's locked curves. Turning force kept at 6° and 4 kN is 70,
-39, 24, 11 % at 10, 20, 30, 50 % braking slip (NGP 85, 63, 44, 28 %). A car that will not turn in at a heavy pedal on
-gravel is behaving as the evidence says; the remedy is pedal level and the gravel brake torques (see "Brakes").
-
-## Snow and ice
-
-**Mechanism:** snow is soil with its own levels and a flat brush shape, a two-stage longitudinal curve (a tread
-part and a held part), no berm, and a lower driving level. Bare ice is a hard surface on the brush with stiffness
-falling below friction 0.55. A studded tyre takes its own level on ice.
-
-In the 0.1.21 comparison, 13 of 14 bounded snow rows were in band. Braking peak slip was 0.26
-against 0.28–0.50. All three models missed the bare-ice level and post-peak fall checks.
-The old 0.10 level gave 0.094 against 0.15–0.17 in that experiment.
-
-The [Sweden comparison](tyre-realism.md#studded-tyres-on-snow) informed the 0.1.49 increase.
-The snow calibration represents packed snow. Fresh and wet snow remain open. The rolls on
-stage 615 came from steering on a banked road in the 0.1.17 test.
-
-## Tyre catalogue, temperature, wear, pressure
-
-**Catalogue.** [Six Pro types and four Classic types](../data/tyres) cover tarmac, gravel and snow.
-The [selection and sizing rules](../docs/physical-reference.md#from-file-to-wheel) apply each type
-across cars at the size the car specifies. Load capacity follows annulus volume to the power
-0.8 (ETRTO), vertical stiffness `4.3 × rated load / section height` (three MF sets: 4.2-4.5). Full table with grades
-in `data/tyres/SOURCES.md`.
-
-**Temperature** (`tread.rs`): a skin, the tread under it and the carcass. Heat in from tread-block deformation,
-surface friction, rolling resistance and the brake disc; out by air and road. Grip is a curve of the tread node.
-
-On gravel and snow the tread takes the friction heat times the rubber's share and the rolling heat times the hysteresis share
-(0.0095 / 0.018): a soil's shear strength has no rubber-temperature term (Janosi; Wong ch. 2). Inferred, 0.1.21.
-
-Checks: stage tread on RSF 504 62-75 °C, inside the window. Wet cooling of the rolling tread at equilibrium 5.96 K within the 5–8 K band fitted to [sidewall data](tyre-catalogue.md).
-Holding 1.2 g for ten minutes gives 112 °C, which no stage does and no measurement covers.
-
-**Wear:** worn volume is 0.6e-10 m³/J times friction work (Archard's form after Schallamach and Grosch), 0.9e-10 on the
-soft and wet types (guessed), 30 % less on a wet road (a search excerpt's figure) and 2 % more per °C of tread over the
-window (guessed; two road treads gain 1.5 and 2.4 %).
-The coefficient is set so the owner's gravel drives in 4WD cars wear Hankook's 13-14 % per WRC gravel stage. Grip falls by a tenth of the square of the
-share worn (guessed): 0.2 % after such a stage, 2 % after three. Wear carries between a championship's stages until a service.
-
-**Pressure:** MF 6.1's terms on vertical, cornering, longitudinal and carcass stiffness. Peak friction is held
-because the three published sets disagree in sign. Since 0.1.65 the [gas model](tyre-catalogue.md#starting-pressure) uses
-the pressure set at departure, estimating gas temperature from the carcass at constant volume.
-A leak further reduces it. Snow has no temperature model. The
-[GT86 replay trial](gt86-replay.md#temperature-and-pressure) predicts pressure rise much better with
-a measured starting fill but gives no consistent yaw improvement.
-
-## Rolling resistance
-
-A moment on the wheel, `coefficient × load × radius`, by surface class, plus a speed term on hard classes.
-
-Score (Fiesta coast from 100 km/h, free fit of `a + b v²`): tarmac 0.0094 in 0.007-0.0135, gravel 0.0176 in
-0.015-0.025. The coast must be fitted free: holding the pack's drag charges the corrected wing drag to the tyre
-(the 0.0172 of 0.1.20 was that artefact).
-
-Not modelled: a speed term on loose ground, and bearing and gearbox drag with the clutch down (0.001-0.003 on road
-cars, no rally figure).
 
 ## Body, suspension and steering
 
@@ -484,7 +334,7 @@ Physical runs no NGP code, but these numbers came from NGP and no published repl
 
 - The world's friction per material (static 1.30 and kinetic 1.04 on dry tarmac, and every other surface) is NGP's
   material table. The tyre levels sit on top of it; since 0.1.44 they are set so the grip at the wheel fits published
-  ranges ([tyre-realism.md](tyre-realism.md)).
+  ranges ([tyre-ranges.csv](../data/tyre-ranges.csv)).
 - The loose base levels against load in `data/tyres/rally-gravel-*.json` and `rally-snow.json` are NGP's
   free-rolling peaks up to 1.5 times the reference load; past it the side level goes on at the table's own load exponent
   (0.87, a guess, since 0.1.46: NGP's fell until 12 kN held more to the side than 16). The gravel and snow levels above
@@ -522,5 +372,4 @@ Physical runs no NGP code, but these numbers came from NGP and no published repl
 Experimental was retired (the `ngp-frozen` tag runs it). `rerbr-tyre-model` and `rbr-engine` stayed as
 Physical's tyre and engine; `rbr-tyre`, its hook in NGP's step and the experimental-only paths left with it
 (`loose::eval`, the soil shares, `CORNERING_OVER_NGP`, the pack calibration, thermal's heat step).
-`notes/engine-model.md` documents Physical's engine and keeps its name. The evidence Physical cites moved
-from `notes/tyre-model.md` to `notes/tyre-evidence.md`, with references updated.
+`notes/engine-model.md` documents Physical's engine and keeps its name.

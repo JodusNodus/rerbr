@@ -1,6 +1,6 @@
 """limit_recovery.py: recovery past the limit on a flat tarmac circle, per car and physics, through the Rust autopilot.
 
-  python3 -I -B harness/limit_recovery.py --out DIR [--physics ngp,experimental-brush]
+  python3 -I -B harness/limit_recovery.py --out DIR --physics ngp,physical
       [--cars Ford_Fiesta_Rally2_ngp7,VW_Golf_II_GTI_16V_GrpA_ngp6,Ford_Escort_Mk_II_RS_Grp4_ngp6] [--throttle 0,1]
       [--stage pad-tarmac] [--circle 7.2,-506.8,40] [--ramp 0.5] [--steps 30000] [--jobs 6] [--analyse-only] [--bin PATH]
 

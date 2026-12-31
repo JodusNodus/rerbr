@@ -1,5 +1,5 @@
 //! The tyre models' physics (ours): `brush` (brush-v1), `loose` (loose-v1), `thermal` and `bore`
-//! over their own inputs. No `rbr-physics` (`notes/physical-car.md`, "Crates and dependency rules").
+//! over their own inputs. No `rbr-physics`: the physical car is built without NGP's code.
 
 pub mod bore;
 pub mod brush;

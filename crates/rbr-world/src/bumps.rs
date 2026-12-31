@@ -1,7 +1,7 @@
 //! The ground's roughness under the stage mesh (ours), as our car's tyres meet it: a sum of [`WAVES`] plane waves over the
 //! stage, 2 m to 0.12 m long. NGP gives each material one sine of the stage's x and one of its y, so a road hums at one
 //! pitch; a real road of that roughness has its height spread over every length. How rough each material is against the
-//! others is NGP's (`BumpAmplitude`), the spread is measured roads' (`notes/physical-car.md` "The ground's bumps").
+//! others is NGP's (`BumpAmplitude`), the spread is measured roads'.
 //! The same place always gives the same height (no clock, no randomness), so replays agree and a rear wheel meets what the
 //! front one did.
 

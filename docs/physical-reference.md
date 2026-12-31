@@ -44,62 +44,54 @@ is 0.007 s. Record the actual time step when comparing runs. The order below fol
 
 ### Reading a grip number
 
-For one steady wheel, μᵧ = |Fᵧ| / Fz and μₓ = |Fₓ| / Fz. Compare like quantities.
-The [catalogue rig](../crates/rerbr-car-physics/tests/common/rig.rs) sweeps 0.5° to 45° in 0.5°
-steps for the side peak and braking slip up to 0.8 in steps of 0.02 for the brake peak. A
-separate sample at −1 measures locked grip. The usual
-conditions are a new tyre at reference size, 4,000 N and 60 km/h. The rig's degree inputs and
-dimensionless slip ratio use negative slip for braking. A catalogue adhesion input can exceed
-the measured peak. A car's lateral acceleration in g includes load distribution, aerodynamic
-forces and which wheels actually reach their peak.
+For one steady wheel, μᵧ = |Fᵧ| / Fz and μₓ = |Fₓ| / Fz. The
+[catalogue rig](../crates/rerbr-car-physics/tests/common/rig.rs) sweeps the slip angle from 0.5° to 45° in
+steps of 0.5° for the side peak, and braking slip up to 0.8 in steps of 0.02 for the brake peak. A sample
+at −1 measures the locked wheel. Its usual conditions are a new tyre at reference size, 4,000 N and
+60 km/h. Negative slip brakes. A grip row in a type file is where the friction law starts on hard ground,
+so it can exceed the measured peak. A car's lateral acceleration in g also holds the load distribution,
+the aero and how near each wheel is to its peak.
 
-| Input | Rule and units | Evidence or limitation |
+| Input | Rule and units | Limitation |
 | --- | --- | --- |
-| Surface | [Grip rows](../crates/rerbr-tyre-model/src/grip.rs) start on a reference material. Friction, wetness and layer depth in m determine the level. A tyre across two grounds uses their separate shares. | [Ranges and mixed contacts](../notes/tyre-realism.md). A material number alone cannot specify standing water. |
-| Hard ground | [Brush](../crates/rerbr-tyre-model/src/brush.rs) adhesion gives way to sliding within the patch. Longitudinal and lateral slip share a friction ellipse. [Bore](../crates/rerbr-tyre-model/src/bore.rs) adds a moment from turning the patch. | [Post-peak measurements](../notes/tyre-evidence.md#the-fall-past-the-side-peak) are proxies. Test slip curves as well as peak values. |
-| Loose ground | [Shear](../crates/rerbr-tyre-model/src/loose.rs) builds with displacement. A near-locked wheel on gravel adds a depth-dependent braking force. | [Gravel](../notes/physical-realism.md#tyre-on-gravel) and [snow](../notes/physical-realism.md#snow-and-ice) use different longitudinal laws. |
-| Stage start | Cold starts at ambient. [Warmers](../crates/rbr-launcher/src/settings/tyres.rs) heat to 35 °C. [Stage preparation](../crates/rbr-standalone/src/car_tests.rs) caps older requests before applying the ambient floor. | [Rally rules and Auto compound choice](../notes/tyre-catalogue.md#stage-temperatures-0133). The initial temperature through the whole tyre is an estimate. |
-| Temperature and wear | [Tread](../crates/rerbr-tyre-model/src/tread.rs) and [heat transfer](../crates/rerbr-tyre-model/src/thermal.rs) account for heat at the surface, tread and carcass. Wear volume scales with dissipated work in J. | [Temperature, pressure and wear](../notes/physical-realism.md#tyre-catalogue-temperature-wear-pressure). Temperature scaling follows the rubber contact share. Wear coefficients are estimates. |
-| Inflation | Each wheel’s [starting pressure](../notes/physical-setup.md) is gauge Pa after warmers. [The gas model](../notes/tyre-catalogue.md#starting-pressure) scales absolute pressure with carcass temperature in K at constant volume. [Force terms](../crates/rerbr-tyre-model/src/pressure.rs) use gauge kPa against the catalogue calibration. | [GT86 and stage checks](../notes/gt86-replay.md#starting-pressures-for-rally-cars). Gas temperature is estimated. Existing heat transfer and peak adhesion laws remain. Snow has no thermal model. |
-| Water and bumps | [Water](../crates/rerbr-water/src/lib.rs) supplies wetness and extra depth in m. [Wake](../crates/rerbr-car-physics/src/wake.rs) reduces water in a leading wheel's track. [Bumps](../crates/rbr-world/src/bumps.rs) perturb both height and slope. | [Water map](../notes/water.md). Vary film, puddle depth and speed independently. The procedural roughness is an estimate. |
+| Surface | [Grip rows](../crates/rerbr-tyre-model/src/grip.rs) hold on a reference material. Friction, wetness and layer depth in m move the level from there. A tyre across two grounds is two tyres side by side, each with its share. | [Published ranges](../data/tyre-ranges.csv) for every tyre and ground. A material number alone says nothing of standing water. |
+| Hard ground | In the [brush](../crates/rerbr-tyre-model/src/brush.rs) adhesion gives way to sliding within the patch. Longitudinal and lateral slip share a friction ellipse. [Bore](../crates/rerbr-tyre-model/src/bore.rs) adds a moment from turning the patch. | The fall past the peak rests on [proxies](../data/tyres/SOURCES.md#stiffness-and-slide). Test slip curves as well as peaks. |
+| Loose ground | [Shear](../crates/rerbr-tyre-model/src/loose.rs) builds with displacement, slower on deep and wet layers. On gravel a wheel near lock gains braking force by the layer's depth. On snow braking builds in two stages, the side force in one. | No measured rally tyre. The [levels](../notes/physics-decisions.md#gravel-snow-and-ice) are whole cars'. |
+| Stage start | Cold starts at ambient. [Warmers](../crates/rbr-launcher/src/settings/tyres.rs) heat to 35 °C. [Stage preparation](../crates/rbr-standalone/src/car_tests.rs) caps higher requests, then applies the ambient floor. Auto takes the [soft tyre](../crates/rbr-launcher/src/command.rs) where start and road add up to less than 90 °C. | One temperature through the whole tyre at the start. |
+| Temperature and wear | [Tread](../crates/rerbr-tyre-model/src/tread.rs) and [heat transfer](../crates/rerbr-tyre-model/src/thermal.rs) keep a skin, the tread under it and the carcass. Grip reads the tread, as the makers' probes do. Worn volume is proportional to the slip's work in J. | On loose ground only the rubber's share of the contact reads the tread's temperature. Snow types have no thermal model. |
+| Inflation | Each wheel's setup pressure is gauge Pa at departure, after warmers. The [gas](../crates/rerbr-tyre-model/src/pressure.rs) keeps its volume: `p = ((p_start + 101.325) × T_carcass / T_start − 101.325) × (1 − deflation)`, in kPa and K. The force terms follow MF 6.1 within ±50 % of the type's `pressure_kpa`, stay level above that and run down to the bare carcass below it. Only a leak changes `deflation`, the rolling radius and slip on soil. | The carcass's temperature stands for the gas's. Peak adhesion ignores pressure. Snow types keep the starting pressure. |
+| Water and bumps | [Water](../crates/rerbr-water/src/lib.rs) supplies wetness and extra depth in m. [Wake](../crates/rerbr-car-physics/src/wake.rs) takes water from a leading wheel's track. [Bumps](../crates/rbr-world/src/bumps.rs) move both height and slope. | [Water map](../notes/water.md). Vary film, puddle depth and speed independently. The roughness is generated. |
 
-**Worked example — load sensitivity.** Let r = Fz / Fref. On hard ground the friction multiplier
-in `brush::load_factor` is r^(n−1) for r ≥ 1 and 1 + (1−n)(1−r) below. With lateral n = 0.87
-and 1 kN on a 4 kN reference, the multiplier is 1.0975. Multiplying by the quarter load gives
-about 27% of the reference force before the rest of the brush calculation. The
-[protected outcome](../notes/physics-decisions.md#protected-outcomes) measures a ratio of
-**peak friction** after that calculation. [Four road tyre datasets and the GT86 replay](../notes/gt86-replay.md#held-on-the-real-motion)
-explain why the old extrapolation was replaced.
+**Load sensitivity, worked.** Let r = Fz / Fref. On hard ground the friction multiplier in
+`brush::load_factor` is r^(n−1) for r ≥ 1 and 1 + (1−n)(1−r) below. With lateral n = 0.87 and 1 kN on a
+4 kN reference, the multiplier is 1.0975. Times the quarter load that gives about 27 % of the reference
+force, before the rest of the brush. The
+[protected outcome](../notes/physics-decisions.md#protected-outcomes) measures the ratio of
+**peak friction** after it.
 
 ### Isolating a tyre change
 
-For the [wetness sweep](../notes/tyre-realism.md#speed-wetness-and-standing-water) the full
-wets' lateral and longitudinal adhesion increase by the fraction 0.075 d(1 + d)/2, with d the
-shared damp weight. It peaks at wetness 0.25 and vanishes at both endpoints. The hard-ground
-brush uses the same longitudinal adhesion for braking and drive. It takes sliding friction on
-both axes from `brake × locked`, so the grip table divides the locked ratio by the adhesion
-factor. The brush still blends in a little adhesion at full slip.
-
-In [the rig example](../crates/rerbr-car-physics/examples/tyre_rain.rs) `uncorrected` removes
-the tyre-specific adjustment, `lateral` keeps the 0.1.60 side correction alone and the `x`
-trials vary longitudinal adhesion while retaining that same side curve. The `both` trials
-apply the indicated percentage to both axes on a copy of the dry-pattern tyre.
-
 Start with the same tyre size, load, camber, pressure, tread state, speed and road. Sweep steering
 slip and braking slip separately, then together. Compare initial slope, peak, 15° and 30° falloff,
-locked force and aligning moment. Repeat at low and high load. Hold dry and saturated endpoints
+locked force and aligning moment. Repeat at low and high load. Hold the dry and saturated endpoints
 while studying damp grip. Test another tyre on the same road and the same tyre on another road.
 
-For a flat-road reference, sum independent wheel peaks at the chosen Fz values and divide by
-vehicle weight. State whether the loads include aero. This is a reference for those loads and
-conditions. A stage can have different normal loads, camber, slope, banking, surface and line.
-An apparent excess in GPS acceleration warrants checking those inputs before changing grip.
-The [WRC comparisons](../notes/tyre-realism.md#checking-the-road-assumption) vary the road
-with the same tyres, then look for excess on two passes of the same bend with two GPS methods.
-At [Puhoi](../notes/tyre-realism.md#banking-at-puhoi), compare the inward slope needed to
-remove that excess with independent terrain surveys. Check for verges before using a cross-section.
-An apparent shortfall in a steering ramp may come from the front axle saturating first. Compare
-front and rear use, steering, speed, slip and wheel loads before changing the tyre.
+The full wets' gain on a damp road raises adhesion on both axes by the fraction 0.075 d(1 + d)/2, with d
+the shared damp weight, which peaks at wetness 0.25 and is 0 at both ends. The brush takes sliding
+friction on both axes from `brake × locked`, so the grip table divides the locked ratio by the same factor.
+A little adhesion still blends in at full slip. The
+[rain example](../crates/rerbr-car-physics/examples/tyre_rain.rs) prints the curves and the trials around
+them, and [tyre-rain.py](../scripts/tyre-rain.py) sums them up.
+
+For a flat-road reference, sum independent wheel peaks at the chosen Fz values and divide by the
+vehicle's weight ([tyre_ideal](../crates/rerbr-car-physics/examples/tyre_ideal.rs)). State whether the
+loads include aero. A stage has other normal loads, camber, slope, banking, surface and line, so check
+those before a GPS excess changes grip. [tyre_conditions.py](../harness/tyre_conditions.py) varies the
+road under the same tyres and looks for an excess on two passes of one bend by two GPS methods.
+[tyre_bank.py](../harness/tyre_bank.py) compares the inward slope that would remove it with terrain
+surveys. Look for verges before using a cross-section. A shortfall in a steering ramp may come from the front
+axle saturating first. Compare front and rear use ([tyre_use](../crates/rerbr-car-physics/examples/tyre_use.rs)),
+steering, speed, slip and wheel loads before changing the tyre.
 
 ## Chassis and controls
 

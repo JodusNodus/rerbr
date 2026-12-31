@@ -1,4 +1,4 @@
-//! A cut tyre on the physical car (`notes/physical-damage.md`, phase 4): it leaks, the wheel sits lower and rolls on the
+//! A cut tyre on the physical car: it leaks, the wheel sits lower and rolls on the
 //! rim's radius, and the car stays a car.
 
 use rbr_car_spec::car::Car as SpecCar;

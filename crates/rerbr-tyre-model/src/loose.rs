@@ -7,21 +7,23 @@
 //! - Shape below the level, gravel: Janosi-Hanamoto's shear law of soil (τ = τ_max (1 - exp(-j/K)); Wong, Theory of
 //!   Ground Vehicles, not read: secondary via Senatore & Sandu, J. Terramech. 48, 2011) with the shear displacement
 //!   taken as the theoretical slip times a fixed length: μ Fz (1 - exp(-u)) along the slip, u the slip over
-//!   tan [`GRAVEL_ALPHA0_DEG`] ([`shear`]). Coutermarsh & Shoop (SAE 2010-01-0374, CRREL CIV, LT235/75R15, 241 kPa,
-//!   6.7 kN, 1-1.5 m/s, Fig. 15, fig ±0.004): pea stone over its maximum 0.33/0.55/0.80/0.91 at 2.5/5/10/15°, still
-//!   rising to 38°, fits it with α0 6.28° (rms 0.0012; the brush's cubic 0.0165, the law integrated over a uniform
-//!   patch 0.0098); wet gravel fits 9.7° (0.23/0.40/0.65/0.79). That is NGP's deeper gravel (25-30 mm); a shallower
-//!   loose layer builds force faster, dry α0 3.4° at 9 mm and 4.8° at 17.5 mm ([`GRAVEL_DEPTH_ALPHA0_DEG`]), and
-//!   NGP's WaterFactor scales it by up to 9.7 / 6.3, linear (ours; [`gravel_alpha0_deg`]). No peak, no fall; the
+//!   tan [`GRAVEL_ALPHA0_DEG`] ([`shear_at_scales`]). Coutermarsh & Shoop (SAE 2010-01-0374, CRREL CIV, LT235/75R15,
+//!   241 kPa, 6.7 kN, 1-1.5 m/s, Fig. 15, fig ±0.004): pea stone over its maximum 0.33/0.55/0.80/0.91 at 2.5/5/10/15°,
+//!   still rising to 38°, fits it with α0 6.28° (rms 0.0012; the brush's cubic 0.0165, the law integrated over a
+//!   uniform patch 0.0098); wet gravel fits 9.7° (0.23/0.40/0.65/0.79). That is NGP's deeper gravel (25-30 mm); a
+//!   shallower loose layer builds force faster, dry α0 3.4° at 9 mm and 4.8° at 17.5 mm ([`GRAVEL_DEPTH_ALPHA0_DEG`]),
+//!   and NGP's WaterFactor scales it by up to 9.7 / 6.3, linear (ours; [`gravel_alpha0_deg`]). No peak, no fall; the
 //!   level is approached (0.995 at 30°, 0.973 wet). At stage speed the one curve, Croft-White's WRC telemetry on wet
-//!   loose gravel (PhD, Cranfield 2006, Figs 4.32-4.33, digitised: fig ±0.05, inferred), saturates by 9-22° (90 %) and
-//!   does not fall to 32° (0.96-1.06 of the 10-24° maximum; his tarmac curves fall to 0.71-0.83 by the same method, the
-//!   bench data's 0.73-0.90), so the law takes no speed. The slope at the calibration load follows
+//!   loose gravel (`croft-white-2006-cranfield`, Figs 4.29-4.33, digitised: fig ±0.05, inferred), saturates by 9-22°
+//!   (90 %) and does not fall to 32° (0.96-1.06 of the 10-24° maximum; his tarmac curves fall to 0.71-0.83 by the same
+//!   method, the bench data's 0.73-0.90), so the law takes no speed. His text's 1250 N at 30° (0.63) lies outside his
+//!   own figures and is left out. A road car on a loose gravel lot levels off without a peak too, at 0.30/0.68/0.89 of
+//!   its most at 1.2/3.8/6.5° (`hsu-2009-stanford`, Fig. 4.21, axle level). The slope at the calibration load follows
 //!   the level, μ Fz / tan α0 (6.0 per rad at 6.7 kN against NGP's 6.6), not NGP's stiffness; away from it the physical car's
 //!   shear scales take the brush's load laws (Cy ∝ Fz^[`M_CY`], Cx ∝ Fz^[`M_CX`]; [`physical`]), so the slope's
-//!   load exponent is the brush's (0.6 lateral, a loose-limestone tyre's measured ~0.65) and not the level's
-//!   ~0.87, which made a front-heavy car understeer too little and a rear-heavy one too much (0.1.11 pad,
-//!   gravel). The longitudinal side
+//!   load exponent is the brush's (0.6 lateral, where a tyre on loose limestone measured 0.65, 0.47-0.81 by speed and
+//!   pressure, `krueger-2007-auburn`, Fig. 3.32, and Metz's curves give 0.68, `metz-1993`) and not the level's ~0.87,
+//!   with which a front-heavy car understeers too little and a rear-heavy one too much. The longitudinal side
 //!   takes the same law with the brush's Cx/Cy ([`KX_OVER_KY`]) at the axes' levels, so the braking force keeps
 //!   rising past NGP's peak slip (peak κ 0.58 on the 0-0.8 grid). Only NGP's gravel materials (surface class
 //!   [`GRAVEL_CLASS`], `Gravel_*`).
@@ -39,8 +41,8 @@
 //!   lateral peak 0.54-0.57 and a traction coefficient 0.58-0.68). The berm grows with the braking slip
 //!   ([`braking_slip`]) from [`BERM_FROM`] (or the patch's full slide, if later) to lock, a smoothstep; between the
 //!   full slide and there the force stays at the peak. No intermediate points are published; NHTSA's mechanism is the
-//!   locked tyre's berm, and a berm that grows from the full slide holds the wheels off lock at the Fiesta's full-pedal
-//!   brake torque (note, "Loose surfaces: loose-v1"). Driving
+//!   locked tyre's berm, and a berm that grows from the full slide holds the wheels off lock at a rally car's full
+//!   pedal, hanging at a slip of 0.5-0.8 (tried). Driving
 //!   slip builds no berm here: the data are braked, and the motion resistance of a spinning tyre's sinkage is not.
 //! - Snow: no berm.
 //!   Ichihara & Mizoguchi (HRB SR 115, 1969-70, Fig. 3, fig ±0.02): studded snow tyres on normal compacted snow at 20
@@ -50,6 +52,9 @@
 //! - Combined: the berm acts against the sliding velocity, with the friction (Svendenius's collinear slide), so a
 //!   locked tyre's side force is its locked level times sin α, linear in the slip angle and below free rolling at every angle
 //!   (Coutermarsh, Fig. 16, fig ±0.02: 0.72 sin α against a free rolling 0.55; here 0.71-0.73 sin α at that tyre's levels).
+//!   Braking at 57 % of the side force leaves 0.85 of it, soft soil's curves about 0.86 (`el-razaz-1988-leeds`,
+//!   Fig. 6.40). On packed snow one friction serves both axes (Bruzelius, Hjort & Svendenius, Proc. IMechE
+//!   D 228, 2014, Fig. 7).
 //!
 //! Ours: the smoothstep and its start at a braking slip of 0.8, no berm when driving, and the berm independent of speed
 //! (no speed trend in the locked-wheel data, 40-80 km/h).
@@ -80,7 +85,8 @@ impl Soil {
 }
 
 /// The braking slip the berm starts to grow from. A guess: near lock, where the tread stops rolling over the material.
-/// Rally cars' braking on gravel is level from 32 % of slip to at least 65 % (`notes/tyre-evidence.md`), so no earlier.
+/// Rally cars' braking on gravel is level from 32 % of slip to at least 65 % (six rallies of 2021 in the WRC live
+/// telemetry, `harness/rally_wot.py slip`), so no earlier.
 pub const BERM_FROM: f64 = 0.8;
 
 /// The free rolling peak friction at each load over the reference load's: lateral and longitudinal.
@@ -139,10 +145,10 @@ pub fn driving_slip(vsx: f64, vx: f64, vr: f64) -> f64 {
     }
 }
 
-/// Gravel's shear law reaches 1 - 1/e of the friction at this slip angle on dry deep gravel, degrees ([`shear`]):
-/// Coutermarsh & Shoop's pea stone (Fig. 15; 0.64 cm stone on recycled asphalt, its depth not stated, the ruts dug to the
-/// asphalt 25-44 mm from the top of their rims, TR-10-11 p. 11) fitted: 6.28° (rms 0.0012 μ/max over 1-38°), rounded.
-/// NGP's deeper gravel (25-30 mm) takes it ([`GRAVEL_DEPTH_ALPHA0_DEG`]).
+/// Gravel's shear law reaches 1 - 1/e of the friction at this slip angle on dry deep gravel, degrees
+/// ([`shear_at_scales`]): Coutermarsh & Shoop's pea stone (Fig. 15; 0.64 cm stone on recycled asphalt, its depth not
+/// stated, the ruts dug to the asphalt 25-44 mm from the top of their rims, TR-10-11 p. 11) fitted: 6.28° (rms 0.0012
+/// μ/max over 1-38°), rounded. NGP's deeper gravel (25-30 mm) takes it ([`GRAVEL_DEPTH_ALPHA0_DEG`]).
 pub const GRAVEL_ALPHA0_DEG: f64 = 6.3;
 /// The same on wet gravel (NGP's WaterFactor 1): Coutermarsh & Shoop's wet gravel (SAE 2010-01-0374, Fig. 15) fitted:
 /// 9.7° (rms 0.0015). Its ratio to [`GRAVEL_ALPHA0_DEG`] scales every depth's dry α0.
@@ -156,7 +162,7 @@ pub const GRAVEL_WET_ALPHA0_DEG: f64 = 9.7;
 /// road), 25 mm 14.25° (pea stone).
 pub const GRAVEL_DEPTH_ALPHA0_DEG: [(f64, f64); 3] = [(0.009, 3.4), (0.0175, 4.8), (0.025, GRAVEL_ALPHA0_DEG)];
 
-/// Gravel's α0, degrees ([`shear`]), at the loose layer's `depth` (m, NGP's blended `SoilThickness`,
+/// Gravel's α0, degrees ([`shear_at_scales`]), at the loose layer's `depth` (m, NGP's blended `SoilThickness`,
 /// [`GRAVEL_DEPTH_ALPHA0_DEG`]) and the surface's `wetness` (NGP's WaterFactor, 0 dry, 0.25 damp, 1 wet): the depth's
 /// dry α0 times 1 to [`GRAVEL_WET_ALPHA0_DEG`] / [`GRAVEL_ALPHA0_DEG`], linear in the wetness (ours: the damp point is
 /// unmeasured).
@@ -177,13 +183,14 @@ pub fn gravel_alpha0_deg(depth: f64, wetness: f64) -> f64 {
 /// 1.29). Measured there (Figs 6.2-6.3, fig ±0.01): 0.80 of the peak at 10 % slip, 0.95 at 20 %, the peak at 40-50 %;
 /// the same trailer elsewhere 0.84 / 0.97 of the 30 % value (Albinsson et al., AVEC'16, Fig. 7) and peaks at 28-31 %
 /// (Hjort et al., AVEC'24, Fig. 2b); a driven tyre at 8 km/h 0.81-0.86 of its maximum at 12 % (Shoop, CRREL 93-9,
-/// Table 3). The one patch held 0.99 at 10 % and peaked at 13 % (4 kN, 15 m/s); the two 0.85 and 29 %. The i20 Coupe
-/// WRC 2020 on RSF 531's material (117), its wheels 5 / 11 / 16 / 26 / 47 % under it near 115 km/h, brakes at 0.48 /
-/// 0.67 / 0.73 / 0.80 / 0.80 g (the one patch 0.51 / 0.77 / 0.80 / 0.80 / 0.80), where the Arctic's crews of 2021
-/// read 0.53 / 0.61 / 0.68 / 0.74 / 0.80 / 0.82 over 3-6 / 6-10 / 10-15 / 15-22 / 22-32 / 32-50 %. Sideways one stage:
-/// the same thesis fits two there as well (8.20 + 0.97), and its measured curve (Figs 6.5-6.6: 90 % of the value at
-/// 11° by 6°) is the one patch's at NGP's slope (90 % by 7.5°, the peak at 12°). Ours: the Nordic tyre's shares on a
-/// studded rally tyre (road studs read as studless on snow there, Hjort), the same driving as braking.
+/// Table 3). One patch holds 0.99 at 10 % and peaks at 13 % (4 kN, 15 m/s); the two 0.85 and 29 %. The Arctic's crews
+/// of 2021 brake at 0.53 / 0.61 / 0.68 / 0.74 / 0.80 / 0.82 g over 3-6 / 6-10 / 10-15 / 15-22 / 22-32 / 32-50 % of slip
+/// (WRC live telemetry, `harness/rally_wot.py slip`). Sideways one stage: the same thesis fits two there as well
+/// (8.20 + 0.97), and its measured curve (Figs 6.5-6.6: 90 % of the value at 11° by 6°) is the one patch's at NGP's
+/// slope (90 % by 7.5°, the peak at 12°). Ours: the Nordic tyre's shares on a studded rally tyre (road studs read as
+/// studless on snow there, Hjort), the same driving as braking, though the crews' standing starts reach 0.83 of their
+/// braking (Arctic 2021; 0.82 in Sweden 2018, 0.93-0.96 on gravel). Not read: the two brushes fitted tyre by tyre
+/// (Kusachov et al., Tire Sci. Technol. 47(2), 2019).
 pub const SNOW_HELD_LEVEL: f64 = 0.40;
 /// The held snow's share of the longitudinal slip stiffness: the Nordic tyre's 1.46 of 10.74 (Baliga & Hiregoudar 2018,
 /// [`SNOW_HELD_LEVEL`]).
@@ -470,10 +477,8 @@ pub(crate) mod tests {
     }
 
     /// The physical car's gravel shear scales ([`physical`]) put the small-slip slopes on the brush load laws
-    /// (lateral exponent [`M_CY`]), where the NGP hook's fixed scales ([`eval`]) leave them on the level's exponent:
-    /// At 6 kN against 2 kN the slope rises by 3^0.6 (Fz^M_CY), not by the levels' ratio.
-    /// The exponents' evidence is `notes/tyre-evidence.md` (Krueger 2007's measured slopes on loose limestone, about
-    /// 0.65).
+    /// (lateral exponent [`M_CY`]): at 6 kN against 2 kN the slope rises by 3^0.6 (Fz^M_CY), not by the levels'
+    /// ratio. Krueger's slopes on loose limestone give 0.65 (`krueger-2007-auburn`, Fig. 3.32).
     #[test]
     fn physical_gravel_slopes_follow_the_load_laws() {
         let c = loose();

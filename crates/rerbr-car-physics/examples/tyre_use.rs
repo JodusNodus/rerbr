@@ -5,7 +5,8 @@
 //! FAMILY selects the car variant, independently of the tyre and ground. SETUP is a named
 //! setup in the spec. CSV on stdout. Force signs are the wheel's, positive forward and left.
 //! `--summary` gives one row for the strongest half second of cornering. For repeated runs,
-//! set RBR_ENGINE_CACHE to a folder to reuse engine calibrations.
+//! set RBR_ENGINE_CACHE to a folder to reuse engine calibrations. `data/tyre-utilisation.csv` keeps it for the 2021 i20
+//! Coupe WRC on ten tyres and 34 materials, a steering ramp at 60 km/h.
 #[path = "common/probe.rs"]
 mod probe;
 use probe::{Drive, STRIDE};

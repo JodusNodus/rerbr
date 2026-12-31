@@ -19,9 +19,9 @@
 //! slip velocity `Vsx = Vx + wR` — gives a negative longitudinal force): with
 //! forward motion the contact-point longitudinal velocity `vx` is negative,
 //! free rolling spin is `spin = -vx / R`, and the theoretical slips take the
-//! sign of the sliding velocities, `sx = Vsx / Vr`, `sy = Vsy / Vr`. (An
-//! earlier draft had a minus sign here; that would make the brush push the
-//! sliding contact forward instead of opposing it, contradicting NGP.)
+//! sign of the sliding velocities, `sx = Vsx / Vr`, `sy = Vsy / Vr`. (With a
+//! minus sign the brush would push the sliding contact forward instead of
+//! opposing it.)
 //!
 //! The force dynamics reach standstill (Rill's transport speed restored: a
 //! stopped wheel holds its deflection, a locked one's follows the sliding),
@@ -35,7 +35,7 @@
 // the MF 6.1 example set (255/55R20, Fz0 6752 N, 260 kPa) shipped with
 // MFeval.jl, read in full, and the passenger set Chrono's TMeasy
 // `GuessPassCar70Par` normalises "from Pacejka book" data (provenance
-// secondary). Means of the two are used; the note gives both.
+// secondary). Means of the two are used; each constant gives both.
 
 /// Load exponent of the cornering stiffness, Cy ~ Fz^M_CY: 0.6 from the load
 /// sweep of Singh & Sivaramakrishnan (Goodyear, arXiv 2305.18422); the two
@@ -187,9 +187,9 @@ pub const V_TOTAL: f64 = 24.98;
 /// trailer on four roads (SWOV R-73-08, 1973: 2 mm, 50 / 100 km/h, sprayed 0.3 / 0.6 mm on texture ~0.6 mm, table)
 /// and Dijks (TRR 621, 1977: UK peak, 2 / 1 / 0 mm, 0.5 mm, 50-130 km/h; German lateral, 2 / 0 mm, 1.5 mm, 40-80
 /// km/h; fig ±0.02). On the game's road (0.7 mm film and texture) v_on is 24 m/s at 2 mm, 21 at 1.6 mm, 78 new and
-/// 6.3 bald. Before 2026-11-09: v_on ∝ D / h (2.1 m/s, lifted at 5 v_on, fitted to ABS stops of unknown film,
-/// Contidrom via AUTO BILD and Continental's report 2021_100), which lost earlier and more than all three sets (2 mm
-/// on 0.7 mm at 40 / 60 / 80 km/h 0.91 / 0.75 / 0.59 of new, Dijks 0.99 / 0.94 / 0.90 on 1.5 mm).
+/// 6.3 bald. A law v_on ∝ D / h fitted to ABS stops on an unknown film (`autobild-contidrom-sportscars`,
+/// `continental-2021-test-report`) loses earlier and more than all three sets: 2 mm of tread on 0.7 mm of water keeps
+/// 0.91 / 0.75 / 0.59 of new at 40 / 60 / 80 km/h by it, 0.99 / 0.94 / 0.90 on 1.5 mm by Dijks.
 pub const DRAIN_SPEED: f64 = 6.3;
 /// The onset's film exponent: v_on ∝ h^-0.43, the drum's half-loss speed against the film (Williams & Evans: ~90 /
 /// 80 / 67 km/h on 0.5 / 0.7 / 1 mm; Gallaway-Huebner's -0.26 for deep water, via Ketabdari et al., PLOS ONE 2022).
@@ -210,7 +210,7 @@ pub const WET_KEPT: f64 = 0.05;
 /// 32 km/h, 0.23 at 64, 0.25 at 100. Ours, fitted to Lambourn & Wesley, TRL PPR496 (2010), the car tyre under ~1 mm
 /// of water (ASTM E274), hot rolled and stone mastic asphalt: locked over braked peak 0.64-0.67 at 32 km/h, 0.52-0.57
 /// at 64, 0.49-0.52 at 100 (dry 0.73-0.82, 0.66-0.76, 0.59-0.67; fig ±0.02). The scale is the Stribeck speed
-/// [`V_S`]. A constant loss (0.18, before 2026-11-08) left the probed tyre 0.03-0.04 above TRL at 64 and 100 km/h.
+/// [`V_S`]. A constant loss of 0.18 leaves the locked tyre 0.03-0.04 above TRL's at 64 and 100 km/h.
 pub const WET_COULOMB_LOSS: f64 = 0.25;
 
 /// The Coulomb level's loss at the sliding speed `vs`, m/s, on a fully wet surface ([`WET_COULOMB_LOSS`]), by the share
@@ -359,13 +359,14 @@ pub fn wet_loss(w: f64, v: f64, d: f64) -> f64 {
 /// Räder, 1986, via Müller et al., FAT-Schriftenreihe 299, Abb. 21b; fig ±0.02), a car tyre's peak μ, all films
 /// ~0.755 at 60 km/h; at 100 / 140 km/h 0.745 / 0.73 on 0.2 mm, 0.71 / 0.655 on 0.5 mm, 0.675 / 0.59 on 1 mm: least
 /// squares through 60 km/h 0.0014 on 0.2 mm, 0.0058 on 0.5 mm and 0.0074 at the game's 0.7 mm ([`FILM_MAX`],
-/// interpolated: 0.922 / 0.833 of the 60 km/h peak; the value to 2026-11-11). The value is half the 0.7 mm film's
-/// (0.959 / 0.918), a user decision (2026-11-11) for a rally's wet-weather tyres on a stage: from 62 to 101 km/h the
+/// interpolated: 0.922 / 0.833 of the 60 km/h peak). The value is half the 0.7 mm film's
+/// (0.959 / 0.918), a user decision for a rally's wet-weather tyres on a stage: from 62 to 101 km/h the
 /// 0.7 mm curve loses 8 % and this 4 %, where Rallye Deutschland 2017's wet afternoon over its morning, at apexes
-/// cornered at 0.8 g up, keeps 0.877 at both speeds (0.95 of the slower apexes' with a dry second pass's gain in fast
-/// corners taken off; 0.92 over other years' dry passes, their cars newer): between none and 8 %. Linear in W (ours):
-/// damp (W 0.25) loses a quarter of it. Flat to 60 km/h as Veith found the wet peak to ~50 km/h (ASTM STP 793, via
-/// Beautru 2012). A tarmac tyre's type states its own (`data/tyres/SOURCES.md`): this one is every other tyre's.
+/// cornered at 0.8 g up (WRC live telemetry), keeps 0.877 at both speeds (0.95 of the slower apexes' with a dry second
+/// pass's gain in fast corners taken off; 0.92 over other years' dry passes, their cars newer): between none and 8 %.
+/// Linear in W (ours): damp (W 0.25) loses a quarter of it. Flat to 60 km/h as Veith found the wet peak to ~50 km/h
+/// (ASTM STP 793, via Beautru 2012). A tarmac tyre's type states its own (`data/tyres/SOURCES.md`): this one is every
+/// other tyre's.
 pub const THIN_FILM_LOSS: f64 = 0.0037;
 /// The speed the thin-film loss starts from, m/s: 60 km/h, the curves' common point (Reimpell & Sponagel 1986).
 pub const THIN_FILM_FROM: f64 = 60.0 / 3.6;
@@ -453,13 +454,15 @@ pub fn water_drag(h: f64, width: f64, speed: f64) -> f64 {
 pub const DAMP_W: f64 = 0.25;
 /// The friction lost at damp ([`DAMP_W`]) on top of NGP's damp surface values, so that the brush's damp peak is 0.82
 /// of dry (0.909 with NGP's values alone: μ 0.925 of dry through the tyre's wet slope, lab braked peak at 4 kN,
-/// 50 km/h) and 1.04 of wet; wet (W 1) keeps NGP's 0.79. A user decision (2026-11-09) on this evidence: the loss from
+/// 50 km/h) and 1.04 of wet; wet (W 1) keeps NGP's 0.79. A user decision on this evidence: the loss from
 /// dry comes with the first water in the texture, rubber sealing the water pools (Persson et al., Nature Materials 3,
 /// 2004: wet 0.70-0.80 of dry at low speed); the thinnest water that wets a road grips like twice as much (SWOV
 /// R-73-08, 0.3 against 0.6 mm sprayed: peak 0.995, lateral 1.00 at 50 km/h), as on the drums (0.2 against 0.7 mm at
 /// 60 km/h: 1.055 Liedl & Köhler, 1.00 braking and 1.01 lateral Williams & Evans, ASTM STP 793); so damp is 1.00-1.06
 /// of wet at ≤ 60 km/h and 0.79-0.84 of dry, inside Bachmann's 0.70-0.85 (diss. TU Darmstadt 1998, via FAT 299 and
-/// Klempau 2004).
+/// Klempau 2004). A locked wheel loses too little by damp: a full wet's holds 1.12 and 1.17 of its wet force at 50 and
+/// 100 km/h, SWOV's tyres about 1.01 and 1.03. Tried and left: 90 % of the dry-to-wet loss reached by damp puts braking
+/// inside the 1.00-1.06, but takes the dry tyre's damp braking from 0.81 of dry to 0.76.
 pub const DAMP_LOSS: f64 = 0.098;
 
 /// Shared hard-surface loss at the contact's blended wetness. The catalogue
@@ -479,7 +482,8 @@ pub const TARMAC_CLASS: u32 = 2;
 /// How much of its friction a tyre has at `over` times its reference load, for the peak force's load exponent `n`:
 /// `over^(n-1)` from the reference load up, and below it straight on along the slope there. The power alone runs away
 /// as a wheel gets light (1.20 of the 4 kN level at 1 kN and 1.31 at 0.5 across); four published road sets, linear in
-/// load, give 1.06-1.14 and 1.06-1.17 (`notes/gt86-replay.md`), this 1.10 and 1.11.
+/// load, give 1.06-1.14 and 1.06-1.17 (`tno-205-60r15`, `continental-225-50r18`, `mf61-example`, `mf52-example`), this
+/// 1.10 and 1.11.
 pub fn load_factor(over: f64, n: f64) -> f64 {
     if over < 1.0 {
         1.0 + (1.0 - n) * (1.0 - over)
