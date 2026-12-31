@@ -95,6 +95,7 @@ impl Effects {
             fold: if arm >= 1.0 { FOLD } else { [0.0; 2] },
             top_mount_move: [0.0, -f64::from(side) * unit(across) * TOP_MOUNT_DEFORM, unit(up) * TOP_MOUNT_DEFORM],
             rod_shorter: unit(self.steering_rod[corner]) * STEERING_ROD_SHORTENING,
+            other_mount_rise: 0.0,
         }
     }
 

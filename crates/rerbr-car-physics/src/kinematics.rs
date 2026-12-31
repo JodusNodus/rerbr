@@ -171,6 +171,8 @@ pub struct StrutDamage {
     pub ball_joint_move: [f64; 3],
     /// The wheel's turn on the knuckle, rad: its front out, and its top in.
     pub fold: [f64; 2],
+    /// The rise of the other wheel's top mount, where one twist beam holds both.
+    pub other_mount_rise: f64,
 }
 
 /// The table's step in element travel, m (a setting).
@@ -676,12 +678,12 @@ impl Kinematics {
     /// over it, steers in by 0.11 degrees a degree of roll at a roll centre of 120 mm, the same one open upwards out by
     /// 0.19 at -55 mm. The bushes' give is left out.
     pub fn twist_beam(points: BeamPoints, q_range: (f32, f32)) -> Result<Kinematics, String> {
-        Kinematics::beam(points, points.centre * ACROSS, q_range, 0.0)
+        Kinematics::beam(points, points.centre * ACROSS, q_range, [0.0; 2])
     }
 
     /// [`Kinematics::twist_beam`] with the other wheel's centre at `other` (where this side's is bent and that one's not) and
-    /// this wheel `raised` over its points at travel 0, m.
-    fn beam(points: BeamPoints, other: DVec3, q_range: (f32, f32), raised: f64) -> Result<Kinematics, String> {
+    /// this wheel and the other `raised` over their points at travel 0, m.
+    fn beam(points: BeamPoints, other: DVec3, q_range: (f32, f32), raised: [f64; 2]) -> Result<Kinematics, String> {
         let bushes = [points.bush, points.bush * ACROSS];
         let arms = [points.centre - bushes[0], other - bushes[1]];
         let reach = arms[0].x.abs();
@@ -696,7 +698,7 @@ impl Kinematics {
                 let up = DMat3::from_quat(about(DVec3::Y, lift));
                 let sides: [DMat3; 2] = lines.map(|line| DMat3::from_quat(about(line, twist)));
                 let at: [DVec3; 2] = std::array::from_fn(|i| up * sides[i] * arms[i]);
-                let miss: [f64; 2] = std::array::from_fn(|i| [own + raised, other][i] - (at[i] - arms[i]).z);
+                let miss: [f64; 2] = std::array::from_fn(|i| [own, other][i] + raised[i] - (at[i] - arms[i]).z);
                 if miss.iter().all(|m| m.abs() < 1e-13) {
                     return Ok((up * sides[0], bushes[0] + at[0]));
                 }
@@ -955,7 +957,8 @@ impl Kinematics {
             Points::Beam(points) => {
                 let (centre, spin_axis) = bend(points.centre, points.spin_axis, points.bush);
                 let other = points.centre * ACROSS;
-                Self::beam(BeamPoints { centre, spin_axis, ..points }, other, recipe.q_range, moved.z)?
+                let raised = [moved.z, damage.other_mount_rise];
+                Self::beam(BeamPoints { centre, spin_axis, ..points }, other, recipe.q_range, raised)?
             }
         };
         if damage.fold != [0.0; 2] {

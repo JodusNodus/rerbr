@@ -656,7 +656,10 @@ impl Car {
         }
         let mut failed = Vec::new();
         for i in 0..4 {
-            let want = fx.strut(i, self.corners[i].side);
+            let mut want = fx.strut(i, self.corners[i].side);
+            if self.corners[i].kin.is_twist_beam() {
+                want.other_mount_rise = fx.strut(i ^ 1, self.corners[i ^ 1].side).top_mount_move[2];
+            }
             if want == self.strut_fx[i] {
                 continue;
             }

@@ -251,10 +251,11 @@ a kind of suspension is whatever fills it (`Kinematics::strut` and its neighbour
 | Semi-trailing arm | The same two fields, the line through the arm's two bushes | The line's sweep sets the camber and toe gained in bump, its fall towards the middle the roll centre | Compliance only as a whole wheel's, not a bush at a time |
 | Live axle, rear only | `axle_geometry[1]`: `axle_links`, `track`, `hardpoints_origin`, `spring_base` | One rigid piece. The two travels set its height and lean, the links' lengths the rest, by least squares. A force on one wheel moves both. Springs stand `spring_base` b apart: roll stiffness k b²/2. The final drive's reaction works on the links, the propeller shaft's torque presses the left wheel down | Links that miss a joint by over 15 mm are refused. No steered live axle, no wind-up or side give of leaf springs, no roll stiffness from bushes, no bent links. Its mass sits at the wheels, so it is a little lazy in roll |
 
-[`validation_multibody.rs`](../crates/rerbr-car-physics/tests/validation_multibody.rs) drives each kind but the straight path beside
+[`validation_multibody.rs`](../crates/rerbr-car-physics/tests/validation_multibody.rs) drives each kind but the straight path and the twist beam beside
 the same car as free bodies held by joints, and says what it cannot see. [`benchmarks.rs`](../crates/rerbr-car-physics/tests/multilink/benchmarks.rs)
 holds multilinks to published ones, [`wishbone.rs`](../crates/rerbr-car-physics/tests/wishbone.rs) double wishbones to a second solver,
-[`live_axle.rs`](../crates/rerbr-car-physics/tests/live_axle.rs) live axles to textbook mechanics, and the unit tests beside the table the one-arm axles.
+[`live_axle.rs`](../crates/rerbr-car-physics/tests/live_axle.rs) live axles to textbook mechanics, and the unit tests beside the table the one-arm axles and
+the twist beam, that one to a measured axle.
 After a change, look at the car's own figures: `cargo run -p rerbr-car-physics --example handling_probe -- car.json figures`.
 
 ### What each setup key does

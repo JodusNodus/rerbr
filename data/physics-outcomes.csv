@@ -340,7 +340,7 @@ the Golf on snow: yaw after 1 s of handbrake in rad/s,1.8640,,,,,,,,
 the Golf on snow: km/h after 5 s rolling from 100,88.2656,,,,,,,,
 the Golf on snow: yaw gained 1 s after lifting off in a turn in deg/s,2.6310,,,,,,,,
 the Golf on snow: yaw gained 1 s after braking in a turn in deg/s,0.0562,,,,,,,,
-the Golf rolling from 60 km/h on tarmac; gravel; snow: resistance over its weight,0.0102; 0.0182; 0.0148,,,,0.009; 0.015; 0.01,0.017; 0.025; 0.03,proxy,set from,"road cars on Swedish roads: VTI 748A with 24 to 40 N of its transmission's and bearings' (TNO 2016 and VTI); CRREL TR-10-11 on rally gravel; VTI 971A and CRREL 95-7 on packed snow, where the range is ours"
+the Golf rolling from 60 km/h on tarmac; gravel; snow: resistance over its weight,0.0102; 0.0182; 0.0148,,,,0.009; 0.017; 0.01,0.017; 0.028; 0.03,proxy,set from,"road cars on Swedish roads: VTI 748A; CRREL TR-10-11's free wheels on rally gravel; both with 24 to 40 N of the car's transmission and bearings (TNO 2016 and VTI); VTI 971A and CRREL 95-7 on packed snow, where the range is ours"
 a made four-wheel-drive car on tarmac: cornering g,1.3184,,,,,,,,
 a made four-wheel-drive car on tarmac: 0-100 km/h in s,3.8150,,,,,,,,
 a made four-wheel-drive car on tarmac: 100-0 km/h in m,31.5564,,,,,,,,

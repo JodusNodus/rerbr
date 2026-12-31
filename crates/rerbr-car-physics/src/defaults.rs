@@ -206,7 +206,7 @@ pub const EFFICIENCY_AWD: f32 = 0.89;
 
 /// What turns without a torque through it drags in its oil, bearings and seals, N m at rest and per rad/s. It is part of
 /// the loss above, which is the whole loss at the engine's most torque (`Step::solve`): so for a loss read from power at the
-/// wheels, and up to 0.3 % too little for the defaults, whose benches had no wheel bearings or pads.
+/// wheels, and up to 0.5 % too little for the defaults, whose benches had no wheel bearings or pads.
 ///
 /// A gearbox in gear, at its input: what a five-speed's loss at 54 and 108 N m comes to at none, 1.6-1.8 N m at 3500 rpm
 /// and 80-100 °C, its rise with speed read off fig. 9 (`yan-2019-manual-transmission-efficiency-torque`). With a final
