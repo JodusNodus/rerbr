@@ -97,7 +97,7 @@ def analyse(rows, cx, cy, radius):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--out", required=True)
-    parser.add_argument("--physics", default="ngp,experimental-brush")
+    parser.add_argument("--physics", default="ngp,physical")
     parser.add_argument("--cars", default="Ford_Fiesta_Rally2_ngp7,VW_Golf_II_GTI_16V_GrpA_ngp6,"
                                           "Ford_Escort_Mk_II_RS_Grp4_ngp6")
     parser.add_argument("--throttle", default="0,1")

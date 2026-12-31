@@ -1,6 +1,6 @@
 """pad_drive.py: drive a flat pad by hand, with the launcher's saved car, controls and settings.
 
-  python3 -I -B harness/pad_drive.py [--material 49] [--physics ngp|experimental|experimental-brush]
+  python3 -I -B harness/pad_drive.py [--material 49] [--physics ngp|physical]
       [--bin-dir target/release] [--print] [-- EXTRA viewer ARGS]
 
 The launcher has no pad among its stages, so this takes the command its Start button would run (`rerbr --command`, the

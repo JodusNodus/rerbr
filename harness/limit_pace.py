@@ -220,7 +220,7 @@ def main():
         p = sub.add_parser(mode)
         p.add_argument("--out", required=True)
         p.add_argument("--cars", default=rally_gg.CARS)
-        p.add_argument("--physics", default="ngp,experimental-brush")
+        p.add_argument("--physics", default="ngp,physical")
         p.add_argument("--jobs", type=int, default=6)
         p.add_argument("--surface", choices=sorted(SURFACES), default="gravel",
                        help="the limits' surface (SURFACES): limits measures it, search plans with it")

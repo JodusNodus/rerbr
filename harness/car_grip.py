@@ -90,7 +90,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--out", required=True)
     parser.add_argument("--cars", default=CARS)
-    parser.add_argument("--physics", default="ngp,experimental-brush")
+    parser.add_argument("--physics", default="ngp,physical")
     parser.add_argument("--surfaces", default="gravel,snow,tarmac")
     parser.add_argument("--radii", default="40")
     parser.add_argument("--ramps", default="", help="m/s per s, comma-separated (empty: the surface's own)")

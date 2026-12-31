@@ -299,7 +299,7 @@ def main():
     r.add_argument("--out", required=True)
     r.add_argument("--rsf-stage", type=int, default=524)
     r.add_argument("--cars", default=CARS)
-    r.add_argument("--physics", default="ngp,experimental-brush")
+    r.add_argument("--physics", default="ngp,physical")
     r.add_argument("--steps", type=int, default=500000)
     r.add_argument("--jobs", type=int, default=6)
     s = sub.add_parser("stats")

@@ -588,7 +588,7 @@ def main():
     r.add_argument("--out", required=True)
     r.add_argument("--rsf-stage", type=int, default=524)
     r.add_argument("--car", default=CAR)
-    r.add_argument("--physics", default="experimental,experimental-brush")
+    r.add_argument("--physics", default="ngp,physical")
     r.add_argument("--levels", default=LEVELS)
     r.add_argument("--top-speed", type=float, default=50.0)
     r.add_argument("--race")

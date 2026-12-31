@@ -179,7 +179,7 @@ def main():
     r.add_argument("--out", required=True)
     r.add_argument("--material", type=int, default=49)
     r.add_argument("--car", default=corner_limit.CAR)
-    r.add_argument("--physics", default="experimental,experimental-brush")
+    r.add_argument("--physics", default="ngp,physical")
     r.add_argument("--jobs", type=int, default=8)
     sub.add_parser("read").add_argument("dir")
     sub.add_parser("real").add_argument("dir")
