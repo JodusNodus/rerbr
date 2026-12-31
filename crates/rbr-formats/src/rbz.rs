@@ -1,8 +1,9 @@
 //! Reader for the game's `.rbz` archives.
 //!
 //! An `.rbz` file is a plain ZIP archive using only method 0 (stored) and 8 (deflate), with no
-//! encryption or extra fields. The game reads them with a statically linked minizip `unzip.c`.
-//! See `notes/formats.md` "Archives" for the evidence.
+//! encryption or extra fields. The game reads them with a statically linked minizip `unzip.c` (1.00), which checks no
+//! CRC. `CFile::OpenExe` (0x401ba0) looks for a file loose first, then puts `.rbz` in place of its extension and tries
+//! each folder of its path as an archive's name, all ignoring case.
 
 use std::fs::File;
 use std::io::{BufReader, Read, Seek};

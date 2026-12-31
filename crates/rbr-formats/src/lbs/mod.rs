@@ -5,8 +5,8 @@
 //! [u32 payload_len][payload]`, and the chunks tile the file exactly.
 //!
 //! Layouts come from HedgeHog3D's track loader `CHH_TrackLoader::LoadTrack`
-//! (0x10052220) and the block handlers it dispatches to. See
-//! `notes/formats.md` "Stage geometry" for the evidence and the unparsed chunk kinds.
+//! (0x10052220) and the block handlers it dispatches to. The loader dispatches
+//! types 1 and 2 only, and of those neither `(1, 9)` nor `(2, 13)`.
 //!
 //! Parsed here:
 //! - `(1, 0)` geometry: a sky word, then blocks. Each block has nine
@@ -27,7 +27,9 @@
 //!   record (no count word; the loader iterates its own visibility
 //!   count, which equals the `(2, 10)` entry count in every retail file).
 //!
-//! Every other chunk is kept as [`Chunk::Other`] with its raw payload.
+//! Every other chunk is kept as [`Chunk::Other`] with its raw payload. How block,
+//! lane and visibility entry go together, and the vertices' attributes per render
+//! slot: `notes/formats.md` "Stage geometry".
 //!
 //! All reads are bounds-checked against the chunk they belong to, and every
 //! count is checked against the bytes that remain before anything is
@@ -311,8 +313,7 @@ pub struct InteractiveObjects<'a> {
     pub objects: Vec<InteractiveObject<'a>>,
 }
 
-/// One named interactive object. Its draw records have a counted list of
-/// words and matrices used by runtime visibility; their mapping is unresolved.
+/// One named interactive object: its draw records, and where its instances stand.
 #[derive(Debug, Clone, PartialEq)]
 pub struct InteractiveObject<'a> {
     pub name: &'a [u8],
@@ -339,10 +340,10 @@ pub struct InteractiveDraw<'a> {
     pub vertices: &'a [u8],
 }
 
-/// Visibility record paired with an interactive draw object.
+/// One instance of an interactive object, shown by its visibility cell.
 #[derive(Debug, Clone, PartialEq)]
 pub struct InteractiveVisibility {
-    /// Unresolved word preceding the matrix in the loader's record.
+    /// The interactive id a `.trk` placement names it by ([`crate::trk::CollisionObject`]).
     pub unknown: u32,
     pub matrix: [f32; 16],
 }

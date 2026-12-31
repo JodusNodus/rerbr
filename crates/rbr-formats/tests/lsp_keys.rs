@@ -3,8 +3,7 @@
 //! Runs only when `RBR_DATA` points at the extracted install tree, like the
 //! other retail tests. For each parsed file the test walks the block tree and
 //! checks every bare key against the [`lsp_keys::Class`] tables that block
-//! feeds (see `notes/formats.md` "Physics scripts" and
-//! `data/physics-lsp-fields.md`). Unknown keys fail the test, so a
+//! feeds (`data/physics-lsp-fields.md`). Unknown keys fail the test, so a
 //! failure means either a missing table entry or a wrong block mapping.
 //!
 //! Deliberately skipped: `Misc/state.lsp`'s `PhysicsState` root (a save
@@ -110,7 +109,7 @@ fn top_classes(shape: Shape, block: &str) -> Vec<Class> {
         },
         Shape::Def => match block {
             // Car blocks mix chassis keys: the def, the chassis solid and
-            // the body state (see notes/formats.md "Physics scripts").
+            // the body state.
             "Car" => vec![C::CarDef, C::SolidDef, C::BodyState],
             "CarBody" => vec![C::CarBodyDef],
             "HingedBody" => vec![C::HingedDef],

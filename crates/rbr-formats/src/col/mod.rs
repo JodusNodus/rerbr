@@ -2,7 +2,7 @@
 //!
 //! Layout from the 1.02 loader `FUN_004fe570` and its fixup walkers
 //! `FUN_004fdff0` (per object), `FUN_004fd6b0` (tree walk), `FUN_004fd630`
-//! (vertex slot pool); see `notes/formats.md` "Collision" for the evidence.
+//! (vertex slot pool). How a wheel gets its surface from here: `notes/formats.md` "Collision".
 //!
 //! ```text
 //! file header (16 bytes):  u32 magic "OC7R", u32 root_off (0x10),
@@ -92,17 +92,20 @@ pub struct Relocated {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Root {
     pub tree: Tree,
-    /// First mesh list (count and offset at root `+0x18`/`+0x1c`). The
-    /// loader calls it only when a runtime check passes.
+    /// First mesh list, the wet puddles (count and offset at root
+    /// `+0x18`/`+0x1c`). The loader calls it only when a runtime check passes.
     pub mesh_a: Vec<Mesh>,
-    /// Second mesh list (root `+0x20`/`+0x24`).
+    /// Second mesh list, the deep water (root `+0x20`/`+0x24`).
     pub mesh_b: Vec<Mesh>,
     /// Brake-wall definition at root `+0x14` (absent when that word is 0 or
     /// the point count is 0).
     pub brake_wall: Option<BrakeWall>,
 }
 
-/// Brake-wall definition (E34 `SetWall` and `E34WallVf` ctor).
+/// Brake-wall definition (E34 `SetWall` and `E34WallVf` ctor). The points come
+/// in pairs, inner then outer. The tree's nodes are 0x18 bytes: centre x, y, half
+/// x, y, the item count and the child; a leaf's u16 items hold the point in bits
+/// 0-13, "sensor only" in bit 14 and "respawn" in bit 15.
 #[derive(Debug, Clone, PartialEq)]
 pub struct BrakeWall {
     /// 2-D points (`def+0x10`, count at `def+4`, 8 bytes each). Read as
@@ -171,9 +174,8 @@ pub struct Triangle {
     /// 10-14, first vertex first) and a flag in bit 15
     /// (see [`Triangle::attr_parts`]). The loader
     /// interpolates `+6` into the ground-hit `hit[9]`, which the wheel probe
-    /// passes as the blend weight between the two surface entries
-    /// (`notes/formats.md` "Collision"); `+8` interpolates into `hit[8]`, whose
-    /// game reader is unknown.
+    /// passes as the blend weight between the two surface entries; `+8`
+    /// interpolates into `hit[8]`, whose game reader is unknown.
     pub attrs: [u16; 2],
     /// `+0xa` and `+0xb`: index into the stage's E44 material table. Raw
     /// values; out-of-range values are not rejected (see notes).

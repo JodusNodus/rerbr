@@ -3,9 +3,14 @@
 //! An `.lsp` file is Lisp-like text: nested parenthesised lists with
 //! `"quoted"` names, bare `key value` atoms (words, numbers, `+FLAG`/`-FLAG`)
 //! and `;` / `//` line comments. The game tokenises files with the function at
-//! `0x52ec80` (whitespace/quotes/parens only — comments survive tokenising and
-//! are skipped later as unknown keys) and applies each file to the live
-//! `NPhysics::NTweak` tree. See `notes/formats.md` "Physics scripts".
+//! `0x52ec80` and applies each file to the live `NPhysics::NTweak` tree. The
+//! tokeniser cuts one level at a time: an atom runs to the next whitespace (a `)`
+//! stuck to it is part of it), a string to its closing `"`, a group to its closing
+//! `)`, and a `)` between tokens ends the level. It knows no comments; the walk that
+//! applies the tokens (`CBase::Parse` 0x52f0c0) skips the words of one as unknown keys, so
+//! leaving comments out here gives the same result. The game decrypts a file that does not start with `((`
+//! first ([`crate::saves::decrypt`]). What a car reads, in which order:
+//! `notes/formats.md` "Physics scripts".
 //!
 //! [`parse`] builds a plain tree ([`Node`]) with no semantics. The typed key tables
 //! (`crate::lsp_keys`: every key to its class and field offset) live separately.

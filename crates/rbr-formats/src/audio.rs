@@ -1,4 +1,10 @@
-//! The game's sound archive, `Root/audio.dat` (`notes/formats.md` "Audio"), whose files the game opens as `Audio\...`.
+//! The game's sound archive, `Root/audio.dat` (a [`dat`] archive), whose files the game opens as `Audio\...`: PCM16 mono
+//! `.wav`, `.ogg` (music may start with a 132-byte `INFO` block), `.eng` and inis.
+//!
+//! An `.eng` is an engine's sound; every 1.02 car plays `subaru.eng`. Nothing reads it here. `CEngine::Vf04` (0x4bc370)
+//! does: `ENGI`, version, bank count, parts per bank, then the parts `{PART, version, rpm, load, unused, WAVE, version,
+//! rate, i16 samples (counted), firing positions (counted, 16.16)}`, and in version 0x101 two counted tables. 1.02 does not
+//! load a file with two waves per part.
 
 use std::path::Path;
 
