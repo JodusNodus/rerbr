@@ -92,8 +92,7 @@ be gone.
   [docs/experimental-physics.md](../docs/experimental-physics.md), which the launcher links). Since 2026-11-11 (user)
   the profile also carries the aero fitted on the 2017-21 World Rally Cars' telemetry (`wings+downforce`: the downforce
   devices' drag, half the files' downforce) and a four-wheel-drive drivetrain loss of 17 % in place of the files' 12
-  ([engine-model.md](engine-model.md), "Wheel power"; [tyre-evidence.md](tyre-evidence.md), "The experimental profiles'
-  aero"). NGP 7 stays the default and bit-exact. While experimental, a run with it keeps its times, stage records,
+  ([engine-model.md](engine-model.md), "Wheel power"). NGP 7 stays the default and bit-exact. While experimental, a run with it keeps its times, stage records,
   personal bests and ghosts per version, apart from NGP's (2026-12-09), and no championship results; its replays carry the choice. It replaces the input-side throttle model, which is not merged.
   The tyre model (`rbr-tyre`): brush-v1 in place of NGP's model of the contact patch on hard surfaces down to
   standstill, loose-v1 on soil, NGP's grip level (gravel's 0.9 of it along the wheel and 1.10 sideways, falling with the
@@ -106,7 +105,7 @@ be gone.
   Rally Cars' snow telemetry, NGP's soil force on snow held from 6 m/s (ours, 2026-11-14: the fast slides within 5 % of
   the crews); snow's force along the wheel in two stages and no berm, ours on VTI's trailer curves of packed snow and
   the crews' braking by slip; driving 0.85 of its braking level: user 2026-11-14, on the crews' standing starts (thrust
-  over braking 0.82-0.83 on snow, 0.93-0.96 on gravel, the car's gravel at its crews'); [tyre-evidence.md](tyre-evidence.md));
+  over braking 0.82-0.83 on snow, 0.93-0.96 on gravel, the car's gravel at its crews'));
   in development until 2026-12-09 (user 2026-11-07): the hidden `--physics experimental-brush` ran it alone; it is now
   part of `experimental` (below).
 - 2026-10-21 (user): ReRBR steps NGP physics only; the viewer and launcher run through `rbr-standalone --boot

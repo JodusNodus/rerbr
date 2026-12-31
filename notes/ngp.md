@@ -252,7 +252,7 @@ return stay, and the speed ring moves as NGP's formula moves it (idle model only
 air pressure `10171ad8` and temperature `10171adc` (`apply_atmosphere`'s order), engine temperature `CState +0x23c` (K,
 358-363 on slot 5's idle and rev, new every tenth step). With none set the code is NGP's (rsf_compare drive2/5 84084).
 
-Tyre model hook (the second part, `rbr-tyre`, `notes/tyre-evidence.md`): with a model set on the runner
+Tyre model hook (the second part, `rbr-tyre`): with a model set on the runner
 (`rbr_step::models::Models::set_tyre`), the tyre step (`rbr_physics::tyre::step`) asks it after the slip phase, with
 NGP's sliding solve already done, and blends its patch forces in by its weight (`rbr_physics::tyre::model::apply`):
 deflection `-(soil + Fy)/(cos·k_lat)` and torsion `-(R·Fx + soil)/k_tors`, so `solve_forces` gives the model's forces;
@@ -260,8 +260,7 @@ trail, phases and friction forces likewise. Below 2 m/s `solve_forces` takes the
 factors and trail scale toward 1 by it; NGP's hold torque stays unless the model answers with a torque about the
 normal (`ForceOutput::normal_torque`), which replaces it by the weight. With none set the code is NGP's.
 
-Aero and drivetrain loss hooks (ours, both experimental profiles; `notes/engine-model.md`, "Open";
-`notes/tyre-evidence.md`, "The experimental profiles' aero"): with an aero model set on the runner
+Aero and drivetrain loss hooks (ours, both experimental profiles; `notes/engine-model.md`, "Open"): with an aero model set on the runner
 (`rbr_step::models::Models::set_aero`, `car_body/aero_model.rs`) NGP's downforce update takes its factors on the file's downforce,
 front and rear, and on the drag; with a loss set (`Models::set_four_wheel_drive_loss`) the drive wrapper's
 `after_loss` takes it in place of a four-wheel-drive car's smaller `DriveTrainLoss_NGP` (types 6 and 7, on the positive

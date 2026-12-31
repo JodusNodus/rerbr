@@ -1077,7 +1077,7 @@ probably fit the wrong hour.
   - Tried and dropped: taking a wheel's faces of another class than `CarTire` as its rim, to cut tyres welded to a
     dark rim: cars of 102 with made tyres fell from 91, 97, 94 to 87, 92, 88 (many models draw part of the tyre in
     another class), and none of the welded ones was gained.
-  - Open: the tyre's size is the model's, not the physics' (`notes/tyre-catalogue.md`); tyres welded to a dark rim
+  - Open: the tyre's size is the model's, not the physics'; tyres welded to a dark rim
     keep the model's; a recording carries no tyre (`--drive` takes `--tyre`); the launcher's preview shows the
     model's tarmac wheels (at its size the tyres do not show).
 - Tyre place (issue #26, `playback/frames.rs` `rest_places`): across and along the car a wheel sits at its model node

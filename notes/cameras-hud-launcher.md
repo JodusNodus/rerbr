@@ -122,7 +122,7 @@ Model and rules in `rbr_render::hud::model`, sprites in `hud::pace`, layout in `
   - `tyres` (live drives): each tyre's 0.6 surface + 0.4 tread temperature, the tyre step's weights, green at full
     grip, towards blue below and red above the tyre's best `RubMyFct` temperature as its temperature grip falls to
     0.85, with the tread worn under it (the mean of its eight sectors' wear, percent). From CAR1's wheels
-    (`rbr_recording::car`), which `rbr-standalone` reads from the tyre frames after the step; under `--physics physical` from our tyre (`Car::tread_reports`: the tread's temperature in both fields, the grip factor, the middle of the compound's window, the share of the tread worn; `notes/tyre-catalogue.md` "Tyre wear"). Corolla, gravel,
+    (`rbr_recording::car`), which `rbr-standalone` reads from the tyre frames after the step; under `--physics physical` from our tyre (`Car::tread_reports`: the tread's temperature in both fields, the grip factor, the middle of the compound's window, the share of the tread worn). Corolla, gravel,
     track-54_E: 56 °C at the start line, 0.3 % worn by the launch and still 24 s in. Not tried under
     `experimental`.
   - On Physical, the Tyres panel shows the current CAR1 gauge pressure in bar between tread
@@ -246,8 +246,7 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   every pack and spec car without NGP (`ngp_offered`; the archive's slots only where NGP's archive has them, which the
   physical car refuses anyway).
 - The launcher offers no tuning of the brush tyre (user decision 2026-11-13; its Experimental tuning section, the
-  `[launcher] tyre_tuning` key and the Drive page's note are gone; an older file's key is not read). `rbr-standalone
-  --tyre-tuning` stays for the tyre research ([tyre-evidence.md](tyre-evidence.md)).
+  `[launcher] tyre_tuning` key and the Drive page's note are gone; an older file's key is not read).
 
 - The game's quality settings and music are not offered (user decisions).
 - Sources (user decisions 2026-12-03, [sources.md](sources.md)): Settings › General lists the sources in the
@@ -383,7 +382,7 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   stage's, `air.rs`, with the road's under it), the tyres by compound (`PhysicsProfile::tyre_label`) and Tyre warmers (`tyre_start`: Cold, 35 °C
   by default, hidden on snow). Rally and Circuit load the former `preheated` choice as 35 °C before Auto chooses a compound.
   A championship's stage card shows its air and road and picks its
-  tyre by them (`tyre-catalogue.md` "Stage temperatures"). School: both courses in one list (grades as pips, double-click drives), the lesson's brief,
+  tyre by them (`command.rs`). School: both courses in one list (grades as pips, double-click drives), the lesson's brief,
   cone guide, times and Car on the right. The browsers still draw in the old padding (`Form::browser_frame`).
 - Settings and Co-drivers pages (2026-11-18, the redesign; `settings_page.rs`, `controls_page.rs`, `graphics_page.rs`,
   `codriver_page.rs`): grouped row panels (`kit::panel`, `Rows::row` / `switch_row`), two columns under the Settings
@@ -626,8 +625,8 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   dragged by the game's steps. Hints under each value are general rules of thumb, except the handbrake release and
   left-foot threshold, which say what `rbr_physics::vcu::locks` does. `--screenshot` also writes
   `setup-changed-<n>.png` with some values stepped.
-- The setup page's hints against the physics (2026-11-12; the code, and the i20 on the pads with one value changed,
-  `notes/tyre-evidence.md` "Setup's reach"). Camber: the value is the axle's tilt on its strut and runs against the camber
+- The setup page's hints against the physics (2026-11-12; the code, and the i20 on the pads with one value changed).
+  Camber: the value is the axle's tilt on its strut and runs against the camber
   (a degree more of it leans the top 0.96-1.16° further in; the i20, Fiesta Rally2, quattro A2, Escort Mk II and the
   slot cars 0 and 5 alike), so the hint says so and the diagram draws each wheel's lean against the compared setup's
   upright outline: the camber itself needs the strut's lean at the ride height, which the launcher does not have.

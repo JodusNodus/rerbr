@@ -146,4 +146,4 @@ Experimental physics, which may differ from NGP, is a car of its own outside `rb
 with its engine in `crates/rbr-engine` and its tyres in `crates/rerbr-tyre-model`. It holds no NGP code, and a
 `--physics` profile (`crates/rbr-standalone/src/profile.rs`) picks it. See
 [experimental-physics.md](experimental-physics.md), [physical-car.md](../notes/physical-car.md) and
-[tyre-evidence.md](../notes/tyre-evidence.md).
+[SOURCES.md](../data/tyres/SOURCES.md).

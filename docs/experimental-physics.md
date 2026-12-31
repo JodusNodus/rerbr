@@ -143,8 +143,8 @@ car's balance in different directions. Some cars have fixed bars or limited adju
 | Check | What we learned | What it can't establish |
 | --- | --- | --- |
 | [Golf suspension tests](../notes/physical-car-validation.md) | Predicted weight transfer, pitch, roll and spring frequencies agreed within 4% in the reference tests. | Accuracy of another car's geometry or dampers |
-| [Sweden 2022 and 2023](../notes/tyre-realism.md#studded-tyres-on-snow) | Median cornering at 80–130 km/h was 0.85 g both years. Our three-car snow pad comparison gave 0.84–0.88 g. | A single tyre's force. The cars, lines and surfaces differ, and we used these runs to set the level. |
-| [New Zealand 2022](../notes/tyre-realism.md#banking-at-puhoi) | Two crews cornered harder at Puhoi than our wet gravel estimate on level ground. Surveys show the road slopes into the bend, which helps the car turn. | How wet the line was, or the exact grip of either crew's tyres |
+| Sweden 2022 and 2023 | Median cornering at 80–130 km/h was 0.85 g both years. Our three-car snow pad comparison gave 0.84–0.88 g. | A single tyre's force. The cars, lines and surfaces differ, and we used these runs to set the level. |
+| [New Zealand 2022](../harness/tyre_bank.py) | Two crews cornered harder at Puhoi than our wet gravel estimate on level ground. Surveys show the road slopes into the bend, which helps the car turn. | How wet the line was, or the exact grip of either crew's tyres |
 | [Recorded GT86 laps](../notes/gt86-replay.md) | Comparing the model with the recorded movement helped identify excess grip on lightly loaded wheels. | The exact behaviour of a rally tyre on a stage |
 
 ### What is still a guess
@@ -176,7 +176,7 @@ Escort, Volvo and Saxo behind and the Alpine at both ends. On a long stage those
 The steering pulls back to straight about 5% harder on every car and surface, as measured tyres ask for. You notice it
 most in the force feedback in medium bends on dry tarmac. The tyre's contact patch is now as short as measured ones,
 and a bent carcass puts the side force further behind its middle. Lap pace and grip on tarmac stay; peak
-side grip on gravel is about 1% lower. [What rests on what](../notes/tyre-catalogue.md)
+side grip on gravel is about 1% lower. [What rests on what](../data/tyres/SOURCES.md)
 
 ### Physical 0.1.70
 
@@ -255,7 +255,7 @@ and the behaviour of turbo engines stay the same. [Intake temperature](../notes/
 
 Pro and Classic full wets can brake harder and put more power down on damp tarmac.
 The effect fades as the road dries out or becomes saturated. Cornering grip at steady
-throttle is much the same. [How we checked the transition](../notes/tyre-realism.md#speed-wetness-and-standing-water)
+throttle is much the same. [How we checked the transition](../harness/tyre_wet.py)
 
 | Earlier version | What changed for the driver |
 | --- | --- |
