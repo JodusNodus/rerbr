@@ -5,6 +5,17 @@ and a 1965 Ferrari 250 LM, weighed at each wheel, their steering measured at the
 sideslip logged. Springs, CG height, tyres and suspension points are not published. The replay runs with the catalogue's
 `classic-tarmac` tyre.
 
+What it gives:
+
+- The two disagree on steering give: with rigid mounts the 250 LM understeers too little below 0.8 g (front less rear axle
+  slip 0.36 deg against 1.28 at 0.8 g), the Corvette slightly too much (0.74 against 0.54). So the physics has no general one.
+- Front side force over load at 4, 6 and 8 deg: the Corvette 0.96, 1.07 and 1.14, ours 0.94, 1.05 and 1.07; the 250 LM 0.79,
+  0.92 and 1.00, ours 0.99, 1.11 and 1.14. The real race tyres are not named, so this moves no grip.
+- The answer to the wheel at 0.8-1.3 Hz takes 60-100 ms in both cars and in the GT86, ours within about 20 ms of each.
+- The yaw error is no judge here: the car spins where the driver caught it.
+- `--thermal`: a tenth of the road's heat conduction takes the warm Corvette from 77 to 117 spins. The logs hold neither tyre
+  pressure nor temperature.
+
     cargo build --release -p rerbr-car-physics --example replay
     python3 harness/revs_replay.py                          # needs numpy and scipy
     scripts/heavy.sh python3 harness/revs_replay.py --sweep

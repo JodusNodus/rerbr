@@ -8,11 +8,11 @@
 //! guess with its reason); none is fitted to NGP. The car sets the scale: every size is per kW of the engine's peak
 //! power ([`Params::for_power`]), as a designer sizes the cooling for the engine it cools.
 //!
-//! Sources not in the library (read from the web 2026-12-18, not retrieved into it): the energy balance of an SI
-//! engine, 16-35 % of the fuel's energy to the coolant, 34-38 % to the brake, 22-35 % exhaust ([Heywood 1988] pp. 674-675
-//! as tabulated in [COBEM 2009, abcm.org.br/anais/cobem/2009/pdf/COB09-0320.pdf]; a 1.5 L full-load calculation gives
-//! 27.2 % [zenodo.org/records/24663169]); thermostat ratings 82, 88 and 92 °C, fully open 12-15 °C above the rating
-//! [autopartspro.co.uk thermostat guide; Wikipedia, wax thermostatic element].
+//! Sources not in the library: the energy balance of an SI engine, 16-35 % of the fuel's energy to the coolant, 34-38 %
+//! to the brake, 22-35 % exhaust (Heywood 1988, pp. 674-675, as tabulated in COBEM 2009,
+//! abcm.org.br/anais/cobem/2009/pdf/COB09-0320.pdf; a 1.5 L full-load calculation gives 27.2 %,
+//! zenodo.org/records/24663169); thermostat ratings 82, 88 and 92 °C, fully open 12-15 °C above the rating
+//! (autopartspro.co.uk's thermostat guide; Wikipedia, wax thermostatic element).
 
 /// The air's temperature at the car, K, is the caller's (the engine model's input); the car's speed is the radiator's
 /// ram air.

@@ -94,10 +94,12 @@ const START_HOLD: f64 = 1.0;
 /// The anti-lag map, a guess. Keep full air on a partial lift. On pickup, release the extra opening and cuts first, then
 /// the spark limit as the driver asks for more load: Link blends cut and spark over a short pedal range too, on another
 /// map (forums.linkecu.com, topic 30814). Over `ALS_REARM` of the pedal arms it; it then runs for at most `ALS_TIMEOUT`,
-/// where Link's lasts 5 s typically (hpacademy.com). A C3 R5's log from a tarmac test
-/// road, read off a plot (`feup-2020-citroen-c3-r5-dynamics`), holds the plate at 33 to 38° off the pedal, 0.15 to 0.20
-/// of its area, with 1.2 to 1.5 bar of boost before it, and takes 35 to 39° off the timing. Tuners take 25 to 50° off
-/// and cut up to about 40 % of the fuel (`link-retard-table`, `hpa-als-forum`).
+/// where Link's lasts 5 s typically (hpacademy.com). A C3 R5's log from a tarmac test road, read off a plot
+/// (`feup-2020-citroen-c3-r5-dynamics`), holds the plate at 33 to 38° off the pedal, 0.15 to 0.20 of its area, with 1.2
+/// to 1.5 bar of boost before it, and takes 35 to 39° off the timing. Tuners take 25 to 50° off and cut up to about 40 %
+/// of the fuel (`link-retard-table`, `hpa-als-forum`). What it is worth: a Fiesta Rally3's engine on the dyno gives 276
+/// N·m with it and 206 without, two seconds into a cycle that opens the throttle fast from 3000 rpm (Urbański, thesis,
+/// Silesian University of Technology 2024, table 27).
 const ALS_AIR_END: f64 = 0.12;
 const ALS_SPARK_FADE: f64 = 0.20;
 pub const ALS_ARM: f64 = 0.45;

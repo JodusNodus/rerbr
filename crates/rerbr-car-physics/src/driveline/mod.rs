@@ -74,8 +74,8 @@ pub struct Driveline {
     pub fx: DriveFx,
 }
 
-/// What damaged parts do to the drive, set by [`crate::Car::set_damage_effects`]. None as built: every field then leaves
-/// the drive as the core built it, to the bit.
+/// What damaged parts do to the drive, set by [`crate::Car::set_damage_effects`]. None
+/// as built: every field then leaves the drive as the core built it, to the bit.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DriveFx {
     /// A driveshaft is gone: its wheel is off the drive, its stub still in the differential (wheels `[LF, RF, LR, RR]`).
