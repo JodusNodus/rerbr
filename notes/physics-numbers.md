@@ -51,7 +51,7 @@ inside a formula or as a fallback where it is used, which the script does not re
 | Number | Value | May lie in | Acts | In a drive | In an outcome | What it is | In |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `ALS_RETARD` | 60.0 | 35 to 65 | anti-lag cars, off the pedal and at launch | cornering g +21 % (gravel, turbo) | +45 % a 2023 1.6 turbo engine: N m lost opening the pedal to 0.4 in 0.4; 2; 8 s after a lift at 5000 rpm | The anti-lag map, a guess | ecu.rs |
-| `W_REF` | 0.15 | 0.085 to 0.16 | turbo cars, always (spool) | pull g -3.9 % (gravel, turbo) | +106 % a 2023 1.6 turbo engine: s from 5 bar to 90 % of the full torque at 2000 rpm | The flow of a 52 mm compressor at `PI_REF`, kg/s | turbo.rs |
+| `W_REF` | 0.12 | 0.085 to 0.16 | turbo cars, always (spool) | pull g -3.9 % (gravel, turbo) | +106 % a 2023 1.6 turbo engine: s from 5 bar to 90 % of the full torque at 2000 rpm | The flow of a 52 mm compressor at `PI_REF`, kg/s | turbo.rs |
 | `ROLLING_RESISTANCE` | [0.0095, 0.018, 0.0095, 0.015, 0.02, … | 0.0075 to 0.015; 0.014 to 0.03; 0.0075 to 0.013; 0.011 to … | always, by the ground | stage time -1.1 % (wet tarmac) | +98 % the Golf rolling from 60 km/h on tarmac; gravel; snow: resistance over its weight | Rolling resistance coefficient per material class, and at `GRASS` grass, for `Force::rolling_moment` | wheel.rs |
 | `VOLUME` | 0.3 | 0.15 to 0.8 | per-cylinder throttle cars, part throttle |  | +76 % a 1978 2.0 engine: share of the full torque with 0.2; 0.4; 0.6 of the pedal at 5000 rpm | The runner's volume from the plate to the valve over the cylinder's displacement | runner.rs |
 | `HANDBRAKE_OVER_REAR_SERVICE` | 3.0 | 1.5 to 3.8 | lever pulled, cars stating no handbrake torque |  | -71 % a rear-wheel-drive car that states little on tarmac: yaw after 1 s of handbrake in rad/s | The handbrake's rear-axle torque over the rear service brakes' at a full pedal on the car's own balance, … | defaults.rs |
@@ -92,7 +92,7 @@ inside a formula or as a fallback where it is used, which the script does not re
 | `T_EM_RATED` | 1223.15 | 1173 to 1263 | turbo cars, high flow |  | +6.9 % a 1993 2.0 turbo engine: s from 5 bar to 90 % of the full torque at 3000 rpm | The exhaust's temperature at the rated flow, K | turbo.rs |
 | `RESTRICTOR_CD` | 0.95 | 0.9 to 0.99 | restricted cars, high flow | throttle used -0.3 % (gravel, turbo) | -5.7 % a 2023 1.6 turbo engine: s from 5 bar to 90 % of the full torque at 2000 rpm | The restrictor's discharge coefficient and its loss k_r at choke | turbo.rs |
 | `ALS_TIMEOUT` | 3.0 | 2 to 12 | anti-lag cars, lifts over 3 s | braking g +1.3 % (gravel, turbo) |  | The anti-lag map, a guess | ecu.rs |
-| `ALS_AREA` | 0.2 | 0.1 to 0.3 | anti-lag cars, off the pedal | stage time +0.2 % (gravel, turbo) |  | The anti-lag map, a guess | ecu.rs |
+| `ALS_AREA` | 0.165 | 0.1 to 0.3 | anti-lag cars, off the pedal | stage time +0.2 % (gravel, turbo) |  | The anti-lag map, a guess | ecu.rs |
 | `SHIFT_BLIP_GAIN` | 0.008 | 0.002 to 0.015 | every downshift with simulated phases | braking g +1.1 % (gravel, turbo) |  | Downshift blip gain, throttle per rad/s of speed error to the target gear's gearbox speed | defaults.rs |
 | `GAMMA_RESIDUAL` | 1.3 | 1.2 to 1.4 | always, most at low manifold pressure | sideslip -1.0 % (gravel, turbo) | +4.2 % a 1993 2.0 turbo engine: kPa in the manifold idling; pulling nothing at 2500 rpm | The residual gas's ratio of specific heats in the ideal-cycle η_v | engine.rs |
 | `GEAR_DISENGAGE` | 0.08 | 0.015 to 0.25 | a car stating no times and no kind |  | +4.9 % a four-wheel-drive car that states little on tarmac: 0-100 km/h in s | Shift times, s, where the core gives none and states no gearbox kind | defaults.rs |
@@ -426,7 +426,7 @@ inside a formula or as a fallback where it is used, which the script does not re
 | `T_EM_MOTORED` | 573.15 | What cylinders that pump air without burning it leave it at, K | inferred |  | turbo.rs |
 | `RETARD_EXHAUST` | 0.5 | Half the work the spark's retard takes reaches the turbine | inferred |  | turbo.rs |
 | `AIM_OPEN_RATIO` | 0.95 | The plate's pressure ratio p_im/p_b where it stops controlling the air | inferred |  | turbo.rs |
-| `BOV_OPEN`, `BOV_FULL`, `BOV_EMPTY` | 0.3e5; 0.4e5; 0.1 | The blow-off valve opens over 0.3–0.4 bar across the throttle and empties the boost pipe in about 0.1 s | inferred |  | turbo.rs |
+| `BOV_OPEN`, `BOV_FULL`, `BOV_EMPTY` | 0.3e5; 0.4e5; 0.1 | The blow-off valve opens over 0.3–0.4 bar across the throttle and empties the boost pipe in about 0.1 s | inferred | feup-2020-citroen-c3-r5-dynamics; scribd-citroen-c3-rally2-user-guide-e | turbo.rs |
 
 ## Body hits
 
