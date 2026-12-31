@@ -1,7 +1,8 @@
 //! Brake discs' heat and the pad's fade (`notes/ac-physics-powertrain-review.md` item 1): each disc a lumped
 //! temperature, heated by the brake torque times the wheel's speed, cooled by convection growing with the car's
-//! speed (doubled by the vanes of a ventilated disc) and a radiation term, and the pad's friction a published curve of that temperature. Pure functions and
-//! one small state; the evidence per constant is in `notes/vehicle-dynamics-evidence.md` "Brakes".
+//! speed (doubled by the vanes of a ventilated disc) and a radiation term, and the pad's friction a published curve of
+//! that temperature. Pure functions and one small state; the evidence per constant is in
+//! `notes/vehicle-dynamics-evidence.md` "Brakes".
 
 /// The discs' temperature at the start, °C: a car at a stage start has come down a liaison section. A guess: a touring
 /// car's discs read 90-130 °C in gentle running and about 200 waiting on the grid after a warm-up lap

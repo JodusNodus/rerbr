@@ -74,15 +74,14 @@ pub const FIRE_RPM: f64 = 150.0;
 /// active (their examples trim -30 to -35°) and adds fuel (Link G4+ launch control). The two numbers are guesses: a crew
 /// chooses its revs by the grip, ours has the one. The pedal: Rally2 manuals ask for full throttle, 94 % of World Rally
 /// starts off snow are over 0.9, and on snow crews hold about 0.65 (WRC telemetry). The limit, which holds the engine up to
-/// 4 % lower: those crews wait at 0.72-0.79 of their top engine speed, and Rally2 manuals offer 0.80-0.90 of 7500 rpm on
-/// tarmac and 0.73-0.87 on gravel (`scribd-citroen-c3-rally2-user-guide-e`), or 0.73 where it is slippery to 0.99
-/// (`scribd-skoda-fabia-r5-evo-user-manual`).
+/// 4 % lower: those crews wait at 0.72-0.79 of their top engine speed. Manuals offer, of 7500 rpm, 0.80-0.90 on tarmac and
+/// 0.73-0.87 on gravel (`scribd-citroen-c3-rally2-user-guide-e`), or from slippery ground to good grip 0.67-0.93
+/// (`scribd-skoda-fabia-r5-user-manual-2017`) and 0.73-0.99 (`scribd-skoda-fabia-r5-evo-user-manual`).
 pub const START_PEDAL: f64 = 0.9;
 pub const START_RPM: f64 = 0.78;
 /// The start is made at this speed (m/s) and launch control stays for `START_HOLD` (s) more: 10 km/h and one second, a rule
-/// of the FIA's by the manuals of the Fabia R5 (`scribd-skoda-fabia-r5-user-manual-2017`) and R5 evo (p. 51). That a
-/// spinning wheel's rim counts as the car's speed is inferred: such a car reads its speed at a wheel. Link's trim goes
-/// sooner, once a non-driven wheel turns.
+/// of the FIA's by the manuals of the Fabia R5 (`scribd-skoda-fabia-r5-user-manual-2017`, p. 37) and R5 evo
+/// (`scribd-skoda-fabia-r5-evo-user-manual`, p. 51). Link's trim goes sooner, once a non-driven wheel turns.
 const START_SPEED: f64 = 10.0 / 3.6;
 const START_HOLD: f64 = 1.0;
 
@@ -132,7 +131,8 @@ impl LaunchControl {
         Self { mode: Launch::Armed, made: None }
     }
 
-    /// A lift lets the driver try again until the start is made, which ends it whatever the pedal does.
+    /// A lift lets the driver try again until the start is made, which ends it whatever the pedal does. That a spinning
+    /// wheel's rim counts as the car's speed is inferred: such a car reads its speed at a wheel.
     pub(crate) fn step(&mut self, pedal: f64, wheels: [f64; 4], body: f64, dt: f64) -> bool {
         if self.mode == Launch::Off {
             return false;

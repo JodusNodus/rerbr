@@ -19,11 +19,12 @@ const C_D_SINGLE: f64 = 0.80;
 /// The discharge coefficient of a throttle per cylinder, one number for every opening (guess: a single 60 mm road
 /// throttle runs 0.70 near closed, 0.87 at 50° and about 1.0 open on the flow bench, US 6591667).
 const C_D_PER_CYLINDER: f64 = 0.85;
-/// The volume between one throttle and the valves over the displacement, without a turbo: a guess for any one engine, in
-/// the middle of those we know. A GT86's logged pressure follows its throttle best at 1.6 to 2.8 and misses under 1.3
-/// (`libxrk-toyota-86-fuji-2025`, 20 Hz); a 2.8 V6 has 2.1 (Guzzella & Onder); inlets on the homologation forms' photographs,
-/// scaled on the spacing of their cylinders, hold about 2.0 on the Golf GTI 16V, 1.5 on the Volvo 240 and 1.6 behind the
-/// Lancia 037's slide, whose blower stands before it. Hendricks' small 1.275 l engine has 0.5.
+/// The volume between one throttle and the valves over the displacement, without a turbo: a guess for any one engine, near
+/// the two best known. A GT86's logged pressure follows its throttle best at 1.6 to 2.8 and misses under 1.3
+/// (`libxrk-toyota-86-fuji-2025`, 20 Hz); a 2.8 V6 has 2.1 (Guzzella & Onder). Our cars' inlets, by photo I of their
+/// homologation forms, scaled on the spacing of the cylinders and their depth guessed: about 2.0 on the Golf (A-5295), 1.5
+/// on the Volvo (A-5115) and 1.6 behind the Lancia 037's slide (B-210), whose blower stands before it. The least we know is
+/// 0.5, a 1.275 l engine's 615 cm³ (Hendricks et al., SAE 960037, read in an excerpt only).
 const V_IM_SINGLE: f64 = 2.0;
 /// A turbo engine's volumes over the displacement (guesses): behind the throttle, where 4G63 race plenums have 2.3 to 2.5,
 /// and the boost pipe's before it, where Rally2 allows 20 L, 12.5 times its 1.6 (FIA 261).

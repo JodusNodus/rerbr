@@ -41,8 +41,8 @@ inside a formula or as a fallback where it is used, which the script does not re
 | Decision | 6 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 7 |
 | Guess | 18 | 75 | 57 | 1 | 1 | 49 | 1 | 0 | 202 |
 | Set to match | 14 | 1 | 2 | 1 | 0 | 0 | 1 | 1 | 20 |
-| Inferred | 2 | 3 | 23 | 0 | 0 | 1 | 1 | 0 | 30 |
-| Source | 69 | 37 | 23 | 5 | 0 | 3 | 2 | 0 | 139 |
+| Inferred | 2 | 3 | 21 | 0 | 0 | 1 | 1 | 0 | 28 |
+| Source | 69 | 37 | 25 | 5 | 0 | 3 | 2 | 0 | 141 |
 | The game's | 2 | 13 | 2 | 0 | 15 | 0 | 0 | 0 | 32 |
 | Setting | 9 | 30 | 19 | 38 | 0 | 14 | 2 | 3 | 115 |
 
@@ -100,6 +100,7 @@ inside a formula or as a fallback where it is used, which the script does not re
 | `WASTEGATE_TI` | 0.5 | 0.3 to 3 | electronic-throttle turbo cars, near full boost | throttle used +0.5 % (gravel, turbo) | -2.8 % a 2023 1.6 turbo engine: s from 5 bar to 90 % of the full torque at 2000 rpm | The wastegate, a guess | turbo.rs |
 | `WEAR_GRIP_LOSS` | 0.10 | 0 to 0.2 | always, grows with the wear | wheel load spread +0.6 % (gravel) | +2.4 % rally-tarmac-dry: side peak half worn | The grip a tread worn out has lost of a new one's, a guess | tread.rs |
 | `ETB_TAU` | 0.03 | 0.02 to 0.06 | electronic-throttle cars, every pedal move | cornering g +0.5 % (gravel, turbo) | +1.1 % a 2023 1.6 turbo engine: s from 5 bar to 90 % of the full torque at 2000 rpm | The electronic throttle | ecu.rs |
+| `V_IM_SINGLE` | 2.0 | 0.5 to 2.8 | single-throttle NA cars, every pedal move | not run | +2.4 % a four-wheel-drive car that states little on tarmac: yaw gained 1 s after lifting off in a turn in deg/s | The volume between one throttle and the valves over the displacement, without a turbo | engine.rs |
 | `OIL_FULL` | 373.15 | 365.1 to 393.1 | always, the oil sits in this band | pull g +0.4 % (tarmac, 40 °C) | +1.2 % a made four-wheel-drive car on tarmac: yaw gained 1 s after lifting off in a turn in deg/s | The oil cooler's thermostat opens over this band, K | heat.rs |
 | `BERM_FROM` | 0.8 | 0.65 to 0.95 | braking near lock on loose ground | wheel load spread +0.5 % (gravel) | +2.1 % rally-gravel-hard: braking peak at 0.5; 1; 2; 6; 8 kN | The braking slip the berm starts to grow from | loose.rs |
 | `DPI_LIMIT` | 0.5 | 0.32 to 0.6 | extreme setup pressure or a leak |  | +3.0 % rally-tarmac-wet: side at 2 deg at 150; 280 kPa | The range of `dpi` the factors are held to, a guess | pressure.rs |
@@ -131,7 +132,6 @@ inside a formula or as a fallback where it is used, which the script does not re
 | `POCKET_SCALE` | 3.0 | 1 to 6 | tarmac's edge, only damp or wet | sideslip -2.5 % (wet gravel) |  | Tarmac's edge pockets at wear factor 1, m deep | build.rs |
 | `T_EM_MAX` | 1423.15 | 1240 to 1423 **evidence: 1263** | anti-lag cars, off the pedal; launch | throttle used +0.2 % (gravel, turbo) |  | The most the exhaust reaches, K | turbo.rs |
 | `LEFT_IN_TRACK` | 0.1 | 0.05 to 0.3 | rear wheels in standing water, in line | steering used +0.9 % (wet gravel, worn) |  | The share of the water's depth left in a cleared path | wake.rs |
-| `V_IM_SINGLE` | 2.0 | 1.3 to 2.8 | single-throttle NA cars, every pedal move | not run | +0.8 % a four-wheel-drive car that states little on tarmac: yaw gained 1 s after lifting off in a turn in deg/s | The volume between one throttle and the valves over the displacement, without a turbo | engine.rs |
 | `TYRE_WIDTH` | 0.20 | 0.14 to 0.215 | a car that states no tyre width |  | +0.5 % a made four-wheel-drive car on tarmac: yaw gained 1 s after lifting off in a turn in deg/s | Tread width, m, where a car's core states no tyre width | defaults.rs |
 | `ALS_REARM` | 0.3 | 0.22 to 0.5 | anti-lag cars, picking up the pedal | throttle used +0.1 % (gravel, turbo) |  | The anti-lag map, a guess | ecu.rs |
 | `POTHOLE_RADIUS` | [[0.2, 0.6], [0.25, 0.9]] | 0.1 to 0.3; 0.3 to 0.9; 0.15 to 0.4; 0.5 to 1.2 | only on damp or wet roads | steering weight -1.0 % (wet tarmac) |  | Radius ranges, m, and depth ranges at the middle, m | build.rs |
@@ -406,7 +406,7 @@ inside a formula or as a fallback where it is used, which the script does not re
 | `OVERRUN_P`, `OVERRUN_RPM` | 0.2; 3000.0 | The overrun air | set to match |  | ecu.rs |
 | `OVERRUN_TAU` | 0.5 | The overrun air's decay once the cut ends, s | inferred |  | ecu.rs |
 | `LIMITER_RANGE`, `LIMITER_FUEL` | 200.0; 100.0 | Rev limiter, Link's convention | source | hpacademy.com | ecu.rs |
-| `START_SPEED`, `START_HOLD` | 10.0 / 3.6; 1.0 | The start is made at this speed and launch control stays for `START_HOLD` more | inferred | scribd-skoda-fabia-r5-user-manual-2017 | ecu.rs |
+| `START_SPEED`, `START_HOLD` | 10.0 / 3.6; 1.0 | The start is made at this speed and launch control stays for `START_HOLD` more | source | scribd-skoda-fabia-r5-user-manual-2017; scribd-skoda-fabia-r5-evo-user-manual | ecu.rs |
 | `C_D_SINGLE` | 0.80 | One throttle's discharge coefficient, one number for every opening | inferred | US 6591667 | engine.rs |
 | `FRICTION_FADE` | 5.0 | Below this speed friction and pumping fade to 0 with the speed's sign | inferred |  | engine.rs |
 | `VALVE_LOSS` | 3.0 | The valves' flow loss constant, Pa·s²/m² | source | SAE 2003-01-0725; SAE 890836 | friction.rs |
