@@ -225,7 +225,7 @@ Some changes need more:
 | sound | a short audio render |
 | a file format | a test that parses every retail file it covers |
 | A change meant to alter how the car drives, or the gate | `scripts/gate.sh` checks the checks' car, a Golf, on Playground with the limits in `data/playground-gate.csv` and checks two mixed-loop traces for equality. A metric that moved from its baseline in the same file fails it; `--rebaseline` writes the measured values there after a deliberate change. |
-| Physical's steering, tyres, suspension or chassis | `./dev gt86` drives a real GT86's logged steering on the held-out days and fails when the yaw rate is further from the real car's than the scores in `data/gt86-replay.csv`; `--write` keeps new ones with the change. It needs the [logs](../notes/gt86-replay.md) and is skipped without them. |
+| Physical's steering, tyres, suspension or chassis | `./dev gt86` drives a real GT86's logged steering on the held-out days, and holds the car on the real motion on all days. It fails when the yaw rate or an axle's side force is further from the real car's than in `data/gt86-replay.csv`; `--write` keeps new ones with the change. It needs the [logs](../notes/gt86-replay.md) and is skipped without them. |
 | NGP port, its world or its step | `./dev ngp-gate [PACK]` replays the fixed Golf controls and compares the state with the Playground baseline. |
 
 ## Working on the physics
