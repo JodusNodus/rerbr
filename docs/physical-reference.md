@@ -340,8 +340,11 @@ fits, in rounds, what the car does not state:
   published law at most: friction does not grow with boost;
 - without a turbo, the volumetric efficiency over rpm from the table's shape;
 - with one, the turbine's nozzle and each speed's boost, so that one K makes the whole table under the class's boost cap and
-  through its restrictor;
+  through its restrictor. The nozzle must hold the boost at the most power;
 - K(n) from the table's torque plus friction and pumping, then the idle's air and gains.
+
+The table is read as the curve it draws from idle to the limit, each rev weighing the same. More rows on the same lines, or
+rows past the limiter, change nothing (`part_load --knots`).
 
 So **full pedal gives the car's torque table back whatever the constants before K are**. A change to throttle, filling,
 turbo or friction cannot be judged at full pedal. Look at part pedal, manifold pressure, engine braking and spool. Two

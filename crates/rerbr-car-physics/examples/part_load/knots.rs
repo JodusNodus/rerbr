@@ -3,7 +3,7 @@
 use super::{closed_engine, held_torque, speeds, Driveline};
 use rbr_engine::{curve::Curve, engine::RPM, realistic::Realistic, Model, Params};
 
-pub const HEADER: &str = "car,trial,rpm,knots,exact_grid_knots,max_input_delta_nm,turbine_mm2,held_points,k_j_kg,part30_nm,map30_kpa,boost30_kpa,full_nm,map100_kpa,boost100_kpa";
+pub const HEADER: &str = "car,trial,rpm,knots,max_input_delta_nm,turbine_mm2,held_points,k_j_kg,part30_nm,map30_kpa,boost30_kpa,full_nm,map100_kpa,boost100_kpa";
 
 // Compare the actual f32 inputs to the calibration, including the rounding of the inserted points.
 fn curve(p: &Params) -> Curve {
@@ -23,7 +23,7 @@ fn max_delta(stock: &Params, trial: &Params) -> f64 {
         .fold(0., f64::max)
 }
 
-fn trials(p: &Params) -> [(&'static str, Params); 5] {
+fn trials(p: &Params) -> [(&'static str, Params); 6] {
     let shift = |rpm: f64| {
         let mut q = p.clone();
         let last = q.torque_knots.len() - 1;
@@ -40,12 +40,24 @@ fn trials(p: &Params) -> [(&'static str, Params); 5] {
         let t = original.at(f64::from(w)) / f64::from(p.max_torque);
         split.torque_knots.extend([(w, t as f32), pair[1]]);
     }
+    // The same points as a person types them, in whole N m.
+    let mut typed = split.clone();
+    for (_, t) in &mut typed.torque_knots {
+        *t = (*t * p.max_torque).round() / p.max_torque;
+    }
     let mut trim = p.clone();
     // Keep the first point at or beyond the limit. It fixes the last usable segment's slope.
     if let Some(i) = trim.torque_knots.iter().position(|k| k.0 >= p.rev_limit) {
         trim.torque_knots.truncate(i + 1);
     }
-    [("stock", p.clone()), ("minus", shift(-0.01)), ("plus", shift(0.01)), ("split", split), ("trim", trim)]
+    [
+        ("stock", p.clone()),
+        ("minus", shift(-0.01)),
+        ("plus", shift(0.01)),
+        ("split", split),
+        ("typed", typed),
+        ("trim", trim),
+    ]
 }
 
 pub fn survey(d: &Driveline) -> Result<(), String> {
@@ -62,8 +74,6 @@ pub fn survey(d: &Driveline) -> Result<(), String> {
         let delta = max_delta(stock, &p);
         let engine = Realistic::new(&p);
         let cal = engine.calibration();
-        // A grid point near a knot need not pass the exact membership check in the off-boost fit.
-        let exact = cal.wot.iter().filter(|k| cal.k.iter().any(|g| g.0 == k.0)).count();
         let area = cal.turbine_area * 1e6;
         let held = cal.held.len();
         for (rpm, speed) in speeds(&engine) {
@@ -75,7 +85,7 @@ pub fn survey(d: &Driveline) -> Result<(), String> {
                 (torque, t.manifold_pressure / 1000., t.boost_pressure / 1000.)
             });
             let k = engine.spec().k.at(f64::from(rpm));
-            println!("\"{name}\",{trial},{rpm},{knots},{exact},{delta:.9},{area:.4},{held},{k:.2},{part:.4},{map:.4},{boost:.4},{full:.4},{wide:.4},{peak:.4}");
+            println!("\"{name}\",{trial},{rpm},{knots},{delta:.9},{area:.4},{held},{k:.2},{part:.4},{map:.4},{boost:.4},{full:.4},{wide:.4},{peak:.4}");
         }
     }
     Ok(())
