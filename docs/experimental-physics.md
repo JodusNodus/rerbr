@@ -160,6 +160,17 @@ Knowing the tyre, load, surface, temperature and speed makes a comparison much m
 
 ## Recent changes
 
+### Physical 0.1.72
+
+Launch control holds the engine at 78% of the rev limit, where rally crews wait, up from 60%. It keeps that limit until
+one second after you pass 10 km/h.
+
+Engines with one throttle and no turbo, as in the Golf, the Volvo and the Lancia 037, lose and regain their pull a little
+more slowly when you lift and go back on the throttle.
+
+Solid brake discs now run hotter than ventilated ones, which have vanes to cool them. Our cars with solid discs are the Golf,
+Escort, Volvo and Saxo behind and the Alpine at both ends. On a long stage those discs get about 100 °C hotter than before.
+
 ### Physical 0.1.71
 
 The steering pulls back to straight about 5% harder on every car and surface, as measured tyres ask for. You notice it
