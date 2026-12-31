@@ -121,7 +121,7 @@ const PUDDLE_MARGIN_DEPTH: f32 = 0.25;
 // film's patches.
 const FILM_DEPTH: vec2<f32> = vec2<f32>(0.0, 0.45);
 const FILM_VARY: f32 = 0.05;
-// The damp road by the map's wetness (`notes/water.md`: 0.2-0.5 on a damp road, the damp record's 0.25 the mean): from
+// The damp road by the map's wetness (0.2-0.5 on a damp road, the damp record's 0.25 the mean): from
 // drying (`DAMP_WET.x`, the film `DAMP_DRYING` of its damp share) to damp (`.y`, `DAMP_SOAKED` of it), and soaked, the
 // wet road's film, by `SOAKED_WET` (beside its puddles and on the water's paths).
 const DAMP_WET: vec2<f32> = vec2<f32>(0.18, 0.45);
