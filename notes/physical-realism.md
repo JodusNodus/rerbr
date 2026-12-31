@@ -13,10 +13,8 @@ describes that experiment.
 | Ranges Physical is held against, with evidence and source | [Outcomes](../data/physics-outcomes.csv) ([rules](verification.md#locked-outcomes)), [grip per tyre and ground](../data/tyre-ranges.csv) |
 | The retired scorecard's other published targets | `git show 4af3367a3:data/tyre-targets.csv`, and `engine-` and `vehicle-targets.csv` |
 | Each tyre type's values with source and grade | [Catalogue sources](../data/tyres/SOURCES.md) |
-| Chassis, driveline, brake and aero assumptions | [Vehicle dynamics evidence](vehicle-dynamics-evidence.md) |
 | Each constant's value, kind and source | [What Physical's numbers rest on](physics-numbers.md), written from the comments beside them |
-| Experiments by version, with their numbers | `notes/physical-car-validation.md` |
-| Design and build history | `notes/physical-car.md`, `notes/tyre-catalogue.md`, `notes/physical-setup.md` |
+| Design and build history | `notes/physical-car.md`, `notes/tyre-catalogue.md` |
 
 ## Evidence kinds
 
@@ -178,6 +176,10 @@ What the replays of real drives show and a locked outcome cannot. The GT86 is a 
 | Slowing after a lift in 3rd and 4th, 58-145 km/h | 18 % less | | Half of it also in neutral: gearbox oil, bearings and brake pads, which the car has none of ([engine-model.md](engine-model.md)) |
 | Tread surface's temperature after five minutes | 35 °C | 72-76 °C | The road takes the skin's heat too easily; nothing reads the skin, and the trial paths cost yaw ([tyre heat](gt86-replay.md#tyre-heat)) |
 | Extra steering at 0.6 g | 3.5° of wheel on rigid mounts | 7.2° | Bushes give; two other cars disagree on how much, so it stays [experimental](gt86-replay.md#two-revs-cars-does-the-steering-give) |
+| A five-link front axle on a rig, pushed 1 kN back at the ground: hub movement along the car (Knapczyk & Maniowski 2010, Fig. 5b) | 0.7 mm forward with the spring held, 1.0 mm back with it free | 3 to 4 mm back | Not known: how the rig held the wheel is not stated. Bush rates and points are the paper's, read by eye ([`benchmarks.rs`](../crates/rerbr-car-physics/tests/multilink/benchmarks.rs)) |
+| The Golf's steady turn at 25 m/s | 22 % less yaw than the linear bicycle model | | With speed, roll steer and aligning moments in the model 5.6 % is left, unexplained |
+| The Golf's rear axle in roll | 0.12° of yaw into the turn per degree | About 0.14° out of it, worked out from its bushes; no twist beam's figure was found | Ours goes by the height of the beam's shear centre over the wheel centre. Patent US20100301579A1 and SAE 810420 go by its height over the bushes, which hold the axle. The Golf's stands 50 mm under them |
+| A car in the air at full throttle | The Golf's nose rises at 0.09 rad/s in second gear | 0.12 rad/s, by the crank's own reaction | The body takes the wheels' reaction and not the crank's |
 
 ## Evidence by subsystem
 
@@ -347,62 +349,6 @@ Score (Fiesta coast from 100 km/h, free fit of `a + b v²`): tarmac 0.0094 in 0.
 
 Not modelled: a speed term on loose ground, and bearing and gearbox drag with the clutch down (0.001-0.003 on road
 cars, no rally figure).
-
-## Body, suspension and steering
-
-**Mechanism** (`car.rs`, `suspension.rs`, `kinematics.rs`):
-
-- A rigid sprung body on four hubs, each of the corner's unsprung mass with one degree of freedom along its
-  suspension path. Semi-implicit Euler at the game's step, the hubs in four substeps.
-- A MacPherson strut is solved as a linkage from its points (lower arm, strut slide, tie rod), so camber gain, roll
-  centre, bump steer and Ackermann follow from geometry. Double wishbones and [multilinks](physical-car.md#multilink) use their
-  own links. The [five-link checks](physical-car-validation.md#published-five-link-suspensions) cover unloaded
-  wheel motion and steering geometry. Spring location is a guess. [Experimental bushings](physical-car.md#suspension-bushings)
-  add load-dependent wheel motion only where supplied. Two wishbone simulations agree with the static slopes.
-  The loaded five-link rig still shows more recession than the model with estimated spring travel.
-  A car without points gets vertical travel and parallel
-  steer. A swing axle and a semi-trailing arm turn about the line of their joints. A twist beam is a trailing-arm
-  pair with a torsional rate in the anti-roll bar. A live rear axle is one rigid
-  piece on its links, its two hubs coupled, with the final drive's reaction and the propeller shaft's torque on it.
-- Springs, helper springs, bump and droop stops, two-slope dampers and anti-roll bars from the spec; documented
-  fallbacks in `defaults.rs` where a car states none.
-
-**Score against textbook mechanics** (Golf II spec car, `notes/physical-car-validation.md` "Results"):
-
-| Experiment | Theory | Ours |
-| --- | --- | --- |
-| Static axle loads | 6975 / 4209 N | 6974 / 4211 N |
-| Load transfer at 0.5 g braking | 1025 N | 1033 N |
-| Pitch gradient | 0.88 deg/g | 0.89 deg/g |
-| Roll gradient | 1.83 deg/g | 1.87 deg/g |
-| Heave and pitch frequency | 2.283 / 2.633 Hz | 2.297 / 2.568 Hz |
-| Front wheel hop | 14.45 Hz, ζ 0.115 | 14.63 Hz, ζ 0.126 |
-| Coast-down speeds at 15 and 40 s | 26.84 / 19.74 m/s | 26.99 / 19.99 m/s |
-| Locked-wheel deceleration at 20 / 15 / 6 m/s | 1.131 / 1.169 / 1.246 g | 1.130 / 1.169 / 1.246 g |
-| Ackermann at 16° (sourced Golf front) | above 30 % | 38 % |
-| Understeer gradient | 0.51 deg/g (bicycle model) | 1.02-1.03 deg/g |
-| Steady yaw gain at 25 m/s | 0.0581 rad/s | 0.0454 rad/s |
-
-These test that the code does what its own geometry and tyre curves say. They do not test against a measured car:
-no rally car's inertia or roll gradient is published. Since 2026-12-27 there are a few single readings: the centre of
-gravity of a 208 R2 (0.51 m), one gravel damper on a dyno and a 208 R2's scanned front points (`notes/data-hunt.md`).
-
-The understeer gradient is twice the bicycle model's. Static camber and toe explain 0.16 deg/g. With the measured
-speed, roll steer and aligning moments added to the reference, the yaw gain is 5.6 % under it (0.1.12). A real
-Golf II has 2-3 deg/g, so the car is not contradicted; the simple theory is.
-
-**Fallbacks**, for a car whose file leaves a value out (packs state most), are `defaults.rs`'s [numbers](physics-numbers.md#car), with
-their evidence and confidence in `notes/vehicle-dynamics-evidence.md`.
-
-**Steering:** a rack with an arm of 0.08 m where the car has no geometry. Real arms are 0.13-0.15 m on longer racks;
-the lock angle is what is kept. The column itself has no friction, compliance or assist. The [GT86 replay](gt86-replay.md#calibrated-track-car)
-sets the steering arm from slow turns and rack travel, then estimates front hub yaw compliance. Force feedback is computed from the tyre
-forces; the wheels' gyroscopic moment and the drive shafts' are not small (`notes/physical-car-validation.md`, "Against
-free bodies on joints"). Both were tried in it and removed
-(`notes/physical-car.md`, "Force feedback").
-
-Not probed against any measurement: bump and roll steer. The hub-inertia error under large roll found in 0.1.11 was
-fixed in 0.1.12 (`tests/wheel_momentum.rs`).
 
 ## Brakes
 

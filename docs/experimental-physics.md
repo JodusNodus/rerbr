@@ -142,7 +142,7 @@ car's balance in different directions. Some cars have fixed bars or limited adju
 
 | Check | What we learned | What it can't establish |
 | --- | --- | --- |
-| [Golf suspension tests](../notes/physical-car-validation.md) | Predicted weight transfer, pitch, roll and spring frequencies agreed within 4% in the reference tests. | Accuracy of another car's geometry or dampers |
+| [Golf suspension tests](../crates/rerbr-car-physics/tests/validation_static.rs) | Predicted weight transfer, pitch, roll and spring frequencies agreed within 4% in the reference tests. | Accuracy of another car's geometry or dampers |
 | [Sweden 2022 and 2023](../notes/tyre-realism.md#studded-tyres-on-snow) | Median cornering at 80–130 km/h was 0.85 g both years. Our three-car snow pad comparison gave 0.84–0.88 g. | A single tyre's force. The cars, lines and surfaces differ, and we used these runs to set the level. |
 | [New Zealand 2022](../notes/tyre-realism.md#banking-at-puhoi) | Two crews cornered harder at Puhoi than our wet gravel estimate on level ground. Surveys show the road slopes into the bend, which helps the car turn. | How wet the line was, or the exact grip of either crew's tyres |
 | [Recorded GT86 laps](../notes/gt86-replay.md) | Comparing the model with the recorded movement helped identify excess grip on lightly loaded wheels. | The exact behaviour of a rally tyre on a stage |

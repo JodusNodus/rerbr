@@ -7,9 +7,8 @@ simulator's parameters. Agreed with the user 2026-12-09 as the direction; steps 
 The description is `rbr_car_spec::car::Car`, a `car.json` of version 5, the only one read: a file of another version is
 refused with its version and the advice to install or convert the car again (`Car::from_json`). What drives or fills a car
 reads it with `rbr_ngp_car::read_car`, which also puts what a car with an NGP pack may lack in its field: where a double
-wishbone's hardpoints stand in the car's frame, and a garage range kept in NGP's name. The design plans that motivated
-this note (`notes/ac-physics-integration.md`, `notes/ac-physics-driveline.md`, `notes/ac-physics-suspension.md`) are
-research now; our physics' route is [physical-car.md](physical-car.md).
+wishbone's hardpoints stand in the car's frame, and a garage range kept in NGP's name. Our physics'
+route is [physical-car.md](physical-car.md).
 
 ## Principles
 
@@ -376,9 +375,9 @@ the five cars' pace both ways: `notes/ac-cars.md` at `02b0c491a`).
 ## Optional fields (`physics/car-spec-fields`, 2026-12-12; absent = the fallback)
 
 Physical 0.1.65 takes `corners.<w>.tyre_start_pressure` in gauge Pa after warmers. The NGP
-`tyre_pressure` field remains separate. [Setup ranges and migration](physical-setup.md).
+`tyre_pressure` field remains separate. [Setup keys and migration](../docs/physical-reference.md#what-each-setup-key-does).
 
-From the evidence round (`notes/vehicle-dynamics-evidence.md`); all `skip_serializing_if` none, so a car without them
+What each default rests on stands beside the field. All are `skip_serializing_if` none, so a car without them
 writes as before. A variant or setup may patch one its base leaves out: `Car::resolve` inserts a missing key and checks
 the patched car still carries it (an unknown key is refused as before).
 

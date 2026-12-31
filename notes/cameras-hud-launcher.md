@@ -575,7 +575,7 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   picker, Save, Save as…, Revert, Reset to default and Delete. A spec's setups beside its `default-<surface>` ones (the
   `Circuit` of our cars) are listed first, read-only (`Source::Car`), on this page's profile only; the
   player's setup of the same name takes the place of one. The values are the spec's own `setup` ranges, else its namespace's import's (`rbr_ngp_car::import` of `export`), the core paths
-  only (an `ngp:` key is not shown), the value shown the resolved car's (core, surface variant, default setup; [starting pressures](physical-setup.md)
+  only (an `ngp:` key is not shown), the value shown the resolved car's (core, surface variant, default setup; [starting pressures](../docs/physical-reference.md#what-each-setup-key-does)
   in kPa use the same conversion for older setups as the drive). For other fields a range widens to hold
   the default, a default far outside (past half the range) has no row, a range
   with no room for a step has none (a fixed steering lock). The Ride height group's rows are the corners' spring free length
