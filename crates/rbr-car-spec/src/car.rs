@@ -147,11 +147,14 @@ pub struct Butterfly {
 /// The engine.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Engine {
-    /// Torque at full throttle against rpm, N·m.
+    /// Torque at full throttle against rpm, N·m. Peaks the makers state: 420 at 4000 rpm for a Rally2
+    /// (`citroen-racing-c3-rally2-tech-sheet`), 425 at 5000 for a 1.6 WRC (`volkswagen-2012-polo-r-wrc-press-kit`), 459 at
+    /// 4000 for a Group A Celica (`toyota-uk-celica-st185-group-a`).
     pub torque: Option<Curve>,
     pub idle_rpm: Option<f64>,
     pub rev_limit_rpm: Option<f64>,
-    /// Rotating inertia of the engine, kg m².
+    /// Rotating inertia of the engine, kg m²: 0.131 for a road 1.4 by its drawings and 0.133 in a test, 0.074 of it the
+    /// flywheel (`mrda-2018-engine-inertia-estimation`). No rally engine's is held.
     pub inertia: Option<f64>,
     /// Swept volume of all cylinders, m³.
     #[serde(default)]
@@ -283,7 +286,7 @@ pub struct Driveline {
     /// The delay between a shift request and the actuator starting, s.
     pub shift_latency: Option<f64>,
     /// How the driver shifts the gearbox. Picks the shift-time fallbacks where the times above are absent
-    /// (`notes/vehicle-dynamics-evidence.md` "Driveline", `SHIFT_LATENCY` row).
+    /// (`rerbr-car-physics`' `defaults::shift_phases`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gearbox_kind: Option<GearboxKind>,
     /// How the gears go in. No effect on the physics: realistic shifting takes it with [`Self::gearbox_kind`].
@@ -298,7 +301,7 @@ pub struct Driveline {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shift_time_down: Option<f64>,
     /// The clutch's torque capacity fully engaged, N·m (AC's `[CLUTCH] MAX_TORQUE`). Absent: 1.6 × the engine's
-    /// peak torque (`notes/vehicle-dynamics-evidence.md` "Driveline", `CLUTCH_CAPACITY_FACTOR` row).
+    /// peak torque (`rerbr-car-physics`' `defaults::CLUTCH_CAPACITY_FACTOR`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clutch_capacity: Option<f64>,
 }
@@ -350,13 +353,15 @@ pub enum GearEngagement {
 pub struct BrakeWheel {
     /// The radius the pad's force acts at, m.
     pub effective_radius: Option<f64>,
-    /// The caliper's piston area, m².
+    /// The area of all the caliper's pistons, m²: 0.0046 on an R5's front (`apracing-cp6840-rally-caliper`), 0.0051 to
+    /// 0.0053 on a WRC's (`brembo-2009-racing-catalogue`).
     pub piston_area: Option<f64>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Brakes {
-    /// The pad's friction at its working temperature.
+    /// The pad's friction at its working temperature: 0.40 to 0.61 on the makers' charts of rally pads
+    /// (`pagid-2019-racing-catalogue`, `ferodo-2021-car-racing-catalogue`, `clbrakes-2024-motorsport-catalogue`).
     pub pad_friction: Option<f64>,
     /// `[left front, right front, left rear, right rear]`.
     pub wheels: [BrakeWheel; 4],
@@ -365,13 +370,14 @@ pub struct Brakes {
     /// The most brake torque the car can make at the wheels (all four), N·m, as a source states it.
     #[serde(default)]
     pub total_torque: Option<f64>,
-    /// The front axle's share of `total_torque`, 0 to 1.
+    /// The front axle's share of `total_torque`, 0 to 1: 0.65 of 5500 N·m on a WRC car (`croft-white-2006-cranfield`).
     #[serde(default)]
     pub front_share: Option<f64>,
     /// The handbrake's torque on the rear axle (both wheels), N·m.
     #[serde(default)]
     pub handbrake_torque: Option<f64>,
-    /// Outer radius of a brake disc, m, per axle `[front, rear]`.
+    /// Outer radius of a brake disc, m, per axle `[front, rear]`: a Rally2's are 0.15, in front on tarmac 0.178
+    /// (`skoda-2022-fabia-rs-rally2-specs`).
     #[serde(default)]
     pub disc_radius: [Option<f64>; 2],
     /// Mass of one brake disc, kg, per axle `[front, rear]`.
@@ -409,7 +415,9 @@ pub struct Aero {
     /// The frontal area `drag_coefficient` is taken over, m².
     pub frontal_area: Option<f64>,
     /// The drag area (Cd x A), m², when a source states it without a frontal area (AC's `[AERO]` drag with no
-    /// outline measured): a coarser level of the same description, unset when the coefficient and area are known.
+    /// outline measured): a coarser level of the same description, unset when the coefficient and area are known. Road cars
+    /// coasting down have 0.65 (Fiesta) and 0.71 to 0.74 (Lancer Evolution) at most (`epa-2012-test-car-list-road-load`), a
+    /// winged WRC model 0.85 in the tunnel (`dominy-richardson-2004`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub drag_area: Option<f64>,
     pub downforce: Option<Downforce>,
@@ -435,8 +443,9 @@ pub struct Steering {
     /// Steering wheel angle over road wheel angle (a magnitude), as a source states it.
     #[serde(default)]
     pub ratio: Option<f64>,
-    /// The inner road wheel's steer angle at full lock, radians (the larger of the two; road cars 33-37°,
-    /// `notes/vehicle-dynamics-evidence.md` "Wheels, brakes, suspension, steering", `STEERING_ARM` row). Where the
+    /// The inner road wheel's steer angle at full lock, radians (the larger of the two): 33° on a Lancer Evo IV and an
+    /// Evo X, 38° on a 2008 Impreza WRX (`mitsubishi-1998-lancer-evo-iv-v-technical-information`,
+    /// `mitsubishi-2008-lancer-evo-x-front-suspension`, `subaru-2008-impreza-wrx-front-suspension`). Where the
     /// suspension's linkage is known it gives the angle and this is a check; else the steering arm derives from it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub road_wheel_lock_rad: Option<f64>,
@@ -475,9 +484,11 @@ pub struct TyreAxle {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hub_offset: Option<f64>,
     /// The tyre's vertical (radial) stiffness, N/m at catalogue reference pressure: the spring between the rim and the
-    /// ground (190-260 kN/m for a road tyre at 1.8-2.5 bar, `notes/vehicle-dynamics-evidence.md`, tyre vertical
-    /// stiffness row). The physical car's hubs ride on it as a linear spring (`rerbr-car-physics` `build_core`) where it
-    /// is stated; where not, the tyre model's own vertical curve applies.
+    /// ground. Road tyres measure 194 kN/m at 1.86 bar and 272 at 2.97 (225/45 R17,
+    /// `lee-yoon-kim-2021-tire-stiffness-pressure`), 163-262 over 0-8 kN at 2.2 bar, about a tenth less rolling
+    /// (205/60 R15, `zegelaar-1998-tyre-dynamic-response`); no rally tyre's is held. The physical car's hubs ride on it
+    /// as a linear spring (`rerbr-car-physics` `build_core`) where it is stated; where not, the tyre model's own vertical
+    /// curve applies.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vertical_stiffness: Option<f64>,
 }
@@ -541,7 +552,9 @@ pub struct Corner {
     /// ride height as it was. `bump_stop_length` itself is part of the rest length the pose at init stands for.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bump_stop_packers: Option<f64>,
-    /// The strut length at full extension, where the droop stop engages, m along the strut (from its foot).
+    /// The strut length at full extension, where the droop stop engages, m along the strut (from its foot). Between the
+    /// stops a Lancer Evo V had 0.16 m for tarmac (`rallycars-com-lancer-evo-v-specs`), a GR Yaris Rally1 has 0.27
+    /// (`toyota-gazoo-2025-gr-yaris-rally1-specs`).
     #[serde(default)]
     pub droop_stop_length: Option<f64>,
     /// The bump stop's rate at the strut, N/m: the one rate the car uses (a source's axle setup value that
@@ -656,9 +669,12 @@ pub struct Car {
     #[serde(default)]
     pub provenance: BTreeMap<String, Source>,
     pub mass: Option<f64>,
-    /// About the centre of gravity, kg m²: `[roll (x), pitch (y), yaw (z)]`.
+    /// About the centre of gravity, kg m²: `[roll (x), pitch (y), yaw (z)]`. For a car nobody measured, a regression on
+    /// 407 cars by wheelbase, track, roof height and weight (`allen-2003-passenger-vehicle-inertia-estimation`) gives the
+    /// 52 small cars of `heydinger-1999-nhtsa-inertial-parameters` within about a tenth.
     pub inertia: Option<[f64; 3]>,
-    /// The centre of gravity in the frame of this module, m.
+    /// The centre of gravity in the frame of this module, m. Small road cars have it at 0.388 of their roof's height,
+    /// give or take 0.016 (the same 52 cars).
     pub cg: Option<Point>,
     pub wheelbase: Option<f64>,
     /// Where the ground and the rear axle are in this car's frame (derived view).

@@ -23,8 +23,7 @@
 //! - [`slope::under`]: what a wheel touches of the ground where that is not one plane, a bank's or a sloped kerb's edges.
 //! - [`Props`] (`props`): the movable props as bodies of their own, stepped with the car's contacts in one solve.
 //!
-//! Material values: `notes/vehicle-dynamics-evidence.md` (source ids there); the solver's own settings are labelled
-//! as such.
+//! A material value has its source beside it; the solver's own settings are labelled as such.
 
 use glam::{DMat3, DQuat, Mat3};
 

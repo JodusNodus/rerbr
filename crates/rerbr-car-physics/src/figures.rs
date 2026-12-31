@@ -1,7 +1,7 @@
-//! The engineering figures of a built car at rest (`notes/physical-setup.md`, gap 6): what a setup page shows beside
-//! its values, read from the model's own built values (the corners, kinematics, bars, brakes and gears the physics
-//! runs), not from the spec's raw numbers, so a figure is what the car will do. [`figures`] stands the car on a flat
-//! plane ([`support::settle_rolled`]) and reads it; nothing is fitted and nothing steps the car after the settle.
+//! The engineering figures of a built car at rest: what a setup page shows beside its values, read from the model's own
+//! built values (the corners, kinematics, bars, brakes and gears the physics runs), not from the spec's raw numbers, so a
+//! figure is what the car will do. [`figures`] stands the car on a flat plane ([`support::settle_rolled`]) and reads it;
+//! nothing is fitted and nothing steps the car after the settle.
 //!
 //! Left and right of an axle are averaged where the car differs by side (the loads differ a little with the rest
 //! attitude; the springs, bars and tracks are the same by build). Textbook relations: wheel rate `k / J^2` through the

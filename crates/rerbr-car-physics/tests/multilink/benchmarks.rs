@@ -1,5 +1,17 @@
-//! Published geometries and comparisons. See notes/physical-car-validation.md, "Published five-link suspensions"
-//! for sources, conversions, graph readings and the distinction between measurements and computed results.
+//! Published five-link suspensions against `Kinematics::multi_link`, the left wheel in mm from the design wheel centre.
+//! The tolerances are engineering checks of a comparison read off graphs, not confidence intervals.
+//!
+//! - A front suspension on a bounce rig, measured: Knapczyk & Maniowski 2010, Table A1, Figs. 5 to 7
+//!   (<https://journals.pan.pl/Content/104295/PDF/02_paper.pdf>). Fig. 5a is without spring and damper.
+//! - Two rear designs, computed: Simionescu 2004, ch. 6, Tables 6.4 and 6.5, Fig. 6.8
+//!   (<https://faculty.tamucc.edu/psimionescu/PDFs/Simionescu-Dissertation-2004.pdf>). Body points less (705, 0, 302) mm,
+//!   upright points as they are, both turned to (-y, x, z).
+//! - An Audi A4 front, measured parts on synthesised mounts: Knapczyk & Maniowski 2003, section 5
+//!   (<https://journals.pan.pl/Content/125021/PDF/7_MECHANICAL_50_2003_1_Knapczyk_Dimensional.pdf>), the final values of
+//!   p. 112: lower mounts 75 mm higher, rod 3 239 mm long, B3 at 291.3 mm. The five lengths are solved with the knuckle's
+//!   origin 270 mm up, the wheel centre at (42.475, 747.806, 269.531) mm, B6 40 mm inboard of it along the axle. Rods 1, 2,
+//!   4, 5, 3 put the spring on rod 1 (p. 94). The paper prescribes the knuckle's travel and the spring's length, the table
+//!   the wheel's rise.
 
 use crate::joints::{Frame, Hub, Joint, Part};
 use crate::validation_support::roll_centre_at;

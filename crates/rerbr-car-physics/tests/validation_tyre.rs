@@ -1,6 +1,6 @@
-//! Validation of the tyre against the brush theory (`notes/physical-car-validation.md`, experiments T1-T4):
-//! Pacejka, Tyre and Vehicle Dynamics ch. 3 (the brush model with parabolic pressure: the cubic force curve, the
-//! pneumatic trail `a/3`, the contact length from the deflection) and Svendenius' combined brush. The tyre is the
+//! The tyre against the brush theory: Pacejka, Tyre and Vehicle Dynamics, ch. 3 (the brush model with parabolic pressure:
+//! the cubic force curve, the pneumatic trail `a/3`, the contact length from the deflection) and Svendenius' combined brush
+//! (Tire Modeling and Friction Estimation, 2007). The tyre is the
 //! library's default compound, steady state, on the flat plane's dry tarmac. The theory takes only the tyre's own
 //! small-slip stiffness and peak from the run (the brush model's two free parameters), nothing else.
 

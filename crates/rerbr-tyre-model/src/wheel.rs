@@ -47,7 +47,7 @@ use crate::tread;
 /// and ice take tarmac's, a guess: VTI 748A's model with no texture term stays near the hard surface's and CRREL's has
 /// one figure for main roads and ice (`richmond-1995-crrel`), but old road tyres on ice at 8 km/h measured 0.018-0.041
 /// (`crrel-1983-ice-allseason`).
-/// `notes/tyre-evidence.md` "Rolling resistance", `notes/vehicle-dynamics-evidence.md` "Body and environment".
+/// `notes/tyre-evidence.md` "Rolling resistance".
 pub const ROLLING_RESISTANCE: [f32; 7] = [0.0095, 0.018, 0.0095, 0.015, 0.02, 0.0095, 0.05];
 
 /// The speed term of the rolling resistance per material class, per (m/s)²: `f = f0 + f2 v²` (the form of SAE J2452's
@@ -575,8 +575,9 @@ impl Brush {
 }
 
 /// Side force from sweeping gravel out of the rut. Mass flow is density times submerged side area times
-/// transverse speed. Hold the force above 8 m/s to avoid ever-increasing grip in a slide. This is a
-/// calibration from the ramp and slide comparison in notes/physical-car-validation.md. Use actual motion,
+/// transverse speed. Hold the force above 8 m/s to avoid ever-increasing grip in a slide: on 30 mm of loose
+/// gravel four cars' steering ramps peak at 0.81, 0.83 and 0.85 g with a hold at 6, 8 and 10 m/s (NGP 0.84),
+/// and slides at 30-45° pull 0.92, 0.94 and 0.98 g (NGP 0.87). Use actual motion,
 /// excluding camber thrust. This force acts at the patch centre, outside the rubber shear budget,
 /// with neither pneumatic trail nor tread friction heat.
 ///

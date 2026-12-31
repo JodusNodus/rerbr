@@ -160,11 +160,12 @@ pub struct AxleGeometry {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub spring_base: Option<f64>,
     /// The steering axis at rest, wheels straight: the line from the lower ball joint to the upper one, or to the strut's
-    /// top mount (caster 2-6.5°, KPI 9-15° on road and rally fronts, `notes/vehicle-dynamics-evidence.md`, front axle
-    /// geometry row). Caster, rad, positive with the axis's top behind its foot.
+    /// top mount. Caster, rad, positive with the axis's top behind its foot: 2.3-3.3° on a Peugeot 206
+    /// (`peugeot-206-front-axle-geometry-values`), 4.4° on a Lancer Evo X (`mitsubishi-2008-lancer-evo-x-front-suspension`),
+    /// 6.4° on an Impreza STI (`subaru-2008-impreza-sti-front-suspension`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub caster: Option<f64>,
-    /// Kingpin inclination, rad, positive with the axis's top inboard.
+    /// Kingpin inclination, rad, positive with the axis's top inboard: 9.7°, 13.8° and 15.1° on the same three.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub kingpin_inclination: Option<f64>,
     /// Scrub radius, m: from where the steering axis meets the ground to the contact patch's centre, across the
@@ -286,19 +287,22 @@ pub struct Diff {
     /// Derived view.
     pub kind: Option<DiffKind>,
     /// The torque below which it stays locked (its preload), N·m, as the setup has it. A preload for every
-    /// kind: the torque a torque-biasing diff floors its transfer at, a viscous diff's static term.
+    /// kind: the torque a torque-biasing diff floors its transfer at, a viscous diff's static term. Plate diffs are sold
+    /// with 29 to 147 N·m (`cusco-lsd-guide`); two racing saloons measured about 350 and 400
+    /// (`rouelle-kloppenborg-2010-optimumg-differential-behavior`, `gadola-chindamo-lenzo-2021-revisiting-mechanical-lsd`).
     pub preload_torque: Option<f64>,
     /// A mapped diff's scale torque, N·m: its lock fraction (from the maps below) times this torque is the
     /// locking torque it can pass. Its own field, not the preload read differently by kind.
     #[serde(default)]
     pub scale_torque: Option<f64>,
     /// Its lock under power, 0 to 1, as the setup has it. A torque-biasing diff's: the most its outputs' torques
-    /// can differ, as a share of their sum, `(bias ratio - 1) / (bias ratio + 1)`.
+    /// can differ, as a share of their sum, `(bias ratio - 1) / (bias ratio + 1)`: about 0.55 on the first of those saloons.
     pub lock_power: Option<f64>,
-    /// Its lock under braking (coast), 0 to 1, as [`Diff::lock_power`].
+    /// Its lock under braking (coast), 0 to 1, as [`Diff::lock_power`]. On the second the coast ramps did nothing.
     pub lock_coast: Option<f64>,
     /// A viscous coupling's torque at 100 rpm between the shafts it joins, N·m, as couplings are rated. A centre coupling's
-    /// shafts drive the axles' final drives. Absent: from `lock_power` and the engine's peak torque.
+    /// shafts drive the axles' final drives. Absent: from `lock_power` and the engine's peak torque. A Golf Syncro's is set
+    /// to about 400 at 10 rpm already, and jumps to 670 at 42 °C (`vw-kern-visco-kupplung`): the jump is not modelled.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub viscous_torque: Option<f64>,
     /// For a mapped diff: its lock fraction (0 to 1) against the throttle pedal position (0 to 1), as the

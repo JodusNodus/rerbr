@@ -664,7 +664,9 @@ impl Kinematics {
     /// track`: the roll steer, which vanishes with the shear-centre line at the wheel centres' height. The wheel's
     /// spin axis takes that yaw (read with the other wheel's travel as [`Kinematics::at`]'s second argument); the
     /// centre's small shift is not applied (Heißing and Ersoy, *Chassis Handbook*, the twist-beam axle; Milliken and
-    /// Milliken, *Race Car Vehicle Dynamics*, ch. 19, on the beam's shear centre).
+    /// Milliken, *Race Car Vehicle Dynamics*, ch. 19, on the beam's shear centre). In doubt: patent US20100301579A1 and
+    /// SAE 810420 judge the line's height against the bushes, which hold the axle on the car. A line under both steers
+    /// the axle into the turn here and out of it by theirs.
     pub fn twist_beam(points: BeamPoints, q_range: (f32, f32), left: bool) -> Result<Kinematics, String> {
         let axis = if points.arm_axis.y < 0.0 { -points.arm_axis } else { points.arm_axis }.normalize();
         let arm = ArmPoints { pivot: points.arm_pivot, axis, centre: points.centre, spin_axis: points.spin_axis };

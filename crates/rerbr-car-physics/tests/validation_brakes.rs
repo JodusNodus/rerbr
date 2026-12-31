@@ -1,6 +1,6 @@
-//! Validation of the brakes' heat and fade (`notes/physical-car-validation.md`, experiment B1): a series of stops
-//! from 100 km/h with 30 s between, the pedal held where no wheel locks, the discs heating and the pad fading
-//! along the published curve (`rerbr_car_physics::brakes`: the rally pads' charts, Limpert's convection).
+//! The brakes' heat and fade: series of stops from 100 km/h, the pedal held where no wheel locks, the discs heating and the
+//! pad fading along the published curve (`rerbr_car_physics::brakes`: the rally pads' charts, the convection of Limpert,
+//! Brake Design and Safety).
 
 use crate::common::synthetic;
 use crate::validation_support;

@@ -1,6 +1,5 @@
-//! What the validation tests share (`notes/physical-car-validation.md`): the Golf spec, its parameters as the
-//! theory needs them (wheel rates, tyre rate, axle loads), read from the spec and the tyre, never from the car's
-//! results, and a few drivers on the flat plane.
+//! What the validation tests share: the Golf spec, its parameters as the theory needs them (wheel rates, tyre rate, axle
+//! loads), read from the spec and the tyre, never from the car's results, and a few drivers on the flat plane.
 #![allow(dead_code)]
 
 use glam::Vec3;

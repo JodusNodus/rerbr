@@ -1,7 +1,7 @@
-//! Validation of the wheel's own dynamics (`notes/physical-car-validation.md`, experiments W1-W3): the hub on its
-//! tyre and its spring is the quarter car's unsprung mass, so its mode is the quarter car's wheel hop (Gillespie
-//! ch. 5, 8: `f = sqrt((k_w + k_t) / m_u) / 2 pi` with the body held, a little above it with the body free), and the
-//! car dropped onto the plane or lifted by a step in it must come to rest at its static loads.
+//! The wheel's own dynamics: the hub on its tyre and its spring is the quarter car's unsprung mass, so its mode is the
+//! quarter car's wheel hop (Gillespie, Fundamentals of Vehicle Dynamics, ch. 5 and 8:
+//! `f = sqrt((k_w + k_t) / m_u) / 2 pi` with the body held, a little above it with the body free; W1), and the car dropped
+//! onto the plane (W2) or lifted by a step in it (W3) must come to rest at its static loads.
 
 use crate::validation_support;
 use validation_support::*;

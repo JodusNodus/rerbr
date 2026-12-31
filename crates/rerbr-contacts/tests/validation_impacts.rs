@@ -1,7 +1,7 @@
 //! The body's hits against the same hits stepped finely: a rigid body pushed at its points by a force that grows as they go
-//! in, Coulomb friction against the slip of each instant, in steps too short to matter (`notes/physical-car-validation.md`,
-//! "Hits against fine steps"). For one point that is the exact rigid impact, its slip free to stop, stick, turn or reverse
-//! on the way; the solver has one sum of impulses for the whole of it, or for each step of a body that gives.
+//! in, Coulomb friction against the slip of each instant, in steps too short to matter. For one point that is the exact
+//! rigid impact, its slip free to stop, stick, turn or reverse on the way; the solver has one sum of impulses for the
+//! whole of it, or for each step of a body that gives.
 //!
 //! It checks the mechanics: masses and levers, what each push does to the body, the friction, the hit's end. It cannot check
 //! the restitution, the crush law's or the friction's numbers, which both sides share.
@@ -20,8 +20,9 @@ use rerbr_contacts::{
 };
 
 const G: f64 = 9.80665;
-/// The Golf with its crew (`notes/physical-car-validation.md`, "Golf inertia and CG height"): kg, and kg m² in roll, pitch and
-/// yaw. Its nose looks along -y, its left is x.
+/// The Golf with its crew: kg, and kg m² in roll, pitch and yaw (the regression of
+/// `allen-2003-passenger-vehicle-inertia-estimation` for the empty car, the crew and the fuel as points). Its nose looks
+/// along -y, its left is x.
 const MASS: f64 = 1000.0;
 const INERTIA: [f64; 3] = [357.4, 1461.6, 1575.2];
 /// Where the centre of gravity is from the pose's origin, and the body's box from it, m.
