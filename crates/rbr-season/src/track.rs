@@ -113,7 +113,7 @@ impl StageProfile {
 /// A half with this share of long straights is a straights check.
 const STRAIGHT_SHARE: f32 = 0.7;
 /// A half looser than this is a straights check too: the retail rows' straights are their stages' loosest halves
-/// (28 % of the halves; this cut takes 29 %, half of them retail straights against their 28 % base rate).
+/// (28 % of the halves; this cut takes 45 %, two fifths of them retail straights).
 const STRAIGHT_TIGHTNESS: f32 = 0.235;
 /// The retail stages' mean tightness of the halves on either side of the cut (the value 3 of each check), so the
 /// values spread as the retail ones do (curves 2/3/4 at 23/61/13 %).

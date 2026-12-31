@@ -21,6 +21,10 @@ Each step the car takes eight words (`CarControl`, `rbr_gameplay::control`), whi
 The live path is NGP's handler (`control::ngp`), which passes the words unquantized. A replay's entries go through the game's
 nine quantized bytes.
 
+The NGP addresses in the code are 7.4.778's. In 7.5.779, which the RallySimFans recordings ran, the poll is at 0x10006e70 and the
+direct gears at 0x1003c4d0. The strand NGP's 1000 Hz thread posts each control to is 0x10098270 -> 0x10094200; the code does not
+name it.
+
 ## Device poll
 
 `poll/` turns the devices into the raw words, `rbr_input` reads the devices.
@@ -94,10 +98,10 @@ A physics error ends the live process and the viewer with it, so the launcher sh
   (`stuck.rs`).
 - The viewer plays our own scene of the help (`rbr_render::recovery`) from the car's words (`car::Assist`), so a physics that
   does not fill them raises none. The bird strike feeds only the sound. The original's crash-site scripts are never used.
-- A script character whose load script's `CreateCollisionMesh()` is not 0 (146 of the 217 retail scripts that define it: marshals, media,
-  mechanics, spectators, deer) has a 0.3 m sphere at its point. A car that reaches it is a rally incident: the help, with its
-  penalty while the assistance gate is open. This holds for the physical car only (`rbr-standalone`'s `colliders`,
-  `physics::contacts`), once each time a sphere is reached; the original retires in every step of the contact.
+- A script character whose load script's `CreateCollisionMesh()` is not 0 has a 0.3 m sphere at its point: marshals, media,
+  mechanics, spectators and deer, in 146 of the 217 retail scripts that define it. A car that reaches it is a rally incident:
+  the help, with its penalty while the assistance gate is open. This holds for the physical car only (`rbr-standalone`'s
+  `colliders`, `physics::contacts`), once each time a sphere is reached; the original retires in every step of the contact.
 
 ## Rally school
 
@@ -171,7 +175,8 @@ Layouts are in [formats.md](formats.md). `Saves` keeps each physics' records in 
 
 - Tune the stick on a pad: the feels' rates and fades, the dead zone, and whether the curve should pass a square at speed. The
   fit has powers of 2.4 to 3.1 above 24 m/s. It rests on one driver with a G923 on tarmac and snow; gravel is missing.
-- A wheel in Xbox mode is read as a stick. Rumble, trigger effects and a slip-angle assist are not built.
+- A wheel in Xbox mode is read as a stick, since it reports a gamepad's buttons. SDL's joystick type, and on Linux SDL's list of
+  wheels by vendor and product, would tell them apart. Rumble, trigger effects and a slip-angle assist are not built.
 - A device that reports only on change was never tried with the binding capture.
 - Script characters have no box in NGP's world: the item selection lives in the renderer, and their placements would join the
   boot in the original's order.
@@ -180,5 +185,6 @@ Layouts are in [formats.md](formats.md). `Saves` keeps each physics' records in 
   penalty, the rule for when a record is submitted, and the pick of the state after the countdown in a championship (`M8840`
   0x4888bf, from the disassembly only).
 - School: whether the physics steps during the brief, how untimed lessons start, `EndRace`'s order against the HUD's tick.
-- The full replay buffer: the game ends a race when its buffer of controls is full (945 s of controls that change every step);
-  NGP grows it. No recording gets there.
+- The full replay buffer is not in our code. `E19ClsScan` (0x499ff0) keeps runs of equal controls. At run 0x20f56, after 945 s of
+  controls that change every step, `E19QccFire` (0x49af10) sends no control, and after that step `TicPhysicsRecording` (0x47f4fb)
+  ends the race with zero times. NGP replaces both calls (0x47f4c3, 0x47f4ce) with a buffer that grows. No recording gets there.

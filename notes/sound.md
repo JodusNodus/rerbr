@@ -293,6 +293,8 @@ Our own cars' loops are made the same way in rerbr-cars (`scripts/engine-loops/R
 | Choice | Reason, and what would change it |
 | --- | --- |
 | None of 1.02's driving sounds and co-driver calls, no music | Ours ship with the game and play without an install; 1.02's co-driver cannot say every pace note |
+| The default engines are loops rendered beforehand, not an engine simulated while driving | The live synthesis was rejected by ear, and a car's bank plays the same way |
+| The owner hears a new source, at its full quality, before anything is built on it | Whole sets of synthesised tyres, stones and world sounds were built first and then rejected |
 | A missed shift is cut from recordings of a real gearbox (`grind.rs`) | A synth and ElevenLabs loops sound made. `~/rerbr-dev/references/grinds` has what cabin recordings show; none gives the tooth rate, so strikes 26 ms (dog) and 13.5 ms (synchro) apart are guesses. A recording of a rally dog box held against the gear would settle it |
 | No fixed resonances in the cabin | 32 fixed modes for the stones and a room of four short delay lines both leave whistles at 2 to 6 kHz that no recording has |
 | Each band of the road wanders by itself; both ears hear the same echoes | One wander for all bands pumps; separate echoes lean single bands 5 dB to a side |

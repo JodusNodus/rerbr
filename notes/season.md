@@ -60,4 +60,5 @@ tarmac); `tests/retail_tracks.rs` holds the bounds. `examples/season.rs` runs a 
 ## Open
 
 - A damp road costs the field a flat 4.5 %, half of the engine's wet 9 %; it is not a wet track of its own.
+- The rivals' pace does not know which tyres the player drives, Pro or Classic.
 - The teams' budgets and costs stay as the roster has them for a whole season.
