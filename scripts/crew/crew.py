@@ -179,7 +179,7 @@ def paint_body(rig, body, src, mat_index, role):
     lay(out, ORANGE, np.minimum(half + line * 1.6 - outer, region + 1e-3), texel)
     lay(out, WHITE, np.minimum(half - outer, region + 1e-3), texel)
     # The sleeves: white over the shoulder to a point above the elbow, the piping on to the cuff (the cockpit sees
-    # the forearms against the dark dash: a white band there was the brightest thing in the cabin).
+    # the forearms against the dark dash: a white band there would be the brightest thing in the cabin).
     outer = np.minimum(np.abs(u - SLEEVE), np.abs(1 - u - SLEEVE))
     sleeve = np.where((s > 0.21) & (v > 0.145) & (v < 0.565), 0.0, -1.0) + 1e-3
     half = 0.046 * smooth(0.36, 0.44, v) ** 0.7

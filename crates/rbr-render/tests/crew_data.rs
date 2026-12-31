@@ -71,7 +71,7 @@ fn reaches(name: &str, crew: &Crew) {
 }
 
 /// Every car model in an RSF install's `Cars` folder (`RBR_RSF`): the crew loads and the driver reaches the wheel
-/// (108 installed here, 2026-12-03, one right-hand drive: MAZDA_323_BFMR).
+/// (108 installed here, one right-hand drive: MAZDA_323_BFMR).
 #[test]
 fn the_crew_sits_in_every_rsf_car_model() {
     let (Some(data), Some(root)) = (Data::from_env(), std::env::var_os("RBR_RSF").map(PathBuf::from)) else { return };

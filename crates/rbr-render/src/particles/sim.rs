@@ -509,12 +509,12 @@ pub fn to_stage(v: Vec3) -> Vec3 {
 const MIN_SIZE: f32 = 0.07;
 const MIN_STONE_SIZE: f32 = 0.035;
 const MIN_SPARK_SIZE: f32 = 0.012;
-/// Ours: a stone's colour is the pool's times this. The pebble sprites are mid grey and the colours go to
-/// white, which under the stage light drew them twice as bright as the road; at this shade they read as dark wet
-/// gravel against Tanner's road (the particle light is the stage's ambient and part of its diffuse, `gpu.rs`).
+/// Ours: a stone's colour is the pool's times this. The pebble sprites are mid grey and the colours go to white, which
+/// under the stage light draws them twice as bright as the road; at this shade they read as dark wet gravel against
+/// Tanner's road (the particle light is the stage's ambient and part of its diffuse, `gpu.rs`).
 pub const STONE_SHADE: f32 = 0.4;
 /// Ours: the light classes (smoke and dust, weight at most `SMOKE_WEIGHT`, not the water's) are drawn this much denser:
-/// at the files' 0.14 to 0.3 alpha their clouds barely showed over the stage.
+/// at the files' 0.14 to 0.3 alpha their clouds barely show over the stage.
 const SMOKE_WEIGHT: f32 = 0.05;
 const SMOKE_DENSITY: f32 = 2.0;
 /// Ours: the wet road's holed spray sprite; its billboards are marked -2 (`fs_soft` lifts them off the ground softly).

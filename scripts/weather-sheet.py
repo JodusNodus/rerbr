@@ -10,8 +10,8 @@ from 6 m higher, pitched 6 degrees up at 70 degrees of field of view, so that th
 picture is a `render-shots.py` shot (the launcher's command, every enhancement on, the autopilot driving; the car still
 at the start, out of the view), with the launcher's clouds, precipitation and start time set and the road dry. Writes
 DIR/<moment>-<clouds>-<rain>.png and .log; `--doc DIR` also writes DIR/<moment>.jpg (each picture 480x270, labelled)
-and DIR/README.md for local review. `--missing` renders only what --out lacks, `--no-render`
-only makes the sheets from what it has. Needs what render-shots.py needs for that shot: the release `rerbr`, `viewer`
+and a page of them (`README.md`) for local review. `--missing` renders only what --out lacks, `--no-render` only makes
+the sheets from what it has. Needs what render-shots.py needs for that shot: the release `rerbr`, `viewer`
 and `rbr-standalone`, NGP, the car, and Joux Verte's SS7 imported reversed (`AC_Joux_Verte_SS7_2020_reverse`,
 notes/assetto.md).
 """

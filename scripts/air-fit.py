@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Fits the airs' reach scales for the linear stage (ours, `render/linear-stage`).
+"""Fits the airs' reach scales (ours; `skylight.rs`'s airs, `height_fog.rs`'s mist).
 
-The stage's haze was `mix(ground, haze, cover)` on display colours; it is `ground * transmittance + in-scatter` in
-linear light, which veils dark ground more at the same density. Per air this finds the scale `s` on the haze's
-extinction (the reach / s) at which the linear mix over a grey ground of linear 0.08 comes nearest, in display values,
-to the display mix at the current reach, along a horizontal ray toward and away from the sun, at 100 m, 300 m, 1 km
-and 3 km, from the tables' own in-scatter and transmittance (`skylight/fit.rs` writes the CSV).
+The reaches were judged by eye through a mix of display colours, `mix(ground, haze, cover)`; the stage draws
+`ground * transmittance + in-scatter` in linear light, which veils dark ground more at the same density. Per air this
+finds the scale `s` on the haze's extinction (the reach / s) at which the linear mix over a grey ground of linear 0.08
+comes nearest, in display values, to the display mix at the air's reach in `REACH`, along a horizontal ray toward and
+away from the sun, at 100 m, 300 m, 1 km and 3 km, from the tables' own in-scatter and transmittance
+(`skylight/fit.rs` writes the CSV).
 
     RBR_AIR_FIT=/tmp/air-fit.csv cargo test -p rbr-render --release air_fit -- --ignored
     python3 -I scripts/air-fit.py /tmp/air-fit.csv [--sun 35] [--table]
@@ -16,7 +17,7 @@ FIT_DISTANCES = (100, 300, 1000, 3000)
 TABLE_DISTANCES = (30, 300, 1000, 3000)
 TABLE_GROUNDS = (0.03, 0.08, 0.5)
 FIT_GROUND = 0.08
-# The air's current reach, km, and what the probe's `scale` multiplies (the haze's extinction).
+# The air's reach under the display mix, km, and what the probe's `scale` multiplies (the haze's extinction).
 REACH = {'clean': 7.7, 'maritime': 6.0, 'continental': 6.5, 'arid': 5.5, 'hazy': 2.3, 'grey': 8.0, 'wet': 2.8}
 FITTED = ('clean', 'maritime', 'continental', 'arid', 'hazy', 'grey')
 

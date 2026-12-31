@@ -421,8 +421,8 @@ fn chart_pixels(in: Out, c: vec2<f32>) -> vec2<f32> {
 // over its square's middle was the pixel's too (a bead across the edge of a stroke is cut there, as the blade cut it).
 // And they come and go: a bead lasts `BEAD_LIFE` seconds of standing heavy rain on the pane's landing clock
 // (`model::Glass::landed`, faster in heavier rain and at speed), then another lands elsewhere in its square (the drops
-// landing on it merged and ran or blew off). One to a square of 5 x 5 and 2 x 2 a film cell, inside its square, the
-// big ones in its middle and nearly every square filled, they read as a grid, and they never changed.
+// landing on it merged and ran or blew off). One to a small square, each inside its own, the big ones in the middle and
+// nearly every square filled, they read as a grid.
 const BEAD_PITCH: vec2<f32> = vec2<f32>(0.0055, 0.012);
 const BEAD_TURN: vec2<f32> = vec2<f32>(0.53, -0.97);
 const BEAD_RADIUS_FINE: vec2<f32> = vec2<f32>(0.0008, 0.0025);
@@ -890,9 +890,9 @@ const DUST_SWEPT: f32 = 0.55;
 const DUST_SIDE: f32 = 0.5;
 const DUST_SLANT: f32 = 2.5;
 // The most light the pane's dust, specks, spots and scratches add, of the view behind the glass (ours): their light
-// goes as the sun's on the pane, and facing a low sun past dark trees it veiled the view grey-white (BMW M3 E36,
-// Chevron, 2026-11-28). Below it they add as they are, toward it they ease off (`veil`); `VEIL_REACH` about the share
-// of the screen's height the view behind is blurred over.
+// goes as the sun's on the pane, and facing a low sun past dark trees it would veil the view grey-white. Below it they
+// add as they are, toward it they ease off (`veil`); `VEIL_REACH` about the share of the screen's height the view
+// behind is blurred over.
 const VEIL_MOST: f32 = 0.4;
 const VEIL_REACH: f32 = 0.04;
 const SPECK_CELL: f32 = 0.008;
@@ -1099,14 +1099,14 @@ fn pane(in: Out, per_pixel: mat2x2<f32>) -> vec4<f32> {
     return vec4<f32>(light, 1.0 - through) * glass;
 }
 
-// The pane's own light `light` at the pixel `pixel`, eased toward `VEIL_MOST` of the view behind it as seen through
-// the glass (`through` of the frame about the pixel, blurred over about `VEIL_REACH` of the screen's height so the
-// veil does not follow the view's detail), its hue kept: `most (1 - exp(-l / most))` of its luminance `l`, as it is
-// while small. The view behind is the geometric mean of the luminance of 3 x 3 taps of the resolved frame's halvings
-// (the screen-space reflections' levels; without them the frame itself), each tap a texel of its level across and its
-// neighbours a texel on, so they cover the reach without gaps: taps of the sharp frame 4 % of the screen apart drew
-// the view again, shifted, where the veil held (whitish copies of the scenery facing the sun with a dusty pane,
-// 2026-12-13), and a plain mean let a sunlit patch lift the veil over the shade beside it in blocks.
+// The pane's own light `light` at the pixel `pixel`, eased toward `VEIL_MOST` of the view behind it as seen through the
+// glass (`through` of the frame about the pixel, blurred over about `VEIL_REACH` of the screen's height so the veil
+// does not follow the view's detail), its hue kept: `most (1 - exp(-l / most))` of its luminance `l`, as it is while
+// small. The view behind is the geometric mean of the luminance of 3 x 3 taps of the resolved frame's halvings (the
+// screen-space reflections' levels; without them the frame itself), each tap a texel of its level across and its
+// neighbours a texel on, so they cover the reach without gaps: taps of the sharp frame 4 % of the screen apart draw the
+// view again, shifted, where the veil holds (whitish copies of the scenery facing the sun with a dusty pane), and a
+// plain mean lets a sunlit patch lift the veil over the shade beside it in blocks.
 fn veil(light: vec3<f32>, pixel: vec2<f32>, through: f32) -> vec3<f32> {
     let l = luminance(light);
     // A texel of level n is 2^n pixels: three span about the reach.

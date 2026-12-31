@@ -12,7 +12,7 @@ CROWD_WORK, the build's folder (`tex/<avatar>/` prepared by `build.sh`, `ours/` 
   (`*_lod`), at rest, no clip.
 - clips: one avatar per sex with every clip as an action. All Rocketbox avatars and clips share one 3ds Max Biped,
   so a bone's armature-space turn copies across as it is: the clips are stored once per sex and played on any
-  figure by bone name, the hips' height scaled by the figure's (`crowd_assets.rs`).
+  figure by bone name, the hips' height scaled by the figure's (`characters::figures`).
 """
 import bpy, bmesh, sys, json, math, os
 from mathutils import Matrix, Vector

@@ -142,7 +142,7 @@ pub(super) fn pass_for(shader: &str, opacity: bool) -> Pass {
     }
 }
 
-/// The car list a face's shader is drawn from (`FUN_1001e430`, rbr-recomp `notes/formats/sgc.md`, section 9). The world render
+/// The car list a face's shader is drawn from (`FUN_1001e430`, `rbr-recomp/notes/formats/sgc.md`, section 9). The world render
 /// (0x1006ada0) draws the wheel list (`CarRim`, `CarTire`) and then `CHH_Car::Render`, which draws the opaque list
 /// and then the transparent one. A shader goes to the transparent list when its class's `IsTransparent` is true:
 /// `CarIntGlass` always, `CarGlass`, `CarPlastic`, `CarRim` and `CarLight` with an opacity map; the other classes

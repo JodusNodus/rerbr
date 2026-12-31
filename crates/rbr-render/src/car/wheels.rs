@@ -1,8 +1,8 @@
 //! Where a model's wheels are drawn at rest (ours). The game places each wheel node by its animation, so a model may
 //! leave a class's four nodes at one point: RSF's Fiesta Rally2 and WRC 2019, DS3 WRC, i20 R5, Rally2 and WRC 2017 to
 //! 2021, Polo WRC 2016 and Lada VFTS stack the tarmac ones, the i20 WRC 2020 at its right rear wheel. Drawn there,
-//! three corners showed only their brake discs (the launcher's preview, the viewer's car at rest), and the i20 WRC
-//! 2020's left wheels and the Fiesta Rally2's right ones, turned for the other side, showed their backs in a drive.
+//! three corners would show only their brake discs (the launcher's preview, the viewer's car at rest), and the i20 WRC
+//! 2020's left wheels and the Fiesta Rally2's right ones, turned for the other side, their backs in a drive.
 
 use glam::{Mat4, Vec3};
 use rbr_formats::sgc;

@@ -1,8 +1,8 @@
-//! A stage's light and haze from its weather (ours, phase 6e): the weather row's words (`NN[MNEO]_[E_]preset_cloud`,
-//! for example `54E_crisp_clear`, `54O_E_lightrain_heavycloud`; the names of the 1.02 `Maps/TrackSettings.ini`
-//! sections, which are no longer read) give the fog, the cloud cover and the car's light ([`Atmosphere::of_words`]);
-//! the sun comes from the bake's fit and the clock (`relight`), the sky and its haze from `skylight`. Without a row the
-//! stage's season row is picked by a preference per weather ([`row_name`]): a renderer choice, not the game's rule.
+//! A stage's light and haze from its weather (ours): the weather row's words (`NN[MNEO]_[E_]preset_cloud`, for example
+//! `54E_crisp_clear`, `54O_E_lightrain_heavycloud`; the names of the 1.02 `Maps/TrackSettings.ini` sections, which are
+//! not read) give the fog, the cloud cover and the car's light ([`Atmosphere::of_words`]); the sun comes from the
+//! bake's fit and the clock (`relight`), the sky and its haze from `skylight`. Without a row the stage's season row is
+//! picked by a preference per weather ([`row_name`]): a renderer choice, not the game's rule.
 //!
 //! The linear fog (`FogStart`, `FogEnd`, `Fog*`) is the particles' haze, also when `UseFog` is false (then a far,
 //! sky-blue haze). `Superbowl_Scale` scales the backdrop's view depth in the sky's haze as the game's scattering
@@ -353,10 +353,10 @@ impl Atmosphere {
         atmosphere
     }
 
-    /// The weather with a RallySimFans author's own section over it (decided 2026-12-03): the author owns where and
-    /// when, the weather row how much weather. Kept: the time of day its `Comment` states and its `SunDir` (the bake's
-    /// sun where the fit is weak, `relight::own_sun`). Its `UseFog`, fog range and colour, backdrop range, light and
-    /// cloud face are not read: they were tuned to the game's linear fog, often to hide the draw distance.
+    /// The weather with a RallySimFans author's own section over it: the author owns where and when, the weather row
+    /// how much weather. Kept: the time of day its `Comment` states and its `SunDir` (the bake's sun where the fit is
+    /// weak, `relight::own_sun`). Its `UseFog`, fog range and colour, backdrop range, light and cloud face are not
+    /// read: they were tuned to the game's linear fog, often to hide the draw distance.
     fn with_author(self, own: &ini::Section) -> Atmosphere {
         Atmosphere {
             stated_sun: sun_dir(own).or(self.stated_sun),
@@ -575,7 +575,7 @@ pub(crate) const HEAVY_FOG: f32 = 100.0;
 /// A weather preset's fog (ours): its visibility, the meteorological optical range in metres (WMO: the distance at
 /// which 95 % of a black object's contrast is lost, optical depth 3; Koschmieder's relation `V = 3 / extinction`), and
 /// the fog's colour, the medians of the 387
-/// retail sections of the preset (2026-12-02). The clear presets (`crisp`, `hazy`, `norain`, any word of a community
+/// retail sections of the preset. The clear presets (`crisp`, `hazy`, `norain`, any word of a community
 /// row) have none: their air is `skylight::Air`'s.
 ///
 /// Every stage sees the same visibility under a preset; no author's fog changes it ([`Atmosphere::with_author`]):

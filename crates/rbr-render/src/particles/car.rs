@@ -69,7 +69,7 @@ const STRIP_HALF: f32 = 0.3;
 const SPARKS_PER_DEBRIS: f32 = 6.0;
 const SPARKS_BASE: f32 = 4.0;
 const SPARK_SPEED: f32 = 5.0;
-/// The sparks' pool (its slots are laid out where it is built, `builtin.rs`; 160 until the rim's sparks, 2026-12-18).
+/// The sparks' pool (its slots are laid out where it is built, `builtin.rs`).
 pub(super) const SPARK_POOL: usize = 400;
 /// Ours: a rim on tarmac. Sparks a second at the full rate (the sparks live 0.35 s, so about 315 alive of the pool's 400;
 /// the impacts' bursts share it): a steel or alloy rim on asphalt is a dense sheet of sparks. A rate of 240 (the pool of

@@ -59,7 +59,7 @@ struct Params {
 /// The sky's own clouds (ours), from a hash of the section and the cover chosen over it, so that each stage and weather
 /// has its own: the wind's direction (a unit vector over the stage's x and z), which the cirrus' streaks and the dimpled
 /// sheet's rolls lie along, and where their field starts (units of the layer, `cloud_at` in `cloud_volume.wgsl`). The
-/// clouds stand still (user decision 2026-12-03).
+/// clouds stand still (user decision).
 pub(super) fn field(a: &Atmosphere) -> ([f32; 2], [f32; 2]) {
     let key = format!("{}/{:?}", a.section.as_deref().unwrap_or(""), a.clouds);
     let hash = key.bytes().fold(0x811c_9dc5_u32, |h, b| (h ^ u32::from(b)).wrapping_mul(0x0100_0193));

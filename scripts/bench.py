@@ -29,8 +29,8 @@ _spec = importlib.util.spec_from_file_location('render_shots', ROOT / 'scripts/r
 shots = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(shots)
 
-# The worst case measured (cachy's RX 9060 XT at 4K, 2026-11-02; `notes/renderer.md` "Benchmark"): heavy rain on
-# Gabiria, its spectators in view, from the costliest cockpit.
+# The worst case measured (`notes/renderer.md` "Benchmark"): heavy rain on Gabiria, its spectators in view, from the
+# costliest cockpit.
 SCENE = {
     'name': 'bench',
     'stage': 450,

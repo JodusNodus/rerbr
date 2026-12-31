@@ -1,8 +1,7 @@
-//! The car's shadow and contact on the ground about it, for the ground's bounce (ours): `car_shadow` and
-//! `car_contact` at the ground's height under the car, over a [`SPAN`] metre square about the car, drawn once a frame
-//! (`fs_car_ground` in `shader.wgsl`) after the car's shadow map and its ranges. `ground_bounce` reads it with one
-//! tap per ground point in place of both filters (up to 200 compares a point, twice a pixel of the car: 0.9 of the
-//! car's 1.7 ms in a 4K chase view, `notes/renderer.md` "GPU survey").
+//! The car's shadow and contact on the ground about it, for the ground's bounce (ours): `car_shadow` and `car_contact`
+//! at the ground's height under the car, over a [`SPAN`] metre square about the car, drawn once a frame
+//! (`fs_car_ground` in `shader.wgsl`) after the car's shadow map and its ranges. `ground_bounce` reads it with one tap
+//! per ground point in place of both filters, which take up to 200 compares a point, twice a pixel of the car.
 
 use super::pipelines::texture_entry;
 use crate::gpu_util::{self, COMPARISON, DEPTH_ARRAY, UNIFORM};

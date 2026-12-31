@@ -8,7 +8,7 @@
 //!
 //! Each draw carries its render state ([`DrawState`]): which textures, the address modes, the second
 //! texture blend, the alpha test, culling and depth. Sources are in `notes/formats.md` "Shaders and vertex layouts".
-//! The texture chain: `notes/formats.md` "Stage geometry" and `notes/formats.md` "Textures and sprites".
+//! The texture chain: `rbr_formats::stage_textures`, then [`Stage::load_textures`].
 
 use crate::atmosphere::Atmosphere;
 use glam::{Vec2, Vec3};

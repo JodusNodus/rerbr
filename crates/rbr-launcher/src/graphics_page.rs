@@ -241,7 +241,7 @@ impl Choice for CockpitLighting {
     }
 }
 
-/// The Quality section's presets (their cost: `notes/renderer.md` "Cost on an M3 Pro").
+/// The Quality section's presets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Quality {
     /// Our lighting at low detail ([`Detail::Low`]) and the cockpit's light low, without grass, the roads' relief, the wet roads, the windscreen's glass, the

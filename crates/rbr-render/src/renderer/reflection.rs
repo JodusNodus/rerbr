@@ -152,8 +152,8 @@ impl Renderer {
             })
         };
         ssr.pyramid.build(encoder);
-        // At the frame's size the frame's depth culls what lies behind it before the shader runs (`hidden` does at
-        // half size): wet 127 chase at 4K 4.6 to 3.9 ms.
+        // At the frame's size the frame's depth culls what lies behind it before the shader runs (`hidden` does at half
+        // size).
         let tested = |tested: bool| {
             tested.then_some(wgpu::RenderPassDepthStencilAttachment {
                 view: &self.depth_view,
@@ -771,7 +771,7 @@ impl ScreenReflection {
 }
 
 /// The frame's height up to which a reflection resolution of 100 % traces the reflections at the frame's size, pixels
-/// (ours); above it the split trace. Wet 127 chase at 3840x2160, RX 9060 XT: the full-size trace 3.9 ms (2026-11-05).
+/// (ours); above it the split trace: a full-size trace at 3840x2160 takes 3.9 ms on an RX 9060 XT.
 const FULL_HEIGHT: u32 = 1440;
 
 /// How the reflections are traced.

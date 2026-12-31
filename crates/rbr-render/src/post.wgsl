@@ -81,13 +81,12 @@ override HDR: bool = false;
 const LEVELS: f32 = 6.0;
 // The metering (`cs_histogram`, `cs_meter`): the scene's luminance (cd/m2, its light over the pre-exposure) on a grid
 // of `METER_GRID` points binned by its log2 in `BINS` bins from `EV_LOW` over `EV_SPAN` stops (starlit ground to the
-// sunlit sky); the mean of the bins between the `PERCENTILES` (the darkest shadows and the
-// brightest highlights dropped) is the frame's light, each point counting `WEIGHT`, the sky's `SKY_WEIGHT` of it (ours,
-// 2026-11-20: as a camera's matrix metering, the ground is exposed, not the sky; counted in full, a third of the frame
-// in broken cloud put Joux Verte's ground at 17 of 255 against the CSP shot's 68, and the exposure swung with the view's
-// pitch). The ground's points also count how much of them the clouds leave sunlit (`SUNLIT`, `cs_meter`).
-// From the cockpit by day, meter the scene beyond the bonnet. The cabin shares that exposure
-// without the colour of the dash or the width of the windscreen setting it.
+// sunlit sky); the mean of the bins between the `PERCENTILES` (the darkest shadows and the brightest highlights
+// dropped) is the frame's light, each point counting `WEIGHT`, the sky's `SKY_WEIGHT` of it (ours: as a camera's matrix
+// metering, the ground is exposed, not the sky; counted in full, a third of the frame in broken cloud draws the ground
+// near black, and the exposure swings with the view's pitch). The ground's points also count how much of them the
+// clouds leave sunlit (`SUNLIT`, `cs_meter`). From the cockpit by day, meter the scene beyond the bonnet. The cabin
+// shares that exposure without the colour of the dash or the width of the windscreen setting it.
 const METER_GRID: vec2<u32> = vec2<u32>(128u, 64u);
 const BINS: u32 = 128u;
 // The histogram's bins, then the ground's points and their sunlit share, in `SUNLIT`ths.
@@ -105,11 +104,10 @@ const OUTSIDE_WEIGHT: u32 = 5u * 64u;
 const SKY_WEIGHT: u32 = 1u;
 // The exposure, as Unreal's and BeamNG's auto exposure: the metered light, back in luminance (over the pre-exposure),
 // as EV100 (ISO 100, the calibration constant `CALIBRATION`), held within `EV100_RANGE`, is exposed to `KEY`, middle
-// grey before the tone curve's scale (`TONE_SCALE`), shifted by the exposure compensation curve (`compensation`). The curve is
-// Krawczyk, Myszkowski and Seidel's (2005) key value against the adapting luminance, relative to a sunny scene's
-// (EV100 15): dim scenes are drawn darker, as a dim scene looks darker to the adapted eye (twilight 1 to 3 EV down, a
-// moonlit night about 4.5). `KEY` 0.3681 is where GT7's curve shows middle grey at 0.415 of white, as AgX, the curve
-// before it, showed a sunny scene's (2026-11-05; GT's own convention, 0.18, draws the mid-tones about 1.3 stops darker).
+// grey before the tone curve's scale (`TONE_SCALE`), shifted by the exposure compensation curve (`compensation`). The
+// curve is Krawczyk, Myszkowski and Seidel's (2005) key value against the adapting luminance, relative to a sunny
+// scene's (EV100 15): dim scenes are drawn darker, as a dim scene looks darker to the adapted eye (twilight 1 to 3 EV
+// down, a moonlit night about 4.5). With `TONE_SCALE` `KEY` shows at 0.50 of white.
 const KEY: f32 = 0.3681;
 const CALIBRATION: f32 = 12.5;
 const EV100_RANGE: vec2<f32> = vec2<f32>(-8.0, 18.0);
@@ -136,57 +134,55 @@ const ROD_SHIFT: mat3x3<f32> = mat3x3<f32>(
     vec3<f32>(0.010507, -0.011333, 0.061863),
 );
 const ROD_RETINA: f32 = 3000.0;
-// The share of the rods' shift applied (Filament's `nightAdaptation`, 0 to 1, off by default there). In full the
-// shift grows as the light falls: moonlit grey at 0.001 cd/m2 came out saturation 0.79 blue, the night Gabiria chase's
-// dark ground violet (dark pixels' saturation 0.75; 0.57 at half, 0.35 without, which leaves the moon's warm colour).
+// The share of the rods' shift applied (Filament's `nightAdaptation`, 0 to 1, off by default there). In full the shift
+// grows as the light falls: moonlit grey at 0.001 cd/m2 comes out saturation 0.79 blue and dark ground violet; without
+// it the moon's warm colour is left.
 const ROD_STRENGTH: f32 = 0.5;
 // Local exposure (`fs_composite`; as Unreal's local exposure lowers the highlights' contrast): the eye adapts to each
 // part of what it sees, a single exposure cannot, and the lamps' beam on the road at night is several stops over the
 // dark the meter exposes for. Where the frame's broad light, the glare chain's sum of blurs, is exposed more than
-// `LOCAL_FROM` stops over `KEY`, `LOCAL_GIVE` of the excess is taken off the exposure there; the detail within it stays.
-// A sunny day's sky seldom reaches it, an overcast day's does. 0.8 since 2026-11-16 (0.6 before): the night beam's patch and the low sun's sky
-// clipped less (Gabiria night chase 3.5 to 2.3% of the frame, Comb I golden 12 to 3%), the frames' means within 3 levels.
-// From 2.5 stops by day since 2026-12-05 (2 before): at 2 it began under a white surface's light (white paint, a road's
-// lines and an overcast sky sit 2.5 to 3.5 stops over the metered ground) and greyed it (a white Delta's roof under
-// an overcast sky 228 of 255, 239 at 2.5, 243 at 3); at 3 the view out of a cabin clipped (621 overcast cockpit: 0.1,
-// 0.7 and 2.9% of the frame at 2, 2.5 and 3) and sunlit snow too (Vargasen: 0.3, 0.6, 1.5%).
-// The broad light counts at a pixel no more than `LOCAL_OWN` stops over the pixel's own light (ours, 2026-12-05): a
-// blur knows no edges, so the dark beside a bright thing was exposed down with it (the asphalt along a white line, a
-// white car's glass and trim, the trees before an overcast sky: a dark halo).
+// `LOCAL_FROM` stops over `KEY`, `LOCAL_GIVE` of the excess is taken off the exposure there; the detail within it
+// stays. A sunny day's sky seldom reaches it, an overcast day's does. At 0.6 the night beam's patch and a low sun's sky
+// clip a third to four times as much of the frame. By day from 2.5 stops: from 2 it begins under a white surface's
+// light (white paint, a road's lines and an overcast sky sit 2.5 to 3.5 stops over the metered ground) and greys it (a
+// white Delta's roof under an overcast sky 228 of 255, 239 at 2.5, 243 at 3); from 3 the view out of a cabin clips (621
+// overcast cockpit: 0.1, 0.7 and 2.9% of the frame at 2, 2.5 and 3) and sunlit snow too (Vargasen: 0.3, 0.6, 1.5%). The
+// broad light counts at a pixel no more than `LOCAL_OWN` stops over the pixel's own light (ours): a blur knows no
+// edges, so the dark beside a bright thing would be exposed down with it (the asphalt along a white line, a white car's
+// glass and trim, the trees before an overcast sky: a dark halo).
 const LOCAL_FROM: f32 = 2.5;
 const LOCAL_GIVE: f32 = 0.8;
 const LOCAL_OWN: f32 = 1.0;
-// Against the night's headlights (ours, 2026-11-19): with the adapting light's EV100 under `LOCAL_NIGHT.x` the local
-// exposure starts at 1 stop and takes 0.9 of the excess, fading to the day's values by `LOCAL_NIGHT.y`. At the day's
-// values the beam's white wall hid the road (Luceram rain and Sardian cockpits, 3.5 and 6.8 % of the windscreen
-// clipped; 0.3 and 2.5 % now), but the same values dimmed the golden hour's sky and glow (RMSE 8-10 % on four shots).
+// Against the night's headlights (ours): with the adapting light's EV100 under `LOCAL_NIGHT.x` the local exposure
+// starts at 1 stop and takes 0.9 of the excess, fading to the day's values by `LOCAL_NIGHT.y`. At the day's values the
+// beam's white wall hides the road (Luceram rain and Sardian cockpits: 3.5 and 6.8 % of the windscreen clipped against
+// 0.3 and 2.5 %), but the night's values by day dim the golden hour's sky and glow.
 const LOCAL_NIGHT: vec2<f32> = vec2<f32>(6.0, 10.0);
 const LOCAL_NIGHT_FROM: f32 = 1.0;
 const LOCAL_NIGHT_GIVE: f32 = 0.9;
-// The shadows' side (ours, 2026-12-22): where the broad light is more than `SHADOW_FROM` stops under `KEY`,
-// `SHADOW_GIVE` of the deficit is given back to the exposure there, at most `SHADOW_MOST` stops, as the eye adapts to
-// a dark region it looks into. By day only, fading out with `LOCAL_NIGHT` (the night keeps its dark). Here the broad
-// light counts at a pixel within `LOCAL_OWN` stops of the pixel's own light either way, so a bright pixel beside a
-// dark region (the view out past a pillar) is not lifted with it. Without it a cockpit by day lay 23 to 55 % at
-// luma 4 of 255 or under (the cabin 5 to 7 stops under the road), its light and shade unseen.
+// The shadows' side (ours): where the broad light is more than `SHADOW_FROM` stops under `KEY`, `SHADOW_GIVE` of the
+// deficit is given back to the exposure there, at most `SHADOW_MOST` stops, as the eye adapts to a dark region it looks
+// into. By day only, fading out with `LOCAL_NIGHT` (the night keeps its dark). Here the broad light counts at a pixel
+// within `LOCAL_OWN` stops of the pixel's own light either way, so a bright pixel beside a dark region (the view out
+// past a pillar) is not lifted with it. Without it a cockpit by day lies 23 to 55 % at luma 4 of 255 or under (the
+// cabin 5 to 7 stops under the road), its light and shade unseen. From 2.5 stops it moves a sunny forest's scenery too.
 const SHADOW_FROM: f32 = 3.0;
 const SHADOW_GIVE: f32 = 0.7;
 const SHADOW_MOST: f32 = 3.0;
-// The glare (after Gran Turismo 7, SIGGRAPH 2025 Physically Based Shading course; until 2026-11-05 an even blur of 6%
-// of the frame): the frame's light spread by a camera's diffraction, the Airy pattern of a round aperture, whose light
-// beyond a radius r is J0(x)^2 + J1(x)^2 with x = pi r / (lambda N), about 2 / (pi x) past the first ring. The glare
-// chain's level j takes the light between `GLARE_EDGE` of its texels and half that (1.5 and 3 pixels for the first,
-// doubling each level), so its weight halves from level to level (`glare_weight`; least squares of the edge against the
-// pattern's light outside 1 to 120 pixels, through the chain's own blurs: 27% rms in log, the outer levels short of the
-// pattern's far tail). The radii are on a full-frame camera's 24 mm high frame (`GLARE_SENSOR`), the wavelengths the
-// Rec.709 primaries' dominant ones (`GLARE_WAVELENGTH`: the red glare reaches further, the dispersion), and the
-// F-number the aperture a camera at 1/125 s and ISO 100 takes for the adapting luminance's EV100 (`GLARE_SHUTTER`, the
-// sunny 16 rule: f/16 in sun), within `GLARE_APERTURE`: the light spread grows with the F-number, so a bright scene
-// glares and a dim one hardly does. At 1920x1080 it spreads 5.4% of the light in sun (f/16), 0.5% at f/1.4 (dusk and
-// night): the light sources at their real luminances (`lamp_shown`, `sun_disc` in `shader.wgsl`) glare at night, where
-// the even blur spread 6% of them into a red fog over the frame. GT7 spreads only the light past the display's white:
-// with the game's lamps and low sun a few stops over it (and the chain's clamp at 32), that glare did not show, even 16
-// times as strong.
+// The glare (after Gran Turismo 7, SIGGRAPH 2025 Physically Based Shading course): the frame's light spread by a
+// camera's diffraction, the Airy pattern of a round aperture, whose light beyond a radius r is J0(x)^2 + J1(x)^2 with x
+// = pi r / (lambda N), about 2 / (pi x) past the first ring. The glare chain's level j takes the light between
+// `GLARE_EDGE` of its texels and half that (1.5 and 3 pixels for the first, doubling each level), so its weight halves
+// from level to level (`glare_weight`; least squares of the edge against the pattern's light outside 1 to 120 pixels,
+// through the chain's own blurs: 27% rms in log, the outer levels short of the pattern's far tail). The radii are on a
+// full-frame camera's 24 mm high frame (`GLARE_SENSOR`), the wavelengths the Rec.709 primaries' dominant ones
+// (`GLARE_WAVELENGTH`: the red glare reaches further, the dispersion), and the F-number the aperture a camera at 1/125
+// s and ISO 100 takes for the adapting luminance's EV100 (`GLARE_SHUTTER`, the sunny 16 rule: f/16 in sun), within
+// `GLARE_APERTURE`: the light spread grows with the F-number, so a bright scene glares and a dim one hardly does. At
+// 1920x1080 it spreads 5.4% of the light in sun (f/16), 0.5% at f/1.4 (dusk and night): the light sources at their real
+// luminances (`lamp_shown`, `sun_disc` in `shader.wgsl`) glare at night, where an even blur of 6% spreads them into a
+// red fog over the frame. GT7 spreads only the light past the display's white: with the game's lamps and low sun a few
+// stops over it (and the chain's clamp at 32), that glare does not show, even 16 times as strong.
 const GLARE_EDGE: f32 = 1.5;
 const GLARE_SENSOR: f32 = 24.0;
 const GLARE_WAVELENGTH: vec3<f32> = vec3<f32>(611.0e-6, 549.0e-6, 464.0e-6);
@@ -208,13 +204,12 @@ const CAR_SUN: vec2<f32> = vec2<f32>(0.1, 0.3);
 // How fast the exposure follows the frame, per second: faster down into a bright frame than up into a dark one.
 const ADAPT_SPEED: vec2<f32> = vec2<f32>(3.0, 1.2);
 
-// The tone mapping: Natural Mod Filter 42.1's (Assetto Corsa, Pure's custom tone map; user's decision 2026-11-21,
-// `notes/renderer.md`), its curve tuned against photographs (user's pick 2026-12-15). Uchimura's curve (2017, "HDR
-// theory and practice", GT Sport's) maps each channel: a toe below `TONE_M`, linear to `TONE_L` of the way to the
-// peak, then a shoulder converging on the peak. Then a vibrance in display light: below `VIBRANCE_MAX` saturation a
-// colour gains `VIBRANCE` of its distance from grey, less as it nears it, and above it loses `DESATURATE` of its excess.
-// The exposed light is scaled by `TONE_SCALE` first, so middle grey (`KEY`) shows at 0.50 of white (0.415 with the
-// filter's curve, as the GT7 curve before it showed it).
+// The tone mapping (user's pick): Natural Mod Filter 42.1's (Assetto Corsa, Pure's custom tone map), its curve tuned
+// against photographs. Uchimura's curve (2017, "HDR theory and practice", GT Sport's) maps each channel: a toe below
+// `TONE_M`, linear to `TONE_L` of the way to the peak, then a shoulder converging on the peak. Then a vibrance in
+// display light: below `VIBRANCE_MAX` saturation a colour gains `VIBRANCE` of its distance from grey, less as it nears
+// it, and above it loses `DESATURATE` of its excess. The exposed light is scaled by `TONE_SCALE` first, so middle grey
+// (`KEY`) shows at 0.50 of white.
 const TONE_M: f32 = 0.1;
 const TONE_L: f32 = 0.15;
 const TONE_SCALE: f32 = 0.552218;
@@ -222,20 +217,19 @@ const VIBRANCE: f32 = 0.25;
 const VIBRANCE_MAX: f32 = 0.35;
 const DESATURATE: f32 = 0.2;
 
-// Hue held in the shoulder (ours, 2026-12-18, the user's pick 2026-12-19; after Gran Turismo 7's operator, SIGGRAPH 2025, which the
-// renderer drew from 2026-11-05 to 2026-11-21, MIT, `notes/references/gt7-tone-mapping`). The curve maps each channel,
-// so a colour whose strongest channel is in the shoulder loses that channel's share against the others: red turns
-// orange, cyan blue, the pale sky's blue clips. From `HUE_BLEND.x` to `.y` knees of the curve (its shoulder's start) in
-// the strongest input channel, the colour moves to the one with the curve's intensity (the mapped colour's ICtCp I,
-// raised to the peak's as the chroma fades) and the input's own hue and chroma (ICtCp Ct and Cp, faded out as the
-// input's intensity goes from `HUE_FADE.x` to `.y` of the peak's), held within the display's range by taking the
-// chroma off, not a channel. Below the shoulder it is the per-channel curve as before. `TONE_HUE` off draws it that way
-// everywhere (`viewer --tone channel`).
+// Hue held in the shoulder (ours, the user's pick; after Gran Turismo 7's operator, SIGGRAPH 2025, MIT,
+// `notes/references/gt7-tone-mapping`). The curve maps each channel, so a colour whose strongest channel is in the
+// shoulder loses that channel's share against the others: red turns orange, cyan blue, the pale sky's blue clips. From
+// `HUE_BLEND.x` to `.y` knees of the curve (its shoulder's start) in the strongest input channel, the colour moves to
+// the one with the curve's intensity (the mapped colour's ICtCp I, raised to the peak's as the chroma fades) and the
+// input's own hue and chroma (ICtCp Ct and Cp, faded out as the input's intensity goes from `HUE_FADE.x` to `.y` of the
+// peak's), held within the display's range by taking the chroma off, not a channel. Below the shoulder it is the
+// per-channel curve. `TONE_HUE` off draws that curve everywhere (`viewer --tone channel`).
 override TONE_HUE: bool = true;
 const HUE_BLEND: vec2<f32> = vec2<f32>(1.0, 2.0);
 const HUE_FADE: vec2<f32> = vec2<f32>(4.0, 32.0);
-// What is left of the chroma past `HUE_FADE.y` (2026-12-24): a lit lamp's core shows its hue faintly, a halogen's
-// cream, a selective yellow's pale yellow, where all of them were one white.
+// What is left of the chroma past `HUE_FADE.y`: a lit lamp's core shows its hue faintly, a halogen's cream, a selective
+// yellow's pale yellow; at 0 all of them are one white.
 const HUE_LEFT: f32 = 0.35;
 // An SDR display's white is GT7's 250 cd/m2 paper white, `GT7_PEAK` of its frame buffer units (1 for `GT7_UNIT`
 // cd/m2): the intensities below are in those units.
@@ -278,9 +272,10 @@ const FROM_LMS: mat3x3<f32> = mat3x3<f32>(
 );
 
 // The curve's contrast and black (Uchimura's `a` and `c`): the linear part's slope about `TONE_M`, and the toe's power
-// below it. At 1 and 1 (the filter's) the toe and the linear part are both `x`. Against the filter's (2026-12-15:
-// 0.3904755, 1, 1 and `TONE_L` 0.3), the light half a stop up, the toe holding the blacks and the shoulder from 0.22
-// of white (was 0.37): fitted to the photographs' lower-frame L* quartiles (`notes/renderer.md` "Colour chart").
+// below it. At 1 and 1 (the filter's, with `TONE_SCALE` 0.3904755 and `TONE_L` 0.3) the toe and the linear part are
+// both `x`. These put the light half a stop up, the toe holding the blacks and the shoulder from 0.22 of white: fitted
+// on a grid to the lower-frame L* percentiles (5 to 95) of 32 photographs of rally and forest roads
+// (`~/rerbr-dev/references/photos`), within about 2 L*.
 const TONE_A: f32 = 1.1;
 const TONE_C: f32 = 1.2;
 
@@ -451,9 +446,9 @@ fn glare_tap(uv: vec2<f32>, offset: vec2<f32>, first: bool) -> vec4<f32> {
     }
     var broad = luminance(min(s.rgb, vec3<f32>(BROAD_OVER_WHITE * GLARE_WHITE / exposure.value)));
     // In the in-car view the car's own paint (nearer than `Meter::fixed.y`, beyond the cabin's `Meter::cabin_depth`) is
-    // not the scene's broad light: the white bonnet's glare exposed the road above it down by up to a stop (user: a dark
-    // band above the Fiat 131's bonnet; road 104 to 85 of 255 over 100 px, flat now). The cabin keeps it, so its sunlit
-    // parts are held back as the outside's are (left out too, a low sun burnt the dash and cage white).
+    // not the scene's broad light: a white bonnet's glare would expose the road above it down by up to a stop, a dark
+    // band above the bonnet. The cabin keeps it, so its sunlit parts are held back as the outside's are (left out too,
+    // a low sun burns the dash and cage white).
     if (meter.cabin_depth > 0.0) {
         let size = vec2<i32>(textureDimensions(composite_depth));
         let at = clamp(vec2<i32>((uv + offset * texel) * vec2<f32>(size)), vec2<i32>(0), size - 1);
@@ -469,9 +464,8 @@ fn glare_tap(uv: vec2<f32>, offset: vec2<f32>, first: bool) -> vec4<f32> {
 
 // The glare chain's first level: in `rgb` the exposed light weighted by the level's glare (`glare_weight`; exposed, so
 // the dim nights' weighted light stays in the half floats' range), in `a` the frame's luminance, which the local
-// exposure reads. A 4 x 4 box of the frame's texels in 4 bilinear taps, not `glare_filter`'s 13 (2026-12-17: the
-// chain 0.27 to 0.17 ms at 1080p, 0.88 to 0.53 on a slow GPU; only a small bright light's glow at night is a little
-// tighter, 580 night frames 0.01% of pixels over 5% apart).
+// exposure reads. A 4 x 4 box of the frame's texels in 4 bilinear taps, not `glare_filter`'s 13: a third off the
+// chain's time, and only a small bright light's glow at night is a little tighter.
 @fragment
 fn fs_glare_first(v: Out) -> @location(0) vec4<f32> {
     let sum = (glare_tap(v.uv, vec2<f32>(-1.0, -1.0), true) + glare_tap(v.uv, vec2<f32>(1.0, -1.0), true)

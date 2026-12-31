@@ -130,8 +130,8 @@ pub fn simulation() -> Simulation {
     steam.wind = 0.35;
     sim.add_pool(steam);
     // Impact debris: dark chunks that fall and rest where they land. 1.02's dust puffs (`g_debris_smoke_emitter`) are
-    // left out (user decision, 2026-12-16): about the eye they filled the screen many layers deep for 7-25 ms a frame
-    // at 3440x1440 and showed little.
+    // left out (user decision): about the eye they fill the screen many layers deep for 7 to 25 ms a frame at 3440x1440
+    // and show little.
     for (k, name) in ["g_debris_a_emitter", "g_debris_b_emitter", "g_debris_c_emitter"].into_iter().enumerate() {
         let shade = [0.5 - 0.05 * k as f32, 0.44 - 0.05 * k as f32, 0.38 - 0.05 * k as f32];
         let mut chunk = def(

@@ -34,8 +34,8 @@ const MOST_SUPPORT: f32 = (BORDER as f32 + 0.5) * CELL;
 /// and the most cards a view draws. Joux Verte's grass everywhere fills the Dense pool on its replay, 760 thousand cards
 /// in its chase view: the farthest tiles in reach, thin and fading, go without.
 const POOL: [usize; 2] = [768, 1536];
-/// The most cards the main view draws. The mirrors draw none (2026-12-17: 0.15-0.2 ms of their passes' GPU time in
-/// the cockpit for under 0.03% of the frame's pixels).
+/// The most cards the main view draws. The mirrors draw none: they would cost 0.15 to 0.2 ms in the cockpit for under
+/// 0.03% of the frame's pixels.
 const CARDS: u32 = 1 << 20;
 /// The tiles within this of the eye are baked on the frame itself, so the near field is there on the first frame.
 const SYNC_DISTANCE: f32 = 24.0;
@@ -361,7 +361,7 @@ pub(crate) struct Made {
     /// The tiles baked with no grass.
     bare: HashSet<(i32, i32)>,
     /// The field's tiles within reach and [`LISTED_MOVE`] of the eye where they were listed, by column then row: a
-    /// frame looks at these alone (scanning the square of a dense field's reach took 0.6 ms of the frame).
+    /// frame looks at these alone, not at the square of a dense field's reach.
     listed: Option<(Vec2, Vec<(i32, i32)>)>,
     /// The tiles in reach this frame, resident.
     drawn: Vec<(i32, i32)>,

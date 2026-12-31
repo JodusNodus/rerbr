@@ -63,20 +63,20 @@ const UNDAMAGED: [u8; 4] = [255, 255, 255, 0];
 /// Name prefix of the ghost parts, which only the ghost car uses ([`Set::Ghost`]; its body without one,
 /// [`share_parts`]).
 const GHOST_PREFIX: &str = "ghost_";
-/// Name prefix of the overlay layers (dirt and scrape maps, milestone 5).
+/// Name prefix of the overlay layers (dirt and scrape maps).
 const OVERLAY_PREFIX: &str = "texture_";
-/// Name prefix of the shadow planes: decals under the car, drawn with the shadow texture (milestone 5).
+/// Name prefix of the shadow planes: decals under the car, drawn with the shadow texture.
 const PLANE_PREFIX: &str = "Plane_";
-/// Interior parts that the 1.02 loader does not build (rbr-recomp `notes/formats/sgc.md`, section 9).
+/// Interior parts that the 1.02 loader does not build (`rbr-recomp/notes/formats/sgc.md`, section 9).
 const LOADER_DROPS: [&str; 4] = ["i_wing", "i_bumper", "i_window_lf", "i_window_rf"];
 /// The placeholder box (a 2.3 m cube round the cabin) the loader files under a kind that no draw list takes
 /// (HedgeHog3D 0x1001e090 names it kind 10; `FUN_1001e430` adds kinds 0 to 9 to the lists).
 const PREMOVE_PART: &str = "pc_e_premove";
 /// Name prefixes of parts the loader never builds as geometry: `k_` (the broken-window parts; `k_windscreen` is
-/// read into a damage object and freed) and `d_` (rbr-recomp `notes/formats/sgc.md`, section 9).
+/// read into a damage object and freed) and `d_` (`rbr-recomp/notes/formats/sgc.md`, section 9).
 const UNBUILT_PREFIXES: [&str; 2] = ["k_", "d_"];
 /// Name prefix of the interior set. The loader keeps its shaders in their own lists, and `CHH_Car::Render` draws
-/// either the interior lists (mode 0, the in-car views) or the exterior ones (rbr-recomp `notes/formats/sgc.md`, section 9).
+/// either the interior lists (mode 0, the in-car views) or the exterior ones (`rbr-recomp/notes/formats/sgc.md`, section 9).
 /// [`load`] reads the exterior set or the interior one, for the viewer's cockpit view.
 const INTERIOR_PREFIX: &str = "i_";
 /// The crew some RSF models hold as an interior part (the Fiesta Rally2, the i20 Rally2 and the i20 WRC 2020 and 2021,
@@ -251,7 +251,7 @@ pub enum Set {
     /// The exterior set, which the outside views draw.
     Exterior,
     /// The interior set (`i_*`), loaded as the exterior is. `CHH_Car::Render` draws these instead of the exterior in
-    /// the in-car views (the cockpit camera; rbr-recomp `notes/formats/sgc.md`, section 9).
+    /// the in-car views (the cockpit camera; `rbr-recomp/notes/formats/sgc.md`, section 9).
     Interior,
     /// The ghost set (`ghost_*`, one `GhostCar` mesh per car), which the ghost car is drawn with (`E09_LoadGhostCar`
     /// 0x466910). [`crate::ghost`] gives it the ghost's look.
@@ -724,8 +724,8 @@ fn tag_meshes(
                     shade.glow_kind = if switch.steady { switch.kind.number() as u8 } else { 0 };
                 }
             }
-            // A window part's blended faces are its pane, whatever their class: the Clio Rally3's `i_window_*` are
-            // `CarTextureNoDirt` (ours, 2026-12-22: lit as the cabin they darkened the view through them by a third).
+            // A window part's blended faces are its pane, whatever their class (ours): the Clio Rally3's `i_window_*`
+            // are `CarTextureNoDirt`, and lit as the cabin they darken the view through them by a third.
             if window.is_some() {
                 for draw in &mut placed.draws {
                     let blend = draw.state.blend;
@@ -983,8 +983,7 @@ pub fn camera_sections(data: &Data, name: &str) -> Result<Vec<Section>, Error> {
 }
 
 /// The most a `_personal.ini` camera may look to the side of the car's front, degrees. The 43 installed ones look
-/// within 5 degrees of it but the Porsche 911 GT3 RS (2010) RGT pack's `Cam_internal`, which looks 60 degrees left
-/// (2026-11-01).
+/// within 5 degrees of it but the Porsche 911 GT3 RS (2010) RGT pack's `Cam_internal`, which looks 60 degrees left.
 pub const PERSONAL_YAW_MAX: f32 = 30.0;
 
 /// Whether the camera section `section` looks within [`PERSONAL_YAW_MAX`] of the car's front (`-z`) from `Pos` to
@@ -1044,7 +1043,7 @@ fn entry(data: &Data, name: &str) -> Result<cars::CarEntry, Error> {
 
 /// Why the mesh `name` is not drawn, or the part section it is drawn with.
 /// Ours: an interior panel of a detachable part that the game leaves undented (no morph target: COROLLA's `i_door_l`
-/// and `i_door_r`, rbr-recomp `notes/car-damage-visuals.md` section 6) dents with its exterior twin, each vertex as the nearest
+/// and `i_door_r`, `rbr-recomp/notes/car-damage-visuals.md` section 6) dents with its exterior twin, each vertex as the nearest
 /// vertex of the twin's largest damageable mesh. Both sets must be at the same placement.
 pub fn follow_dents(interior: &[Mesh], interior_damage: &mut [MeshDamage], exterior: &[Mesh], damage: &[MeshDamage]) {
     for (mesh, effect) in interior.iter().zip(interior_damage) {

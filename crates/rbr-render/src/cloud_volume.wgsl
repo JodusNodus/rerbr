@@ -217,9 +217,8 @@ fn volume_march(dir: vec3<f32>, pixel: vec2<f32>, shift: f32) -> vec4<f32> {
                 // The sky's light from above, diffused down through the cloud over it as the overcast's
                 // (`volume_overcast`), over the depth toward the sun brought to the vertical; none from the ground
                 // below, which under a cloud lies mostly in its shadow. Lit by the sunlit ground (albedo 0.15), and the
-                // sky's light unattenuated, a broken deck's bases came out nearly as bright as the sky between them, a
-                // flat pale sheet (Joux Verte's deck 6 to 25 degrees up, luma p10/p50/p90 199/204/213, now 161/188/210;
-                // the CSP shot's 149/177/197).
+                // sky's light unattenuated, a broken deck's bases come out nearly as bright as the sky between them, a
+                // flat pale sheet.
                 let buried = 1.0 / (1.0 + VOLUME_DIFFUSION * depth * max(toward.y, 0.2));
                 let ambient = sky_above * buried * height * mix(0.5, 1.0, height);
                 source = sun * volume_sun(depth, mu) + ambient;

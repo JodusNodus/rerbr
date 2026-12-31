@@ -87,9 +87,8 @@ fn water_flowing(v: VertexOut) -> vec4<f32> {
 // `PUDDLE_REFLECT` head on to `PUDDLE_MOST` at a grazing view. A road that takes half the film (gravel) still takes whole
 // puddles (`PUDDLE_ROAD`).
 // The film lies only on ground near level (ours): rock cuts and banks the collision calls tarmac (retail Joux Plane's
-// and Bisanne's, issue 21) mirrored the sky. From a slope whose cosine is `STEEP_FILM.y` (about 25 degrees) to `x`
-// (about 40) the film gives way to the soaked ground about the road (`GROUND_SOAK`); a part kept (0.35 tried) still
-// hazed the rock.
+// and Bisanne's) would mirror the sky. From a slope whose cosine is `STEEP_FILM.y` (about 25 degrees) to `x` (about 40)
+// the film gives way to the soaked ground about the road (`GROUND_SOAK`); a part of it kept hazes the rock.
 const STEEP_FILM: vec2<f32> = vec2<f32>(0.77, 0.9);
 // The water map (`renderer::water_map`, its words): cells of `MAP_CELL` metres in tiles of 64, a cell the ground's
 // within `MAP_REACH` metres of its height (a road under a bridge is not the bridge's).
@@ -130,7 +129,7 @@ const DAMP_SOAKED: f32 = 1.25;
 const SOAKED_WET: vec2<f32> = vec2<f32>(0.5, 0.9);
 const PUDDLE_DARK: f32 = 0.15;
 // A puddle reflects as water does (Fresnel's, F0 `PUDDLE_REFLECT`), to `PUDDLE_MOST` at a grazing view: dark from
-// above, where its body shows, the sky's mirror toward the distance (was 0.55 head on, near white from above).
+// above, where its body shows, the sky's mirror toward the distance.
 const PUDDLE_REFLECT: f32 = 0.02;
 const PUDDLE_CONE: vec3<f32> = vec3<f32>(0.012, 0.006, 2.0);
 const PUDDLE_MOST: f32 = 0.9;
@@ -158,12 +157,12 @@ const TARMAC_WET: vec2<f32> = vec2<f32>(0.6, 0.8);
 const TARMAC_FILM: vec2<f32> = vec2<f32>(0.55, 0.9);
 const TARMAC_RAIN: f32 = 0.1;
 const TARMAC_POOL: f32 = 0.7;
-// Drizzle varies the sheen and saturation in `puddled`. Otherwise,
-// a damp tarmac road holds `TARMAC_DAMP` in patches by the map's wetness, as its grip now varies (`DAMP_WET`; user
-// decision 2026-12-21; even before, 2026-12-03, as its grip was), even off the map. Its film is smoother than the wet road's mix gives it (`TARMAC_DAMP_ROUGH`, was 0.38: the
-// photographs' damp roads take the sky as a silver sheen toward the distance) by `TARMAC_DAMP_VARY` either way in
-// patches of 0.8 and 2.5 m, the gloss alone (worn and fresher asphalt: the wetness and the darkness stay even), and
-// the asphalt `TARMAC_DAMP_DARK` darker again, the near road the darkest (user's choice, 2026-12-15).
+// Drizzle varies the sheen and saturation in `puddled`. Otherwise, a damp tarmac road holds `TARMAC_DAMP` in patches by
+// the map's wetness, as its grip varies (`DAMP_WET`; user decision), even off the map. Its film is smoother than the
+// wet road's mix gives it (`TARMAC_DAMP_ROUGH`: on photographs of damp forest roads the road takes the sky as a silver
+// sheen toward the distance) by `TARMAC_DAMP_VARY` either way in patches of 0.8 and 2.5 m, the gloss alone (worn and
+// fresher asphalt: the wetness and the darkness stay even), and the asphalt `TARMAC_DAMP_DARK` darker again, the near
+// road the darkest (user's choice).
 const TARMAC_DAMP: f32 = 0.55;
 const TARMAC_DAMP_ROUGH: f32 = 0.18;
 const TARMAC_DAMP_DARK: f32 = 0.8;
@@ -207,12 +206,12 @@ const FILM_FINE_FADE: vec2<f32> = vec2<f32>(4.0, 25.0);
 const EDGE_BARE: f32 = 0.1;
 const EDGE_FADE: f32 = 0.7;
 const EDGE_FRAY: f32 = 0.6;
-// Puddles end `PUDDLE_EDGE.x` metres from the road's edge, over a further `.y`, frayed as the film is: a puddle the
-// mesh's border cut showed as a straight pale line along the verge.
+// Puddles end `PUDDLE_EDGE.x` metres from the road's edge, over a further `.y`, frayed as the film is: a puddle cut by
+// the mesh's border shows as a straight pale line along the verge.
 const PUDDLE_EDGE: vec2<f32> = vec2<f32>(0.05, 0.15);
 // A wet margin darkens a loose road about each puddle (`PUDDLE_MARGIN`), and the water reflects `PUDDLE_LOOSE` of a
-// puddle's reflectance (its film of fines; was 0.65 over the old reflectance, as the fog's pale sky whitened it). `RUT_STONES` metres of noise break a
-// shallow puddle's reflection over the stones.
+// puddle's reflectance (its film of fines). `RUT_STONES` metres of noise break a shallow puddle's reflection over the
+// stones.
 const RUT_STONES: f32 = 0.07;
 // A loose road's low ground (the map's relief from `TRACK_RELIEF` x to y mm: its ruts, their hollows and its lower
 // patches, a new road's shallow ruts too) takes the wet margin's darkness: `TRACK_WET` of it on a wet road, `TRACK_DAMP`

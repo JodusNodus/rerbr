@@ -47,7 +47,7 @@ fn beam(lamp: Lamp, from_lamp: vec3<f32>) -> f32 {
         let cut = over / BEAM_CUT_SOFT;
         vertical = mix(BEAM_GLARE * (1.0 - smoothstep(0.1, 0.4, u)), 1.0, exp(-cut * cut));
     } else {
-        // Held over 0: on the cut-off itself `over` is 0, and the light came out infinite.
+        // Held over 0: on the cut-off itself `over` is 0, and the light would come out infinite.
         let below = BEAM_SPOT.x / max(-over, BEAM_SPOT.x);
         vertical = below * below;
     }
@@ -63,8 +63,8 @@ fn beam(lamp: Lamp, from_lamp: vec3<f32>) -> f32 {
 // The most the lamps light a drop or a particle in the air, a soft knee (`lamps_at` in `effects.wgsl`).
 const AIR_KNEE: f32 = 1.5;
 // The share of a lamp's light the air scatters toward the eye per unit of its scattering: the stage's `NIGHT_ALBEDO`
-// times a quarter (the stage's light leaves out Lambert's 1 / pi, the phase's 1 / (4 pi)). The beams' pass
-// (`fs_beams`) and the volume's lamps (`lamp_light` in `volume.wgsl`) both take it, so the air glows alike either way.
+// times a quarter (the stage's light leaves out Lambert's 1 / pi, the phase's 1 / (4 pi)). The volume's lamps take it
+// (`lamp_light` in `volume.wgsl`).
 const BEAM_AIR: f32 = 0.045 * 0.25;
 
 fn lamp_glow(light: vec3<f32>) -> vec3<f32> {
@@ -115,7 +115,7 @@ fn lamp_facing(n: vec3<f32>, toward: vec3<f32>, two_sided: bool) -> f32 {
 // depth `map` with comparison sampler `smp`, `matrix` stage space to its clip space and `LAMP_BIAS` the depth bias. A
 // zero matrix holds no map (no headlight lit, or the shadows off) and samples lit. `lamp_shadow` filters 3x3 taps
 // `texel` apart about `world`, for surfaces (looked up off them, against acne on the grazed road); `lamp_shaft` takes
-// one tap, for the air: the beams' march (`fs_beams`) and the particles.
+// one tap, for the air: the froxel volume and the particles.
 const LAMP_LAYER: i32 = 4;
 const LAMP_BIAS: f32 = 0.00002;
 

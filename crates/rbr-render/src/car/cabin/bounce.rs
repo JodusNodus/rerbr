@@ -1,11 +1,10 @@
-//! The light the cabin's faces bounce onto each other, per vertex (ours, 2026-11-25). In place of a closed room of one
-//! mean albedo, `a / (1 - a)`, which gave every face the same bounce (until 2026-11-25), each vertex gathers what its
-//! own rays meet ([`super::bake::Look::hits`]): the faces' light times their albedo, over [`BOUNCES`] bounces. Two
-//! terms, per unit of the light that comes in through the glass: the sky's (each face lit by the share of the sky it
-//! sees, as the window light lights it) and the sun's, which depends on where the sun is, as a linear function of its
-//! direction in the car's model space ([`Linear`], which the open rays give, [`Linear::of`]). The sun's bounce is grey,
-//! coloured by the sky bounce's hue (the same faces give both back). `cabin.wgsl` reads them (`cabin_bounce`,
-//! `cabin_irradiance`).
+//! The light the cabin's faces bounce onto each other, per vertex (ours). Each vertex gathers what its own rays meet
+//! ([`super::bake::Look::hits`]): the faces' light times their albedo, over [`BOUNCES`] bounces. A closed room of one
+//! mean albedo, `a / (1 - a)`, would give every face the same bounce. Two terms, per unit of the light that comes in
+//! through the glass: the sky's (each face lit by the share of the sky it sees, as the window light lights it) and the
+//! sun's, which depends on where the sun is, as a linear function of its direction in the car's model space
+//! ([`Linear`], which the open rays give, [`Linear::of`]). The sun's bounce is grey, coloured by the sky bounce's hue
+//! (the same faces give both back). `cabin.wgsl` reads them (`cabin_bounce`, `cabin_irradiance`).
 //!
 //! The lit dials light the cabin about them at night ([`Dial`]; the binnacle, the hands).
 

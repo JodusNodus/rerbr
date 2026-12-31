@@ -2,7 +2,7 @@
 // moonlight, lit by the car's lamps (`lights::Lamp`), under a night sky with stars and the moon where the sun would be.
 // The stage's baked light is daylight, so the stage's albedo is its textures times the bake's occlusion
 // (`night_albedo`): moonlight (`frame.moon`) and the lamps light that.
-// A dial's backlight, cd/m2 (`backlit` in `shader.wgsl`, ours): what was 1.6 of the night's pre-exposed light.
+// A dial's backlight, cd/m2 (`backlit` in `shader.wgsl`, ours, a guess by eye): 1.6 in the night's pre-exposed units.
 const DIAL_LUMINANCE: f32 = 1.6 / NIGHT_PRE_EXPOSURE;
 
 // 1 where the headlights reach `world` past the stage, 0 in a shadow (`Renderer::lamp_shadow_matrix` in `renderer/shadows.rs`,
@@ -316,11 +316,11 @@ fn night_sky(dir: vec3<f32>) -> vec3<f32> {
     return moon_shown(dir, starry(dir, moon_aureole(dir, colour)));
 }
 
-// `colour` with the stars: one at a hashed spot in some cells of a grid over the directions, fading toward the
-// horizon, twinkling. Each is a point, blurred to `STAR_PIXELS` (its spread, pixels) whatever the view's size (was a
-// disc a third of a cell across, 4 to 6 pixels at 1080p). With the day's light they are `STAR_LUMINANCE` cd/m2 a unit of brightness, added in linear
-// light, so that they come out as the twilight sky darkens. None in a cube (`frame.haze.y`): its texels are some 40 times
-// a pixel of the view, a star filled one, and the paint and the glass showed it as a white swirl.
+// `colour` with the stars: one at a hashed spot in some cells of a grid over the directions, fading toward the horizon,
+// twinkling. Each is a point, blurred to `STAR_PIXELS` (its spread, pixels) whatever the view's size. With the day's
+// light they are `STAR_LUMINANCE` cd/m2 a unit of brightness, added in linear light, so that they come out as the
+// twilight sky darkens. None in a cube (`frame.haze.y`): its texels are some 40 times a pixel of the view, so a star
+// would fill one, and the paint and the glass show it as a white swirl.
 const STAR_LUMINANCE: f32 = 4.0;
 const STAR_PIXELS: f32 = 0.6;
 

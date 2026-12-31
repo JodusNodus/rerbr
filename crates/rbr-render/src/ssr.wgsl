@@ -2,9 +2,8 @@
 // DiligentFX's write-up, Apache-2.0; ideas only, no code): every reflecting surface (water, flowing water, the wet
 // roads' film and puddles; the additions' flags say which), its rays drawn from the GGX distribution of visible normals
 // (Heitz 2018) and traversed through the frame's depth pyramid (`renderer::depth_pyramid`) coarse to fine. A hit is
-// judged by a thickness growing with the distance and read from blurrier levels the further it lies on screen, with
-// the edge and distance fades and the cube and the sky for the misses. In place of a linear march with a hand-spread
-// cone (2026-11-05): wet 41M at 4K 7.7 to 4.0 ms, 1080p 1.6 to 1.05 ms; 45O chase within 0.3 ms.
+// judged by a thickness growing with the distance and read from blurrier levels the further it lies on screen, with the
+// edge and distance fades and the cube and the sky for the misses.
 
 // The last ray's hit (`march`): how far it went and how much it is trusted, 0 for a miss; and the rays' mean distance
 // to their hits (`reflect_ray`), for the split trace's resolve.
