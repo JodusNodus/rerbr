@@ -202,6 +202,9 @@ impl Contacts {
         let now = BodyShape::of(&template, &pose);
         // The query box covers the swept shape: a crossing since the last step is found too.
         let (low, high) = rerbr_contacts::query_bounds(&now, self.prev.as_ref());
+        // Asked again every step: faces kept from a larger box are not the same faces (1 in 46 differed). The tree's
+        // walk tests turned boxes, so for this box it can skip a leaf whose face does meet it. An exact cache would
+        // need each leaf's path through the tree.
         world.ground_triangles(low.to_array(), high.to_array(), &mut self.ground);
         let mut contacts = {
             let props = self.props.near(low, high);

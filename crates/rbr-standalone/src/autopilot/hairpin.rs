@@ -1,11 +1,11 @@
 //! Hairpins (ours): the turns of the driveline a car at full lock may not follow, and the speed the plan takes them at.
 //!
 //! A rally car's turning circle at walking pace is 8-12 m in radius, and an understeering one runs wider: a driveline
-//! turn of radius under [`RADIUS`] through [`MIN_TURN`] rad can be more than full lock gives. The plan took RSF 504's
-//! (3992 m) and 615's (2926 m) at the curve limit of their radius, about 6 m/s; the car arrived at full lock on the
-//! low grip of the verge, ran wide and could not stop in the 3.5-4.5 m between the line and the stage's edge (its
-//! brake walls hold a car there), and the stuck recovery could not get it out. The plan now carries [`SPEED`] through
-//! a hairpin, so that a car that runs wide stops in a metre and the three-point turn (`WIDE_OFF`) has room.
+//! turn of radius under [`RADIUS`] through [`MIN_TURN`] rad can be more than full lock gives. RSF 504 has one at 3992 m
+//! and 615 at 2926 m. At the speed the radius allows, about 6 m/s, a car runs wide on the verge's low grip and cannot
+//! stop in the 3.5-4.5 m between the line and the stage's brake walls. At [`SPEED`] it stops in a metre, and the
+//! three-point turn (`WIDE_OFF`) has room. Two other ways fail there: a handbrake turn uses up the speed after 50°, and
+//! a swing to the outside meets the walls.
 
 use super::*;
 

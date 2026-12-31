@@ -81,8 +81,7 @@ impl Row {
     }
 }
 
-/// The report's rows plus its run metadata (the aids, the world choice and the floor's recipe,
-/// recorded as the note requires).
+/// The report's rows and what they were run with: the aids, the world and the recipe of the noise floor.
 #[derive(Clone, Debug, Default)]
 pub struct Report {
     pub rows: Vec<Row>,
