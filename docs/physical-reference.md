@@ -305,9 +305,11 @@ One [step](../crates/rbr-engine/src/engine.rs) goes in this order.
    [throttle per cylinder](../crates/rbr-engine/src/runner.rs) each cylinder draws through its own bore in its own stroke, a
    quarter of the cycle, so a part opening passes less than the same area before a plenum.
 4. **Turbo** ([`turbo.rs`](../crates/rbr-engine/src/turbo.rs)). Compressor behind the restrictor, intercooler, boost pipe,
-   throttle, manifold; turbine and wastegate behind the engine; the shaft's energy between them. A pipe and manifold share one
-   charge temperature, and when it changes the stored air keeps its mass. An electronic gate aims at less boost at part
-   pedal, a spring gate at the full-load boost at any pedal, so a cable turbo kicks.
+   throttle, manifold; turbine and wastegate behind the engine; the shaft's energy between them. The exhaust is the hotter
+   the more of it flows per litre of engine: 440 °C at an idle's flow, 925 at a Rally2's full power. Late spark and fuel
+   that burns in the manifold add to that. A pipe and manifold share one charge temperature, and when it changes the stored
+   air keeps its mass. An electronic gate aims at less boost at part pedal, a spring gate at the full-load boost at any
+   pedal, so a cable turbo kicks.
 5. **Charge.** Manifold pressure × displacement / (R T) × volumetric efficiency, less the burnt gas that stays behind, more of
    it at low manifold pressure. Without a turbo the charge goes with 1/√T at fixed pressure; with one the intercooler has
    set the temperature.

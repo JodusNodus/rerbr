@@ -224,7 +224,9 @@ fn run(spec: &Spec, state: &mut State, x: &Step, seconds: f64) -> Out {
 }
 
 /// Runs the engine at a fixed `rpm` and `pedal` from `state` until it is steady: the pressures and the turbo's
-/// speed move less than 1e-4 of themselves (and 1 Pa, 10 rad/s) over 0.25 s (at least 0.5 s, at most 30 s).
+/// speed move less than 1e-4 of themselves (and 1 Pa, 10 rad/s) and the wastegate less than 0.003 of its travel over
+/// 0.25 s (at least 0.5 s, at most 30 s). The gate counts because the boost stands still for a moment at the top of its
+/// overshoot, with the gate still opening: a stop there took that boost for the steady one, up to 4 % over the target.
 pub fn steady(spec: &Spec, state: &mut State, rpm: f64, pedal: f64) -> Out {
     steady_at(spec, state, &Step::at(rpm / RPM, pedal, DT))
 }
@@ -237,7 +239,8 @@ fn steady_at(spec: &Spec, state: &mut State, x: &Step) -> Out {
         let moved = |a: f64, b: f64, floor: f64| (a - b).abs() > 1e-4 * a.abs() + floor;
         if !(moved(state.p_im, before.p_im, 1.0)
             || moved(state.p_boost, before.p_boost, 1.0)
-            || moved(state.omega_t, before.omega_t, 10.0))
+            || moved(state.omega_t, before.omega_t, 10.0)
+            || moved(state.wastegate, before.wastegate, 3e-3))
         {
             break;
         }
@@ -365,7 +368,7 @@ fn retarget(spec: &mut Spec, car: &Car) {
     spec.turbo.as_mut().expect("a turbo").pi_wot = Curve(pi);
 }
 
-/// The turbo before its turbine is sized: targets, design point, restrictor, pipe, valves, exhaust line.
+/// The turbo before its turbine is sized: targets, design point, restrictor, pipe, valves.
 fn turbo_spec(spec: &Spec, car: &Car) -> turbo::Spec {
     let w_choke = turbo::Spec::choke(spec.class.restrictor);
     let pi_wot = boost_targets(spec, car, w_choke);
@@ -376,7 +379,6 @@ fn turbo_spec(spec: &Spec, car: &Car) -> turbo::Spec {
     let w_star =
         (spec.eta_v.at(rpm_power) * pi_power * P_REF * spec.geometry.v_d * rpm_power / (120.0 * R * t_im)).max(1e-3);
     let v_boost = V_BOOST * spec.geometry.v_d;
-    let (t_em0, t_em_k) = turbo::Spec::exhaust_line(w_star * (1.0 + 1.0 / (LAMBDA * AFR)));
     let dumps = !(spec.class.anti_lag && spec.class.actuation == Actuation::Dbw);
     let mut t = turbo::Spec {
         pi_wot,
@@ -391,8 +393,6 @@ fn turbo_spec(spec: &Spec, car: &Car) -> turbo::Spec {
         a_bov: if dumps { turbo::Spec::bov_area(v_boost, pi_max) } else { 0.0 },
         w_choke,
         v_boost,
-        t_em0,
-        t_em_k,
     };
     t.pi_star = (pi_power * P_REF / t.inlet(w_star, P_REF)).max(1.1);
     (t.inertia, t.omega_star) = turbo::rotor(w_star, t.pi_star);
@@ -758,6 +758,23 @@ fn hold_off_boost(spec: &mut Spec, car: &Car, runs: &[(State, Out)]) -> Vec<(f64
 mod tests {
     use super::*;
     use crate::samples;
+
+    /// A run stopped at the top of the boost's overshoot is not steady: K fitted there leaves the held pedal short of
+    /// the table, though the calibration's own report meets it.
+    #[test]
+    fn a_steady_pedal_stays_where_it_was_called_steady() {
+        for (name, params) in samples::all().into_iter().filter(|s| s.1.turbo) {
+            let (spec, _) = calibrate(&params);
+            let speeds: Vec<f64> =
+                (12..).map(|i| 125.0 * f64::from(i)).take_while(|n| *n < spec.rpm_limit - 300.0).collect();
+            for (n, off) in parallel(&speeds, |&n| {
+                let (mut s, out) = wot(&spec, n);
+                (n, settle(&spec, &mut s, n, 1.0, 10.0).torque / out.torque - 1.0)
+            }) {
+                assert!(off.abs() < 0.002, "{name} {n:.0} rpm: {:.2} % after 10 s more", 100.0 * off);
+            }
+        }
+    }
 
     /// A row between two others on their line, or a zero row past the limiter as NGP's files have, is no news of the
     /// engine. Full pedal gives the table back whatever is fitted, so a fit that reads the rows goes wrong unseen.
