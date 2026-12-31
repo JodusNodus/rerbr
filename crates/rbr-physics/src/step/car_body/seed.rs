@@ -11,7 +11,7 @@ use crate::car_body::store::CarStore;
 use crate::step::events::Event;
 use crate::step::Host;
 
-/// The calls `UpdateSeed` makes out of its own body (`update_seed.rs`): the payload is its eight words by value, the
+/// The calls `UpdateSeed` makes out of its own body: the payload is its eight words by value, the
 /// motion probe's out word a return value.
 struct Seed<'a> {
     mem: Mem,
@@ -100,7 +100,7 @@ pub(crate) fn append_a980_at(host: &dyn Host, mem: &mut Mem, to: u32, link: u32)
     }
 }
 
-/// The calls `UpdateA720` makes (`apply_setup.rs`): its reads of the seed, the wheel list and the frame object, each
+/// The calls `UpdateA720` makes: its reads of the seed, the wheel list and the frame object, each
 /// made when the asm makes it; the externals and `UpdateMrr` are the original's (a bound one runs in Rust again).
 struct Seeded<'a> {
     mem: Mem,
@@ -162,7 +162,7 @@ pub(crate) fn adopt_setups_at(host: &dyn Host, mem: &mut Mem, car: u32, seed: u3
     setup::adopt_setups(&mut calls, car);
 }
 
-/// The calls `UpdateMrr` makes (`wire_damage.rs`): the original's, and the dropped car-init emit.
+/// The calls `UpdateMrr` makes: the original's, and the dropped car-init emit.
 struct Mrr<'a> {
     mem: Mem,
     host: &'a dyn Host,

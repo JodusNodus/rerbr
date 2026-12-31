@@ -118,7 +118,7 @@ On Windows the launcher and the viewer open no console window. Started from Expl
 ## Code map
 
 Each crate in the Cargo workspace lives in `crates/<name>/`. [AGENTS.md](../AGENTS.md) indexes the
-crates, scripts and notes. Follow one physics step in [NGP](physics-map.md) or
+crates, scripts and notes. Follow one physics step in [NGP](../notes/physics.md#step) or
 [Physical](physical-reference.md). The local caches, builds and packages in `build/`, `target/`
 and `dist/` stay out of git.
 
@@ -263,7 +263,7 @@ world too.
    guide](tyre-model.md) and [force feedback](force-feedback.md): setup advice, choices, limitations and records. When
    `PHYSICAL_VERSION` changes, make the first entry under [Recent changes](experimental-physics.md#recent-changes) a
    `### Physical X.Y.Z` heading and explain the effect; earlier versions stay as history. Compare the [Physical
-   reference](physical-reference.md) or [NGP map](physics-map.md), the area's notes and the
+   reference](physical-reference.md) or [NGP step](../notes/physics.md#step), the area's notes and the
    [decisions](../notes/physics-decisions.md) with the code and tests. Write down the evidence, what is uncertain, what was
    tried and rejected, and what would justify another decision. Keep a pending proposal apart from the model in this
    checkout.

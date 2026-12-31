@@ -314,11 +314,10 @@ pub struct DriveOwn {
     pub clutch_magnitude: f32,
 }
 
-/// The drive's damage block (`this+0x170`): the damage handler's block at `+0x3a18`,
-/// which `E39_Link3AB0` links and `E39_StateInitC70` resets (rbr-recomp `notes/physics/damage.md` 1a,
-/// `notes/sound.md` 6.4). The enable word per wheel (`+0x18`, 0xc apart; a broken driveshaft clears it), the rate
-/// (`+0x74`), the enable (`+0x78`), the scale (`+0x88`) and the gear's scale (`+0x48`, four bytes per gear). The
-/// field names are ours.
+/// The drive's damage block (`this+0x170`): the damage handler's block at `+0x3a18`, which `E39_Link3AB0` links
+/// and `E39_StateInitC70` resets (`rbr-recomp/notes/physics/damage.md` 1a, `rbr-recomp/notes/sound.md` 6.4). The
+/// enable word per wheel (`+0x18`, 0xc apart; a broken driveshaft clears it), the rate (`+0x74`), the enable
+/// (`+0x78`), the scale (`+0x88`) and the gear's scale (`+0x48`, four bytes per gear). The field names are ours.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct DriveDamage {
     /// The diff enables (`+0x4`, 8 apart; names ours): the handler's `fail_differential` clears one

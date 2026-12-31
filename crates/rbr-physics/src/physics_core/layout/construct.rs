@@ -2,7 +2,7 @@
 //! A constructor writes only the words its body sets: the typed image below has those fields, and `layout` stores
 //! them and nothing else, so the other bytes of the object keep what they had. Vtable and name words are the
 //! addresses the original stores (`StateImage`'s own vtable and the NTweak ones); the names are the constants' meaning
-//! where known and descriptive otherwise (see README "Unknown meaning").
+//! where known and descriptive otherwise.
 
 use crate::mem::Mem;
 pub use crate::ntweak::layout::{REAL_NAME, REAL_VTABLE, UNSIGNED_NAME, UNSIGNED_VTABLE};

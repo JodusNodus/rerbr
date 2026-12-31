@@ -37,7 +37,7 @@ pub use watch::{PARTICLE_EVENT_BYTES, TYRE_PARTICLES_BYTES};
 /// `CPhysics::StepForward`.
 pub const STEP_FORWARD: u32 = 0x5273a0;
 /// `CSignalManager::CMultiSignal1<const CSigCarControl&>::Emit`, on the signal at `[0x893600] + EMIT_OFFSET`: the
-/// plugin's playback emits each step's recorded control with it before `StepForward(1)` (the retired `rust_step.py`'s `advance`).
+/// plugin's playback emits each step's recorded control with it before `StepForward(1)`.
 pub const EMIT: u32 = 0x48cd90;
 /// The term `CScratch::FillOutputs` (0x532f10, `crate::tyre::noise_signal`) folds into word 1 of the tyre-noise block
 /// of `scratch`, from the step it ended (`dt` its divisor, `Step`'s second word): `(tread depth + carcass radius - c -

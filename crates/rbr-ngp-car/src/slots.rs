@@ -222,13 +222,12 @@ fn force(car: &mut Car) -> &mut Downforce {
 }
 
 impl Bind {
-    /// Whether a differing hit patches (a variant's or a setup's) rather than staying verbatim in the
-    /// namespace: the binds that always carried per-surface values (springs, dampers, brakes, bars, the
-    /// setup's geometry choices, the diffs' locks, the fitted tyres), and the body values a surface file restates (mass,
-    /// centre of gravity, inertia, each corner's unsprung mass): the boot loads the surface file after
-    /// the common file, so what runs on a surface is the surface file's value where it states one
-    /// (`notes/car-model.md`). Every other bind claims only the base value's hits, as the format did
-    /// before variants: the resolved car is the car every surface always built from the base.
+    /// Whether a differing hit patches (a variant's or a setup's) rather than staying verbatim in the namespace: the
+    /// binds that always carried per-surface values (springs, dampers, brakes, bars, the setup's geometry choices, the
+    /// diffs' locks, the fitted tyres), and the body values a surface file restates (mass, centre of gravity, inertia,
+    /// each corner's unsprung mass): the boot loads the surface file after the common file, so what runs on a surface
+    /// is the surface file's value where it states one (`notes/car-model.md`). Every other bind claims only the base
+    /// value's hits: the resolved car is the car every surface always built from the base.
     pub fn patches(self) -> bool {
         use Bind::*;
         matches!(
@@ -617,8 +616,8 @@ pub fn slots() -> Vec<Slot> {
         add(format!("tyres.{lower}.tread_depth"), TreadDepth(a), Conv::Id, sites("TreadDepth_NGP"));
         add(format!("tyres.{lower}.tread_width"), TreadWidth(a), Conv::Id, sites("TreadWidth_NGP"));
         add(format!("tyres.{lower}.hub_offset"), HubOffset(a), Conv::Id, sites("HubOffset_NGP"));
-        // The tyre's vertical stiffness, N/m (the wheel state's spring NGP's car init takes over the preset's,
-        // the retired `rbr_tyre::pack`); no RSF pack states it.
+        // The tyre's vertical stiffness, N/m (the wheel state's spring NGP's car init takes over the preset's);
+        // no RSF pack states it.
         add(
             format!("tyres.{lower}.vertical_stiffness"),
             TyreVertical(a),

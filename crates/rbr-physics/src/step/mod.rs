@@ -1,4 +1,4 @@
-//! The game's physics step on `rbr-physics` ports: the original's functions run by the pure host ([`runner`]) on the
+//! The game's physics step on this crate's ports: the original's functions run by the pure host ([`runner`]) on the
 //! typed state it holds, over the constant blocks the boot left. A port makes the callees it leaves to its caller
 //! through Rust calls and the [`Host`] (the runs' count, the allocator, the typed state, the events).
 
@@ -95,7 +95,7 @@ pub(crate) use rbr_world::mem::RESIDUE;
 
 /// A binding's code called directly in place of the host call `host.call_at(sp, ..)`: counted as a run
 /// ([`Host::ran_direct`]). Returns the callee's entry esp. The call's words (return address, arguments) are not
-/// written: no later read sees them (notes/physics.md "Stack residue is behaviour").
+/// written: no later read sees them (`notes/physics.md` "Stack residue").
 pub(crate) fn enter(host: &dyn Host, sp: u32) -> u32 {
     host.ran_direct();
     host.call_esp(sp)
@@ -109,7 +109,7 @@ const CBASE_UNK44: u32 = 0x52f480;
 /// (`E43PairWalk::MFc00`, 0x519c00, `mov eax, ecx; ret`), the old frame `this + 0x1c` from the slot-13 getter
 /// (`E43PairWalk::MFc10`, 0x519c10), 0 from the empty hook (`NTweak::CBase::Unk44`, 0x52f480, `ret`) and the `ret n`
 /// stand-ins ([`runner::is_ret`]), whose eax no caller reads. The call's words are not written: no later reader reads
-/// them (residue audit, notes/physics.md "Store seam"). Counted as a run ([`Host::ran_direct`]). Any other target is
+/// them (`notes/physics.md` "Stack residue"). Counted as a run ([`Host::ran_direct`]). Any other target is
 /// not one a recorded drive reaches by these calls (`data/entity-dispatch.md` 2d), and stops.
 pub(crate) fn call_trivial(host: &dyn Host, target: u32, this: u32) -> u32 {
     let eax = match target {

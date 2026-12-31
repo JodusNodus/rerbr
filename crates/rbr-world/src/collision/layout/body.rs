@@ -19,7 +19,7 @@ const BODY_VTABLE: u32 = 0x737c9c;
 const EMPTY_BOUNDS_LOWER: u32 = 0x4974_23fe;
 const EMPTY_BOUNDS_UPPER: u32 = 0xc974_23fe;
 
-/// The `CBody` members `Body` reads (`collision/README.md` (git 9c28c0b8)): the grid pointer that `CBody::Vf44` stores,
+/// The `CBody` members `Body` reads: the grid pointer that `CBody::Vf44` stores,
 /// and the bounds.
 pub(in crate::collision) const BODY_GRID: u32 = 0x64;
 const BODY_LOWER: u32 = 0x80;

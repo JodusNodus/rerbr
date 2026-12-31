@@ -77,7 +77,7 @@ fn same_init_input(a: &[Node], b: &[Node], what: &str) -> Result<usize, String> 
     Ok(count)
 }
 
-/// Step 3 (`notes/car-model.md`): the init trees built from the spec (through JSON, as `--car-spec` reads it) are
+/// The init trees built from the spec (through JSON, as `--car-spec` reads it) are
 /// exactly the pack's parsed files, for every surface — `common.lsp`, `<surface>.lsp`, `r_<surface>.lsp` and
 /// `setups/d_<surface>.lsp` — for the installed packs as folders and as zips.
 #[test]

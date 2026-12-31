@@ -1,4 +1,4 @@
-//! The stage's physics world from its retail files, as the load builds it (step 5 of the load path):
+//! The stage's physics world from its retail files, as the load builds it:
 //! - the `.col` image, read whole and relocated in place (the relocation itself is
 //!   `rbr_formats::col::relocate`), the collision system's vertex slots and tree root, the brake wall its root
 //!   names, the cell grid ([`crate::physics_core::layout::detect_calls::build_cell_grid`]) and the root's water

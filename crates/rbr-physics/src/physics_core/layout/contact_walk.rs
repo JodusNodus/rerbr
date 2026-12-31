@@ -24,7 +24,7 @@ pub use crate::physics_core::step::step_bodies;
 /// order. The slot 0x80 answers whether the solid takes part; `VfDx` (0x52cfd0) and `VfEx` (0x52d110) are `CSolid`'s.
 pub trait SolidHost {
     /// The solid's slot 0x80 (name ours: takes part): nonzero when it answers. The step dispatches it on the
-    /// solid's kind (`rbr-step`'s `entities::dispatch`), without the call.
+    /// solid's kind (`crate::step::entities::dispatch`), without the call.
     fn takes_part(&mut self, solid: u32) -> u32;
     /// `CSolid::VfDx(f)` on the solid (thiscall, one float).
     fn back_step(&mut self, solid: u32, f: f32);

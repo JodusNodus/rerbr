@@ -4,10 +4,11 @@
 //! is then exact f64 arithmetic with each result rounded to 24 significant bits.
 //! [`round24`] is that rounding. The exponent range is not limited, as on the x87.
 //!
-//! The control word is `0x27f` (PC=53, `notes/ngp.md`) once the race runs: a chain's results round to f64 instead
-//! ([`round_x87`]); f64 arithmetic models that, short of the x87's wider exponent range. During the load it is still
-//! D3D's `0x7f`, so the physics then runs at PC=24. The precision is the thread's, like the CPU's control word: the host
-//! sets it ([`set_precision`], [`Precision::scope`]) and [`precision`] and [`round_x87`] read it.
+//! The control word is `0x27f` (PC=53, `notes/physics.md` "x87 and float rules") once the race runs: a chain's results
+//! round to f64 instead ([`round_x87`]); f64 arithmetic models that, short of the x87's wider exponent range. During
+//! the load it is still D3D's `0x7f`, so the physics then runs at PC=24. The precision is the thread's, like the CPU's
+//! control word: the host sets it ([`set_precision`], [`Precision::scope`]) and [`precision`] and [`round_x87`] read
+//! it.
 
 use std::cell::Cell;
 

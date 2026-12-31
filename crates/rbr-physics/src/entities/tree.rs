@@ -2,10 +2,10 @@
 //! walk calls a functor on each gated child and then walks that child's own list; the name walk does the state's pass
 //! first.
 //!
-//! The port makes the calls through the traits below; the caller answers them (the game, or the vector test).
+//! The port makes the calls through the traits below; the caller answers them.
 
-/// The child call of a gated walk: the pass, and its argument where the pass takes one. The names give the step pass the walk
-/// belongs to (`notes/physics.md`).
+/// The child call of a gated walk: the pass, and its argument where the pass takes one. The names give the step pass
+/// the walk belongs to (`notes/physics.md` "Step").
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ChildCall {
     /// The child walk of the step's substep pass.

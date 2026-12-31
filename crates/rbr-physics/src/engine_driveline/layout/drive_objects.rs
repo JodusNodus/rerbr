@@ -103,8 +103,8 @@ pub struct Drive {
     pub clutch_slip: Lane,
 }
 
-/// `CDrive`'s object pointers (rbr-recomp `notes/physics/engine-driveline.md` 2) and its definition's members
-/// (rbr-recomp `notes/physics/renames/engine-driveline.csv`).
+/// `CDrive`'s object pointers (`rbr-recomp/notes/physics/engine-driveline.md` 2) and its definition's members
+/// (`rbr-recomp/notes/physics/renames/engine-driveline.csv`).
 pub(super) const DRIVE_DEF_PTR: u32 = 0x04;
 pub(super) const DRIVE_STATE_PTR: u32 = 0x08;
 pub(super) const DRIVE_DAMAGE_PTR: u32 = 0x170;
@@ -137,7 +137,7 @@ pub struct DriveState {
     pub drive_speed_key: f32,
     /// Engine speed, rad/s (`+0x45c`).
     pub engine_speed: f32,
-    /// The gear (`+0x54c`, see the module README).
+    /// The gear (`+0x54c`).
     pub gear: i32,
     /// The commanded gear (`+0x564` header, value at `+0x570`), written by `Set47B0`.
     pub commanded_gear: IntLane,

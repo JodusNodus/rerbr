@@ -1,6 +1,6 @@
 //! The drive's workers: the gear logic, the gear trim, the clutch torque, and the wheel and pair workers that solve
 //! the driven wheels. Each works on the typed `DriveWorker` (see `layout`); the calls it makes outside the port are a
-//! host trait, answered in the original's order (the tests replay the recorded calls).
+//! host trait, answered in the original's order.
 
 use super::drive_leaf::{
     axle_pair_stages, clutch_flags, clutch_values, gear_speed_error, pair_axle_stage, pair_clutch_values, pair_latch,

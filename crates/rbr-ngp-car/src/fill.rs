@@ -474,10 +474,10 @@ fn write_gear_rows(e: &mut Edit, ratios: &[f64], layout: &gears::Layout) -> Resu
     Ok(())
 }
 
-/// `common.lsp` `CAR_ROOT`: the downforce keys, added where the reference pack lacks one. A pack that omits
-/// `FrontDownforce_NGP` (several do, meaning 0) used to lose the car's front downforce at `set_if`: the E30's
-/// 169 N of 358 N, about half its downforce. The keys are ordinary car-root tweaks the loader reads when present,
-/// so a missing one is added after its fellow or after `DragCoefficient`/`FrontArea`.
+/// `common.lsp` `CAR_ROOT`: the downforce keys, added where the reference pack lacks one. A pack may omit
+/// `FrontDownforce_NGP` (several do, meaning 0), and `set_if` alone would lose the car's front downforce. The
+/// keys are ordinary car-root tweaks the loader reads when present, so a missing one is added after its fellow or
+/// after `DragCoefficient`/`FrontArea`.
 fn write_downforce(e: &mut Edit, front: f64, rear: f64) -> Result<(), String> {
     let set = |e: &mut Edit, key: &str, value: f64, anchors: &[&str]| -> Result<(), String> {
         if e.lsp.get(&["CAR_ROOT"], key).is_ok() {

@@ -21,8 +21,8 @@ const ENTITY_SLOT_QUERY: u8 = 0x40;
 struct Held(Option<Vec4>);
 
 impl Held {
-    /// The slot with `xyz` written to its first three lanes (lane w is `RESIDUE` until written: NaN-fill verdict,
-    /// notes/physics.md).
+    /// The slot with `xyz` written to its first three lanes (lane w is `RESIDUE` until written:
+    /// `notes/physics.md` "Stack residue").
     fn set_xyz(&mut self, xyz: Vec3) -> Vec4 {
         let w = self.0.map_or(f32::from_bits(crate::mem::RESIDUE), |held| held.w);
         let value = xyz.extend(w);

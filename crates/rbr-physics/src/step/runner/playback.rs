@@ -19,7 +19,7 @@ pub fn step(runner: &Runner, physics: u32, slot: u32, control: Option<&[u8; CONT
     let _run = crate::exe_view::Scope::new(runner.singletons.get());
     // The runner steps NGP physics only (production entries need NGP): the load's settle steps
     // run on the game's thread, at D3D's control word `0x7f`; the race's steps run on NGP's thread, at `0x27f`
-    // (`notes/ngp.md`, "x87 precision").
+    // (`notes/physics.md` "x87 and float rules").
     let pc53 = runner.app_state() != LOAD_STATE;
     crate::fpu::set_precision(if pc53 { Precision::Pc53 } else { Precision::Pc24 });
     if let Some(control) = control {
@@ -99,8 +99,7 @@ impl Playback {
         let _globals = crate::exe_view::Scope::new(self.runner.singletons.get());
         let scratch = (self.slot - 0x100) & !0xf;
         let (car, frame) = (self.runner.car(), crate::entities::layout::identity_root());
-        // As values (`entities::op`): none of the call's words, which the next step's frames write before any read
-        // (residue audit).
+        // As values (`entities::op`): none of the call's words, which the next step's frames write before any read.
         // The walk's output slot (`scratch`) names it only: the row is a value.
         let mut done = crate::math::vec::Vec4::default();
         self.runner.with_frame(STEP_FORWARD, self.slot, || {

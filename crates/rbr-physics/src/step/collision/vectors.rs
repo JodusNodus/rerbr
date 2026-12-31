@@ -9,7 +9,7 @@ use crate::step::Host;
 
 /// `E01Vec4::CopyFrom` of `src` to `dst` as a call makes it, its eax (`dst`), counted as a run ([`Host::ran_direct`]):
 /// its binding makes no call and reads nothing of the stack but its argument, and its callers read none of the call's
-/// words (residue audit, notes/physics.md "Store seam").
+/// words (`notes/physics.md` "Stack residue").
 pub(crate) fn copy_vec4(host: &dyn Host, mem: &mut Mem, dst: u32, src: u32) -> u32 {
     host.ran_direct();
     with_solids(host, mem, |s| layout::vec4_copy_from(s, dst, src))

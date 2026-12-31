@@ -1,5 +1,5 @@
-//! The car's definitions and setups from its `.lsp` layers, as the load builds them (step 2 of the load path). Each
-//! file's root group is walked (`ntweak`) on its owner, as the game hands it to the owner's parse:
+//! The car's definitions and setups from its `.lsp` layers, as the load builds them. Each file's root group is walked
+//! (`ntweak`) on its owner, as the game hands it to the owner's parse:
 //! - the physics definition ([`new_physics_def`], made with the first file) takes
 //!   `misc/prime.lsp`, `physics.lsp`, the car's `common.lsp` and its surface file (`gravel.lsp`, ...)
 //!   ([`physics_file`]): its own tweaks and bit-fields (`Flags`, `DbgFlags`, `LogFlags`), the collision solver's
@@ -17,7 +17,7 @@
 //!   drive setup names from the drive options into it: the selections are pure functions of the decoded setup and
 //!   options ([`CompleteSetup::lift`]/[`SetupOptions::lift`], [`select_gear_rows`], [`select_top_mount`]) whose
 //!   results the boot stores back into the image blocks ([`store_gear_selection`], [`store_top_mounts`],
-//!   [`store_tyre_type`], [`set_driver_aids`]) for setup adoption, which still copies the image (slice C2). NGP
+//!   [`store_tyre_type`], [`set_driver_aids`]) for setup adoption, which copies the image. NGP
 //!   makes the brakes page return at once; the gears page makes the same gear copies. Which path the reference
 //!   run took is not known: no run has logged these calls; and each wheel's top mount its setup's slot names from
 //!   the wheel options into it (the geometry pages);

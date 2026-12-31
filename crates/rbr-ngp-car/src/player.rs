@@ -43,10 +43,10 @@ fn writes_links(car: &Car, surface: &str) -> bool {
         .is_some_and(|f| f.lines.iter().any(|l| l.contains("WheelAxisInclination") && l.contains("{{")))
 }
 
-/// `patch` (a spec setup's, `edited` the car resolved with it) with the wheels' rest poses its links give. The poses are
-/// derived views of the pack's files, so the wheel's tilt, the tie rod, the top mount and the platform go into the
+/// `patch` (a spec setup's, `edited` the car resolved with it) with the wheels' rest poses its links give. The poses
+/// are derived views of the pack's files, so the wheel's tilt, the tie rod, the top mount and the platform go into the
 /// surface's default setup file and the car's own pose moves by what that changed. The poses `patch` carries (a setup
-/// saved from an NGP file, before 2026-12-22) are left out: they are this same change.
+/// saved from an NGP file) are left out: they are this same change.
 fn follow_links(car: &Car, surface: &str, edited: &Car, radius: f64, patch: &Patch) -> Result<Patch, String> {
     const LINKS: [&str; 4] = ["axle_inclination", "tie_rod_length", "top_mount_choice", "platform_height"];
     let is_pose = |path: &str| path.starts_with("suspension.") && path.contains("at_init");
