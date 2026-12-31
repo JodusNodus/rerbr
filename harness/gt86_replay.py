@@ -41,7 +41,10 @@ VALUES = {
     "cg_height": (0.45, 0.42, 0.48),  # m. S 0.460 (Toyota UK 2020 pack), lowered and with a driver
     "front_share": (0.53, 0.52, 0.55),  # S, Toyota UK 2020 pack
     "yaw_inertia": (2110, 1850, 2350),  # kg m2. D: Allen 2003's regression on 407 cars, sd 8 %
-    "roll_front": (0.952, 0.90, 1.02),  # deg/g between body and wheels. M: damper pots, 2025-11-01 (not scored)
+    # deg/g between body and wheels. M: damper pots, 2025-11-01 (not scored), the bars set 2/2 in front and 3/3 behind.
+    # Scored sessions also ran 3/3 and 4/4 in front, 3/4 and 5/5 behind (notes_matches.parquet); the logs give neither the
+    # bars' rates nor the roll with them.
+    "roll_front": (0.952, 0.90, 1.02),
     "roll_rear": (1.286, 1.22, 1.35),  # M, the same
     "tyre_rate": (280e3, 230e3, 330e3),  # N/m, G for a 255/40 R17 at 2 bar; sets the front's share of the transfer
     "spring_front": (84e3, 60e3, 100e3),  # N/m at the wheel. D: pots, 11 mm/g of dive less a guessed 15 % anti-dive
