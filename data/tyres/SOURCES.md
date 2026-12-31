@@ -2,7 +2,7 @@
 
 The types are the files beside this one, built into `crates/rerbr-tyre-model` (`catalogue.rs`). The constants every type shares, such as the size law, the load exponents, the pressure and camber terms and the tread's heat path, say what they rest on beside them in that crate.
 
-Grades: **D** is published, or derived from published values by the stated rule. **P** is a proxy, another tyre, road or car. **I** is inferred from drives that did not measure the tyre. **G** is a guess. **NGP** is a curve taken over from NGP's tables by the owner's decision, to go when a published one is found. Names in backticks are entries of `~/rerbr-dev/references/sources/`, which is not in git.
+Grades: **D** is published, or derived from published values by the stated rule. **P** is a proxy, another tyre, road or car. **I** is inferred from drives that did not measure the tyre. **G** is a guess. **NGP** is a curve taken over from NGP's tables by the owner's decision, to go when a published one is found. Names in backticks are entries of `sources/`, and the GT86s' logs of `datasets/`, in `~/rerbr-dev/references/`, which is not in git.
 
 No published force curve of a rally tyre was found, nor a rated load. Almost every level comes from rally cars' telemetry or from road, semi-slick, off-road and truck tyres. `data/tyre-ranges.csv` holds the published range of every tyre on every ground.
 
@@ -28,7 +28,7 @@ No published force curve of a rally tyre was found, nor a rated load. Almost eve
 
 | Ground | Rests on | Grade |
 | --- | --- | --- |
-| `tarmac`, dry tyres, dry | Five semi-slicks on a BMW M2 stop from 100 km/h at a mean 1.27 to 1.37 g (`tyre-reviews-trackday`). WRC cars reach 1.17 to 1.49 g at the apex, downforce included, in Ypres, Corsica and Spain (live telemetry, `harness/rally_gg.py`) | P |
+| `tarmac`, dry tyres, dry | Five semi-slicks on a BMW M2 stop from 100 km/h at a mean 1.27 to 1.37 g (`tyre-reviews-trackday`). The fastest tenth of WRC cars' corners at 60 to 80 km/h reach 1.17 g at the apex in Ypres, 1.40 in Corsica and 1.49 in Spain, downforce included (live telemetry: the speed times the turn of the course at each corner's slowest point) | P |
 | the same, wet | `side` keeps 0.77 of dry at 60 km/h: a GT86 on sport road tyres in its own logs, 0.77 under 68 km/h and 0.73 over 90, water not measured (`m3rlin45-gt86-track-logs-2025-26`). `brake`: those semi-slicks stop at 0.54 to 0.66 of dry, and Veith's rough roads bound the loss from below (`veith-1977-trr621`) | P |
 | `tarmac`, full wets | Spain 2018 in the rain against 2019's dry passes at the same corners (live telemetry): crews on full wets hold 0.87 to 0.92, the others 0.78 to 0.87. At 49, 69, 98 and 138 km/h the full wets have 1.05, 1.01, 1.10 and 1.19 of the others. One morning, some tyres unknown | I |
 | `tarmac`, gravel and snow tyres | Crews on gravel tyres hold 0.79 to 0.86 of tarmac tyres' g on dry tarmac (Spain 2018 and 2019) | I |
@@ -39,7 +39,7 @@ No published force curve of a rally tyre was found, nor a rated load. Almost eve
 | `grass` | Road tyres on grass. On very wet grass a car stops at 0.27 g with ABS and 0.19 locked (SAE 1999-01-1287), so `locked` is 0.7 wet, and 0.9 dry | P |
 | `rough` | Between dirt and grass | G |
 | `other_hard`: rocks, trunks, poles, an unnamed material | Nothing measured | G |
-| `snow`, studded | WRC Sweden 2022 and 2023: corners at 80 to 130 km/h 0.85 g median, 0.91 to 0.92 upper quartile; braking at 60 to 100 km/h 0.71 and 0.75, upper quartile 0.80 (`~/rerbr-dev/hunt-analysis/scripts/snow_places.py`). The upper half is the owner's decision. `drive` is 0.85 of braking, by the crews' starts. `locked` is braking's: 0.93 to 1.00 on packed snow (`ichihara-mizoguchi-1970`) | I |
+| `snow`, studded | WRC Sweden 2022 and 2023: corners at 80 to 130 km/h 0.85 g median, 0.91 to 0.92 upper quartile; braking at 60 to 100 km/h 0.71 and 0.75, upper quartile 0.80 (`~/rerbr-dev/hunt-analysis/scripts/snow_places.py`). The upper half is the owner's decision. `drive` is 0.85 of braking, by the crews' starts. `locked` is braking's: 0.93 to 1.00 on packed snow (`ichihara-mizoguchi-1970`). Road studs of 1.1 mm add nothing to a winter tyre on snow (SAE 940092), 20 % in ABS braking on fresh packed snow at -21 °C (Evtykov et al. 2021) | I |
 | `snow`, others | Truck and summer tyres on packed snow. Summer tyres hold 0.40 to 0.63 of winter ones | P |
 | `ice`, studded | 90 to 100 N a road stud (VTI 966) times the 20 to 25 of a rally tyre in contact, one car's laps of 33.1 s on 7 mm studs against 51.0 on road studs (`hyundai-288-studs-video`), and a WRC engineer who puts it over a gravel tyre on gravel | I |
 | `ice`, others | Road tyres without studs hold 0.09 to 0.12 at 0 °C | P |
