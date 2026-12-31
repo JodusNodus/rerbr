@@ -26,8 +26,8 @@ pub const LOAD_EXPONENT: f64 = 0.8;
 /// 4.5; D). The rated load is `2 fz0`.
 pub const VERTICAL_OVER_LOAD_PER_HEIGHT: f64 = 4.3;
 /// The share of the contact pressure balance the patch's tread area takes, `f` in `a0 = fz0 / (2 w f p)`. The middle of
-/// eleven measured road tyres' 0.67 to 0.95 (`notes/data-hunt.md`): 0.060 m at 4 kN for a 205/60R15 at 2.2 bar (Pacejka,
-/// Table 9.3), where this makes it 0.065.
+/// eleven measured road tyres' 0.67 to 0.95 (Pacejka Table 9.3, `tno-205-60r15`, `continental-225-50r18` among them): a
+/// 205/60R15 has 0.060 m at 4 kN and 2.2 bar, where this makes it 0.065.
 pub const PATCH_FILL: f64 = 0.8;
 /// The lateral carcass relaxation length over the outer radius, `σ = 1.5 R` (0.48 m on the tarmac size). A guess: three
 /// MF-Swift sets give 0.9 to 1.8 at the reference load, six summer tyres 0.25 to 0.42 m at 3 kN and 0.47 to 0.83 at 6

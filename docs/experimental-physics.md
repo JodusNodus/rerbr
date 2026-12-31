@@ -159,17 +159,26 @@ Knowing the tyre, load, surface, temperature and speed makes a comparison much m
 
 ## Recent changes
 
+### Physical 0.1.71
+
+The steering pulls back to straight about 5% harder on every car and surface, as measured tyres ask for. You notice it
+most in the force feedback in medium bends on dry tarmac. The tyre's contact patch is now as short as measured ones,
+and a bent carcass puts the side force further behind its middle. Lap pace and grip on tarmac stay; peak
+side grip on gravel is about 1% lower. [What rests on what](../notes/tyre-catalogue.md)
+
 ### Physical 0.1.70
 
-Turbo engines breathe closer to measured ones between idle and full throttle. In the Fabia R5 evo and other
-Rally2, R5 and 2011-on World Rally Cars the intercooler now cools the air as it does on a Citroën C3 R5, so the same
-pull takes less boost. Try the Fabia in third at 5000 rpm. Half pedal pulls about 7% less, which leaves more
-travel to work with. Boost comes back a little sooner above 3000 rpm after a lift, and later below that, so
-keep the revs up in hairpins.
+Turbo engines breathe closer to measured ones between idle and full throttle, and their turbos are as heavy as the one in
+a logged Citroën C3 R5. All our turbo cars wait about a tenth longer for full boost once it is gone, so keep the revs up in
+hairpins. A short lift with anti-lag costs the Fabia R5 evo no more than before.
 
-The Sierra and the 205 T16 get their boost back sooner too, by about a sixth. Full throttle keeps its curve on
-all our cars, but for 3% at 2250 rpm on the Fabia. Cars without a turbo are the same. [Boost beside
-the Citroën's log](../notes/engine-model.md#boost-against-a-c3-r5s-log)
+In the Fabia and other Rally2, R5 and 2011-on World Rally Cars the intercooler cools the air as it does on that Citroën, so
+the same pull takes less boost. At 5000 rpm in third, half pedal pulls about 6% less. That leaves more travel to
+work with. Cars with anti-lag and an electronic throttle no longer dump their boost when you lift.
+
+Full throttle keeps its curve on all our cars, but for 3% at 2250 rpm on the Fabia. Cars without a turbo are the same.
+[Boost](../notes/engine-model.md#boost-against-a-c3-r5s-log) and [anti-lag](../notes/engine-model.md#anti-lag-and-the-turbo-against-the-same-log)
+beside the Citroën's log
 
 ### Physical 0.1.69
 

@@ -25,8 +25,7 @@ The [Fuji pressure check](part-throttle.md#electronic-throttle-on-a-road-car) us
   [rally data](tyre-realism.md#strongest-evidence).
 - **No single guess of ours explains what is missed.** At either end of its [range](physics-numbers.md#reading-the-guesses), none of the 52
   guesses that could act here moves the 15.3 % outside slides by more than 0.15, or the 70 % in slides by more than 0.3. So look in
-  how the model is built or in this car's own numbers. One is told apart: with `PATCH_FILL` at 0.8, where tyre measurements
-  put it, the error in gentle turns rises from 10.2 to 11.0 %.
+  how the model is built or in this car's own numbers.
 - Suspension roll uses the wheel centres' height difference in body axes. The former projection onto a world axis
   varied by 2.7° in a steady circle. `harness/test_gt86_replay.py` checks both axles as the heading changes.
   The correction changes only the two roll channels.
