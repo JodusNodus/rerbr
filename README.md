@@ -75,8 +75,8 @@ Graphical fidelity: The goal isn't to make everything look the best it can, but 
   Corsa ([how it works](docs/assetto-tracks.md)):
   - *Grip.* Each AC surface becomes the nearest of RBR's surface classes, so grip and bumps come close to AC's but
     don't match them.
-  - *Looks.* Colour textures are kept. Normal and specular maps, Custom Shaders Patch effects (except its trees),
-    track scripts and animated scenery are left out.
+  - *Looks.* Colour textures, normal maps and highlights are kept, and Custom Shaders Patch's trees and grass. Its other
+    effects, reflections, track scripts and animated scenery are left out.
   - *Route.* The stage follows the track's AI line, `ai/fast_lane.ai`. A layout without one can't be imported, and
     Import lists it with the reason.
   - *Tyres.* One tyre model covers the whole stage: gravel if more than half the route is gravel or dirt, otherwise
