@@ -2,7 +2,7 @@
 //! decision it is held to and what the real thing does. [`hold`] fails on any difference from the file until it is written
 //! on purpose, and writes nothing that breaks a decision or leaves the real range further behind.
 //!
-//! One line an outcome: `outcome,value` and what is held of it, `low,high,decided,real low,real high,evidence,source`.
+//! One line an outcome: `outcome,value` and what is held of it, `low,high,decided,real low,real high,evidence,role,source`.
 //! An outcome of several values parts them with `; `, and its real range the same way, a place left empty where nothing
 //! is known. The held part is written by hand and kept as it stands.
 
@@ -13,7 +13,9 @@ use rerbr_car_contract::{CarPhysics, WorldQuery};
 use crate::metrics::analyse_circle;
 use crate::{schedules::run_pad, Kind, Manoeuvre};
 
-pub const HEAD: &str = "outcome,value,low,high,decided,real low,real high,evidence,source";
+pub const HEAD: &str = "outcome,value,low,high,decided,real low,real high,evidence,role,source";
+/// What evidence can be to an outcome: a test of it, or what a number behind it was chosen on, which then tests nothing.
+const ROLES: [&str; 2] = ["tested against", "set from"];
 /// Set to write the file.
 pub const BLESS: &str = "RERBR_OUTCOMES_BLESS";
 /// The physics gives the same bits everywhere; the file holds four decimals.
@@ -65,7 +67,7 @@ fn parse(line: &str) -> (String, Held) {
     let mut parts = line.splitn(3, ',');
     let mut next = || parts.next().unwrap_or_else(|| panic!("not `{HEAD}`: {line}"));
     let (name, was, text) = (next().to_owned(), numbers(next()), next().to_owned());
-    let [low, high, decided, real_low, real_high, evidence, source] = <[String; 7]>::try_from(fields(&text))
+    let [low, high, decided, real_low, real_high, evidence, role, source] = <[String; 8]>::try_from(fields(&text))
         .unwrap_or_else(|f| panic!("{} fields after the value, not `{HEAD}`: {line}", f.len()));
     let decided = match (numbers(&low)[..].first(), numbers(&high)[..].first()) {
         (Some(Some(low)), Some(Some(high))) if !decided.is_empty() => Some((*low, *high, decided)),
@@ -74,10 +76,11 @@ fn parse(line: &str) -> (String, Held) {
     };
     let ranged = !(real_low.is_empty() && real_high.is_empty());
     let real = [real_low, real_high].map(|f| numbers(&f));
-    assert_eq!(
-        ranged,
-        !evidence.is_empty() && !source.is_empty(),
-        "a real range states its evidence and source: {line}"
+    let told = !evidence.is_empty() && !source.is_empty() && ROLES.contains(&&*role);
+    let silent = [&evidence, &role, &source].iter().all(|f| f.is_empty());
+    assert!(
+        if ranged { told } else { silent },
+        "a real range states its evidence, role ({ROLES:?}) and source: {line}"
     );
     let was: Vec<f64> = was.into_iter().map(|v| v.expect(line)).collect();
     let fits = |ends: &Vec<Option<f64>>| ends.len() == was.len() || ends.iter().all(Option::is_none);
@@ -131,7 +134,7 @@ fn judge(file: &str, measured: &[Row]) -> Verdict {
         assert!(!name.contains([',', '"']), "a name without commas: {name}");
         assert!(values.iter().all(|v| v.is_finite()), "{name}: {values:?}");
         let Some((_, held)) = locked.iter().find(|(n, _)| n == name) else {
-            text += &format!("{name},{},,,,,,,\n", print(values));
+            text += &format!("{name},{},,,,,,,,\n", print(values));
             moved.push(format!("{name}: new -> {}", print(values)));
             continue;
         };
@@ -213,7 +216,7 @@ pub fn yaw_gained(
 mod tests {
     use super::*;
 
-    const LOSS: &str = "loss,1.5000,,,,0.8,1.2,proxy,\"a rig, 1990\"";
+    const LOSS: &str = "loss,1.5000,,,,0.8,1.2,proxy,tested against,\"a rig, 1990\"";
 
     fn told(lines: &[&str], measured: &[Row]) -> Verdict {
         judge(&format!("{HEAD}\n{}\n", lines.join("\n")), measured)
@@ -228,30 +231,41 @@ mod tests {
 
     #[test]
     fn a_value_leaving_its_real_range_is_a_loss_and_a_decision_takes_it() {
-        let inside = "grip; locked,1.0000; 0.7000,,,,; 0.6,; 0.8,proxy,a rig";
+        let inside = "grip; locked,1.0000; 0.7000,,,,; 0.6,; 0.8,proxy,set from,a rig";
         assert!(told(&[inside], &[row("grip; locked", [5.0, 0.75])]).worse.is_empty());
         assert_eq!(told(&[inside], &[row("grip; locked", [1.0, 0.9])]).worse.len(), 1);
-        let decided = "grip,1.0000,0.9,1.1,\"2026-12-31, owner: it drives better\",1.2,1.4,proxy,a rig";
+        let decided = "grip,1.0000,0.9,1.1,\"2026-12-31, owner: it drives better\",1.2,1.4,proxy,set from,a rig";
         assert!(told(&[decided], &[row("grip", [0.95])]).worse.is_empty());
         assert_eq!(told(&[decided], &[row("grip", [0.8])]).broken.len(), 1);
     }
 
     #[test]
     fn a_decision_cannot_be_dropped_with_its_outcome() {
-        let gone = told(&["grip,1.0000,0.9,1.1,an owner,,,,", LOSS], &[row("other", [1.0])]);
+        let gone = told(&["grip,1.0000,0.9,1.1,an owner,,,,,", LOSS], &[row("other", [1.0])]);
         assert_eq!((gone.broken.len(), gone.moved.len()), (1, 3));
     }
 
     #[test]
     fn writing_keeps_what_was_written_by_hand() {
         let new = told(&[LOSS], &[row("loss", [1.25]), row("more", [2.0, 3.0])]).text;
-        assert_eq!(new, format!("{HEAD}\nloss,1.2500,,,,0.8,1.2,proxy,\"a rig, 1990\"\nmore,2.0000; 3.0000,,,,,,,\n"));
+        assert_eq!(
+            new,
+            format!(
+                "{HEAD}\nloss,1.2500,,,,0.8,1.2,proxy,tested against,\"a rig, 1990\"\nmore,2.0000; 3.0000,,,,,,,,\n"
+            )
+        );
         assert!(judge(&new, &[row("loss", [1.25]), row("more", [2.0, 3.0])]).moved.is_empty());
     }
 
     #[test]
     #[should_panic(expected = "a place for each value")]
     fn a_range_for_other_values_is_refused() {
-        told(&["grip,1.0000; 2.0000,,,,0.8,1.2,proxy,a rig"], &[]);
+        told(&["grip,1.0000; 2.0000,,,,0.8,1.2,proxy,set from,a rig"], &[]);
+    }
+
+    #[test]
+    #[should_panic(expected = "states its evidence, role")]
+    fn a_range_that_hides_whether_we_were_set_from_it_is_refused() {
+        told(&["grip,1.0000,,,,0.8,1.2,proxy,,a rig"], &[]);
     }
 }

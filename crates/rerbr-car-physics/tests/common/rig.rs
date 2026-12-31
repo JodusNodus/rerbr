@@ -133,7 +133,7 @@ impl Rig {
     }
 }
 
-fn highest(curve: impl Iterator<Item = [f32; 2]>) -> [f32; 2] {
+pub fn highest(curve: impl Iterator<Item = [f32; 2]>) -> [f32; 2] {
     curve.fold([0.0; 2], |most, point| if point[0] > most[0] { point } else { most })
 }
 

@@ -7,7 +7,7 @@ Where Physical's grip sits against published data, for every tyre on every groun
 2026-12-26): each combination at the middle of a believable range, or a bit above.
 
 - Our grip: one table a tyre, the `grip` of `data/tyres/*.json` ([SOURCES.md](../data/tyres/SOURCES.md) "Grip").
-- Ranges: `data/tyre-ranges.csv`, 238 rows over 119 combinations (tyre, material, `side` / `brake` / `locked`, low,
+- Ranges: `data/tyre-ranges.csv`, 242 rows over 121 combinations (tyre, material, `side` / `brake` / `locked`, low,
   likely, high, kind, basis). At one wheel: 4 kN, 60 km/h, a new tyre at its working temperature.
 - Check: `crates/rerbr-car-physics/tests/tyre_ranges.rs` runs each row through the real wheel and fails outside its
   range. The table, in seconds: `cargo test -p rerbr-car-physics --test all tyre_ranges -- --nocapture`.

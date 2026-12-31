@@ -6,8 +6,10 @@ use common::rig::{self, rig};
 use rbr_car_spec::car::{Car as SpecCar, Driveline, Source};
 use rbr_car_spec::Layout;
 use rerbr_car_physics::support::{limits, STEP};
-use rerbr_car_physics::{build_with, catalogue, BuildOptions};
+use rerbr_car_physics::{build_with, catalogue, BuildOptions, Car};
+use rerbr_car_tests::metrics::analyse_coast;
 use rerbr_car_tests::outcomes::{hold, row, yaw_gained, Row};
+use rerbr_car_tests::schedules::{run_straight, StraightMode};
 use rerbr_car_tests::{Kind, Road};
 use rerbr_tyre_model::catalogue::{by_name, of, types, Set};
 use rerbr_tyre_model::grip::Ground;
@@ -41,14 +43,24 @@ fn shape(name: &str, tag: u32) -> Vec<Row> {
     rig::shape(by_name(name).unwrap(), tag).into_iter().map(|(what, v)| row(format!("{name}: {what}"), v)).collect()
 }
 
-/// A car on the Pro tyres of `kind` on a flat road: what it does at its limits, and when its driver lifts off or brakes in
-/// a turn that asks for 70 % of its grip.
+/// The car on the Pro tyres of `kind`.
+fn build(spec: &SpecCar, surface: &str, kind: u32) -> Car {
+    let tyres = catalogue::boxes(&catalogue::sized(spec, kind, surface, None).expect("tyres"));
+    let variant = spec.variant_for(surface).map(str::to_owned);
+    build_with(spec, BuildOptions { tyres, variant, ..Default::default() }).expect("builds")
+}
+
+/// What holds a car back coasting from 60 km/h, over its weight, without the part that grows with the speed squared.
+fn rolling(spec: &SpecCar, surface: &str, kind: u32, tag: u32) -> f32 {
+    let mut car = build(spec, surface, kind);
+    let coast = run_straight(&mut car, &mut Road(tag), STEP, StraightMode::Coast { kmh: 60.0 }, 0.0);
+    analyse_coast(&coast, 60.0, 0.0).expect("a coast").crr_free as f32
+}
+
+/// A car on a flat road: what it does at its limits, and when its driver lifts off or brakes in a turn that asks for 70 %
+/// of its grip.
 fn car(name: &str, spec: &SpecCar, surface: &str, kind: u32, tag: u32) -> Vec<Row> {
-    let new = || {
-        let tyres = catalogue::boxes(&catalogue::sized(spec, kind, surface, None).expect("tyres"));
-        let variant = spec.variant_for(surface).map(str::to_owned);
-        build_with(spec, BuildOptions { tyres, variant, ..Default::default() }).expect("builds")
-    };
+    let new = || build(spec, surface, kind);
     let l = limits(new, &mut Road(tag));
     let turn = |kind| {
         let mut car = new();
@@ -102,12 +114,14 @@ fn measure() -> Vec<Row> {
         {
             runs.push(s.spawn(move || shape(own(set, kind), tag)));
         }
-        for (surface, kind, tag) in [("tarmac", 0, 37), ("gravel", 3, 49), ("snow", 6, 101)] {
-            runs.push(s.spawn({
-                let golf = &golf;
-                move || car("the Golf", golf, surface, kind, tag)
-            }));
+        let (golf, grounds) = (&golf, [("tarmac", 0, 37), ("gravel", 3, 49), ("snow", 6, 101)]);
+        for (surface, kind, tag) in grounds {
+            runs.push(s.spawn(move || car("the Golf", golf, surface, kind, tag)));
         }
+        runs.push(s.spawn(move || {
+            let held = grounds.map(|(surface, kind, tag)| rolling(golf, surface, kind, tag));
+            vec![row("the Golf rolling from 60 km/h on tarmac; gravel; snow: resistance over its weight", held)]
+        }));
         for (surface, kind, tag) in [("tarmac", 0, 37), ("gravel", 3, 49)] {
             runs.push(s.spawn({
                 let made = &made;

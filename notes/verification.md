@@ -106,16 +106,19 @@ A row with `low`, `high` and `decided` is a decision, the owner's or the evidenc
 ([decision register](physics-decisions.md#protected-outcomes)). Outside those bounds nothing is written: ask who decided it
 before changing them. A new decision that a number can state gets a row in `decisions()` there.
 
-A row with `real low` and `real high` has a range of the real thing, one place for each of its values, with its source and
-its evidence: `measured`, `proxy` (another tyre, car or engine), `inferred` or `simulation`
-([what they mean](physical-realism.md#evidence-kinds)). [Where we stand](physical-realism.md#against-the-real-thing) is
-written from them. A value outside its range is a known miss and may stand; one that goes further out fails and is not
+A row with `real low` and `real high` has a range of the real thing, one place for each of its values, with its source, its
+evidence, `measured`, `proxy` (another tyre, car or engine), `inferred` or `simulation`
+([what they mean](physical-realism.md#evidence-kinds)), and its role. `tested against`: none of our numbers was chosen on
+it. `set from`: one was, also where the choice was only informed by it, so being near it proves nothing. When in doubt it is
+`set from`, and a row turns to it the day a number is chosen on its evidence.
+[Where we stand](physical-realism.md#against-the-real-thing) is written from them. A value outside its range is a known miss and may stand; one that goes further out fails and is not
 written. When the loss is taken on purpose, that is a decision: state it in `low`, `high` and `decided`. A comparison with
 NGP is for finding a cause and is never such a range.
 
 The list stays worth reading by three rules:
 
-- A row is there for real evidence, a decision, or a fault we had. Nothing else.
+- A new row is there for real evidence, a decision, or a fault we had. The many rows with neither range nor decision only
+  show what a change does elsewhere; that they hold says nothing of how real they are, and the report counts them apart.
 - A range changes only with its source. `--since` scores both versions by today's ranges and names those that changed.
 - An investigation ends with a row or two here, and its script goes in the same change. A script stays only while its
   question is open, or when it replays real telemetry, which no row can (by hand, before a release).

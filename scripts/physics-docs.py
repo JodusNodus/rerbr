@@ -17,11 +17,19 @@ REGISTER = "notes/physics-decisions.md"
 REALITY = "notes/physical-realism.md"
 CHART = "docs/images/tyre-grip.svg"
 OUTCOMES = "data/physics-outcomes.csv"
+RANGES = "data/tyre-ranges.csv"
 VERSION = "crates/rbr-recording/src/physics.rs"
 START, END = "<!-- outcomes:start -->", "<!-- outcomes:end -->"
 
+# The material of each ground, Ground::reference in grip.rs.
+GROUNDS = {
+    "Tarmac dry": "37", "Tarmac damp": "38", "Tarmac wet": "39", "Gravel dry": "49", "Gravel wet": "51", "Dirt dry": "133",
+    "Dirt wet": "135", "Grass dry": "97", "Grass wet": "99", "Rough dry": "129", "Rough wet": "130", "OtherHard dry": "0",
+    "OtherHard wet": "157", "Snow": "101", "Ice": "116",
+}
+
 # The columns of rerbr_car_tests::outcomes::HEAD, which also checks them.
-Outcome = namedtuple("Outcome", "value low high decided real_low real_high evidence source")
+Outcome = namedtuple("Outcome", "value low high decided real_low real_high evidence role source")
 
 
 def read(path):
@@ -81,17 +89,40 @@ def span(low, high):
     return f"{low:g} to {high:g}"
 
 
+def by_ground(rows):
+    """The grips on each ground that data/tyre-ranges.csv holds; crates/rerbr-car-physics/tests/tyre_ranges.rs checks them."""
+    ranged = {(r["tyre"], r["material"]) for r in csv.DictReader(read(RANGES).splitlines())}
+
+    def of(name):
+        tyre, _, rest = name.partition(" on ")
+        return tyre, GROUNDS.get(rest.partition(":")[0])
+
+    return [name for name in rows if of(name) in ranged]
+
+
 def reality(rows):
-    inside, known = score(rows)
-    table = [f"{inside} of {known} readings lie in the real range; the others are bold.", "",
-             "| Outcome | Ours | Real | Evidence |", "| --- | --- | --- | --- |"]
-    for name, row in rows.items():
-        if row.source:
+    tables, count = [], {}
+    for role in ["tested against", "set from"]:
+        those = {name: row for name, row in rows.items() if row.role == role}
+        inside, known = score(those)
+        count[role] = f"{len(those)} (readings in the real range: {inside} of {known})"
+        tables += ["", f"**{role.capitalize()}**", "", "| Outcome | Ours | Real | Evidence |", "| --- | --- | --- | --- |"]
+        for name, row in those.items():
             readings = list(real(row))
             ours = "; ".join(f"**{v:.4g}**" if i is False else f"{v:.4g}" for v, _, _, i in readings)
             ranges = "; ".join(span(low, high) for _, low, high, _ in readings)
-            table.append(f"| {name} | {ours} | {ranges} | {row.evidence}: {row.source} |")
-    return between(REALITY, table)
+            tables.append(f"| {name} | {ours} | {ranges} | {row.evidence}: {row.source} |")
+    grips = by_ground(rows)
+    decided = [name for name, row in rows.items() if row.decided and not row.role]
+    rest = len(rows) - len(grips) - len(decided) - sum(bool(row.role) for row in rows.values())
+    return between(REALITY, [
+        "| What stands behind an outcome | Outcomes |", "| --- | --- |",
+        f"| Tested against evidence that set none of our numbers | {count['tested against']} |",
+        f"| Beside the evidence a number of ours was set from | {count['set from']} |",
+        f"| Grip by ground, inside [its range](../{RANGES}), which most of the levels were set from | {len(grips)} |",
+        f"| A decision alone | {len(decided)} |",
+        f"| Nothing: it only shows what a change does | {rest} |",
+        "", "A reading outside its range is bold.", *tables])
 
 
 def since(ref):
@@ -127,16 +158,15 @@ def version(source):
 
 
 def chart(rows):
-    # The material identifiers correspond to Ground::reference in grip.rs.
     medium, wet, gravel = "rally-tarmac-dry", "rally-tarmac-wet", "rally-gravel-hard"
     names = {medium: "Tarmac medium", wet: "Tarmac wet", gravel: "Gravel hard", "rally-snow": "Snow"}
     groups = [
-        ("Dry tarmac", "Tarmac dry", "37", [medium, wet, gravel]),
-        ("Wet tarmac", "Tarmac wet", "39", [medium, wet]),
-        ("Dry gravel", "Gravel dry", "49", [gravel, medium]),
-        ("Packed snow", "Snow", "101", ["rally-snow"]),
+        ("Dry tarmac", "Tarmac dry", [medium, wet, gravel]),
+        ("Wet tarmac", "Tarmac wet", [medium, wet]),
+        ("Dry gravel", "Gravel dry", [gravel, medium]),
+        ("Packed snow", "Snow", ["rally-snow"]),
     ]
-    bands = {(r["tyre"], r["material"]): r for r in csv.DictReader(read("data/tyre-ranges.csv").splitlines())
+    bands = {(r["tyre"], r["material"]): r for r in csv.DictReader(read(RANGES).splitlines())
              if r["metric"] == "side"}
 
     def x(v):
@@ -164,13 +194,13 @@ def chart(rows):
         svg.append(f'<text x="{x(v)}" y="119" text-anchor="middle">{v:.1f}</text>')
     svg.append('</g>')
     y = 159
-    for surface, ground, tag, tyres in groups:
+    for surface, ground, tyres in groups:
         svg.append(f'<path d="M30 {y-27}H930" stroke="#bccfd7"/>')
         svg.append(f'<text x="30" y="{y+6}" font-weight="bold">{surface}</text>')
         for tyre in tyres:
             key = f"{tyre} on {ground}: side; braking; driving; locked"
             peak = places(rows[key].value, 0)[0]
-            band = bands[tyre, tag]
+            band = bands[tyre, GROUNDS[ground]]
             low, high = map(float, (band["low"], band["high"]))
             if not 0 <= low <= peak <= high <= 1.6:
                 raise ValueError(f"check the chart scale and evidence range for {key}")
