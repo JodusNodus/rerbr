@@ -569,8 +569,8 @@ antenna (2.15 m ahead of the rear axle, fitted). Scripts and README: `~/rerbr-de
 | 0.1.58, 0.3 | 0.99 | 0.97 | 0.93 |
 
 - **Neither axle's peak height holds** ([below](#held-on-the-real-motion)). The real front here agrees with that check (1.14 at 5-7°, 1.15
-  at 7-9°), but ours was worked out from the car's side acceleration, which on 0.1.71 reads 0.05-0.08 under its tyres' own force (1.20 and 1.29 at 6
-  and 8° in the same samples).
+  at 7-9°), but ours was worked out from the car's side acceleration, which on 0.1.71 reads 0.05-0.08 under its tyres' own
+  force (1.20 and 1.29 at 6 and 8° in the same samples).
 - **Past the peak ours fell too early.** The real rear keeps more than 0.2 gives in all eight variants of the
   uncertain inputs and all six of slip source and scale (1-6 points; three of the six leave room for none). Changed in 0.1.58
   ([tyre-evidence.md](tyre-evidence.md#the-fall-past-the-side-peak)).
@@ -616,10 +616,10 @@ sideslip is not known). Coasting at steady yaw rate and slip, Physical 0.1.71:
   the steering at 15.1, so the steering's give counts as slip. All days, because the held-out ones have only 95 of the rear's 200
   corners at 5-7° and 16 of the 30 slides, and bins compare only over the same days. The check fails when a row moves away from the real
   car by more than 0.01, the slides' error half a point. A bin under 100 corners cannot fail it.
-- **The road's bank is not grip.** These tracks lean into their turns, by 1.5° in the middle (10/90 % of 839 places: -0.3 to 4.0; the accelerometer's
-  vertical reading alone gives 1.5° too), and the held car stands on a flat plane, where speed times yaw rate all counts as tyre force: 0.05-0.07 too much in these rows. So the real
-  car's whole side force over its load is the direction of the force its accelerometer feels, less the body's lean of 1.7° per g, zeroed on each
-  log's straights. That it can be trusted: between passes of 781 places at different speeds the reading grows by 1.030 (80 % range 1.028-1.033) of
+- **The road's bank is not grip.** These tracks lean into their turns, by 1.5° in the middle (10/90 % of 839 places: -0.3 to 4.0; the
+  accelerometer's vertical reading alone gives 1.5° too), and the held car stands on a flat plane, where speed times yaw rate all counts as
+  tyre force: 0.05-0.07 too much in these rows. So the real car's whole side force over its load is the direction of the force its
+  accelerometer feels, less the body's lean of 1.7° per g, zeroed on each log's straights. That it can be trusted: between passes of 781 places at different speeds the reading grows by 1.030 (80 % range 1.028-1.033) of
   the path's side acceleration, and the lean alone gives 1.030; left and right turns agree within 0.02; the bank of each place taken out
   instead, from the GPS's course, gives the rows within 0.025.
 - **What it can tell.** Our own free drive put in as the real car comes back within 0.01, on a flat road and on one leaning
@@ -633,8 +633,7 @@ sideslip is not known). Coasting at steady yaw rate and slip, Physical 0.1.71:
   such matter: the real axles level off nearly alike; ours part, because the rear carries less of the load transfer (the front 64 %,
   from the damper pots) and our tyre gains grip as its load falls.
 - **In the slides the front is wrong too.** Within 0.25 s of countersteering ours is 0.11 too strong at the front and 0.18 at the rear, and the
-  force error is 33 and 29 % (root mean square, as the yaw error). Near the limit it is 21 and 23 %. So
-  held, slides are 1.3 to 1.6 times as wrong as other fast turns; driving freely three times (47 against 15 %), the rest being nobody catching
+  force error is 33 and 29 % (root mean square, as the yaw error). Near the limit it is 21 and 23 %. So held, slides are 1.3 to 1.6 times as wrong as other fast turns; driving freely three times (47 against 15 %), the rest being nobody catching
   the car. Judged over the whole turns that hold them it would be 23 and 26 %, but only 14 % of that time is near countersteering. Part of the
   error is the method's (4-8 % with our own car as the real one) and part the logs' noise, not known how much. Sideslip is known in
   30 of the 115 slides.
