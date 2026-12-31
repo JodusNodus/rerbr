@@ -1,7 +1,7 @@
 """brake_test.py: locked wheels against threshold braking, one car on one stage, through the Rust autopilot.
 
   python3 -I -B harness/brake_test.py --rsf-stage 345 --rsf-car Ford_Fiesta_Rally2_ngp7 --from 27.78 --out DIR
-      [--physics ngp|experimental|experimental-brush] [--slip 0.1,0.15,0.2,0.3] [--abs 0.15] [--steps N]
+      [--physics ngp|physical|physical-classic] [--slip 0.1,0.15,0.2,0.3] [--abs 0.15] [--steps N]
       [--top-speed M/S]
       [--jobs N] [--stage NAME] [--clutch-out] [-- EXTRA rbr-standalone ARGS]
 

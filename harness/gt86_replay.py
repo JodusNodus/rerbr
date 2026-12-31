@@ -244,7 +244,7 @@ def calibrated(changes):
         "steering_lock": math.pi * 2.48, "rack_per_turn": .149 / 2.48,  # S Toyota ZN6 service manual
         "steering_ratio": 15.1,  # D from slow turns in earlier sessions, gt86_calibration.py
         "aero": FIXED["aero"] | {"downforce": {"front": -35., "rear": -65., "reference_speed": 27.78}},  # D Fuji pots
-        "engine": FIXED["engine"] | {"inlet_area": math.pi * .0325**2},  # S nominal 65 mm, see notes/part-throttle.md
+        "engine": FIXED["engine"] | {"inlet_area": math.pi * .0325**2},  # S nominal 65 mm, Toda Racing's FA20 sheet
         "brakes": FIXED["brakes"] | {"front_share": .76},  # G effective split in hard braking including rear pressure relief
         "tyre_rate": 230e3,  # G 255/40 R17 at 2 bar, estimated from similar tyres
         "cg_height": .43, "yaw_inertia": 2300.,  # G lowered track car, within the regression uncertainty

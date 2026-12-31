@@ -1,6 +1,6 @@
 //! Engine, clutch, gearbox and wheel spins: the engine through `rbr-engine`'s `Model` (the car's data - curve,
 //! inertia, idle, limit, braking, inlet and shift cut - built into [`rbr_engine::Params`] from the core in
-//! [`Driveline::build`]; the model itself is the library's, `curve` by default), a stick-slip friction
+//! [`Driveline::build`]; [`crate::BuildOptions`] picks the model, `realistic` by default), a stick-slip friction
 //! clutch (capacity from the pedal through the bite curve), the
 //! gear ratios and final drive, the differentials by kind (the
 //! core's `DiffKind`: open locks nothing; locked is rigid; a torque-biasing diff is a slipping clutch of
@@ -74,8 +74,8 @@ pub struct Driveline {
     pub fx: DriveFx,
 }
 
-/// What damaged parts do to the drive (`notes/physical-damage.md` phase 2), set by [`crate::Car::set_damage_effects`]. None
-/// as built: every field then leaves the drive as the core built it, to the bit.
+/// What damaged parts do to the drive, set by [`crate::Car::set_damage_effects`]. None as built: every field then leaves
+/// the drive as the core built it, to the bit.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DriveFx {
     /// A driveshaft is gone: its wheel is off the drive, its stub still in the differential (wheels `[LF, RF, LR, RR]`).

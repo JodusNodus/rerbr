@@ -211,8 +211,8 @@ pub const EFFICIENCY_AWD: f32 = 0.89;
 /// WING_DRAG × (Cl·A)²`, added to the body's drag area for a source whose drag is the body's alone (an NGP file's). Fitted
 /// on real cars: the 2017-21 World Rally Cars at full throttle on straights (WRC telemetry, 244 tarmac drives) have a drag
 /// area of 1.74 m² against their files' 0.81 m² with 3.54 m² of lift area, (1.74 - 0.808) / 3.54²; the same rule on the
-/// 2006 files gives 0.82 and 1.08 m² against the 2004 20 % WRC model's 0.85 (Dominy & Richardson, SAE 2004-01-3508)
-/// (`notes/tyre-evidence.md` "The experimental profiles' aero", `notes/engine-model.md`). The lift area is the file's
+/// 2006 files gives 0.82 and 1.08 m² against the 2004 20 % WRC model's 0.85 (Dominy & Richardson, SAE 2004-01-3508).
+/// `harness/rally_wot.py fit` reads the drag area and the wheel power off such drives. The lift area is the file's
 /// downforce at its reference speed over `0.5 ρ v²`, at this physics' air.
 pub const WING_DRAG: f32 = 0.074;
 /// The share of an NGP file's downforce the real cars have, both axles, the balance kept, inferred from telemetry:
@@ -222,9 +222,10 @@ pub const WING_DRAG: f32 = 0.074;
 /// devices' drag stays on the file's figure.
 pub const NGP_DOWNFORCE_LEVEL: f32 = 0.5;
 /// The loss from engine to road of a four-wheel-drive car, as a share of the engine's torque, where the source is an NGP
-/// file: the real 2017-21 World Rally Cars lose 17-20 % to the road from their sheets' 380 PS (the low end taken, user
-/// 2026-11-11; `notes/engine-model.md` "Wheel power"), where the files' `DriveTrainLoss_NGP` is 12 %. The efficiency is
-/// the file's or this, the lower; two-wheel-drive files keep theirs (8-10 %, no telemetry of one).
+/// file: the real 2017-21 World Rally Cars put 221-234 kW on the road (WRC telemetry, `harness/rally_wot.py fit`) of
+/// their sheets' 380 PS (280 kW), 17-20 % less, the low end taken by the owner, where the files' `DriveTrainLoss_NGP` is
+/// 12 %. The efficiency is the file's or this, the lower; two-wheel-drive files keep theirs (8-10 %, no telemetry of
+/// one).
 pub const AWD_LOSS: f32 = 0.17;
 
 /// Tread width, m, where a car's core states no tyre width. A guess: rally tyres have 0.14-0.185 m of tread on gravel

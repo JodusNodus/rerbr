@@ -1,5 +1,4 @@
-"""Summarise the part_load --csv and --sensitivity tables together. See notes/part-throttle.md.
-
+"""Summarise the tables of the part_load example's --csv and --sensitivity together.
     python3 -IB harness/part_load.py OUT/*.csv
 """
 import csv

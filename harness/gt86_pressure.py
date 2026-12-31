@@ -1,5 +1,8 @@
-"""Check the throttle and intake separately on the Fuji GT86 log. See notes/part-throttle.md.
+"""Check the throttle and intake separately on the Fuji GT86 log (`libxrk-toyota-86-fuji-2025`): the manifold's pressure
+from the measured plate, and from the pedal through our electronic race pedal table.
 
+The plate's nominal bore is 65 mm (Toda Racing's sheet on its FA20 throttle), swept by 3 mm either way. Neither the
+sensor's calibration nor the throttle fitted to that car is known.
     cargo build --release -p rerbr-car-physics --example part_load
     python3 harness/gt86_pressure.py [fuji_a_2248.csv]
 """

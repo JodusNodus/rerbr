@@ -1,5 +1,12 @@
 //! What the engine model makes of its four samples (`rbr_engine::samples`): how much a pedal gives, how it comes back
 //! after a lift, and its pressures, braking and heat beside road engines'.
+//!
+//! What the real ranges in `data/physics-outcomes.csv` leave out. EPA's maps (`rbr_engine::engine` lists the engines) are
+//! warm road engines at a fixed speed, up to 5000-5760 rpm. The Chevrolet's sheet of a motored engine is not used: it does
+//! not say where the throttle stood. Road turbos are the wrong yardstick at 100 kPa, where they phase their cams for
+//! economy and make 7.6-11.0 bar: a rally turbo there is a balance of a C3 R5's logged boost, the makers' torque and the
+//! filling, not a bench point. With little overlap EPA's own engines make 10.7-11.3 bar per bar. An engine without a fuel cut
+//! still burns some fuel on a shut pedal, so the 1978 sample stands beside a car on Webers, its driveline's drag included.
 use rbr_engine::class::Idle;
 use rbr_engine::engine::{step, Out, Spec, State, Step, RPM};
 use rbr_engine::gas::{AFR, LAMBDA, LHV};

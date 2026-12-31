@@ -2,8 +2,8 @@
 
 The cars are Stanford's Revs database's (`--logs`, by default the reference library's `revs-*`): a 1963 Corvette Grand Sport
 and a 1965 Ferrari 250 LM, weighed at each wheel, their steering measured at the wheel against the road wheels', their
-sideslip logged. Springs, CG height, tyres and suspension points are not published. What is found: notes/gt86-replay.md,
-"Two Revs cars". The replay runs with the catalogue's `classic-tarmac` tyre.
+sideslip logged. Springs, CG height, tyres and suspension points are not published. The replay runs with the catalogue's
+`classic-tarmac` tyre.
 
     cargo build --release -p rerbr-car-physics --example replay
     python3 harness/revs_replay.py                          # needs numpy and scipy

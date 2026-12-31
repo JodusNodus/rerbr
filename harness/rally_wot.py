@@ -12,7 +12,7 @@ lifts, sideslip, wheel slip, the pedal map.
 
 `pedal --model`: compare with one part_load --csv car at the observed rpm and throttle. Restrict the
 comparison to the interval between a drive's first and last sustained pulls to reduce road-section contamination.
-The original reference bins and full-file table stay the same. See notes/part-throttle.md.
+The reference bins and the full-file table stay the same.
 
 `fetch` asks the WRC's archive (webappsdata.wrc.com, the source of RallyDataJunkie's files) for the YEAR season's
 event whose name contains EVENT and writes every stage's merged telemetry to OUT_DIR as

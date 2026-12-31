@@ -1,4 +1,4 @@
-//! The engine's heat (ours, `notes/physical-damage.md` phase 3): the coolant and the oil as two lumped masses, the heat
+//! The engine's heat (ours): the coolant and the oil as two lumped masses, the heat
 //! the engine puts in, the radiator, the oil cooler and the body that take it out, and what the cooling parts' damage
 //! does to it: a leaking radiator, a stopped water pump, a leaking oil system. It gives the realistic engine its oil
 //! temperature (`rbr_engine::Inputs::engine_temperature`), a derate and a friction torque, and says when the engine is
@@ -50,8 +50,8 @@ pub const HEAT_SHARE: f32 = 0.27;
 /// speed would be about a quarter of it.
 const OIL_SHARE: f32 = 0.10;
 /// A fuel-cut engine drags the car and heats itself: this share of the braking power it absorbs warms the coolant and
-/// oil, the rest leaves with the air it pumps. A guess: on road engines with the fuel cut, friction is 0.3 to 0.5 of
-/// the closed pedal's drag at 2000 rpm and about 0.6 from 4000 (`engine-model.md`, "Against measured engines").
+/// oil, the rest leaves with the air it pumps. A guess: on EPA's road engines with the fuel cut (`rbr_engine::engine`
+/// lists them), friction is 0.3 to 0.5 of the closed pedal's drag at 2000 rpm and about 0.6 from 4000.
 const MOTORED_SHARE: f32 = 0.5;
 /// The brake efficiency a model with no fuel flow is taken to have, to get the fuel's power from the engine's. A guess
 /// for a rich, restricted rally engine: a 1.6 L road turbo has 34 % at middle load and 32 % near full

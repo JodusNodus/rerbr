@@ -1,5 +1,9 @@
 //! Aerodynamics from the core's `Aero`: drag from the drag area, downforce at the axles from the stated
 //! forces at their reference speed (growing with its square), both with the air's density ([`crate::air`]).
+//!
+//! Neither follows the body's yaw, pitch or height. A 20 % model of a World Rally Car loses front downforce with yaw,
+//! which is worth 0.3-0.4 s on a 2 km stage (`dominy-richardson-2004`). Its drag area is about 0.85 m², its lift area
+//! about -0.75, its centre of pressure 30 % of the wheelbase from the front.
 
 use crate::air::STATED_DENSITY;
 use crate::defaults;
@@ -27,6 +31,8 @@ impl Aero {
     }
 
     pub fn build(spec: &rbr_car_spec::car::Car) -> Aero {
+        // Where the core states no drag, a guess: hatchbacks and saloons coasting down have 0.62-0.70 m² (Fiesta, Focus),
+        // the Lancer Evolution 0.71-0.74 and the Impreza 0.72-0.84 (`epa-2012-test-car-list-road-load`).
         let mut cd_a = spec.aero.cd_a().map(|v| v as f32).unwrap_or(0.65);
         let (mut front, mut rear, reference) = match &spec.aero.downforce {
             Some(df) => (df.front as f32, df.rear as f32, df.reference_speed as f32),
