@@ -69,7 +69,7 @@ impl ReplayTrace {
             Some(_) => live.game().time_card(),
             None => rbr_physics::step::read::time_keeper(runner).card,
         };
-        // Typed reads (contract item 1), bit-identical to the frame-bytes parse they replace.
+        // Typed reads, bit-identical to the frame-bytes parse they replace.
         let (pose, gear, parameter, wheels) = match physical {
             Some(car) => {
                 // The HUD's gear words: 0 reverse, 1 neutral, 2 first.

@@ -1268,7 +1268,7 @@ fn telemetry_packets_follow_the_frames_they_are_sent_after() {
     });
 }
 
-/// Contract item 1: the typed pose reads equal the answer's body at every frame of a booted drive (the autopilot's own
+/// The typed pose reads equal the answer's body at every frame of a booted drive (the autopilot's own
 /// Sense reads them now). Bit for bit, in the bits.
 #[test]
 fn typed_pose_reads_match_the_answer_s_body_at_every_frame() {
@@ -1342,7 +1342,7 @@ fn presentation_records_match_the_lowered_image_at_every_frame() {
     });
 }
 
-/// Contract item 2: the ground query hits where the wheel probe's centre ray hit, over a booted drive's wheel
+/// The ground query hits where the wheel probe's centre ray hit, over a booted drive's wheel
 /// probes. The probe's centre block (wheel `+0xc20`, its record at `+0x10`) is compared where it holds a hit;
 /// the centre ray's start and end are its held copies (`+0xdb0`/`+0xdc0`). On this drive the query agrees at
 /// every probe hit (point, tags and blend).
@@ -1721,7 +1721,7 @@ fn the_ngp_car_reset_repeats_a_fresh_drive() {
     });
 }
 
-/// Contract item 4: NGP's car behind `CarPhysics` steps bit-identically to the direct `Playback` path (identical
+/// NGP's car behind `CarPhysics` steps bit-identically to the direct `Playback` path (identical
 /// frame bytes every step), refuses a foreign `dt` and an unimplemented `place`.
 #[test]
 fn the_ngp_car_wrapper_steps_identically_to_the_direct_path() {
@@ -1924,7 +1924,7 @@ fn physical_telemetry_packets_carry_the_cars_own_state() {
     });
 }
 
-/// `--live --physics physical` (`notes/physical-live-plan.md`): our physical car steps in place of NGP's on RSF 504
+/// `--live --physics physical`: our physical car steps in place of NGP's on RSF 504
 /// (tarmac), placed and settled at the start where the boot put NGP's car; the frame's car and wheels are its pose,
 /// the HUD its drive; it drives off under the payloads, and its wheel force centres the wheel in a steady left turn
 /// (a positive torque, steering right; the viewer negates it as it does NGP's). Prints the wheel centres against the
@@ -1982,9 +1982,8 @@ fn the_physical_car_drives_live_in_place_of_ngp_s() {
         // The drive: idle, first gear, full throttle along the start, then a steady left turn on part throttle.
         // Returns the distance, the speed, the mean force and the mean lateral acceleration (speed times yaw rate)
         // over the turn's last two thirds of a second. The straight throws a 100 kg prop standing on the road 20 m on
-        // (handle 40677, `notes/physical-car.md` "Props"); the turn ends after 0.9 s: held longer (from about 1.05 s, on
-        // tyres that start at 35 °C) it leaves the road and meets the stage's scenery (the body's contacts, "Body
-        // contacts"), where it slows under the speed the call for help needs.
+        // (handle 40677); the turn ends after 0.9 s: held longer (from about 1.05 s, on tyres that start at 35 °C) it
+        // leaves the road and meets the stage's scenery, where it slows under the speed the call for help needs.
         const STEPS: usize = 4650;
         fn drive(live: &mut Live, start: [f32; 3], yaw_rate: impl Fn(&Live) -> f32) -> (f32, f32, f32, f32) {
             let go = QuantizedControl { throttle: 255, ..QuantizedControl::default() };
@@ -2027,7 +2026,7 @@ fn the_physical_car_drives_live_in_place_of_ngp_s() {
         assert!(ours.0 > 20.0, "the car moved {} m", ours.0);
         assert!(car.driveline.gear >= 2 && car.speed > 1.0, "{car:?}");
         // Left (positive yaw rate) and a positive torque, steering right: the wheel is pulled back to the centre.
-        // NGP's force in left turns has the same sign (the autopilot's traces on RSF 504, `notes/physical-car.md`).
+        // NGP's force in left turns has the same sign (the autopilot's traces on RSF 504).
         assert!(ours.3 > 0.0 && ours.2 > 0.0, "a left turn's force centres the wheel: {ours:?}");
         // The straight's prop (handle 40677, 100 kg) and the picture's scenery.
         let thrown = live.physical().unwrap().prop_poses();
@@ -2776,7 +2775,7 @@ fn ngp_s_car_drives_through_the_water_of_the_long_school_stage() {
 }
 
 /// Every lesson (0-16) on the physical car, on the Fiesta Rally2 pack and on the Golf spec car: one line each of how
-/// the drive ended (`notes/physical-car.md` "School sweep"). The pilot is no lesson driver, so a lesson may fail on its
+/// the drive ended. The pilot is no lesson driver, so a lesson may fail on its
 /// time or line; what must hold is that it ends by the school's own rules, never by the physical drive stopping.
 /// `RBR_SWEEP_LESSONS` (comma-separated) narrows it, `RBR_SWEEP_NGP=1` runs the same pilot on NGP's car in the same
 /// harness (the Fiesta pack), `RBR_SWEEP_STEPS` sets the step cap (default 150 000, as `scripts/school-sweep.sh`).
@@ -2885,7 +2884,7 @@ fn drive_stage_on(live: &mut Live, to: u32, mut done: impl FnMut(&Live) -> bool)
     to
 }
 
-/// A championship stage on the physical car, the rally's files in and out (milestone step 6): the stage runs in flow mode 3
+/// A championship stage on the physical car, the rally's files in and out: the stage runs in flow mode 3
 /// (the start waits for the confirm), a crash puts parts in its damage state, the stage's end writes the result
 /// (`--result-out`) and the carried words (`--damage-out`), the next stage starts from them (`--damage-in`: the
 /// damaged part's effect acts, the carried words are the car's own at the start), a service park's repairs of those

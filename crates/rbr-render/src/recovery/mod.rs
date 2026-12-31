@@ -1,6 +1,6 @@
-//! The outside assistance as the player sees it (ours, `notes/renderer.md` "Recovery"): the picture fades out on the
-//! call, people put the car back on its wheels, or push it on when it still stands on them, and the player sits in it
-//! again before its controls come back.
+//! The outside assistance as the player sees it (ours): the picture fades out on the call, people put the car back on
+//! its wheels, or push it on when it still stands on them, and the player sits in it again before its controls come
+//! back.
 //!
 //! Presentation only. The physics places the car half a second after the call and holds its controls for 4 s
 //! (`rbr_standalone::physics::rescue`, NGP's words); the scene plays in that time ([`END`]) and ends with the car drawn

@@ -76,8 +76,8 @@ const PREMOVE_PART: &str = "pc_e_premove";
 /// read into a damage object and freed) and `d_` (`rbr-recomp/notes/formats/sgc.md`, section 9).
 const UNBUILT_PREFIXES: [&str; 2] = ["k_", "d_"];
 /// Name prefix of the interior set. The loader keeps its shaders in their own lists, and `CHH_Car::Render` draws
-/// either the interior lists (mode 0, the in-car views) or the exterior ones (`rbr-recomp/notes/formats/sgc.md`, section 9).
-/// [`load`] reads the exterior set or the interior one, for the viewer's cockpit view.
+/// either the interior lists (mode 0, the in-car views) or the exterior ones (`rbr-recomp/notes/formats/sgc.md`,
+/// section 9). [`load`] reads the exterior set or the interior one, for the viewer's cockpit view.
 const INTERIOR_PREFIX: &str = "i_";
 /// The crew some RSF models hold as an interior part (the Fiesta Rally2, the i20 Rally2 and the i20 WRC 2020 and 2021,
 /// of the installed models): a static driver and co-driver, helmets and all, which the game draws with the rest of the
@@ -1043,8 +1043,8 @@ fn entry(data: &Data, name: &str) -> Result<cars::CarEntry, Error> {
 
 /// Why the mesh `name` is not drawn, or the part section it is drawn with.
 /// Ours: an interior panel of a detachable part that the game leaves undented (no morph target: COROLLA's `i_door_l`
-/// and `i_door_r`, `rbr-recomp/notes/car-damage-visuals.md` section 6) dents with its exterior twin, each vertex as the nearest
-/// vertex of the twin's largest damageable mesh. Both sets must be at the same placement.
+/// and `i_door_r`, `rbr-recomp/notes/car-damage-visuals.md` section 6) dents with its exterior twin, each vertex as the
+/// nearest vertex of the twin's largest damageable mesh. Both sets must be at the same placement.
 pub fn follow_dents(interior: &[Mesh], interior_damage: &mut [MeshDamage], exterior: &[Mesh], damage: &[MeshDamage]) {
     for (mesh, effect) in interior.iter().zip(interior_damage) {
         let Some(part) = effect.detach.filter(|_| effect.dents.is_none() && effect.crack.is_none()) else {

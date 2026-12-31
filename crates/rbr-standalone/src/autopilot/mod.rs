@@ -229,7 +229,7 @@ impl std::str::FromStr for Aim {
 }
 
 /// Heavy props (ours): the collision meshes of kinds 2 (concrete block, `PIG`, 4000 kg), 8 (`LOG_POLE`) and 10
-/// (`WOODEN_FENCE_POLE`, both 1000 kg; rbr-recomp `notes/interactive-scenery.md` 1c, 3.2), and the static (`static_flag
+/// (`WOODEN_FENCE_POLE`, both 1000 kg; `rbr-recomp/notes/interactive-scenery.md` 1c, 3.2), and the static (`static_flag
 /// == 1`, one collision id shared across placements) meshes of kinds 0 and 3, the baked solid stage geometry. The
 /// controller steers around those near the driveline, at most `DODGE_TOP` m/s: RSF 468's driveline runs through a
 /// chicane of 1000 kg boxes at 711-738 m, and the car hit the first at 22 m/s and rolled; the school playground's
@@ -460,7 +460,7 @@ pub struct StageSample {
     pub off: f32,
 }
 
-/// What a drive's controller reads after a step: a car behind the world–car contract (slice 4: the same
+/// What a drive's controller reads after a step: a car behind the world–car contract (the same
 /// [`Sense`] for NGP's car through `NgpRef` and for our physical car, so the controller drives either through
 /// `pose`/`wheels`/`drive`/`steering`/`body` and the world's progress, never through NGP's image). The two
 /// facts the contract does not name ride along per car: the progress parameter (NGP's +0x17c, the physical
@@ -838,8 +838,8 @@ const ABS_LIFT: f32 = 0.2;
 /// The per-wheel ABS's law, a two-threshold pressure modulator as a simple ABS valve block runs it: each step, a
 /// wheel whose slip ratio is over `target + ABS_BAND` has its pressure dumped at `ABS_DUMP` (scale per s), one under
 /// `target - ABS_BAND` has it reapplied at `ABS_APPLY`, and in between it holds. Dumping faster than reapplying, as
-/// real ABS does, cycles each wheel about the target (measured cycle rates in `notes/physical-realism.md`, "A per-wheel ABS
-/// in the brake test"; a real ABS cycles at ~5-15 Hz). Each step reads the slip after the step before.
+/// real ABS does, cycles each wheel about the target (a real ABS cycles at ~5-15 Hz). Each step reads the slip after
+/// the step before.
 const ABS_BAND: f32 = 0.02;
 const ABS_DUMP: f32 = 20.0;
 const ABS_APPLY: f32 = 5.0;

@@ -1,6 +1,7 @@
-//! The in-car glass (`rbr-recomp/notes/particles.md`, "In-car glass effects"; replaces 1.02's `NParticleSystem2D`): rain and snow
-//! on the windscreen by weather and speed, bugs in the dry, and the wipers sweeping them off. Drawn on the car's
-//! windscreen (`i_window_f`) in the in-car views; the wiper meshes (`i_wiper_l`, `i_wiper_r`) turn on their pivots.
+//! The in-car glass (`rbr-recomp/notes/particles.md`, "In-car glass effects"; replaces 1.02's `NParticleSystem2D`):
+//! rain and snow on the windscreen by weather and speed, bugs in the dry, and the wipers sweeping them off. Drawn on
+//! the car's windscreen (`i_window_f`) in the in-car views; the wiper meshes (`i_wiper_l`, `i_wiper_r`) turn on their
+//! pivots.
 //!
 //! The exterior wipers (`e_wiper_l`, `e_wiper_r`) turn in step with them on the exterior windscreen (`e_window_f`), by
 //! the same rule, in the outside views, and the glass's drops, film and dirt are drawn there too (ours: on `e_window_f`

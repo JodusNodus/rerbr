@@ -12,7 +12,7 @@ profile reads the player's NGP 7.4.778 tables from `NGP.dll` and physics data fr
 The NGP simulation matches recordings of the original bit for bit
 ([what "done" means](../notes/verification.md#done-means)). Gameplay began as the original's and
 differs where [gameplay.md](../notes/gameplay.md) says so. ReRBR's own
-[physical car](../notes/physical-car.md) is in preview. The renderer, sound, HUD, cameras and launcher are
+[physical car](physical-reference.md) is in preview. The renderer, sound, HUD, cameras and launcher are
 ours. What is out of scope is among the [decisions](../notes/status.md#decisions).
 
 ## Set up

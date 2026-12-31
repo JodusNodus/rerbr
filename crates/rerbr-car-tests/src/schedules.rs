@@ -244,7 +244,7 @@ impl Straight {
     }
 
     /// The heading hold's payload steering (positive right): the start heading against the nose's
-    /// drift and the yaw rate, as `support::hold_straight` (slice 2) does for the physical car.
+    /// drift and the yaw rate, as `support::hold_straight` does for the physical car.
     fn hold_steer(&mut self, car: &dyn CarPhysics) -> f32 {
         let pose = cg_pose(car);
         let f = pose.forward();

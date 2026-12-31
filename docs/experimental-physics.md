@@ -272,8 +272,6 @@ throttle is much the same. [How we checked the transition](../harness/tyre_wet.p
 | 0.1.50 | The back of a ground triangle can no longer pull the car into the road. |
 | 0.1.49 | Studded tyres gained grip on packed snow after the Sweden comparison. |
 
-[Earlier physics changes](../notes/physical-car.md#records-milestone-step-3)
-
 ## Times, replays and setups
 
 NGP, Physical Pro and Physical Classic have separate times, records, ghosts and championships.

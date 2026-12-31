@@ -4,33 +4,31 @@
 [Decisions and limits](../notes/physics-decisions.md) · [Evidence by subsystem](../notes/physical-realism.md) ·
 [What each number rests on](../notes/physics-numbers.md) · [NGP step](../notes/physics.md#step)
 
-Use this page for the path from an input to a force and the test that can catch a regression.
-The [design history](../notes/physical-car.md) and [validation notebook](../notes/physical-car-validation.md)
-contain earlier implementations. A result there belongs to the revision and test conditions beside it.
+Use this page for the path from an input to a force, how the game drives the car, and the test that can
+catch a regression.
 
 ## From file to wheel
 
-1. A [car spec](cars.md) supplies a physical core, a surface variant and a default setup. Physical
-   applies the player's JSON setup over that base. An NGP import can supply values and provenance.
-   The solver reads the core alone. See [setup resolution](../notes/physical-car.md#setups-phys-setups-spec-format-phys-spec-setup-files)
-   and the [construction code](../crates/rerbr-car-physics/src/build.rs).
-2. The [catalogue](../crates/rerbr-tyre-model/src/catalogue.rs) maps a set and kind to a tyre.
-   The [car adapter](../crates/rerbr-car-physics/src/catalogue.rs) fits the car's dimensions and
-   pressure. [Type files](../data/tyres) hold the calibration. [Sources](../data/tyres/SOURCES.md)
-   separate measured inputs, derived numbers and guesses. A missing car value may select a
-   [documented fallback](../crates/rerbr-car-physics/src/defaults.rs).
-3. The [world contract](../crates/rerbr-car-contract/src/lib.rs) supplies controls and ground queries.
-   In the solver, the ISO car axes point forward, left and up. The contract body axes
-   point left, back and up. [Axis conversion](../crates/rerbr-car-physics/src/support.rs) matters for steering and telemetry. Positive steering input turns right. Forces
-   are in N, torques in N·m, distances in m, speeds in m/s and angular rates in rad/s.
-   The tyre adapter converts spec pressure from Pa to kPa. Tread temperatures are in °C.
+1. A [car spec](cars.md#carjson) states a physical core, its surface variants and a default setup for each. The
+   player's [setup](#setups) goes over that base. An installed NGP pack becomes a spec through its
+   [importer](../crates/rbr-ngp-car/src/lib.rs). The solver reads the core alone. See the [construction
+   code](../crates/rerbr-car-physics/src/build.rs).
+2. The [catalogue](../crates/rerbr-tyre-model/src/catalogue.rs) maps a set and kind to a tyre. The [car
+   adapter](../crates/rerbr-car-physics/src/catalogue.rs) fits the car's dimensions and pressure. [Type
+   files](../data/tyres) hold the calibration. [Sources](../data/tyres/SOURCES.md) separate measured inputs, derived
+   numbers and guesses. A missing car value may select a [documented
+   fallback](../crates/rerbr-car-physics/src/defaults.rs).
+3. The car meets the game through the [contract](#the-contract). In the solver, the ISO car axes point forward, left
+   and up. The contract body axes point left, back and up. [Axis
+   conversion](../crates/rerbr-car-physics/src/support.rs) matters for steering and telemetry. Positive steering input
+   turns right. Forces are in N, torques in N·m, distances in m, speeds in m/s and angular rates in rad/s. The tyre
+   adapter converts spec pressure from Pa to kPa. Tread temperatures are in °C.
 
 ## One step
 
-[Live integration](../crates/rbr-standalone/src/physics/physical/car.rs) calls the car once per
-game step. The game can run at 1/720 s. The [pad and autopilot step](../crates/rerbr-car-physics/src/support.rs)
-is 0.007 s. Record the actual time step when comparing runs. The order below follows
-[`Car::advance`](../crates/rerbr-car-physics/src/car/step.rs).
+The game calls the car [once per step](#a-game-step) of 1/720 s. The [pad and autopilot
+step](../crates/rerbr-car-physics/src/support.rs) is 0.007 s. Record the actual time step when comparing runs. The
+order below follows [`Car::advance`](../crates/rerbr-car-physics/src/car/step.rs).
 
 | Order | What changes | Read or test |
 | --- | --- | --- |
@@ -38,7 +36,125 @@ is 0.007 s. Record the actual time step when comparing runs. The order below fol
 | 2 | Find ground and obstacles. Advance the hubs in four substeps, then evaluate geometry and loads at the new travel. | [Hubs](../crates/rerbr-car-physics/src/car.rs), [obstacles](../crates/rerbr-car-physics/src/obstacle.rs), [ride tests](../crates/rerbr-car-physics/tests/validation_ride.rs) |
 | 3 | Resolve each tyre's contact velocity, spin and load into forces and moments. | [Wheel](../crates/rerbr-tyre-model/src/wheel.rs), [tyre tests](../crates/rerbr-car-physics/tests/validation_tyre.rs) |
 | 4 | Solve the driveline, brakes and wheel spins with those forces. Include the wheels' reaction torque this step. | [Solve](../crates/rerbr-car-physics/src/driveline/state/solve.rs), [angular momentum](../crates/rerbr-car-physics/tests/wheel_momentum.rs) |
-| 5 | Sum body loads and moments, then advance the body. The game also resolves contacts and applies damage through its adapter. | [Conservation](../crates/rerbr-car-physics/tests/validation_conservation.rs), [contacts](../crates/rbr-standalone/src/physics/contacts.rs), [damage](../crates/rbr-standalone/src/physics/physical/damage.rs) |
+| 5 | Sum body loads and moments, then advance the body. [Contacts and damage](#a-game-step) follow outside the car. | [Conservation](../crates/rerbr-car-physics/tests/validation_conservation.rs) |
+
+## In the game
+
+### Crates and what they may use
+
+| Crate | Job in Physical |
+| --- | --- |
+| `rerbr-car-contract` | The plain values and the two traits a car and a world meet in |
+| `rerbr-car-physics` | The car on its four corners, built from the spec's core |
+| `rerbr-tyre-model`, `rbr-engine` | The tyre and the engine, each over its own inputs |
+| `rerbr-contacts` | The body and the wheels against triangles and hulls, and the movable props |
+| `rerbr-car-damage` | The damage state and what an impact does to it |
+| `rbr-world` | The stage: ground, materials, water, bumps, walls and scenery, behind the contract |
+| `rbr-ngp-car` | An NGP pack as a car spec, once at load |
+| `rbr-standalone`, in `src/physics` | Joins them and answers the game |
+
+[`rust-check.sh`](../scripts/rust-check.sh) fails a merge that breaks one of these:
+
+- The contract, the tyre model, the car, the contacts and the car tests never depend on `rbr-physics`, NGP's port,
+  directly or through another crate.
+- The code that joins them (`physics/physical/`, `physics/contacts.rs`, `physics/world_boot.rs`,
+  `autopilot/physical.rs`) names neither `rbr-physics` nor a crate built on it. `rbr-ngp-car` is the exception.
+- `rerbr-car-physics` never reads a spec's `namespaces`, where values for other simulators stand.
+
+One file escapes the check. [`walls.rs`](../crates/rbr-standalone/src/physics/walls.rs), which Physical steps, takes
+the brake walls' impulse from `rbr-physics`.
+
+### The contract
+
+[`CarPhysics`](../crates/rerbr-car-contract/src/traits.rs) is what the game steps and reads. `WorldQuery` is what the
+car asks the world. Values are plain and SI, in the game's frame: z up, the car drives along its body's −Y. A
+`CarPose` is at the body's origin, which is not the centre of gravity. The game, the HUD and the timing read the pose
+at the centre of gravity (`Physical::pose`).
+
+The world names what the ground is made of, how wet it is and how deep it lies. How much a tyre grips there is its
+own [grip table](../crates/rerbr-tyre-model/src/grip.rs). A material's static friction only tells grounds of one kind
+apart: it scales the table's row.
+
+### The stage under the car
+
+The stage boots alone, without NGP's car or its physics files. Materials, gravity and the solids' masses come from
+[generated tables](../crates/rbr-formats/src/world_tables.rs), written by `scripts/gen-world-tables.py`. Only an NGP
+car in one of the game's own slots needs a file of NGP's: its spec is read from the player's `physics.rbz` at load. A
+slot that holds the stock 1.02 car states no engine and is refused.
+
+### A game step
+
+[`PhysicalStep`](../crates/rbr-standalone/src/physics/physical/game.rs) runs these in order, 720 times a second:
+
+1. Take the player's control. In the countdown a car without throttle stands on its brakes. An outside assistance
+   holds the control neutral on the handbrake.
+2. Work the [driver aids](../crates/rerbr-car-physics/src/aids.rs) the player has on, the clutch help and the
+   automatic gears. They change the control and nothing inside the car. The car tests leave them off. The autopilot
+   drives with the clutch help, because it cannot restart a stalled engine.
+3. Find what stands against each wheel beside its ground, then [step the car](#one-step).
+4. Find and resolve the [body's contacts](#contacts-and-props) and step the props.
+5. Give the impacts and the wheels' loads to the [damage](../crates/rbr-standalone/src/physics/physical/damage.rs),
+   and what it broke back to the car.
+6. Apply the stage's [brake walls](../crates/rbr-standalone/src/physics/walls.rs), the invisible bounds: they
+   take away the speed into the wall. The rule and its numbers are NGP's.
+7. Update the progress along the drive line, and place the car there when an [outside
+   assistance](../crates/rbr-standalone/src/physics/rescue.rs) runs out.
+
+The race flow, school, circuits and championship run the same code on either physics. They follow the car through the
+step's `StepSample`. A lesson's verdict also reads its damage, and a rally stage's result its damage and tyre wear.
+
+### Contacts and props
+
+The body is the convex hull of the model's collision mesh `c_e_body`, or a box guessed from the spec for a car without
+a model. [`rerbr-contacts`](../crates/rerbr-contacts/src/lib.rs) finds where it meets the ground's faces, the fixed
+scenery and the props, and answers with impulses the car takes through `apply_impulse`. Friction comes from the
+material under each contact. The push is no larger than the structure there can carry as it crushes. Overlap is worked
+off on the pose, so it adds no speed.
+
+Cones, posts and logs are bodies of their own with the stage's masses. They sleep until something reaches them, and
+one solve handles them together with the car. Fence cloth does not push the car, as in the original. There is
+no contact between cars.
+
+`cargo test -p rerbr-contacts` checks hits against finely stepped ones. In `rbr-standalone`, `contact_runs` and the
+ignored `crash_runs` drive the car into the objects of installed RSF stages, and the ignored `roll_runs` tips it over
+on made ground.
+
+### Setups
+
+A setup is JSON: a surface variant and values by their path in the spec's core
+([`rbr_car_spec::car::Setup`](../crates/rbr-car-spec/src/car.rs)). It goes over the car's default for that surface. A
+path or a variant the car does not have is an error. Changed suspension links move the rest position with them. The
+setup page takes each value's range from the spec's own `setup` table, then from an import's. Nothing converts NGP's
+`.lsp` setups into these or back.
+
+### Records and versions
+
+[`PHYSICAL_VERSION`](../crates/rbr-recording/src/physics.rs) goes up with every change that moves the car. Times,
+ghosts and seasons are kept per major.minor line and per tyre set. A replay is the inputs stepped again, so it needs
+the exact version. It stops at the first frame that differs.
+
+A drive steps to the same bits on every system: maths comes from the `libm` crate, turns from `DQuat`. The
+[rules](development.md#rules) say how, `same_everywhere` checks the source and `scripts/same-drive.sh` the drives.
+
+### Force feedback
+
+The wheel gets the front tyres' torque about each wheel's own steering line (`Car::steering`). It goes through one
+level for all cars, the car's sensitivity and NGP's curve, which the wheel thread [inverts to a straight
+line](../crates/rbr-input/src/ffb.rs). Nothing else is added: [no texture, no drive-shaft
+torque](../notes/physics-decisions.md#force-feedback). It reads the car and changes nothing in it. The player's side
+is [force-feedback.md](force-feedback.md).
+
+The kingpin's inclination turns into caster as the wheels steer. The outside wheel, which carries most of the side
+force, loses trail by it. So a car with little caster can go light or pull the wrong way near full lock. That is
+geometry, not a wrong sign.
+
+### Measuring
+
+| For | Run |
+| --- | --- |
+| Pad manoeuvres of Physical beside NGP | `rbr-standalone --car-tests` ([options](../crates/rbr-standalone/src/car_tests.rs)). They run the `curve` engine unless `--ct-engine realistic` asks for the one players drive |
+| The wheel's torque, beside NGP's | `--car-tests --ct-tests ffb`, read by `scripts/ffb-compare.py` |
+| A stage without a player | `--autopilot` with `--physics physical`. `RERBR_DRIVE_HZ=720` takes the game's step and `RERBR_TRACE_WHEELS=1` writes each front wheel's load, forces and slip, and the parts of the wheel's torque |
 
 ## Tyre and road
 

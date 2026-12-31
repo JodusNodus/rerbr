@@ -1,10 +1,9 @@
-//! `--car-tests --ct-tests ffb` (measurement tooling, `notes/physical-car.md` "Force feedback, three physics"): the
-//! wheel force of each pack car under NGP and our physical car on the same pad schedules.
-//! One CSV per car, physics and schedule in `OUT/ffb/`, one row per step: the control, the torque before NGP's curve
-//! (NGP's own filtered torque, or ours from `Car::steering`), the same torque rebuilt from the front tyres as the
-//! viewer's "from the tyres" model reads it (`crate::ngp_ffb::Levers`, NGP's cars only), the force through NGP's
-//! curve at the car's sensitivity, and the state they answer (speed, lateral g, yaw rate, front slip angles and
-//! loads). Nothing here steps or writes the physics differently from the other closeness tests.
+//! `--car-tests --ct-tests ffb` (measurement tooling): the wheel force of each pack car under NGP and our physical car
+//! on the same pad schedules. One CSV per car, physics and schedule in `OUT/ffb/`, one row per step: the control, the
+//! torque before NGP's curve (NGP's own filtered torque, or ours from `Car::steering`), the same torque rebuilt from
+//! the front tyres as the viewer's "from the tyres" model reads it (`crate::ngp_ffb::Levers`, NGP's cars only), the
+//! force through NGP's curve at the car's sensitivity, and the state they answer (speed, lateral g, yaw rate, front
+//! slip angles and loads). Nothing here steps or writes the physics differently from the other closeness tests.
 //!
 //! The road's texture (`--ffb-surface`) is not in the physical car's force here: it is the force the car gives.
 

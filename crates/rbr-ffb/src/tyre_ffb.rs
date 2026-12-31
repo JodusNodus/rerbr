@@ -7,11 +7,10 @@
 pub const SUGGESTED_TRAIL: f32 = 0.025;
 
 /// Our physical car's steering torque from its front tyres (`--physics physical`, the only force feedback that car
-/// has; `notes/physical-car.md` decision 9): the car's own read, `SteerRead`'s column torque,
-/// each front tyre's force and aligning moment about that wheel's steering line (its trail, scrub radius and the
-/// caster/KPI lever of its load come from the car's geometry; the tyre's parts fade below 1 m/s of contact speed),
-/// times the `scale` that puts it in the curve's units. Positive turns the wheel right, so a left turn's torque is
-/// positive (centring).
+/// has): the car's own read, `SteerRead`'s column torque, each front tyre's force and aligning moment about that
+/// wheel's steering line (its trail, scrub radius and the caster/KPI lever of its load come from the car's geometry;
+/// the tyre's parts fade below 1 m/s of contact speed), times the `scale` that puts it in the curve's units. Positive
+/// turns the wheel right, so a left turn's torque is positive (centring).
 pub fn physical_torque(steering_torque: f32, scale: f32) -> f32 {
     steering_torque * scale
 }

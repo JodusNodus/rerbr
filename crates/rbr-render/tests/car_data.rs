@@ -110,9 +110,9 @@ fn model(data: &Data, name: &str) -> Vec<sgc::Element> {
     sgc::parse(&std::fs::read(&model).expect("model")).expect("model")
 }
 
-/// The outside view draws only the exterior set the loader builds (`rbr-recomp/notes/formats/sgc.md`, section 9): no interior
-/// `i_` part (`CHH_Car::Render` draws those lists only in the in-car views), no `k_` or `d_` part (never built),
-/// and only the tarmac wheels and spare wheels.
+/// The outside view draws only the exterior set the loader builds (`rbr-recomp/notes/formats/sgc.md`, section 9): no
+/// interior `i_` part (`CHH_Car::Render` draws those lists only in the in-car views), no `k_` or `d_` part (never
+/// built), and only the tarmac wheels and spare wheels.
 #[test]
 fn all_retail_cars_draw_only_their_exterior_set() {
     let Some(data) = data() else {
@@ -141,7 +141,8 @@ fn all_retail_cars_draw_only_their_exterior_set() {
 
 /// The side doors and their interior panels, placed as hinged bodies at rest, cover the same box: the exterior
 /// and interior panels of each side in all eight cars. COROLLA's right interior panel is the one exception:
-/// its own placement is the unrotated one (its box is 0.33 m off the rule, `rbr-recomp/notes/formats/sgc.md`, section 12).
+/// its own placement is the unrotated one (its box is 0.33 m off the rule, `rbr-recomp/notes/formats/sgc.md`, section
+/// 12).
 #[test]
 fn side_doors_and_interior_panels_match_in_all_retail_cars() {
     let Some(data) = data() else {

@@ -95,7 +95,7 @@ pub const AIR_TEMP: f32 = 20.0;
 /// The road's over the air's where none is given, °C.
 pub const ROAD_OVER_AIR: f32 = rerbr_tyre_model::tread::ROAD_OVER_AIR as f32;
 
-/// The race the boot loads (lead decision 3a: a typed race configuration its caller fills, from a drive's `.auto` or
+/// The race the boot loads (a typed race configuration its caller fills, from a drive's `.auto` or
 /// the launcher): `IRBRGame::StartGame`'s map, car and tyre, and the settings the game takes from its menus.
 #[derive(Clone, Debug)]
 pub struct Race {

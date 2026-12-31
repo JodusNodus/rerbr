@@ -1,6 +1,6 @@
-//! Detached car parts (`rbr-recomp/notes/car-damage-visuals.md`, section 8). The physics detaches a part's body from the car
-//! (`rbr_recording::detach`, the `DET1` record). The body's motion after that is the physics', so the viewer draws
-//! the part's mesh with the body's pose.
+//! Detached car parts (`rbr-recomp/notes/car-damage-visuals.md`, section 8). The physics detaches a part's body from
+//! the car (`rbr_recording::detach`, the `DET1` record). The body's motion after that is the physics', so the viewer
+//! draws the part's mesh with the body's pose.
 //!
 //! The mesh stays in the car's model space. At the first record that lists the part, its placement on the car is the
 //! placement the car draws it at, `attached`, and its body is at `body`. From then on the mesh's placement is the body's

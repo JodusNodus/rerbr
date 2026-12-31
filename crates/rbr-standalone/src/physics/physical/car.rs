@@ -53,7 +53,7 @@ pub struct Physical {
     pub(super) rest: Rest,
     /// The control the last step took (the brake lamps, the FMOD block's brake).
     pub(super) control: CarControl,
-    /// The body's contacts with the stage (contract item 5), once [`Physical::with_contacts`] gave the scenery.
+    /// The body's contacts with the stage, once [`Physical::with_contacts`] gave the scenery.
     contacts: Option<Contacts>,
     /// The `CSigCarDamage` emits of the steps since the last picture ([`Physical::take_impacts`]).
     impacts: Vec<CarDamage>,
