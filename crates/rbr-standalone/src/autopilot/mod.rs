@@ -1628,8 +1628,8 @@ impl<'a> Driver<'a> {
                 let bogged = ngp && sense.gear == FIRST && speed < BOG_SPEED && sense.engine < BOG * self.limit;
                 self.bogged = if bogged && step > self.shifted { self.bogged + 1 } else { 0 };
                 // A standing start (neutral, not moving yet): the revs have peaked when they pass `LAUNCH`
-                // of the limit, or set no new maximum for `PEAK_TIME` while standing at full throttle
-                // (a start limiter below `LAUNCH`, experimental); first is selected then.
+                // of the limit, or set no new maximum for `PEAK_TIME` while standing at full throttle; first is
+                // selected then.
                 let standing = ngp && sense.gear == NEUTRAL && speed < BOG_SPEED;
                 if standing && self.pulling && sense.engine > self.launch_peak {
                     (self.launch_peak, self.launch_peak_at) = (sense.engine, step);

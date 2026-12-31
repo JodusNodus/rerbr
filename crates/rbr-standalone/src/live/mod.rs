@@ -677,14 +677,7 @@ impl<'a> Live<'a> {
                         dt: self.clock.step,
                         start_pending,
                     };
-                    let events = self.game.frame_with(self.now, input, &mut physics, rules);
-                    // A car can creep across the line below the engine's wheel-speed threshold.
-                    if events.clock_events.jump_start.is_some()
-                        || events.marker_events.iter().any(|e| matches!(e, MarkerEvent::StartLine(_)))
-                    {
-                        car.car.set_launch_armed(false);
-                    }
-                    events
+                    self.game.frame_with(self.now, input, &mut physics, rules)
                 }
                 None => {
                     let mut physics = Runner {

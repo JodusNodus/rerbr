@@ -751,23 +751,20 @@ game").
 - Physical 0.1.63 arms once after settling for a standing countdown, including a restart. No arming at a stop,
   after assistance, in free roam, on a circuit or at school. Standing tests and the autopilot request it
   explicitly. The former pedal and speed rule let it return after a spin.
-- A turbo and the class's anti-lag flag stand in for the hardware. Above 90% pedal the ECU selects a cap of 60%
-  of the rev limit. It retards fired events by 60° during cuts and burns cut fuel through the anti-lag path.
-  Link G4+ documents the mechanism. The thresholds and class fit are guesses. The WRC starts below suggest
-  the cap may be low. Lifting on the line returns to armed. GO alone leaves the driver free to wait.
-- Any wheel rim over 0.5 m/s or the body over 1 m/s longitudinally, forward or back, ends the start even off
-  throttle. Crossing the line or a jump start also ends it at a crawl. The engine reports the mode to the HUD
-  and sound through CAR1. Ordinary anti-lag is independent.
-- On the [111 cars](part-throttle.md#reproduce), 52 armed and 59 stayed off. At full pedal and 75% of the
-  rev limit, one step at 1.5 m/s then a stop cleared launch on that step and every engine fired normally by
-  its next event. The printed `part_load --csv` rows (20,112) and `spin_lift` samples (8,103, closed then
-  10% pedal) matched 0.1.62 exactly. The calibration remains uncertain.
+- A turbo and the class's anti-lag flag stand in for the hardware. Above 90% pedal the ECU selects a cap of 78%
+  of the rev limit, where the WRC crews below wait. It retards fired events by 60° during cuts and burns cut fuel
+  through the anti-lag path. Link G4+ documents the mechanism. The pedal, the cap and the class fit are guesses: a
+  crew chooses its revs by the grip. Lifting on the line returns to armed. GO alone leaves the driver free to wait.
+- It ends one second after a wheel's rim or the body reaches 10 km/h, forward or back, whatever the pedal does since:
+  the FIA's rule by two Fabia R5 manuals. The control unit knows no line, so a crossing at a crawl does not end it. The
+  engine reports the mode to the HUD and sound through CAR1. Ordinary anti-lag is independent.
+- On the [111 cars](part-throttle.md#reproduce), 52 armed and 59 stayed off.
 - The autopilot holds full throttle through the countdown to build boost.
   Tarmac dump 0-100 NGP / exp: Fiesta Rally3 5.18 / 5.30, Rally3 Evo 4.73 / 4.83, Clio
   Rally3 4.43 / 4.56; the mode took 0.22, 0.47 and 0.37 s off them (measured with the torque over 1.05: 5.45 → 5.23,
   5.25 → 4.78, 4.88 → 4.51); Polo, Rally2, i20 WRC gained nothing from it. Bench standing 3 s, boost with/without (bar
   abs): Rally3 2.37/1.35, Polo 2.53/1.64, Celica 2.31/1.61. The plain autopilot selects first when the revs pass
-  `LAUNCH` or set no new maximum for 0.1 s (the start limiter sits under `LAUNCH`); under NGP its traces are
+  `LAUNCH` or set no new maximum for 0.1 s; under NGP its traces are
   byte-identical to before (Fiesta Rally2, Escort, 208 R2 on track-11_O).
 - The same on stages (Fiesta Rally2, dump / best of K 0.15 and 0.2): RSF 504 tarmac +6.7 % NGP 4.57 / 4.56, exp 4.73 /
   4.73; track-64_E gravel flat 4.66 / 4.54, 4.81 / 4.64; RSF 345 gravel −4 % 4.54 / 4.37, 4.61 / 4.42.
@@ -872,10 +869,8 @@ game").
   2019-21, 80-126 starts each; quartiles 5800-7000), 0.72-0.77 of the i20's 8547 rpm limit, and dips to 4200-5000 rpm
   0.3-0.6 s after the car moves (wheels at 26-28 km/h on tarmac, 29-44 on gravel). By make and rally the medians are
   5920-6600 on the Fords of 2018-21, 5900-6490 on the Toyotas of 2019-21, 4920-7890 on the Hyundais (the median of their
-  18 rallies 6660) and 5590-7740 on the Citroëns, with no split by surface. The start mode holds 4930 rpm on the i20
-  (`START_RPM` 0.6, a guess; the cut holds the engine 4 % under the cap), NGP waits on the rev limiter (8547), and the
-  autopilot's dump takes the wheels to 42 km/h in 0.08 s. A cap at 0.75 holds 6200 rpm and leaves the dump's 0-100 km/h
-  within 0.02 s on six cars: on `engine/start-rpm`, not merged.
+  18 rallies 6660) and 5590-7740 on the Citroëns, with no split by surface. The start mode's cap (`START_RPM`)
+  is 6670 rpm on the i20 and the cut holds the engine up to 4 % under it; NGP waits on the rev limiter (8547).
   - Other years, the same reading: the start line's median is 6780 rpm at Deutschland 2017, 6260 in 2018 and 6010 on
     Wales 2019's wet gravel (98-99 starts each), nine rallies at 6010-6780; the cars' top rpm at full throttle is 8290
     (p99.5 a drive, Deutschland 2019; 8000 on the 2016 cars). The 2014-16 cars (Deutschland 2016) idle at 2000-2500 rpm

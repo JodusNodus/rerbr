@@ -39,9 +39,9 @@ inside a formula or as a fallback where it is used, which the script does not re
 | Rests on | Tyres | Car | Engine | Body hits | Damage | Water | Ground | Wheel feel | All |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | Decision | 6 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 7 |
-| Guess | 18 | 75 | 59 | 1 | 1 | 49 | 1 | 0 | 204 |
+| Guess | 18 | 75 | 57 | 1 | 1 | 49 | 1 | 0 | 202 |
 | Set to match | 14 | 1 | 2 | 1 | 0 | 0 | 1 | 1 | 20 |
-| Inferred | 2 | 3 | 21 | 0 | 0 | 1 | 1 | 0 | 28 |
+| Inferred | 2 | 3 | 23 | 0 | 0 | 1 | 1 | 0 | 30 |
 | Source | 69 | 37 | 23 | 5 | 0 | 3 | 2 | 0 | 139 |
 | The game's | 2 | 13 | 2 | 0 | 15 | 0 | 0 | 0 | 32 |
 | Setting | 9 | 30 | 19 | 38 | 0 | 14 | 2 | 3 | 115 |
@@ -70,7 +70,7 @@ inside a formula or as a fallback where it is used, which the script does not re
 | `START_C` | 175.0 | 60 to 250 | always, the first one or two stops | stage time -0.1 % (gravel, turbo) | +21 % a rear-wheel-drive car that states little on tarmac: yaw gained 1 s after braking in a turn in deg/s | The discs' temperature at the start, °C | brakes.rs |
 | `LAMBDA` | 0.88 | 0.75 to 0.95 | always, every load | stage time -0.2 % (gravel, turbo) | +17 % a 1993 2.0 turbo engine: s from 5 bar to 90 % of the full torque at 3000 rpm | The full-load λ, used at every load | gas.rs |
 | `STEERING_ARM` | 0.08 | 0.067 to 0.13 | a car stating neither linkage nor lock |  | -25 % a made four-wheel-drive car on tarmac: yaw gained 1 s after lifting off in a turn in deg/s | Steering-arm length, m, of the straight table | defaults.rs |
-| `START_RPM` | 0.6 | 0.65 to 0.95 **evidence: 0.78** | anti-lag cars, standing start | pull g -4.0 % (gravel, turbo) |  | Launch control, once armed on cars whose class ran anti-lag | ecu.rs |
+| `START_RPM` | 0.78 | 0.65 to 0.95 | anti-lag cars, standing start | not run |  | Launch control, once armed on cars whose class ran anti-lag | ecu.rs |
 | `INTERCOOLER` | 0.7 | 0.55 to 0.95 | turbo cars, always | pull g -2.7 % (gravel, turbo) | -6.5 % a 2023 1.6 turbo engine: share of the fuel's energy on the pistons at 4000 rpm | The intercooler's effectiveness on a car with no better figure | class.rs |
 | `INTERCOOLER_R5` | 0.9 | 0.8 to 0.97 | turbo cars under a 2.5 bar limit, always | not run | not run | The same under a boost limit | class.rs |
 | `ETA_C_MAX` | 0.75 | 0.7 to 0.78 | turbo cars, always | pull g -2.9 % (gravel, turbo) | -4.3 % a 2023 1.6 turbo engine: s from 5 bar to 90 % of the full torque at 2000 rpm | Compressor efficiency over flow only | turbo.rs |
@@ -138,7 +138,6 @@ inside a formula or as a fallback where it is used, which the script does not re
 | `TEXTURE_LOOSE` | 0.003 | 0.001 to 0.01 | gravel, only in the wet setting | steering weight -0.8 % (wet tarmac) |  | Texture depths, m | build.rs |
 | `ALS_CUT` | 0.3 | 0 to 0.6 | anti-lag cars, off the pedal | steering weight -0.2 % (gravel, turbo) |  | The anti-lag map, a guess | ecu.rs |
 | `POTHOLE_GRAVEL` | 0.15 | 0.03 to 0.6 | gravel, only when damp or wet | throttle used +0.2 % (wet gravel) |  | Candidates kept, tarmac by wear and gravel per unit wear factor, a share of the 16 m² squares | build.rs |
-| `START_RIM` | 0.5 | 0.3 to 2.8 **evidence: 2.8** | anti-lag cars, first moment of a start | steering weight -0.2 % (gravel, turbo) |  | Launch control, once armed on cars whose class ran anti-lag | ecu.rs |
 | `RAM_RATIO` | 0.3 | 0.2 to 0.5 | always when moving, over the fan's air | steering weight -0.1 % (gravel, turbo) |  | The ram air at the core is this share of the car's speed | heat.rs |
 | `METAL_HEAT_CAPACITY` | 200.0 | 100 to 400 | always, only how fast the water warms | steering weight -0.1 % (gravel, turbo) |  | ---- Masses and sizes, per kW of peak power The engine metal that follows the coolant's temperature, J/K per … | heat.rs |
 | `IDLE_FLOOR_P` | 0.1 | 0.08 to 0.2 | ECU-idle cars, closed pedal, near idle | steering weight -0.1 % (gravel, turbo) |  | The idle loop's least air over idle with the fuel on | ecu.rs |
@@ -151,7 +150,6 @@ inside a formula or as a fallback where it is used, which the script does not re
 | `ANTI_STALL_FULL` | 300.0 | 200 to 350 | ECU-idle cars, closed pedal, under idle |  |  | Anti-stall | ecu.rs |
 | `ANTI_STALL_ZERO` | 0.5 | 0.3 to 0.55 | ECU-idle cars, closed pedal, under idle |  |  | Anti-stall | ecu.rs |
 | `FIRE_RPM` | 150.0 | 80 to 220 | starting and stalling | not driven | not run | No combustion below this speed, rpm | ecu.rs |
-| `START_BODY` | 1.0 | 0.5 to 2.8 **evidence: 2.8** | anti-lag cars, first moment of a start |  |  | Launch control, once armed on cars whose class ran anti-lag | ecu.rs |
 | `START_PEDAL` | 0.9 | 0.5 to 0.97 | anti-lag cars, standing start |  |  | Launch control, once armed on cars whose class ran anti-lag | ecu.rs |
 | `ETA_C_MIN` | 0.4 | 0.2 to 0.55 | almost never |  |  | Compressor efficiency over flow only | turbo.rs |
 | `TAU_SPRING` | 0.01 | 0.005 to 0.05 | cable-throttle turbo cars, boost changing fast |  |  | The wastegate, a guess | turbo.rs |
@@ -408,6 +406,7 @@ inside a formula or as a fallback where it is used, which the script does not re
 | `OVERRUN_P`, `OVERRUN_RPM` | 0.2; 3000.0 | The overrun air | set to match |  | ecu.rs |
 | `OVERRUN_TAU` | 0.5 | The overrun air's decay once the cut ends, s | inferred |  | ecu.rs |
 | `LIMITER_RANGE`, `LIMITER_FUEL` | 200.0; 100.0 | Rev limiter, Link's convention | source | hpacademy.com | ecu.rs |
+| `START_SPEED`, `START_HOLD` | 10.0 / 3.6; 1.0 | The start is made at this speed and launch control stays for `START_HOLD` more | inferred | scribd-skoda-fabia-r5-user-manual-2017 | ecu.rs |
 | `C_D_SINGLE` | 0.80 | One throttle's discharge coefficient, one number for every opening | inferred | US 6591667 | engine.rs |
 | `FRICTION_FADE` | 5.0 | Below this speed friction and pumping fade to 0 with the speed's sign | inferred |  | engine.rs |
 | `VALVE_LOSS` | 3.0 | The valves' flow loss constant, Pa·s²/m² | source | SAE 2003-01-0725; SAE 890836 | friction.rs |

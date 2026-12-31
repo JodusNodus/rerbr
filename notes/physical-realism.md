@@ -453,7 +453,7 @@ The 15% pedal comparison previously quoted here had no direct measurement.
 Checks: 0-100 km/h Polo R WRC 4.02 s against VW's claim of about 3.9 s at 200 kg less; Sport quattro 3.05 s against
 Audi's 3.1 s. Launch runs at the traction limit with the test driver's slip guard.
 [Launch control](engine-model.md#launch-control) arms only at stage starts from 0.1.63. The class proxy
-and the 60% cap are guesses. The i20 holds about 4930 rpm against a median 6660 on the recorded Hyundais.
+and the 78% cap are guesses. On the i20 that is 6670 rpm; the recorded Hyundais wait at a median 6660.
 
 Ramp angles and preloads of rally differentials and Mitsubishi's centre clutch (2000 N·m) are now held (`notes/data-hunt.md`);
 no measured lock, no other active centre's capacity and no rally engine's inertia.

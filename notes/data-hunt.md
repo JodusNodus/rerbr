@@ -80,7 +80,6 @@ first. "Tried" is the change on Physical 0.1.69 in the [guesses' runs](physics-n
 
 | Number | Ours | Evidence | For it | Against it | Tried |
 | --- | --- | --- | --- | --- | --- |
-| `START_RPM`; `START_RIM`, `START_BODY`: launch revs, and where that mode ends | 0.6; 0.5, 1 m/s | 0.78; 2.8 m/s | 1,722 WRC starts at 0.72-0.79 of the top revs; two Fabia R5 manuals end it a second after 10 km/h | An earlier trial won 0.02 s to 100 km/h; the cabin's sound reads both | Peak pull 3-4 % off, near the noise |
 | `DOWNSHIFT_OF_PEAK`, automatic gears | 0.6 | 0.9 | 2016 Polo R WRC: 4600 rpm in the median of 5,000, torque peak at 5000 | Works drivers, mostly braking; more shifts for a player | No effect without automatic gears |
 | `STALL_SPEED_FRACTION`, of the idle | 0.4 | 0.25 | WRC engines came back from 79 dips to 300-900 rpm and died from 160-350 | 10 Hz hides the bottom; anti-stall software; no carburettor engine measured | Not reached |
 | `T_EM_MAX`, anti-lag's hottest exhaust | 1150 °C | 990 °C | An i20 R5 stops at 990, a DS3 R3T at 950; a C3 R5 never passed 975 | A probe reads under the gas's peaks; a thesis has 1100 | Nothing past 0.3 % |

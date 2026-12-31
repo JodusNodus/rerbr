@@ -94,7 +94,8 @@ then builds more evenly. The response of each real car remains uncertain.
 On turbo cars with anti-lag, an amber **LAUNCH** outline above the gear means launch control is
 armed. Hold the car on the brake with the clutch down and press past 90% throttle. **LAUNCH** fills
 green as the lower limiter takes over to build boost. Wait for **GO** on the countdown before you
-move. You can lift and try again while stationary, even after GO. The badge goes out as you leave.
+move. You can lift and try again while stationary, even after GO. The lower limit stays until one
+second after you pass 10 km/h, as in the real cars, and then the badge goes out.
 
 ### Suspension, brakes and drivetrain
 

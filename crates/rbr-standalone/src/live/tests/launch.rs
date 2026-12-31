@@ -27,14 +27,16 @@ fn launch_stays_available_after_go_until_departure_and_returns_only_on_restart()
         assert_eq!(frame(live, hold).launch, Launch::Active, "waiting at GO");
         frame(live, Input { flags: 1, ..hold });
         let drive = Input { brake: 0.0, clutch: 0.0, ..hold };
-        for _ in 0..120 {
-            if frame(live, drive).speed > 2.0 {
+        // The control unit knows the car's speed, not the line: the mode outlasts a crossing at a crawl.
+        for _ in 0..240 {
+            let car = frame(live, drive);
+            if car.launch == Launch::Off {
                 break;
             }
         }
-        assert!(live.car().speed > 2.0, "the car must have left the line");
+        assert!(live.car().speed > 10.0 / 3.6, "the car must have left the line");
         assert_eq!(live.car().launch, Launch::Off);
-        for _ in 0..240 {
+        for _ in 0..480 {
             let stopped = frame(live, hold);
             if stopped.speed < 0.1 {
                 break;
@@ -56,6 +58,11 @@ fn launch_stays_available_after_go_until_departure_and_returns_only_on_restart()
             }
         }
         assert!(live.game().race_clock().jumped);
+        for _ in 0..240 {
+            if frame(live, drive).launch == Launch::Off {
+                break;
+            }
+        }
         assert_eq!(live.car().launch, Launch::Off);
     });
 }

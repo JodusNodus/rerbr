@@ -59,20 +59,13 @@ const FIRES: f32 = 0.05;
 
 impl Firing {
     /// The `sound`'s engine by its control unit's rule (`rbr_engine::ecu`): from none to all of the firings over the last
-    /// [`ecu::LIMITER_RANGE`] rpm under the limit.
+    /// [`ecu::LIMITER_RANGE`] rpm under the limit, which launch control lowers to [`ecu::START_RPM`] of it. An NGP car has no
+    /// launch control: it waits on its own limit.
     fn new(car: &CarState, engine: &EngineParams) -> Firing {
         let rpm = car.engine.speed * 60.0 / std::f32::consts::TAU;
         let cut = |limit: f32| ((rpm - limit) / ecu::LIMITER_RANGE as f32 + 1.0).clamp(0.0, 1.0);
-        let start = engine.max_rpm * ecu::START_RPM as f32;
-        let launching = match car.launch {
-            Launch::Active => true,
-            Launch::Off | Launch::Armed => false,
-            // Only a car without an ECU report still needs the old estimate.
-            Launch::Unreported => {
-                engine.turbo && car.speed.abs() < ecu::START_BODY as f32 && rpm < start + ecu::LIMITER_FUEL as f32
-            }
-        };
-        let cut = cut(if launching { start } else { engine.max_rpm });
+        let launch = if car.launch == Launch::Active { ecu::START_RPM as f32 } else { 1.0 };
+        let cut = cut(engine.max_rpm * launch);
         let fires = car.engine.throttle > FIRES;
         Firing { hz: rpm / 120.0 * engine.cylinders as f32, cut: if fires { cut } else { 0.0 } }
     }
@@ -174,12 +167,10 @@ mod tests {
         assert_eq!((cut(7300.0, 1.0, Launch::Off, 30.0).cut, cut(7600.0, 0.0, Launch::Off, 30.0).cut), (0.0, 0.0));
         assert!((cut(7500.0, 1.0, Launch::Off, 30.0).hz - 250.0).abs() < 0.01);
         // At the same speed and throttle a stop or a lift on the line must not sound like launch control.
-        let launch = |state| cut(4500.0, 1.0, state, 0.0).cut;
+        let held = engine.max_rpm * ecu::START_RPM as f32 - 0.3 * ecu::LIMITER_RANGE as f32;
+        let launch = |state| cut(held, 1.0, state, 0.0).cut;
         assert!((launch(Launch::Active) - 0.7).abs() < 1e-3);
-        assert_eq!((launch(Launch::Off), launch(Launch::Armed)), (0.0, 0.0));
-        assert_eq!(launch(Launch::Unreported), launch(Launch::Active));
-        assert_eq!(cut(4500.0, 1.0, Launch::Unreported, 5.0).cut, 0.0);
-        assert_eq!(cut(6000.0, 1.0, Launch::Unreported, 0.0).cut, 0.0);
+        assert_eq!([Launch::Off, Launch::Armed, Launch::Unreported].map(launch), [0.0; 3]);
     }
 
     #[test]

@@ -3,7 +3,7 @@
 
 use crate::class::{Actuation, Class, Idle, Intake};
 use crate::curve::Curve;
-use crate::ecu::{self, AntiLag, Events, Launch};
+use crate::ecu::{self, AntiLag, Events, LaunchControl};
 use crate::friction::{self, Geometry};
 use crate::gas::{self, AFR, LAMBDA, LHV, P_REF, R, T_REF};
 use crate::runner;
@@ -250,7 +250,7 @@ pub struct State {
     pub dfco: bool,
     pub events: Events,
     pub anti_lag: AntiLag,
-    pub launch: Launch,
+    pub launch: LaunchControl,
     /// Turbo: shaft speed (rad/s), wastegate opening and its integral, exhaust temperature (K) and pressure (Pa),
     /// the compressor's last flow (kg/s).
     pub omega_t: f64,
@@ -274,7 +274,7 @@ impl State {
             dfco: false,
             events: Events::new(),
             anti_lag: AntiLag::default(),
-            launch: Launch::Off,
+            launch: LaunchControl::default(),
             omega_t: 0.0,
             wastegate: 0.0,
             wastegate_i: 0.0,
@@ -347,7 +347,7 @@ pub fn step(spec: &Spec, s: &mut State, x: &Step) -> Out {
         ecu::AntiLagControl::default()
     };
     let anti_lag = als.air > 0.0;
-    let start = s.launch.step(pedal, x.wheels, x.body);
+    let start = s.launch.step(pedal, x.wheels, x.body, dt);
     // The limiter's cap: the start speed in start mode, the rev limit otherwise.
     let cap = if start { ecu::START_RPM * spec.rpm_limit } else { spec.rpm_limit };
     if !ecu_idle || pedal >= ecu::PEDAL_CLOSED || rpm < spec.rpm_idle + ecu::DFCO_OFF {

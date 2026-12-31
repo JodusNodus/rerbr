@@ -19,7 +19,7 @@ crates/rerbr-car-physics/src/aids.rs,TAKE_UP_RATE,2,15,,evidence,clutch help or 
 crates/rerbr-car-physics/src/brakes.rs,START_C,60,250,,both,"always, the first one or two stops","stage time -0.1 % (gravel, turbo)",+21 % a rear-wheel-drive car that states little on tarmac: yaw gained 1 s after braking in a turn in deg/s
 crates/rbr-engine/src/gas.rs,LAMBDA,0.75,0.95,,evidence,"always, every load","stage time -0.2 % (gravel, turbo)",+17 % a 1993 2.0 turbo engine: s from 5 bar to 90 % of the full torque at 3000 rpm
 crates/rerbr-car-physics/src/defaults.rs,STEERING_ARM,0.067,0.13,,both,a car stating neither linkage nor lock,,-25 % a made four-wheel-drive car on tarmac: yaw gained 1 s after lifting off in a turn in deg/s
-crates/rbr-engine/src/ecu.rs,START_RPM,0.65,0.95,0.78,evidence,"anti-lag cars, standing start","pull g -4.0 % (gravel, turbo)",
+crates/rbr-engine/src/ecu.rs,START_RPM,0.65,0.95,,evidence,"anti-lag cars, standing start",not run,
 crates/rbr-engine/src/class.rs,INTERCOOLER,0.55,0.95,,both,"turbo cars, always","pull g -2.7 % (gravel, turbo)",-6.5 % a 2023 1.6 turbo engine: share of the fuel's energy on the pistons at 4000 rpm
 crates/rbr-engine/src/class.rs,INTERCOOLER_R5,0.8,0.97,,evidence,"turbo cars under a 2.5 bar limit, always",not run,not run
 crates/rbr-engine/src/turbo.rs,ETA_C_MAX,0.7,0.78,,evidence,"turbo cars, always","pull g -2.9 % (gravel, turbo)",-4.3 % a 2023 1.6 turbo engine: s from 5 bar to 90 % of the full torque at 2000 rpm
@@ -87,7 +87,6 @@ crates/rerbr-water/src/build.rs,POTHOLE_RADIUS,0.1; 0.3; 0.15; 0.5,0.3; 0.9; 0.4
 crates/rerbr-water/src/build.rs,TEXTURE_LOOSE,0.001,0.01,,judgement,"gravel, only in the wet setting",steering weight -0.8 % (wet tarmac),
 crates/rbr-engine/src/ecu.rs,ALS_CUT,0,0.6,,both,"anti-lag cars, off the pedal","steering weight -0.2 % (gravel, turbo)",
 crates/rerbr-water/src/build.rs,POTHOLE_GRAVEL,0.03,0.6,,evidence,"gravel, only when damp or wet",throttle used +0.2 % (wet gravel),
-crates/rbr-engine/src/ecu.rs,START_RIM,0.3,2.8,2.8,both,"anti-lag cars, first moment of a start","steering weight -0.2 % (gravel, turbo)",
 crates/rerbr-car-physics/src/driveline/heat.rs,RAM_RATIO,0.2,0.5,,both,"always when moving, over the fan's air","steering weight -0.1 % (gravel, turbo)",
 crates/rerbr-car-physics/src/driveline/heat.rs,METAL_HEAT_CAPACITY,100,400,,both,"always, only how fast the water warms","steering weight -0.1 % (gravel, turbo)",
 crates/rbr-engine/src/ecu.rs,IDLE_FLOOR_P,0.08,0.2,,both,"ECU-idle cars, closed pedal, near idle","steering weight -0.1 % (gravel, turbo)",
@@ -100,7 +99,6 @@ crates/rbr-engine/src/ecu.rs,ALS_TRIM,0,0.3,,both,"anti-lag cars, off the pedal"
 crates/rbr-engine/src/ecu.rs,ANTI_STALL_FULL,200,350,,both,"ECU-idle cars, closed pedal, under idle",,
 crates/rbr-engine/src/ecu.rs,ANTI_STALL_ZERO,0.3,0.55,,both,"ECU-idle cars, closed pedal, under idle",,
 crates/rbr-engine/src/ecu.rs,FIRE_RPM,80,220,,evidence,starting and stalling,not driven,not run
-crates/rbr-engine/src/ecu.rs,START_BODY,0.5,2.8,2.8,both,"anti-lag cars, first moment of a start",,
 crates/rbr-engine/src/ecu.rs,START_PEDAL,0.5,0.97,,evidence,"anti-lag cars, standing start",,
 crates/rbr-engine/src/turbo.rs,ETA_C_MIN,0.2,0.55,,both,almost never,,
 crates/rbr-engine/src/turbo.rs,TAU_SPRING,0.005,0.05,,judgement,"cable-throttle turbo cars, boost changing fast",,

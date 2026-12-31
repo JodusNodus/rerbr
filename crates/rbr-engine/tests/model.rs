@@ -542,11 +542,11 @@ fn it_is_deterministic_and_finite_for_any_input() {
     }
 }
 
-/// At 70% of the limit, the launch limiter cuts and the main limiter still lets every cylinder fire.
+/// At 85% of the limit, the launch limiter cuts and the main limiter still lets every cylinder fire.
 #[test]
 fn launch_needs_arming_and_survives_a_lift_on_the_line() {
     for (name, _, m) in models().iter().filter(|(_, _, m)| m.spec().class.anti_lag) {
-        let omega = 0.7 * m.spec().rpm_limit / RPM;
+        let omega = 0.85 * m.spec().rpm_limit / RPM;
         let hold = |s: &mut Realistic, pedal| {
             for _ in 0..20 {
                 s.torque(&inputs(omega, pedal, [0.0; 4], 0.0));
@@ -571,24 +571,30 @@ fn launch_needs_arming_and_survives_a_lift_on_the_line() {
     }
 }
 
+/// Ended by the first turn of a wheel, launch control lets go of the revs in the middle of a start; kept past it, it holds
+/// the car back at the next stop.
 #[test]
-fn wheel_or_body_motion_cancels_launch_even_before_the_driver_presses_the_pedal() {
+fn launch_control_ends_a_second_after_ten_km_h_whatever_the_pedal_did() {
     for (name, _, m) in models().iter().filter(|(_, _, m)| m.spec().class.anti_lag) {
-        let omega = 0.7 * m.spec().rpm_limit / RPM;
-        let stopped = inputs(omega, 1.0, [0.0; 4], 0.0);
-        for (wheels, body) in [([0.0, 0.0, -0.6, 0.0], 0.0), ([0.0; 4], -1.1)] {
+        let omega = 0.85 * m.spec().rpm_limit / RPM;
+        for (wheels, body) in [([0.0, 0.0, -1.0, 0.0], 0.0), ([0.0_f64; 4], -1.0)] {
             for pedal in [0.0, 1.0] {
                 let mut s = m.clone();
                 s.set_launch_armed(true);
-                if pedal > 0.0 {
-                    s.torque(&stopped);
-                }
-                s.torque(&inputs(omega, pedal, wheels, body));
-                assert_eq!(s.telemetry().launch, Launch::Off, "{name}: moving");
-                for _ in 0..20 {
-                    s.torque(&stopped);
-                }
-                assert_eq!(s.telemetry().cut, 0.0, "{name}: launch returned at a stop");
+                let mut run = |kmh: f64, pedal, seconds: f64| {
+                    let moving =
+                        Inputs { dt: 0.01, ..inputs(omega, pedal, wheels.map(|w| w * kmh / 3.6), body * kmh / 3.6) };
+                    for _ in 0..(seconds * 100.0).round() as usize {
+                        s.torque(&moving);
+                    }
+                    s.telemetry()
+                };
+                assert_ne!(run(9.9, pedal, 5.0).launch, Launch::Off, "{name}: creeping");
+                assert_ne!(run(10.1, pedal, 0.01).launch, Launch::Off, "{name}: at once");
+                // The clock runs on though the car stops again.
+                assert_ne!(run(0.0, pedal, 0.98).launch, Launch::Off, "{name}: early");
+                assert_eq!(run(0.0, pedal, 0.04).launch, Launch::Off, "{name}: late");
+                assert_eq!(run(0.0, 1.0, 0.2).cut, 0.0, "{name}: launch returned at a stop");
             }
         }
     }
