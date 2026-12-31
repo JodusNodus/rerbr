@@ -44,7 +44,7 @@ inside a formula or as a fallback where it is used, which the script does not re
 | Inferred | 2 | 3 | 23 | 0 | 0 | 1 | 1 | 0 | 30 |
 | Source | 69 | 39 | 25 | 5 | 0 | 3 | 2 | 0 | 143 |
 | The game's | 2 | 13 | 2 | 0 | 15 | 0 | 0 | 0 | 32 |
-| Setting | 9 | 30 | 19 | 38 | 0 | 14 | 2 | 3 | 115 |
+| Setting | 9 | 31 | 19 | 38 | 0 | 14 | 2 | 3 | 116 |
 
 ## Guesses, the most felt first
 
@@ -424,7 +424,7 @@ inside a formula or as a fallback where it is used, which the script does not re
 | `OMEGA_STAR` | 15_000.0 | The reference rotor's design shaft speed, rad/s | source | Guarda 2020, fig. 2 | turbo.rs |
 | `INERTIA` | 1.7e-5 | Shaft inertia, kg·m² | source | Perge 2017; Chung 2016 | turbo.rs |
 | `LOSS_A`, `LOSS_B` | 0.002; 2.5e-6 | Bearing losses | source | Chung 2017; Perge 2017; Guzzella & Onder p. 50 | turbo.rs |
-| `T_EM_CYLINDER`, `T_EM_WALL`, `EM_LOSS` | 1298.15; 653.15; 21.0 | The exhaust's heat loss | inferred | feup-2020-citroen-c3-r5-dynamics | turbo.rs |
+| `T_EM_CYLINDER`, `T_EM_WALL`, `EM_LOSS` | 1295.15; 671.15; 21.8 | The exhaust's heat loss | inferred |  | turbo.rs |
 | `T_EM_MOTORED` | 573.15 | What cylinders that pump air without burning it leave it at, K | inferred |  | turbo.rs |
 | `RETARD_EXHAUST` | 0.5 | Half the work the spark's retard takes reaches the turbine | inferred |  | turbo.rs |
 | `AIM_OPEN_RATIO` | 0.95 | The plate's pressure ratio p_im/p_b where it stops controlling the air | inferred |  | turbo.rs |

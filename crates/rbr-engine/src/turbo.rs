@@ -41,8 +41,8 @@ const PI_REF: f64 = 2.0;
 /// The flow of a 52 mm compressor at [`PI_REF`], kg/s (a guess: flow ∝ D²). The 65 to 69 mm wheels of the World Rally
 /// Cars' FIA forms come to 0.09 to 0.11. A C3 R5's logged turbo turns at full pedal as at 0.10 to 0.12, runs down as at 0.104
 /// and picks up as at 0.10 (`feup-2020-citroen-c3-r5-dynamics`). A road car's GT1548 is best at about 0.15 (Guarda 2020,
-/// fig. 2), and under 0.104 a 1990s Group A sample waits longer for its boost than any road turbo simulated (1.98 s,
-/// `chalmers-turbo`, table 14).
+/// fig. 2). At 3000 rpm the packs of three Group A cars wait 2.2 to 2.5 s for their boost, longer than any road turbo
+/// simulated (1.98 s, `chalmers-turbo`, table 14): no log of such an engine is public.
 const W_REF: f64 = 0.105;
 
 /// A rotor's inertia (kg·m²) and design speed (rad/s) for the design flow `w_star` (kg/s) and ratio `pi_star`, by
@@ -71,15 +71,15 @@ const RESTRICTOR_LOSS: f64 = 0.2;
 /// The exhaust temperature's lag, s, first order (a guess). A C3 R5's sensor climbs for about 2 s after a lift
 /// (`feup-2020-citroen-c3-r5-dynamics`), its own lag and the manifold's heat included, so the gas is faster.
 pub const TAU_EXHAUST: f64 = 0.3;
-/// The exhaust's heat loss ([`exhaust`]): the gas leaves firing cylinders at 1025 °C, walls at 380 °C cool it, K, and at
+/// The exhaust's heat loss ([`exhaust`]): the gas leaves firing cylinders at 1022 °C, walls at 398 °C cool it, K, and at
 /// this flow, g/s per litre of displacement, it loses half the difference. All three inferred, in one fit to EPA's four road
-/// turbos at the turbine's inlet: 1796 steady points at λ over 0.8 (ours runs 0.88, road engines cool their catalyst with
-/// more fuel), up to 83 g/s per litre, each engine weighing the same. The fit misses them by 52 K (rms), an engine left out
-/// of it by 42 to 81. A C3 R5 logs 900 to 925 °C at full pedal and at most 975 (`feup-2020-citroen-c3-r5-dynamics`, figs. 42
-/// and 47); at its class's 115 g/s per litre this gives 925.
-const T_EM_CYLINDER: f64 = 1298.15;
-const T_EM_WALL: f64 = 653.15;
-const EM_LOSS: f64 = 21.0;
+/// turbos at the turbine's inlet, each engine weighing the same: 1891 steady points at λ over 0.8, without the 113 under
+/// 0.3 bar with under 25° of spark, whose heat is [`RETARD_EXHAUST`]'s. The fit misses them by 57 K (rms), an engine left
+/// out of it by 51 to 89. They ran at λ near 1, and 0.1 richer, as ours are, is about 40 K cooler. Their flow ends at 83 g/s
+/// per litre. A rally engine reaches 102 to 174, where this gives 912 to 953 °C, and 40 K either way by the engine left out.
+const T_EM_CYLINDER: f64 = 1295.15;
+const T_EM_WALL: f64 = 671.15;
+const EM_LOSS: f64 = 21.8;
 /// The most the exhaust reaches, K: 1150 °C (a guess). An i20 R5 stops its anti-lag over 990 °C
 /// (`scribd-hyundai-i20-r5-user-manual`), a DS3 R3T over 950, and a C3 R5 logs at most 975 on a test road
 /// (`feup-2020-citroen-c3-r5-dynamics`); a thesis has 1100 for World Rally Cars (`vut-wrc-chassis-engine-development`).
@@ -224,10 +224,12 @@ impl Spec {
     }
 }
 
-/// The temperature at which `w` kg/s of exhaust from firing cylinders of `v_d` m³ reaches the turbine, K. The ports and the
-/// manifold take heat through a conductance the flow does not change, so a kilogram loses less the more of them flow. The
-/// flow counts per displacement (speed times charge density), not as a share of the rated flow, which a restrictor or a
-/// boost limit sets: at one speed and load a rally engine is as hot as a road engine.
+/// The temperature at which `w` kg/s of exhaust from firing cylinders of `v_d` m³ reaches the turbine, K: the ports and the
+/// manifold take heat through a fixed conductance, so a kilogram loses less the more of them flow. The form is chosen. A
+/// logarithm or a power of the flow fits the road engines as well; this one levels off near the 900 to 925 °C a C3 R5 logs
+/// at full pedal (`feup-2020-citroen-c3-r5-dynamics`, figs. 42 and 47), which is therefore no test of it. That the flow
+/// counts per displacement (speed times charge density), not as a share of the rated flow, which a restrictor or a boost
+/// limit sets, is assumed: the four engines' rated flows per litre are too alike to tell.
 pub fn exhaust(w: f64, v_d: f64) -> f64 {
     T_EM_CYLINDER - (T_EM_CYLINDER - T_EM_WALL) / (1.0 + w / (EM_LOSS * v_d))
 }
