@@ -61,7 +61,7 @@ inside a formula or as a fallback where it is used, which the script does not re
 | `ETA_V_TURBO` | [(1000.0, 0.82), (1500.0, 0.85), … | 0.8 to 1.02 | turbo cars, always | pull g -3.0 % (gravel, turbo) | +33 % a 1993 2.0 turbo engine: s from 5 bar to 90 % of the full torque at 3000 rpm | A turbo's volumetric efficiency on the manifold's density over rpm | engine.rs |
 | `TAU_EXHAUST` | 0.3 | 0.05 to 1 | turbo cars, when the load changes | throttle used -0.4 % (gravel, turbo) | +39 % a 1993 2.0 turbo engine: s from 5 bar to 90 % of the full torque at 3000 rpm | The exhaust temperature's lag, s, first order | turbo.rs |
 | `PEDAL_CLOSED` | 0.02 | 0.005 to 0.05 | ECU-idle cars, closed-pedal lifts |  | +38 % a 2012 1.6 engine: kPa in the manifold idling; pulling nothing at 2500 rpm | Overrun fuel cut | ecu.rs |
-| `PI_ETA_IG` | 0.38 | 0.32 to 0.42 | turbo cars' calibration; cap in ruleless classes | stage time -0.1 % (gravel, turbo) | +32 % a 1993 2.0 turbo engine: s from 5 bar to 90 % of the full torque at 3000 rpm | The boost target's assumptions | calibrate.rs |
+| `PI_ETA_IG` | 0.38 | 0.32 to 0.42 | turbo cars' calibration; cap in ruleless classes | stage time -0.1 % (gravel, turbo) | +32 % a 1993 2.0 turbo engine: s from 5 bar to 90 % of the full torque at 3000 rpm | The first boost target's assumptions | calibrate.rs |
 | `ETA_C_EDGE` | 0.15 | 0.1 to 0.6 | turbo cars, full boost at low rpm | throttle used -0.6 % (gravel, turbo) | -31 % a 1993 2.0 turbo engine: s from 5 bar to 90 % of the full torque at 3000 rpm | Compressor efficiency over flow only | turbo.rs |
 | `ALS_AIR_END` | 0.12 | 0.11 to 0.3 | anti-lag cars, picking up the pedal | pull g +5.7 % (gravel, turbo) | +2.0 % a 2023 1.6 turbo engine: N m lost opening the pedal to 0.4 in 0.4; 2; 8 s after a lift at 5000 rpm | The anti-lag map, a guess | ecu.rs |
 | `V_BOOST` | 2.0 | 1.5 to 8 | turbo cars, boost rising or falling | stage time +0.3 % (gravel, turbo) | +20 % a 2023 1.6 turbo engine: s from 5 bar to 90 % of the full torque at 2000 rpm | A turbo engine's volumes over the displacement | engine.rs |
@@ -141,7 +141,7 @@ inside a formula or as a fallback where it is used, which the script does not re
 | `RAM_RATIO` | 0.3 | 0.2 to 0.5 | always when moving, over the fan's air | steering weight -0.1 % (gravel, turbo) |  | The ram air at the core is this share of the car's speed | heat.rs |
 | `METAL_HEAT_CAPACITY` | 200.0 | 100 to 400 | always, only how fast the water warms | steering weight -0.1 % (gravel, turbo) |  | ---- Masses and sizes, per kW of peak power The engine metal that follows the coolant's temperature, J/K per … | heat.rs |
 | `IDLE_FLOOR_P` | 0.1 | 0.08 to 0.2 | ECU-idle cars, closed pedal, near idle | steering weight -0.1 % (gravel, turbo) |  | The idle loop's least air over idle with the fuel on | ecu.rs |
-| `PI_CAP` | 3.5 | 3.3 to 4.5 | turbo cars' calibration; cap in ruleless classes |  |  | The boost target's assumptions | calibrate.rs |
+| `PI_CAP` | 3.5 | 3.3 to 4.5 | turbo cars' calibration; cap in ruleless classes |  |  | The first boost target's assumptions | calibrate.rs |
 | `IDLE_GAIN` | 2.0 | 0.5 to 5 | curve engine only, below idle |  |  | The idle governor's gain, N·m per rad/s of speed error | curve_model.rs |
 | `IDLE_MAX_FRACTION` | 0.35 | 0.15 to 0.6 | curve engine only, far below idle |  |  | The idle hold's most torque, as a share of peak torque | curve_model.rs |
 | `IDLE_PEDAL` | 0.05 | 0.005 to 0.1 | curve engine only, below idle |  |  | The throttle under which the idle hold acts | curve_model.rs |
@@ -361,9 +361,9 @@ inside a formula or as a fallback where it is used, which the script does not re
 | `FALLBACK_BRAKE_COEFFICIENT`, `FALLBACK_TORQUE_CUT`, `FALLBACK_INLET_AREA` | 0.25; 0.5; 0.0018 | Fallbacks for an engine whose core lacks the figures | the game's |  | defaults.rs |
 | `WHEEL_FORM_FACTOR`, `WHEEL_ASSEMBLY_MASS`, `WHEEL_ASSEMBLY_RADIUS`, `WHEEL_HUB_INERTIA` | 0.6; 22.3; 0.322; 0.1 | Where the core states no wheel spin inertia | source | zegelaar-1998-tyre-dynamic-response; tno-2016-wltp-correction-algorithms; oz-racing-2026-rally-motorsport-wheels; hoosier-2023-gravel-rally-tyre-sizing; … | defaults.rs |
 | `EFFICIENCY_FWD`, `EFFICIENCY_RWD`, `EFFICIENCY_AWD` | 0.94; 0.92; 0.89 | Driveline efficiency, engine to wheels, where the core gives none, by layout | source | yan-2019-manual-transmission-efficiency-torque; patel-2012-manual-transmission-power-losses; kakavas-2016-hypoid-axle-efficiency; … | defaults.rs |
-| `WING_DRAG` | 0.074 | Drag area of the downforce devices per square metre of lift area squared, 1/m² | set to match | SAE 2004-01-3508 | defaults.rs |
-| `NGP_DOWNFORCE_LEVEL` | 0.5 | The share of an NGP file's downforce the real cars have, both axles, the balance kept, inferred from telemetry | inferred |  | defaults.rs |
-| `AWD_LOSS` | 0.17 | The loss from engine to road of a four-wheel-drive car, as a share of the engine's torque, where the source … | decision |  | defaults.rs |
+| `WING_DRAG` | 0.074 | Drag area of the downforce devices per square metre of lift area squared, 1/m² | set to match | webappsdata.wrc.com; SAE 2004-01-3508 | defaults.rs |
+| `NGP_DOWNFORCE_LEVEL` | 0.5 | The share of an NGP file's downforce the real cars have, both axles, the balance kept, inferred from telemetry | inferred | webappsdata.wrc.com | defaults.rs |
+| `AWD_LOSS` | 0.17 | The loss from engine to road of a four-wheel-drive car, as a share of the engine's torque, where the source … | decision | webappsdata.wrc.com | defaults.rs |
 | `VISCOUS_EXPONENT` | 0.5 | How a viscous coupling's torque rises with the speed difference, `T ~ dw^this`, where the core rates it | source | r3vlimited-2020-bmw-325ix-viscous-coupler-bench | defaults.rs |
 | `BODY_OVERHANG` | 0.40 | The body's collision box, built from the wheels at init | source | fia-homologation-a5576-peugeot-306-s16 | defaults.rs |
 | `BODY_HEIGHT` | 1.40 | The box's roof over the tyres' contact level at init, m | source | volkswagen-2012-polo-r-wrc-press-kit; tech-racingcars-golf | defaults.rs |
@@ -389,15 +389,15 @@ inside a formula or as a fallback where it is used, which the script does not re
 
 | Number | Value | What it is | Rests on | Named beside it | In |
 | --- | --- | --- | --- | --- | --- |
-| `DT` | 1.0 / 720.0 | NGP's step, s | the game's |  | bench.rs |
+| `DT` | 1.0 / 720.0 | The game's step, s | the game's |  | bench.rs |
 | `DT` | 1.0 / 720.0 | The calibration's step, s | the game's |  | calibrate.rs |
 | `WASTEGATE_PORTS` | 3.0 | The wastegate's port in nozzles | inferred |  | calibrate.rs |
 | `DRIVE_RATIO_MAX` | 2.0 | The largest exhaust over intake manifold pressure at steady WOT | inferred |  | calibrate.rs |
 | `GRID` | 250.0 | K's grid between the knots, rpm | inferred |  | calibrate.rs |
-| `TURBO_FRICTION_MAX` | 1.0 | A turbo's friction scale at most | source | SAE 2003-01-0725 | calibrate.rs |
+| `TURBO_FRICTION_MAX` | 1.0 | A turbo's friction scale at most | source | SAE 2003-01-0725; SAE 890836; Heywood eq. 13.6 | calibrate.rs |
 | `ETA_FUEL_AIR` | [(6.0, 0.344), (8.0, 0.383), (9.5, 0.400), (11.0, 0.419)] | The fuel–air cycle's indicated efficiency at φ 1/λ = 1.136 | source | Heywood fig. 5-9 | calibrate.rs |
 | `FRICTION_FADE` | 5.0 | Friction fades in over this speed, rad/s, as in `realistic` | inferred |  | curve_model.rs |
-| `SPARK_C` | 2.8e-4 | Spark torque ratio η_ign = max(0, 1 − 2.8e-4·Δθ²), Δθ degrees from MBT | source | US 6363317 | ecu.rs |
+| `SPARK_C` | 2.8e-4 | Spark torque ratio η_ign = max(0, 1 − 2.8e-4·Δθ²), Δθ degrees from MBT | source | US 6363317; Guzzella & Onder, fig. 2.34; Heywood 1988, fig. 15-3b | ecu.rs |
 | `IDLE_RETARD`, `IDLE_ADVANCE_ROOM`, `IDLE_RETARD_ROOM` | 27.0; 10.0; 15.0 | Idle | source | arXiv 2012.02859; US 7418943 | ecu.rs |
 | `IDLE_AIR_HZ`, `IDLE_SPARK_HZ` | 0.5; 3.0 | The idle loops' bandwidths, Hz | inferred |  | ecu.rs |
 | `IDLE_AIR_MAX_LIFT` | 0.10 | The idle air's ceiling, the plate's area at 10 % position | source | hpacademy.com | ecu.rs |
@@ -421,7 +421,7 @@ inside a formula or as a fallback where it is used, which the script does not re
 | `STROKE` | 0.25 | The share of the cycle a cylinder draws in | inferred |  | runner.rs |
 | `OMEGA_STAR` | 15_000.0 | The reference rotor's design shaft speed, rad/s | source | Guarda 2020, fig. 2 | turbo.rs |
 | `INERTIA` | 1.7e-5 | Shaft inertia, kg·m² | source | Perge 2017; Chung 2016 | turbo.rs |
-| `LOSS_A`, `LOSS_B` | 0.002; 2.5e-6 | Bearing losses | source | Chung 2017; Perge 2017 | turbo.rs |
+| `LOSS_A`, `LOSS_B` | 0.002; 2.5e-6 | Bearing losses | source | Chung 2017; Perge 2017; Guzzella & Onder p. 50 | turbo.rs |
 | `T_EM_IDLE` | 793.15 | The exhaust's temperature at no flow, K, from which it rises in line with the flow | inferred |  | turbo.rs |
 | `T_EM_MOTORED` | 573.15 | What cylinders that pump air without burning it leave it at, K | inferred |  | turbo.rs |
 | `RETARD_EXHAUST` | 0.5 | Half the work the spark's retard takes reaches the turbine | inferred |  | turbo.rs |

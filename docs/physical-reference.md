@@ -101,13 +101,135 @@ steering, speed, slip and wheel loads before changing the tyre.
 | [Multilink](cars.md#multilink-suspension-in-physical) | Five fixed lengths locate each upright at a given travel. Holding the first lower joint at fixed height approximates fixed spring length when steering. Rack torque includes force along the moving steering axis times its translation per radian. | [Shared ball joints reproduce double wishbones](../crates/rerbr-car-physics/tests/multilink.rs). [Rig, published geometries and independent joint model](../notes/physical-car-validation.md#published-five-link-suspensions) check wheel paths, roll centres, loads and steering. The base linkage assumes rigid joints. |
 | [Bushings](cars.md#experimental-suspension-bushings), experimental | Forces and moments at the hub change position and alignment about the design load. Spring modes share a damping time constant on each axle. The static rig holds rack and travel. | [Two wishbone simulations and a five-link rig](../notes/physical-car-validation.md#suspension-bushing-trial). The measured five-link recession remains unresolved. The [GT86 replay](../notes/gt86-replay.md#calibrated-track-car) estimates front yaw compliance from driving behaviour. The rate is a guess. |
 | Steering | Steering linkage and tyre moments determine rack torque. Changing feedback changes the output to the wheel. | [Steering torque](../crates/rerbr-car-physics/tests/validation_steer_torque.rs), [live feedback](../crates/rbr-standalone/src/physics/physical/ffb.rs), [driver controls](force-feedback.md) |
-| [Brakes](../crates/rerbr-car-physics/src/brakes.rs) | Pressure × effective area gives force. Radius and pad friction turn it into torque. Heating power is the magnitude of brake torque × angular speed in W. Convection and radiation cool the disc. | [Repeated stops and descents](../crates/rerbr-car-physics/tests/validation_brakes.rs). Separate pad fade from a falling tyre limit. |
-| [Driveline](../crates/rerbr-car-physics/src/driveline/mod.rs) | Ratios map shaft speeds and torques. Efficiency acts in the direction of power flow. [Differential coupling](../crates/rerbr-car-physics/src/driveline/diff.rs) depends on type, preload, power and coast settings or maps. | [Driveline tests](../crates/rerbr-car-physics/tests/validation_driveline.rs), [setup effects](../notes/physical-setup.md). Compare wheel speeds and input torque before blaming tyre slip. |
-| [Engine](../crates/rbr-engine/src/realistic.rs) | The full-load curve constrains steady torque at 20 °C and 101325 Pa. At fixed pressures, [cylinder air mass](../notes/engine-model.md#intake-temperature) varies as 1/√T (K) without a simulated turbo. For a [cable throttle](../notes/part-throttle.md#cable-linkage-trials) feeding one plenum, the car can specify each bore and its shaft travel against pedal position. Open areas add in parallel. With [a throttle per cylinder](../notes/engine-model.md#individual-throttles) each cylinder draws through its own bore during its intake stroke, a quarter of the cycle, so a part opening passes less than the same area would before a plenum. Those shafts follow the pedal directly, a guess. A car can state its throttle, cylinders, compression ratio, idle control and turbocharger's fittings, as all of ours do. [Its group and year](../notes/engine-model.md#class-classrs) fill in what an imported car leaves out. Airflow, turbo speed, engine control and friction determine the transient. Shaft power in W is torque in N·m × speed in rad/s. | [Engine response](../crates/rerbr-car-physics/tests/engine_response.rs), [bench evidence](../notes/engine-model.md#against-measured-engines). [Part-throttle checks](../notes/part-throttle.md) separate pedal mapping, intake pressure and torque after a lift, and set the individual throttles against [two race cars' logs](../notes/part-throttle.md#individual-throttles-against-the-race-logs). [Slow sweeps](../notes/part-throttle.md#picking-up-the-pedal-in-our-cars) expose fuel resumption near 2%. The [turbo air balance](../notes/engine-model.md#intake-temperature) preserves stored mass when temperature changes. The pipe and manifold share one estimated charge temperature. |
-| [Anti-lag](../crates/rbr-engine/src/ecu.rs) | Above 45% of the rev limit after more than 30% pedal, extra air, firing cut, enrichment and boost control fade together from 10 to 12% pedal. Ignition timing limits work from excess charge, easing that limit from 20 to 30%. Only a recent anti-lag air request enables that limit. The three-second timer phases out air before ignition control. | [Engine tests](../crates/rbr-engine/tests/model.rs) check rising torque, partial lifts and fuel cut. [Wheel force and pedal recordings](../notes/part-throttle.md#anti-lag-release-in-0167) test the transition. The map and the unboosted airflow reference are estimates. |
-| [Launch control](../notes/engine-model.md#launch-control) | A rally stage countdown arms turbo cars with anti-lag. Above 90% pedal the cap is 78% of the rev limit, an estimate from World Rally crews. The mode ends one second after a wheel or the car reaches 10 km/h in either direction, the FIA's rule as Škoda's R5 manuals give it. | [Engine tests](../crates/rbr-engine/tests/model.rs) cover engagement, lift and motion. The [live start](../crates/rbr-standalone/src/live/tests/launch.rs) covers waiting at GO, stopping and restarting. |
-| [Aero](../crates/rerbr-car-physics/src/aero.rs) | Along each axis drag is −½ρ CdA v\|v\|. Axle downforce scales with density and forward speed squared. Density is in kg/m³ and area in m². | [Air tests](../crates/rerbr-car-physics/tests/air.rs), [aero estimates](../notes/physical-realism.md#aerodynamics). Check the source of the front downforce before applying any pack correction. |
 | [Damage](../crates/rerbr-car-damage/src/lib.rs) | Contacts feed impact zones and wheel loads. Leaks, bent parts, heat and drivetrain failures feed back into the car. | [Effects tests](../crates/rerbr-car-physics/tests/damage_effects.rs), [damage evidence](../notes/physical-damage-review.md). Compare contact geometry before adjusting a failure threshold. |
+
+## Engine, driveline, brakes and air
+
+[`Driveline::build`](../crates/rerbr-car-physics/src/driveline/mod.rs) turns the core's engine into
+[`rbr_engine::Params`](../crates/rbr-engine/src/lib.rs). `realistic` calibrates itself on them once per car and then
+takes a pedal, a speed and the air each step and gives a net crank torque. It has no NGP code. `curve`, the torque curve
+times the pedal with a drag line, serves the closeness tests and the tests of the driveline.
+
+### From the pedal to the torque
+
+One [step](../crates/rbr-engine/src/engine.rs) goes in this order.
+
+1. **Control unit** ([`ecu.rs`](../crates/rbr-engine/src/ecu.rs)). It decides anti-lag, the launch limiter, the fuel cut, the
+   idle's air and spark and the share of firings to drop. A cut drops whole firings, spread evenly.
+2. **Throttle.** A cable moves the plate at once along the linkage's stated travel; without one, the plate follows the pedal.
+   An electronic throttle follows a pedal table after some 30 ms, and the table is a World Rally Car's: slower than the
+   pedal above 20 %, full only at the floor. The air's way through is the open area, 1 − cos θ from a plate shut at 7°.
+   Several bores into one plenum add their areas. Idle and overrun air add to it as shares of the bore; anti-lag
+   holds the plate itself open.
+3. **Air** ([`gas.rs`](../crates/rbr-engine/src/gas.rs)). The throttle is an orifice, choked below 0.53 of the pressure before
+   it. Behind one throttle lies a plenum, which holds pressure between the strokes. With a
+   [throttle per cylinder](../crates/rbr-engine/src/runner.rs) each cylinder draws through its own bore in its own stroke, a
+   quarter of the cycle, so a part opening passes less than the same area before a plenum.
+4. **Turbo** ([`turbo.rs`](../crates/rbr-engine/src/turbo.rs)). Compressor behind the restrictor, intercooler, boost pipe,
+   throttle, manifold; turbine and wastegate behind the engine; the shaft's energy between them. A pipe and manifold share one
+   charge temperature, and when it changes the stored air keeps its mass. An electronic gate aims at less boost at part
+   pedal, a spring gate at the full-load boost at any pedal, so a cable turbo kicks.
+5. **Charge.** Manifold pressure × displacement / (R T) × volumetric efficiency, less the burnt gas that stays behind, more of
+   it at low manifold pressure. Without a turbo the charge goes with 1/√T at fixed pressure; with one the intercooler has
+   set the temperature.
+6. **Torque.** Work per kg of air K(n) × charge / 4π × spark efficiency × fired share, less friction, pumping and the extra
+   friction the car passes in. [Friction](../crates/rbr-engine/src/friction.rs) is a published law of rpm and oil
+   temperature, scaled towards the limit. Pumping is exhaust less manifold pressure and the valves' loss: that is
+   why a shut pedal brakes, and why a held boost pushes.
+
+A dead engine and one turned backwards rub and pump and never fire. At rest an engine holds up to its `breakaway` torque.
+
+### What the control unit does
+
+| Function | Rule |
+| --- | --- |
+| Idle | Air by a slow loop, spark by a fast one, from a retarded base that leaves room to push. The reach of the air fades as the clutch drags the engine far under idle, so a loaded engine stalls. |
+| Fuel cut | Pedal under 2 % above idle + 800 rpm, until idle + 300 or the pedal. Overrun air holds the manifold at 0.2 bar. The fuel comes back in one step just over 2 % pedal. An engine with a fixed idle stop has no fuel cut. |
+| Rev limiter | Spark cut from none to all over the 200 rpm under the limit, fuel cut 100 over it. |
+| Shift cut | Keeps the core's `torque_cut` share of the firings while a gear is out. |
+| Anti-lag | Over 30 % pedal arms it for three seconds. Above 45 % of the limit and under 12 % pedal the plate stays a sixth open, some firings drop, fuel is added and the turbine lives on what burns late. Air, cuts and fuel fade together from 10 to 12 % pedal. The spark holds back the work of the charge left over up to 30 %, only after a recent air request. The timer lets the air go before the spark. |
+| Launch | The stage's countdown arms it on turbo cars with anti-lag. Over 90 % pedal the cap is 78 % of the limit and the spark is late while it cuts, which builds boost. It ends one second after a wheel or the car reaches 10 km/h, once per start. |
+
+A car with an electronic throttle and anti-lag has no blow-off valve. Every threshold is a constant in `ecu.rs` with what it
+rests on; most of the anti-lag map and the two launch numbers are guesses.
+
+### Calibration
+
+[`calibrate`](../crates/rbr-engine/src/calibrate.rs) runs the model's own step to steady states at 101,325 Pa and 20 °C and
+fits, in rounds, what the car does not state:
+
+- the friction scale, so that a shut pedal at the limit gives the stated engine braking. A turbo engine's stays at the
+  published law at most: friction does not grow with boost;
+- without a turbo, the volumetric efficiency over rpm from the table's shape;
+- with one, the turbine's nozzle and each speed's boost, so that one K makes the whole table under the class's boost cap and
+  through its restrictor;
+- K(n) from the table's torque plus friction and pumping, then the idle's air and gains.
+
+So **full pedal gives the car's torque table back whatever the constants before K are**. A change to throttle, filling,
+turbo or friction cannot be judged at full pedal. Look at part pedal, manifold pressure, engine braking and spool. Two
+exceptions: a turbo below its boost keeps the K it has on boost and falls short of the table, and a K over the fuel-air
+cycle goes into the filling on engines without a turbo.
+
+Results are kept per set of parameters in the process and on disk. Raise `CALIBRATION_VERSION` in
+[`cache.rs`](../crates/rbr-engine/src/cache.rs) when the fit changes: `the_calibration_is_pinned` fails until then.
+
+What the car states wins. Our cars state throttle, cylinders, compression ratio, idle and turbo in their
+[core](../crates/rbr-car-spec/src/car.rs) (`Engine`). For an imported car
+[`class.rs`](../crates/rbr-engine/src/class.rs) fills in from its group and year. Do not mend one car there: state its
+hardware.
+
+### Clutch, gears and differentials
+
+The clutch, the three differentials and the brakes are [solved together](../crates/rerbr-car-physics/src/driveline/state/solve.rs)
+as one step's impulses: a trial impulse at the crank, each axle with its lock and both its brakes, the centre between them.
+What can hold, holds rigidly. There are no springy shafts.
+
+- **Clutch.** Capacity from the core, else 1.6 × the peak torque, by the pedal's
+  [bite curve](../crates/rerbr-car-physics/src/driveline/clutch.rs): none until 55 % released, full at 85 %.
+- **Loss.** A share of the torque, on the side the power comes from. Without torque there is none: oil and bearings
+  that drag in neutral are missing.
+- **Centre.** The gearbox turns at the axles' speeds weighted by their share of the torque. The handbrake opens it where the core
+  says so.
+- **[Differentials](../crates/rerbr-car-physics/src/driveline/diff.rs)**: open; locked; plate or helical, the larger of
+  the preload and half the lock share × the axle's torque; viscous, rising with the square root of the speed difference
+  through the rated torque at 100 rpm, or straight where the core rates none; mapped, a scale torque × the largest of its
+  throttle, brake and speed maps. A lock passes torque from the faster side to the slower and never past equal speeds.
+- **[Shift](../crates/rerbr-car-physics/src/driveline/shift.rs)**: the request's delay, in which the old gear pulls; the
+  gear out, with the cut upwards and a blip downwards; the engagement, where clutch and throttle come back together. A
+  driver who declutches or lifts for a gear on the lever has none of these times. Nothing refuses a downshift that
+  over-revs the engine, as a paddle box's control unit does (`tudelft-2015-paddle-shift-gearbox`, 2.2.2.2). The options
+  gear guard and neutral lock reach NGP's car only.
+- **Stall and start.** The clutch kills an engine under 0.4 of its idle. The starter or wheels turning it over half its idle bring it
+  back. Its [heat](../crates/rerbr-car-physics/src/driveline/heat.rs) sets the oil's friction and can end it.
+
+### Brakes
+
+A wheel's torque is the pedal × the core's pressure × piston area × radius × pad friction; at the rear the larger of that and the
+handbrake's. Each [disc](../crates/rerbr-car-physics/src/brakes.rs) is one temperature, heated by the work the solve took
+from the wheel, cooled by the car's speed and by radiation. The pad's friction follows it. A wheel held still makes no heat.
+
+### Air
+
+[The air](../crates/rerbr-car-physics/src/air.rs) has the race's temperature and the standard atmosphere's pressure at the
+car's height in the stage. The engine, its cooling, the brakes and the aero read it. [Drag](../crates/rerbr-car-physics/src/aero.rs)
+is −½ρ CdA v\|v\| along each body axis at the centre of gravity, without a moment. Downforce acts at each axle and grows
+with the forward speed's square. No coefficient changes with yaw, pitch or ride height. A car from an NGP file gets half its
+downforce and more drag; any other source's figures stand.
+
+### Testing a change
+
+| Question | Where |
+| --- | --- |
+| Does the engine still hold its rules: full-load table, smooth pedal, idle, cuts, spool, launch? | `cargo test -p rbr-engine`. With RSF's cars, `scripts/test.sh --compat -p rbr-engine` |
+| Did part pedal, braking, spool or exhaust move against road engines and a C3 R5? | The engine rows of the [locked outcomes](../notes/verification.md#locked-outcomes), written by [`engines.rs`](../crates/rerbr-car-physics/tests/outcomes/engines.rs) |
+| What does a pedal give in my car, held, after a lift, at 0.2 s? | `cargo run --release -p rerbr-car-physics --example part_load -- CAR`; its header lists the modes, `harness/part_load.py` sums up |
+| How would another linkage pull? | `harness/cable_throttle.py`, then `part_load --csv` |
+| Does it follow real logs? | `harness/rally_wot.py` (World Rally Cars' telemetry: power, launches, lifts, pedal), `harness/runner_check.py` (two race cars with a throttle per cylinder), `harness/gt86_pressure.py` (pedal, plate and manifold) |
+| What do the curves look like? | `cargo run --release -p rbr-engine --example curves -- DIR`, then its `plot.py` |
+| Do clutch, locks and brakes agree with plain mechanics? | `cargo test -p rerbr-car-physics --test all validation_driveline`; the same with `validation_brakes`, `stall`, `aids`, `handbrake`, `air`, `engine_response` |
+
+Compare wheel speeds and the torque into the axle before blaming tyre slip, and pad fade before blaming grip. The
+[decisions](../notes/physics-decisions.md#power-and-air) say what was tried.
 
 ## Reproducing a result
 

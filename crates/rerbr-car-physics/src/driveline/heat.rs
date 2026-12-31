@@ -1,4 +1,4 @@
-//! The engine's heat (ours, `notes/physical-damage.md` phase 3): the coolant and the oil as two lumped masses, the heat
+//! The engine's heat (ours): the coolant and the oil as two lumped masses, the heat
 //! the engine puts in, the radiator, the oil cooler and the body that take it out, and what the cooling parts' damage
 //! does to it: a leaking radiator, a stopped water pump, a leaking oil system. It gives the realistic engine its oil
 //! temperature (`rbr_engine::Inputs::engine_temperature`), a derate and a friction torque, and says when the engine is
@@ -8,11 +8,11 @@
 //! guess with its reason); none is fitted to NGP. The car sets the scale: every size is per kW of the engine's peak
 //! power ([`Params::for_power`]), as a designer sizes the cooling for the engine it cools.
 //!
-//! Sources not in the library (read from the web 2026-12-18, not retrieved into it): the energy balance of an SI
-//! engine, 16-35 % of the fuel's energy to the coolant, 34-38 % to the brake, 22-35 % exhaust ([Heywood 1988] pp. 674-675
-//! as tabulated in [COBEM 2009, abcm.org.br/anais/cobem/2009/pdf/COB09-0320.pdf]; a 1.5 L full-load calculation gives
-//! 27.2 % [zenodo.org/records/24663169]); thermostat ratings 82, 88 and 92 °C, fully open 12-15 °C above the rating
-//! [autopartspro.co.uk thermostat guide; Wikipedia, wax thermostatic element].
+//! Sources not in the library: the energy balance of an SI engine, 16-35 % of the fuel's energy to the coolant, 34-38 %
+//! to the brake, 22-35 % exhaust (Heywood 1988, pp. 674-675, as tabulated in COBEM 2009,
+//! abcm.org.br/anais/cobem/2009/pdf/COB09-0320.pdf; a 1.5 L full-load calculation gives 27.2 %,
+//! zenodo.org/records/24663169); thermostat ratings 82, 88 and 92 °C, fully open 12-15 °C above the rating
+//! (autopartspro.co.uk's thermostat guide; Wikipedia, wax thermostatic element).
 
 /// The air's temperature at the car, K, is the caller's (the engine model's input); the car's speed is the radiator's
 /// ram air.
@@ -50,8 +50,8 @@ pub const HEAT_SHARE: f32 = 0.27;
 /// speed would be about a quarter of it.
 const OIL_SHARE: f32 = 0.10;
 /// A fuel-cut engine drags the car and heats itself: this share of the braking power it absorbs warms the coolant and
-/// oil, the rest leaves with the air it pumps. A guess: on road engines with the fuel cut, friction is 0.3 to 0.5 of
-/// the closed pedal's drag at 2000 rpm and about 0.6 from 4000 (`engine-model.md`, "Against measured engines").
+/// oil, the rest leaves with the air it pumps. A guess: on EPA's road engines with the fuel cut (`rbr_engine::engine`
+/// lists them), friction is 0.3 to 0.5 of the closed pedal's drag at 2000 rpm and about 0.6 from 4000.
 const MOTORED_SHARE: f32 = 0.5;
 /// The brake efficiency a model with no fuel flow is taken to have, to get the fuel's power from the engine's. A guess
 /// for a rich, restricted rally engine: a 1.6 L road turbo has 34 % at middle load and 32 % near full

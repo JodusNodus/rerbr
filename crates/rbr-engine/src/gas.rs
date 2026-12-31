@@ -1,5 +1,4 @@
-//! Air and exhaust gas: the constants, the compressible orifice and the throttle plate's open area
-//! (`notes/engine-model.md` "Air path").
+//! Air and exhaust gas: the constants, the compressible orifice and the throttle plate's open area.
 
 use crate::curve::Curve;
 use libm::{acos, cos, pow, sqrt};
@@ -21,14 +20,17 @@ pub const LHV: f64 = 43.4e6;
 pub const AFR: f64 = 14.7;
 /// The full-load λ, used at every load (guess: Hyundai's i20 R5 aims at 0.87 on a stage,
 /// `scribd-hyundai-i20-r5-user-manual`; 0.86 gives the most power, x-engineer.org; a GT86 on track runs 0.87 at
-/// 4000 rpm and 0.75 or less from 6000).
+/// 4000 rpm and 0.75 or less from 6000; EPA's road engines have 0.91 to 1.01 at full load with a turbo, 0.73 to 1.06
+/// without, and 1 below it).
 pub const LAMBDA: f64 = 0.88;
 
 /// The critical pressure ratio (2/(γ+1))^(γ/(γ−1)), γ = 1.4, by definition: below it the orifice is choked.
 pub const PI_CHOKED: f64 = 0.528_281_787_717_174_2;
 /// Ψ at and below [`PI_CHOKED`], by definition.
 pub const PSI_CHOKED: f64 = 0.684_731_456_377_270_5;
-/// Above this ratio Ψ is a line to 0 at Π = 1, so its slope stays finite near equal pressures (inferred).
+/// Above this ratio Ψ is a line to 0 at Π = 1, so its slope stays finite near equal pressures (inferred). At a flow
+/// bench's 1 kPa it passes 0.7 of the isentropic flow, 303 against 434 kg/h through a 35/52 mm body that benches 399 to
+/// 444 (20v-sauger-tuning.de), so a nearly open throttle passes too little. The fit takes that up at full pedal.
 const PI_LINEAR: f64 = 0.98;
 /// Ψ(0.98), by definition.
 const PSI_LINEAR: f64 = 0.197_845_550_570_656;
@@ -80,8 +82,10 @@ pub fn upstream_pressure(cda: f64, flow: f64, p_down: f64, t: f64) -> f64 {
     p_down / pi
 }
 
-/// The open area of a butterfly as a fraction of the bore, 1 − cos θ/cos θ_cl with θ = 7° + 83°·`lift` (US 6591667,
-/// `notes/engine-model.md`).
+/// The open area of a butterfly as a fraction of the bore, 1 − cos θ/cos θ_cl with θ = 7° + 83°·`lift` (US 6591667).
+/// A 2.8 V6's throttle fits the same form closed at 7.9° with a leak of 5.3 mm² (Guzzella & Onder, App. B). The patent's
+/// 60 mm throttle leaks about 5 mm² too and its discharge coefficient is 0.70 to 0.77 up to 25° from closed. No leak and
+/// one higher coefficient (`C_D_SINGLE` in `engine`) about cancel at light pedal.
 pub fn plate_area(lift: f64) -> f64 {
     let theta = (THETA_CLOSED + (90.0 - THETA_CLOSED) * lift.clamp(0.0, 1.0)).to_radians();
     1.0 - cos(theta) / COS_CLOSED

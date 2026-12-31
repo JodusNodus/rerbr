@@ -1,7 +1,7 @@
 """coast_test.py: a declutched coast-down, one car on one stage, through the Rust autopilot: its rolling resistance.
 
   python3 -I -B harness/coast_test.py --rsf-stage 568 --rsf-car Ford_Fiesta_Rally2_ngp7 --from 16.67 --out DIR
-      [--physics ngp|experimental|experimental-brush] [--to 2.78] [--drag B] [--steps N] [--stage NAME]
+      [--physics ngp|physical|physical-classic] [--to 2.78] [--drag B] [--steps N] [--stage NAME]
       [-- EXTRA rbr-standalone ARGS]
 
 The run is brake_test.py's with a pedal that quantizes to 0 (`--brake-pedal 0.001`: the u8 pedal rounds to 0): the

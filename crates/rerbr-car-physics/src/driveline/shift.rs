@@ -130,8 +130,8 @@ impl Shift {
     /// - gear out (disengage): no clutch capacity. An upshift passes zero throttle with
     ///   `shift_cut`, so the unloaded engine's own braking pulls its speed down toward the next
     ///   gear's instead of flaring on the cut share alone; a downshift passes a blip throttle
-    ///   (no cut) proportional to the error to the target gear's gearbox speed, the sources'
-    ///   downshift blip (`notes/vehicle-dynamics-driveline.md` "Gearbox and shifting").
+    ///   (no cut) proportional to the error to the target gear's gearbox speed, a paddle box's
+    ///   downshift blip (`tudelft-2015-paddle-shift-gearbox`, 2.2.2).
     /// - engage: the gear is in, capacity ramps with `factor`, the cut is off and the
     ///   throttle passed ramps back to the pedal over the phase (an out-of-neutral engagement
     ///   passes the pedal uncut throughout: the driver works the clutch pedal there).

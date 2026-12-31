@@ -3,9 +3,8 @@
     cargo build --release -p rerbr-car-physics --example part_load
     python3 harness/runner_check.py
 
-See notes/part-throttle.md, "Individual throttles against the race logs". The sensor is on the linkage, taken here as the
-shafts' travel. What is compared is a held linkage's acceleration over a full pull's on a different run, not pedal
-travel, flow or crank torque.
+The sensor is on the linkage, taken here as the shafts' travel. What is compared is a held linkage's acceleration over a
+full pull's on a different run, not pedal travel, flow or crank torque.
 """
 import argparse
 import csv

@@ -1,11 +1,17 @@
-//! The control unit: idle, overrun fuel cut, the rev limiter's firing events, the shift cut, anti-lag and the
-//! electronic throttle (sources in `notes/engine-model.md`).
+//! The control unit: idle, overrun fuel cut, the rev limiter's firing events, the shift cut, anti-lag, launch control
+//! and the electronic throttle.
+//!
+//! What the settings follow, beside each number: Link's G4+ help and forum (akao.co.uk/manuals, forums.linkecu.com),
+//! MoTeC's, Link's and Haltech's as taught by High Performance Academy (hpacademy.com, HPA below), EPA's maps
+//! ([`crate::engine`]) and the logs of rally cars.
 
 use crate::gas;
 use libm::{exp, sqrt};
 
 /// Spark torque ratio η_ign = max(0, 1 − 2.8e-4·Δθ²), Δθ degrees from MBT (MIT 2.61: 1 % at 5–7°; quadratic, US
-/// 6363317).
+/// 6363317). Within ±15° engines fit 2.4 to 3.3e-4 (Guzzella & Onder, fig. 2.34); at 5, 10, 15 and 20° Heywood 1988,
+/// fig. 15-3b, reads 0.990, 0.973, 0.945 and 0.917, and this gives 0.993, 0.972, 0.937 and 0.888. Past 20°, where
+/// anti-lag and the launch limiter run, nothing tests it.
 pub const SPARK_C: f64 = 2.8e-4;
 pub fn spark_efficiency(retard: f64) -> f64 {
     (1.0 - SPARK_C * retard * retard).max(0.0)
@@ -21,7 +27,7 @@ pub const IDLE_RETARD_ROOM: f64 = 15.0;
 pub const IDLE_AIR_HZ: f64 = 0.5;
 pub const IDLE_SPARK_HZ: f64 = 3.0;
 /// The idle air's ceiling, the plate's area at 10 % position (Haltech's DBW idle maximum starts at about 10 %,
-/// hpacademy.com webinar 138).
+/// hpacademy.com webinar 138). At 7 % the Escort Cosworth, Delta HF and Celica ST185 idle on the ceiling.
 pub const IDLE_AIR_MAX_LIFT: f64 = 0.10;
 /// The idle loops run with the pedal closed below idle + 800 rpm (the overrun cut's band, inferred).
 pub const IDLE_BAND: f64 = 800.0;
@@ -55,7 +61,7 @@ pub const OVERRUN_P: f64 = 0.2;
 pub const OVERRUN_RPM: f64 = 3000.0;
 /// The overrun air's decay once the cut ends, s: a dashpot's or idle valve's hand-over to the idle loop (inferred).
 pub const OVERRUN_TAU: f64 = 0.5;
-/// The idle loop's least air over idle with the fuel on: what holds 0.1·p_a at any speed, as the overrun air.
+/// The idle loop's least air over idle with the fuel on: what holds 0.1·p_a at any speed, as the overrun air does.
 /// The level is a guess, under every sample's idle need: a GT86 never goes under 0.21 there
 /// (`libxrk-toyota-86-fuji-2025`), road engines' lowest fired loads are 9.2–34 kPa (EPA) and race ECUs hold a throttle
 /// aim minimum (MoTeC FK8R).
@@ -85,11 +91,17 @@ pub const START_RPM: f64 = 0.78;
 const START_SPEED: f64 = 10.0 / 3.6;
 const START_HOLD: f64 = 1.0;
 
-/// The anti-lag map, a guess (`notes/engine-model.md`). Keep full air on a partial lift. On pickup, release the extra
-/// opening and cuts first, then the spark limit as the driver asks for more load. A C3 R5's log from a tarmac test
-/// road, read off a plot (`feup-2020-citroen-c3-r5-dynamics`), holds the plate at 33 to 38° off the pedal, 0.15 to 0.20
-/// of its area, with 1.2 to 1.5 bar of boost before it, and takes 35 to 39° off the timing. Tuners take 25 to 50° off
-/// and cut up to about 40 % of the fuel (`link-retard-table`, `hpa-als-forum`).
+/// The anti-lag map, a guess. Keep full air on a partial lift. On pickup, release the extra opening and cuts first, then
+/// the spark limit as the driver asks for more load: Link blends cut and spark over a short pedal range too, on another
+/// map (forums.linkecu.com, topic 30814). Over `ALS_REARM` of the pedal arms it; it then runs for at most `ALS_TIMEOUT`,
+/// where Link's lasts 5 s typically (hpacademy.com). A C3 R5's log from a tarmac test road, read off a plot
+/// (`feup-2020-citroen-c3-r5-dynamics`), holds the plate at 33 to 38° off the pedal, 0.15 to 0.20 of its area, with 1.2
+/// to 1.5 bar of boost before it, and takes 35 to 39° off the timing. Tuners take 25 to 50° off and cut up to about 40 %
+/// of the fuel (`link-retard-table`, `hpa-als-forum`). What it is worth: a Fiesta Rally3's engine on the dyno gives 276
+/// N·m with it and 206 without, two seconds into a cycle that opens the throttle fast from 3000 rpm (Urbański, thesis,
+/// Silesian University of Technology 2024, table 27). How it lets go: World Rally Cars show no burst as the pedal leaves
+/// its stop. With the throttle at 8, 14, 25, 43, 70 and 98 % on the way up they pull 0.03, 0.03, 0.11, 0.25, 0.47 and 0.93
+/// of the full pedal's (655 pickups on 17 rallies, WRC telemetry at 10 Hz).
 const ALS_AIR_END: f64 = 0.12;
 const ALS_SPARK_FADE: f64 = 0.20;
 pub const ALS_ARM: f64 = 0.45;
@@ -166,8 +178,11 @@ pub fn etb(position: f64, target: f64, dt: f64) -> f64 {
 /// A race DBW's pedal table, the plate's aim: the pedal itself to 20 %, two thirds of its slope from there to 60 % of
 /// the plate at 80 % of the pedal, the rest of the plate over the last fifth. Fitted through the model's steady torque
 /// to the 2017-21 World Rally Cars' pedal map, whose share of the range from the shut to the open throttle is 0.31 /
-/// 0.49 / 0.67 / 0.81 / 0.92 at 30 to 70 % (the WRC's telemetry, 17 rallies: `notes/engine-model.md`, Throttle); a 1:1
-/// plate gave 0.49 / 0.71 / 0.86 / 0.96 / 0.99.
+/// 0.49 / 0.67 / 0.81 / 0.92 at 30 to 70 % (the WRC's telemetry on 17 rallies over 4000 rpm, by `harness/rally_wot.py
+/// pedal`, its throttle channel taken as the pedal); a plate that follows the pedal gives 0.49 / 0.71 / 0.86 / 0.96 /
+/// 0.99. Its low speeds are a guess: the telemetry has 32,457 samples under 4000 rpm in 393 drives, but only 14 lie
+/// between a stage's first and last full pull. A C3 R5's stage map holds the plate at 34 to 38° up to 45 % pedal, partly
+/// its anti-lag's doing, and has it fully open from about 84 % (`feup-2020-citroen-c3-r5-dynamics`): one car in one mode.
 pub fn dbw_plate(pedal: f64) -> f64 {
     if pedal <= 0.2 {
         pedal
