@@ -30,8 +30,9 @@ MOVING km/h:
 
 How far the telemetry can be trusted (it states no licence and is not in git):
 
-- The accelerometer's scale is uncertain by 15-20 %: its longitudinal channel reads 0.77-0.85 of the speed's rate of
-  change in Finland 2021 and 0.59-0.75 in Wales 2019, but its median is within 0.04 g of the positions' in a braking.
+- The accelerometer's scale is uncertain by 15-20 %: its lateral channel reads 0.77-0.85 of the speed times the
+  course's rate in Finland 2021, the course smoothed over 1 s, and 0.59-0.75 in Wales 2017. Its longitudinal channel
+  reads 0.4-0.7 of `speed`'s rate of change, which is the wheels', and within 0.04 g of the positions' in a braking.
 - `speed` is the drivetrain's: 0.95 of the GPS speed coasting, and 15-30 % under the car's at 0.6-1.0 g of braking on
   gravel. Slip and the g of a braking come from the positions instead (`rally_wot.py slip`).
 - Positions run 0.19-0.20 s (0.15-0.26) behind the accelerometer. 0.05 s of that left in is 0.014 of slip at 0.9 g and
@@ -40,6 +41,9 @@ How far the telemetry can be trusted (it states no licence and is not in git):
   or 5 s, and some of 2018 are numbered one stage off.
 - 1 s windows blend slips, so a level against slip takes 0.1 s samples. A bin's p95 is a lower bound of the grip: the
   drivers need not be at the limit in it.
+
+data/rally-telemetry-gravel.csv and -snow.csv keep the figures per drive: Finland 2021 and Wales 2017, the Arctic 2021
+and Sweden 2017-20. Their ReRBR rows are of tyre models that are gone.
 
 Between cornering and braking (40-60 degrees) the p95 of the whole g is 0.87-1.01 of the one in pure cornering:
 Catalunya 2022 0.87-0.89, Portugal 0.89-0.92, Finland 0.95-0.99, Ypres 0.96-1.01, Croatia 0.97
