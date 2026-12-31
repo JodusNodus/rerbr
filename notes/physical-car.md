@@ -283,8 +283,8 @@ turns are `DQuat`s (`rerbr-car-physics`' `turn`, `rerbr-contacts`). `sqrt`, `mul
   washboard, jumps, snow) recorded with glibc on x86-64 and replayed with musl on x86-64 and on ARM Linux (qemu): every
   frame equal. On 0.1.42 musl differed from frame 514 to 541, ARM at frame 0. Eight of a player's drives' inputs (8 cars, 8 stages,
   up to 43 000 frames) likewise equal. macOS and Windows themselves are CI's to check (`ci.yml`, `same-drive`).
-- The car drives as before: the gate's mixed course 242.389 → 242.382 s. Its `braking_g` went 1.143 → 1.371 with it: one
-  step's peak at 137.5 s, which on 0.1.42 was 1.02, 1.14 or 1.38 by the maths library alone. No measurable cost in speed.
+- The car drives as before: the gate's mixed course 242.389 → 242.382 s. Its `braking_g`, one step's
+  peak until 0.1.70, was 1.02, 1.14 or 1.38 on 0.1.42 by the maths library alone; it is held for 0.1 s now. No measurable cost in speed.
 - `rbr-standalone`'s test `same_everywhere` keeps the system's maths out of the crates the drive runs through.
 - NGP's port is not covered (`rbr-physics` keeps the system's maths).
 
