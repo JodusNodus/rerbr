@@ -1,7 +1,11 @@
 //! A recorded drive on the physical car (ours, `notes/gt86-replay.md`): the log's steering goes in as it is, the pedals and
 //! gears as recorded with a controller on them that holds the log's speed, and what the car then does comes out beside it:
-//! yaw rate, lateral g, sideslip. The road is the flat plane; nothing measured but the speed corrects the car. The recorded
-//! pedal is the driver's, so the car's anti-lock stands between it and the brakes.
+//! yaw rate, lateral g, sideslip. The road is the flat plane; nothing measured but the speed corrects the car, unless it is
+//! held. The recorded pedal is the driver's, so the car's anti-lock stands between it and the brakes.
+//!
+//! Held: where the log gives the real yaw rate and sideslip, side forces on the ground at the two axles keep the car on
+//! them. The tyres then stand as the real ones did, so what these forces have to be is the real axles' side force less ours.
+//! The lateral g that comes out leaves them out.
 //!
 //!   replay SPEC.json IN OUT [tyre=rally-tarmac-dry] [grip=1] [compliance=0] [air=20 road=30 start=75]
 //!
@@ -15,10 +19,13 @@
 //! pressure trial uses the compound reference if this temperature is unknown.
 //! With either temperature trial, `fill_fl`, `fill_fr`, `fill_rl` and `fill_rr` specify initial gauge kPa.
 //!
-//! Both files are rows of little-endian `f32`. `IN`: time, speed, steering wheel (rad to the right), throttle, brake (0-1)
-//! and gear (0 neutral), evenly spaced. `OUT`, a row for each: speed, yaw rate, lateral g (to the right), sideslip, the two
+//! Both files are rows of little-endian `f32`. `IN`: time, speed, steering wheel (rad to the right), throttle, brake (0-1),
+//! gear (0 neutral), and the real yaw rate and sideslip at the rear axle to hold the car on (rad/s, rad; NaN leaves it free),
+//! evenly spaced. `OUT`, a row for each: speed, yaw rate, lateral g (to the right), sideslip, the two
 //! axles' roll to the body (rad), what stopped the car there (0 nothing, 1 standing in the log, 2 spun, 3 off its speed), and
-//! the skin's, the tread's and the carcass's temperature of the four tyres (°C), then the four gauge pressures (kPa).
+//! the skin's, the tread's and the carcass's temperature of the four tyres (°C), the four gauge pressures (kPa), then front
+//! and rear: the holding force, the tyres' side force (N, to the right), their load and their drive force (N), and last for
+//! how long the car has been held (s).
 //! Nothing cools while the log stands.
 use rerbr_car_contract::{CarControl, CarPhysics, CarPose, GroundHit, SurfaceRead, WorldQuery};
 use rerbr_car_physics::support::{placed_pose, FlatPlane, STEP};
@@ -40,6 +47,11 @@ const OFF_SPEED: f32 = 8.0;
 const LOCKING: f32 = 0.10;
 const LET_OFF: f32 = 0.9;
 const GIVE_BACK: f32 = 0.02;
+/// The hold closes a gap to the real motion in `CLOSE` s and takes over what lasts within `LASTING` s, up to `MOST` N an
+/// axle. The log's yaw rate is a mean over 0.1 s, so this follows all of it.
+const CLOSE: f32 = 0.03;
+const LASTING: f32 = 0.08;
+const MOST: f32 = 15e3;
 
 struct Road(f32);
 
@@ -62,7 +74,7 @@ fn main() {
     let option = |name: &str| text(name).map(|x| x.parse::<f64>().unwrap());
     let bytes = std::fs::read(&args[1]).unwrap();
     let values: Vec<f32> = bytes.chunks_exact(4).map(|b| f32::from_le_bytes(b.try_into().unwrap())).collect();
-    let rows: Vec<[f32; 6]> = values.chunks_exact(6).map(|r| r.try_into().unwrap()).collect();
+    let rows: Vec<[f32; 8]> = values.chunks_exact(8).map(|r| r.try_into().unwrap()).collect();
     let tyre = by_name(text("tyre").unwrap_or("rally-tarmac-dry")).unwrap();
     let inflation = text("inflation").unwrap_or("fixed");
     let gas_ref = option("gas_ref");
@@ -120,10 +132,13 @@ fn main() {
     let kp = option("kp").map_or(KP, |x| x as f32);
     let ki = option("ki").map_or(KI, |x| x as f32);
     let compliance = option("compliance").unwrap_or(0.0) as f32;
-    const CHANNELS: usize = 7 + 4 * 3 + 4;
+    let (mass, inertia) = (spec.mass.unwrap() as f32, spec.inertia.unwrap()[2] as f32);
+    let (wheelbase, cg) = (spec.wheelbase.unwrap() as f32, spec.cg.as_ref().unwrap()[0] as f32);
+    const CHANNELS: usize = 7 + 4 * 3 + 4 + 4 * 2 + 1;
     let mut out: Vec<f32> = Vec::with_capacity(rows.len() * CHANNELS);
     out.extend(std::array::from_fn::<f32, CHANNELS, _>(|i| if i == 6 { 1.0 } else { 0.0 }));
     let (mut running, mut integral, mut held, mut t) = (false, 0.0f32, 1.0f32, rows[0][0]);
+    let (mut lasting, mut on_real) = ([0.0f32; 2], 0.0f32);
     for pair in rows.windows(2) {
         let (a, b) = (pair[0], pair[1]);
         if !running && a[1] > GO {
@@ -132,15 +147,17 @@ fn main() {
             car.settle(STEP, &mut world, 1.0);
             car.place(CarPose { velocity: [0.0, -a[1], 0.0], position: rest.position, orientation: rest.orientation });
             (running, integral, held) = (true, 0.0, 1.0);
+            (lasting, on_real) = ([0.0; 2], 0.0);
         }
-        let mut mean = [0.0f32; 3];
+        let mut mean = [0.0f32; 3 + 4 * 2];
         let steps = ((b[0] - t) / STEP).ceil().max(1.0) as usize;
         for _ in 0..steps {
             if !running {
                 break;
             }
             let k = ((t - a[0]) / (b[0] - a[0])).clamp(0.0, 1.0);
-            let [_, v, steer, throttle, brake, _]: [f32; 6] = std::array::from_fn(|i| a[i] + (b[i] - a[i]) * k);
+            let [_, v, steer, throttle, brake, _, real_yaw, real_beta]: [f32; 8] =
+                std::array::from_fn(|i| a[i] + (b[i] - a[i]) * k);
             let before = car.pose();
             let error = v - before.speed();
             integral = (integral + ki * error * STEP).clamp(-0.5, 0.5);
@@ -168,9 +185,32 @@ fn main() {
             mean[0] += -car.body().angular_velocity[2];
             mean[1] += (across(p.velocity) - across(before.velocity)) / STEP / 9.80665;
             let ahead = p.forward();
-            mean[2] += across(p.velocity).atan2(p.velocity[0] * ahead[0] + p.velocity[1] * ahead[1]);
+            let along = p.velocity[0] * ahead[0] + p.velocity[1] * ahead[1];
+            mean[2] += across(p.velocity).atan2(along);
+            for (i, w) in car.wheels().iter().enumerate() {
+                mean[5 + i / 2] -= w.lateral_force;
+                mean[7 + i / 2] += w.load;
+                mean[9 + i / 2] += w.longitudinal_force;
+            }
+            if real_yaw.is_nan() || real_beta.is_nan() {
+                (lasting, on_real) = ([0.0; 2], 0.0);
+                continue;
+            }
+            on_real += STEP;
+            // The body's origin, whose sideslip this is, stands over the rear axle.
+            let turn = (real_yaw + car.body().angular_velocity[2]) / CLOSE;
+            let aside = mass * ((along * real_beta.tan() - across(p.velocity)) / CLOSE + cg * turn);
+            let front = (inertia * turn + aside * cg) / wheelbase;
+            for (axle, (need, x)) in [(front, wheelbase), (aside - front, 0.0)].into_iter().enumerate() {
+                lasting[axle] = (lasting[axle] + need * STEP / LASTING).clamp(-MOST, MOST);
+                let push = lasting[axle] + need;
+                mean[3 + axle] += push;
+                let at = [p.position[0] + ahead[0] * x, p.position[1] + ahead[1] * x, 0.0];
+                car.apply_impulse(at, [right[0] * push * STEP, right[1] * push * STEP, 0.0]);
+            }
         }
-        let [yaw, lat, beta] = mean.map(|x| x / steps as f32);
+        let mean = mean.map(|x| x / steps as f32);
+        let [yaw, lat, beta] = [mean[0], mean[1], mean[2]];
         let speed = car.pose().speed();
         let w = car.wheels();
         // Wheel centres are already in the body frame. Projecting on world up would mix
@@ -192,6 +232,8 @@ fn main() {
             car.tread_reports().iter().flatten().flat_map(|r| [r.surface as f32, r.tread as f32, r.carcass as f32]),
         );
         out.extend(car.tyre_pressures().map(|p| p / 1000.0));
+        out.extend_from_slice(&mean[3..]);
+        out.push(on_real);
         running = stopped == 0.0;
         if !running {
             t = b[0];

@@ -8,15 +8,18 @@ import gt86_replay as gt
 
 
 class ReplayTest(unittest.TestCase):
-    def circle(self, seconds, speed, gear, angle):
+    def log(self, seconds, speed, gear, angle):
         if not gt.REPLAY.exists():
             self.skipTest("build the release replay example first")
         t = np.arange(0., seconds, .02)
-        circle = dict(id="circle", t=t, v=np.full_like(t, speed), gear=np.full_like(t, gear),
-                      throttle=np.full_like(t, .09), brake=np.zeros_like(t),
-                      steer=np.radians(angle) * np.clip((t-3)/3, 0, 1))
-        drive, = gt.run([circle], {})
-        return t, drive
+        return dict(id="circle", t=t, v=np.full_like(t, speed), gear=np.full_like(t, gear),
+                    throttle=np.full_like(t, .09), brake=np.zeros_like(t),
+                    steer=np.radians(angle) * np.clip((t-3)/3, 0, 1))
+
+    def circle(self, *args):
+        log = self.log(*args)
+        drive, = gt.run([log], {})
+        return log["t"], drive
 
     def test_rack_does_not_turn_too_tightly_at_low_speed(self):
         # Eight development sessions at 9–10 m/s and 60–110° handwheel, notes/gt86-replay.md.
@@ -37,6 +40,46 @@ class ReplayTest(unittest.TestCase):
             roll = np.degrees(drive["roll_" + axle][steady])
             self.assertGreater(roll.mean(), 0.3)
             self.assertLess(np.ptp(roll), 0.05)
+
+    def test_holding_force_is_what_the_tyres_lack(self):
+        # The car's own free drive stands for the real one: it needs no force to follow that, and on less grip the rest.
+        log = self.log(16, 25, 3, 30)
+        real, = gt.run([log], {})
+        log["hold"] = np.c_[real["yaw_rate"], real["beta"]]
+        (own,), (worse,) = gt.run([log], {}), gt.run([log], {"grip": .9})
+        steady = log["t"] > 10
+        for axle in ("front", "rear"):
+            force = real["side_" + axle][steady]
+            self.assertGreater(force.min(), 3000)
+            self.assertLess(np.abs(own["push_" + axle][steady]).max(), .01 * force.min())
+            self.assertGreater(worse["push_" + axle][steady].min(), .02 * force.max())
+            np.testing.assert_allclose((worse["side_" + axle] + worse["push_" + axle])[steady], force, rtol=.01)
+
+    def test_holding_force_acts_at_the_axle_whose_tyres_push(self):
+        # Kept straight with the wheel turned right, only the front tyres push, and to the right.
+        log = self.log(12, 20, 3, 30)
+        log["hold"] = np.zeros((len(log["t"]), 2))
+        out, = gt.run([log], {})
+        steady = log["t"] > 8
+        force = out["side_front"][steady]
+        self.assertGreater(force.min(), 3000)
+        self.assertLess(np.abs(out["push_rear"][steady]).max(), .1 * force.min())
+        for axle in ("front", "rear"):
+            np.testing.assert_allclose(out["push_" + axle][steady], -out["side_" + axle][steady], atol=.03 * force.min())
+
+    def test_sideslip_comes_back_from_the_gps_course(self):
+        # The tail out by 6 degrees in a right turn, the GPS ahead of the rear axle and late, the gyro 3 % off.
+        t = np.arange(0., 30., .02)
+        turn = np.where((t > 8) & (t < 16), .5 - .5 * np.cos((t - 8) * np.pi / 4), 0.)
+        yaw, slip = .4 * turn, -np.radians(6.) * turn
+        at_antenna = yaw + np.gradient(slip + np.arctan(gt.ANTENNA * yaw / 25.), t)
+        s = dict(id="gps", t=t, v=np.full_like(t, 25.), yaw=1.03 * yaw,
+                 gps_yaw_rate_dps=np.degrees(np.interp(t - gt.COURSE_LAG, t, at_antenna)))
+        between = (t > 6) & (t < 18)
+        found = gt.on_real_motion(s)["hold"][between, 1]
+        np.testing.assert_allclose(np.degrees(found), np.degrees(slip[between]), atol=.3)
+        s["gps_yaw_rate_dps"][600] = 4500.
+        self.assertTrue(np.isnan(gt.on_real_motion(s)["hold"][between, 1]).all())
 
     def test_slow_circles_recover_steering_despite_different_rolling_radii(self):
         # The front wheels trace concentric circles around a point on the rear axle line.

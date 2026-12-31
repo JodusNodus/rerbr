@@ -3,7 +3,9 @@
 The car uses published numbers, independent measurements and estimates. The logs are a track car's
 (`--logs`, by default the reference library's `m3rlin45-gt86-track-logs-2025-26`). Steering, pedals and gears drive
 `examples/replay.rs` at the logged speed, and the car's yaw rate is scored against the gyro in the turns, as the logs'
-own project scores its models. Method, results and what they mean: notes/gt86-replay.md.
+own project scores its models. `--check` also holds the car on the real motion and compares the axles' side force, which
+judges the slides and the rear: nobody catches a car that drives freely. Method, results and what they mean:
+notes/gt86-replay.md.
 
     cargo build --release -p rerbr-car-physics --example replay
     ./dev gt86                                              # the held-out days beside the scores kept in data/gt86-replay.csv
@@ -259,6 +261,16 @@ def fuji_channels(path, *channels):
         return np.array(marks[1:], float), np.array([[float(row[i]) for i in indices] for row in rows if row]).T
 
 
+def mean_over(x, n):
+    """The mean over the `n` samples about each."""
+    return np.convolve(x, np.ones(n) / n, "same")
+
+
+def spans(mask):
+    """Where `mask` holds, a row of start and end for each stretch."""
+    return np.flatnonzero(np.diff(np.r_[False, mask, False])).reshape(-1, 2)
+
+
 def full_laps(logs):
     """Each session's full laps, (start, end) in s."""
     import duckdb
@@ -302,7 +314,7 @@ def load(path, laps, tyre, extra=()):
             return None
         a = a[np.unique(a[:, 0], return_index=True)[1]]
         n = max(1, round(smooth / np.median(np.diff(a[:, 0]))))
-        return a[:, 0], np.convolve(a[:, 1], np.ones(n) / n, "same")
+        return a[:, 0], mean_over(a[:, 1], n)
 
     raw = {k: channel(k, w) for k, w in (("speed_ms", 0), ("steer_deg", 0), ("throttle_pct", 0), ("brake_bar", 0),
                                          ("gear", 0), ("lat_g", 0.1), ("yaw_rate_dps", 0.1))}
@@ -327,10 +339,8 @@ def load(path, laps, tyre, extra=()):
 def turns(s):
     """The project's turns (its docs/lapsim_m4/measurement.md): steering past 10 deg over 12 m/s, gaps under 1 s joined, 1 s
     or longer; its classes by the 95th percentile of lateral g over the car's 1.2512."""
-    active = (np.abs(s["steer"]) > math.radians(10)) & (s["v"] > 12)
-    edge = np.flatnonzero(np.diff(np.r_[0, active.astype(int), 0]))
     joined = []
-    for a, b in edge.reshape(-1, 2):
+    for a, b in spans((np.abs(s["steer"]) > math.radians(10)) & (s["v"] > 12)):
         if joined and a - joined[-1][1] < 50 and (s["v"][joined[-1][1]:a] > 12).all():
             joined[-1][1] = b
         else:
@@ -353,11 +363,13 @@ WHEELS = ("fl", "fr", "rl", "rr")
 OUT = ("v", "yaw_rate", "lat_g", "beta", "roll_front", "roll_rear", "stopped")
 OUT += tuple(f"{layer}_{wheel}" for wheel in WHEELS for layer in ("skin", "tread", "carcass"))
 OUT += tuple(f"kpa_{wheel}" for wheel in WHEELS)
+OUT += tuple(f"{x}_{axle}" for x in ("push", "side", "load", "drive") for axle in ("front", "rear")) + ("held",)
 
 
 def replay(s, spec, folder, **options):
     log, out = Path(folder) / f"{s['id']}.in", Path(folder) / f"{s['id']}.out"
-    np.c_[s["t"], s["v"], s["steer"], s["throttle"], s["brake"], s["gear"]].astype("<f4").tofile(log)
+    real = s.get("hold", np.full((len(s["t"]), 2), np.nan))  # nothing to hold the car on
+    np.c_[s["t"], s["v"], s["steer"], s["throttle"], s["brake"], s["gear"], real].astype("<f4").tofile(log)
     subprocess.run([REPLAY, spec, log, out, *(f"{k}={x}" for k, x in options.items())], check=True)
     return dict(zip(OUT, np.fromfile(out, "<f4").reshape(len(s["t"]), len(OUT)).T.astype(float), strict=True))
 
@@ -416,8 +428,7 @@ def balance(logs, yaw, lat):
 
 def shift_gaps(gear):
     """Only gaps bounded by different forward gears are identifiable changes."""
-    gaps = np.flatnonzero(np.diff(np.r_[False, gear == 0, False])).reshape(-1, 2)
-    for a, b in gaps:
+    for a, b in spans(gear == 0):
         if a and b < len(gear) and gear[a - 1] > 0 and gear[b] > 0 and gear[a - 1] != gear[b]:
             yield a, b
 
@@ -453,6 +464,76 @@ def drive(logs, p, *, bushings=False, **options):
                 s, spec, folder, grip=p["grip"], compliance=given, **options, **s.get("conditions", {})), logs))
 
 
+COURSE_LAG = .08  # s, the GPS's course behind the gyro
+ANTENNA = 2.15  # m ahead of the rear axle, fitted: notes/gt86-replay.md, "Grip against slip angle"
+
+
+def on_real_motion(s):
+    """The log with the motion to hold the car on: the real yaw rate, and the sideslip at the rear axle. That is the GPS's
+    course less the gyro's heading, less what the turning adds at the antenna. Both straights a corner lies between set it
+    to zero; it is unknown (NaN) where they are 25 s apart, the GPS lost its course, or the two disagree by 6 % of the turn.
+    The id is its own: a session's free and held drive share a folder."""
+    t, yaw, v, course = s["t"], s["yaw"], s["v"], s["gps_yaw_rate_dps"]
+    lost = np.abs(course) >= 75  # a lost fix reads up to thousands
+    course = np.radians(np.interp(t + COURSE_LAG, t[~lost], course[~lost]))
+    lost = np.interp(t + COURSE_LAG, t, lost) > 0
+    straight = (v > 12) & (np.abs(mean_over(course, 15)) < .02) & (np.abs(mean_over(yaw, 15)) < .02) & ~lost
+    slip, middles = np.full(len(t), np.nan), spans(mean_over(straight, 15) > .95).sum(1) // 2
+    for a, b in zip(middles, middles[1:]):
+        if not 40 <= b - a <= 1250 or lost[a:b].any() or v[a:b].min() < 10:
+            continue
+        way, heading = np.cumsum(course[a:b]) * .02, np.cumsum(yaw[a:b]) * .02
+        # What is left at the second straight grows with the turn (the gyro's scale), or with time where there was none.
+        turned = abs(way[-1]) > .5
+        part, most = (heading / heading[-1], .06 * abs(heading[-1])) if turned else (np.linspace(0, 1, b - a), .02)
+        left = way[-1] - heading[-1]
+        if abs(left) <= most:
+            slip[a:b] = way - heading - left * part
+    slip = mean_over(slip - np.arctan(ANTENNA * yaw / np.maximum(v, 5)), 7)
+    return s | {"id": s["id"] + "-held", "hold": np.c_[mean_over(yaw, 5), slip]}
+
+
+SLIPS = ((3, 5), (5, 7), (7, 9))  # deg; the real axles level off in the last
+
+
+def axle_forces(logs, out):
+    """The held car's side force over load at each axle, (ours, the real car's, how many corners or slides it rests on). The
+    real one is ours with the holding force, the car's motion being the real one. Steady and coasting: the brakes off, the
+    axle's drive under 0.12 of its load. A figure is the median over the corners of each one's own median, so a long corner
+    counts once. In the slides every sample counts, and the error is against the real force as the yaw error's is."""
+    p, corners = calibrated({}), {(axle, band): [] for axle in ("front", "rear") for band in SLIPS}
+    slides = {"front": [], "rear": []}
+    for s, o in zip(logs, out, strict=True):
+        yaw, slip = s["hold"].T
+        turn = np.sign(mean_over(s["lat"], 25))
+        steer = s["steer"] / p["steering_ratio"] - p["wheelbase"] * yaw / np.maximum(s["v"], 5)
+        known = (o["held"] > .6) & (o["stopped"] == 0) & (s["v"] > 13)
+        steady = (np.abs(np.gradient(yaw, .02)) < .6) & (s["brake"] < .02)
+        for axle, angle in (("front", np.degrees(steer - slip) * turn), ("rear", -np.degrees(slip) * turn)):
+            push, ours, load, drive = (mean_over(o[f"{x}_{axle}"], 5) for x in ("push", "side", "load", "drive"))
+            tyre = known & (np.abs(push) < load)  # a larger push is a jump in the log
+            force = np.array([ours, ours + push]) * turn
+            for a, b in spans(np.abs(mean_over(s["lat"], 5)) > .3):
+                coasting = a + np.flatnonzero((tyre & steady & (np.abs(drive) < .12 * load))[a:b])
+                for low, high in SLIPS:
+                    at = coasting[(angle[coasting] >= low) & (angle[coasting] < high)]
+                    if len(at):
+                        corners[axle, (low, high)].append(np.median(force[:, at] / load[at], axis=1))
+            for w, kind in turns(s):
+                at = w.start + np.flatnonzero(tyre[w])
+                if kind == "slide" and len(at):
+                    slides[axle].append((*force[:, at].sum(1), load[at].sum(), np.sum(push[at] ** 2), np.sum(force[1][at] ** 2)))
+    rows = {f"side force over load, {axle}, {low}-{high} deg": (*np.median(x, axis=0).round(3), len(x))
+            for (axle, (low, high)), x in corners.items() if x}
+    for axle, x in slides.items():
+        if not x:
+            continue
+        ours, real, load, error, total = np.sum(x, axis=0)
+        rows[f"side force over load, {axle}, slides"] = (round(ours / load, 3), round(real / load, 3), len(x))
+        rows[f"side force error, {axle}, slides, %"] = (round(100 * math.sqrt(error / total), 2), "", len(x))
+    return rows
+
+
 def main():
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     a.add_argument("--logs", type=Path, default=LOGS)
@@ -476,7 +557,7 @@ def main():
     if o.spec:
         params = values(changes) if o.bushing_trial else calibrated(changes)
         return print(json.dumps(car(params, bushings=o.bushing_trial), indent=1))
-    logs = sessions(o.logs, o.first, o.last, o.least_grip)[:: o.every]
+    logs = sessions(o.logs, o.first, o.last, o.least_grip, extra=("gps_yaw_rate_dps",) if o.check else ())[:: o.every]
     calibrate_gyro(logs)
     if o.check:
         return check(logs, o.write)
@@ -602,25 +683,40 @@ def compare_results(logs, names, results):
 
 
 def check(logs, write):
-    """Hold the calibrated car on the held-out days to the scores kept with the code."""
+    """Hold the calibrated car to the scores kept with the code: driving freely on the held-out days, and held on the real
+    motion on all days. The held-out days have only 30 of the 52 corners behind the rear's last bin and 16 of the 30 slides
+    whose sideslip is known, and bins and axles compare only over the same days."""
+    held = [on_real_motion(s) for s in logs]
     logs = [s for s in logs if s["id"][:10] in VALIDATION]
-    out = run(logs, {})
-    now = {f"yaw error, {k}, %": round(e, 2) for k, (e, _) in score(logs, [p["yaw_rate"] for p in out]).items()}
-    now |= dict(zip(("spins", "speed losses"), stops(out)))
-    kept = {name: float(value) for name, value in list(csv.reader(SCORES.open(newline="")))[1:]} if SCORES.exists() else {}
-    for name, value in now.items():
-        print(f"{name:32s} {kept.get(name, math.nan):8g} -> {value:g}")
-    # A tenth of a point is under every difference between cars that the note draws a conclusion from.
-    worse = [name for name, slack in (("yaw error, all but slides, %", .1), ("yaw error, all, %", .1), ("spins", 0), ("speed losses", 0))
-             if name in kept and now[name] > kept[name] + slack]
+    out = run(logs + held, {})
+    free, out = out[:len(logs)], out[len(logs):]
+    # Ours, the real car's where there is one, and the corners or slides behind it.
+    now = {f"yaw error, {k}, %": (round(e, 2), "", "") for k, (e, _) in score(logs, [p["yaw_rate"] for p in free]).items()}
+    now |= {name: (n, "", "") for name, n in zip(("spins", "speed losses"), stops(free))} | axle_forces(held, out)
+    kept = {name: row for name, *row in list(csv.reader(SCORES.open(newline="")))[1:]} if SCORES.exists() else {}
+    off = lambda row: abs(float(row[0]) - float(row[1] or 0))  # how far from the real car
+    # What must not get worse, and by how much it may: under every difference between cars that the note draws a conclusion
+    # from, and for the held car over what the hold's own quickness moves.
+    slack = {"yaw error, all but slides, %": .1, "yaw error, all, %": .1, "spins": 0, "speed losses": 0}
+    slack |= {name: .5 if name.endswith("%") else .01 for name in now if name.startswith("side force")}
+    slack["side force over load, rear, 7-9 deg"] = .05  # few corners: a handful more or less moves the real median this far
+    worse = []
+    for name, row in now.items():
+        ours, real, corners = row
+        change = off(row) - off(kept[name]) if name in kept else 0
+        print(f"{name:40s} {float(kept[name][0]) if name in kept else math.nan:8g} -> {ours:<8g}"
+              + (f" real {real:<6g}" if real != "" else " " * 12) + (f" {corners:5d} corners" if corners != "" else " " * 14)
+              + ("  nearer" if change < -1e-9 else "  further" if change > 1e-9 else ""))
+        if change > slack.get(name, math.inf) + 1e-9:
+            worse.append(name)
     if write:
         with SCORES.open("w", newline="") as stream:
-            csv.writer(stream, lineterminator="\n").writerows([("score", "value"), *now.items()])
+            csv.writer(stream, lineterminator="\n").writerows([("score", "ours", "real", "corners"), *((k, *row) for k, row in now.items())])
         print(f"wrote {SCORES.relative_to(ROOT)}")
     elif worse:
         raise SystemExit(f"gt86: FAIL, further from the real car: {'; '.join(worse)}. Find out why; when it is taken on purpose, the "
                          "owner decides, and ./dev gt86 --write keeps the new scores with the change")
-    elif now != kept:
+    elif {k: [str(x) for x in row] for k, row in now.items()} != kept:
         print("gt86: PASS, but the scores moved: ./dev gt86 --write keeps them with the change that moved them")
     else:
         print("gt86: PASS")
