@@ -307,7 +307,7 @@ inside a formula or as a fallback where it is used, which the script does not re
 | `GRAVEL_DEPTH_LEVEL`, `DIRT_DEPTH_LEVEL`, `SNOW_DEPTH_LEVEL` | [(0.015, 1.0), (0.030, 0.96)]; [(0.009, 1.0), (0.020, … | The factor on a ground's grip at its loose layer's depth, linear between the two depths and held past them | decision |  | grip.rs |
 | `GRAVEL_DAMP_LEVEL` | 1.0 / 0.925 | Gravel's level at damp over NGP's | decision | Moyer 1933; González 2015 | grip.rs |
 | `HEAP_DEPTH` | 0.05 | The loose layer's depth, m, that heaps up whole ahead of a locked wheel | source | tyre-evidence.md`, "Straight braking" | grip.rs |
-| `GRAVEL_ALPHA0_DEG` | 6.3 | Gravel's shear law reaches 1 - 1/e of the friction at this slip angle on dry deep gravel, degrees | source | TR-10-11 p. 18 | loose.rs |
+| `GRAVEL_ALPHA0_DEG` | 6.3 | Gravel's shear law reaches 1 - 1/e of the friction at this slip angle on dry deep gravel, degrees | source | TR-10-11 p. 11 | loose.rs |
 | `GRAVEL_WET_ALPHA0_DEG` | 9.7 | The same on wet gravel | source | SAE 2010-01-0374 | loose.rs |
 | `GRAVEL_DEPTH_ALPHA0_DEG` | [(0.009, 3.4), (0.0175, 4.8), (0.025, GRAVEL_ALPHA0_DEG)] | Dry gravel's α0, degrees, at NGP's loose layer depths, m | set to match | Gee-Clough & Sommer 1981; El-Razaz 1988; Metz 1993; Hindiyeh 2013 | loose.rs |
 | `SNOW_HELD_LEVEL` | 0.40 | The share of snow's level the snow held in the tread carries | source | Baliga & Hiregoudar, Chalmers MSc 2018; Albinsson et al., AVEC'16, Fig. 7; Hjort et al., AVEC'24, Fig. 2b; Coupe WRC 2020 | loose.rs |

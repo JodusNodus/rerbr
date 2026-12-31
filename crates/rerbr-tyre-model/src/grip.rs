@@ -131,7 +131,9 @@ pub const GRAVEL_DAMP_LEVEL: f64 = 1.0 / 0.925;
 
 /// The loose layer's depth, m, that heaps up whole ahead of a locked wheel: the published locked stops were on 5 cm of
 /// crushed limestone (NHTSA). A thinner one leaves less to heap up, linear to none (two points: those cars at 1.25-1.30 of
-/// the rolling peak and Finland's road at 1.07-1.14; `notes/tyre-evidence.md`, "Straight braking").
+/// an ABS stop and Finland's road at 1.07-1.14; `notes/tyre-evidence.md`, "Straight braking"). Between them there is only
+/// pea stone, about 25 mm deep, and it does not settle a steeper rise: its locked wheel's side force asks for a gain of
+/// 1.09-1.17 (`loose`'s test at that tyre's levels), its one lock straight ahead for 1.31.
 pub const HEAP_DEPTH: f64 = 0.05;
 
 impl Ground {
