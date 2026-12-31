@@ -68,6 +68,11 @@ have rigid mounts.
 On a bumpy exit the inside wheel can go light and spin, and the differential decides how much torque the other wheel can
 use. Cold brake pads bite less, repeated braking warms the discs, and too much heat causes fade.
 
+In a jump the pedals still turn the car. On our cars, 0.7 seconds of full throttle in second lifts the nose by 1 to 4
+degrees and the brakes drop it by 4 to 9. An engine mounted lengthwise also leans the car by 4 to 7 degrees, to the
+right on the throttle and to the left on the brakes. The Alpine's engine points the other way, so it leans the other way.
+Press the clutch as you brake and the car does not lean.
+
 A car from an NGP pack drives with half the downforce its pack states and with our drivetrain losses.
 [Why](../notes/physics-decisions.md#power-and-air)
 

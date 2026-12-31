@@ -197,6 +197,11 @@ pub struct Engine {
     /// What holds the idle, where it is known; absent, the engine model takes it from the car's year.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub idle_control: Option<IdleControl>,
+    /// How the crank lies in the car and which way it turns: the body turns against it as the engine speeds up. Absent, it
+    /// lies across the car, or along it with rear wheel drive. State it where that is wrong: four wheel drive with the
+    /// engine along the car, an engine behind the rear axle.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub crank: Option<Crank>,
     /// Engine mass, kg.
     #[serde(default)]
     pub mass: Option<f64>,
@@ -243,6 +248,24 @@ pub enum IdleControl {
     Ecu,
     /// A fixed throttle stop: carburettors, mechanical injection.
     Stop,
+}
+
+/// How an engine's crank lies in the car and which way it turns, the car driving forward. Nearly every engine turns
+/// clockwise seen from the end away from its clutch (the standard rotation of SAE J824), so where the clutch is tells the
+/// way. One that turns the other way takes the opposite variant: Honda's B and D engines, clutch on the right, are
+/// [`Crank::Across`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Crank {
+    /// Across the car, clutch on the left: it turns as the wheels do.
+    Across,
+    /// Across the car, clutch on the right: it turns against the wheels, and the gearbox has a shaft more to turn the drive
+    /// round.
+    AcrossReversed,
+    /// Along the car, clutch behind the engine.
+    Along,
+    /// Along the car, clutch ahead of the engine: one behind the rear axle.
+    AlongReversed,
 }
 
 /// Which wheels the engine drives.
@@ -1059,6 +1082,7 @@ mod tests {
             "vertical_stiffness",
             "tyre_pressure",
             "tyre_start_pressure",
+            "crank",
         ] {
             assert!(!text.contains(key), "{key}");
         }
@@ -1067,6 +1091,7 @@ mod tests {
         car.driveline.shift_time_up = Some(0.04);
         car.driveline.shift_time_down = Some(0.06);
         car.driveline.clutch_capacity = Some(650.0);
+        car.engine.crank = Some(Crank::AlongReversed);
         car.steering.road_wheel_lock_rad = Some(0.58);
         car.steering.assist = Some(0.5);
         car.tyres[1].vertical_stiffness = Some(230_000.0);

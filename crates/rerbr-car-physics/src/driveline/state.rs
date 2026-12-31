@@ -427,6 +427,7 @@ mod tests {
             idle_rad_s: rad(1000.0),
             rev_limit_rad_s: rad(7200.0),
             engine_inertia: 0.16,
+            crank_axis: glam::Vec3::Y,
             gearbox_out_inertia: 0.0,
             gear_ratios: vec![3.2, 2.1, 1.6, 1.3, 1.05, 0.85],
             reverse_ratio: 3.4,

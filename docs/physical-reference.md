@@ -35,7 +35,7 @@ order below follows [`Car::advance`](../crates/rerbr-car-physics/src/car/step.rs
 | 1 | Advance leaks, move the rack, sample air and retain the opening pose and wheel travels. | [Air](../crates/rerbr-car-physics/src/air.rs), [flat tyres](../crates/rerbr-car-physics/tests/flat_tyre.rs) |
 | 2 | Find ground and obstacles. Advance the hubs in four substeps, then evaluate geometry and loads at the new travel. | [Hubs](../crates/rerbr-car-physics/src/car.rs), [obstacles](../crates/rerbr-car-physics/src/obstacle.rs), [ride tests](../crates/rerbr-car-physics/tests/validation_ride.rs) |
 | 3 | Resolve each tyre's contact velocity, spin and load into forces and moments. | [Wheel](../crates/rerbr-tyre-model/src/wheel.rs), [tyre tests](../crates/rerbr-car-physics/tests/validation_tyre.rs) |
-| 4 | Solve the driveline, brakes and wheel spins with those forces. Include the wheels' reaction torque this step. | [Solve](../crates/rerbr-car-physics/src/driveline/state/solve.rs), [angular momentum](../crates/rerbr-car-physics/tests/wheel_momentum.rs) |
+| 4 | Solve the driveline, brakes and wheel spins with those forces. Include the wheels' and the crank's reaction torque this step. | [Solve](../crates/rerbr-car-physics/src/driveline/state/solve.rs), [angular momentum](../crates/rerbr-car-physics/tests/wheel_momentum.rs) |
 | 5 | Sum body loads and moments, then advance the body. [Contacts and damage](#a-game-step) follow outside the car. | [Conservation](../crates/rerbr-car-physics/tests/validation_conservation.rs) |
 
 ## In the game
@@ -377,6 +377,9 @@ What can hold, holds rigidly. There are no springy shafts.
   driver who declutches or lifts for a gear on the lever has none of these times. Nothing refuses a downshift that
   over-revs the engine, as a paddle box's control unit does (`tudelft-2015-paddle-shift-gearbox`, 2.2.2.2). The options
   gear guard and neutral lock reach NGP's car only.
+- **What it does to the body.** As the wheels and the crank gain spin the body turns the other way, on the road and in the
+  air. The gearbox's input counts with the crank. The shafts behind it do not: no car states their axes. How the crank
+  lies is `engine.crank`; a car that leaves it out has it across the car, or along it with rear wheel drive.
 - **Stall and start.** The clutch kills an engine under 0.4 of its idle. The starter or wheels turning it over half its idle bring it
   back. Its [heat](../crates/rerbr-car-physics/src/driveline/heat.rs) sets the oil's friction and can end it.
 

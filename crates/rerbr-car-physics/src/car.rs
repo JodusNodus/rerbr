@@ -438,6 +438,15 @@ impl Car {
         self.drive_state.clutch_torque
     }
 
+    /// The crank's angular momentum, the gearbox's input with it, N m s in the car's axes (as [`CarPhysics::body`]'s).
+    pub fn crank_momentum(&self) -> [f32; 3] {
+        crate::support::iso_to_body(self.crank_momentum_iso()).to_array()
+    }
+
+    fn crank_momentum_iso(&self) -> Vec3 {
+        self.driveline.crank_axis * (self.driveline.engine_inertia * self.drive_state.engine_speed)
+    }
+
     /// Arm launch control for one standing start, or clear it. Driving off ends it, and placing the car clears it.
     pub fn set_launch_armed(&mut self, armed: bool) {
         self.drive_state.set_launch_armed(armed);

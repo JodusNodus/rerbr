@@ -605,7 +605,7 @@ fn check(name: &str, spec: SpecCar, axles: [f64; 2]) {
 }
 
 /// The synthetic car on double wishbones in front and `rear` behind.
-fn synthetic(rear: SuspensionKind) -> SpecCar {
+pub fn synthetic(rear: SuspensionKind) -> SpecCar {
     let mut spec = common::synthetic();
     spec.axle_geometry[0] = wishbones(true);
     // Each rear wheel's arm: its pivot axis through a point, mirrored on the right.

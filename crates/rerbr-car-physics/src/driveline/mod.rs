@@ -31,7 +31,8 @@ pub use shift::ShiftPhases;
 pub use state::DriveState;
 
 use crate::defaults;
-use rbr_car_spec::car::{Car as SpecCar, Engine, IdleControl};
+use glam::Vec3;
+use rbr_car_spec::car::{Car as SpecCar, Crank, Engine, IdleControl};
 use rbr_car_spec::parts::DiffKind;
 use rbr_car_spec::Layout;
 
@@ -45,6 +46,9 @@ pub struct Driveline {
     pub rev_limit_rad_s: f32,
     /// Engine plus gearbox-input inertia, kg m².
     pub engine_inertia: f32,
+    /// The axis the crank turns about by the right hand, and the gearbox's input with it: the clutch joins them on one line.
+    /// A unit vector in the car's ISO frame ([`crank_axis`]).
+    pub crank_axis: Vec3,
     /// Gearbox-output inertia reflected at the driven wheels, kg m² in total.
     pub gearbox_out_inertia: f32,
     /// Forward gear ratios (reduction, first first).
@@ -118,6 +122,21 @@ static OPEN_DIFF: BuiltDiff = BuiltDiff {
     viscous_coeff: 0.0,
     viscous_exponent: 1.0,
 };
+
+/// The axis the crank turns about by the right hand, in the car's ISO frame (a wheel rolling forward: +Y): from its free end
+/// to its clutch ([`Crank`]). A car that does not say how its crank lies has it across the car, or along it with rear wheel
+/// drive, as 80 of the RSF list's 102 packs have. A 205 T16, its engine across the car, dropped its nose on a lift in
+/// a jump, as this has it (wrcwings.tech, "Peugeot changed it all").
+fn crank_axis(crank: Option<Crank>, layout: Layout) -> Vec3 {
+    let usual = if layout == Layout::Rwd { Crank::Along } else { Crank::Across };
+    match crank.unwrap_or(usual) {
+        Crank::Across => Vec3::Y,
+        Crank::AcrossReversed => Vec3::NEG_Y,
+        // Clockwise seen from ahead of the car.
+        Crank::Along => Vec3::NEG_X,
+        Crank::AlongReversed => Vec3::X,
+    }
+}
 
 /// The speed the differentials' `ends` turn the gearbox output at, over the final drive: weighted as they share its
 /// torque (virtual work).
@@ -260,6 +279,7 @@ impl Driveline {
             idle_rad_s: idle,
             rev_limit_rad_s: limit,
             engine_inertia: engine_inertia.max(0.01),
+            crank_axis: crank_axis(engine.crank, layout),
             gearbox_out_inertia: spec.driveline.gearbox_inertia.map(|g| g[1] as f32).unwrap_or(0.0),
             gear_ratios: ratios,
             reverse_ratio: spec.driveline.reverse_ratio.map(|r| r.abs() as f32).unwrap_or(3.0),
