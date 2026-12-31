@@ -29,9 +29,9 @@ use crate::race_clock::{AssistSettings, RaceClock};
 use crate::stage::{Stage, State};
 
 /// The flow word (`*0x165fa90` +0): the original's game mode. The values the stage race tests; the others are the
-/// menus' modes (2 the Richard Burns Challenge, 4-6 and 8 the multiplayer ones, 9 the season's start), which are out
-/// of scope. Not our "mode" (the player-facing product, `notes/session.md`): that is a session layer above, and this
-/// stays the compatibility word the recordings need.
+/// menus' modes (2 the Richard Burns Challenge, 4-6 and 8 the multiplayer ones, 9 the season's start), which are out of
+/// scope. Not our "mode" (the player-facing product, `notes/gameplay.md` "Sessions and circuits"): that is a session
+/// layer above, and this stays the compatibility word the recordings need.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FlowMode(pub u32);
 

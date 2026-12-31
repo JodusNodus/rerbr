@@ -1,8 +1,8 @@
 //! The force-feedback wheels as DirectInput itself answers, when SDL's haptic made no constant force (issue #7: a G29
 //! under Windows, "Unable to create effect", SDL's error without DirectInput's result). Per device: its force-feedback
 //! driver, capabilities, axes, effects, gain and autocentre, the exclusive acquire, then each of `ffb::SHAPES` as SDL
-//! builds it for DirectInput and NGP's own (`notes/ngp.md` "NGP 7.5.779's device calls"), created and started at
-//! level 0 and released. Only read for the drive's log: the device is free again before the drive's joystick opens it.
+//! builds it for DirectInput and NGP 7.5.779's own, created and started at level 0 and released. Only read for the
+//! drive's log: the device is free again before the drive's joystick opens it.
 
 use std::ffi::c_void;
 use std::mem::size_of;

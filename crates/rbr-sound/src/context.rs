@@ -1,7 +1,7 @@
 //! What the sound hears of the stage about the car (ours), as the host sees it at a frame, in one value; what it hears
-//! of the car itself is in the step's record (`rbr_recording::sound::Sound`). The host builds it once a frame (`rbr_render::sound::context`) and hands it to
-//! [`Player::set_context`](crate::Player::set_context); the models only read it. The default plays as 1.02 does:
-//! no water, glass or verge model, nobody at the road.
+//! of the car itself is in the step's record (`rbr_recording::car::CarState`). The host builds it once a frame
+//! (`rbr_render::sound::context`) and hands it to [`Player::set_context`](crate::Player::set_context); the models only
+//! read it. The default plays as 1.02 does: no water, glass or verge model, nobody at the road.
 //!
 //! Positions are the physics frame's (z up), as [`crate::Scene`]'s.
 

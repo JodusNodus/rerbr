@@ -10,22 +10,29 @@ See [Gameplay sound](../../notes/sound.md) for the sources and mix.
 | --- | --- |
 | `lib.rs` | `Models` (one step's `Inputs` and `Scene` to commands), `Player` (live drive) |
 | `voice.rs` | voice commands |
+| `context.rs`, `places.rs` | what the sound hears of the stage; where on the car each sound is |
 | `data.rs` | embedded driving sounds, rally school speech |
 | `default_bank.rs` | engine selection for the viewer and offline renderer |
-| `mechanical.rs` | gear grind and impact wrench |
+| `cabin/` | the rally cabin: our engine loops cleared of their noise, the idle, what the mixer synthesises |
+| `loop_bank.rs` | a folder of engine loops as an FMOD bank |
+| `mechanical.rs` | impact wrench |
+| `grind.rs` | the H-shifter's missed shift |
 | `car.rs` | whine, gear click, turbo, blow-off |
 | `exhaust.rs` | pops, bangs, pop runs, engine fire |
 | `effects.rs` | ignition, dog rings, cooler, wipers |
 | `reflections.rs` | the engine off the roadside |
 | `tyre.rs` | the ground under a wheel, squeal, wetness, gravel hits, off-road rattles |
+| `flat.rs`, `verge.rs` | a flat tyre; bushes and trees against the body |
 | `suspension.rs`, `driveshaft.rs` | squeaks, knocks, bottoming; driveshaft clunks |
 | `impact.rs` | crashes: a hit, the body crumpling, pieces landing |
-| `codriver.rs` | pace-note phrases, countdown, damage calls, speech queue |
+| `extras.rs`, `cues/` | the sounds 1.02 has no voice for, and when they play |
+| `codriver.rs` | countdown, damage calls, speech queue |
+| `custom_codriver.rs`, `preview.rs` | pace notes from a co-driver pack; a call to listen to |
 | `world.rs` | wind, birds, siren, rain triggers, distance gain |
 | `scripted.rs` | helicopter, bird hit, rally incident |
 | `menu.rs` | service park ambience for the launcher |
 | `fmod.rs` | community car FMOD banks, NGP daemon parameters |
-| `mixer/` | renderer: voices, rain, FMOD tree, DSP effects, sound limit |
+| `mixer/` | renderer: voices, cabin, the car from outside, places, rain, FMOD tree, DSP effects, limiter, sound limit |
 | `volumes.rs` | the player's volumes: a lever for each sound, and which voice is on which |
 | `audition.rs` | the last seconds of the drive over again, for the pause menu's Sound page |
 | `device.rs` | cpal output |

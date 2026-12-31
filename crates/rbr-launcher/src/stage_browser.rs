@@ -1,5 +1,5 @@
 //! The stage browser: the Stages page, or the picker the Drive, Circuit and Championship pages open. A page header, a
-//! filter bar (search, the scopes all / favourites / recent / added / circuits / cannot start, surface, country, length
+//! filter bar (search, the scopes all / favourites / recent / circuits / cannot start, surface, country, length, source
 //! and sort), the list with its header row and key hints, and the highlighted stage's inspector on the right (its
 //! picture, facts and buttons).
 //!

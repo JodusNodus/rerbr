@@ -2,14 +2,14 @@
 //! sounds): the bushes and bendable trees brushing and whipping the body. Pure: gains and pitches per step, on the
 //! embedded recordings (`sounds/CREDITS.md`).
 //!
-//! - Patter (`Loop::Grass`): the stalks whipping the body. Grass under the wheels plays nothing (user: short grass
-//!   does not whip a car, and the stages mark grass by firmness, not height).
+//! - Patter (`Loop::Grass`): the stalks whipping the body. Grass under the wheels plays nothing: short grass does not
+//!   whip a car, and the stages mark grass by firmness, not height.
 //! - Brush (`Loop::Brush`): the rustle of the leaves, a steady hiss, at half the patter's gain ([`BRUSH_GAIN`]).
 //! - Both loops follow the body's contacts with bushes and bendable trees, by how deep it is in each
 //!   ([`BRUSH_DEPTH`]) times its density, and the bushes under the wheels ([`Verge::brush`], [`BRUSH_WHEELS`]), at
 //!   most 1; the speed ([`LOOP_SPEED`]: a slow push through a bush is quiet); and each new contact's burst, which
 //!   falls to the drag along the body ([`DRAG`], [`BURST`]), so a hedge is heard bush by bush.
-//! - No branch hits: the cracks were removed (user, 2026-12-14); a bendable tree's new contact bursts the loops full.
+//! - No branch hits (the owner's choice): a bendable tree's new contact bursts the loops full.
 //!
 //! Both play with the tyres' distance gain on the side the vegetation stands on from the camera ([`Touch::at`];
 //! bushes under the wheels alone at the car). In the car they come through a low-pass of their own (`crate::mixer`).

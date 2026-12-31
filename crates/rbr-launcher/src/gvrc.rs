@@ -1,5 +1,5 @@
 //! Downloading NGP and cars from gvrc.de, so that a game folder without NGP, or a player without cars, is set up from
-//! the launcher: the Settings page's "Download NGP 7.4.778…" and "Download cars…", `launcher --download-ngp` and
+//! the launcher: Settings' "Download NGP 7…" and Get more cars… on the Cars page, `launcher --download-ngp` and
 //! `launcher --download-cars [NAME…]`.
 //!
 //! The list is gvrc.de's `carList.ini`, the one RBRCIT (the Windows car installer) reads and WorkerBee maintains: `[Plugins]`

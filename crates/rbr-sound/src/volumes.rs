@@ -6,7 +6,7 @@ use crate::voice::{Loop, Shot};
 use rbr_lang::t;
 
 /// How much louder than its recordings the co-driver speaks: over the cabin of [`crate::cabin`], as loud as real onboards,
-/// a pack at its own level is hard to follow. The owner's setting by ear (1.61 on the old co-driver volume).
+/// a pack at its own level is hard to follow. The owner's setting by ear.
 pub const CODRIVER: f32 = 1.6;
 
 /// The most a lever goes up to, percent, and its step.

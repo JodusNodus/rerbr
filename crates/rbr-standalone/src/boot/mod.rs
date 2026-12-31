@@ -127,7 +127,7 @@ pub struct Race {
     pub championship: Option<ChampionshipOptions>,
     /// A rally school lesson (flow mode 7): the flow's `+0xca4`. None outside the school.
     pub lesson: Option<Lesson>,
-    /// A circuit session (`--laps`, `notes/session.md`): how it ends. None outside one.
+    /// A circuit session (`--laps`, `notes/gameplay.md` "Sessions and circuits"): how it ends. None outside one.
     pub laps: Option<EndRule>,
     /// `QueryPerformanceFrequency` (Wine's in the reference runs).
     pub frequency: u64,

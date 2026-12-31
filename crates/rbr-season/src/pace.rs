@@ -73,7 +73,10 @@ const fn row(
 
 /// The class table, in match order (`super1600` holds an `r1` and `super2000` an `r2`, so they come first). The
 /// plain `WRC` row (2003's cars, `WRC 2.0`) is the anchor, the 1.02 AI's winning times on the retail stages; the
-/// others follow the RallySimFans hot laps' class effects over it (`notes/season.md` "Calibration").
+/// others follow the RallySimFans hot laps' class effects over it (`notes/season.md` "Calibration"), a class's time over
+/// the anchor's in % on tarmac and gravel: WRC 1.6 -3.9 -4.4, Rally 2 -2.5 -3.4, R5 0.3 -0.3, R4 1.6 1.5, S2000 1.2 on
+/// tarmac, Rally 3 2.7 2.3, A8 4.4 4.5, N4 6.1 on tarmac, Rally 4 5.7 6.5, R3 6.1 8.4, Group B 6.6 7.6, RGT 6.6 12.6,
+/// Group 4 8.2 8.7, R2 8.3 9.3, A6 10 on tarmac, R1 16 18, A5 18 on tarmac, Group 2 21 20.
 pub const CLASSES: [ClassRow; 23] = [
     row("WRC 1.6", &["wrc16", "rally1", "rallye1"], 9.45, 9.80, 11.22, 58.0, 1.001),
     row("WRC 2.0", &["wrc"], 8.88, 8.51, 10.64, 55.8, 1.000),

@@ -25,8 +25,8 @@ impl Course {
     }
 
     /// A stage's course from its `.dls` keys and its `.trk` drive line: a circuit when the line is marked closed
-    /// ([`CLOSED_LINE_WORDS`] on its first record, `notes/session.md`) with a length, its sectors the stage's splits;
-    /// else a stage's.
+    /// ([`CLOSED_LINE_WORDS`] on its first record, `notes/gameplay.md` "Sessions and circuits") with a length, its
+    /// sectors the stage's splits; else a stage's.
     pub fn load(markers: &StageMarkers, line: &[DriveLineRecord]) -> Self {
         let closed = line.first().is_some_and(|first| first.unknown_u16 == CLOSED_LINE_WORDS);
         let length = line.last().map_or(0.0, |last| last.value);

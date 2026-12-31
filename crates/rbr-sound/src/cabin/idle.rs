@@ -1,5 +1,6 @@
-//! An idling engine hunts (`super`): seven real ones wander by 0.8 to 3.5 % (the standard deviation) over a second or two,
-//! where our engine model idles to the digit. What is heard only; the needle and the physics keep their speed.
+//! An idling engine hunts (`super`): seven real ones wander by 0.8 to 3.5 % (the standard deviation) over a second or
+//! two (`~/rerbr-dev/references/onboards`, `hunt.py`), where our engine model idles to the digit. What is heard only;
+//! the needle and the physics keep their speed.
 
 use rbr_recording::car::CarState;
 use std::f32::consts::TAU;

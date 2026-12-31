@@ -177,7 +177,7 @@ The A list (tolerated, skipped with a log line, no error):
   and the launcher falls back to the driveline outline, so nothing visible is wrong and no placeholder was added.
 - `Strings/bstrings.eng` (`rbr-formats/src/strings.rs:english`): always the embedded table; nothing to miss.
 - `Root/audio.dat` supplies only the rally school voice in the game. Driving and menu sounds are embedded
-  ([sound sources](sound.md#sound-sources-in-play-2026-12-29)).
+  ([sound sources](sound.md#sound-sources-in-play)).
 - The car shadow texture (`Textures/car_dpshad2.tga`): not read (its decal removed 2026-12-03; our contact shadow
   always). The cloud faces (`Maps/Clouds.lbs`, `Maps/Clouds.ini`, `Maps/Clouds_textures.rbz`) and the stages'
   baked shadow light maps (`ShadowTexture`, `track-*_textures/shadow_*.dat`): not read (the retail look removed

@@ -2,7 +2,7 @@
 //! tyre in the Drive page's car (`rbr-standalone --school N`). Ours: the original drives retail car 5 with the
 //! lesson's setup; a car slot names no particular car outside a vanilla install, so any car drives a lesson.
 //!
-//! Every lesson is open (user decision: no unlocks). Each row shows the lesson number (`RSM_LESSON_NRB1`..`NRB6`
+//! Every lesson is open (no unlocks). Each row shows the lesson number (`RSM_LESSON_NRB1`..`NRB6`
 //! for the basic lessons, `RSM_LESSON_NRA1`..`NRA11` for the advanced) and its title (`Lesson::title_key`), with
 //! the player's best result. The detail shows the instruction (`brief_keys().0`), the cone guide
 //! (`brief_keys().1`), the surface (from the lesson's setup file), the pass and perfect times, and Drive lesson.

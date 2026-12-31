@@ -1,6 +1,6 @@
-//! Settings offers NGP 7 and ReRBR's physical car. The NGP-based experimental profiles were retired
-//! 2026-12-22 (the `ngp-frozen` build runs them): a saved choice naming one reads as the physical car,
-//! and `rerbr --physics NAME` refuses it. Recordings keep their original profile.
+//! Settings offers NGP 7 and ReRBR's physical car. A saved choice naming one of the retired NGP-based experimental
+//! profiles (the `ngp-frozen` build runs them) reads as the physical car, and `rerbr --physics NAME` refuses it.
+//! Recordings keep their original profile.
 
 use egui::Ui;
 use rbr_lang::t;

@@ -27,8 +27,8 @@ pub(crate) const HARDER: f32 = 1.5;
 /// lost at once, a 60 km/h crash into a tree), and lower the harder it is ([`CRASH_PITCH`], touch to full). From
 /// [`BLOW`] it is a blow and no longer a knock, the body crumples after it and pieces land, each from silent to full
 /// over its range of power; what crumples goes on for over a second, so it starts again only after [`CRUMPLE_STEPS`]
-/// (0.5 s) or for a hit [`HARDER`] than the last. In 31 onboard crashes a big hit is 10 to 20 dB over the driving, a
-/// middling one 7 to 10 (`notes/sound.md` "Impacts").
+/// (0.5 s) or for a hit [`HARDER`] than the last. In 31 onboard crashes (`~/rerbr-dev/references/crashes`) a big hit is
+/// 10 to 20 dB over the driving, a middling one 7 to 10.
 const CRASH_FULL: f32 = 15_000.0;
 const CRASH_RISE: f32 = 0.5;
 const CRASH_GAIN: f32 = 2.2;

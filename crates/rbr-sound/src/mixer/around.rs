@@ -7,8 +7,9 @@ use super::struck::Biquad;
 use super::voices::Gain;
 
 /// Where the phases turn: the first note, Hz, with one an octave up from each, how far the ears' notes are apart, as a
-/// ratio, and how sharp they are. 13 stereo cabins have the two sides alike by 0.98 0.95 0.81 0.67 0.64 0.61 0.55 in the
-/// octaves from 125 Hz, these by 1.00 1.00 0.87 0.66 0.69 0.66 0.64; both ears together lose 3.3 dB at most.
+/// ratio, and how sharp they are. 13 stereo cabins (`~/rerbr-dev/references/onboards`, `width.py`) have the two sides
+/// alike by 0.98 0.95 0.81 0.67 0.64 0.61 0.55 in the octaves from 125 Hz, these by 1.00 1.00 0.87 0.66 0.69 0.66 0.64;
+/// both ears together lose 3.3 dB at most.
 const FROM: f32 = 700.0;
 const NOTES: usize = 5;
 const APART: f32 = 1.15;

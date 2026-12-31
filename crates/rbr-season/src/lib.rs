@@ -1,6 +1,5 @@
-//! The championship season (ours): a rally or a season the player builds from presets, on any installed stage
-//! (retail, RSF, BTB), against a field in the player's car class, run on the 1.02 AI engine. It is the one championship
-//! mode; the classic 1.02 season is gone.
+//! The championship season (ours): a rally or a season the player builds from presets, on any installed stage (retail,
+//! RSF, BTB), against a field in the player's car class, run on the 1.02 AI engine. It is the one championship mode.
 //!
 //! - [`config`]: what the player picks (class, car, length, stage pool, surface, time of day, weather, difficulty),
 //!   and the presets that fill it.

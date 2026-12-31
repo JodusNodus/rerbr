@@ -678,7 +678,7 @@ mod tests {
         assert!(form.ghost_weather().is_none());
         assert!(form.selection().is_err());
         assert!(form.catalog.startable_maps(&form.season).is_empty());
-        // Saving with no stage keeps the saved one (#15: it indexed the empty list).
+        // Saving with no stage keeps the saved one.
         assert!(form.save());
         assert_eq!(read_settings(&settings_file).map, Some(54));
         std::fs::remove_dir_all(&player).unwrap();

@@ -3,8 +3,6 @@
 //! `scripts/make-grind-set.py`, credited in `sounds/CREDITS.md`), whether it loops, where it is heard from ([`Heard`])
 //! and which of the player's levers it is on (`crate::volumes`). The cues (`crate::cues`) command them with [`Command::Extra`](crate::voice::Command::Extra) and the
 //! mixer plays every one the same way (`mixer::Mixer::extra`), so a new sound is a row here and a rule in a cue.
-//!
-//! Only the offline 1.02 comparison bank leaves these cues off.
 
 use crate::data::Wave;
 use crate::volumes::Lever;

@@ -1284,8 +1284,8 @@ pub fn map_label(map: &Map) -> String {
     }
 }
 
-/// Whether the launcher lists `map`: an RSF stage or one of the 36 retail rally stages, not the rally school's and
-/// test maps (`[HOMEBASE]`, `[RSSTAGE]`, `[RALLYYARD]` and the unnamed ones; user decision: no rally school). They
+/// Whether the launcher lists `map`: an RSF stage or one of the 36 retail rally stages, not the rally school's and test
+/// maps (`[HOMEBASE]`, `[RSSTAGE]`, `[RALLYYARD]` and the unnamed ones), whose lessons are the School page's. They
 /// still start from the viewer's and `rbr-standalone`'s command lines.
 pub fn is_listed(map: &Map) -> bool {
     !matches!(map.origin, Origin::Retail) || title(map.number).is_some_and(|name| !name.starts_with('['))

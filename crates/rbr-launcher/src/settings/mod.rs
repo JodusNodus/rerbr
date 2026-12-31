@@ -221,7 +221,7 @@ impl SetupChoices {
     fn parse(sections: &[ini::Section]) -> Self {
         let picks = |name| sections.iter().find(|s| s.name == name).map(Picks::parse).unwrap_or_default();
         let (ngp, mut physical) = (picks("setup"), picks("setup_physical"));
-        // Until 2026-12-22 Physical could pick an NGP setup.
+        // An older file may have an NGP setup picked for Physical, which takes only its own.
         physical.0.retain(|(_, _, name)| !name.starts_with("ngp/") && !name.starts_with("legacy/"));
         Self { ngp, physical }
     }

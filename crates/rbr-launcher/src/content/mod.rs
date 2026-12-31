@@ -1,21 +1,19 @@
-//! One "Add" for everything a player downloads: files dropped on the launcher window, or picked from the Settings
-//! page's Add content section. Each item is opened as a file tree ([`source`]), each kind of content ([`kind`]) says
-//! whether it is in it, and the result is a notice on every page ([`ui`]) saying whether it worked and where to find
-//! it, or why it did not.
+//! One "Add" for everything a player downloads: files dropped on the launcher window, or picked on the Import page.
+//! Each item is opened as a file tree ([`source`]), each kind of content ([`kind`]) says whether it is in it, and the
+//! result is a notice on every page ([`ui`]) saying whether it worked and where to find it, or why it did not.
 //!
-//! Where each kind goes (user decision 2026-11-16): ReRBR's own packs to `official/` (`kind::pack`); BTB stages to
-//! `tracks/`; co-drivers and pace notes through `codriver_packs::import`;
-//! NGP car pieces (physics zip, model and sound-bank archives dropped together) as one
-//! `car_packs::Download`; NGP's package to the kept `NGP 7.4.778/` folder, as the Settings download does; a disc image
-//! is offered for import on the Sources list (`sources::import`); an Assetto Corsa track is converted by `rbr_ac_tracks` into a
-//! stage for each layout in `tracks/` (`kind::ac`); classic-format stages (loose, RSF-shaped or from an NSIS
-//! installer) to `tracks/` too, renumbered when their number is taken; a car skin to the car it fits (`car_skins`); a
-//! sound bank on its own to `sounds/<car key>/`, for the car it names or the player picks (`car_sounds`).
-//! DiRT Rally stages are the exception: they come from the player's own install, chosen in the picker (`dirt_page`), and
-//! `dirt` runs them as an Add run.
-//! Installers (other than RBR Czech's), encrypted stages and anything unknown are refused with the reason. A new kind
-//! is one module, one line in [`KINDS`] and one row in [`supported`]; a new container is one module and one line in
-//! `source::SOURCES`, and a word in the text `content.archives`.
+//! Where each kind goes: ReRBR's own packs to `official/` (`kind::pack`); BTB stages to `tracks/`; co-drivers and pace
+//! notes through `codriver_packs::import`; NGP car pieces (physics zip, model and sound-bank archives dropped together)
+//! as one `car_packs::Download`; NGP's package to the kept `NGP 7.4.778/` folder, as the Settings download does; a disc
+//! image is offered for import on the Sources list (`sources::import`); an Assetto Corsa track is converted by
+//! `rbr_ac_tracks` into a stage for each layout in `tracks/` (`kind::ac`); classic-format stages (loose, RSF-shaped or
+//! from an NSIS installer) to `tracks/` too, renumbered when their number is taken; a car skin to the car it fits
+//! (`car_skins`); a sound bank on its own to `sounds/<car key>/`, for the car it names or the player picks
+//! (`car_sounds`). DiRT Rally stages are the exception: they come from the player's own install, chosen in the picker
+//! (`dirt_page`), and `dirt` runs them as an Add run. Installers (other than RBR Czech's), encrypted stages and
+//! anything unknown are refused with the reason. A new kind is one module, one line in [`KINDS`] and one row in
+//! [`supported`]; a new container is one module and one line in `source::SOURCES`, and a word in the text
+//! `content.archives`.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;

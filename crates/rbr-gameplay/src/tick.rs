@@ -11,8 +11,8 @@
 pub const MAX_FRAME_SECONDS: f64 = 0.1f32 as f64;
 /// The step interval when no physics definition is loaded (0x7c0bc8, 1/100 s).
 pub const FALLBACK_STEP: f32 = 0.01;
-/// `StepForward` counts of the four load-time settle calls, before the first frame. The caller is not traced
-/// (`notes/gameplay.md`); every recording starts with them.
+/// `StepForward` counts of the four load-time settle calls, before the first frame. The caller is not
+/// traced; every recording starts with them.
 pub const SETTLE_SUBSTEPS: [u32; 4] = [40; 4];
 
 /// The physics step interval the frame loop uses: `E13Get9B70F` (0x47e7b0) returns the loaded `MaxTimeStep` (the f32

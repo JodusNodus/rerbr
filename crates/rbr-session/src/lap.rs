@@ -1,9 +1,9 @@
 //! The timing of a circuit: laps and sectors from the car's distance along a closed drive line.
 //!
 //! The line's seam is the lap line: the distance wraps from the length back to 0 there (the closed-line search of
-//! `notes/session.md`), so a pass of the line is a jump of more than half the length between two steps. The
-//! caller gives each step's distance and time and gets the events back. Ours, so the passes' times are interpolated
-//! between the two steps (the 1.02 timekeeper's are the step's).
+//! `notes/gameplay.md` "Sessions and circuits"), so a pass of the line is a jump of more than half the length between
+//! two steps. The caller gives each step's distance and time and gets the events back. Ours, so the passes' times are
+//! interpolated between the two steps (the 1.02 timekeeper's are the step's).
 
 use crate::{Course, EndRule, TimingEvent};
 
