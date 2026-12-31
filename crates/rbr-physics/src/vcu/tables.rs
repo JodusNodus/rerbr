@@ -1,6 +1,7 @@
 //! Table lookups of the VCU: the uniform pedal maps and the speed maps. Both are piecewise linear. The operation
 //! order and the NaN behaviour are fixed; the x87 interpolation rounds each operation at the thread's precision
-//! (`fpu::round_x87`: 24 bits in 1.02, 53 under NGP's race, `notes/ngp.md` "x87 precision"). Each returns a double.
+//! (`fpu::round_x87`: 24 bits in 1.02, 53 under NGP's race, `notes/physics.md` "x87 and float rules"). Each returns
+//! a double.
 
 use super::layout::{Knot, SpeedKnot};
 use crate::fpu::{round_x87, trunc_i32};

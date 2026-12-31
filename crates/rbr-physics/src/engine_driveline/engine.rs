@@ -1,6 +1,5 @@
 //! The engine's kernels: the pedal input, the crank tick, the rev-limit gate, the misfire roll, the series
-//! compliance, the exhaust blend, the stall guard and the torque curve. `tests/engine_driveline_vectors.rs` checks
-//! each against recorded calls of the original.
+//! compliance, the exhaust blend, the stall guard and the torque curve.
 
 use std::f32::consts::{FRAC_PI_2, PI};
 

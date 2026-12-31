@@ -107,7 +107,7 @@ pub(crate) fn lookup_twin_at(host: &dyn Host, mem: &mut Mem, grid: u32, x: f32, 
 
 /// The cell registration of the pose and window steps on the cell table and lists a step holds: `CCellGrid::LookupTwin`
 /// on the grid at `grid` at `(x, y)`, then `CCar::AppendA980` of the link at `link` to the point's cell, without the
-/// calls or their words (placed at `sp`: none is read after them, residue audit), counted as two runs. False (nothing
+/// calls or their words (placed at `sp`: none is read after them), counted as two runs. False (nothing
 /// done) per call and for a cell with no link block yet, where the caller calls.
 pub(crate) fn register_cell_direct(
     host: &dyn Host,
@@ -134,7 +134,7 @@ pub(crate) fn register_cell_direct(
 
 /// `E45_M40C0` on the corners' x and y as values on the cell table a step holds: the box's four cells
 /// (`physics_core::layout::detect_calls::box_cells`), each corner's link read from the held table, without the
-/// binding, the lookups or their words (none is read after them: residue audit). `None` (nothing done) for another
+/// binding, the lookups or their words (none is read after them). `None` (nothing done) for another
 /// grid and for a corner whose cell has no link block yet, where [`box_cells`] runs the lookups.
 fn box_cells_direct(host: &dyn Host, mem: &mut Mem, lo: Xy, hi: Xy) -> Option<[u32; 4]> {
     struct Held<'a> {

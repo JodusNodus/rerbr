@@ -777,7 +777,8 @@ fn build_with(data: &Data, stage_name: &str, app_state: u32, race: &Race, with_c
     if !stage_files::name(stage_name).eq_ignore_ascii_case(&race.weather.stage()) {
         return Err(format!("the race's weather loads {}, not {stage_name}", race.weather.stage()));
     }
-    // The game thread loads at PC=24 (`notes/ngp.md`, "x87 precision"), NGP's race steps on its own thread aside.
+    // The game thread loads at PC=24 (`notes/physics.md` "x87 and float rules"), NGP's race steps on its own thread
+    // aside.
     rbr_physics::fpu::set_precision(rbr_physics::fpu::Precision::Pc24);
     let pages = Pages::default();
     // The boot's memory is routed to its store (`store::boot_store`) from the lowest fixed-address block (the

@@ -31,7 +31,7 @@ pub fn mounted_pull<S: CoreStore>(
     let composed = host.world_compose(owner, mount, frame.composed());
     let [x, y, z] = point_velocity(&store.body_motion(owner), composed);
     // The definition's gravity (`vecGravity`, the key's value); the term's fourth lane is a frame word the original
-    // does not write: the residue (notes/physics.md "Residue rule"), as is the gap's.
+    // does not write: the residue (`notes/physics.md` "Stack residue"), as is the gap's.
     let gravity = store.gravity();
     let residue = f32::from_bits(crate::step::RESIDUE);
     let term = Vec4 { x: x - gravity.x, y: y - gravity.y, z: z - gravity.z, w: residue };

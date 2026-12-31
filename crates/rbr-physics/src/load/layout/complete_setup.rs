@@ -224,7 +224,7 @@ pub struct WheelSetupValues {
 }
 
 /// `CCompleteCarSetup` decoded: only the fields a reader after the walk takes (the selections below, NGP's
-/// `car_init`, and setup adoption when it leaves the image in slice C2; adoption still copies the image block).
+/// `car_init`); setup adoption copies the image block.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CompleteSetup {
     pub drive: DriveSetup,

@@ -50,7 +50,7 @@ fn no_contact(f: &mut Frame, a: &StepArgs) -> StepOut {
     StepOut { force: Vec4::default(), torque: Vec4::default(), reaction_torque: 0.0, sticking_load: None, block: None }
 }
 
-/// One step of the wheel's tyre. Its outputs are the windows the vector test compares (`tests/tyre_vectors.rs`).
+/// One step of the wheel's tyre. Its outputs are the values the wheel takes over.
 ///
 /// `ngp` is NGP's state. The x87 chains (here and in the callees) run at 53 bits, the inclination wrappers
 /// (`tyre::inclination`) scale the blend pairs and heat lerps before the soil's drag and the heat factor around the heat

@@ -33,9 +33,9 @@ const SCRATCH: u32 = 0x5c;
 const OPTIONS: u32 = 0x60;
 
 /// The arguments of `CEntity::CEntity(definition, sort_key, parent, options)` (0x51a640). The definition names the
-/// state and is stored at `+0x34`; `sort_key` is stored at `+0x30` (the order `E43_Cmp9A0` compares); `parent` is
-/// the entity the frames hang under and is stored at `+0x44`; `options` is stored at `+0x60` with its low bit set.
-/// The shared header names the four by their stack slots (`flags, x, y, def`): rbr-recomp `notes/physics/entities.md` 5b.
+/// state and is stored at `+0x34`; `sort_key` is stored at `+0x30` (the order `E43_Cmp9A0` compares); `parent` is the
+/// entity the frames hang under and is stored at `+0x44`; `options` is stored at `+0x60` with its low bit set. The
+/// shared header names the four by their stack slots (`flags, x, y, def`): `rbr-recomp/notes/physics/entities.md` 5b.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct EntityArgs {
     pub definition: u32,
@@ -101,7 +101,7 @@ pub fn append_child(mem: &mut Mem, parent: u32, child: u32) -> u32 {
     1
 }
 
-/// The def (`E43EntityDef`, `def.rs`): its link (`+0x0c`), its list (`+0x14`, whose count is at +8).
+/// The def (`E43EntityDef`): its link (`+0x0c`), its list (`+0x14`, whose count is at +8).
 const DEF_LINK: u32 = 0x0C;
 const DEF_LIST: u32 = 0x14;
 

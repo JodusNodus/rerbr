@@ -433,7 +433,7 @@ struct CountdownHost<'a> {
 impl<S: CarStore> layout::VoteCalls<S> for CountdownHost<'_> {
     fn vote(&mut self, mem: &mut S, up: Vec4, down: Vec4) -> Option<Vec4> {
         // The vote writes three lanes of its output (the original's at `scratch + 0x3c`) and the hit's copy reads
-        // four: the fourth is the residue (notes/physics.md "Stack residue is behaviour"; it reaches car +0x14c
+        // four: the fourth is the residue (`notes/physics.md` "Stack residue"; it reaches car +0x14c
         // through slot 97).
         let record = vote_record(self.host, &mut self.mem, mem.mem(), up, down)?;
         Some(record.point.extend(f32::from_bits(crate::step::RESIDUE)))
@@ -463,7 +463,7 @@ impl<S: CarStore> layout::CountdownCalls<S> for CountdownHost<'_> {
     }
 }
 
-/// The calls `Update9AF0` makes out of its own body (`update_9af0.rs`): the externals on the car and its objects, each
+/// The calls `Update9AF0` makes out of its own body: the externals on the car and its objects, each
 /// as the asm pushes it. The timer takes the entry's address, the emits take their payloads by address (in scratch).
 impl RetireCheckCalls for Car<'_> {
     fn timer_gap(&mut self, obj: u32, at: u32) -> f64 {
@@ -543,7 +543,7 @@ fn check_retire_at(host: &dyn Host, mem: &mut Mem, car: u32, arg: u32) {
     check_retire_body(host, mem, esp, car, arg);
 }
 
-/// Host hooks `crate::engine_driveline::layout::car::step_drive` delegates back to `rbr-step`.
+/// Host hooks `crate::engine_driveline::layout::car::step_drive` delegates back to the step.
 struct DriveEnv<'a>(&'a dyn Host);
 
 impl driveline::DriveStepEnv for DriveEnv<'_> {

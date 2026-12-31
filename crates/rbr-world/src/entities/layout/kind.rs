@@ -1,5 +1,5 @@
 //! An entity's kind: which class sits at an entity's address, from its vtable word. The dispatch on it
-//! (`rbr-step`'s `entities::dispatch`) replaces reading a virtual slot's target and calling it by address.
+//! (`rbr_physics::step::entities::dispatch`) replaces reading a virtual slot's target and calling it by address.
 
 use crate::mem::Mem;
 

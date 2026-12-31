@@ -1,5 +1,5 @@
-//! `CCarBody::CState::Vf44x` (`car_body::layout::reset_body_grid`) against a recording of the state's calls: the order, the
-//! bounds and the null owner. The asm decides (see `car_body/state.rs`).
+//! `CCarBody::CState::Vf44x` (`car_body::layout::reset_body_grid`) against a recording of the state's calls: the order,
+//! the bounds and the null owner. The asm decides.
 
 use rbr_physics::car_body::body_grid::{GridCalls, BOUND};
 use rbr_physics::car_body::layout::reset_body_grid;

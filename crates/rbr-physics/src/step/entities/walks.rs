@@ -183,7 +183,7 @@ impl EntityWalk<'_> {
 
 /// `walk` of `node` as a call at `sp` (0: placed by the host) makes it, run here as its binding runs it, in a frame at
 /// the call's entry, counted as a run ([`Host::ran_direct`]) without the call's words (none is read after them:
-/// residue audit, notes/physics.md "Store seam"). Eax is 0.
+/// `notes/physics.md` "Stack residue"). Eax is 0.
 pub(crate) fn walk_at(host: &dyn Host, mem: &Mem, sp: u32, node: u32, walk: EntityWalk<'_>) -> u32 {
     let mem = mem.clone();
     host.ran_direct();

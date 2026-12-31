@@ -1,4 +1,4 @@
-//! Load-time setup of the physics core (`src/rbr/RBR_E46_Small.cpp`, group D of the README). These run once, not per step.
+//! Load-time setup of the physics core (`src/rbr/RBR_E46_Small.cpp`). These run once, not per step.
 
 use super::entity_lists::EntityListStore;
 

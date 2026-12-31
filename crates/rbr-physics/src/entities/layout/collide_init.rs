@@ -88,8 +88,8 @@ impl CollideFrame {
     }
 }
 
-/// The contact's twenty words as the walk leaves them: a word it never wrote is `RESIDUE` (NaN-fill verdict,
-/// notes/physics.md).
+/// The contact's twenty words as the walk leaves them: a word it never wrote is `RESIDUE`
+/// (`notes/physics.md` "Stack residue").
 #[derive(Clone, Copy)]
 struct Words([u32; 20]);
 

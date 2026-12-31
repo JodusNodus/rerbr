@@ -9,9 +9,9 @@ FRM1 frames are the recordings (`drive-*.bin`). A live process answers each cont
 tagged records, and last SCN1, which ends them (`live::Answer`).
 
 What is known of the car goes in one record, CAR1 (`car::CarState`), in named values and real units, whichever physics
-drives it. The HUD, sound, picture, telemetry and wheel lights all read it. Since Physical 0.1.63 the last
-word after the dents reports launch control (0 off, 1 armed, 2 active). NGP and older records end at the
-dents. Use matching viewer and standalone builds, as older viewers reject extra fields.
+drives it. The HUD, sound, picture, telemetry and wheel lights all read it. The last word after
+the dents reports Physical's launch control (0 off, 1 armed, 2 active); NGP's record ends at the dents. The viewer and
+the standalone must be of one build: a viewer refuses a record with fields it does not know.
 
 | Tag | Module | Payload |
 | --- | --- | --- |

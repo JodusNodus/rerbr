@@ -528,7 +528,7 @@ fn ngp_definitions_match_the_game() {
     compare(&objects, &zeros, &ones, &later);
 }
 
-/// The bytes NGP writes after the files (layer 2 of `notes/ngp.md`'s plan, not built here), and one word that holds an
+/// The bytes NGP writes after the files, which this test does not build, and one word that holds an
 /// address in NGP's memory: its copy of `CUnsigned`'s vtable at the drive definition's +0x58c (`NGP_TABLE_VTABLE`, the
 /// copy's address in NGP's file here). NGP's per-car init (`0x1003f5b0`) rewrites the drive type (+0x153c), the engine
 /// definition's tables (+0x1bac..+0x3bc8, `0x1005ab10` scaling them), the words after `CylinderVolume_NGP`, the engine

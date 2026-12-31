@@ -1,4 +1,4 @@
-//! The storage seam of the physics (Phase B, `notes/physics.md` "Store seam").
+//! The storage seam of the physics (`notes/physics.md` "Store seam").
 //!
 //! Each subsystem declares a store trait naming its layout's `load_*`/`store_*` groups, where it has more
 //! than one store; [`Mem`] implements them with the layout bodies (the Mem store), but for the typed
@@ -12,7 +12,7 @@
 //!
 //! [`object!`](crate::object) tables an object's fields once (`layout.rs`): it generates the typed struct, a [`Field`]
 //! per field (the Mem accessor), and the [`Object`] impl with `lift`, `lower` and the owned byte ranges the round-trip
-//! test and the twin run use.
+//! test uses.
 
 pub use rbr_world::store::{boot_store, const_blocks, records};
 pub mod defs;

@@ -4,7 +4,7 @@ use super::drive_objects::Lane;
 use crate::car_body::atmosphere::Atmosphere;
 use crate::store::Raw;
 
-/// `CEngine`'s object pointers (rbr-recomp `notes/physics/engine-driveline.md` 2).
+/// `CEngine`'s object pointers (`rbr-recomp/notes/physics/engine-driveline.md` 2).
 pub(super) const ENGINE_DEF_PTR: u32 = 0x04;
 pub(super) const ENGINE_STATE_PTR: u32 = 0x08;
 pub(super) const ENGINE_OPTIONS_PTR: u32 = 0x48;
@@ -28,9 +28,9 @@ impl EngineObjects {
     }
 }
 
-/// The engine stage's air and tuning words, which NGP repoints at its `.data` (rbr-recomp `notes/ngp.md`, "Engine"): the air
-/// at the car's height (`car_body::atmosphere`, updated before every engine step) and per-car words it rescales at load.
-/// 1.02's air words: 293.14, 101300, 1.2040719, 1/101300, 116495 and 100000.
+/// The engine stage's air and tuning words, which NGP repoints at its `.data` (`rbr-recomp/notes/ngp.md`, "Engine"):
+/// the air at the car's height (`car_body::atmosphere`, updated before every engine step) and per-car words it rescales
+/// at load. 1.02's air words: 293.14, 101300, 1.2040719, 1/101300, 116495 and 100000.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EngineTuning {
     pub air: Atmosphere,
@@ -104,7 +104,7 @@ impl EngineOwn {
     }
 }
 
-/// `CEngine::CState` members (rbr-recomp `notes/physics/renames/engine-driveline.csv`). A `CReal`'s dirty word is named
+/// `CEngine::CState` members (`rbr-recomp/notes/physics/renames/engine-driveline.csv`). A `CReal`'s dirty word is named
 /// on its own; `ENGINE_STATE_SMOOTHED` is a `Lane` header (its value at +0xc).
 pub(super) const ENGINE_STATE_CRANK_ANGLE: u32 = 0x178;
 pub(super) const ENGINE_STATE_CRANK_COUNT: u32 = 0x17c;
@@ -245,11 +245,12 @@ impl EngineState {
     }
 }
 
-/// The engine's option block (`this+0x48`): the damage handler's engine block at `+0x3aac` (rbr-recomp
-/// `notes/physics/damage.md` 1a; `reset_engine_damage` resets it, `fuel_air_terms` lowers `first_gate`). `first_gate`
-/// (`+0x58`) enables the absolute rpm term (`Sim410`) and is the first stall gate (`SimECF0`), whose second is
-/// `second_gate` (`+0x5c`). `stall_terms` (`+0x8`, `+0x18`, `+0x28`, `+0x38`) count in `SimECF0`; `stage_t` (`+0xc`, `+0x1c`, `+0x2c`, `+0x3c`) and `fifth_t` (`+0x70`) are the stage fractions
-/// of `SimE9F0`; `rev_gate` (`+0x74`) gates `SimE470`. The meanings beyond the uses are not known.
+/// The engine's option block (`this+0x48`): the damage handler's engine block at `+0x3aac`
+/// (`rbr-recomp/notes/physics/damage.md` 1a; `reset_engine_damage` resets it, `fuel_air_terms` lowers `first_gate`).
+/// `first_gate` (`+0x58`) enables the absolute rpm term (`Sim410`) and is the first stall gate (`SimECF0`), whose
+/// second is `second_gate` (`+0x5c`). `stall_terms` (`+0x8`, `+0x18`, `+0x28`, `+0x38`) count in `SimECF0`; `stage_t`
+/// (`+0xc`, `+0x1c`, `+0x2c`, `+0x3c`) and `fifth_t` (`+0x70`) are the stage fractions of `SimE9F0`; `rev_gate`
+/// (`+0x74`) gates `SimE470`. The meanings beyond the uses are not known.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EngineOptions {
     pub first_gate: f32,

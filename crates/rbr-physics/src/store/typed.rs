@@ -1,9 +1,9 @@
-//! The typed storage a step holds (B2, `notes/physics.md` "Store seam"): [`Typed`], the car's typed subsystems
-//! ([`CarTyped`]), the physics core's (one per world, lifted and lowered with the car's) and the stage they run on. The car's are lifted from the image together and lowered together. The
-//! struts and the tyres are borrowed by each of their runs (their runs do not nest); the VCU's state is in a cell and
-//! the drive's and the engine's are borrowed per access, since their runs call each other through the host; the wheels'
-//! fields and the car's own are borrowed one at a time, since their runs nest. The stage is lifted once per loaded stage
-//! and never lowered (a step only reads it).
+//! The typed storage a step holds (`notes/physics.md` "Store seam"): [`Typed`], the car's typed subsystems
+//! ([`CarTyped`]), the physics core's (one per world, lifted and lowered with the car's) and the stage they run on. The
+//! car's are lifted from the image together and lowered together. The struts and the tyres are borrowed by each of
+//! their runs (their runs do not nest); the VCU's state is in a cell and the drive's and the engine's are borrowed per
+//! access, since their runs call each other through the host; the wheels' fields and the car's own are borrowed one at
+//! a time, since their runs nest. The stage is lifted once per loaded stage and never lowered (a step only reads it).
 
 use std::cell::RefCell;
 use std::ops::Range;
@@ -34,7 +34,7 @@ pub struct Typed {
     pub stage: Arc<Stage>,
     pub defs: Defs,
     /// The car's complete setup (`CCompleteCarSetup`) decoded by the boot, with the race's selections applied:
-    /// no step reader yet (setup adoption still copies the image; slice C2), held beside the options.
+    /// no step reads it (setup adoption copies the image), held beside the options.
     pub setup: CompleteSetup,
     /// The car's setup options (`CCompleteCarSetupOptions`, `*0x7ecd04`) decoded by the boot: the readers after
     /// the boot (presentation, the engine figures) take their values from it. Its boot-store range stays retired
