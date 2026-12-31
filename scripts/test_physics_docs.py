@@ -60,7 +60,7 @@ class PhysicsDocs(unittest.TestCase):
     def test_a_guess_near_a_source_does_not_pass_for_sourced(self):
         self.assertEqual(docs.basis("The tread's loss (Gent & Walter, ch. 10: 0.1-0.3; a guess inside that)."), "guess")
         self.assertEqual(docs.basis("The tread's loss (Gent & Walter, ch. 10)."), "source")
-        self.assertIsNone(docs.basis("The tread's loss, 0.2 at 2000 rpm (see `notes/tyre-catalogue.md`)."))
+        self.assertIsNone(docs.basis("The tread's loss, 0.2 at 2000 rpm (see `notes/water.md`)."))
 
     def test_a_number_beside_another_constant_needs_its_own_ground(self):
         self.assertTrue(docs.follows("1.0 - PFZ1"))

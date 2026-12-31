@@ -1,5 +1,19 @@
 #!/usr/bin/env python3
-"""Summarise the tyre_rain example's rig and water-map CSVs. See notes/tyre-realism.md."""
+"""Summarise the tyre_rain example's rig and water-map CSVs.
+
+  source scripts/dev-env.sh; cargo build --release -p rerbr-car-physics --example tyre_rain
+  target/release/examples/tyre_rain > curves.csv
+  target/release/examples/tyre_rain "$RBR_DATA"/Maps/track-{41_M,42_M,43_N,44_E}.col > maps.csv
+  python3 scripts/tyre-rain.py curves.csv maps.csv OUT
+
+Run the two sweeps in one scripts/heavy.sh. OUT gets tyre-rain.csv, tyre-damp.csv and tyre-film.csv; data/ keeps a copy.
+
+The maps are sampled 0.8 m either side of the drive line, weighted by distance, all on fine clean tarmac at 4 kN,
+without wake or car. Trials against the shipped types: `uncorrected` without the full wets' damp adhesion gain,
+`lateral` with it sideways only, `x4` to `x10` with 4-10 % along the wheel too, `both2` to `both6` a gain on the dry tyre, `half`
+and `off` less of the damp loss, `q60` to `q100` that share of the dry-to-wet change by damp, `film` more loss with
+speed on the dry tyre and less on the wet one, `wet+1` 1 % more on the wet row.
+"""
 import argparse
 from collections import defaultdict
 import csv

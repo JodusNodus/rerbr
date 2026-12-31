@@ -1,8 +1,16 @@
 """Spain's wet asphalt against a dry year on the same roads, same driver.
 
-python3 -B harness/tyre_wet.py ~/rerbr-dev/wrc-telemetry ideal.csv
-Only positions and timestamps enter the estimates. The reference car picks the
-corners without looking at the measured driver's grip, speed or change between years.
+  scripts/heavy.sh cargo run --release -p rerbr-car-physics --example tyre_ideal -- --speeds YARIS_DIR > ideal.csv
+  python3 -B harness/tyre_wet.py ~/rerbr-dev/wrc-telemetry ideal.csv --checks checks.csv
+
+YARIS_DIR is the unpacked 2018 Yaris WRC. stdout is kept as data/tyre-spain-driver.csv, the checks as
+data/tyre-spain-checks.csv: Latvala at Querol and El Montmell, 2018 SS9/10 on Toyota's full wets against 2019 SS8/9
+(assumed dry), and 2019 SS11/12 as a dry control.
+
+Only positions and timestamps enter the estimates. The reference car (Sordo, 2019) picks the corners at its speed
+minima, without looking at the measured driver's grip, speed or change between years. Demand is not grip: the median
+corner takes 90 % of the car's ideal in the wet and 81 % in the dry, so the wet over the dry demand (0.91 by heading,
+0.88 by speed squared) is over the tyres' own ratio. Water depth, banking and tyre condition are unknown.
 """
 import argparse
 import csv

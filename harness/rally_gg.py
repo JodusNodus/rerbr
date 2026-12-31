@@ -11,8 +11,8 @@ target/release/rbr-standalone must be built; RBR_DATA, RBR_RSF and RBR_NGP_PHYSI
 `stats` reads each FILE: an autopilot trace (`.trace`: its `glong glat` columns, the specific force on the body's
 forward and +X axes in g, `rbr-standalone/src/autopilot/drive.rs`) or a WRC+ merged telemetry CSV
 (`df_telemetrymergeddata_*.csv`, RallyDataJunkie; 10 Hz; `speed` km/h, `accx` lateral +left and `accy` longitudinal
-+deceleration, both in 0.01 g, `brk` 0-100: units and axes inferred, notes/tyre-evidence.md). Both become one series at
-10 Hz (a trace is averaged over 0.1 s bins; the telemetry is taken as sampled, sorted by time) and pass a 3-sample
++deceleration, both in 0.01 g, `brk` 0-100: units and axes inferred from the two checks below). Both become one series
+at 10 Hz (a trace is averaged over 0.1 s bins; the telemetry is taken as sampled, sorted by time) and pass a 3-sample
 median (the telemetry's single-sample spikes); with `--speed-lag S` a trace's speed then passes a first-order lag
 of S s, so the game's braking from the speed reads as through a lagging GPS-like channel. Then, on samples over
 MOVING km/h:
@@ -27,6 +27,19 @@ MOVING km/h:
   the speed's rate of change (near 1 if accy is +deceleration in 0.01 g), and the lateral channel (accx/100) against
   v times the GPS course's rate (near 1 if accx is +left in 0.01 g), with that GPS lateral's p90 (an accelerometer-free
   lateral figure; the course over 1 s smooths it).
+
+How far the telemetry can be trusted (it states no licence and is not in git):
+
+- The accelerometer's scale is uncertain by 15-20 %: its longitudinal channel reads 0.77-0.85 of the speed's rate of
+  change in Finland 2021 and 0.59-0.75 in Wales 2019, but its median is within 0.04 g of the positions' in a braking.
+- `speed` is the drivetrain's: 0.95 of the GPS speed coasting, and 15-30 % under the car's at 0.6-1.0 g of braking on
+  gravel. Slip and the g of a braking come from the positions instead (`rally_wot.py slip`).
+- Positions run 0.19-0.20 s (0.15-0.26) behind the accelerometer. 0.05 s of that left in is 0.014 of slip at 0.9 g and
+  110 km/h, and moves the g of a slip bin by up to 0.04.
+- 15 % of the steps are 0.2 s, the newest row comes first, single samples spike to 10 g, some files hold rows stamped 0
+  or 5 s, and some of 2018 are numbered one stage off.
+- 1 s windows blend slips, so a level against slip takes 0.1 s samples. A bin's p95 is a lower bound of the grip: the
+  drivers need not be at the limit in it.
 """
 import argparse
 import bisect

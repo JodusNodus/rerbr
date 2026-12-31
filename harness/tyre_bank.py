@@ -1,8 +1,22 @@
 """Check the flat-road assumption in the New Zealand WRC repeats.
 
-Use local LINZ terrain tiles as in notes/tyre-realism.md. Keep the ideal, GPS
-estimates and selected bends unchanged. This is a steady-turn sensitivity
-check. Neither survey measured the road during the rally.
+  python3 -B harness/tyre_bank.py OUT ZEALAND DEM I20_DIR YARIS_DIR FIESTA_DIR
+
+ZEALAND and the cars as in tyre_conditions.py. It needs SciPy and Rasterio, queues itself and writes
+OUT/tyre-wrc-bank.csv; data/ keeps a copy. DEM/COLLECTION/ holds 1 m terrain tiles of the LINZ public bucket,
+s3://nz-elevation/auckland/COLLECTION/dem_1m/2193/, for the collections auckland-north_2016-2018, auckland-part-1_2024
+and auckland-part-2_2024: AZ30_10000_0305 and AZ31_10000_ with 0202 0301 0302 0402 0403 0404 0501 0503 where present.
+
+Terrain: Toitū Te Whenua Land Information New Zealand, CC BY 4.0. Auckland North 2016-18 by Aerial Surveys for Auckland
+Council; Auckland 2024 Parts 1 and 2 by Woolpert, Regional Software Holdings Limited and Auckland Council. Both state
+0.2 m of vertical accuracy at 95 %, absolute, which bounds no local crossfall.
+
+The ideal, the GPS estimates and the selected bends stay tyre_conditions.py's. The inward slope across a 3 m strip about
+each pass turns the flat ideal f into (f + b) / (1 - f b). This is a steady-turn sensitivity check. Neither survey
+measured the road during the rally, and it holds load sensitivity, downforce direction and grade fixed.
+
+At Puhoi (SS9/12, Breen's sample 5329) the wet-gravel excess of 0.12 g that two drivers repeat needs a slope of 6.4 %;
+both surveys show 10-14 %. Seven of the eleven bends over by 0.05 g have no usable profile.
 """
 import argparse
 from contextlib import ExitStack

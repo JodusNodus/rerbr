@@ -1,5 +1,5 @@
-"""car_grip.py: the steady circle's car-level lateral g in the real telemetry's terms (notes/tyre-evidence.md "Car-level
-grip in the same terms").
+"""car_grip.py: the steady circle's car-level lateral g in the real telemetry's terms
+(rally_gg.py's figures). The kinematic v²/R overstates what an accelerometer reads by 5-11 %.
 
   python3 -I -B harness/car_grip.py --out DIR [--cars A,B] [--physics ngp,experimental-brush]
       [--surfaces gravel,snow,tarmac] [--radii 40] [--ramps R] [--extra "FLAGS" --tag T] [--jobs N] [--csv OUT]

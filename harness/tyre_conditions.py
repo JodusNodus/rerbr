@@ -1,8 +1,20 @@
 """Compare WRC corner demand with four tyres at their ideal side peaks.
 
-Run as in notes/tyre-realism.md. The car order is i20, Yaris, Fiesta. A case
+  python3 -B harness/tyre_conditions.py OUT ~/rerbr-dev/wrc-telemetry \\
+      ~/rerbr-dev/references/datasets/wrc-2022-rally1-telemetry/Zealand I20_DIR YARIS_DIR FIESTA_DIR
+
+The cars are the unpacked 2021 i20 Coupe, 2018 Yaris and 2019 Fiesta WRC, in that order, stand-ins for the Rally1 cars
+too. It queues itself and writes OUT/tyre-wrc-ideal.csv and OUT/tyre-wrc-repeats.csv; data/ keeps a copy of both. A case
 is tyre:material, optionally followed by :wetness and :trial_adhesion_gain.
-The two GPS estimates and the alternative surfaces reuse bends.
+
+data/tyre-wrc-corners.csv gives the bends: around local peaks of heading change over 1.6 s, arcs of 140 and 90 degrees
+fitted separately within 6 % of the angle, at 35-100 km/h and 15-100 m of radius, without GPS gaps over 0.61 s, radial
+scatter over 0.46 m or over 20 % between v²/R and speed times heading rate. One pass per drive, the median per bend. The
+tyre family and the weather come from Pirelli's, Toyota's and Michelin's reports of each day (press.pirelli.com,
+toyotagazooracing.com, news.motorsport.michelin.com); compound, water depth and the game's material are assumed.
+
+Demand is a lower bound of the grip. The two GPS estimates, the alternative surfaces and the two arcs reuse bends, and
+Ogier's 2018 SS9 and SS10 files are one Querol run.
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
