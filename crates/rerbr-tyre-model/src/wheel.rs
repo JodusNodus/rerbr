@@ -70,7 +70,8 @@ const ROLLING_KNEE: f32 = 0.1;
 
 /// The radius a tyre rolls on over its unloaded one where its type states none ([`BrushCompound::rolling_over_free`]):
 /// ETRTO's rolling circumference of a radial car tyre at 60 km/h, 3.05 of the design diameter (Standards Manual 2005)
-/// against π.
+/// against π. A works Sierra 4x4 does about 135 mph at 7500 rpm in seventh
+/// (`motorsport-1991-ford-sierra-cosworth-4x4-test`): 134 on this radius, 138 on the unloaded one.
 pub const ROLLING_OVER_FREE: f64 = 3.05 / std::f64::consts::PI;
 
 /// The index of grass in the per-class tables: NGP's class 5 on soil (on a hard surface the class is ice).

@@ -90,12 +90,13 @@ const TREAD_CARCASS_CONDUCTION: f64 = 218.1;
 /// fitted coefficient). Set to match Pirelli's measured pressure rise on a tarmac stage (`pirelli-ra-asphalt-pdf`: the
 /// medium RA7 from 1.6 bar cold to 2.0-2.3 hot, a mean gas temperature of 66-97 °C, 81 in the middle, from a cold start at
 /// the air's) under a driver at a person's intensity (the autopilot's plan at 10 and 8 m/s², |a| p95 1.04 g against
-/// 1.03 g on a recorded drive): on RSF 179 0.25 gives the carcass 68 °C at most, 0.4 79, 0.5 87. A view factor's size:
-/// the rim barrel sees part of the disc, the upright, calliper and air the rest.
+/// 1.03 g on a recorded drive): on RSF 179 0.25 gives the carcass 68 °C at most, 0.4 79, 0.5 87. The sheet's text has
+/// 2.2-2.5 bar hot, 86-119 °C, which would ask for a larger share. A view factor's size: the rim barrel sees part of
+/// the disc, the upright, calliper and air the rest.
 const RIM_SHARE: f64 = 0.4;
 /// A wet road's extra cooling of the tread over a dry one, per unit wetness, on both the road's conduction and the
-/// air's convection (spray and the water film). Set to match the rolling tread's cooling to the sidewall's of Ejsmont
-/// et al. 2015, a proxy (`ejsmont-2015-road-wetness-rolling-resistance`).
+/// air's convection (spray and the water film). Set to match the one measurement, a sidewall 6-7 K cooler in the wet at
+/// 50 km/h (`ejsmont-2015-road-wetness-rolling-resistance`, Figs 14-16): a tread rolling at 80 km/h runs 6.7 K cooler.
 const WET_COOLING: f64 = 0.8;
 /// The tread rubber's loss tangent, tan δ, at its working temperature. A guess, no rally compound is measured: at
 /// 60 °C, the rolling-resistance indicator, passenger treads have 0.06-0.15 for low resistance and 0.23-0.29

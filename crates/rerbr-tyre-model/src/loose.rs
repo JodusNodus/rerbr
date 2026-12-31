@@ -17,7 +17,8 @@
 //!   loose gravel (`croft-white-2006-cranfield`, Figs 4.29-4.33, digitised: fig ±0.05, inferred), saturates by 9-22°
 //!   (90 %) and does not fall to 32° (0.96-1.06 of the 10-24° maximum; his tarmac curves fall to 0.71-0.83 by the same
 //!   method, the bench data's 0.73-0.90), so the law takes no speed. His text's 1250 N at 30° (0.63) lies outside his
-//!   own figures and is left out. The slope at the calibration load follows
+//!   own figures and is left out. A road car on a loose gravel lot levels off without a peak too, at 0.30/0.68/0.89 of
+//!   its most at 1.2/3.8/6.5° (`hsu-2009-stanford`, Fig. 4.21, axle level). The slope at the calibration load follows
 //!   the level, μ Fz / tan α0 (6.0 per rad at 6.7 kN against NGP's 6.6), not NGP's stiffness; away from it the physical car's
 //!   shear scales take the brush's load laws (Cy ∝ Fz^[`M_CY`], Cx ∝ Fz^[`M_CX`]; [`physical`]), so the slope's
 //!   load exponent is the brush's (0.6 lateral, where a tyre on loose limestone measured 0.65, 0.47-0.81 by speed and
@@ -51,6 +52,9 @@
 //! - Combined: the berm acts against the sliding velocity, with the friction (Svendenius's collinear slide), so a
 //!   locked tyre's side force is its locked level times sin α, linear in the slip angle and below free rolling at every angle
 //!   (Coutermarsh, Fig. 16, fig ±0.02: 0.72 sin α against a free rolling 0.55; here 0.71-0.73 sin α at that tyre's levels).
+//!   Braking at 57 % of the side force leaves 0.85 of it, soft soil's curves about 0.86 (`el-razaz-1988-leeds`,
+//!   Fig. 6.40). On packed snow one friction serves both axes (Bruzelius, Hjort & Svendenius, Proc. IMechE
+//!   D 228, 2014, Fig. 7).
 //!
 //! Ours: the smoothstep and its start at a braking slip of 0.8, no berm when driving, and the berm independent of speed
 //! (no speed trend in the locked-wheel data, 40-80 km/h).
@@ -185,7 +189,8 @@ pub fn gravel_alpha0_deg(depth: f64, wetness: f64) -> f64 {
 /// (8.20 + 0.97), and its measured curve (Figs 6.5-6.6: 90 % of the value at 11° by 6°) is the one patch's at NGP's
 /// slope (90 % by 7.5°, the peak at 12°). Ours: the Nordic tyre's shares on a studded rally tyre (road studs read as
 /// studless on snow there, Hjort), the same driving as braking, though the crews' standing starts reach 0.83 of their
-/// braking (Arctic 2021; 0.82 in Sweden 2018, 0.93-0.96 on gravel).
+/// braking (Arctic 2021; 0.82 in Sweden 2018, 0.93-0.96 on gravel). Not read: the two brushes fitted tyre by tyre
+/// (Kusachov et al., Tire Sci. Technol. 47(2), 2019).
 pub const SNOW_HELD_LEVEL: f64 = 0.40;
 /// The held snow's share of the longitudinal slip stiffness: the Nordic tyre's 1.46 of 10.74 (Baliga & Hiregoudar 2018,
 /// [`SNOW_HELD_LEVEL`]).

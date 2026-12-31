@@ -212,14 +212,16 @@ pub const EFFICIENCY_AWD: f32 = 0.89;
 /// on real cars: the 2017-21 World Rally Cars at full throttle on straights (WRC telemetry, 244 tarmac drives) have a drag
 /// area of 1.74 m² against their files' 0.81 m² with 3.54 m² of lift area, (1.74 - 0.808) / 3.54²; the same rule on the
 /// 2006 files gives 0.82 and 1.08 m² against the 2004 20 % WRC model's 0.85 (Dominy & Richardson, SAE 2004-01-3508).
-/// Seven tarmac rallies read alone give 1.47-1.76 m², median 1.66 (`harness/rally_wot.py`). The lift area is the file's
-/// downforce at its reference speed over `0.5 ρ v²`, at this physics' air.
+/// Seven tarmac rallies read alone give 1.47-1.76 m², median 1.66, for which this would be 0.063-0.068
+/// (`harness/rally_wot.py fit`). The lift area is the file's downforce at its reference speed over `0.5 ρ v²`, at this
+/// physics' air.
 pub const WING_DRAG: f32 = 0.074;
 /// The share of an NGP file's downforce the real cars have, both axles, the balance kept, inferred from telemetry:
 /// their hard straight braking gains with the dynamic pressure as 1.3-1.5 m² of lift area would give (nine tarmac
 /// rallies, the 1.74 m² drag taken off) where the game's i20 Coupe WRC reads 2.4-3.1 m² with the file's 3.54.
-/// Weak: one class of car, one measure, the rallies from 0.9 to 3.1 (`harness/rally_wot.py`). Applied only to a
-/// downforce an NGP file states; the devices' drag stays on the file's figure.
+/// Weak: the rallies read from 0.9 to 3.1 (`harness/rally_wot.py`), all of one class of car, and their corners show no
+/// gain, the fastest tenth level in g from 40 to 170 km/h on seven tarmac rallies. Applied only to a downforce an NGP
+/// file states; the devices' drag stays on the file's figure.
 pub const NGP_DOWNFORCE_LEVEL: f32 = 0.5;
 /// The loss from engine to road of a four-wheel-drive car, as a share of the engine's torque, where the source is an NGP
 /// file: the real 2017-21 World Rally Cars lose 17-20 % to the road from their sheets' 380 PS (the low end taken, user

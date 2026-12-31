@@ -110,7 +110,8 @@ pub struct Reference {
 /// The factor on a ground's grip at its loose layer's depth, linear between the two depths (m) and held past them.
 /// Gravel: NGP's loosest gravel (30 mm) is 3 % under the firm one its Finland stands on (15 mm). WRC crews' saturated
 /// braking on Estonia, Portugal, Sardegna, the Acropolis and the Safari of 2021 is 5 to 14 % under Finland's (live
-/// telemetry, `harness/rally_wot.py slip`). With this the loosest is 7 % under the firm one, no more, to keep the
+/// telemetry, `harness/rally_wot.py slip`), and CRREL's car held 0.68-0.74 on a scraped line against 0.56-0.59 on the
+/// ridge of stones beside it (TR-10-11, Fig. 13). With this the loosest is 7 % under the firm one, no more, to keep the
 /// stages near their authors' design (user decision).
 /// Dirt: packed earth holds near gravel's level and loose earth about two thirds of it (0.80-1.10 against 0.45-0.75;
 /// `data/tyre-ranges.csv`), where NGP's Dirt_Soft (20 mm) is 0.90 of its Dirt_Hard (9 mm). Snow: the crews' levels

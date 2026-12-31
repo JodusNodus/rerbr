@@ -460,7 +460,9 @@ pub const DAMP_W: f64 = 0.25;
 /// R-73-08, 0.3 against 0.6 mm sprayed: peak 0.995, lateral 1.00 at 50 km/h), as on the drums (0.2 against 0.7 mm at
 /// 60 km/h: 1.055 Liedl & Köhler, 1.00 braking and 1.01 lateral Williams & Evans, ASTM STP 793); so damp is 1.00-1.06
 /// of wet at ≤ 60 km/h and 0.79-0.84 of dry, inside Bachmann's 0.70-0.85 (diss. TU Darmstadt 1998, via FAT 299 and
-/// Klempau 2004).
+/// Klempau 2004). A locked wheel loses too little by damp: a full wet's holds 1.12 and 1.17 of its wet force at 50 and
+/// 100 km/h, SWOV's tyres about 1.01 and 1.03. Tried and left: 90 % of the dry-to-wet loss reached by damp puts braking
+/// inside the 1.00-1.06, but takes the dry tyre's damp braking from 0.81 of dry to 0.76.
 pub const DAMP_LOSS: f64 = 0.098;
 
 /// Shared hard-surface loss at the contact's blended wetness. The catalogue
