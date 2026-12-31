@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Check the physics guides, and that every number of Physical says what it rests on. --write refreshes only what is
-derived from repository data; --since REF tells what moved in Physical's outcomes since then, and fails when that is
-without a new version."""
+"""Check the physics guides, and that every number of Physical says what it rests on. --base REF also fails on a number
+that changed since then under the words it had. --write refreshes only what is derived from repository data; --since REF
+tells what moved in Physical's outcomes since then, and fails when that is without a new version."""
 
 import argparse
 from collections import Counter, namedtuple
@@ -72,6 +72,10 @@ Outcome = namedtuple("Outcome", "value low high decided real_low real_high evide
 
 def read(path):
     return (ROOT / path).read_text(encoding="utf-8")
+
+
+def git(*args):
+    return subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True, check=True).stdout
 
 
 def outcomes(text):
@@ -240,7 +244,7 @@ def unsaid():
     for _, path, names, _, comment, line in numbers():
         if basis(comment) is None:
             yield (f"{path}:{line}: {', '.join(names)}: say in the comment what the number rests on, a named source or "
-                   "that it is a guess (docs/development.md, Physics changes)")
+                   "that it is a guess (docs/development.md, Working on the physics)")
 
     def keys(value, key):
         return {k for name, v in value.items() for k in keys(v, name)} if isinstance(value, dict) else {key}
@@ -251,14 +255,43 @@ def unsaid():
         yield f"{TYPES}/SOURCES.md does not say what the types' `{key}` rests on"
 
 
+def unexplained(ref):
+    """The numbers that changed since `ref` while what is said of them did not: the old source would vouch for the new
+    value. A setting claims nothing, so it may."""
+    def stated(source):
+        seen, found = Counter(), {}
+        for names, values, comment, line in constants(source):
+            for name, value in zip(names, values):
+                seen[name] += 1  # two functions of a file may each have one of this name
+                found[name, seen[name]] = value, comment, line
+        return found
+
+    def leaves(value, path=()):
+        if isinstance(value, dict):
+            return {k: v for name, inner in value.items() for k, v in leaves(inner, (*path, name)).items()}
+        return {" ".join(path): value}
+
+    files = git("diff", "--name-only", "--diff-filter=M", ref, "--", *(f":(glob){files}" for files in PARTS.values()),
+                f"{TYPES}").splitlines()
+    for path in files:
+        if path.endswith(".rs") and not path.endswith("tests.rs"):
+            was, now = stated(git("show", f"{ref}:{path}")), stated(read(path))
+            for key in now.keys() & was.keys():
+                (old, before, _), (new, comment, line) = was[key], now[key]
+                if new != old and comment == before and basis(comment) != "setting" and not follows(new):
+                    yield (f"{path}:{line}: {key[0]} went from {old} to {new} and its comment is the old one: say what the new "
+                           "value rests on (docs/development.md, Working on the physics)")
+        elif path.endswith(".json") and f"{TYPES}/SOURCES.md" not in files:
+            was, now = leaves(json.loads(git("show", f"{ref}:{path}"))), leaves(json.loads(read(path)))
+            if moved := [key for key in now if key in was and now[key] != was[key]]:
+                yield f"{path}: {', '.join(moved)} changed and {TYPES}/SOURCES.md did not: say there what the new value rests on"
+
+
 def since(ref):
     """What moved since `ref`, scored by today's ranges, so that a changed range cannot pass for better physics."""
-    def then(path):
-        return subprocess.run(["git", "show", f"{ref}:{path}"], cwd=ROOT, capture_output=True, text=True, check=True).stdout
-
-    now, before = outcomes(read(OUTCOMES)), list(csv.DictReader(then(OUTCOMES).splitlines()))
+    now, before = outcomes(read(OUTCOMES)), list(csv.DictReader(git("show", f"{ref}:{OUTCOMES}").splitlines()))
     was = {row["outcome"]: row for row in before}
-    versions = [version(text) for text in (then(VERSION), read(VERSION))]
+    versions = [version(text) for text in (git("show", f"{ref}:{VERSION}"), read(VERSION))]
     moved = [name for name in was if name not in now or now[name].value != was[name]["value"]]
     print(f"Physical {versions[0]} -> {versions[1]}: {len(moved)} of {len(was)} outcomes moved, {len(now.keys() - was)} new")
     for name in moved:
@@ -365,7 +398,7 @@ def review():
                     yield f"{page} has a missing heading at {link}"
 
 
-def check(write=False):
+def check(write=False, base=None):
     rows = outcomes(read(OUTCOMES))
     for path, content in [(REGISTER, register(rows)), (REALITY, reality(rows)), (NUMBERS, resting()), (CHART, chart(rows))]:
         if (ROOT / path).is_file() and read(path) == content:
@@ -375,15 +408,18 @@ def check(write=False):
         else:
             yield f"{path} is stale. Run python3 scripts/physics-docs.py --write and review the diff."
     yield from unsaid()
+    if base:
+        yield from unexplained(base)
     yield from review()
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--write", action="store_true", help="regenerate the chart and the notes' outcome tables")
+    parser.add_argument("--base", metavar="REF", help="also fail on a number changed since this commit under its old comment")
     parser.add_argument("--since", metavar="REF", help="what moved since this commit, and how real it was and is")
     args = parser.parse_args()
-    errors = list(since(args.since) if args.since else check(args.write))
+    errors = list(since(args.since) if args.since else check(args.write, args.base))
     for error in errors:
         print(error, file=sys.stderr)
     return int(bool(errors))

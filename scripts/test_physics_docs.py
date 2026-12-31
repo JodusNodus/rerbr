@@ -64,6 +64,25 @@ class PhysicsDocs(unittest.TestCase):
         path = "data/tyres/rally-snow.json"
         self.assertTrue(any("`stiction`" in error for error in self.errors_with(path, '{"grip": {"stiction": 1.0}}')))
 
+    def changed(self, path, before, now, *others):
+        """The errors of a file that read `before` at the base and reads `now`, changed together with `others`."""
+        git = lambda command, *_: "\n".join((path, *others)) if command == "diff" else before
+        with patch.object(docs, "read", lambda _: now), patch.object(docs, "git", git):
+            return list(docs.unexplained("main"))
+
+    def test_an_old_source_does_not_vouch_for_a_new_value(self):
+        path, was = "crates/rerbr-tyre-model/src/brush.rs", "/// The load's power (Gent & Walter, ch. 10).\nconst N: f64 = 0.93;"
+        self.assertIn("N went from 0.93 to 0.95", self.changed(path, was, was.replace("0.93", "0.95"))[0])
+        self.assertEqual(self.changed(path, was, was), [])
+        self.assertEqual(self.changed(path, was, "/// The load's power, a guess.\nconst N: f64 = 0.95;"), [])
+        setting = "/// The solver's setting.\nconst N: f64 = 0.93;"
+        self.assertEqual(self.changed(path, setting, setting.replace("0.93", "0.95")), [])
+
+    def test_a_tyre_type_does_not_change_without_its_sources(self):
+        path, was, now = "data/tyres/rally-snow.json", '{"grip": {"snow": {"side": 0.9}}}', '{"grip": {"snow": {"side": 0.8}}}'
+        self.assertIn("grip snow side changed", self.changed(path, was, now)[0])
+        self.assertEqual(self.changed(path, was, now, "data/tyres/SOURCES.md"), [])
+
     def told(self, before, now, versions=("1", "2")):
         """The report and the errors of `--since` over two short lists."""
         head = "outcome,value,low,high,decided,real low,real high,evidence,role,source\n"
