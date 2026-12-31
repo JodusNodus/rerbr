@@ -35,8 +35,8 @@ the 037 and the Sierra.
 <!-- outcomes:start -->
 | What stands behind an outcome | Outcomes |
 | --- | --- |
-| Tested against evidence that set none of our numbers | 41 (readings in the real range: 50 of 74) |
-| Beside the evidence a number of ours was set from | 49 (readings in the real range: 55 of 77) |
+| Tested against evidence that set none of our numbers | 41 (readings in the real range: 53 of 74) |
+| Beside the evidence a number of ours was set from | 49 (readings in the real range: 59 of 77) |
 | Grip by ground, inside [its range](../data/tyre-ranges.csv), which most of the levels were set from | 63 |
 | A decision alone | 5 |
 | Nothing: it only shows what a change does | 219 |
@@ -59,8 +59,8 @@ A reading outside its range is bold.
 | a dry tarmac tyre: % more cornering stiffness for 50 kPa more at 4; 6.3 kN | -12; **-8.005** | -18 to 5.7; -3.3 to 3.6 | inferred: road tyres and a slick, which disagree: Goodyear arXiv 2305.18422 fig 9; op het Veld, Eindhoven 2008; Richardson, Chalmers 2017 |
 | a gravel tyre at walking pace on 25 mm of stones: a locked wheel's side at 20; 30 deg over a rolling one's | **0.3817**; 0.5395 | 0.42 to 0.7; 0.42 to 0.7 | proxy: an all-terrain road tyre: SAE 2010-01-0374 figs 15-16, pea stone |
 | a gravel tyre at walking pace on thin gravel: side at 5; 10 deg over 20 deg's | 0.7269; 0.9294 | 0.68 to 0.8; 0.8 to 0.95 | proxy: a small block tyre on 8 mm of loose gravel over concrete: Sato & Tajiri 2006; an SUV on dry gravel: Acosta, Ilmenau 2020 |
-| a gravel tyre at walking pace on thin gravel: side left braking at slip 0.2 at 5; 10; 20 deg | **0.4621**; **0.6296**; **0.8333** | 0.51 to 0.61; 0.69 to 0.79; 0.91 to 1 | proxy: a small block tyre on 8 mm of loose gravel over concrete: Sato & Tajiri 2006 |
-| a gravel tyre at walking pace on thin gravel: side left driving at slip 0.2 at 5; 10; 20 deg | 0.373; 0.533; **0.7665** | 0.3 to 0.4; 0.46 to 0.56; 0.63 to 0.73 | proxy: a small block tyre on 8 mm of loose gravel over concrete: Sato & Tajiri 2006 |
+| a gravel tyre at walking pace on thin gravel: side left braking with the rim 0.2 under the travel speed at 5; 10; 20 deg | **0.4693**; **0.6602**; 0.9195 | 0.51 to 0.61; 0.69 to 0.79; 0.91 to 1 | proxy: a small off-road block tyre on 8 mm of loose gravel over concrete, which brakes harder than it corners: Sato & Tajiri 2006 |
+| a gravel tyre at walking pace on thin gravel: side left driving with the travel speed 0.2 under the rim at 5; 10; 20 deg | 0.3678; 0.5084; 0.687 | 0.3 to 0.4; 0.46 to 0.56; 0.63 to 0.73 | proxy: a small off-road block tyre on 8 mm of loose gravel over concrete: Sato & Tajiri 2006; it brakes harder than it corners and its drive falls past a peak, ours does neither, and the two offset |
 | a gravel tyre on wet gravel at 72 km/h: deg at 90 % of its side peak | 16.75 | 9 to 22 | measured: a WRC car's rear tyres on a wet stage: Croft-White, Cranfield 2006, figs 4.32-4.33 |
 | a gravel tyre at walking pace on 25 mm of stones: locked over its side peak; over its driving peak | **1.043**; **1.151** | 1.45 to 1.6; 1.25 to 1.47 | proxy: the same tyre, one locked test on pea stone: SAE 2010-01-0374 |
 | a gravel tyre at 6 deg: turning force left braking at 57 % of its side force | 0.8933 | 0.75 to 0.95 | inferred: a military tyre on soft soil: Janosi 1981 in El-Razaz, Leeds 1988, fig 6.40 |
@@ -70,22 +70,22 @@ A reading outside its range is bold.
 | a dry tarmac tyre on ice: deg at its side peak; side at 20 deg over it; locked over its braking peak | 4; **0.9432**; 0.9074 | 4 to 5.5; 0.57 to 0.86; 0.42 to 1 | proxy: road tyres without studs: CRREL TR0713; VTI R875; VTI notat 14-1997; VTI 354 (1990); VTI's trailer 2024 |
 | a 2012 1.6 engine: kPa in the manifold idling; pulling nothing at 2500 rpm | 28.34; 21.37 | 22.3 to 50; 18.5 to 27.2 | proxy: road engines: EPA's maps; tuners' idles: motor-idle-map; gears-idle-map; the Tuning School |
 | a 2012 1.6 engine: bar at 2500 rpm with 90 kPa in the manifold | 8.2 | 7.8 to 9.3 | proxy: three road engines: EPA's maps |
-| a 2012 1.6 engine: bar to turn it over at full pedal at 4000 rpm; 6000 over 2000 rpm | 1.634; 2.522 | 1.6 to 2.6; 2.45 to 2.75 | proxy: road engines of 1975-2000: Patton et al. figs 15-19; Heywood eq 13.6 |
+| a 2012 1.6 engine: bar to turn it over at full pedal at 4000 rpm; 6000 over 2000 rpm | 1.634; 2.523 | 1.6 to 2.6; 2.45 to 2.75 | proxy: road engines of 1975-2000: Patton et al. figs 15-19; Heywood eq 13.6 |
 | a 2012 1.6 engine: share of the pistons' work at the crank at full pedal at 2000 rpm; at the most power | 0.8915; 0.7926 | 0.85 to 0.95; 0.7 to 0.8 | proxy: typical road engines: Heywood p. 49 |
 | a 2012 1.6 engine: air at the most power over the air idling | 67.99 | 30 to 70 | proxy: road engines: Heywood p. 287 |
-| a 2023 1.6 turbo engine: kPa in the manifold idling; pulling nothing at 2500 rpm | 25.41; **17.81** | 22.3 to 50; 18.5 to 27.2 | proxy: road engines: EPA's maps; tuners' idles: motor-idle-map; gears-idle-map; the Tuning School |
-| a 2023 1.6 turbo engine: share of the fuel's energy on the pistons at 4000 rpm | **0.4058** | 0.32 to 0.4 | proxy: road engines: EPA's maps; the fuel-air cycle at most: Heywood fig 5-9 |
-| a 2023 1.6 turbo engine: bar in the manifold 1 s after a lift at 4000; 5000 rpm | **1.796**; **1.615** | 1.4 to 1.75; 1.1 to 1.45 | proxy: a C3 R5's log read off plots: feup-2020-citroen-c3-r5-dynamics; another turbo of the class may be of another size |
-| a 2023 1.6 turbo engine: torque at 2500 rpm with 50 kPa in the manifold over 100 kPa's | 0.4 | 0.27 to 0.42 | proxy: two road turbos: EPA's maps |
-| a 1978 2.0 engine: bar with the pedal shut at 2500; 4000 rpm | -1.159; -1.802 | -1.23 to -0.73; -2 to -1.7 | proxy: a 1963 V8 on Webers lifting off without a fuel cut: kegelman-2017-revs-database |
+| a 2023 1.6 turbo engine: kPa in the manifold idling; pulling nothing at 2500 rpm | 25.36; **17.77** | 22.3 to 50; 18.5 to 27.2 | proxy: road engines: EPA's maps; tuners' idles: motor-idle-map; gears-idle-map; the Tuning School |
+| a 2023 1.6 turbo engine: share of the fuel's energy on the pistons at 4000 rpm | 0.3993 | 0.32 to 0.4 | proxy: road engines: EPA's maps; the fuel-air cycle at most: Heywood fig 5-9 |
+| a 2023 1.6 turbo engine: bar in the manifold 1 s after a lift at 4000; 5000 rpm | **1.786**; **1.605** | 1.4 to 1.75; 1.1 to 1.45 | proxy: a C3 R5's log read off plots: feup-2020-citroen-c3-r5-dynamics; another turbo of the class may be of another size |
+| a 2023 1.6 turbo engine: torque at 2500 rpm with 50 kPa in the manifold over 100 kPa's | 0.3991 | 0.27 to 0.42 | proxy: two road turbos: EPA's maps |
+| a 1978 2.0 engine: bar with the pedal shut at 2500; 4000 rpm | -1.144; -1.802 | -1.23 to -0.73; -2 to -1.7 | proxy: a 1963 V8 on Webers lifting off without a fuel cut: kegelman-2017-revs-database |
 | a 1978 2.0 engine: kPa in the manifold idling; pulling nothing at 2500 rpm | 24.5; 21.68 | 22.3 to 50; 18.5 to 27.2 | proxy: road engines: EPA's maps; tuners' idles: motor-idle-map; gears-idle-map; the Tuning School |
-| a 1978 2.0 engine: bar at 2500 rpm with 90 kPa in the manifold | 7.856 | 7.8 to 9.3 | proxy: three road engines: EPA's maps |
-| a 1978 2.0 engine: bar to turn it over at full pedal at 4000 rpm; 6000 over 2000 rpm | **1.576**; **2.446** | 1.6 to 2.6; 2.45 to 2.75 | proxy: road engines of 1975-2000: Patton et al. figs 15-19; Heywood eq 13.6 |
-| a 1978 2.0 engine: share of the pistons' work at the crank at full pedal at 2000 rpm; at the most power | 0.8897; **0.8077** | 0.85 to 0.95; 0.7 to 0.8 | proxy: typical road engines: Heywood p. 49 |
+| a 1978 2.0 engine: bar at 2500 rpm with 90 kPa in the manifold | 7.854 | 7.8 to 9.3 | proxy: three road engines: EPA's maps |
+| a 1978 2.0 engine: bar to turn it over at full pedal at 4000 rpm; 6000 over 2000 rpm | **1.576**; **2.447** | 1.6 to 2.6; 2.45 to 2.75 | proxy: road engines of 1975-2000: Patton et al. figs 15-19; Heywood eq 13.6 |
+| a 1978 2.0 engine: share of the pistons' work at the crank at full pedal at 2000 rpm; at the most power | 0.8898; **0.8077** | 0.85 to 0.95; 0.7 to 0.8 | proxy: typical road engines: Heywood p. 49 |
 | a 1978 2.0 engine: air at the most power over the air idling | 67.63 | 30 to 70 | proxy: road engines: Heywood p. 287 |
-| a 1993 2.0 turbo engine: kPa in the manifold idling; pulling nothing at 2500 rpm | 25.3; 19.14 | 22.3 to 50; 18.5 to 27.2 | proxy: road engines: EPA's maps; tuners' idles: motor-idle-map; gears-idle-map; the Tuning School |
-| a 1993 2.0 turbo engine: share of the fuel's energy on the pistons at 4000 rpm | 0.3815 | 0.32 to 0.4 | proxy: road engines: EPA's maps; the fuel-air cycle at most: Heywood fig 5-9 |
-| a 1993 2.0 turbo engine: torque at 2500 rpm with 50 kPa in the manifold over 100 kPa's | 0.3888 | 0.27 to 0.42 | proxy: two road turbos: EPA's maps |
+| a 1993 2.0 turbo engine: kPa in the manifold idling; pulling nothing at 2500 rpm | 25.27; 18.75 | 22.3 to 50; 18.5 to 27.2 | proxy: road engines: EPA's maps; tuners' idles: motor-idle-map; gears-idle-map; the Tuning School |
+| a 1993 2.0 turbo engine: share of the fuel's energy on the pistons at 4000 rpm | 0.3851 | 0.32 to 0.4 | proxy: road engines: EPA's maps; the fuel-air cycle at most: Heywood fig 5-9 |
+| a 1993 2.0 turbo engine: torque at 2500 rpm with 50 kPa in the manifold over 100 kPa's | 0.3903 | 0.27 to 0.42 | proxy: two road turbos: EPA's maps |
 | rally-tarmac-dry: braking at slip 0.02; 0.05; 0.1; 0.3 | **0.5905**; 1.142; 1.39; 1.291 | 0.6 to 0.95; 0.92 to 1.3; ?; ? | inferred: crews' braking g by slip in Germany 2019 and Spain 2021-22: harness/rally_wot.py slip; a GT86 on semi-slicks: libxrk-toyota-86-fuji-2025 |
 | rally-gravel-hard: braking at slip 0.02; 0.05; 0.1; 0.3 | 0.2879; 0.548; 0.7327; 0.8048 | ?; 0.31 to 0.57; 0.44 to 0.75; 0.64 to 0.9 | inferred: crews' median braking g by slip on five gravel rallies of 2022-23 with 0.04 either way for the channels' delay: ~/rerbr-dev/hunt-analysis/scripts/brake_slip.py |
 
@@ -122,26 +122,26 @@ A reading outside its range is bold.
 | a 2012 1.6 engine: bar with the pedal shut at 2000; 4000 rpm | **-1.636**; **-2.187** | -1.48 to -1.27; -2 to -1.74 | proxy: four road engines with the fuel cut: EPA's maps |
 | a 2012 1.6 engine: bar with the pedal shut at 5000 rpm | **-2.571** | -2.4 to -2.16 | proxy: four road engines with the fuel cut: EPA's maps |
 | a 2012 1.6 engine: share of the fuel's energy on the pistons at 4000 rpm | 0.419 | 0.32 to 0.42 | proxy: road engines: EPA's maps; the fuel-air cycle at most: Heywood fig 5-9 |
-| a 2023 1.6 turbo engine: share of the full torque with 0.2; 0.4; 0.6 of the pedal at 5000 rpm | 0.1431; 0.5068; 0.7496 | -0.04 to 0.29; 0.34 to 0.57; 0.51 to 0.94 | inferred: WRC cars' g by pedal over 4000 rpm on 17 rallies of 2017-21 with a shut pedal's pull of 7 %: harness/rally_wot.py pedal |
-| a 2023 1.6 turbo engine: bar with the pedal shut at 2000; 4000 rpm | **-1.616**; **-2.064** | -1.48 to -1.27; -2 to -1.74 | proxy: four road engines with the fuel cut: EPA's maps |
+| a 2023 1.6 turbo engine: share of the full torque with 0.2; 0.4; 0.6 of the pedal at 5000 rpm | 0.1431; 0.5042; 0.7482 | -0.04 to 0.29; 0.34 to 0.57; 0.51 to 0.94 | inferred: WRC cars' g by pedal over 4000 rpm on 17 rallies of 2017-21 with a shut pedal's pull of 7 %: harness/rally_wot.py pedal |
+| a 2023 1.6 turbo engine: bar with the pedal shut at 2000; 4000 rpm | **-1.616**; **-2.063** | -1.48 to -1.27; -2 to -1.74 | proxy: four road engines with the fuel cut: EPA's maps |
 | a 2023 1.6 turbo engine: bar with the pedal shut at 5000 rpm | -2.335 | -2.4 to -2.16 | proxy: four road engines with the fuel cut: EPA's maps |
-| a 2023 1.6 turbo engine: bar at 2500 rpm with 100 kPa in the manifold | **13.3** | 10 to 13 | inferred: a restricted rally turbo by a balance: a C3 R5's logged boost (feup-2020-citroen-c3-r5-dynamics) and the makers' torque |
-| a 2023 1.6 turbo engine: s from 5 bar to 90 % of the full torque at 3000 rpm | 1.271 | 0.54 to 1.6 | simulation: road turbos in GT-Power: chalmers-turbo |
-| a 2023 1.6 turbo engine: share of the turbo's speed left 0.5; 1 s after anti-lag is switched off | **0.6161**; **0.3953** | 0.65 to 0.81; 0.48 to 0.65 | proxy: a C3 R5's log read off plots: feup-2020-citroen-c3-r5-dynamics; another turbo of the class may be of another size |
-| a 2023 1.6 turbo engine: s flat out from 3000 rpm for the turbo to go from 43 to 92 % of its speed | **0.7639** | 0.8 to 1.15 | proxy: a C3 R5's log read off plots: feup-2020-citroen-c3-r5-dynamics; another turbo of the class may be of another size |
-| a 2023 1.6 turbo engine: C in the exhaust idling; at the most power | 602.2; 933.3 | 296 to 657; 828 to 954 | proxy: road engines: EPA's maps |
-| a 2023 1.6 turbo engine: C in the exhaust at 13 bar at 2500 rpm | **605.6** | 684 to 811 | proxy: four road turbos: EPA's maps |
-| a 2023 1.6 turbo engine: bar at 1500 rpm with 100 kPa in the manifold | 9.641 | 8.5 to 12 | inferred: a restricted rally turbo by a balance: a C3 R5's logged boost (feup-2020-citroen-c3-r5-dynamics) and the makers' torque |
-| a 1978 2.0 engine: share of the fuel's energy on the pistons at 4000 rpm | 0.4135 | 0.32 to 0.42 | proxy: road engines: EPA's maps; the fuel-air cycle at most: Heywood fig 5-9 |
-| a 1993 2.0 turbo engine: bar with the pedal shut at 2000; 4000 rpm | **-1.589**; **-2.056** | -1.48 to -1.27; -2 to -1.74 | proxy: four road engines with the fuel cut: EPA's maps |
-| a 1993 2.0 turbo engine: bar with the pedal shut at 5000 rpm | -2.338 | -2.4 to -2.16 | proxy: four road engines with the fuel cut: EPA's maps |
-| a 1993 2.0 turbo engine: bar at 2500 rpm with 100 kPa in the manifold | 11.97 | 10 to 13 | inferred: a restricted rally turbo by a balance: a C3 R5's logged boost (feup-2020-citroen-c3-r5-dynamics) and the makers' torque |
-| a 1993 2.0 turbo engine: s from 5 bar to 90 % of the full torque at 3000 rpm | 1.524 | 0.54 to 1.6 | simulation: road turbos in GT-Power: chalmers-turbo |
-| a 1993 2.0 turbo engine: C in the exhaust idling; at the most power | 605.4; **960.1** | 296 to 657; 828 to 954 | proxy: road engines: EPA's maps |
-| a 1993 2.0 turbo engine: C in the exhaust at 13 bar at 2500 rpm | **626.9** | 684 to 811 | proxy: four road turbos: EPA's maps |
-| a 1993 2.0 turbo engine: bar at 1500 rpm with 100 kPa in the manifold | 9.678 | 8.5 to 12 | inferred: a restricted rally turbo by a balance: a C3 R5's logged boost (feup-2020-citroen-c3-r5-dynamics) and the makers' torque |
+| a 2023 1.6 turbo engine: bar at 2500 rpm with 100 kPa in the manifold | **13.08** | 10 to 13 | inferred: a restricted rally turbo by a balance: a C3 R5's logged boost (feup-2020-citroen-c3-r5-dynamics) and the makers' torque |
+| a 2023 1.6 turbo engine: s from 5 bar to 90 % of the full torque at 3000 rpm | 1.322 | 0.54 to 1.98 | simulation: road turbos in GT-Power where they first make boost: chalmers-turbo tables 13 to 17 |
+| a 2023 1.6 turbo engine: share of the turbo's speed left 0.5; 1 s after anti-lag is switched off | 0.6771; **0.4768** | 0.65 to 0.81; 0.48 to 0.65 | proxy: a C3 R5's log read off plots: feup-2020-citroen-c3-r5-dynamics; another turbo of the class may be of another size |
+| a 2023 1.6 turbo engine: s flat out from 3000 rpm for the turbo to go from 43 to 92 % of its speed | **0.7819** | 0.8 to 1.15 | proxy: a C3 R5's log read off plots: feup-2020-citroen-c3-r5-dynamics; another turbo of the class may be of another size |
+| a 2023 1.6 turbo engine: C in the exhaust idling; at the most power | 514.7; 926.2 | 296 to 657; 828 to 954 | proxy: road engines: EPA's maps |
+| a 2023 1.6 turbo engine: C in the exhaust at 13 bar at 2500 rpm | 723.2 | 684 to 811 | proxy: four road turbos: EPA's maps |
+| a 2023 1.6 turbo engine: bar at 1500 rpm with 100 kPa in the manifold | 9.645 | 8.5 to 12 | inferred: a restricted rally turbo by a balance: a C3 R5's logged boost (feup-2020-citroen-c3-r5-dynamics) and the makers' torque |
+| a 1978 2.0 engine: share of the fuel's energy on the pistons at 4000 rpm | 0.414 | 0.32 to 0.42 | proxy: road engines: EPA's maps; the fuel-air cycle at most: Heywood fig 5-9 |
+| a 1993 2.0 turbo engine: bar with the pedal shut at 2000; 4000 rpm | **-1.589**; **-2.054** | -1.48 to -1.27; -2 to -1.74 | proxy: four road engines with the fuel cut: EPA's maps |
+| a 1993 2.0 turbo engine: bar with the pedal shut at 5000 rpm | -2.336 | -2.4 to -2.16 | proxy: four road engines with the fuel cut: EPA's maps |
+| a 1993 2.0 turbo engine: bar at 2500 rpm with 100 kPa in the manifold | 12.49 | 10 to 13 | inferred: a restricted rally turbo by a balance: a C3 R5's logged boost (feup-2020-citroen-c3-r5-dynamics) and the makers' torque |
+| a 1993 2.0 turbo engine: s from 5 bar to 90 % of the full torque at 3000 rpm | 1.946 | 0.54 to 1.98 | simulation: road turbos in GT-Power where they first make boost: chalmers-turbo tables 13 to 17 |
+| a 1993 2.0 turbo engine: C in the exhaust idling; at the most power | 505.6; 915.5 | 296 to 657; 828 to 954 | proxy: road engines: EPA's maps |
+| a 1993 2.0 turbo engine: C in the exhaust at 13 bar at 2500 rpm | 727.8 | 684 to 811 | proxy: four road turbos: EPA's maps |
+| a 1993 2.0 turbo engine: bar at 1500 rpm with 100 kPa in the manifold | 9.726 | 8.5 to 12 | inferred: a restricted rally turbo by a balance: a C3 R5's logged boost (feup-2020-citroen-c3-r5-dynamics) and the makers' torque |
 | rally-snow: braking at slip 0.02; 0.05; 0.1; 0.3 | 0.2632; 0.5147; 0.6692; 0.8085 | ?; 0.45 to 0.56; 0.58 to 0.68; 0.73 to 0.81 | inferred: crews' median braking g by slip in Sweden 2022-23 with 0.04 either way for the channels' delay: ~/rerbr-dev/hunt-analysis/scripts/brake_slip.py |
-| the Golf rolling from 60 km/h on tarmac; gravel; snow: resistance over its weight | 0.0102; 0.0182; 0.0148 | 0.007 to 0.0135; 0.015 to 0.025; 0.01 to 0.03 | proxy: road cars on Swedish roads: VTI 748A; CRREL TR-10-11 on rally gravel; VTI 971A and CRREL 95-7 on packed snow, where the range is ours |
+| the Golf rolling from 60 km/h on tarmac; gravel; snow: resistance over its weight | 0.0127; 0.0206; 0.0172 | 0.009 to 0.017; 0.017 to 0.028; 0.01 to 0.03 | proxy: road cars on Swedish roads: VTI 748A; CRREL TR-10-11's free wheels on rally gravel; both with 24 to 40 N of the car's transmission and bearings (TNO 2016 and VTI); VTI 971A and CRREL 95-7 on packed snow, where the range is ours |
 <!-- outcomes:end -->
 
 ## Misses no row holds

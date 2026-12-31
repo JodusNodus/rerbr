@@ -39,17 +39,17 @@ pub const INERTIA: f64 = 1.7e-5;
 /// The pressure ratio the reference rotor's design point is stated at (a setting of ours).
 const PI_REF: f64 = 2.0;
 /// The flow of a 52 mm compressor at [`PI_REF`], kg/s (a guess: flow ∝ D²). The 65 to 69 mm wheels of the World Rally
-/// Cars' FIA forms come to 0.09 to 0.11, and a C3 R5's logged turbo picks up, runs down and turns at full pedal as at
-/// 0.10 to 0.12 (`feup-2020-citroen-c3-r5-dynamics`). A road car's GT1548 is best at about 0.15 (Guarda 2020, fig. 2),
-/// and under 0.106 a 1990s Group A sample waits longer for its boost than any road turbo simulated (1.98 s,
+/// Cars' FIA forms come to 0.09 to 0.11. A C3 R5's logged turbo turns at full pedal as at 0.10 to 0.12, runs down as at 0.104
+/// and picks up as at 0.10 (`feup-2020-citroen-c3-r5-dynamics`). A road car's GT1548 is best at about 0.15 (Guarda 2020,
+/// fig. 2), and under 0.104 a 1990s Group A sample waits longer for its boost than any road turbo simulated (1.98 s,
 /// `chalmers-turbo`, table 14).
-const W_REF: f64 = 0.12;
+const W_REF: f64 = 0.105;
 
 /// A rotor's inertia (kg·m²) and design speed (rad/s) for the design flow `w_star` (kg/s) and ratio `pi_star`, by
 /// similarity from the reference rotor: the tip speed u ∝ √(Π*^((κ−1)/κ) − 1) (Euler, one work coefficient), the
 /// diameter d ∝ √(W*/u) (one flow coefficient), the inertia ∝ d⁵ (Watson 1981 in Frontiers 2016) and the speed
 /// ∝ u/d. The spool's energy ½Jω² goes with W*^1.5·u^0.5. The mass flow sizes it (a guess): sized on the larger volume
-/// behind a restrictor, a 1990s Group A sample spools as slowly as the slowest road turbo simulated, 1.94 s to 1.98.
+/// behind a restrictor, a 1990s Group A sample spools slower than the slowest road turbo simulated, 1.98 s.
 pub fn rotor(w_star: f64, pi_star: f64) -> (f64, f64) {
     let rise = |pi: f64| pow(pi, KAPPA_AIR) - 1.0;
     let u = sqrt(rise(pi_star.max(1.1)) / rise(PI_REF));
