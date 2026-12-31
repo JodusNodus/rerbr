@@ -221,10 +221,10 @@ throttle fills less than the same area before a shared plenum. Every car with `I
   throttle at 10 to 90 % pedal at 6000 rpm (0.34-0.40 / 0.50-0.56 / 0.65-0.72 / 0.77-0.82 / 0.86-0.91 at 30 to 70 % from
   6500 down to 5500 rpm), the real cars 0.31 / 0.49 / 0.67 / 0.81 / 0.92 there (± 0.03-0.04, the tarmac and the gravel
   rows pooled by their errors); the 1:1 plate before it (a guess: neither source shows a default) gave 0.49 / 0.71 /
-  0.86 / 0.96 / 0.99. No other class is measured. WOT, the closed pedal and the Scorecard do not move (its rows solve
+  0.86 / 0.96 / 0.99. One Rally2 is logged ([below](#anti-lag-and-the-turbo-against-the-same-log)). WOT, the closed pedal and the Scorecard do not move (its rows solve
   for the pedal), nor the dump start (i20 3.23 / 4.03 s to 100 km/h on the tarmac and gravel pads, Fiesta Rally2 3.89 /
   4.49; the slip starts within 0.01 s). MoTeC M1 aims at a share of airflow through its throttle area table [HPA M1
-  DBW], which opens the plate more than 1:1 at small openings (inferred). No rally map is public. HPA 138's 40 % pedal →
+  DBW], which opens the plate more than 1:1 at small openings (inferred). HPA 138's 40 % pedal →
   30 % throttle (pedal^1.3, used before) is a Haltech street 350Z tuned to hold a steady speed [HPA 138]; with it the
   DBW samples gave about half BeamNG's power at 10–20 % pedal.
 - The idle air adds to the aim; anti-lag's kick overrides it (inferred; [MoTeC DBW] unreachable). Blips and shift cuts
@@ -374,12 +374,14 @@ throttle fills less than the same area before a shared plenum. Every car with `I
   it above an rpm and a throttle and holds it for a deactivation time after both fall under them [Link ALS manual], 5 s
   typical [HPA Link ALS]; [MoTeC ALS] names the conditions without a number. Kick 20 % of the throttle area: a Link
   user's about 20 % [Link ALS forum]; [Link e-throttle ALS] (about 20 %, 25 % in the closed-pedal cells) was unreachable
-  at the audit. As an area (inferred: a 15 % lift opens 5 % of the area, and the turbo ran down). Retard 60° (guess):
+  at the audit. As an area (inferred: a 15 % lift opens 5 % of the area, and the turbo ran down). 16.5 % since 0.1.70, a
+  C3 R5's logged plate ([below](#anti-lag-and-the-turbo-against-the-same-log)). Retard 60° (guess):
   Link's retard table is an offset, −25 to −50° typical [Link retard]; the same user ran about −50°. Fuel +20 %, cut 30
   % (guess): that user ran a cut of about 60 and fuel 0–2 % [Link ALS forum]; another cuts up to about 40 % of
   the fuel on the lowest throttle row [HPA ALS]. Boost aim 1.2 bar gauge (guess). 60 % of the cut firings' fuel burns in
   the manifold (guess), and the retard's lost work heats the exhaust as at idle (Turbo); the exhaust sits at the 1150 °C
-  cap within 1 s. At full anti-lag the BOV stays shut to keep the charge.
+  cap within 1 s. At full anti-lag the BOV stays shut to keep the charge, and a car that moves its throttle for
+  its anti-lag has none.
 - [Release in 0.1.67](part-throttle.md#anti-lag-release-in-0167). Keep the full kick through 10% pedal.
   From 10 to 12% return the plate target, cut, fuel trim, vent and boost control linearly to normal.
   The cable cars hand back to their spring gate. The anti-lag flag follows the extra air request.
@@ -495,7 +497,8 @@ throttle fills less than the same area before a shared plenum. Every car with `I
   With 400 °C an older
   model (no residual gas, before the retarget) gave the steady WOT boost two branches; 520 °C passes the path test.
   The shaft's spin-down after a lift without anti-lag (4500 rpm fixed, from WOT: stopped within 0.8 s) is set by the
-  compressor's work and the losses, the same before and after; no measured spin-down was found.
+  compressor's work and the losses, the same before and after. [A C3 R5's](#anti-lag-and-the-turbo-against-the-same-log)
+  is the one measured.
   Intercooler effectiveness 0.9 under a boost limit of 2.5 bar (R5, Rally2, WRC 1.6) since 0.1.70: on a tarmac test road
   a C3 R5's charge stays within 5 °C of the outside air for most of a lap and peaks at 25–30 °C
   (`feup-2020-citroen-c3-r5-dynamics`, read off a plot). One car; the others are a guess. 0.7 on
@@ -530,7 +533,8 @@ throttle fills less than the same area before a shared plenum. Every car with `I
   15.9 s of 171 s with 125 ms (most 34 kPa), 0.3 s with 10 ms (most 17 kPa); split 2 438.02 against 437.82 s. Tested: steady torque at any pedal the same
   within 2 % + 1 N·m from closed or from WOT, every 250 rpm from idle and every 10 % (worst 1.7 %, near zero torque).
   Tested too: the most torque over rpm (idle to RPMLimit − 200) rises with every 10 % of pedal on every sample.
-- Blow-off: opens at 0.3 bar over the manifold, full at 0.4 bar, empties the pipe in about 0.1 s (guess).
+- Blow-off: opens at 0.3 bar over the manifold, full at 0.4 bar, empties the pipe in about 0.1 s (guess). None on a car
+  with anti-lag and an electronic throttle since 0.1.70 ([why](#anti-lag-and-the-turbo-against-the-same-log)).
 - Telemetry for the sound (`Telemetry`, never read back): the blow-off valve's opening (0 in anti-lag, stays open
   while the manifold is under vacuum, as a real one does; tested on a lift at 5000 rpm) and the step's air pressure.
   `rbr-standalone` `physical/state.rs` puts it in the car's state (`notes/sound.md` "Engine").
@@ -563,13 +567,39 @@ figs 42–43), beside the Fabia R5 evo at full pedal. The charge temperature set
 | Charge at full boost, °C | 25–30 | 59–62 | 32–33 |
 
 - The full-pedal curves stay. The Fabia misses its own by 8 N m at 2250 rpm, the 205 T16 by 13 at 3250 (12 before).
-- Fabia R5 evo at 5000 rpm: half pedal 283 → 264 N m, 0.7 361 → 344. From a shut pedal to 90 % of a full one 0.96 → 0.86 s at
-  3500 rpm. From 5 bar 0.97 → 1.56 s at 2500 rpm, where its table is still rising (that rise is a guess).
-- The older turbos keep the 0.7 cooler and gain from the filling alone. Shut to 90 %: Sierra 1.28 → 1.08 s at 3500 rpm, 205 T16
-  1.03 → 0.86 at 5000.
+- Fabia R5 evo at 5000 rpm: half pedal 283 → 266 N m, 0.7 361 → 344.
+- The older turbos keep the 0.7 cooler.
 - Left out: exhaust drawn back over the valve overlap (a real mechanism, but no car states its cams), a cap on K and an aim
   for the efficiency (no mechanisms of their own, and they cost low-end torque and spool).
 - What would show it wrong: a Rally2 log with 2.45 bar at 4000–5000 rpm or a charge near 60 °C.
+
+### Anti-lag and the turbo against the same log
+
+The log's shaft speed, plate, spark and boost, read off plots by two readers (`feup-2020-citroen-c3-r5-dynamics`), beside the
+2023 1.6 sample. Another turbo of the class may be of another size, so the ranges are wide.
+
+| | C3 R5 | 0.1.69 | 0.1.70 |
+| --- | ---: | ---: | ---: |
+| Shaft speed left 0.5 / 1 s after anti-lag is switched off | 0.65–0.81 / 0.48–0.65 | 0.33 / 0.25 | 0.62 / 0.40 |
+| Flat out from 3000 rpm, 43 to 92 % of the shaft's speed, s | 0.8–1.15 | 0.46 | 0.76 |
+| Manifold 1 s after a lift at 4000 / 5000 rpm, bar absolute | 1.4–1.75 / 1.1–1.45 | 2.00 / 1.89 | 1.80 / 1.62 |
+
+- **The rotor is heavier** (`W_REF` 0.15 → 0.12, so a larger wheel for the same flow). 0.10–0.12 fits the log and the 65–69 mm
+  wheels of the World Rally Cars' FIA forms fit 0.09–0.11. Under 0.12 the 1993 sample takes longer than any of Chalmers'
+  turbos. No 1980s turbo is measured: the Sierra and the 205 T16 follow the same rule.
+- **No blow-off valve** where the control unit moves the throttle for its anti-lag. The C3's pipe still holds 1.45–1.6 bar half
+  a second after its anti-lag is switched off, and its guide names only the boost limiter's valve. Cars that kick a cable
+  throttle keep theirs, a guess: without it the 1993 sample's torque jumps from 26 to 45 % within 1.5 % pedal.
+- **Anti-lag's plate** at 33–38°, 0.15–0.20 of its area. Ours opened 0.20, now 0.165. The C3 retards 35–39°, ours 60 (guess, kept: the
+  cut and the plate were set with it).
+- From a shut pedal to 90 % of a full one, without anti-lag, 0.1.69 → 0.1.70: Fabia R5 evo 0.96 → 1.04 s at 3500 rpm, 0.58 → 0.63 at 5000; Sierra
+  1.28 → 1.37 and 0.62 → 0.65; 205 T16 2.49 → 2.70 and 1.03 → 1.13. After a lift of up to a second at 4000–5000 rpm with
+  anti-lag the Fabia has 90 % back within 0.08 s, before and after.
+- From 5 bar at 2500 rpm the Fabia takes 0.97 → 2.03 s. Its table is still rising there, and that rise is a guess.
+- The C3's pedal map in stage mode holds the plate at 34–38° up to 45 % pedal and has it fully open from about 84 %. Our table comes from
+  the World Rally Cars and is not changed: one car's map in one mode, and its low half is the anti-lag's plate.
+- Still off: the manifold after a lift holds more than the log's, and the exhaust in a long lift, 1110–1150 °C, is probably 100 °C too hot (inferred
+  from its probe's 985–1010).
 
 ## Against measured engines
 

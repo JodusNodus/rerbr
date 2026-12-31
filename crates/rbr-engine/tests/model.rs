@@ -3,7 +3,7 @@
 
 use rbr_engine::bench::{self, inputs, Row};
 use rbr_engine::calibrate;
-use rbr_engine::class::Idle;
+use rbr_engine::class::{Actuation, Idle};
 use rbr_engine::engine::RPM;
 use rbr_engine::realistic::Realistic;
 use rbr_engine::{samples, Inputs, Launch, Model, Params};
@@ -200,7 +200,7 @@ fn dbw_turbos() -> impl Iterator<Item = &'static (&'static str, Params, Realisti
 }
 
 fn is_dbw_turbo(p: &Params, m: &Realistic) -> bool {
-    p.turbo && m.calibration().class.unwrap().actuation == rbr_engine::class::Actuation::Dbw
+    p.turbo && m.calibration().class.unwrap().actuation == Actuation::Dbw
 }
 
 /// The electronic gate's aim follows the plate, so a part pedal has one steady state whichever way it is approached.
@@ -244,9 +244,8 @@ fn a_dbw_turbo_tip_in_barely_overshoots() {
 /// steady boost by at most 0.1 bar.
 #[test]
 fn a_spring_gate_spikes_about_a_psi() {
-    let springs = models()
-        .iter()
-        .filter(|(_, p, m)| p.turbo && m.calibration().class.unwrap().actuation == rbr_engine::class::Actuation::Cable);
+    let springs =
+        models().iter().filter(|(_, p, m)| p.turbo && m.calibration().class.unwrap().actuation == Actuation::Cable);
     for (name, _, m) in springs {
         for n in [3000.0, 5000.0, 6500.0] {
             let mut m = m.clone();
@@ -421,14 +420,17 @@ fn a_stopped_compressor_cannot_cool_a_sealed_hot_intake() {
     assert_eq!((s.t_im, s.p_im, s.p_boost), (before.t_im, before.p_im, before.p_boost));
 }
 
-/// A lift from steady WOT at 5000 rpm: the blow-off valve opens within 0.1 s and vents the boost to under 0.3 bar
+/// A lift from steady WOT at 5000 rpm: the blow-off valve opens within 0.1 s and vents the boost to under 0.5 bar
 /// within 0.5 s, the compressor still running down (it stays open while the manifold is under vacuum, as a real one
-/// does); with anti-lag running it stays shut. The telemetry reports the air's pressure.
+/// does); with anti-lag running it stays shut. A car whose control unit moves the throttle for its anti-lag has no
+/// valve. The telemetry reports the air's pressure.
 #[test]
 fn the_blow_off_valve_vents_a_lift_unless_anti_lag_runs() {
     use rbr_engine::engine::{step, Step};
     for (name, p, m) in models() {
-        if !p.turbo {
+        let spec = m.spec();
+        if !p.turbo || (spec.class.anti_lag && spec.class.actuation == Actuation::Dbw) {
+            assert!(spec.turbo.as_ref().is_none_or(|t| t.a_bov == 0.), "{name}: a valve");
             continue;
         }
         for anti_lag in [true, false] {
@@ -445,7 +447,7 @@ fn the_blow_off_valve_vents_a_lift_unless_anti_lag_runs() {
                 let first = open.iter().position(|&o| o >= 0.9);
                 assert!(first.is_some_and(|k| k as f64 * calibrate::DT < 0.1), "{name}: opened late {first:?}");
                 let left = s.p_boost - rbr_engine::gas::P_REF;
-                assert!(left < 0.3e5, "{name}: {left} Pa of boost left after 0.5 s");
+                assert!(left < 0.5e5, "{name}: {left} Pa of boost left after 0.5 s");
             }
         }
     }

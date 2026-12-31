@@ -333,6 +333,7 @@ fn turbo_spec(spec: &Spec, car: &Car) -> turbo::Spec {
         (spec.eta_v.at(rpm_power) * pi_power * P_REF * spec.geometry.v_d * rpm_power / (120.0 * R * t_im)).max(1e-3);
     let v_boost = V_BOOST * spec.geometry.v_d;
     let (t_em0, t_em_k) = turbo::Spec::exhaust_line(w_star * (1.0 + 1.0 / (LAMBDA * AFR)));
+    let dumps = !(spec.class.anti_lag && spec.class.actuation == Actuation::Dbw);
     let mut t = turbo::Spec {
         pi_wot,
         pi_star: 1.0,
@@ -343,7 +344,7 @@ fn turbo_spec(spec: &Spec, car: &Car) -> turbo::Spec {
         a_wastegate: 1e-3,
         gate_base: Curve::default(),
         aim_open: Curve::default(),
-        a_bov: turbo::Spec::bov_area(v_boost, pi_max),
+        a_bov: if dumps { turbo::Spec::bov_area(v_boost, pi_max) } else { 0.0 },
         w_choke,
         v_boost,
         t_em0,
