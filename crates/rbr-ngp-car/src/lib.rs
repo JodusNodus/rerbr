@@ -459,8 +459,8 @@ fn import_with(name: &str, pack: &[PackFile], ngp_locks: bool) -> Result<Importe
                 .or_insert_with(|| Setup { variant: Some(s.to_string()), patch: Default::default() });
         }
     }
-    // The strut rates in the core's meaning (true element rates, see `strut_rates`).
-    strut_rates::convert(&mut car, &strut_rates::factors(pack), true)?;
+    // The strut rates and the springs' free lengths in the core's meaning (see `strut_rates`).
+    strut_rates::convert(&mut car, pack, true)?;
     derive::fill(&files_view(&files), &mut car);
     patch_surface_views(&files, &mut car);
     derive::fill_parts(&files_view(&files), &mut car);
@@ -1651,13 +1651,13 @@ pub fn beam_as_bar(car: &Car) -> Car {
     out
 }
 
-/// The car with its strut rates in NGP's meaning (see [`strut_rates`]): the factors come from the geometry the
-/// car's own pack has, which the rates do not change, so a first fill of the holes gives them.
+/// The car with its strut rates and free lengths in NGP's meaning (see [`strut_rates`]): the factors come from the
+/// geometry the car's own pack has, which neither changes, so a first fill of the holes gives them.
 pub fn ngp_meaning(car: &Car) -> Result<Car, String> {
     let car = &beam_as_bar(car);
-    let factors = strut_rates::factors(&export_as_is(car)?);
+    let pack = export_as_is(car)?;
     let mut out = car.clone();
-    strut_rates::convert(&mut out, &factors, false)?;
+    strut_rates::convert(&mut out, &pack, false)?;
     Ok(out)
 }
 

@@ -45,6 +45,8 @@ the car's pack and gives a garage range kept in NGP's name its core field.
 - **Strut rates.** NGP loads its strut along the knuckle's slide axis ([Force path](physics.md#force-path)), so its rates are not
   the element's. The import multiplies them by a factor of 1.04 to 1.27 over the 42 packs, and the export divides by it
   (`strut_rates.rs`).
+- **Ride height.** NGP's springs carry the hubs, ours the car above them. The import shortens each spring's free length by
+  what its hub's weight presses together, 5 to 22 mm, so the car stands as high on both, and the export adds it back.
 - **The pose at init** (`suspension[w].at_init`) stands at the travel the physics starts the struts at, near full extension: a pack's
   front wheel can show positive camber there. At a live wheel's travel (`ngp-car pose`) the view gives the live wheel's camber, toe
   and hub (Fiesta Rally2: front -1.66° against -1.67°, rear -2.24° both).
