@@ -31,14 +31,14 @@ decompile. [`tyre/heat_transfer.rs`](src/tyre/heat_transfer.rs) is the reference
 | `tyre` | CTyre and the CScratch step |
 | `wheel` | CWheel, E51Wheel |
 | `car_body` | CCar, CCarBody, damage, lights, aero |
-| `engine_driveline` | CDrive, drive line, CEngine, E39-E43 |
+| `engine_driveline` | CDrive, the drive line (in `rbr-world`), CEngine, E39-E43 |
 | `rigid_body` | CSolid, E47 |
 | `entities` | CEntity, frames, CGround, CHingedRigidBody |
 | `physics_core` | CPhysics step, detectors, mounted bodies, passenger, E45/E46 |
 | `collision` (in `rbr-world`) | E33 bodies, E34 brake walls, E36-E38 |
 | `ntweak` (in `rbr-world`) | the walk that applies a `.lsp` file's keys |
 
-`math` and `fpu` are in `rbr-math`; `mem`, the stage and the storage's foundation in `rbr-world`. This crate names them again.
+`math` and `fpu` are in `rbr-math`; `mem`, the stage and the storage's foundation in `rbr-world`. This crate re-exports them.
 
 ## ports.csv
 

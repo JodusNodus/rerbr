@@ -13,7 +13,13 @@ code installs (its address an operand in `.text`) and each one a listed word lie
 read zero, and the call through it would go to 0 or be declined (CMountedRigidBody's 0x73e62c table and its scratch's
 0x73fb6c when a mounted part comes off). Nothing is transcribed: every word comes from the binary, whose SHA-256 is checked.
 
-Run from the repo root:
+To add the words of a run, from the repo root (DRIVE: the arguments of the drive that reads them):
+
+    cargo build --release -p rbr-standalone --features rbr-physics/exe-reads
+    RBR_EXE_READS=DUMP target/release/rbr-standalone DRIVE
+    python3 -I -B scripts/gen-exe-data.py --reads DUMP --write
+
+All its arguments:
 
     python3 -I -B scripts/gen-exe-data.py [--exe PATH] [--reads DUMP...] [--write]
 

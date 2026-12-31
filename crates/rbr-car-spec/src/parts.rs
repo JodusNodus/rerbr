@@ -235,8 +235,8 @@ pub struct Suspension {
 /// function leaves it.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct InitPose {
-    /// The wheel's hub point as the physics stores it (the tyre's `HubOffset` already applied); where the tyre's centre is
-    /// along the axle is not verified.
+    /// The wheel's hub point as the physics stores it (the tyre's `HubOffset` already applied). The wheel's centre is
+    /// `hub + hub_offset * spin_axis` ([`crate::car::TyreAxle::hub_offset`]).
     pub hub: Point,
     /// The point one tyre radius straight below the hub: the contact point's height; its lateral place is unverified.
     pub contact: Point,

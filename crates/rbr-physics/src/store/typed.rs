@@ -1,9 +1,9 @@
 //! The typed storage a step holds (`notes/physics.md` "Store seam"): [`Typed`], the car's typed subsystems
-//! ([`CarTyped`]), the physics core's (one per world, lifted and lowered with the car's) and the stage they run on. The
-//! car's are lifted from the image together and lowered together. The struts and the tyres are borrowed by each of
-//! their runs (their runs do not nest); the VCU's state is in a cell and the drive's and the engine's are borrowed per
-//! access, since their runs call each other through the host; the wheels' fields and the car's own are borrowed one at
-//! a time, since their runs nest. The stage is lifted once per loaded stage and never lowered (a step only reads it).
+//! ([`CarTyped`]), the physics core's (one per world) and the stage they run on, which a step only reads. The boot
+//! builds them ([`Typed::at_boot`], [`Typed::finish_boot`]) and nothing writes them back to the image. The struts and
+//! the tyres are borrowed by each of their runs (their runs do not nest); the VCU's state is in a cell and the drive's
+//! and the engine's are borrowed per access, since their runs call each other through the host; the wheels' fields and
+//! the car's own are borrowed one at a time, since their runs nest.
 
 use std::cell::RefCell;
 use std::ops::Range;
@@ -53,8 +53,7 @@ pub struct Typed {
     pub air: NgpAir,
     /// NGP's engine-runtime words (starter held, modes, speed ring, idle table), beside the air.
     pub ngp_engine: RefCell<NgpEngine>,
-    /// `DRIVE_LINE`'s word: the stage's drive line the boot writes and a step only reads (the boot's capture; a
-    /// lifted frame reads it from the image).
+    /// `DRIVE_LINE`'s word: the stage's drive line the boot writes and a step only reads.
     pub drive_line: u32,
     /// The material table's address (`MATERIAL_TABLE`): the stage load builds the table at that fixed
     /// address, lifted once beside `drive_line`; its contents are the typed stage's.
@@ -69,8 +68,8 @@ pub struct Typed {
     /// The engine option block's typed home (the damage handler's engine block): both writers' words,
     /// cloned by value with the rest of the typed state.
     pub damage_options: RefCell<DamageOptions>,
-    /// The stage's time keeper and its card, lifted from the image once after the stage load
-    /// builds them: a step reads and writes them here only.
+    /// The stage's time keeper and its card, decoded from the boot's build blocks: a step reads and writes them here
+    /// only.
     pub time_keeper: Option<crate::step::timekeeper::layout::TimeKeeperOwn>,
     /// The replay stand-in's address (the telemetry global's word) and its state word (`+0x10`, idle = 3 as
     /// the boot's stand-in leaves it; the standalone has no replay): `UpdateSeed` tests it each step.
@@ -257,8 +256,7 @@ impl Typed {
         self.link_targets.borrow().get(&at).copied()
     }
 
-    /// The byte ranges retired from the image, named: a retired subsystem's typed state is never lowered
-    /// ([`Typed::lower`]); from the end of boot its image words are gone.
+    /// The byte ranges retired from the image, named: from the end of boot their words are in the typed state alone.
     pub fn retired(&self) -> Vec<(Range<u32>, String)> {
         let mut retired = self.car.retired();
         retired.extend(self.core.owned());

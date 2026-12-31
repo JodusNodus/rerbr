@@ -2,7 +2,8 @@
 //! `ngp-car export CAR.json OUT_DIR` writes the pack back; `ngp-car fill CAR.json OUT.json [--corpus DIR...]` fills a
 //! car that has no `ngp` namespace from the installed packs nearest it (default `$RBR_RSF/rsfdata/cars`);
 //! `ngp-car own CAR.json ngp.json [--grip SURFACE=FRONT,REAR...]` writes the car's own NGP values (`own`) and `ngp-car lay CAR.json ngp.json
-//! OUT.json [--reference NAME]` lays them over an installed pack.
+//! OUT.json [--reference NAME]` lays them over an installed pack; `ngp-car pose PACK T_LF T_RF T_LR T_RR` prints the
+//! wheels' poses at strut travels.
 
 use rbr_ngp_car::{coverage, export, import, read_dir, write_dir};
 use std::path::Path;

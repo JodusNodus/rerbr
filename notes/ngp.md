@@ -83,7 +83,7 @@ the replaced keys are in [data/ngp-lsp-keys.md](../data/ngp-lsp-keys.md).
 ## Force feedback
 
 Per step the steered wheels add their torque about the steering axis (`AddADC`); `car_body::steering_ffb` filters the sum (it
-takes 0.5 of the new sum a step at rest and 0.7 above 13 m/s, time constants of about 2 and 1 ms). Per frame NGP's curve
+takes 0.5 of the new sum a step up to 7 m/s and 0.7 from 13 m/s, time constants of about 2 and 1 ms). Per frame NGP's curve
 `1 - 0.975^(100 |T| / S)` (`rbr_world::ffb_curve`) makes the force, `rbr_gameplay::ffb` the device's magnitude, and
 `rbr_input::ffb` sends it. 1.02's rumble never reaches DirectInput.
 
@@ -161,7 +161,8 @@ What an RSF drive takes, as seen in recorded drives (keys and precedence: `rbr_f
 
 Two modes (`Shifting` in `crates/rbr-input/src/shifter.rs`): simplified is NGP's direct gears and gear up and down in any car, with
 the game's clutch help and gear guard; realistic is the car's own gearbox and no aids. A car whose file states its gearbox
-(`driveline.gearbox_kind`) always has that one.
+(`driveline.gearbox_kind`) always has that one. RBRControls' `CarInfo.ini` is not looked up (owner's decision): neither its cars
+nor the packs carry a gearbox type.
 
 - The realistic H-shifter's two steps follow iRacing's model and real gearboxes. Its tolerances and rates are guesses, tuned
   by hand.
