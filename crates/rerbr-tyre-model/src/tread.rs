@@ -3,7 +3,7 @@
 //! cooled by the air and the road, with the grip a published curve of the tread's temperature. The structure and the
 //! convection, conduction and heat-share functions are [`crate::thermal`]'s; none of
 //! NGP's numbers is used here: the capacities from the rubber's published properties and the size, the road
-//! coupling from West & Limebeer's, the working window from the maker's table. Grades are in `data/tyres/SOURCES.md`.
+//! coupling from West & Limebeer's, the working window from the maker's table (`data/tyres/SOURCES.md`).
 //!
 //! Flows, W: into the tread the share of the tread blocks' deformation cycle the rubber keeps ([`deformation_heat`]);
 //! into the skin the tyre's share of the rest of the slip power, the surface's friction; from the skin conduction into
@@ -66,7 +66,11 @@ const GROOVE_SHARE: f64 = 0.17;
 /// The skin's thickness, m. A setting of ours, the size of the model's top node: the depth heat reaches in a corner's
 /// time, sqrt(α t) with α = k/(ρ c) = 1e-7 m²/s and t about 2.5 s; 1 to 10 s give 0.3 to 1 mm.
 const SKIN: f64 = 0.0005;
-/// The areal densities of a tyre's tread band and sidewall, kg/m²: 20.2 and 5.9 (Gent & Walter, ch. 10, a car tyre's bands), for the carcass's mass: band and sidewalls less the tread rubber.
+/// The areal densities of a tyre's tread band and sidewall, kg/m²: 20.2 and 5.9 (Gent & Walter, ch. 10, a car tyre's
+/// bands), for the carcass's mass: band and sidewalls less the tread rubber. The tarmac type's tyre comes to 10.1 kg,
+/// where makers' weigh 9.5-11.5; the gravel type's to 10.0, where theirs weigh 12.1-16.2
+/// (`michelin-recommendations-2018-03`, `versenyabroncs-hankook-rally-weights`,
+/// `dmack-2011-wrc-technical-information`): it lacks a gravel tyre's stronger carcass and warms too fast.
 const BAND_DENSITY: f64 = 20.2;
 const SIDEWALL_DENSITY: f64 = 5.9;
 /// The road's conduction coefficient over the patch, W/(m²·K): Kelly & Sharp's as West & Limebeer take it (VSD 2022,
@@ -96,7 +100,8 @@ const WET_COOLING: f64 = 0.8;
 /// The tread rubber's loss tangent, tan δ, at its working temperature. A guess, no rally compound is measured: at
 /// 60 °C, the rolling-resistance indicator, passenger treads have 0.06-0.15 for low resistance and 0.23-0.29
 /// "moderate" (US 12,371,552 B2, 2025; US 5,239,009; US 8,071,668: 0.063-0.102); three road treads strained by 1-10 %
-/// at 20 °C have 0.24-0.34 (`tolpekina-persson-2019-three-tread-compounds`, Fig. 6).
+/// at 20 °C have 0.24-0.34 (`tolpekina-persson-2019-three-tread-compounds`, Fig. 6). A slick's tread has 0.28-0.30 from
+/// 40 to 80 °C (`surrey-fina-2016-friction-of-racing-tyres`), which would add 8-12 % of heat.
 const TREAD_TAN_DELTA: f64 = 0.25;
 
 /// The share of a tread block's elastic energy the rubber keeps as heat over one load and release (the rest is given

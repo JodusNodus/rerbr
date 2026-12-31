@@ -24,7 +24,8 @@ pub const STILL_AIR: f64 = 10.0;
 /// The tread's forced convection coefficient at the speed `v` (m/s), W/(m²·K): Nu = 0.0239 Re^0.805 over the length
 /// 1/(1/D + 1/W) of the tyre's outer diameter D and tread width W (West & Limebeer, VSD 2022, eq. 10; the same form in
 /// Farroni et al.'s thermoRIDE, Appl. Sci. 2020, eq. 13). The Fiesta Rally2's tyre: 44 / 75 / 104 at 10 / 20 / 30 m/s
-/// (NGP's sectors 45 from 10 m/s on). Never under [`STILL_AIR`].
+/// (NGP's sectors 45 from 10 m/s on). A free wheel on a belt lost about twice that, part of it into the belt
+/// (`mavros-2018-flash-temperature-tyre`). Never under [`STILL_AIR`].
 pub fn convection(v: f64, diameter: f64, width: f64) -> f64 {
     let length = 1.0 / (1.0 / diameter + 1.0 / width);
     let re = v.abs() * length / AIR_VISCOSITY;

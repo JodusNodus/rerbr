@@ -4,7 +4,7 @@
 //! The set is the MF 6.1 example (`mf61-example/source.tir` in the local library, 255/55R20, nominal 2.6 bar,
 //! `Fz0` 6752 N), the one of the three published sets that states every pressure term (TNO 205/60R15 has no PCFX3,
 //! Continental 225/50R18 none of PCFX3 and PCFY3). The three disagree in size and the peak friction's sign, so every
-//! constant here is one set's, graded in `data/tyres/SOURCES.md`.
+//! constant here is one set's.
 //!
 //! With `dpi = (p - p0) / p0`, p the running pressure and p0 the type's reference (where its data hold), MF 6.1 gives
 //! (Besselink, Schmeitz & Pacejka, VSD 48 S1 (2010); Pacejka, Tyre and Vehicle Dynamics 3rd ed., 4.E and MF 6.1 manual):
@@ -19,7 +19,8 @@
 /// 2.1 bar +9.7 %, MF +9.3 %).
 pub const PFZ1: f64 = 0.88241;
 /// MF 6.1 example, the cornering stiffness against pressure (`PPY1`) and the pressure's share in the load that sets its
-/// curve (`PPY2`).
+/// curve (`PPY2`). At 4 kN and 0.5 bar more the TNO set falls by 13.6 %, Continental's by 6.1 % and op het Veld's tyre
+/// by 4 %. Past about 1.5 times the nominal load Goodyear's rises (arXiv 2305.18422, Fig. 9), which the form lacks.
 pub const PPY1: f64 = 0.34039;
 pub const PPY2: f64 = 1.1056;
 /// MF 6.1 example, the load shape of the cornering stiffness (`PKY2`, `PKY4`), which `PPY2` bends.
@@ -28,7 +29,9 @@ pub const PKY4: f64 = 2.7364;
 /// The brush's `fz0` over the MF 6.1 example's `Fz0`, so the load the cornering stiffness's pressure term is read at:
 /// `fz0` is 0.5 of the rated load (TMeasy's P_N), the example's `Fz0` 0.69 of its size's at ETRTO's formula.
 pub const LOAD_OVER_SET_LOAD: f64 = 0.5 / 0.69;
-/// MF 6.1 example, the longitudinal slip stiffness against pressure, linear and quadratic (`PPX1`, `PPX2`).
+/// MF 6.1 example, the longitudinal slip stiffness against pressure, linear and quadratic (`PPX1`, `PPX2`): -16 % for
+/// 0.5 bar more, as Continental's; TNO's -6 %. The longitudinal carcass stays put (`brush::carcass_x`; the set's PCFX3
+/// would add 4 %).
 pub const PPX1: f64 = -0.8733;
 pub const PPX2: f64 = 0.7035;
 /// MF 6.1 example, the lateral carcass stiffness against pressure (`PCFY3`; op het Veld's measured +9.5 % per +0.5 bar,
