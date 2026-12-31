@@ -110,7 +110,7 @@ pub fn classes(cars: &[Car]) -> Vec<String> {
 /// cars yet (their pace comes from a pack's files, [`super::car_pace`]), so they are left out here.
 pub fn class_cars(cars: &[Car], class: &str) -> Vec<String> {
     let mut keys: Vec<String> = Vec::new();
-    // A car both RSF and the added cars have is listed twice under one key: one model of the field.
+    // Two listed cars may have one key (`catalog::pack_key` drops a pack's NGP number): one model of the field.
     for car in cars.iter().filter(|c| {
         !matches!(c.physics, crate::catalog::Physics::Spec(_)) && c.unavailable().is_none() && class_of(c) == class
     }) {

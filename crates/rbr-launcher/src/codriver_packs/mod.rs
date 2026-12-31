@@ -2,7 +2,7 @@
 //! the launcher's Add (`content`) and `launcher --import-codriver SRC` copy downloads into ReRBR's
 //! own user content directories, where the launcher reads them in place of the RSF install's.
 //!
-//! The general launcher policy (user decision): ReRBR supports both (1) easy reuse of an existing RBR/RSF
+//! The launcher's policy for all content: ReRBR supports both (1) easy reuse of an existing RBR/RSF
 //! installation read-only and (2) a complete setup without RSF, using retail+patch+NGP plus locally installed
 //! content. Downloaded packs are COPIED into ReRBR-owned user content directories (`cars/` for car packs, here
 //! `codrivers/` and `notes/`). Existing RSF content may be read in place. Player settings, saves and personal edits

@@ -1,8 +1,8 @@
 //! The Custom weather's Time of day: a moment of the day (`rbr_render::relight::Moment`), where the sun stands on the
 //! stage's site and date (`relight::site`, `solar`; for a stage outside the 1.02 rallies a guess from its country and
 //! surface), or the bake's sun; and the sun's path drawn for the Drive page. The choice is a moment, never a clock, and
-//! no clock is shown (user decision): the site is a guess for most stages, the moment's light is not. The moment goes to
-//! the viewer (`--sun`), which solves its clock, golden hour's on the stage itself (where the sun reaches the road,
+//! no clock is shown: the site is a guess for most stages, the moment's light is not. The moment goes to the viewer
+//! (`--sun`), which solves its clock, golden hour's on the stage itself (where the sun reaches the road,
 //! `relight::Clock::golden`), and gives it to the start board (`--start-time`). The path's golden-hour tick is the
 //! 6-degree sun's.
 

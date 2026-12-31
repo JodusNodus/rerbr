@@ -21,86 +21,86 @@
 //!
 //! Good, random and bad are the game's weather presets, and the Drive page's Environment offers one entry per season
 //! row of the map besides (the game's own weathers for the stage, exactly as authored; a saved row that is not the
-//! map's falls back to good). Random draws the season row and the road wear as the game's `E74_FindBest` does, from
-//! the CRT's `rand()` stream seeded with the time when the launcher starts (the game seeds it
-//! at its start too; the menus' own `rand()` calls between are not modelled, ours); the Drive page shows the next
-//! draw, and each Start takes it. A preset chooses the stage variant and dry, damp or wet render
-//! folder; map 68's one row is in neither list, so the original stops at its int3 for good and bad; ours gives it that row. Road wetness overrides the row's (the
-//! viewer's road, the auto tyre and `rbr-standalone --wetness` follow); road wear is the `.mat` road wear and ground
-//! textures, chosen for any weather where the stage's wears differ (`stage_wear`; random draws it unless one is
-//! chosen); the time of day is ours, not the stage's baked light; fog is ours over the stage (`viewer --fog`). The
-//! viewer draws the row's weather from its words (`viewer --sky`). Road wear defaults to the game's (new, or the
-//! random draw), and the tyre
+//! map's falls back to good). Random draws the season row and the road wear as the game's `E74_FindBest` does, from the
+//! CRT's `rand()` stream seeded with the time when the launcher starts (the game seeds it at its start too; the menus'
+//! own `rand()` calls between are not modelled, ours); the Drive page shows the next draw, and each Start takes it. A
+//! preset chooses the stage variant and dry, damp or wet render folder; map 68's one row is in neither list, so the
+//! original stops at its int3 for good and bad; ours gives it that row. Road wetness overrides the row's (the viewer's
+//! road, the auto tyre and `rbr-standalone --wetness` follow); road wear is the `.mat` road wear and ground textures,
+//! chosen for any weather where the stage's wears differ (`stage_wear`; random draws it unless one is chosen); the time
+//! of day is ours, not the stage's baked light; fog is ours over the stage (`viewer --fog`). The viewer draws the row's
+//! weather from its words (`viewer --sky`). Road wear defaults to the game's (new, or the random draw), and the tyre
 //! defaults to `E74_WeatherKind` for the map surface and derived wetness. `--list` prints the startable map count and
-//! any unavailable-map reasons without opening a window. The field of view is the horizontal one of the in-car views and
-//! the free-fly camera (`viewer --fov`), 30 to 120 degrees, default 50; `viewer --chase-fov` sets the chase view's, default 65. The viewer keeps
-//! the view last chosen and each car's camera nudges in the settings file's `[camera]` section (`viewer --cameras`,
+//! any unavailable-map reasons without opening a window.
+//!
+//! The field of view is the horizontal one of the in-car views and the free-fly camera (`viewer --fov`), 30 to 120
+//! degrees, default 50; `viewer --chase-fov` sets the chase view's, default 65. The viewer keeps the view last chosen
+//! and each car's camera nudges in the settings file's `[camera]` section (`viewer --cameras`,
 //! `rbr_render::camera_prefs`); the launcher carries that section over when it writes the file, and the Cameras row's
-//! "Reset this car's cameras" drops the selected car's nudges. The volumes
-//! (`viewer --volumes`, `rbr_sound::volumes`) are seven, in percent, 100 the game's own balance; Listening on (`viewer
-//! --spatial`) is speakers or headphones, for the car's sounds from their places on it, in drives and in replays; Over the intercom (`viewer --intercom`, off by default) gives the co-driver the
-//! helmets' narrow voice. The Co-driver dropdown turns the pace notes off
-//! (`viewer --no-codriver`); the sound's rain is the viewer's, by the row's section (`--sky`). The co-driver voice,
-//! call style, distance calls and stage notes come from a co-driver pack copied into the player's folder
-//! (`codriver_packs`: `codrivers/` and `notes/`, `launcher --import-codriver SRC`) or from the RallySimFans
-//! install's Pacenote plugin and MyPacenotes, read in place; without either the built-in pack plays (the viewer's
-//! default, `rbr_sound::custom_codriver::Choice::resolve`); 1.02's voice is gone. The
-//! launcher plays the
-//! service park's ambience, at the sound volume, while a championship is at a service stop (its page and the Setup
-//! page; `rbr_sound::menu`), and nothing while the viewer runs. The game's music is not played (user decision).
+//! "Reset this car's cameras" drops the selected car's nudges.
+//!
+//! The volumes (`viewer --volumes`, `rbr_sound::volumes`) are seven, in percent, 100 the game's own balance; Listening
+//! on (`viewer --spatial`) is speakers or headphones, for the car's sounds from their places on it, in drives and in
+//! replays; Over the intercom (`viewer --intercom`, off by default) gives the co-driver the helmets' narrow voice.
+//!
+//! The Co-driver dropdown turns the pace notes off (`viewer --no-codriver`); the sound's rain is the viewer's, by the
+//! row's section (`--sky`). The co-driver voice, call style, distance calls and stage notes come from a co-driver pack
+//! copied into the player's folder (`codriver_packs`: `codrivers/` and `notes/`, `launcher --import-codriver SRC`) or
+//! from the RallySimFans install's Pacenote plugin and MyPacenotes, read in place; without either the built-in pack
+//! plays (the viewer's default, `rbr_sound::custom_codriver::Choice::resolve`); 1.02's voice is gone. The launcher
+//! plays the service park's ambience, at the sound volume, while a championship is at a service stop (its page and the
+//! Setup page; `rbr_sound::menu`), and nothing while the viewer runs. The game's music is not played (our choice).
+//!
 //! The Ghost field races a ghost car in the quick race (`viewer --ghost`): off, the best one (`--best-ghost
 //! ghosts/<physics id>/<class>/<road>/Best_<map:02>.ghc` of the player's folder, one per physics version, car class and
 //! road, replaced when a finished drive beats it, as `BeginWrite` keeps the faster run; ours: the game keeps it in
 //! memory and saves on request), or a saved `GhostCars/<name>_<map:02>.ghc` of the stage's map. The old
 //! `GhostCars/Best_<map:02>.ghc` is no longer written and lists as a saved ghost.
-//! The Graphics page's Quality section sets our lighting's detail and the renderer's additions
-//! (`viewer --enhance`, `--reflections`, `--detail`, `--mirrors`, `--reflection-rate`, `--reflection-res`;
-//! `graphics_page::Graphics`, one `launcher-settings.ini` key each), by hand or by preset; the free ones are always on.
-//! The game's own quality settings are not offered: the stage's own meshes and textures always draw in full (user
-//! decision).
+//!
+//! The Graphics page's Quality section sets our lighting's detail and the renderer's additions (`viewer --enhance`,
+//! `--reflections`, `--detail`, `--mirrors`, `--reflection-rate`, `--reflection-res`; `graphics_page::Graphics`, one
+//! `launcher-settings.ini` key each), by hand or by preset; the free ones are always on. The game's own quality
+//! settings are not offered: the stage's own meshes and textures always draw in full (our choice).
+//!
 //! The Time of day box draws a quick race's stage at a moment of the day on its rally's date (`viewer --sun`,
 //! `start_time` in the settings): the sun, its light and shadows, dusk and night lit by the car's lamps; the viewer
 //! gives the start board its clock (`rbr-standalone --start-time`). The moment is where the sun stands (`time_of_day`,
-//! with the sun's path drawn under the box), golden hour by default (user decision), which the viewer finds on the
-//! stage, where the sun reaches the road; As baked is the sun the stage was baked with, and a championship stage always
-//! has it, with the season's start clock.
-//! The Wipers box is the wiper switch at the start (`viewer --wipers`: off, intermittent, continuous, or auto by the
-//! weather and the mud on the glass); the wiper key (I by default, in the Controls section) steps it while driving.
-//! The headlight key (L by default) switches the headlights and tail lights off and on: on from the start in the
-//! dark, off by day.
-//! NGP uses the install's `physics.rbz`. Physical drives pack and spec cars without the archive, and retail slots from it.
-//! The catalog includes spec cars, retail slots with NGP data (`catalog::ngp_cars`) and
-//! every pack car, raced from its pack in slot 5 as RSF installs it; the
-//! retail slot 5 is then left out (it is the RSF car last picked). The pack cars are the game folder's RSF cache
-//! (`rsfdata/cache/cars.json`, with their group) and the cars downloaded from gvrc.de's NGP car packs
-//! ("Download cars…" on the Settings page: `car_packs`, in `cars/` of the player's folder, listed in `cars.ini`);
-//! a car RSF also has
-//! is listed once, the added one. Cars without a
-//! pack are listed as unavailable with the reason (also by `--list`); cars without their model folder use the retail
-//! stand-in as their fallback. The stage records, personal bests and ghosts are kept in the game's files
-//! under `NGP/` in the player's folder (`home`; `NGP/SavedGames/pfresult.rst`, `NGP/SavedGames/pf<name>.rbr`,
-//! `NGP/GhostCars/`; ours: the game has no NGP convention and RSF keeps its records online). RSF ghosts (`.gch`
-//! files) are not supported: every race offers the game's own ghosts above.
-//! The Stage and Car fields' Browse… open the stage browser (`stage_browser`) and the car browser (`car_browser`) in
-//! place of the page's body. The stage browser has collections (favourites, recent, all, each country with the 1.02
-//! and the RallySimFans stages together, those that cannot start), the surface and length filters, sorting, a search
-//! over every stage, and the stage's picture and weathers. The car browser has the classes newest to oldest (the 1.02
-//! cars in theirs), a drive filter, a search and the car turning; a car that cannot start stays in its
-//! class, greyed, with the reason. The stages and cars starred in them are one click away under the fields
-//! (`favourite_maps`, `favourite_cars`); the Championship page's new-season car is chosen in the car browser too. The
-//! last selection, the recent picks (`recent_cars`, `recent_maps`) and the favourites are kept in
-//! `launcher-settings.ini` in the player's folder; a saved car not offered gives way to the most recent one that is.
-//! The maps add the game folder's community stages (`rbr_formats::rsf`); one the launcher cannot start
-//! (an encrypted one) stays listed with the reason. Until saved, the NGP field defaults to `$RBR_NGP_PHYSICS`.
+//! with the sun's path drawn under the box), golden hour by default (our choice), which the viewer finds on the stage,
+//! where the sun reaches the road; As baked is the sun the stage was baked with, and a championship stage always has
+//! it, with the season's start clock.
 //!
-//! The tabs follow what the player wants to do (ours, after Content Manager): Drive (car and stage, conditions, race
-//! options, the previews and Start), Circuit (laps on a circuit: `circuit_page`), Championship, School (the rally school's lessons in the Drive page's car), Car
-//! setup, Replays (saved drives, playback and video export), Controls, Display (window, camera, screens), Graphics (the
-//! renderer's additions), HUD (its parts, the FPS counter, the pace notes), Sound (volumes, the car's sound) and Settings (sources, advanced paths, about). The status line under
-//! every page says what the install lacks (the programs, NGP's archive, a car NGP drives), with its fix
-//! (`Form::readiness`); the Drive page says what else blocks Start (`Form::blocker`). The pages change only where a
-//! field is shown: the settings file and the viewer command are those of the earlier pages
-//! (`command::tests::the_viewer_command_follows_the_saved_settings`).
+//! The Wipers box is the wiper switch at the start (`viewer --wipers`: off, intermittent, continuous, or auto by the
+//! weather and the mud on the glass); the wiper key (I by default, in the Controls section) steps it while driving. The
+//! headlight key (L by default) switches the headlights and tail lights off and on: on from the start in the dark, off
+//! by day.
+//!
+//! NGP uses the install's `physics.rbz`. Physical drives pack and spec cars without the archive, and retail slots from
+//! it. The catalog includes spec cars, retail slots with NGP data (`catalog::ngp_cars`) and every pack car, raced from
+//! its pack in slot 5 as RSF installs it; the retail slot 5 is then left out (it is the RSF car last picked). The pack
+//! cars are the game folder's RSF cache (`rsfdata/cache/cars.json`, with their group) and the cars downloaded from
+//! gvrc.de's NGP car packs (Get more cars…: `gvrc`, `car_packs`, in `cars/` of the player's folder, listed in
+//! `cars.ini`); a car RSF also has is listed once, the added one. Cars without a pack are listed as unavailable with
+//! the reason (also by `--list`); cars without their model folder use the retail stand-in as their fallback.
+//!
+//! The stage records, personal bests and ghosts are kept in the game's files under `NGP/` in the player's folder
+//! (`home`; `NGP/SavedGames/pfresult.rst`, `NGP/SavedGames/pf<name>.rbr`, `NGP/GhostCars/`; ours: the game has no NGP
+//! convention and RSF keeps its records online), another physics' in its own folder of `NGP/SavedGames/`
+//! (`Form::physics_saves`). RSF ghosts (`.gch` files) are not supported: every race offers the game's own ghosts above.
+//!
+//! The Stage and Car cards open the stage browser (`stage_browser`) and the car browser (`car_browser`) in place of the
+//! page's body. Both have scopes (all, favourites, recent, those that cannot start), filters, sorting and a search over
+//! everything; the stage's picture and weathers or the car turning beside the list. A car that cannot start stays in
+//! its class, greyed, with the reason. The Championship page's car is chosen in the car browser too. The last
+//! selection, the recent picks (`recent_cars`, `recent_maps`) and the favourites are kept in `launcher-settings.ini` in
+//! the player's folder; a saved car not offered gives way to the most recent one that is. The maps add the game
+//! folder's community stages (`rbr_formats::rsf`); one the launcher cannot start (an encrypted one) stays listed with
+//! the reason. Until saved, the NGP field defaults to `$RBR_NGP_PHYSICS`.
+//!
+//! The sidebar follows what the player wants to do (ours, `pages::Section`): Drive (Rally: `drive_page`; laps on a
+//! circuit: `circuit_page`, behind `RBR_CIRCUIT=1`; Championship; School), Library (Cars, Stages, Co-drivers, Replays,
+//! Times), Import, and Settings (General, Controls, Display, Graphics, HUD, Sound). Car setup opens from a page and
+//! goes back to it. The sidebar's status area says what a drive lacks, with its fix (`Form::readiness`); the pinned
+//! footer of the pages that start one says what else blocks Start (`Form::blocker`).
 //!
 //! The Controls page (`controls_page`) sets the live mode's bindings (`rbr_input::bindings`), the wheel, pedals and
 //! shifter first, the keyboard's keys collapsed below: a device input (`rbr_input::devices`) and a
@@ -698,7 +698,7 @@ struct Form {
     sources_ui: sources::ui::Panel,
     /// The DiRT Rally picker (`dirt_page`).
     dirt: dirt_page::Picker,
-    /// "Download cars…" and the added cars (`car_packs`).
+    /// Adding downloaded cars, and the added ones (`car_packs`).
     adding: car_packs::Adding,
     /// The Settings page's downloads from gvrc.de: NGP and cars (`gvrc`).
     downloads: gvrc::Downloads,

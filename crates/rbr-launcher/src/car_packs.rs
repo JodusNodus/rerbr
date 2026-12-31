@@ -1,4 +1,4 @@
-//! Adding gvrc.de's NGP car packs, so that the cars drive without RallySimFans: the Settings page's "Download cars…"
+//! Adding gvrc.de's NGP car packs, so that the cars drive without RallySimFans: Get more cars… (`get_page`, `gvrc`)
 //! downloads the packs and adds them through [`add_downloads`]: every `<Car> - NGP Physics.zip` with its
 //! `<Model> - Model.7z` and its `<Car> - banks.7z`.
 //!
@@ -606,7 +606,7 @@ pub fn summary(added: &[Added]) -> Result<String, String> {
     }
 }
 
-/// "Download cars…"'s job and its last result, and the added cars (name, pack folder) for the Settings page's list.
+/// The job adding cars and its last result, and the added cars (name, pack folder).
 #[derive(Default)]
 pub struct Adding {
     job: Option<Job<Vec<Added>>>,
