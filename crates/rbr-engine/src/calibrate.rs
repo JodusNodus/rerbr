@@ -35,8 +35,8 @@ const WASTEGATE_PORTS: f64 = 3.0;
 const DRIVE_RATIO_MAX: f64 = 2.0;
 /// A steady WOT boost at least this share of its target is on boost (a setting of the fit).
 const ON_BOOST: f64 = 0.98;
-/// K's grid between the knots, rpm (inferred: the turbo's boost rises faster between knots than K could follow
-/// linearly from the knots alone).
+/// The steps of speed the engine is fitted at, rpm, with the table's bends between them (inferred: the turbo's boost
+/// rises faster between a table's rows than K could follow linearly from the rows alone).
 const GRID: f64 = 250.0;
 /// A setting of ours: an implied η_ig·η_v outside this band is flagged in the report. Measured road engines give 0.27
 /// to 0.39, tuned ones more.
@@ -76,16 +76,16 @@ pub struct Calibration {
     pub spark_kp: f64,
     /// The idle's steady net torque with the idle air at 0 (positive: the leak alone runs it faster), N·m.
     pub idle_surplus: f64,
-    /// K at each knot, rpm and J/kg.
+    /// K at each grid point, rpm and J/kg.
     pub k: Vec<(f64, f64)>,
-    /// Turbo: the boost target at each knot, the turbine's nozzle (m²), the design flow (kg/s) and ratio.
+    /// Turbo: the boost target at each grid point, the turbine's nozzle (m²), the design flow (kg/s) and ratio.
     pub pi_wot: Vec<(f64, f64)>,
     pub turbine_area: f64,
     pub design_flow: f64,
     pub design_ratio: f64,
     /// η_ig·η_v implied at the torque peak.
     pub eta_ig_v: f64,
-    /// Steady WOT at each knot without the rev limiter: rpm, the table's torque and the model's (N·m).
+    /// Steady WOT at each grid point without the rev limiter: rpm, the table's torque and the model's (N·m).
     pub wot: Vec<(f64, f64, f64)>,
     /// Turbo: the grid points (rpm) where the boost misses its target and K is held, with the table's torque and the
     /// model's (N·m); the model falls short of the table there.
@@ -96,9 +96,10 @@ pub struct Calibration {
 
 /// The params made usable: physical fallbacks where a value is missing or not finite.
 struct Car {
-    knots: Vec<(f64, f64)>,
-    /// The knots and every 250 rpm between them, with the table's torque: where K is calibrated.
+    /// Where the engine is fitted, rpm and N·m (see [`grid`]).
     grid: Vec<(f64, f64)>,
+    /// The revs from idle to RPMLimit each of them stands for: its weight in what is fitted over speed.
+    spans: Vec<f64>,
     max_torque: f64,
     rpm_limit: f64,
     rpm_idle: f64,
@@ -119,36 +120,28 @@ fn positive(v: f32, default: f64) -> f64 {
 impl Car {
     fn new(p: &Params) -> Self {
         let max_torque = positive(p.max_torque, 200.0);
-        let mut knots: Vec<(f64, f64)> = p
+        let mut rows: Vec<(f64, f64)> = p
             .torque_knots
             .iter()
             .filter(|k| k.0.is_finite() && k.1.is_finite() && k.0 >= 0.0)
             .map(|&(w, t)| (f64::from(w) * RPM, f64::from(t).max(0.0) * max_torque))
             .collect();
-        knots.dedup_by(|b, a| b.0 - a.0 < 1.0);
-        if knots.is_empty() {
-            knots.push((0.0, max_torque));
+        rows.dedup_by(|b, a| b.0 <= a.0);
+        if rows.is_empty() {
+            rows.push((0.0, max_torque));
         }
+        let rpm_limit = positive(p.rev_limit, 7000.0 / RPM) * RPM;
+        let rpm_idle = positive(p.idle_speed, 1000.0 / RPM) * RPM;
+        let grid = grid(rows, rpm_limit);
+        let spans = spans(&grid, rpm_idle, rpm_limit);
         // Inferred: V_d from MaxTorque at 125 N·m/L (NA) or 200 (turbo) without a volume.
         let v_d = 4.0 * positive(p.cylinder_volume, max_torque / if p.turbo { 200.0 } else { 125.0 } / 4000.0);
-        let table = Curve(knots.clone());
-        let (first, last) = (knots[0].0, knots[knots.len() - 1].0);
-        let mut grid: Vec<(f64, f64)> = knots.clone();
-        let mut rpm = (first / GRID).floor() * GRID + GRID;
-        while rpm < last {
-            // A knot from rad/s lies a hair off its round speed: it is the grid's point there.
-            if knots.iter().all(|k| (k.0 - rpm).abs() >= 1.0) {
-                grid.push((rpm, table.at(rpm)));
-            }
-            rpm += GRID;
-        }
-        grid.sort_by(|a, b| a.0.total_cmp(&b.0));
         Self {
-            knots,
             grid,
+            spans,
             max_torque,
-            rpm_limit: positive(p.rev_limit, 7000.0 / RPM) * RPM,
-            rpm_idle: positive(p.idle_speed, 1000.0 / RPM) * RPM,
+            rpm_limit,
+            rpm_idle,
             brake: positive(p.brake_coefficient, 0.25),
             v_d,
             inlet: positive(p.inlet_area, 0.0018),
@@ -156,10 +149,65 @@ impl Car {
         }
     }
 
-    /// Whether `rpm` is idle or above: a knot within the grid's 1 rpm of idle is the one at idle.
-    fn idle_or_above(&self, rpm: f64) -> bool {
-        rpm > self.rpm_idle - 1.0
+    /// The speed of the most power, rpm.
+    fn rpm_power(&self) -> f64 {
+        self.grid.iter().max_by(|a, b| (a.0 * a.1).total_cmp(&(b.0 * b.1))).expect("a grid point").0
     }
+}
+
+/// The curve that `rows` (rpm, N·m) describe up to `limit`: its bends and every [`GRID`] rpm between them. A row on the
+/// line between its neighbours, or past the limit, says nothing of the curve the engine runs on, so it leaves no trace.
+fn grid(mut rows: Vec<(f64, f64)>, limit: f64) -> Vec<(f64, f64)> {
+    let at_limit = Curve(rows.clone()).at(limit);
+    // Speeds within 1 rpm are one: a round speed read from rad/s lies a hair off itself.
+    rows.retain(|k| k.0 < limit - 1.0);
+    rows.push((limit, at_limit));
+    let mut grid: Vec<(f64, f64)> = Vec::new();
+    for (i, &(rpm, t)) in rows.iter().enumerate() {
+        if let (Some(a), Some(b)) = (grid.last(), rows.get(i + 1)) {
+            let slope = (b.1 - a.1) / (b.0 - a.0);
+            let rounding = 4.0 * f64::from(f32::EPSILON) * (a.1.max(b.1) + slope.abs() * rpm);
+            if (a.1 + slope * (rpm - a.0) - t).abs() <= rounding {
+                continue;
+            }
+        }
+        grid.push((rpm, t));
+    }
+    let bends = Curve(grid.clone());
+    let mut rpm = (grid[0].0 / GRID).floor() * GRID + GRID;
+    while rpm < limit {
+        if bends.0.iter().all(|k| (k.0 - rpm).abs() >= 1.0) {
+            grid.push((rpm, bends.at(rpm)));
+        }
+        rpm += GRID;
+    }
+    grid.sort_by(|a, b| a.0.total_cmp(&b.0));
+    grid
+}
+
+/// The revs between `from` and `to` that lie closer to each point of `grid` than to another.
+fn spans(grid: &[(f64, f64)], from: f64, to: f64) -> Vec<f64> {
+    let half = |i: usize| 0.5 * (grid[i].0 + grid[i + 1].0);
+    let last = grid.len() - 1;
+    (0..=last)
+        .map(|i| {
+            let low = if i > 0 { half(i - 1) } else { from };
+            let high = if i < last { half(i) } else { to };
+            (high.min(to) - low.max(from)).max(0.0)
+        })
+        .collect()
+}
+
+/// The median over speed of values with the revs each stands for; none without any.
+fn median(mut of: Vec<(f64, f64)>) -> Option<f64> {
+    of.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let half = 0.5 * of.iter().map(|v| v.1).sum::<f64>();
+    let mut below = 0.0;
+    let at = of.iter().find(|v| {
+        below += v.1;
+        below >= half
+    });
+    at.map(|v| v.0)
 }
 
 /// Runs the engine at a fixed `rpm` and `pedal` for `seconds` from `state`; the last step's output.
@@ -262,17 +310,16 @@ fn identity(car: &Car, runs: &[(State, Out)]) -> Curve {
 /// The NA η_v(n): the shape of T_ig,wot = table + friction, peak 1, at least 0.5 (inferred: the table's shape is mostly
 /// breathing).
 fn na_eta_v(spec: &Spec, car: &Car) -> Curve {
-    let t: Vec<(f64, f64)> = car.knots.iter().map(|&(rpm, tq)| (rpm, tq + spec.friction(rpm, 1.0, 1.0))).collect();
+    let t: Vec<(f64, f64)> = car.grid.iter().map(|&(rpm, tq)| (rpm, tq + spec.friction(rpm, 1.0, 1.0))).collect();
     let max = t.iter().map(|k| k.1).fold(f64::MIN, f64::max).max(1e-9);
     Curve(t.iter().map(|&(rpm, v)| (rpm, (v / max).max(0.5))).collect())
 }
 
-/// The boost target at each knot from T_wot with η_ig 0.38, clipped to [1, cap] and by the
-/// restrictor.
+/// The boost target at each grid point from T_wot with η_ig 0.38, clipped to [1, cap] and by the restrictor.
 fn boost_targets(spec: &Spec, car: &Car, w_choke: f64) -> Curve {
     let fuel_mep = P_REF / (R * T_REF) * LHV / (LAMBDA * AFR);
     Curve(
-        car.knots
+        car.grid
             .iter()
             .map(|&(rpm, t_wot)| {
                 let mut pi = 1.0;
@@ -297,22 +344,18 @@ fn limit_boost(spec: &Spec, w_choke: f64, rpm: f64, pi: f64) -> f64 {
     pi
 }
 
-/// The boost targets made consistent with one K: each knot's boost scaled by its K over the knots' median from idle up
-/// (the charge a flat K needs), then limited. The first estimate's η_ig leaves out the turbine's back pressure. The
-/// boost scaled is the one the steady WOT made, if under the target: the charge, and so K, came from it. Scaling the
-/// target there instead inflates an off-boost knot's target, and the targets interpolated from it up to the next knot
-/// ask for more charge than one K needs, so K dips on boost.
+/// The boost targets made consistent with one K: each grid point's boost scaled by its K over the median from idle to
+/// the limit (the charge a flat K needs), then limited. The first estimate's η_ig leaves out the turbine's back
+/// pressure. The boost scaled is the one the steady WOT made, if under the target: the charge, and so K, came from it.
+/// Scaling the target there instead inflates an off-boost point's target, and the targets interpolated from it up to
+/// the next point ask for more charge than one K needs, so K dips on boost.
 fn retarget(spec: &mut Spec, car: &Car) {
-    let k: Vec<(f64, f64, f64)> = parallel(&car.knots, |&(rpm, t_wot)| {
+    let k: Vec<(f64, f64, f64)> = parallel(&car.grid, |&(rpm, t_wot)| {
         let (s, out) = bare_wot(spec, rpm);
         (rpm, (t_wot + out.friction + out.pumping) / out.charge.max(1e-12), s.p_boost / P_REF)
     });
-    let mut above: Vec<f64> = k.iter().filter(|k| car.idle_or_above(k.0)).map(|k| k.1).collect();
-    if above.is_empty() {
-        return;
-    }
-    above.sort_by(f64::total_cmp);
-    let k_ref = above[above.len() / 2];
+    let over_speed = k.iter().zip(&car.spans).filter(|v| *v.1 > 0.0).map(|(k, &span)| (k.1, span)).collect();
+    let Some(k_ref) = median(over_speed) else { return };
     let t = spec.turbo.as_ref().expect("a turbo");
     let w_choke = t.w_choke;
     let pi: Vec<(f64, f64)> = k
@@ -327,7 +370,7 @@ fn turbo_spec(spec: &Spec, car: &Car) -> turbo::Spec {
     let w_choke = turbo::Spec::choke(spec.class.restrictor);
     let pi_wot = boost_targets(spec, car, w_choke);
     let pi_max = pi_wot.max();
-    let &(rpm_power, _) = car.knots.iter().max_by(|a, b| (a.0 * a.1).total_cmp(&(b.0 * b.1))).expect("a knot");
+    let rpm_power = car.rpm_power();
     let pi_power = pi_wot.at(rpm_power);
     let t_im = turbo::intercooled_at(spec.class.intercooler(), pi_power, T_REF);
     let w_star =
@@ -358,36 +401,35 @@ fn turbo_spec(spec: &Spec, car: &Car) -> turbo::Spec {
 
 /// The turbine's nozzle that makes K as flat as the turbo allows: K is the fuel's energy times the combustion's
 /// efficiency per kg of air, nearly constant over rpm, so the boost (not K) should carry the table's shape. Minimises
-/// the spread of ln K (sum of squares about its mean) at the knots from idle up, each from a fresh engine's tip-in,
-/// with the exhaust manifold at most [`DRIVE_RATIO_MAX`] times the intake's; a scan over the nozzle's logarithm, then
-/// golden-section around the best. The wastegate port is 3 nozzles (inferred: room to hold the target at rated flow;
-/// larger ports raised the boost loop's gain into a limit cycle).
+/// the variance of ln K over the revs from idle to the limit, each grid point from a fresh engine's tip-in, with the
+/// exhaust manifold at most [`DRIVE_RATIO_MAX`] times the intake's; a scan over the nozzle's logarithm, then
+/// golden-section around the best. Every rev counts the same: K is as constant at one speed as at another, and no part
+/// of the curve is known better, as a dyno reads it at even steps of speed.
+///
+/// The nozzle must hold the target at the speed of most power, which the compressor is sized at. Without boost K has
+/// the table's shape, flat too on a flat table, but at twice what the fuel holds. The wastegate port is 3 nozzles
+/// (inferred: room to hold the target at rated flow; larger ports raised the boost loop's gain into a limit cycle).
 fn size_turbine(spec: &mut Spec, car: &Car, cal: &mut Calibration, around: Option<f64>) {
-    // The knots and every 500 rpm between them from idle up: points between the knots keep the nozzle off the edge
-    // where a spool just fails to reach a knot's boost.
-    let knots: Vec<(f64, f64)> = car
-        .grid
-        .iter()
-        .copied()
-        .filter(|k| car.idle_or_above(k.0) && (k.0 % 500.0 == 0.0 || car.knots.contains(k)))
-        .collect();
+    let points: Vec<((f64, f64), f64)> =
+        car.grid.iter().copied().zip(car.spans.iter().copied()).filter(|p| p.1 > 0.0).collect();
+    let rpm_power = car.rpm_power();
+    let target = spec.turbo.as_ref().expect("a turbo").pi_wot.at(rpm_power);
     let spread = |x: f64| {
         let mut s = spec.clone();
         set_turbine(&mut s, exp(x));
-        let runs = parallel(&knots, |&(rpm, _)| bare_wot(&s, rpm));
-        let mut logs = Vec::with_capacity(knots.len());
-        for (&(_, t_wot), (st, out)) in knots.iter().zip(runs) {
-            if st.p_em > DRIVE_RATIO_MAX * st.p_im {
-                return f64::INFINITY;
-            }
+        let runs = parallel(&points, |&((rpm, _), _)| bare_wot(&s, rpm));
+        let mut logs = Vec::with_capacity(points.len());
+        for (&((rpm, t_wot), span), (st, out)) in points.iter().zip(runs) {
+            let unboosted = rpm == rpm_power && st.p_boost < ON_BOOST * target * P_REF;
             let k = (t_wot + out.friction + out.pumping) / out.charge.max(1e-12);
-            if k <= 0.0 {
+            if st.p_em > DRIVE_RATIO_MAX * st.p_im || unboosted || k <= 0.0 {
                 return f64::INFINITY;
             }
-            logs.push(log(k));
+            logs.push((log(k), span));
         }
-        let mean = logs.iter().sum::<f64>() / logs.len().max(1) as f64;
-        logs.iter().map(|l| (l - mean) * (l - mean)).sum::<f64>()
+        let revs = logs.iter().map(|l| l.1).sum::<f64>().max(1e-9);
+        let mean = logs.iter().map(|(l, span)| l * span).sum::<f64>() / revs;
+        logs.iter().map(|(l, span)| (l - mean) * (l - mean) * span).sum::<f64>() / revs
     };
     let (start, end) = (log(TURBINE_MIN), log(TURBINE_MAX));
     // A scan over the whole range, or (a refit) a narrow bracket around the last nozzle.
@@ -529,8 +571,7 @@ pub fn calibrate(params: &Params) -> (Spec, Calibration) {
     let mut cal =
         Calibration { class: Some(class), displacement: car.v_d, bore: spec.geometry.bore, ..Default::default() };
     let inertia = positive(params.inertia, 0.15);
-    let peak_power = car.knots.iter().map(|k| k.0 * k.1).fold(0.0, f64::max);
-    let rpm_power = car.knots.iter().find(|k| k.0 * k.1 >= peak_power).map_or(car.rpm_limit, |k| k.0);
+    let rpm_power = car.rpm_power();
     spec.w_rated = (spec.cylinder_flow(P_REF, P_REF, rpm_power, T_REF)).max(1e-4);
     if params.turbo {
         spec.turbo = Some(turbo_spec(&spec, &car));
@@ -628,11 +669,11 @@ pub fn calibrate(params: &Params) -> (Spec, Calibration) {
         cal.design_flow = t.w_star;
         cal.design_ratio = t.pi_star;
     }
-    // Steady WOT at the knots with the final spec, and η_ig·η_v at the torque peak.
-    let runs: Vec<(State, Out)> = parallel(&car.knots, |&(rpm, _)| bare_wot(&spec, rpm));
-    cal.wot = car.knots.iter().zip(&runs).map(|(k, (_, out))| (k.0, k.1, out.torque)).collect();
+    // Steady WOT with the final spec, and η_ig·η_v at the torque peak.
+    let runs = wot_runs(&spec, &car);
+    cal.wot = car.grid.iter().zip(&runs).map(|(k, (_, out))| (k.0, k.1, out.torque)).collect();
     let (i, &(rpm_peak, t_peak)) =
-        car.knots.iter().enumerate().max_by(|a, b| a.1 .1.total_cmp(&b.1 .1)).expect("a knot");
+        car.grid.iter().enumerate().max_by(|a, b| a.1 .1.total_cmp(&b.1 .1)).expect("a grid point");
     let (s, out) = &runs[i];
     let imep = (t_peak + out.friction + out.pumping) / spec.geometry.per_pa();
     let rho = s.p_im / (R * s.t_im);
@@ -684,25 +725,15 @@ fn breathe(spec: &mut Spec, car: &Car) -> bool {
 }
 
 /// A turbo's K where its steady WOT boost misses the target (the turbo cannot make that boost at that speed) is held
-/// at the median of the on-boost knots' K, so the table is an upper bound there rather than met by an inflated K. Where
-/// the identity gives less than the median (a table weaker than physics) K stays. The held grid points with the table's
-/// torque.
+/// at the median of K over the speeds on boost, so the table is an upper bound there rather than met by an inflated K.
+/// Where the identity gives less than the median (a table weaker than physics) K stays. The held grid points with the
+/// table's torque.
 fn hold_off_boost(spec: &mut Spec, car: &Car, runs: &[(State, Out)]) -> Vec<(f64, f64)> {
     let Some(t) = &spec.turbo else { return Vec::new() };
     let on = |rpm: f64, s: &State| s.p_boost >= ON_BOOST * t.pi_wot.at(rpm) * P_REF;
-    let mut ks: Vec<f64> = car
-        .grid
-        .iter()
-        .zip(runs)
-        .zip(&spec.k.0)
-        .filter(|((g, (s, _)), _)| g.0 >= ecu::FIRE_RPM && car.knots.contains(g) && on(g.0, s))
-        .map(|(_, k)| k.1)
-        .collect();
-    if ks.is_empty() {
-        return Vec::new();
-    }
-    ks.sort_by(f64::total_cmp);
-    let median = ks[ks.len() / 2];
+    let on_boost = car.grid.iter().zip(&car.spans).zip(runs).zip(&spec.k.0);
+    let on_boost = on_boost.filter(|(((g, &span), (s, _)), _)| span > 0.0 && on(g.0, s));
+    let Some(median) = median(on_boost.map(|(((_, &span), _), k)| (k.1, span)).collect()) else { return Vec::new() };
     let mut held = Vec::new();
     let k: Vec<(f64, f64)> = car
         .grid
@@ -727,13 +758,23 @@ mod tests {
     use super::*;
     use crate::samples;
 
-    /// A knot missing from the grid drops out of the turbine's sizing and of the K held off boost.
+    /// A row between two others on their line, or a zero row past the limiter as NGP's files have, is no news of the
+    /// engine. Full pedal gives the table back whatever is fitted, so a fit that reads the rows goes wrong unseen.
     #[test]
-    fn every_knot_of_the_table_is_on_the_grid() {
+    fn the_fit_reads_the_curve_and_not_its_rows() {
         for (name, params) in samples::all() {
             let car = Car::new(&params);
-            let lost: Vec<f64> = car.knots.iter().filter(|k| !car.grid.contains(k)).map(|k| k.0).collect();
-            assert!(lost.is_empty(), "{name}: {lost:?} rpm");
+            let on_grid = |w: f64| car.grid.iter().any(|g| (g.0 - w).abs() < 1.0);
+            assert!(params.torque_knots.iter().all(|k| on_grid(f64::from(k.0) * RPM)), "{name}: a bend is lost");
+
+            let mut rows = params.clone();
+            for pair in params.torque_knots.windows(2) {
+                rows.torque_knots.push((pair[0].0.midpoint(pair[1].0), pair[0].1.midpoint(pair[1].1)));
+            }
+            rows.torque_knots.extend([(1.1 * params.rev_limit, 0.0), (1.2 * params.rev_limit, 0.0)]);
+            rows.torque_knots.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let same = Car::new(&rows);
+            assert_eq!((car.grid, car.spans), (same.grid, same.spans), "{name}");
         }
     }
 }
