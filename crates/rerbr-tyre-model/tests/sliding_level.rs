@@ -1,5 +1,5 @@
-//! Dry tarmac at the catalogue's reference size, pressure and temperature. See "Sliding level" in
-//! notes/tyre-catalogue.md. Run with --nocapture to see the absolute levels and the post-peak ratios.
+//! Dry tarmac at the catalogue's reference size, pressure and temperature. Where the types' levels
+//! come from: `data/tyres/SOURCES.md`. Run with --nocapture to see the absolute levels and the post-peak ratios.
 
 use rerbr_tyre_model::catalogue;
 use rerbr_tyre_model::rig::settle;
@@ -89,9 +89,10 @@ fn side_peak(wetness: f32, speed: f32) -> (f32, f32) {
     (4..=80).map(|i| i as f32 / 4.0).map(|a| (side(wetness, speed, a), a)).max_by(|a, b| a.0.total_cmp(&b.0)).unwrap()
 }
 
-/// Past the peak a rolling tyre's side force falls and then levels out (`notes/tyre-evidence.md`, "The fall past the side
-/// peak"). Bands: SAE 2006-01-3607 to a GT86's rear axle on track tyres at 10.5°, Richardson's slick at 14° (0.89-0.94, read
-/// to 0.02), a shaved road radial (SAE 2006-01-0559) to WRC crews' whole g at 20° and 30°.
+/// Past the peak a rolling tyre's side force falls and then levels out. It follows the slip angle, not
+/// the sliding speed (SAE 760029). Bands: SAE 2006-01-3607 to a GT86's rear axle on track tyres at 10.5°, Richardson's
+/// slick at 14° (0.89-0.94, read to 0.02), a shaved road radial (SAE 2006-01-0559) to WRC crews' whole g at 20° and
+/// 30°.
 #[test]
 fn side_force_falls_past_the_peak_as_measured() {
     let (peak, angle) = side_peak(0.0, 15.0);

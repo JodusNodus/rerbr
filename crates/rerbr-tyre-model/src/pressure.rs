@@ -1,10 +1,10 @@
-//! The catalogue tyre against its running pressure (ours, `notes/tyre-catalogue.md` "Pressure"): factors on the
+//! The catalogue tyre against its running pressure (ours): factors on the
 //! values a type states at its reference pressure, from MF 6.1's pressure terms.
 //!
 //! The set is the MF 6.1 example (`mf61-example/source.tir` in the local library, 255/55R20, nominal 2.6 bar,
 //! `Fz0` 6752 N), the one of the three published sets that states every pressure term (TNO 205/60R15 has no PCFX3,
-//! Continental 225/50R18 none of PCFX3 and PCFY3). The three disagree in size and the peak friction's sign (table in
-//! `notes/tyre-catalogue.md`), so every constant here is one set's, graded in `data/tyres/SOURCES.md`.
+//! Continental 225/50R18 none of PCFX3 and PCFY3). The three disagree in size and the peak friction's sign, so every
+//! constant here is one set's, graded in `data/tyres/SOURCES.md`.
 //!
 //! With `dpi = (p - p0) / p0`, p the running pressure and p0 the type's reference (where its data hold), MF 6.1 gives
 //! (Besselink, Schmeitz & Pacejka, VSD 48 S1 (2010); Pacejka, Tyre and Vehicle Dynamics 3rd ed., 4.E and MF 6.1 manual):
@@ -25,8 +25,8 @@ pub const PPY2: f64 = 1.1056;
 /// MF 6.1 example, the load shape of the cornering stiffness (`PKY2`, `PKY4`), which `PPY2` bends.
 pub const PKY2: f64 = 3.313;
 pub const PKY4: f64 = 2.7364;
-/// The brush's `fz0` over the set's `Fz0`, so the load the cornering stiffness's pressure term is read at: `fz0` is
-/// 0.5 of the rated load (TMeasy's P_N), the set's `Fz0` 0.69 of it (`notes/tyre-catalogue.md`, "Reference point").
+/// The brush's `fz0` over the MF 6.1 example's `Fz0`, so the load the cornering stiffness's pressure term is read at:
+/// `fz0` is 0.5 of the rated load (TMeasy's P_N), the example's `Fz0` 0.69 of its size's at ETRTO's formula.
 pub const LOAD_OVER_SET_LOAD: f64 = 0.5 / 0.69;
 /// MF 6.1 example, the longitudinal slip stiffness against pressure, linear and quadratic (`PPX1`, `PPX2`).
 pub const PPX1: f64 = -0.8733;

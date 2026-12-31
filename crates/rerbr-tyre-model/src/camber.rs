@@ -1,4 +1,4 @@
-//! The catalogue tyre's peak friction against its inclination to the road (ours, `notes/tyre-catalogue.md`): MF 6.1's
+//! The catalogue tyre's peak friction against its inclination to the road (ours): MF 6.1's
 //! camber terms on the peak frictions, `μ_y ∝ 1 - PDY3 γ²` and `μ_x ∝ 1 - PDX3 γ²`, γ in rad
 //! ([`crate::brush::camber_mu_factor`]).
 //!

@@ -1,4 +1,4 @@
-//! The catalogue tyre against its running pressure (`notes/tyre-catalogue.md`, "Pressure"): the reference pressure
+//! The catalogue tyre against its running pressure (`src/pressure.rs`): the reference pressure
 //! changes nothing, the factors go the published way and size, the input is safe. `lab_sweep` prints the sweep
 //! (`cargo test -p rerbr-tyre-model --test all pressure -- --ignored --nocapture`).
 
@@ -30,7 +30,7 @@ fn the_reference_pressure_is_bit_identical_to_the_unpressured_build() {
             let plain = format!("{:?}", t.build(&size));
             assert_eq!(plain, format!("{:?}", t.build_at(&size, None)), "{}", t.name);
             assert_eq!(plain, format!("{:?}", t.build_at(&size, Some(t.pressure_kpa))), "{}", t.name);
-            // And the closed forms of before pressure was an input.
+            // And the closed forms without a pressure.
             let c = t.build_at(&size, Some(t.pressure_kpa)).compound;
             let fz0 = t.fz0(&size);
             let cy0 = t.brush.c_alpha * fz0;
@@ -52,8 +52,8 @@ fn half_a_bar_more_moves_the_tarmac_tyre_the_published_way() {
     let size = t.reference_size();
     let (a, b) = (t.build(&size).compound, t.build_at(&size, Some(t.pressure_kpa + 50.0)).compound);
     let ratio = |x: f64, y: f64| y / x - 1.0;
-    // MF 6.1 at 4 kN, +0.5 bar from 2.0-2.6 bar (`notes/physical-realism.md`): Kyα -11 to -14 %, Kx -14 to -17 %,
-    // c_y +13-16 %; the pressure balance, half length ∝ 1/p; k_z +0.71 kN/m per kPa (+15 %).
+    // MF 6.1 at 4 kN, +0.5 bar from 2.0-2.6 bar (TNO 205/60R15, Continental 225/50R18 and the MF 6.1 example): Kyα -11
+    // to -14 %, Kx -14 to -17 %, c_y +13-16 %; the pressure balance, half length ∝ 1/p; k_z +0.71 kN/m per kPa (+15 %).
     let cy = ratio(a.calibration.cy0, b.calibration.cy0);
     assert!((-0.14..=-0.08).contains(&cy), "Kyα {cy}");
     let cx = ratio(a.calibration.cx0, b.calibration.cx0);

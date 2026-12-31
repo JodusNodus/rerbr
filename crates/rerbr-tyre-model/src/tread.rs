@@ -1,7 +1,7 @@
-//! The physical car's tyre temperature (ours, `notes/tyre-catalogue.md` "Tyre temperature"): per wheel a thin skin of
+//! The physical car's tyre temperature (ours): per wheel a thin skin of
 //! the tread, the tread under it and the carcass, heated by the patch's friction power and the rolling resistance,
 //! cooled by the air and the road, with the grip a published curve of the tread's temperature. The structure and the
-//! convection, conduction and heat-share functions are [`crate::thermal`]'s (the experimental physics' tyre); none of
+//! convection, conduction and heat-share functions are [`crate::thermal`]'s; none of
 //! NGP's numbers is used here: the capacities from the rubber's published properties and the size, the road
 //! coupling from West & Limebeer's, the working window from the maker's table. Grades are in `data/tyres/SOURCES.md`.
 //!
@@ -15,9 +15,9 @@
 use crate::thermal::{convection, Temperatures, RUBBER_CONDUCTIVITY, TYRE_SHARE};
 use serde::Deserialize;
 
-/// Whether the brush's grip follows the tread's temperature: on (user decision 2026-12-17, with the preheated start
+/// Whether the brush's grip follows the tread's temperature: on (user decision, with the preheated start
 /// [`Tread::start`]), since the heating matches Pirelli's window and pressure rise under a person's driving
-/// (`notes/tyre-catalogue.md`, "Tyre temperature"). Off, the temperatures are tracked and reported and the factor is 1.
+/// ([`RIM_SHARE`]). Off, the temperatures are tracked and reported and the factor is 1.
 pub const GRIP_FROM_TEMPERATURE: bool = true;
 
 /// The share of the abrasion a wet road takes away, at wetness 1, a guess: friction lost in a water film wears little
@@ -38,7 +38,7 @@ const WEAR_GRIP_LOSS: f64 = 0.10;
 
 /// The grip factor of a tread worn by `worn` (0 new to 1): 1 new, falling as the square of the wear (the blocks' edges
 /// round off slowly and the tread goes off at its end). Not a summer road tyre's, whose dry
-/// grip rises as it wears (`notes/tyre-catalogue.md` "Tyre wear").
+/// grip rises as it wears (`data/tyres/SOURCES.md` "Tyre wear").
 pub fn wear_grip(worn: f64) -> f64 {
     1.0 - WEAR_GRIP_LOSS * worn * worn
 }
@@ -86,12 +86,12 @@ const TREAD_CARCASS_CONDUCTION: f64 = 218.1;
 /// fitted coefficient). Set to match Pirelli's measured pressure rise on a tarmac stage (`pirelli-ra-asphalt-pdf`: the
 /// medium RA7 from 1.6 bar cold to 2.0-2.3 hot, a mean gas temperature of 66-97 °C, 81 in the middle, from a cold start at
 /// the air's) under a driver at a person's intensity (the autopilot's plan at 10 and 8 m/s², |a| p95 1.04 g against
-/// 1.03 g on a recorded drive): on RSF 179 0.25 gives the carcass 68 °C at most, 0.4 79, 0.5 87 (`notes/tyre-catalogue.md`
-/// "Tread deformation"). A view factor's size: the rim barrel sees part of the disc, the upright, calliper and air the rest.
+/// 1.03 g on a recorded drive): on RSF 179 0.25 gives the carcass 68 °C at most, 0.4 79, 0.5 87. A view factor's size:
+/// the rim barrel sees part of the disc, the upright, calliper and air the rest.
 const RIM_SHARE: f64 = 0.4;
 /// A wet road's extra cooling of the tread over a dry one, per unit wetness, on both the road's conduction and the
 /// air's convection (spray and the water film). Set to match the rolling tread's cooling to the sidewall's of Ejsmont
-/// et al. 2015, a proxy (`notes/tyre-catalogue.md`).
+/// et al. 2015, a proxy (`ejsmont-2015-road-wetness-rolling-resistance`).
 const WET_COOLING: f64 = 0.8;
 /// The tread rubber's loss tangent, tan δ, at its working temperature. A guess, no rally compound is measured: at
 /// 60 °C, the rolling-resistance indicator, passenger treads have 0.06-0.15 for low resistance and 0.23-0.29
@@ -288,7 +288,7 @@ pub struct Input {
     /// The brake disc's radiation onto the rim, W.
     pub rim_power: f64,
     /// The share of the surface friction's return to the tyre (the rest is dissipated in or on the ground: the
-    /// shear plane in a loose layer is in the soil, not at the rubber, 0.1.21 gravel-heat review); 1 on a hard
+    /// shear plane in a loose layer is in the soil, not at the rubber); 1 on a hard
     /// surface.
     pub surface_share: f64,
     /// The patch (m², 0 off the ground) and the road's wetness (0-1).

@@ -1,4 +1,4 @@
-//! The tyre catalogue (ours, `notes/tyre-catalogue.md`): a few shared tyre types (`data/tyres/*.json`, built into
+//! The tyre catalogue (ours): a few shared tyre types (`data/tyres/*.json`, built into
 //! the binary) that grip the same on every car, sized by the car's stated tyre. A [`Type`] states its curves at its
 //! own reference load on a reference size; [`Type::build`] scales them to a [`Size`] by the size law below and gives
 //! the brush compound (and the loose tyre where the type has one). Pure: no NGP, no run-time files.
@@ -35,8 +35,8 @@ pub const PATCH_FILL: f64 = 0.8;
 pub const SIGMA_OVER_RADIUS: f64 = 1.5;
 
 /// The longitudinal over cornering slip stiffness at fz0: the mean of the MF and TMeasy sets' 1.62 and 1.15 (D),
-/// inside the slick's measured Kx/Fz 29-36 at Cα/Fz 22.9 (`notes/tyre-catalogue.md`, "Slip stiffness and
-/// relaxation"). Not the brush's `HARD_KX_OVER_KY` (1.54, NGP-fit), which the other paths keep.
+/// inside a slick's measured Kx/Fz 29-36 at Cα/Fz 22.9 (the A2RL racer's; `brush::HARD_KX_OVER_KY`). Not the brush's
+/// `HARD_KX_OVER_KY` (1.54, fitted to NGP's), which only [`crate::wheel::default_compound`] takes.
 pub const CX_OVER_CY: f64 = brush::KX_OVER_KY;
 
 /// A tyre's stated size, m. `rim_radius` and `tread_width` fall back to the type's reference proportions; a stated
@@ -79,8 +79,8 @@ pub struct LooseData {
     pub longitudinal: Vec<f64>,
 }
 
-/// A set of tyres, one of which a car runs whole: today's rally tyres, or the 1970s' and 80s' (`notes/tyre-catalogue.md`
-/// "The Classic set").
+/// A set of tyres, one of which a car runs whole: today's rally tyres, or the 1970s' and 80s'
+/// (`data/tyres/SOURCES.md`, "The Classic set").
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Set {
@@ -173,8 +173,8 @@ impl Type {
         self.build_at(size, None)
     }
 
-    /// The type on `size` at the running pressure `pressure_kpa` (`None`: the type's reference, where the result is
-    /// bit-identical to [`Type::build`]'s of before pressure was an input). The value moves the contact half length
+    /// The type on `size` at the running pressure `pressure_kpa` (`None`: the type's reference, where every factor
+    /// is exactly 1). The value moves the contact half length
     /// (`p0 / p`), the vertical stiffness (a stated `size.vertical_stiffness` is at the reference pressure and moves
     /// the same), the cornering and longitudinal slip stiffnesses and the lateral carcass stiffness (the peak frictions
     /// are held), each by [`crate::pressure::Factors`] (MF 6.1 example set; grades in `data/tyres/SOURCES.md`). The
