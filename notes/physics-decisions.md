@@ -1,8 +1,7 @@
 # Physics decision register
 
 [Player guide and current version](../docs/experimental-physics.md#recent-changes) ·
-[Engineering reference](../docs/physical-reference.md) · [Protected outcomes](#protected-outcomes) ·
-[Full wets](#full-wets-on-damp-tarmac)
+[Engineering reference](../docs/physical-reference.md) · [Protected outcomes](#protected-outcomes)
 
 This register explains why the active model behaves as it does. Dates and versions identify the
 decision or its last review. The [evidence notebook](physical-realism.md#evidence-kinds) distinguishes
@@ -25,44 +24,50 @@ The [way of working](../docs/development.md#working-on-the-physics) applies when
 
 | Choice | Why and evidence | Revisit with |
 | --- | --- | --- |
-| Size one catalogue to the car. Owner, 2026-12-10 and 16 | [Construction](../docs/physical-reference.md#from-file-to-wheel) keeps the tyre independent of a particular chassis tune. The car still supplies dimensions, pressure and wheel loads. | Same-compound tests across widths, rims and loads that contradict the size response |
-| Offer Pro and Classic to any car. Owner, 2026-12-26 | [Classic levels](tyre-catalogue.md#the-classic-set-2026-12-26) are estimates from sparse period evidence. A single modern curve would lose the gentler post-peak behaviour. [Paired rig tests](../crates/rerbr-car-physics/tests/tyre_ranges.rs) protect the intended shares. | Comparable period tyre curves, particularly for gravel and ice |
-| Keep peak adhesion independent of inflation pressure. 2026-12-17 | Three published datasets disagree on the sign. [Pressure](../crates/rerbr-tyre-model/src/pressure.rs) changes stiffness, which can still move a measured peak. | Controlled hot pressure sweeps at fixed load, wear and temperature |
-| Set gauge pressure at departure after warmers. Owner, 0.1.65 | [GT86 trials](gt86-replay.md#temperature-and-pressure) tracked pressures better given a measured fill. Use carcass temperature for the gas and keep the spring rated at catalogue pressure. A guessed running temperature shifted the start and [rim exposure](gt86-replay.md#rim-strikes). Keep heat transfer unchanged given the mixed yaw results. | Matched rally runs with starting fills, gas temperatures, hot pressures, impacts and steering |
-| Offer Cold and 35 °C only. Owner, 0.1.66 | Apply the [rally heating limit](tyre-catalogue.md#stage-temperatures-0133) in every playable mode, including school. [Warmers](../crates/rbr-launcher/src/settings/tyres.rs) never cool a tyre below ambient. Older 60 °C choices use 35 °C. | Different starting rules or measured tread and carcass temperatures at stage start |
-| Faster wear for soft and wet tyres. Owner, 2026-12-24 | [Wear model](physical-realism.md#tyre-catalogue-temperature-wear-pressure) uses friction work. The soft multiplier and extra wear above the window are estimates. Equal fresh grip on dry gravel leaves wear as the cost of choosing soft. | Paired compound runs including work, temperature and tread depth over several stages |
+| Size one catalogue to the car. Owner, 2026-12-10 and 16 | A tyre grips the same on every car, and the car supplies dimensions, pressure and wheel loads. A tyre's grip and stiffness then follow its size by [ETRTO's load law](../crates/rerbr-tyre-model/src/catalogue.rs). Left out: NGP's tuning factor per car, a competition load factor and a rule for width on loose ground, none with data behind it. | Same-compound tests across widths, rims and loads |
+| Offer Pro and Classic to any car. Owner, 2026-12-26 | Each Classic tyre is its Pro one with a [share of the grip](../data/tyres/SOURCES.md#the-classic-set), a softer carcass and a gentler fall. No tyre of the period has a published grip test. [Paired rig tests](../crates/rerbr-car-physics/tests/tyre_ranges.rs) hold the shares. A car names its set by hand, because a class can keep an old car on current tyres. | Period tyre curves, above all for gravel and ice |
+| Two dry tarmac compounds, one full wet, no damp tyre. Owner, 2026-12-13 | Rallies run a softer and a harder dry tyre and one full wet, and the wet data are of those. The medium is Pirelli's RA7 and the soft its RA9. The RA5, whole from 70 °C, never wins here, where a hot tarmac stage takes the tread to 87 °C. The RA7+ wins or ties everywhere, which would leave no choice. | Measured grip of two compounds on one road |
+| Keep peak grip independent of inflation pressure | Three published sets disagree on the sign and Goodyear finds no trend (arXiv 2305.18422). [Pressure](../crates/rerbr-tyre-model/src/pressure.rs) moves stiffness and the patch, which can still move a measured peak. | Hot pressure sweeps at fixed load, wear and temperature |
+| Set gauge pressure at departure, after the warmers. Owner, 2026-12-30 | A GT86's logged pressures are followed better from a measured fill (`harness/gt86_pressure.py`). The carcass's temperature stands for the gas. A guessed running temperature shifts the start and how often the rim strikes. | Rally runs with starting fill, gas temperature, hot pressure and impacts |
+| Offer a cold start and 35 °C only. Owner, 2026-12-30 | Article 13.1.3 of the FIA's 2026 WRC and regional rules limits heating of tyre and rim to 35 °C. It holds in every mode, the school too. [Warmers](../crates/rbr-launcher/src/settings/tyres.rs) never cool a tyre below ambient. | Different starting rules, or carcass temperatures measured at a stage start |
+| Soft and wet tyres wear faster. Owner, 2026-12-24 | New, the soft gravel tyre grips like the hard one in the dry, so wear is the cost of choosing it. The factor of 1.5 and the wear above the window are [guesses](../data/tyres/SOURCES.md#tyre-wear). | Paired compound runs with work, temperature and tread depth over several stages |
+| Temperature moves grip and leaves the stiffness alone | The one published figure, -0.45 % per °C, is a passenger tyre's. It would make a cold hard compound 1.9 times as stiff. | A rally tyre's cornering stiffness, cold and warm |
 
 ## Tarmac
 
 | Choice | Why and evidence | Revisit with |
 | --- | --- | --- |
-| Retain about 83% of peak at 30° and delay the initial fall. Owner, 2026-12-27 and 28 | [Rolling-tyre tests](tyre-evidence.md#the-fall-past-the-side-peak) superseded the November high-grip choice. The level is towards the upper end of measured proxies. Moving the 15° shoulder in 0.1.58 preserved the 30° constraint. | Rolling rally-tyre sweeps beyond peak with slip angle, wheel speed and temperature |
-| Separate medium, soft and wet. Owner, 2026-12-13 and 23 | The two dry compounds share the warm force curve. [Tyre evidence](../data/tyres/SOURCES.md) supports different temperature windows and a wet pattern with a different speed loss. A blanket wet multiplier would also change sliding and braking. | Same-road tests of the three patterns over speed and water depth |
-| Raise dry-pattern side grip in rain. 0.1.57 | [GT86 data and slide limits](tyre-realism.md#not-at-the-middle-and-why) support a wet/dry ratio near three quarters. More grip would widen the mismatch with fully sideways sliding. Road tyres are a proxy. | Rally data for both the peak and the locked or broadside force at the same speeds |
-| Limit the gain as a wheel unloads. 0.1.59 | The old power law extrapolated too far below its fit. [Four road sets](gt86-replay.md#held-on-the-real-motion) support a linear continuation at low load. Keeping the high-load power law preserves the heavy-wheel sweep. The rear of the GT86 still has residual error. | Low-load measurements on rally tyres or independent axle force estimates |
+| Keep about 83 % of the side peak at 30° and start the fall late. Owner, 2026-12-27 and 28 | [Measured rolling tyres](../data/tyres/SOURCES.md#stiffness-and-slide) keep 0.73 to 0.90 at 30°, WRC crews 0.80 to 0.83 at 30 to 40°. 0.83 is the upper end. A GT86's rear axle, the only one read on a car, keeps 0.97 at 10 to 20°. The fall follows the slip angle, because side force past 4° does not change from 10 to 121 km/h (SAE 760029). Against it: a bias tyre at 1.0 at 30° (`bergman-1977-trr621`). A wheel locked in the dry then keeps 0.02 more than TRL's band at 100 km/h. | Rolling rally-tyre sweeps beyond the peak |
+| Side grip of the dry tyres in rain is three quarters of the dry. Owner, 2026-12-28 | A GT86's logs give 0.77 falling to 0.73 with speed. More grip would take a tyre slid fully sideways under 0.60 of its wet peak, where a bias tyre keeps 0.67 (`bergman-1977-trr621`). | A rally tyre's wet peak and its locked force at the same speeds |
+| The wet pattern loses less with speed. Owner, 2026-12-13 | In Spain's rain of 2018 crews on full wets held their grip to 140 km/h and the others lost 10 % from 69 to 138 km/h. A wider gap between the two comes nearer to Spain's fast corners and widens the miss at 69 km/h. One factor for the whole wet curve would change sliding and braking too. | One road, three patterns, several speeds and water depths |
+| Full wets gain 7.5 % of adhesion on a damp road | A guess, on both axes, fading out toward dry and saturated. Without it a full wet corners at 0.96 and brakes at 0.93 of its saturated peak on damp tarmac at 50 km/h, where road tyres are level: 1.00 to 1.01 sideways at 50 to 60 km/h (SWOV R-73-08; ASTM STP 793) and 0.99 to 1.03 in braking at 50 to 100 (SWOV R-73-08, 7 mm of tread). Sliding stays, because those tests measure the peak. It leaves the full wet at 0.91 of its dry braking on damp, over the road tyres' 0.70 to 0.85, and 1.042 of a dry tyre in the same rain at 69 km/h, over Spain's 0.99 to 1.03. ([rig](../data/tyre-damp.csv), [maps](../data/tyre-rain.csv)) | The same rally tyre at a constant temperature and several water depths |
+| Leave the dry tyres' damp grip and the gravel tables where they are | On Spain's drying road of 2018, 4 % more grip on damp removes one of eleven corners above the model and widens the braking miss (damp over wet 1.14, road tyres 1.00 to 1.06). A search over 2,401 changes to the wet, damp and gravel side rows found none that met every check. The wet gravel excess at Puhoi goes away on the [surveyed inward slope](../harness/tyre_bank.py). | Crossfall, water and surface measured on the driven line |
+| Limit the gain as a wheel unloads. Owner, 2026-12-29 | The power law of the heavy wheel runs away below its fit. [Four road sets](../crates/rerbr-tyre-model/src/brush.rs) support a straight line there. | Rally tyres at low load |
 
 [Inspect the load calculation and separate tyre from chassis](../docs/physical-reference.md#tyre-and-road).
-The damp transition is recorded [below](#full-wets-on-damp-tarmac).
 
 ## Gravel, snow and ice
 
 | Choice | Why and evidence | Revisit with |
 | --- | --- | --- |
-| Set loose-surface levels from rally telemetry. Owner, 2026-11-08 to 13 | [Finland and other stages](tyre-realism.md#strongest-evidence) constrain whole-car force. Road tyres on loose stone gave much lower grip and supply shape evidence instead. | A comparable rally-tyre rig with controlled material, depth and speed |
-| Let gravel force plateau. Scale shear displacement with load. 2026-11-08, 0.1.12 and 0.1.21 | [Croft-White](physical-realism.md#tyre-on-gravel) shows no fall to 32°. The measured load exponent of 0.65 takes precedence over matching a single-load pea-stone test. Larger angles remain an extrapolation. | Stage-speed sweeps at several loads and angles past 32° |
-| Allow extra braking on locked gravel with little steering. 0.1.20–21 | Force follows the slide and a ridge builds ahead of the tyre. A large independent turning force would violate the [locked-wheel comparison](physical-realism.md#tyre-on-gravel). | Combined braking and steering measurements on the same loose layer |
-| Damp gravel stays close to dry. Owner, 2026-11-09 | Lightly sprinkled stone can grip as well as dry. The [depth and wetness model](../crates/rerbr-tyre-model/src/loose.rs) still allows a loss on thoroughly wet gravel. | Controlled moisture and compaction sweeps |
-| Apply tread-temperature grip to the rubber share. 0.1.21 | The [shear plane is in the soil](physical-car-validation.md#gravel-heating-and-temperature-grip-0121-follow-up) on loose ground. Heating the tread cannot raise the soil's shear strength. The split between rubber and soil remains uncertain. | Measured force and heat partition on shallow loose layers |
-| Raise studded snow grip 20%. Owner, 2026-12-27, 0.1.49 | [Sweden telemetry](tyre-realism.md#studded-tyres-on-snow) favoured the upper half of the crew distribution. Further increases would overshoot braking. No extra locked-wheel ridge on packed snow, following trailer tests (2026-11-14). | Independent snow braking and cornering data with known base and snow condition |
-| Use a separate stud contribution on ice. 0.1.44 | [Stud forces and lap times](tyre-realism.md#strongest-evidence) support a broad interval. Scaling rubber alone misses the stud force. Exact rally stud penetration is unknown. | Stud count, protrusion, ice temperature and matched stopping tests |
+| Set loose levels from rally telemetry. Owner, 2026-11-08 to 13 | Whole-car force in Finland 2021's slides and saturated braking (`harness/rally_wot.py`). Road tyres on loose stone read 0.55 to 0.77, far under what crews hold, and give the curve's shape only. Finland is the grippiest of six rallies, the others 5 to 14 % lower. [The depth law](../crates/rerbr-tyre-model/src/grip.rs) puts the loosest gravel 7 % under the firm one. | A rally tyre on a rig with controlled material, depth and speed |
+| Let gravel force rise to a plateau. | [Croft-White's](../crates/rerbr-tyre-model/src/loose.rs) WRC telemetry has no fall to 32°. Tried and left: a peak and fall, by 12 to 20 % over 20 to 45°, which damps a slide less; the brush's own stiffness under the same curve; one shear length for both axes; a force that leans along the wheel as NGP's does, for which no gravel data exists. | Sweeps at stage speed, several loads and past 32° |
+| Hold the force from sweeping gravel aside above 8 m/s | NGP's grows with the square of the speed, and slides then gain grip with angle. Crews' whole g is level from 15 to 40° of sideslip (`harness/rally_wot.py sideslip`). The hold is a calibration. | A side force measured on gravel at 10 to 20 m/s |
+| Extra braking on gravel only near lock | A ridge builds ahead of a locked tyre (NHTSA DOT HS 808 875). Tried and left: a ridge from full sliding, which holds the wheels at half slip under a full pedal, and one that builds over the sliding distance. A large turning force of its own would contradict the [locked wheel's side force](../crates/rerbr-tyre-model/src/loose.rs) on pea stone. | Braking and steering together on one loose layer |
+| Damp gravel grips like dry. Owner, 2026-11-09 | The one road measured both ways holds as much sprinkled (`moyer-1933-hrb13`). Thoroughly wet gravel keeps 0.76 to 0.90. | Controlled moisture and compaction sweeps |
+| Tread temperature acts on the rubber's share alone | On loose ground the shear plane lies in the soil, and a warm tread cannot raise a soil's strength. How much of a thin layer's contact is rubber is not known. | Force and heat measured on shallow loose layers |
+| Studded snow grip from the upper half of the crews. Owner, 2026-12-27 | Crews at their limit are the upper half: Sweden 2022 and 2023 (`~/rerbr-dev/hunt-analysis/scripts/snow_places.py`). More would brake past the top tenth. A level that falls with speed was tried and left: the crews' pedal explains the fall they show. No ridge ahead of a locked wheel on packed snow, which holds 0.93 to 1.00 of its peak (`ichihara-mizoguchi-1970`). | Braking and cornering on snow of known base and state |
+| Build snow's braking in [two stages](../crates/rerbr-tyre-model/src/loose.rs) | One patch reaches its peak at 13 % of slip, where measured tyres and the crews are still rising. | A studded rally tyre on snow by slip |
+| Studs add their own force on ice | Scaling rubber alone misses it. [Stud forces and lap times](../data/tyres/SOURCES.md#grip) leave a wide interval. | Stud count, protrusion and ice temperature with matched stops |
 
 ## Road and water
 
 | Choice | Why and evidence | Revisit with |
 | --- | --- | --- |
-| Resolve each material's share of a contact. 0.1.51–53 | [Boundary tests](tyre-realism.md#where-two-grounds-meet) showed why one dominant material or an averaged coefficient gives the wrong transition at an edge. | Contact data from a tyre crossing two surfaces at known load |
-| Spread roughness across wavelengths. Owner, 2026-12-27, 0.1.52 | A single repeated wavelength gives a fixed pitch. [Measured road spectra and estimated amplitudes](../crates/rbr-world/src/bumps.rs) give a range of lengths, smoothed over the patch. Gravel height is scaled to 0.6. | Rally road profiles and wheel loads at speed |
-| Share one water map with the renderer. 2026-12-21, 0.1.46–47 | [Water](water.md) separates wetness from puddle depth. Displaced water slows the car directly. The following wheel sees less depth in the leading wheel's track. The wake fraction is an estimate. | Tandem wheel tests with measured depth, drag and lift |
+| A wheel on two materials is two tyres side by side | Each takes its share of the load on its own ground alone. One dominant material or one averaged friction puts some mixes over the better ground or under the worse. That the shares add is ours. | A tyre measured across an edge at known load |
+| Spread roughness across wavelengths. Owner, 2026-12-27 | One repeated wavelength hums at a fixed pitch. [Road spectra](../crates/rbr-world/src/bumps.rs) give a range of lengths, smoothed over the patch. Gravel's height is scaled to 0.6. | Rally road profiles and wheel loads at speed |
+| Share one water map with the renderer | [Water](water.md) keeps wetness apart from puddle depth. Displaced water slows the car. The wheel behind meets less of it, by a share that is a guess. | Tandem wheel tests with measured depth, drag and lift |
+| Leave "Sprinkled" and "Covered" tarmac near clean tarmac | The game's hold 0.95 to 0.98 of clean, real loose layers on tarmac 0.35 to 0.60. A stage may use them for its whole road. | A survey of the stages that use them, and the owner |
 
 ## Chassis and controls
 
@@ -124,33 +129,3 @@ The [source rows](../data/physics-outcomes.csv) retain the original reasons and 
 | a studded tyre locked over braking on packed snow | 1.0000 | 0.93–1.001 | 2026-11-14 |
 | the share of an NGP file's downforce | 0.5000 | 0.5 | 2026-11-11 |
 <!-- outcomes:end -->
-
-## Full wets on damp tarmac
-
-Physical 0.1.60 adds 7.5% to full-wet lateral adhesion at wetness 0.25, fading
-to zero at both endpoints. That magnitude is a guess. At 50 km/h and 4 kN the Pro wet's damp
-side peak rose from 0.962 to 1.015 of its saturated peak. A global increase would also change
-the saturated calibration. The lateral correction alone retained straight braking and moved combined forces.
-
-Physical 0.1.61 uses that same factor for braking and drive. Full wets previously lost 7% of
-their saturated braking peak on damp tarmac at 50 km/h. The shared correction puts them within
-1% of parity there, close to new road treads. A separate longitudinal setting would need better
-evidence. The sliding coefficient stays fixed because the measurements concern peak braking.
-The wet tyre now keeps about 91% of its dry braking peak on damp tarmac, above the generic
-road-tyre range. Its existing saturated peak already exceeds that range relative to dry.
-
-The four simulated wet maps moved from 1.029 to 1.042 for the median wet-tyre advantage ratio
-at 69 km/h, outside Spain's 0.99–1.03 comparison. Some crews' tyres and the actual water depth
-are unknown. Widening the speed-loss difference improves the fast comparisons on those maps
-but increases the 69 km/h miss. Keep the existing speed losses. Revisit with a constant-temperature
-comparison of both forces on the same rally tyre at several water depths.
-See the [method](tyre-realism.md#speed-wetness-and-standing-water), [rig results](../data/tyre-damp.csv)
-and [map comparisons](../data/tyre-rain.csv).
-
-Keep the dry-pattern tarmac and gravel tables at 0.1.61. In [matched WRC runs](tyre-realism.md#checking-the-road-assumption)
-the 4% dry-pattern trial removed one of eleven damp cornering discrepancies and widened the
-braking discrepancy. Two crews exceeded the flat wet-gravel estimate at Puhoi. [Both terrain
-surveys](tyre-realism.md#banking-at-puhoi) show enough inward slope on the matched lines to
-remove the repeatable excess in a steady-turn check. Other lines run too close to steep verges
-to tell. Seek measured crossfall and surface condition on the driven line before changing the
-catalogue, since even a small gravel side adjustment moves straight-line force.
