@@ -255,7 +255,7 @@ pub struct TrackInfo {
     pub country: Option<String>,
     /// `circuit=1` (ReRBR's own key, which the plugin does not know): the stage is a circuit. Its `driveline.ini` is a
     /// closed line (the last point repeats the first) and its `.trk` marks the line closed
-    /// (`rbr_formats::trk::CLOSED_LINE_WORDS`, `notes/session.md`).
+    /// (`rbr_formats::trk::CLOSED_LINE_WORDS`, `notes/gameplay.md` "Sessions and circuits").
     pub circuit: bool,
     /// ReRBR closed courses with no timing or calls unless explicitly run with --laps.
     pub free_roam: bool,

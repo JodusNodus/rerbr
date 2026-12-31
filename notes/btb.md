@@ -34,7 +34,7 @@ builders, `ksh` the collision meshes, `ids` the RSF stage ids, `xfile`/`xform` t
   indented headers or comments in any folder).
 - `track.ini` `[INFO]` `circuit=1` (ReRBR's own key, which the plugin does not know): the stage is a circuit. Its
   `driveline.ini` is a closed ring (the last point repeats the first, distance the lap length) and `classic::trk` writes
-  `trk::CLOSED_LINE_WORDS` on the first record; `rbr-standalone --laps` plays it (`notes/session.md`).
+  `trk::CLOSED_LINE_WORDS` on the first record; `rbr-standalone --laps` plays it (`notes/gameplay.md` "Sessions and circuits").
 - With `circuit=1`, adding `free_roam=1` under `[INFO]` starts untimed driving from Rally without the Circuit
   feature flag. There is no countdown, pace call, ghost, wrong-way warning or timed finish. Explicit `--laps`
   still selects timed driving. See `stage::free_roam` and `Game::with_free_roam`.

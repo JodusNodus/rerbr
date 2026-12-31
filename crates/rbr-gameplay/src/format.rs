@@ -1,6 +1,7 @@
 //! A session format's rules over the stage loop ([`crate::game::Game::frame_with`]): what the format reads from the
-//! drive and when it ends it (`notes/session.md`). The rally school (`rbr-school`) is one; a plain rally stage has none
-//! (`()`). The trait lives here because the loop calls it; the formats of `rbr-session` implement it.
+//! drive and when it ends it (`notes/gameplay.md` "Sessions and circuits"). The rally school (`rbr-school`) is one; a
+//! plain rally stage has none (`()`). The trait lives here because the loop calls it; the formats of `rbr-session`
+//! implement it.
 //!
 //! The rules only observe: they never write the physics. The game calls them where the original's listeners run:
 //! the control payload before each driving substep, the step's emits after it, and the frame after the marker keys.
@@ -31,8 +32,8 @@ pub struct StepView {
 pub enum FormatEnd {
     /// Finished, with the race clock's time.
     Finished,
-    /// Finished with the format's own time, s, before the race's penalties: the HUD's race clock is an f32 and loses
-    /// seconds over a long session (a circuit's laps), so a format that times itself gives the result its time.
+    /// Finished with the format's own time, s, before the race's penalties: a format that times itself (a circuit's
+    /// laps, between the steps) gives the result its time in place of the HUD's race clock.
     FinishedIn(f32),
     Retired,
 }

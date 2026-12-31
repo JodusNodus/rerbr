@@ -1,4 +1,5 @@
-//! Finding a circuit among the BTB stages that do not say they are one, and making it one (ours, `notes/session.md`).
+//! Finding a circuit among the BTB stages that do not say they are one, and making it one (ours, `notes/gameplay.md`
+//! "Sessions and circuits").
 //!
 //! A circuit's own files (`track.ini` `circuit = 1`) are made ready by their converter: a closed ring starting at the
 //! spawn, the start, finish and end keys far past the lap. Many BTB stages are laps drawn as a stage: a line that ends

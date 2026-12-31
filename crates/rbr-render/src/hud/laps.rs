@@ -1,7 +1,7 @@
-//! The circuit session's lap clock (ours, `notes/session.md`), from the live lap record (`rbr_recording::laps`): in a
-//! circuit session the HUD's clock slot shows the lap in progress and its time, with a row for the sector just passed
-//! against the best lap's, the last lap and the best, in place of the race clock, its split rows and the stage's
-//! progress bar (`stock`).
+//! The circuit session's lap clock (ours, `notes/gameplay.md` "Sessions and circuits"), from the live lap record
+//! (`rbr_recording::laps`): in a circuit session the HUD's clock slot shows the lap in progress and its time, with a
+//! row for the sector just passed against the best lap's, the last lap and the best, in place of the race clock, its
+//! split rows and the stage's progress bar (`stock`).
 
 use rbr_lang::t;
 use rbr_recording::laps::Laps;

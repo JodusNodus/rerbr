@@ -1,9 +1,9 @@
-//! The Circuit page: laps on a circuit (`notes/session.md`), the hotlapping twin of the Drive page. The circuits are the
-//! BTB stages marked `circuit = 1` (`btb::Btb::circuit`) and the stages that look like one (`rbr_btb::circuit`, found by a
-//! scan), which stay stages on the Drive page too. It takes the Drive page's car, setup, weather and tyre; what
-//! is its own is the circuit picker (the stage picker's, over the circuits), the profile's best laps, the session's length (free practice or N laps) and
-//! the best lap's sector times. Start runs `rbr-standalone --laps` on the circuit and the best laps are kept in the
-//! save folder (`rbr_session::book`).
+//! The Circuit page: laps on a circuit (`notes/gameplay.md` "Sessions and circuits"), the hotlapping twin of the Drive
+//! page. The circuits are the BTB stages marked `circuit = 1` (`btb::Btb::circuit`) and the stages that look like one
+//! (`rbr_btb::circuit`, found by a scan), which stay stages on the Drive page too. It takes the Drive page's car,
+//! setup, weather and tyre; what is its own is the circuit picker (the stage picker's, over the circuits), the
+//! profile's best laps, the session's length (free practice or N laps) and the best lap's sector times. Start runs
+//! `rbr-standalone --laps` on the circuit and the best laps are kept in the save folder (`rbr_session::book`).
 
 use std::time::{Duration, Instant};
 
