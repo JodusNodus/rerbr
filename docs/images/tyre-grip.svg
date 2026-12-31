@@ -53,16 +53,16 @@
 <text x="928" y="341" text-anchor="end" font-weight="bold">1.09</text></g>
 <path d="M30 358H930" stroke="#bccfd7"/>
 <text x="30" y="391" font-weight="bold">Dry gravel</text>
-<g><title>Dry gravel, Gravel hard — 1.0073, 0.85–1.1 (inferred)</title>
+<g><title>Dry gravel, Gravel hard — 0.9979, 0.85–1.1 (inferred)</title>
 <text x="178" y="391">Gravel hard</text>
 <path d="M617.8 385H691.5" stroke="#92bfcb" stroke-width="10" stroke-linecap="round"/>
-<circle cx="664.2" cy="385" r="8" fill="#b5401f" stroke="#fff" stroke-width="2"/>
-<text x="928" y="391" text-anchor="end" font-weight="bold">1.01</text></g>
-<g><title>Dry gravel, Tarmac medium — 0.8573, 0.65–0.92 (inferred)</title>
+<circle cx="661.4" cy="385" r="8" fill="#b5401f" stroke="#fff" stroke-width="2"/>
+<text x="928" y="391" text-anchor="end" font-weight="bold">1.00</text></g>
+<g><title>Dry gravel, Tarmac medium — 0.8491, 0.65–0.92 (inferred)</title>
 <text x="178" y="433">Tarmac medium</text>
 <path d="M558.8 427H638.4" stroke="#92bfcb" stroke-width="10" stroke-linecap="round"/>
-<circle cx="619.9" cy="427" r="8" fill="#b5401f" stroke="#fff" stroke-width="2"/>
-<text x="928" y="433" text-anchor="end" font-weight="bold">0.86</text></g>
+<circle cx="617.5" cy="427" r="8" fill="#b5401f" stroke="#fff" stroke-width="2"/>
+<text x="928" y="433" text-anchor="end" font-weight="bold">0.85</text></g>
 <path d="M30 450H930" stroke="#bccfd7"/>
 <text x="30" y="483" font-weight="bold">Packed snow</text>
 <g><title>Packed snow, Snow — 0.8834, 0.69–0.98 (inferred)</title>

@@ -72,7 +72,7 @@ A reading outside its range is bold.
 | --- | --- | --- | --- |
 | a dry tarmac tyre: deg at its greatest aligning moment over deg at its side peak | **0.45** | 0.29 to 0.41 | proxy: fitted sets of TNO; MF 6.1 and Continental; a road tyre at 48 km/h: Svendenius, Lund 2007, fig 5.4 |
 | a dry tarmac tyre at 4.4 kN: side at 1; 3; 5 deg over 8 deg's | 0.2782; 0.6778; 0.9015 | 0.27 to 0.41; 0.64 to 0.8; 0.85 to 0.93 | proxy: six racing slicks on Avon's drum, 2.9-5.9 kN; a 1963 Corvette and a 1965 Ferrari on track (Stanford's Revs drives) |
-| a dry tarmac tyre at 4.4 kN: mm of aligning arm at 0.5 deg; of greatest moment over side at 8 deg | **24.4**; **12.64** | 29 to 66; 14 to 29 | proxy: racing slicks on Avon's drum, 3.4-4.9 kN |
+| a dry tarmac tyre at 4.4 kN: mm of aligning arm at 0.5 deg; of greatest moment over side at 8 deg | **25.57**; **13.24** | 29 to 66; 14 to 29 | proxy: racing slicks on Avon's drum, 3.4-4.9 kN |
 | a dry tarmac tyre at 4.4 kN leaned 3 deg: side at 7 deg into the lean; away from it over upright | 0.9915; **0.9968** | 0.92 to 1.14; 0.73 to 0.9 | proxy: racing slicks on Avon's drum, 2.9-5.9 kN, where a wide tread leans hardest |
 | a dry tarmac tyre: braking stiffness over the load | 31.89 | 23.8 to 42.8 | proxy: winter and summer road tyres on VTI's trailer, 70 km/h: Svendenius, Lund 2007, table 7.1 |
 | a dry tarmac tyre at 4.8 kN: side left at 5 deg braking at 3/4 of its peak; at 8 deg at half; most braking at 8 deg | 0.7399; 0.856; **0.8173** | 0.66 to 0.78; 0.82 to 0.92; 0.74 to 0.8 | proxy: a road tyre 195/55R16 on a flat belt, 60 km/h: SAE 2020-01-0896 figs 3-5 |
@@ -80,11 +80,11 @@ A reading outside its range is bold.
 | a dry tarmac tyre: braking at slip 0.5 over its peak | 0.8262 | 0.75 to 0.95 | proxy: fitted sets of road tyres 0.75-0.87; racing slicks 0.90-0.95: Harsh & Shyrokau 2019 |
 | a dry tarmac tyre: m rolled to 63 % of its side force at 1 deg | 0.4335 | 0.3 to 0.9 | proxy: a road tyre 205/65R15 on a rig, 2-6 kN, 30-70 km/h: Alcázar Vargas et al., Sensors 2022 |
 | a dry tarmac tyre: % more cornering stiffness for 50 kPa more at 4; 6.3 kN | -12; **-8.005** | -18 to 5.7; -3.3 to 3.6 | inferred: road tyres and a slick, which disagree: Goodyear arXiv 2305.18422 fig 9; op het Veld, Eindhoven 2008; Richardson, Chalmers 2017 |
-| a gravel tyre at walking pace on 25 mm of stones: a locked wheel's side at 20; 30 deg over a rolling one's | **0.3818**; 0.5395 | 0.42 to 0.7; 0.42 to 0.7 | proxy: an all-terrain road tyre: SAE 2010-01-0374 figs 15-16, pea stone |
-| a gravel tyre at walking pace on thin gravel: side at 5; 10 deg over 20 deg's | 0.7268; 0.9293 | 0.68 to 0.8; 0.8 to 0.95 | proxy: a small block tyre on 8 mm of loose gravel over concrete: Sato & Tajiri 2006; an SUV on dry gravel: Acosta, Ilmenau 2020 |
-| a gravel tyre at walking pace on thin gravel: side left braking at slip 0.2 at 5; 10; 20 deg | **0.4621**; **0.6297**; **0.8333** | 0.51 to 0.61; 0.69 to 0.79; 0.91 to 1 | proxy: a small block tyre on 8 mm of loose gravel over concrete: Sato & Tajiri 2006 |
-| a gravel tyre at walking pace on thin gravel: side left driving at slip 0.2 at 5; 10; 20 deg | 0.3731; 0.533; **0.7665** | 0.3 to 0.4; 0.46 to 0.56; 0.63 to 0.73 | proxy: a small block tyre on 8 mm of loose gravel over concrete: Sato & Tajiri 2006 |
-| a gravel tyre on wet gravel at 72 km/h: deg at 90 % of its side peak | 17 | 9 to 22 | measured: a WRC car's rear tyres on a wet stage: Croft-White, Cranfield 2006, figs 4.32-4.33 |
+| a gravel tyre at walking pace on 25 mm of stones: a locked wheel's side at 20; 30 deg over a rolling one's | **0.3817**; 0.5395 | 0.42 to 0.7; 0.42 to 0.7 | proxy: an all-terrain road tyre: SAE 2010-01-0374 figs 15-16, pea stone |
+| a gravel tyre at walking pace on thin gravel: side at 5; 10 deg over 20 deg's | 0.7269; 0.9294 | 0.68 to 0.8; 0.8 to 0.95 | proxy: a small block tyre on 8 mm of loose gravel over concrete: Sato & Tajiri 2006; an SUV on dry gravel: Acosta, Ilmenau 2020 |
+| a gravel tyre at walking pace on thin gravel: side left braking at slip 0.2 at 5; 10; 20 deg | **0.4621**; **0.6296**; **0.8333** | 0.51 to 0.61; 0.69 to 0.79; 0.91 to 1 | proxy: a small block tyre on 8 mm of loose gravel over concrete: Sato & Tajiri 2006 |
+| a gravel tyre at walking pace on thin gravel: side left driving at slip 0.2 at 5; 10; 20 deg | 0.373; 0.533; **0.7665** | 0.3 to 0.4; 0.46 to 0.56; 0.63 to 0.73 | proxy: a small block tyre on 8 mm of loose gravel over concrete: Sato & Tajiri 2006 |
+| a gravel tyre on wet gravel at 72 km/h: deg at 90 % of its side peak | 16.75 | 9 to 22 | measured: a WRC car's rear tyres on a wet stage: Croft-White, Cranfield 2006, figs 4.32-4.33 |
 | a gravel tyre at walking pace on 25 mm of stones: locked over its side peak; over its driving peak | **1.043**; **1.151** | 1.45 to 1.6; 1.25 to 1.47 | proxy: the same tyre, one locked test on pea stone: SAE 2010-01-0374 |
 | a gravel tyre at 6 deg: turning force left braking at 57 % of its side force | 0.8933 | 0.75 to 0.95 | inferred: a military tyre on soft soil: Janosi 1981 in El-Razaz, Leeds 1988, fig 6.40 |
 | a studded tyre on packed snow: braking peak at 6 kN over 2 kN | 0.9522 | 0.95 to 1.05 | proxy: a road winter tyre on VTI's trailer: Svendenius, Lund 2007, table 7.1 |
@@ -121,9 +121,9 @@ A reading outside its range is bold.
 | a dry tarmac tyre's side grip in the wet over the dry | 0.752 | 0.73 to 0.77 | proxy: a GT86's track tyres in its own logs (gt86-replay.md) |
 | a dry tarmac tyre's side grip at 1 kN over 4 kN | 1.127 | 1.06 to 1.14 | proxy: four published road sets (gt86-replay.md) |
 | a dry tarmac tyre's side grip at 280 kPa over 220 | 0.9886 | 0.91 to 1.033 | proxy: fitted sets of TNO; MF 6.1 and Continental for 50 kPa more, which disagree in sign; racing slicks lose 5-9 %: Avon and Hoosier |
-| a gravel tyre's side grip on gravel | 1.007 | 0.97 to 1.01 | inferred: WRC cars' g in slides at 60-160 km/h, Finland 2021 (tyre-evidence.md) |
+| a gravel tyre's side grip on gravel | 0.9979 | 0.97 to 1.01 | inferred: WRC cars' g in slides at 60-160 km/h, Finland 2021 (tyre-evidence.md) |
 | a gravel tyre at 45 deg over its side peak | 1 | 0.96 to 1.06 | inferred: a WRC car at 28-32 deg: Croft-White, Cranfield 2006 |
-| damp gravel's side grip over dry | 0.9905 | 0.92 to 1.03 | proxy: tyres of 1933 towed at 15 deg over a sprinkled gravel road: Moyer, HRB Proc. 13 |
+| damp gravel's side grip over dry | 0.9904 | 0.92 to 1.03 | proxy: tyres of 1933 towed at 15 deg over a sprinkled gravel road: Moyer, HRB Proc. 13 |
 | a studded tyre's side grip on packed snow | 0.8834 | 0.69 to 0.98 | inferred: WRC cars' corners, Sweden 2022-23 and Arctic 2021 (tyre-realism.md) |
 | a studded tyre locked over braking on packed snow | 1 | 0.93 to 1 | proxy: winter tyres on hard packed snow: VTI's trailer; Hjort et al., AVEC'24 |
 | a dry tarmac tyre from 2 to 6 kN: power of the load in its side peak; in its cornering stiffness | 0.8744; 0.6157 | 0.68 to 0.94; 0.45 to 0.91 | proxy: road tyres: Goodyear arXiv 2305.18422 figs 9, 15; fitted sets of MF 6.1, TNO and Continental; Milliken RCVD fig 2.9; racing slicks on Avon's drum, 2.9-5.9 kN |
@@ -132,7 +132,7 @@ A reading outside its range is bold.
 | a dry tarmac tyre locked over its braking peak at 32; 64; 100 km/h | 0.8076; 0.7408; **0.6845** | 0.73 to 0.82; 0.66 to 0.76; 0.59 to 0.67 | proxy: a road tyre 195/55R15 on a trailer, two asphalts: TRL PPR496 figs 6-9 |
 | a dry tarmac tyre locked over its braking peak on wet tarmac at 32; 64; 100 km/h | **0.6898**; **0.5748**; **0.5204** | 0.64 to 0.67; 0.52 to 0.57; 0.49 to 0.52 | proxy: the same under 1 mm of water: TRL PPR496 figs 10-13 |
 | a dry tarmac tyre's braking peak at 50 km/h: damp over dry; damp over wet | 0.8067; **1.1** | 0.7 to 0.85; 1 to 1.06 | proxy: new road tyres: Bachmann, Darmstadt 1998; ASTM STP 793 (Liedl & Köhler, Williams & Evans); SWOV R-73-08 |
-| a gravel tyre at walking pace on 25 mm of stones: side at 5; 10; 20 deg over its peak | 0.5028; 0.7553; 0.945 | 0.4 to 0.6; 0.65 to 0.85; 0.88 to 0.97 | proxy: an all-terrain road tyre on wet gravel and pea stone: SAE 2010-01-0374 fig 15, 0.05 up for a stiffer rally tyre |
+| a gravel tyre at walking pace on 25 mm of stones: side at 5; 10; 20 deg over its peak | 0.5029; 0.7555; 0.9451 | 0.4 to 0.6; 0.65 to 0.85; 0.88 to 0.97 | proxy: an all-terrain road tyre on wet gravel and pea stone: SAE 2010-01-0374 fig 15, 0.05 up for a stiffer rally tyre |
 | a gravel tyre at walking pace on 25 mm of stones: deg at 90 % of its side peak | 16.25 | 12 to 22 | proxy: an all-terrain road tyre on wet gravel and pea stone: SAE 2010-01-0374 fig 15; a WRC tyre from 12: Croft-White, Cranfield 2006 |
 | a gravel tyre at walking pace on 25 mm of stones: cornering stiffness over the load | 6.618 | 2.8 to 7 | proxy: an all-terrain road tyre: SAE 2010-01-0374 fig 15, 7 for a stiffer rally tyre ours |
 | a gravel tyre from 2 to 6 kN: power of the load in its cornering stiffness | 0.616 | 0.47 to 0.81 | inferred: an ATV tyre on 25-50 mm of loose limestone: Krueger, Auburn 2007, fig 3.32 |

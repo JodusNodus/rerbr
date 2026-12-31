@@ -159,6 +159,13 @@ Knowing the tyre, load, surface, temperature and speed makes a comparison much m
 
 ## Recent changes
 
+### Physical 0.1.71
+
+The steering pulls back to straight about 5% harder on every car and surface, as measured tyres ask for. You notice it
+most in the force feedback in medium bends on dry tarmac. The tyre's contact patch is now as short as measured ones,
+and a bent carcass puts the side force further behind its middle. Lap pace and grip on tarmac stay; peak
+side grip on gravel is about 1% lower. [What rests on what](../notes/tyre-catalogue.md)
+
 ### Physical 0.1.70
 
 Turbo engines breathe closer to measured ones between idle and full throttle, and their turbos are as heavy as the one in

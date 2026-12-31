@@ -36,7 +36,7 @@
 pub const BORE_RADIUS_SHARE: f64 = 2.0 / 3.0;
 
 /// The twist's relaxation length over the patch's half length at zero slip: 5/6 (Prakash et al., arXiv 2303.03018, the
-/// decay over 5a/6). About 62 mm at 4 kN; measured 50 mm at 3 kN and 80 mm at 5 kN (van der Jagt's tyre, Rill's
+/// decay over 5a/6). About 50 mm at 4 kN; measured 50 mm at 3 kN and 80 mm at 5 kN (van der Jagt's tyre, Rill's
 /// Fig. 3.47, fig ±10 %).
 pub const RELAXATION_OVER_HALF_LENGTH: f64 = 5.0 / 6.0;
 

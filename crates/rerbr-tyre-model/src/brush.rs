@@ -62,8 +62,14 @@ pub const N_MU_Y: f64 = 0.87;
 /// friction falls with load at 0.72 and 0.39 of the lateral rate (mean 0.55),
 /// so 1 - 0.55 (1 - N_MU_Y) = 0.93.
 pub const N_MU_X: f64 = 0.93;
-/// Load exponent of the pneumatic trail at small slip over the half contact length, t0/a ∝ Fz^M_TRAIL: brush theory's
-/// a/3 holds at one load only; the Magic Formula sets give 0.33 (TNO 205/60R15), 0.30 (Continental 225/50R18) and
+/// The pneumatic trail at small slip over the contact patch's half length, t0/a, at the calibration load. A brush on a
+/// stiff carcass has 1/3; a real carcass bends under the side force, which moves it rearward: 0.46 and 0.49 in Pacejka's
+/// models with one (Tyre and Vehicle Dynamics, Fig. 3.36, eq. 5.175), 0.39, 0.39 and 0.50 in the sets of [`M_TRAIL`] at
+/// half their rated load. Their mean (ours). The bending is the tyre's, so loose ground takes it too (inferred).
+pub const TRAIL_OVER_HALF_LENGTH: f64 = 0.43;
+
+/// Load exponent of the pneumatic trail at small slip over the half contact length, t0/a ∝ Fz^M_TRAIL: one
+/// [`TRAIL_OVER_HALF_LENGTH`] holds at one load only; the Magic Formula sets give 0.33 (TNO 205/60R15), 0.30 (Continental 225/50R18) and
 /// 0.42 (MF 6.1 255/55R20) over 2-6 kN, a from their MF-Swift contact length (Q_RA1, Q_RA2), t0 from QBZ/QCZ/QDZ/QEZ;
 /// with their a ∝ Fz^0.6 the trail grows ∝ Fz^0.93-1.01. The mean (ours).
 pub const M_TRAIL: f64 = 0.35;
@@ -78,9 +84,10 @@ pub fn half_length_at(half_length: f64, fz: f64, fz0: f64) -> f64 {
 }
 
 /// The half length the aligning moment takes at the load `fz`, from the contact patch's half length `half_length` there
-/// and the calibration load `fz0`: the patch's, times (Fz/Fz0)^[`M_TRAIL`], so the trail is a/3 at Fz0.
+/// and the calibration load `fz0`: the one whose third, the trail the brush's formulas give, is the real trail,
+/// [`TRAIL_OVER_HALF_LENGTH`] of the patch's times (Fz/Fz0)^[`M_TRAIL`].
 pub fn trail_half_length(half_length: f64, fz: f64, fz0: f64) -> f64 {
-    half_length * libm::pow(fz / fz0, M_TRAIL)
+    3.0 * TRAIL_OVER_HALF_LENGTH * half_length * libm::pow(fz / fz0, M_TRAIL)
 }
 
 /// The trail's share, and its side, at the rolling speed `vr`, m/s (negative backwards): the side force acts behind the
@@ -274,12 +281,10 @@ pub fn low_mu_stiffness_factor(mu: f64) -> f64 {
     }
 }
 
-/// Camber stiffness over cornering stiffness, C_gamma / C_alpha: 0.05. MF 6.1's example set (255/55R20, 260 kPa) has
-/// K_y,gamma0 = Fz (PKY6 + PKY7 dfz) at 0.047-0.052 of K_y,alpha from 2 to 6.75 kN at 2.0-2.6 bar (1.07 Fz per rad at
-/// 4 kN, 2.6 bar); MF 5.2's truck set 0.061. Pacejka's brush gives eps a/(3R) for a parabolic camber deflection, with
-/// the camber reduction factor eps 0.4-0.7 for car and truck tyres (Romano, Timpone, Bruzelius & Jacobson,
-/// Meccanica 2021, as quoted): 0.031-0.055 at a 0.074 m half patch on a 0.315 m wheel. NGP's sliding model takes
-/// 0.1 of the inclination's sine off the slip.
+/// Camber stiffness over cornering stiffness, C_gamma / C_alpha: 0.05, the middle of three measured car tyres' at 0.4 to
+/// 1 of their rated load: 0.045-0.068 (TNO 205/60R15), 0.048 (MF 6.1's 255/55R20) and 0.034-0.056 (Continental
+/// 225/50R18). A brush whose bed takes the leaning wheel's whole bend has a/(3R), of which these tyres have 0.7 to 1.4 at
+/// their own contact lengths and ours 0.8.
 pub const CAMBER_OVER_CORNERING: f64 = 0.05;
 
 /// The camber's share of the lateral slip velocity, m/s, at the inclination's sine `sin` (NGP's sign: negative with

@@ -113,13 +113,13 @@ The [source rows](../data/physics-outcomes.csv) retain the original reasons and 
 | a dry tarmac tyre's side grip in the wet over the dry | 0.7520 | 0.73–0.77 | 2026-12-28 |
 | a dry tarmac tyre's side grip at 1 kN over 4 kN | 1.1265 | 1.06–1.14 | 2026-12-29 |
 | a dry tarmac tyre's side grip at 280 kPa over 220 | 0.9886 | 0.98–1.02 | 2026-12-17 |
-| a gravel tyre's side grip on gravel | 1.0073 | 0.98–1.03 | 2026-11-08 to 11-13 |
+| a gravel tyre's side grip on gravel | 0.9979 | 0.98–1.03 | 2026-11-08 to 11-13 |
 | a gravel tyre at 45 deg over its side peak | 1.0000 | 0.99–1.001 | 2026-11-08 |
-| a locked gravel wheel's side force at 6 deg over a rolling one's | 0.1316 | 0.1–0.16 | 0.1.20 |
-| damp gravel's side grip over dry | 0.9905 | 0.98–1.02 | 2026-11-09 |
+| a locked gravel wheel's side force at 6 deg over a rolling one's | 0.1310 | 0.1–0.16 | 0.1.20 |
+| damp gravel's side grip over dry | 0.9904 | 0.98–1.02 | 2026-11-09 |
 | a gravel tyre from 10 C over 60 C on gravel | 1.0000 | 0.999–1.001 | 0.1.21 |
 | a soft gravel tyre over a hard one | 1.0000 | 0.999–1.001 | 2026-12-24 |
-| a soft gravel tyre's wear over a hard one's | 1.5220 | 1.45–1.6 | 2026-12-24 |
+| a soft gravel tyre's wear over a hard one's | 1.5232 | 1.45–1.6 | 2026-12-24 |
 | a studded tyre's side grip on packed snow | 0.8834 | 0.86–0.91 | 2026-12-27 |
 | a studded tyre locked over braking on packed snow | 1.0000 | 0.93–1.001 | 2026-11-14 |
 | the share of an NGP file's downforce | 0.5000 | 0.5 | 2026-11-11 |
