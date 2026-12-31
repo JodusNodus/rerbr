@@ -39,10 +39,10 @@ inside a formula or as a fallback where it is used, which the script does not re
 | Rests on | Tyres | Car | Engine | Body hits | Damage | Water | Ground | Wheel feel | All |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | Decision | 6 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 7 |
-| Guess | 19 | 75 | 59 | 1 | 1 | 49 | 1 | 0 | 205 |
+| Guess | 18 | 75 | 59 | 1 | 1 | 49 | 1 | 0 | 204 |
 | Set to match | 14 | 1 | 2 | 1 | 0 | 0 | 1 | 1 | 20 |
-| Inferred | 1 | 3 | 21 | 0 | 0 | 1 | 1 | 0 | 27 |
-| Source | 68 | 37 | 23 | 5 | 0 | 3 | 2 | 0 | 138 |
+| Inferred | 2 | 3 | 21 | 0 | 0 | 1 | 1 | 0 | 28 |
+| Source | 69 | 37 | 23 | 5 | 0 | 3 | 2 | 0 | 139 |
 | The game's | 2 | 13 | 2 | 0 | 15 | 0 | 0 | 0 | 32 |
 | Setting | 9 | 30 | 19 | 38 | 0 | 14 | 2 | 3 | 115 |
 
@@ -56,7 +56,6 @@ inside a formula or as a fallback where it is used, which the script does not re
 | `VOLUME` | 0.3 | 0.15 to 0.8 | per-cylinder throttle cars, part throttle |  | +76 % a 1978 2.0 engine: share of the full torque with 0.2; 0.4; 0.6 of the pedal at 5000 rpm | The runner's volume from the plate to the valve over the cylinder's displacement | runner.rs |
 | `HANDBRAKE_OVER_REAR_SERVICE` | 3.0 | 1.5 to 3.8 | lever pulled, cars stating no handbrake torque |  | -71 % a rear-wheel-drive car that states little on tarmac: yaw after 1 s of handbrake in rad/s | The handbrake's rear-axle torque over the rear service brakes' at a full pedal on the car's own balance, … | defaults.rs |
 | `WET_WEAR_RELIEF` | 0.3 | 0.1 to 0.8 | only on a damp or wet road |  | -64 % rally-tarmac-wet: tread in C and wear in 1/1000 after 30 s at 6 deg | The share of the abrasion a wet road takes away, at wetness 1, a guess | tread.rs |
-| `PATCH_FILL` | 0.65 | 0.67 to 0.95 **evidence: 0.8** | always | steering weight -32 % (gravel) | -32 % a dry tarmac tyre at 4.4 kN: mm of aligning arm at 0.5 deg; of greatest moment over side at 8 deg | The share of the contact pressure balance the patch's tread area takes, `f` in `a0 = fz0 /` | catalogue.rs |
 | `PAD_CURVE` | [(20.0, 0.80), (150.0, 0.90), (250.0, … | 20 to 20; 0.58 to 0.98; 150 to 150; 0.75 to 0.98; 250 to … | always; past 800 °C hardly ever | braking g -4.5 % (gravel) | +35 % a rear-wheel-drive car that states little on tarmac: yaw gained 1 s after braking in a turn in deg/s | The pad's friction against disc temperature, as a share of the spec's `pad_friction`, taken as the maker's … | brakes.rs |
 | `SIGMA_OVER_RADIUS` | 1.5 | 0.9 to 2 | always | pull g -3.3 % (gravel, turbo) | -40 % a dry tarmac tyre: m rolled to 63 % of its side force at 1 deg | The lateral carcass relaxation length over the outer radius, `σ = 1.5 R` | catalogue.rs |
 | `ETA_V_TURBO` | [(1000.0, 0.82), (1500.0, 0.85), … | 0.8 to 1.02 | turbo cars, always | pull g -3.0 % (gravel, turbo) | +33 % a 1993 2.0 turbo engine: s from 5 bar to 90 % of the full torque at 3000 rpm | A turbo's volumetric efficiency on the manifold's density over rpm | engine.rs |
@@ -268,6 +267,7 @@ inside a formula or as a fallback where it is used, which the script does not re
 | `HARD_KX_OVER_KY` | 1.1 * KX_OVER_KY | The hard-surface brush's longitudinal over cornering stiffness, 1.1 times `KX_OVER_KY` | set to match |  | brush.rs |
 | `N_MU_Y` | 0.87 | Load exponent of the lateral peak force from the reference load up, Fy ~ Fz^N_MU_Y | source | arXiv 2305.18422 | brush.rs |
 | `N_MU_X` | 0.93 | Load exponent of the longitudinal peak force | source | MF 6.1 | brush.rs |
+| `TRAIL_OVER_HALF_LENGTH` | 0.43 | The pneumatic trail at small slip over the contact patch's half length, t0/a, at the calibration load | inferred | Tyre and Vehicle Dynamics, Fig. 3.36 | brush.rs |
 | `M_TRAIL` | 0.35 | Load exponent of the pneumatic trail at small slip over the half contact length, t0/a ∝ Fz^M_TRAIL | source | MF 6.1 | brush.rs |
 | `M_HALF_LENGTH` | 0.6 | Load exponent of the contact patch's half length, a ∝ Fz^0.6 | source | MF 6.1 | brush.rs |
 | `V_S`, `STRIBECK_EXP`, `MU_C_OVER_S`, `SPEED_DECAY` | 7.0; 3.0; 0.8; 0.008 | The friction curve against sliding speed | set to match | Control 4, 1998; VSD 39, 2003; Lambourn & Wesley, TRL PPR496 2010; SAE 760029; TRR 621 | brush.rs |
@@ -285,7 +285,7 @@ inside a formula or as a fallback where it is used, which the script does not re
 | `WET_KEPT` | 0.05 | Wet friction kept at total hydroplaning | source | Horne & Dreher, NASA TN D-2056, 1963 | brush.rs |
 | `WET_COULOMB_LOSS` | 0.25 | The Coulomb level's loss on a wet surface at fast sliding, times the wetness W | set to match | Lambourn & Wesley, TRL PPR496 2010; ASTM E274 | brush.rs |
 | `LOW_MU_KNEE`, `LOW_MU_EXPONENT` | 0.55; 1.0 | Slip stiffness on low-friction hard surfaces | source | Lund 2007, Table 7.1; SAE 2010-01-0374 | brush.rs |
-| `CAMBER_OVER_CORNERING` | 0.05 | Camber stiffness over cornering stiffness, C_gamma / C_alpha | source | MF 6.1; MF 5.2; Bruzelius & Jacobson, Meccanica 2021 | brush.rs |
+| `CAMBER_OVER_CORNERING` | 0.05 | Camber stiffness over cornering stiffness, C_gamma / C_alpha | source | MF 6.1 | brush.rs |
 | `THIN_FILM_LOSS` | 0.0037 | The wet peak's loss with speed on a thin film, per m/s over `THIN_FILM_FROM` at W = 1 | decision | Räder, 1986; Rallye Deutschland 2017; Beautru 2012 | brush.rs |
 | `THIN_FILM_FROM` | 60.0 / 3.6 | The speed the thin-film loss starts from, m/s | source | Reimpell & Sponagel 1986 | brush.rs |
 | `THIN_FILM_BY_FILM` | [(0.0, 0.0), (0.2, 0.0014), (0.5, 0.0058), (0.7, 0.0074), … | The thin-film loss of Reimpell & Sponagel 1986 per m/s over 60 km/h against the film, mm | source | Reimpell & Sponagel 1986 | brush.rs |
@@ -299,6 +299,7 @@ inside a formula or as a fallback where it is used, which the script does not re
 | `PDX3` | 0.94173 | MF 6.1 example, `PDX3` | source | MF 6.1 | camber.rs |
 | `LOAD_EXPONENT` | 0.8 | Rated-load exponent on the annulus volume | source | etrto-2015-malinverni-standardisation | catalogue.rs |
 | `VERTICAL_OVER_LOAD_PER_HEIGHT` | 4.3 | Vertical stiffness times sidewall height over the rated load | source | MF 6.1 | catalogue.rs |
+| `PATCH_FILL` | 0.8 | The share of the contact pressure balance the patch's tread area takes, `f` in `a0 = fz0 /` | source | Pacejka Table 9.3; tno-205-60r15; continental-225-50r18 | catalogue.rs |
 | `FLANGE` | 0.0175 | The height of a rim's flange over its bead seat, m | source | gent-walter-2006 | flat.rs |
 | `CRUSHED_LAYER` | 0.0275 | The thickness of the crushed layer under the flange, m | source | kth-2015-rallycross-jump-simulation | flat.rs |
 | `ROLLING_LOSS` | 0.02 | The rolling radius a tyre loses with all its air | source | IOP Conf. Ser. 252, 2017 | flat.rs |

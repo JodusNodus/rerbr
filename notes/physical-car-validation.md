@@ -41,7 +41,7 @@ Hsu & Gerdes (affine trail); ISO 4138 (steady circle), ISO 7401 (step steer). Th
 | W3 | Plane stepped up 30 mm | | rises 0.0300 m, peak 10.6 kN | loads back to 1 % |
 | T1 | Lateral force vs slip: Pacejka's brush cubic from the tyre's own `C`, peak | | within 2.1 % of the peak | matches |
 | T2 | Load exponents: `C ~ Fz^m` (0.47-0.69 published), peak force (0.87) | | 0.61, 0.86 | matches |
-| T3 | Pneumatic trail at small slip `a/3`, `a = sqrt(2 R delta)`; zero when sliding | 0.0163/0.0230/0.0282 m | 0.0187/0.0239/0.0276 m | matches within 15 % (2 kN is +15 %) |
+| T3 | Pneumatic trail at small slip: grows with load as measured tyres' (exponent 0.90-1.05); zero when sliding. Its size is a locked outcome's | 0.90-1.05 | 0.95 | matches |
 | T4 | Longitudinal cubic; combined slip: force along the slip vector, friction ellipse | 1.0 | 0.96-0.98 | matches |
 | H1 | Steady circle (ISO 4138 style), understeer gradient `K` from the bicycle at the tyre's loaded curves | 0.51 deg/g | 1.02-1.03 deg/g (unchanged by the geometry) | **+0.5 deg/g** (inside the 0.75 tolerance; see below) |
 | H2 | Step steer (ISO 7401 style) yaw-rate shape against the linear bicycle | | within 12 % of steady | matches |
@@ -616,7 +616,8 @@ carcass's spring and damper. Same stiffnesses, friction law and half length; non
   4 deg, nothing from 9 deg, so the peak grip stays. Tried on the Golf (`v_left + turn a / 3`, flat tarmac, circles of
   3.7-19 m, limit ramps, a handbrake turn): radius within 0.05 m, 0.004 g, body slip 0.3 deg, rim torque 0.4 N m, the
   handbrake turn 0.8 deg of 160. Doubled, about twice that.
-- **Approximate**: the bore torque within 10 % on the spot, 30 % on bends; camber 0.4-0.7 of a full bend's.
+- **Approximate**: the bore torque within 10 % on the spot, 40 % on bends; camber 0.8 of a full bend's, where three measured car
+  tyres have 0.7-1.4.
 - **Open**: a locked wheel's held force turns up to 9 deg to the stiffer axis under 0.08 m/s (`V_MIN`).
 
 ## Hits against fine steps (`physics/multibody-more`, 2026-12-28)

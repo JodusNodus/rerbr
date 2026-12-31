@@ -32,6 +32,9 @@ The packs' springs are 10-36 % off their makers' base sheets either way, inside 
   "Studded tyres on snow"). They stood under the lower quartile in corners.
 - The force feedback's own road texture (ISO 8608) is gone: Physical's wheels ride NGP's bumps since 0.1.48, so it counted the
   ground twice, an IRI of 13 by itself on gravel where a graded to used road has 4 to 8 (`docs/force-feedback.md`).
+- The contact patch was a fifth too long and its trail a third of it, a stiff carcass's: eleven measured tyres have 0.67-0.95 of
+  the geometric length (`PATCH_FILL` 0.65, now 0.8), and measured trails are 0.39-0.50 of the half patch
+  (`TRAIL_OVER_HALF_LENGTH` 0.43). Together the aligning moment is 5 % up, the arm at 0.5 deg 24.4 to 25.6 mm (slicks 29-66).
 - Our cars (rerbr-cars, their `sources.md`): the 205 T16 stands on Peugeot's 1984 sheet (camber, toe, caster, bump steer,
   pressures), the Saxo's differential has Citroën's ramps (no lock on the overrun but the preload), the Golf's dampers are
   Bilstein's rated ones.
@@ -77,7 +80,6 @@ first. "Tried" is the change on Physical 0.1.69 in the [guesses' runs](physics-n
 
 | Number | Ours | Evidence | For it | Against it | Tried |
 | --- | --- | --- | --- | --- | --- |
-| `PATCH_FILL`, how much of its geometric length the contact patch has | 0.65 | about 0.8 | All eleven tyres held are shorter: a 205/60R15 60 mm half length at 4 kN and 2.2 bar, ours 80 (Pacejka eq. 9.207) | The aligning arm is a third of it and is already under the slicks' 29-66 mm; it would need a trail of its own. The GT86's gentle turns fit worse (yaw error 10.2 to 11.0 %) | Steering 18 % lighter; aligning arm at 0.5° 24.4 to 19.8 mm; no time |
 | `V_IM_SINGLE`, a single throttle's manifold over the displacement | 0.8 | 1.3-2.5, 2.1 | A GT86's logged pressure; a 2.8 V6 | One car at 20 Hz with an unknown lag; a small old manifold may be near 1 | Lift-off yaw 1-2 % less |
 | `START_RPM`; `START_RIM`, `START_BODY`: launch revs, and where that mode ends | 0.6; 0.5, 1 m/s | 0.78; 2.8 m/s | 1,722 WRC starts at 0.72-0.79 of the top revs; two Fabia R5 manuals end it a second after 10 km/h | An earlier trial won 0.02 s to 100 km/h; the cabin's sound reads both | Peak pull 3-4 % off, near the noise |
 | `DOWNSHIFT_OF_PEAK`, automatic gears | 0.6 | 0.9 | 2016 Polo R WRC: 4600 rpm in the median of 5,000, torque peak at 5000 | Works drivers, mostly braking; more shifts for a player | No effect without automatic gears |
