@@ -1,5 +1,5 @@
-//! AC point-to-point course to an exported BTB stage. Mesh files use AC's Direct3D axes;
-//! physics/driveline files use `(x,z,y)`, matching the BTB loader's axis swap.
+//! AC point-to-point course to an exported BTB stage. Mesh files are in BTB's left-handed Direct3D axes, AC's
+//! `(x,y,-z)`; physics/driveline files are `(x,z,y)` of those ([`ai::world`]), matching the BTB loader's axis swap.
 use crate::assetto::{ai, csp, kn5, material, multilayer, trees};
 use kn5::Matrix;
 use rbr_btb::scene::Grass;
@@ -49,7 +49,8 @@ pub struct Input {
 }
 
 /// The latitude and longitude of an Assetto Corsa track's `geotags` (`["37° 54′ 12″ N", "13° 49′ 52″ E"]`, or plain
-/// signed degrees), as CSP places its sun; `None` where they are empty or not coordinates (`["lat", "lon"]`).
+/// signed degrees), as CSP places its sun; `None` where they are empty or not coordinates (`["lat", "lon"]`). A track
+/// that has them wrong keeps them, as in CSP (Pico Veleta at 7 N).
 fn place(geotags: &serde_json::Value) -> Option<[f64; 2]> {
     let degrees = |tag: &serde_json::Value| {
         let text = tag.as_str().map_or_else(|| tag.as_f64().map(|n| n.to_string()), |s| Some(s.to_owned()))?;
@@ -469,12 +470,13 @@ type DrawKey = ((i64, i64), usize, u32, u32, bool, u8);
 /// A tile's bake as a DDS file, and the builder drawn with it.
 type Tile = (Vec<u8>, Builder);
 
-/// Metres a baked texel of world-space multilayer ground covers at `distance` metres from the driveline.
+/// Metres a baked texel of world-space multilayer ground covers at `distance` metres from the driveline. The screen
+/// resolves 1.5 cm at 15 m: at `0.04 + 0.008 * distance` the verges there were a flat pastel.
 fn texel_metres(distance: f64) -> f64 {
     0.03 + 0.003 * distance.max(0.)
 }
 
-/// The tile textures of the builders whose material is world-space multilayer (`multilayer::bake_tile`), as DXT1
+/// The tile textures of the builders whose material is world-space multilayer (`multilayer::bake_tile`), as BC7
 /// files with the meshes drawn with them, baked on every core; `None` for the others, the materials the renderer sums per
 /// pixel (`drawn_per_pixel`, [`materials::Layers`]), a tile that does not fit and a tile whose material bake is already
 /// as fine.

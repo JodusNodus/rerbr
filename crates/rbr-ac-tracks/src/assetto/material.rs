@@ -18,7 +18,7 @@ pub struct Surfaces {
 
 /// AC's `FRICTION` of clean racing asphalt, which RBR's grippiest tarmac (37) stands for.
 const ASPHALT: f64 = 0.98;
-/// RBR's dry surfaces by class with NGP 7.4.778's static friction (`rbr-tyre-lab` `materials`, 2026-11-12).
+/// RBR's dry surfaces by class with NGP 7.4.778's static friction (`rbr_formats::world_tables`).
 const TARMAC: [(u8, f64); 9] = [
     (37, 1.3),
     (65, 1.275),
@@ -511,7 +511,7 @@ const LIGHT_GAMMA: f32 = 2.2;
 const LIGHT_RANGE: (f32, f32) = (0.05, 2.0);
 /// The highest `(ksAmbient, ksDiffuse)` reference of the installed tracks drawn as AC draws them: St Jean - St
 /// Laurent's ambient 0.65 (its 0.65/0.34, Sa Calobra's 0.62/0.30, the same author's dark textures under high `ks`) and
-/// Gabiria's and the Nordschleife's diffuse 0.35 (40 stages, 2026-11-20). AC lights `ks` absolutely, so a track whose
+/// Gabiria's and the Nordschleife's diffuse 0.35 (of 40 stages). AC lights `ks` absolutely, so a track whose
 /// reference is higher (Prunières-Embrun's 1.6/1.2: its terrain 0.03 of display white before the light) is lit that
 /// much brighter overall: its factors and range take `(reference / most)^LIGHT_GAMMA`, 7.2/15 there, about what Sa
 /// Calobra's terrain gives (8/21). Below it the reference stays the track's own.
@@ -620,8 +620,8 @@ pub fn sheen(mat: &Material) -> Option<[f32; 2]> {
 }
 
 /// How much of the physical sheen AC's roads take: their textures are dark (diffuse alone 7 to 20 of 255 at Sa
-/// Calobra), so at full strength the sky's reflection read as a wet or icy road; 0.1 matched AC's own renders
-/// (`notes/assetto.md`, 2026-11-19).
+/// Calobra), so at full strength the sky's reflection read as a wet or icy road. At 0.1 Sa Calobra's road at 06:45, the
+/// sun on the horizon, is 65 and 55 of 255 in two views against 59 in AC's own renders; at 0.5 it is 106 and 73.
 const SHEEN_STRENGTH: f32 = 0.1;
 
 /// The sheen roughness of a road without a usable `ksSpecularEXP`.

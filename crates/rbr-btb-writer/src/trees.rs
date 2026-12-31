@@ -34,7 +34,9 @@ impl CardStyle {
 pub const SUPERSAMPLE: u32 = 2;
 
 /// The least and most metres from a tree within which it is drawn as its whole mesh, the cards beyond: the range at
-/// which its card is as fine as the screen ([`card_range`]) within these. Full models are 3 to 10 k triangles a tree.
+/// which its card is as fine as the screen ([`card_range`]) within these. The least because a card is flat at an angle
+/// however fine it is; the most for the triangles, 3 to 10 k a tree: along Roure's road up to 0.95 M stand within 100 m,
+/// 1.9 M within 150 m. No frame time was measured.
 pub const TREE_MODEL_RANGE: (f64, f64) = (40., 100.);
 
 /// The distance from which a tree's card, `view` texels across its width, is no coarser than the screen: 1080 pixels over

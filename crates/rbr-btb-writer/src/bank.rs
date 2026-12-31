@@ -1,5 +1,6 @@
 //! A stage's `Textures.zip`: files stored once however often they are put, named in the order they arrive. Deflated:
-//! block-compressed DDS still shrinks to about half (flat and padded levels, repeated blocks).
+//! block-compressed DDS still shrinks to about half (flat and padded levels, repeated blocks). For 745 MB that costs 9 s
+//! of one core at import and 1.6 s at load, spread over the parallel texture reads.
 use std::collections::{hash_map::DefaultHasher, BTreeMap};
 use std::hash::{Hash, Hasher};
 use std::io::Write;

@@ -1,4 +1,5 @@
-//! What CSP's `extension/*.ini` files do to a track's meshes: hide them. Only unconditional changes are applied.
+//! What CSP's `extension/*.ini` files do to a track that a stage can take: the meshes they hide (unconditional changes
+//! only) and the grass they grow.
 use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 
