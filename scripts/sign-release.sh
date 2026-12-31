@@ -25,6 +25,10 @@ fi
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 gh release download "$tag" --repo "$repo" --pattern "$windows" --pattern "$linux" --dir "$tmp"
+# gh is content when one of the two is there.
+for name in "$windows" "$linux"; do
+    [[ -f $tmp/$name ]] || { echo "sign-release.sh: $tag has no $name" >&2; exit 1; }
+done
 
 # entry NAME: the file's name, size and SHA-256 as JSON.
 entry() {
@@ -33,10 +37,7 @@ entry() {
     sha256=$(sha256sum "$tmp/$1" | cut -d ' ' -f 1)
     printf '{"name": "%s", "size": %s, "sha256": "%s"}' "$1" "$size" "$sha256"
 }
-# Assigned first: a missing file ends the script here, not inside printf's arguments.
-windows_entry=$(entry "$windows")
-linux_entry=$(entry "$linux")
-printf '{"version": "%s", "windows": %s, "linux-x86_64": %s}\n' "$version" "$windows_entry" "$linux_entry" \
+printf '{"version": "%s", "windows": %s, "linux-x86_64": %s}\n' "$version" "$(entry "$windows")" "$(entry "$linux")" \
     >"$tmp/list.json"
 openssl pkeyutl -sign -rawin -inkey "$key" -in "$tmp/list.json" -out "$tmp/signature"
 mkdir -p "$dist"
