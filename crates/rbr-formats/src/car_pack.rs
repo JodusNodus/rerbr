@@ -245,8 +245,8 @@ pub fn encrypted(bytes: &[u8]) -> bool {
 }
 
 /// A car the launcher resolved: `--car-pack DIR --car-model PATH [--car-bank PATH] [--car-key KEY]` or
-/// `--car-spec FILE --car-model PATH [--car-bank PATH] [--car-key KEY]` (a car spec in place of the pack;
-/// `notes/car-model.md` step 3), parsed and checked once here and shared by the viewer, `rbr-standalone` and
+/// `--car-spec FILE --car-model PATH [--car-bank PATH] [--car-key KEY]` (a car spec in place of the pack,
+/// `notes/car-model.md`), parsed and checked once here and shared by the viewer, `rbr-standalone` and
 /// `rbr-sound` (each binary forwards its unknown flags here and calls [`Flags::check`]).
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct Flags {

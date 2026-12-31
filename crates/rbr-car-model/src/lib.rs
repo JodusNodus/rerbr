@@ -1,6 +1,7 @@
-//! The car model writer our cars' models are made with (in rerbr-cars, `notes/car-model.md`): pieces
-//! of a mesh with their materials, written over a template car's model and ini (`Cars/<name>/<name>.sgc`, `.ini`,
-//! `_shaders.ini`). The template keeps its collision hulls, helper nodes, points, cameras and shader settings.
+//! The car model writer our cars' models are made with (in rerbr-cars; what a model holds: `docs/cars.md` "The
+//! model"): pieces of a mesh with their materials, written over a template car's model and ini
+//! (`Cars/<name>/<name>.sgc`, `.ini`, `_shaders.ini`). The template keeps its collision hulls, helper nodes,
+//! points, cameras and shader settings.
 use rbr_formats::le::{cstr_at, f32_at};
 use rbr_formats::sgc;
 use std::collections::{BTreeMap, BTreeSet};
