@@ -20,6 +20,7 @@ REALITY = "notes/physical-realism.md"
 NUMBERS = "notes/physics-numbers.md"
 CHART = "docs/images/tyre-grip.svg"
 TYPES = "data/tyres"
+SOURCES = "data/tyres/SOURCES.md"
 OUTCOMES = "data/physics-outcomes.csv"
 RANGES = "data/tyre-ranges.csv"
 GUESSES = "data/physics-guesses.csv"
@@ -275,10 +276,10 @@ def unsaid():
     def keys(value, key):
         return {k for name, v in value.items() for k in keys(v, name)} if isinstance(value, dict) else {key}
 
-    said = read(f"{TYPES}/SOURCES.md")
+    said = read(SOURCES)
     stated = set().union(*(keys(json.loads(read(f"{TYPES}/{f.name}")), "") for f in (ROOT / TYPES).glob("*.json")))
     for key in sorted(key for key in stated if not re.search(rf"\b{key}\b", said)):
-        yield f"{TYPES}/SOURCES.md does not say what the types' `{key}` rests on"
+        yield f"{SOURCES} does not say what the types' `{key}` rests on"
 
 
 def unexplained(ref):
@@ -307,10 +308,10 @@ def unexplained(ref):
                 if new != old and comment == before and basis(comment) != "setting" and not follows(new):
                     yield (f"{path}:{line}: {key[0]} went from {old} to {new} and its comment is the old one: say what the new "
                            "value rests on (docs/development.md, Working on the physics)")
-        elif path.endswith(".json") and f"{TYPES}/SOURCES.md" not in files:
+        elif path.endswith(".json") and SOURCES not in files:
             was, now = leaves(json.loads(git("show", f"{ref}:{path}"))), leaves(json.loads(read(path)))
             if moved := [key for key in now if key in was and now[key] != was[key]]:
-                yield f"{path}: {', '.join(moved)} changed and {TYPES}/SOURCES.md did not: say there what the new value rests on"
+                yield f"{path}: {', '.join(moved)} changed and {SOURCES} did not: say there what the new value rests on"
 
 
 def since(ref):
@@ -410,7 +411,7 @@ def review():
         yield f"Review {GUIDE} and describe the current PHYSICAL_VERSION under Recent changes"
 
     # The handbook uses ordinary relative links and unique, plain heading fragments.
-    for page in [GUIDE, "docs/tyre-model.md", "docs/physical-reference.md", REGISTER, REALITY, NUMBERS]:
+    for page in [GUIDE, "docs/force-feedback.md", "docs/physical-reference.md", REGISTER, REALITY, NUMBERS]:
         for link in re.findall(r"\]\(([^)]+)\)", read(page)):
             if link.startswith(("https://", "http://")):
                 continue

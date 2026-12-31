@@ -26,7 +26,7 @@ class PhysicsDocs(unittest.TestCase):
         self.assertTrue(any("PHYSICAL_VERSION" in error for error in self.errors_with(docs.GUIDE, stale)))
 
     def test_broken_fragment_is_caught_even_when_the_file_exists(self):
-        broken = docs.read(docs.GUIDE) + "\n[braking](tyre-model.md#missing-braking-section)\n"
+        broken = docs.read(docs.GUIDE) + "\n[braking](force-feedback.md#missing-braking-section)\n"
         self.assertTrue(any("missing-braking-section" in error for error in self.errors_with(docs.GUIDE, broken)))
 
     def test_new_limit_with_commas_in_its_reason_requires_a_register_update(self):
