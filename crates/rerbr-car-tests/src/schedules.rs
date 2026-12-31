@@ -157,7 +157,7 @@ pub enum StraightMode {
     FlatOut,
     /// Brake declutched from `kmh`: full pedal (`Locked`) or threshold at slip `k`.
     Brake { kmh: f64, threshold: Option<f32> },
-    /// Coast declutched from `kmh` to 10 km/h or the pad's edge.
+    /// Coast out of gear, as real coast-downs do, from `kmh` to 10 km/h or the pad's edge.
     Coast { kmh: f64 },
 }
 
@@ -413,6 +413,10 @@ impl Straight {
                     };
                 } else {
                     clutch = 1.0;
+                    if drive.gear > 0 && can_shift {
+                        flags = 0x02;
+                        self.shifted_step = step;
+                    }
                 }
             }
         }

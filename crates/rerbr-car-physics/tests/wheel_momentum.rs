@@ -176,12 +176,13 @@ fn stopping_a_free_rear_wheel_heats_the_disc_by_its_kinetic_energy() {
         let energy = 0.5 * car.corner(2).wheel_inertia * spin * spin;
         assert!(energy > 0.5);
         let mut expected = car.corner(2).disc;
-        expected.step(DT, energy / DT, 1., car.pose().speed(), 20.);
         let pedal = CarControl { brake, ..Default::default() };
         car.step(DT, &pedal, &mut Empty);
         assert_eq!(car.wheels()[2].spin, 0.);
         let work = car.brake_work().unwrap()[2];
-        assert!((work - energy).abs() < 1e-4, "{brake}: {work} J vs {energy} J");
+        // All of it but the bearings' part, their drag beside the brake's hundreds of N m.
+        assert!((0.0..0.01 * energy).contains(&(energy - work)), "{brake}: {work} J vs {energy} J");
+        expected.step(DT, work / DT, 1., car.pose().speed(), 20.);
         assert!((car.corner(2).disc.temp - expected.temp).abs() < 1e-5);
         car.step(DT, &pedal, &mut Empty);
         assert_eq!(car.brake_work().unwrap()[2], 0.);

@@ -13,6 +13,7 @@ use crate::common;
 use crate::validation_support;
 
 use glam::{DMat3, DQuat, DVec3};
+use rbr_car_spec::Layout;
 use rerbr_car_contract::worlds::{Empty, Flat};
 use rerbr_car_contract::{Bump, CarControl, CarPhysics, GroundHit, Patch, SurfaceRead, WorldQuery};
 use rerbr_car_physics::support::{placed_pose, FlatPlane};
@@ -261,6 +262,18 @@ fn cars() -> Vec<(&'static str, rbr_car_spec::car::Car)> {
     cars
 }
 
+/// The power wheel `i` drags away in neutral, turning at `spin`, W.
+fn dragged(spec: &rbr_car_spec::car::Car, i: usize, spin: f64) -> f64 {
+    let driven = match spec.driveline.layout {
+        Some(Layout::Fwd) => i < 2,
+        Some(Layout::Rwd) => i > 1,
+        _ => true,
+    };
+    let [still, rising] = defaults::FINAL_DRIVE_DRAG.map(f64::from);
+    let axle = if driven { 0.5 * (still + rising * spin.abs()) } else { 0.0 };
+    (f64::from(defaults::WHEEL_DRAG) + axle) * spin.abs()
+}
+
 #[test]
 fn a_drive_adds_up() {
     for (name, spec) in cars() {
@@ -294,7 +307,8 @@ fn a_drive_adds_up() {
                     .map(|i| f64::from(loads[i].strut + struts[i].rollbar) * (now.travels[i] - last.travels[i]))
                     .sum();
                 let braked: f64 = car.brake_work().expect("measured").iter().map(|w| f64::from(*w)).sum();
-                work += (road.2 + wind.2) * dt - pushed - braked;
+                let dragged: f64 = (0..4).map(|i| dragged(&spec, i, f64::from(car.wheels()[i].spin)) * dt).sum();
+                work += (road.2 + wind.2) * dt - pushed - braked - dragged;
                 through += (road.2 * dt).abs() + pushed.abs() + braked;
                 let gained = [
                     (now.momentum() - start.momentum(), force),

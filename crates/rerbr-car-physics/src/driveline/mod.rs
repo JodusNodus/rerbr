@@ -35,6 +35,15 @@ use rbr_car_spec::car::{Car as SpecCar, Engine, IdleControl};
 use rbr_car_spec::parts::DiffKind;
 use rbr_car_spec::Layout;
 
+/// What turning parts drag with when no torque goes through them, N m at rest and per rad/s: the gearbox at its input, a
+/// final drive at its wheels' speed, and a wheel's bearings and pads.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Drag {
+    pub gearbox: [f32; 2],
+    pub final_drive: [f32; 2],
+    pub wheel: f32,
+}
+
 /// The built driveline parameters.
 #[derive(Clone, Debug)]
 pub struct Driveline {
@@ -60,7 +69,9 @@ pub struct Driveline {
     /// centre lock from there, and real rally cars with a hydraulic handbrake free the rear axle for a handbrake
     /// turn (G: no cited source); `None`: never).
     pub centre_release: Option<f32>,
+    /// The share of the engine's most torque that reaches the road, `drag` taken off.
     pub efficiency: f32,
+    pub drag: Drag,
     pub clutch_capacity: f32,
     /// The shift's phases, `[up, down]` (a shift out of neutral takes the up phases).
     pub shifts: [ShiftPhases; 2],
@@ -286,6 +297,11 @@ impl Driveline {
                     Some(e) => e,
                     None => default,
                 }
+            },
+            drag: Drag {
+                gearbox: defaults::GEARBOX_DRAG,
+                final_drive: defaults::FINAL_DRIVE_DRAG,
+                wheel: defaults::WHEEL_DRAG,
             },
             clutch_capacity: spec
                 .driveline

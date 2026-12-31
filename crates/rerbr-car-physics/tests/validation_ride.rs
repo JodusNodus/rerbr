@@ -109,6 +109,8 @@ fn free_vibration(mut car: rerbr_car_physics::Car, seconds: f32, dt: f32) -> Vec
     rest(&mut stock, 3.0);
     let mut pose = placed_pose(&car);
     pose.position[2] = stock.pose().position[2];
+    // Rolling, so that what drags on the wheels is a constant: at rest it holds them, and the body pitches against the road.
+    pose.velocity = pose.forward().map(|f| 2.0 * f);
     car.place(pose);
     settle_steps(&mut car, dt, 1.0, &mut FlatPlane);
     let m = car.body().mass;

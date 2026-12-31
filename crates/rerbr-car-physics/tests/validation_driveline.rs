@@ -5,8 +5,8 @@
 //!
 //! It checks the mechanics: ratios, splits, which side each lock pushes, what sticks and what slips, the clutch's reaction on
 //! the crank. It cannot check the clutch's and locks' sizes, which both share. It fails with the centre's split swapped,
-//! the overrun's loss left out, a lock's share doubled or its ramps swapped, the centre lock held under the handbrake, or a
-//! linear viscous law.
+//! the overrun's loss or the drag without torque left out, a lock's share doubled or its ramps swapped, the centre lock
+//! held under the handbrake, or a linear viscous law.
 
 use crate::common;
 
@@ -198,6 +198,7 @@ fn compare(d: &Driveline, drive: &Drive, gone: Option<usize>) -> Outcome {
     m.place(d, drive.crank, drive.wheels);
     let (mut carrier, mut out) = ([0.0; 2], Outcome::default());
     let last = f64::from(d.final_drive);
+    let drives = [d.layout != Layout::Rwd, d.layout != Layout::Fwd];
     // A light shaft hanging free takes a softer grip to hold still.
     let (stiff, grip) = if gone.is_some() { (6e3, 200.0) } else { (2e4, 4e3) };
     for step in 0..(drive.seconds / DT) as usize {
@@ -230,9 +231,19 @@ fn compare(d: &Driveline, drive: &Drive, gone: Option<usize>) -> Outcome {
             let clutch = rubs(s[CRANK] - s[INPUT], f64::from(d.clutch_capacity) * now.clutch, grip);
             torque[CRANK] = engine_torque(now.throttle, s[CRANK]) - clutch;
             torque[INPUT] = clutch;
-            // The gears' loss rubs against their turning, by the torque through them on the side it comes from.
+            // The gears' loss rubs against their turning, by the torque through them on the side it comes from, and each
+            // part's oil and bearings against its own. The stated loss is all of it at the engine's most torque.
+            let drag = |[still, rising]: [f32; 2], s: f64| f64::from(still) + f64::from(rising) * s.abs();
+            let gearbox = drag(d.drag.gearbox, s[INPUT]);
+            let axles = [0, 1].map(|k| if drives[k] { drag(d.drag.final_drive, s[CAGE + k]) } else { 0.0 });
+            torque[INPUT] -= rubs(s[INPUT], gearbox, stiff);
+            for k in 0..2 {
+                torque[CAGE + k] = -rubs(s[CAGE + k], axles[k], stiff);
+            }
             let through = clutch * ratio / last;
-            let e = f64::from(d.efficiency);
+            let driven = (0..4).filter(|i| drives[i / 2] && gone != Some(*i)).count() as f64;
+            let idle = gearbox * ratio.abs() + axles[0] + axles[1] + driven * f64::from(d.drag.wheel);
+            let e = f64::from(d.efficiency) + idle / (f64::from(d.peak_torque) * ratio.abs());
             let lost = if through * s[CENTRE] >= 0.0 { 1.0 - e } else { 1.0 / e - 1.0 };
             torque[CENTRE] = -(through * lost).abs() * (s[CENTRE] / 0.05).tanh();
             if d.layout == Layout::Awd && !released {
@@ -247,7 +258,8 @@ fn compare(d: &Driveline, drive: &Drive, gone: Option<usize>) -> Outcome {
             }
             for i in 0..4 {
                 let hand = if i > 1 { 0.5 * now.hand * HANDBRAKE } else { 0.0 };
-                torque[WHEEL + i] = -now.road[i] - rubs(s[WHEEL + i], (now.brake * BRAKES[i]).max(hand), 2e4);
+                let held = (now.brake * BRAKES[i]).max(hand) + f64::from(d.drag.wheel);
+                torque[WHEEL + i] = -now.road[i] - rubs(s[WHEEL + i], held, 2e4);
             }
             let dot = |row: &[f64; BODIES]| row.iter().zip(&torque).map(|(a, t)| a * t).sum::<f64>();
             carrier = [0, 1].map(|k| dot(&m.cage[k]));

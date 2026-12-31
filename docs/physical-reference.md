@@ -364,8 +364,10 @@ What can hold, holds rigidly. There are no springy shafts.
 
 - **Clutch.** Capacity from the core, else 1.6 × the peak torque, by the pedal's
   [bite curve](../crates/rerbr-car-physics/src/driveline/clutch.rs): none until 55 % released, full at 85 %.
-- **Loss.** A share of the torque, on the side the power comes from. Without torque there is none: oil and bearings
-  that drag in neutral are missing.
+- **Loss.** Two parts. [Oil, bearings, seals and rubbing pads](../crates/rerbr-car-physics/src/defaults.rs) drag on what
+  turns whatever the torque: each wheel, each final drive with its wheels' speed, and in gear the gearbox. That slows a car
+  out of gear and holds a standing one against a light push. The rest is a share of the torque, on the side the power comes
+  from. The loss a car states is both together at the engine's most torque.
 - **Centre.** The gearbox turns at the axles' speeds weighted by their share of the torque. The handbrake opens it where the core
   says so.
 - **[Differentials](../crates/rerbr-car-physics/src/driveline/diff.rs)**: open; locked; plate or helical, the larger of
