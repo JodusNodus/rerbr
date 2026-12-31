@@ -61,7 +61,6 @@ fn t2_load_sensitivity() {
 /// measured tyres' by the locked outcomes.
 #[test]
 fn t3_pneumatic_trail() {
-    let tyre = rerbr_car_physics::default_tyres().into_iter().next().unwrap();
     let mut trails = Vec::new();
     for fz in [2000.0f32, 4000.0, 6000.0] {
         let (_, fy, mz) = tyre_steady(V, fz, 0.25f32.to_radians(), 0.0);
