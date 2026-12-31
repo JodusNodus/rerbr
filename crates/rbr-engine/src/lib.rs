@@ -47,6 +47,8 @@ pub struct Params {
     /// The bore (m) of a cable-operated butterfly on each cylinder's own runner, on a naturally aspirated engine. It takes
     /// precedence over the class's layout and the inlet estimate.
     pub runner_throttle_bore: Option<f64>,
+    /// The bore (m) of one motor-driven butterfly before a common plenum. It takes precedence as the runners' does.
+    pub electronic_throttle_bore: Option<f64>,
     /// `TorqueCut_NGP`: the share of torque NGP keeps during the control unit's shift cooldown.
     pub torque_cut: f32,
     /// What the crank accelerates in neutral (`EngineInertia` + `GearBoxInertiaIn`), kg·m².
@@ -66,6 +68,10 @@ pub struct Car {
     pub year: Option<u32>,
     /// What holds its idle, where the car's own data say; else [`class::classify`]'s rule.
     pub idle: Option<class::Idle>,
+    /// Its cylinders, geometric compression ratio and turbocharger's fittings, likewise.
+    pub cylinders: Option<u32>,
+    pub compression: Option<f64>,
+    pub turbocharger: Option<class::Turbocharger>,
 }
 
 /// One physics step's inputs, as NGP's engine wrapper reads them while the engine runs.

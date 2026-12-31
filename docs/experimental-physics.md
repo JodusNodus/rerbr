@@ -159,6 +159,17 @@ Knowing the tyre, load, surface, temperature and speed makes a comparison much m
 
 ## Recent changes
 
+### Physical 0.1.69
+
+The Lancia 037 pulls much harder in the first half of the pedal. At 4000 rpm 20% pedal gives about three quarters
+of its full torque, where it gave a little over a third. Feed it in gently out of slow corners. We now model
+its two large throttle slides feeding one shared intake. [How far they open for your foot is our
+guess](../notes/part-throttle.md#the-037s-slides-since-0169). Full throttle is the same.
+
+Each of our own cars now states its engine's cylinders, compression, throttle, idle and turbo parts.
+Physical used to guess some of them from the car's class and year, and still does for imported cars. The other
+eight drive as they did.
+
 ### Physical 0.1.68
 
 Cars with a throttle for each cylinder respond differently to part pedal. A light touch pulls more and

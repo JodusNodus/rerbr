@@ -81,6 +81,54 @@ fn a_throttle_per_runner_fills_less_than_the_same_area_before_a_plenum_but_keeps
     runners.engine.turbo = Some(false);
     runners.engine.runner_throttle_bore = Some(0.);
     assert!(engine(&runners).is_err());
+    runners.engine.runner_throttle_bore = Some(0.045);
+    runners.engine.electronic_throttle_bore = Some(0.06);
+    assert!(engine(&runners).is_err());
+}
+
+#[test]
+fn a_car_that_states_its_hardware_has_one_engine_whatever_its_name_group_and_year() {
+    use rbr_car_spec::car::{IdleControl, Turbocharger};
+    use rbr_engine::{class::Actuation, gas::P_REF, realistic::Realistic};
+    use rerbr_car_physics::driveline::Driveline;
+
+    let mut car = common::synthetic();
+    car.engine.electronic_throttle_bore = Some(0.055);
+    car.engine.cylinders = Some(5);
+    car.engine.compression_ratio = Some(9.0);
+    car.engine.idle_control = Some(IdleControl::Stop);
+    for turbo in [false, true] {
+        car.engine.turbo = Some(turbo);
+        car.engine.turbocharger = None;
+        let left = car.engine.left_to_the_class();
+        assert_eq!(left, if turbo { vec!["turbocharger"] } else { vec![] });
+        car.engine.turbocharger =
+            turbo.then_some(Turbocharger { restrictor_bore: None, boost_limit: Some(1.8 * P_REF), anti_lag: false });
+        assert!(car.engine.left_to_the_class().is_empty());
+        let specs = [
+            ("ours", None, None),
+            ("ours", Some("Group A8"), Some(1994)),
+            ("ours", Some("Rally 2"), Some(2021)),
+            ("Ford_Fiesta_Rally3", Some("Rally 3"), Some(2023)),
+            ("Audi_Sport_quattro_GrpB", Some("Group B"), Some(1985)),
+        ]
+        .map(|(name, group, year)| {
+            (car.name, car.group, car.year) = (name.into(), group.map(str::to_owned), year);
+            Realistic::new(&Driveline::build(&car).unwrap().engine_params).spec().clone()
+        });
+        let class = specs[0].class;
+        assert_eq!((class.actuation, class.cylinders, class.compression), (Actuation::Dbw, 5, 9.0));
+        assert_eq!((class.restrictor, class.boost_cap, class.anti_lag), (None, turbo.then_some(1.8), false));
+        let whole = specs.map(|spec| format!("{spec:?}"));
+        assert!(whole.iter().all(|spec| *spec == whole[0]), "turbo {turbo}");
+    }
+
+    // A turbocharger's fittings on an engine without one, and a limit no turbo could make boost under.
+    car.engine.turbo = Some(false);
+    assert!(Driveline::build(&car).is_err());
+    car.engine.turbo = Some(true);
+    car.engine.turbocharger = Some(Turbocharger { boost_limit: Some(1.8), ..Default::default() });
+    assert!(Driveline::build(&car).is_err());
 }
 
 /// Seconds from idle to 90 % of the rev limit at full throttle, and from there (the throttle shut at the limit) to

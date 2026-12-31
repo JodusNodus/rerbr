@@ -171,6 +171,10 @@ pub struct Engine {
     /// the throttles and the inlet valves. In place of `cable_throttle`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub runner_throttle_bore: Option<f64>,
+    /// Bore diameter in metres of a motor-driven butterfly before a common plenum, which a control unit moves by its own
+    /// pedal map. In place of `cable_throttle` and `runner_throttle_bore`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub electronic_throttle_bore: Option<f64>,
     /// The share of full torque kept while a shift cut runs, dimensionless (0..1): the cut drops the rest.
     #[serde(default)]
     pub torque_cut: Option<f64>,
@@ -178,12 +182,54 @@ pub struct Engine {
     /// stays in the namespace, packed with bits that are not this engine's meaning).
     #[serde(default)]
     pub turbo: Option<bool>,
+    /// What the turbocharger is fitted with. Absent, the engine model takes it from the car's group and year.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turbocharger: Option<Turbocharger>,
+    /// Absent, the engine model takes it from the car's name, else 4.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cylinders: Option<u32>,
+    /// The geometric compression ratio. Absent, the engine model takes it from the car's group.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compression_ratio: Option<f64>,
     /// What holds the idle, where it is known; absent, the engine model takes it from the car's year.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub idle_control: Option<IdleControl>,
     /// Engine mass, kg.
     #[serde(default)]
     pub mass: Option<f64>,
+}
+
+impl Engine {
+    /// The hardware this engine leaves to the engine model's rules by group and year, by field name.
+    pub fn left_to_the_class(&self) -> Vec<&'static str> {
+        let throttle = !self.cable_throttle.is_empty()
+            || self.runner_throttle_bore.is_some()
+            || self.electronic_throttle_bore.is_some();
+        [
+            ("cable_throttle, runner_throttle_bore or electronic_throttle_bore", throttle),
+            ("turbo", self.turbo.is_some()),
+            ("turbocharger", self.turbocharger.is_some() || self.turbo != Some(true)),
+            ("cylinders", self.cylinders.is_some()),
+            ("compression_ratio", self.compression_ratio.is_some()),
+            ("idle_control", self.idle_control.is_some()),
+        ]
+        .into_iter()
+        .filter_map(|(field, stated)| (!stated).then_some(field))
+        .collect()
+    }
+}
+
+/// A turbocharger's fittings. Stated as a whole: what is absent here is not fitted.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Turbocharger {
+    /// Bore diameter in metres of the restrictor before the compressor.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub restrictor_bore: Option<f64>,
+    /// The highest boost a relief valve or the control unit allows, Pa absolute.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub boost_limit: Option<f64>,
+    /// The engine keeps the turbocharger turning with the pedal lifted.
+    pub anti_lag: bool,
 }
 
 /// What holds an engine's idle.
