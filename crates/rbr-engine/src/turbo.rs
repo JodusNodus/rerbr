@@ -71,12 +71,15 @@ const RESTRICTOR_LOSS: f64 = 0.2;
 /// The exhaust temperature's lag, s, first order (a guess). A C3 R5's sensor climbs for about 2 s after a lift
 /// (`feup-2020-citroen-c3-r5-dynamics`), its own lag and the manifold's heat included, so the gas is faster.
 pub const TAU_EXHAUST: f64 = 0.3;
-/// The exhaust's temperature at no flow, K, from which it rises in line with the flow: 520 °C (inferred: EPA's four
-/// road turbos, 849 fired points, 520 °C at no flow and 940 °C at the most, rms 85 K).
-const T_EM_IDLE: f64 = 793.15;
-/// The exhaust's temperature at the rated flow, K: 950 °C (a guess). EPA's four road turbos read 940 at the most flow,
-/// and an i20 R5's exhaust may reach 990 (`scribd-hyundai-i20-r5-user-manual`).
-const T_EM_RATED: f64 = 1223.15;
+/// The exhaust's heat loss ([`exhaust`]): the gas leaves firing cylinders at 1025 °C, walls at 380 °C cool it, K, and at
+/// this flow, g/s per litre of displacement, it loses half the difference. All three inferred, in one fit to EPA's four road
+/// turbos at the turbine's inlet: 1796 steady points at λ over 0.8 (ours runs 0.88, road engines cool their catalyst with
+/// more fuel), up to 83 g/s per litre, each engine weighing the same. The fit misses them by 52 K (rms), an engine left out
+/// of it by 42 to 81. A C3 R5 logs 900 to 925 °C at full pedal and at most 975 (`feup-2020-citroen-c3-r5-dynamics`, figs. 42
+/// and 47); at its class's 115 g/s per litre this gives 925.
+const T_EM_CYLINDER: f64 = 1298.15;
+const T_EM_WALL: f64 = 653.15;
+const EM_LOSS: f64 = 21.0;
 /// The most the exhaust reaches, K: 1150 °C (a guess). An i20 R5 stops its anti-lag over 990 °C
 /// (`scribd-hyundai-i20-r5-user-manual`), a DS3 R3T over 950, and a C3 R5 logs at most 975 on a test road
 /// (`feup-2020-citroen-c3-r5-dynamics`); a thesis has 1100 for World Rally Cars (`vut-wrc-chassis-engine-development`).
@@ -141,9 +144,6 @@ pub struct Spec {
     pub w_choke: f64,
     /// The boost pipe's volume, m³ (2·V_d).
     pub v_boost: f64,
-    /// Exhaust temperature T0 + k·W (K, K·s/kg).
-    pub t_em0: f64,
-    pub t_em_k: f64,
 }
 
 impl Spec {
@@ -153,11 +153,6 @@ impl Spec {
             Some(d) => RESTRICTOR_CD * std::f64::consts::PI / 4.0 * d * d * P_REF / sqrt(R * T_REF) * PSI_CHOKED,
             None => f64::INFINITY,
         }
-    }
-
-    /// The exhaust temperature line through 520 °C at no flow and 950 °C at `w_rated` kg/s.
-    pub fn exhaust_line(w_rated: f64) -> (f64, f64) {
-        (T_EM_IDLE, (T_EM_RATED - T_EM_IDLE) / w_rated.max(1e-6))
     }
 
     /// The blow-off valve's area: it empties the pipe (`v_boost` at π_max) in [`BOV_EMPTY`].
@@ -227,6 +222,14 @@ impl Spec {
         let power = ETA_T * w_t * CP_EXHAUST * t_em * (1.0 - pow(p_a / p_em, KAPPA_EXHAUST));
         (p_em, power.max(0.0))
     }
+}
+
+/// The temperature at which `w` kg/s of exhaust from firing cylinders of `v_d` m³ reaches the turbine, K. The ports and the
+/// manifold take heat through a conductance the flow does not change, so a kilogram loses less the more of them flow. The
+/// flow counts per displacement (speed times charge density), not as a share of the rated flow, which a restrictor or a
+/// boost limit sets: at one speed and load a rally engine is as hot as a road engine.
+pub fn exhaust(w: f64, v_d: f64) -> f64 {
+    T_EM_CYLINDER - (T_EM_CYLINDER - T_EM_WALL) / (1.0 + w / (EM_LOSS * v_d))
 }
 
 /// The reference rotor's bearing losses at `omega`, W. A rotor of another size loses what the reference does at the

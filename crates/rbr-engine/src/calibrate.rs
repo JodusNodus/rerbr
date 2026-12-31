@@ -365,7 +365,7 @@ fn retarget(spec: &mut Spec, car: &Car) {
     spec.turbo.as_mut().expect("a turbo").pi_wot = Curve(pi);
 }
 
-/// The turbo before its turbine is sized: targets, design point, restrictor, pipe, valves, exhaust line.
+/// The turbo before its turbine is sized: targets, design point, restrictor, pipe, valves.
 fn turbo_spec(spec: &Spec, car: &Car) -> turbo::Spec {
     let w_choke = turbo::Spec::choke(spec.class.restrictor);
     let pi_wot = boost_targets(spec, car, w_choke);
@@ -376,7 +376,6 @@ fn turbo_spec(spec: &Spec, car: &Car) -> turbo::Spec {
     let w_star =
         (spec.eta_v.at(rpm_power) * pi_power * P_REF * spec.geometry.v_d * rpm_power / (120.0 * R * t_im)).max(1e-3);
     let v_boost = V_BOOST * spec.geometry.v_d;
-    let (t_em0, t_em_k) = turbo::Spec::exhaust_line(w_star * (1.0 + 1.0 / (LAMBDA * AFR)));
     let dumps = !(spec.class.anti_lag && spec.class.actuation == Actuation::Dbw);
     let mut t = turbo::Spec {
         pi_wot,
@@ -391,8 +390,6 @@ fn turbo_spec(spec: &Spec, car: &Car) -> turbo::Spec {
         a_bov: if dumps { turbo::Spec::bov_area(v_boost, pi_max) } else { 0.0 },
         w_choke,
         v_boost,
-        t_em0,
-        t_em_k,
     };
     t.pi_star = (pi_power * P_REF / t.inlet(w_star, P_REF)).max(1.1);
     (t.inertia, t.omega_star) = turbo::rotor(w_star, t.pi_star);
