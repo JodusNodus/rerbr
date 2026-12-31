@@ -40,8 +40,8 @@ SETTINGS = {
 # Copied from the player's settings: where the game and NGP are.
 KEEP = ('install_folder', 'ngp_physics', 'ngp_dll', 'rsf_root')
 # The development folders of `dev.env` (dev.env.example), left out of the launcher's and the programs' environment: the
-# launcher takes RBR_DATA over the install folder, and a shell that sourced `scripts/dev-env.sh` (as the checks do)
-# then drew the bare retail install's data, the pack cars without their liveries (a white Yaris).
+# launcher takes RBR_DATA over the install folder, so a shell that sourced `scripts/dev-env.sh` (as the checks do) would
+# draw the bare retail install's data, the pack cars without their liveries.
 DEV_FOLDERS = ('RBR_DATA', 'RBR_PATCH', 'RBR_RECORDINGS', 'RBR_NGP_PHYSICS', 'RBR_RSF',
                'RBR_NGP_DLL', 'RBR_DEV', 'RBR_PROTON')
 
