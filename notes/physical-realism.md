@@ -177,6 +177,7 @@ What the replays of real drives show and a locked outcome cannot. The GT86 is a 
 | Side force over load, held on the real motion | 0.06 to 0.15 more in front, 0.13 to 0.22 behind (`data/gt86-replay.csv`) | 1.02 to 1.15 | Its track tyre may grip less than ours, at both ends alike. The rear's extra is a fault of its own, its cause open: the rear suspension is guessed ([held on the real motion](gt86-replay.md#held-on-the-real-motion)) |
 | Slowing after a lift in 3rd and 4th, 58-145 km/h | 18 % less | | Half of it also in neutral: gearbox oil, bearings and brake pads, which the car has none of ([engine-model.md](engine-model.md)) |
 | Tread surface's temperature after five minutes | 35 °C | 72-76 °C | The road takes the skin's heat too easily; nothing reads the skin, and the trial paths cost yaw ([tyre heat](gt86-replay.md#tyre-heat)) |
+| Spin of a car rolling at 72 km/h | 560 to 740 °/s (`roll_runs`) | plateaus of 400 °/s and more (`rose-beauchamp-2009-variable-deceleration-rollover`) | Not known. The slowing is right: 0.39 g on gravel and 0.44 g on tarmac against the 0.33 to 0.57 g of `arndt-2011-rollover-drag-factors` |
 | Extra steering at 0.6 g | 3.5° of wheel on rigid mounts | 7.2° | Bushes give; two other cars disagree on how much, so it stays [experimental](gt86-replay.md#two-revs-cars-does-the-steering-give) |
 
 ## Evidence by subsystem
@@ -219,7 +220,7 @@ What the replays of real drives show and a locked outcome cannot. The GT86 is a 
   the whole tyre a gravel one). Loose earth and grass shear in the soil, so the tread's temperature does not act there.
 - The ground under a wheel is the stage's mesh and bumps under 2 m long, spread over the lengths as measured roads' are and
   averaged over the tyre's patch, with their slope (0.1.52). How rough each material is against the others is NGP's; the
-  gravels are IRI 4 to 13. No rally road's roughness is measured ([physical-car.md](physical-car.md) "The ground's bumps").
+  gravels are IRI 4 to 13. No rally road's roughness is measured ([bumps.rs](../crates/rbr-world/src/bumps.rs)).
 - Wet: a thin-film loss with speed from 60 km/h, partial hydroplaning by tread depth, and a damp level.
 
 **Held elsewhere:** the slide's direction at 2, 5 and 8° against SAE 2020-01-0896 (`rerbr-tyre-model`'s
@@ -355,9 +356,9 @@ cars, no rally figure).
 - A rigid sprung body on four hubs, each of the corner's unsprung mass with one degree of freedom along its
   suspension path. Semi-implicit Euler at the game's step, the hubs in four substeps.
 - A MacPherson strut is solved as a linkage from its points (lower arm, strut slide, tie rod), so camber gain, roll
-  centre, bump steer and Ackermann follow from geometry. Double wishbones and [multilinks](physical-car.md#multilink) use their
+  centre, bump steer and Ackermann follow from geometry. Double wishbones and [multilinks](../docs/cars.md#multilink-suspension-in-physical) use their
   own links. The [five-link checks](physical-car-validation.md#published-five-link-suspensions) cover unloaded
-  wheel motion and steering geometry. Spring location is a guess. [Experimental bushings](physical-car.md#suspension-bushings)
+  wheel motion and steering geometry. Spring location is a guess. [Experimental bushings](../docs/cars.md#experimental-suspension-bushings)
   add load-dependent wheel motion only where supplied. Two wishbone simulations agree with the static slopes.
   The loaded five-link rig still shows more recession than the model with estimated spring travel.
   A car without points gets vertical travel and parallel
@@ -399,7 +400,7 @@ the lock angle is what is kept. The column itself has no friction, compliance or
 sets the steering arm from slow turns and rack travel, then estimates front hub yaw compliance. Force feedback is computed from the tyre
 forces; the wheels' gyroscopic moment and the drive shafts' are not small (`notes/physical-car-validation.md`, "Against
 free bodies on joints"). Both were tried in it and removed
-(`notes/physical-car.md`, "Force feedback").
+([decisions](physics-decisions.md#force-feedback)).
 
 Not probed against any measurement: bump and roll steer. The hub-inertia error under large roll found in 0.1.11 was
 fixed in 0.1.12 (`tests/wheel_momentum.rs`).
