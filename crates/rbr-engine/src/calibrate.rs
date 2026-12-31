@@ -125,7 +125,7 @@ impl Car {
             .filter(|k| k.0.is_finite() && k.1.is_finite() && k.0 >= 0.0)
             .map(|&(w, t)| (f64::from(w) * RPM, f64::from(t).max(0.0) * max_torque))
             .collect();
-        knots.dedup_by(|b, a| b.0 <= a.0);
+        knots.dedup_by(|b, a| b.0 - a.0 < 1.0);
         if knots.is_empty() {
             knots.push((0.0, max_torque));
         }
@@ -136,11 +136,13 @@ impl Car {
         let mut grid: Vec<(f64, f64)> = knots.clone();
         let mut rpm = (first / GRID).floor() * GRID + GRID;
         while rpm < last {
-            grid.push((rpm, table.at(rpm)));
+            // A knot from rad/s lies a hair off its round speed: it is the grid's point there.
+            if knots.iter().all(|k| (k.0 - rpm).abs() >= 1.0) {
+                grid.push((rpm, table.at(rpm)));
+            }
             rpm += GRID;
         }
         grid.sort_by(|a, b| a.0.total_cmp(&b.0));
-        grid.dedup_by(|b, a| b.0 - a.0 < 1.0);
         Self {
             knots,
             grid,
@@ -713,4 +715,20 @@ fn hold_off_boost(spec: &mut Spec, car: &Car, runs: &[(State, Out)]) -> Vec<(f64
         .collect();
     spec.k = Curve(k);
     held
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::samples;
+
+    /// A knot missing from the grid drops out of the turbine's sizing and of the K held off boost.
+    #[test]
+    fn every_knot_of_the_table_is_on_the_grid() {
+        for (name, params) in samples::all() {
+            let car = Car::new(&params);
+            let lost: Vec<f64> = car.knots.iter().filter(|k| !car.grid.contains(k)).map(|k| k.0).collect();
+            assert!(lost.is_empty(), "{name}: {lost:?} rpm");
+        }
+    }
 }
