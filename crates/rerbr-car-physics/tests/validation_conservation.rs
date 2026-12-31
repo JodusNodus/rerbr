@@ -4,15 +4,15 @@
 //! bump stops, and a roll through the air.
 //!
 //! It checks the mechanics and the stepping, from the car's reads alone; not the tyres' or the springs' forces. It fails
-//! without the gyroscopic term, the hubs' share of the body's turn, the wheels' reaction, half the Coriolis term, the
-//! tyres' aligning moment, the hubs' weight, or with the road's force at the hub.
-//!
-//! Left out on both sides: the body does not take the reaction of the crank's own spin.
+//! without the gyroscopic term, the hubs' share of the body's turn, the wheels' or the crank's reaction, half the Coriolis
+//! term, the tyres' aligning moment, the hubs' weight, or with the road's force at the hub.
 
 use crate::common;
 use crate::validation_support;
 
 use glam::{DMat3, DQuat, DVec3};
+use rbr_car_spec::car::Crank;
+use rbr_car_spec::parts::SuspensionKind;
 use rbr_car_spec::Layout;
 use rerbr_car_contract::worlds::{Empty, Flat};
 use rerbr_car_contract::{Bump, CarControl, CarPhysics, GroundHit, Patch, SurfaceRead, WorldQuery};
@@ -86,6 +86,8 @@ struct Bodies {
     axles: [DVec3; 4],
     spins: [f64; 4],
     inertia: [f64; 4],
+    /// The crank's turning, N m s.
+    crank: DVec3,
     travels: [f64; 4],
 }
 
@@ -115,6 +117,7 @@ impl Bodies {
             axles: std::array::from_fn(|i| turn * body(car.corner_pose(i).spin_axis) * f64::from(car.corner(i).side)),
             spins: car.wheels().map(|w| f64::from(w.spin)),
             inertia: std::array::from_fn(|i| f64::from(car.corner(i).wheel_inertia)),
+            crank: turn * vec(car.crank_momentum()),
             travels: std::array::from_fn(|i| f64::from(car.corner_travel(i))),
         }
     }
@@ -133,7 +136,7 @@ impl Bodies {
         let (x, v) = (self.centre(), self.momentum() / self.mass());
         let parts: DVec3 = self.parts.iter().map(|p| (p.1 - x).cross(p.2 - v) * p.0).sum();
         let wheels: DVec3 = (0..4).map(|i| self.axles[i] * (self.inertia[i] * self.spins[i])).sum();
-        parts + self.chassis + wheels
+        parts + self.chassis + wheels + self.crank
     }
     /// Of moving and of height, J.
     fn energy(&self) -> f64 {
@@ -384,6 +387,64 @@ fn a_car_rolling_through_the_air_keeps_its_turning() {
             eprintln!("{name}, {turns:?} rad/s: turning {off:.1} N m s off of {whole:.0}, {own:.0} J from {low:.0} to {high:.0}");
             assert!(off < 0.015 * whole, "{name}, {turns:?} rad/s: its turning is {off} N m s off");
             assert!(high < 0.01 * own, "{name}, {turns:?} rad/s: it gains {high} J");
+        }
+    }
+}
+
+/// The engine speeding up, held back by the wheels, lifted and declutched, stalled by the brakes and started again, in the
+/// air and on the road: whichever way the crank lies, what the engine and the wheels take or give, the body gives or takes.
+#[test]
+fn the_pedals_keep_the_whole_cars_turning() {
+    // The road, and one out of reach under the car.
+    const DEEP: Road = Road { edge: f64::NEG_INFINITY, drop: 1000.0, ..FLAT };
+    let control = |t: f32| CarControl {
+        flags: if t == 0.0 { 4 } else { 0 },
+        gear: Some(2),
+        throttle: if t < 0.6 { 1.0 } else { 0.0 },
+        clutch: if (0.8..1.0).contains(&t) || t > 3.2 { 1.0 } else { 0.0 },
+        brake: if t > 1.0 { 0.6 } else { 0.0 },
+        aux: u32::from(t > 3.2),
+        ..Default::default()
+    };
+    let mut live = crate::validation_multibody::synthetic(SuspensionKind::LiveAxle);
+    live.driveline.layout = Some(Layout::Rwd);
+    for (name, spec) in cars().into_iter().chain([("a live axle", live)]) {
+        for (place, mut world) in [("in the air", DEEP), ("on the road", FLAT)] {
+            for crank in [Crank::Across, Crank::AcrossReversed, Crank::Along, Crank::AlongReversed] {
+                let mut spec = spec.clone();
+                spec.engine.crank = Some(crank);
+                let mut car = plain(spec);
+                let mut pose = placed_pose(&car);
+                pose.velocity = pose.forward().map(|f| 12.0 * f);
+                car.place(pose);
+                for _ in 0..(0.5 / DT) as usize {
+                    car.step(DT, &CarControl::default(), &mut world);
+                }
+                let first = Bodies::of(&car, None);
+                car.step(DT, &control(0.0), &mut world);
+                let start = Bodies::of(&car, Some(&first));
+                let (mut now, mut moment) = (start, DVec3::ZERO);
+                let (mut lately, mut off, mut most) = ([0.0f64; 8], 0.0f64, 0.0f64);
+                let mut stalled = false;
+                for step in 0..(4.4 / DT) as usize {
+                    let last = now;
+                    car.step(DT, &control(step as f32 * DT), &mut world);
+                    now = Bodies::of(&car, Some(&last));
+                    let outside = road(&car, &world, &last, &now).1 + side_wind(&car, &last, &now).1;
+                    moment += outside * f64::from(DT);
+                    lately[step % 8] = (now.turning() - start.turning() - moment).length();
+                    off = off.max(lately.iter().copied().fold(f64::MAX, f64::min));
+                    most = most.max((now.crank - start.crank).length());
+                    stalled |= car.drive().engine_speed == 0.0;
+                }
+                let what = format!("{name} {place}, {crank:?}");
+                eprintln!("{what}: turning {off:.2} N m s off, the crank's changed by {most:.0}");
+                assert!(stalled && car.drive().engine_speed > 50.0, "{what}: it did not stall and start again");
+                assert!(
+                    most > 20.0 && off < 4.0,
+                    "{what}: its turning is {off} N m s off, the crank's changed by {most}"
+                );
+            }
         }
     }
 }

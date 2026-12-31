@@ -6,8 +6,9 @@
 //! It checks the mechanics: the paths, what each force does to them, what the body and the rack feel. It cannot check the
 //! tyres' and springs' forces or a car's numbers, which both sides share. It fails with the patch not moved by the
 //! carrier's turn, brakes that do not turn the carrier, the hub's mass by its rise alone, a live axle's other wheel left
-//! out, or the steering ratio at the wrong travel. Not covered: a twist beam's roll steer (the arms are hinged alone),
-//! static camber and toe (taken out), an axle held by more links than it needs.
+//! out, or the steering ratio at the wrong travel. Not covered: a twist beam (`kinematics.rs` checks its path against a
+//! measured one, and it pushes through both wheels' travels as the live axle does), static camber and toe (taken out), an
+//! axle held by more links than it needs.
 //!
 //! What the car leaves out is known and measured here: the wheels' spin turns the body whole, where the joints have it turn
 //! the carriers (so the travels and the rack), and the rack feels the road's force at the patch as on a wheel held to its
@@ -604,7 +605,7 @@ fn check(name: &str, spec: SpecCar, axles: [f64; 2]) {
 }
 
 /// The synthetic car on double wishbones in front and `rear` behind.
-fn synthetic(rear: SuspensionKind) -> SpecCar {
+pub fn synthetic(rear: SuspensionKind) -> SpecCar {
     let mut spec = common::synthetic();
     spec.axle_geometry[0] = wishbones(true);
     // Each rear wheel's arm: its pivot axis through a point, mirrored on the right.
@@ -674,10 +675,15 @@ fn a_live_axle_moves_and_pushes_as_its_joints() {
     check("live axle", synthetic(SuspensionKind::LiveAxle), AXLES);
 }
 
-/// The Golf's struts and trailing arms. The beam between those steers them as the body rolls, which arms alone do not.
+/// The Golf's struts, with its rear arms hinged one by one: the joints have no beam that twists.
 #[test]
 fn the_checks_car_moves_and_pushes_as_its_joints() {
-    if !validation_support::no_car() {
-        check("the checks' car", validation_support::golf_resolved(), [AXLES[0], 4e-3]);
+    if validation_support::no_car() {
+        return;
     }
+    let mut spec = validation_support::golf_resolved();
+    let arm = Some(SuspensionKind::SemiTrailingArm);
+    spec.axle_geometry[1].kind = arm;
+    spec.suspension[2..].iter_mut().for_each(|s| s.kind = arm);
+    check("the checks' car", spec, AXLES);
 }

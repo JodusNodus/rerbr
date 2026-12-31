@@ -131,22 +131,21 @@ fn s2_braking_load_transfer_and_pitch_gradient() {
     assert!((l[2] + l[3] - want_r).abs() < 0.02 * transfer, "rear {} against {want_r}", l[2] + l[3]);
     let pitch = attitude(&car).0 - pitch0;
     // The body's drop at each axle: the element's compression over the wheel's path plus the tyre's deflection. The
-    // element carries `Fn j_z + Ft j_x` (virtual work through the wheel's path): the braking force on the wheel (taken as
-    // `a/g` of its load, the tyres equally used) acts at the contact point, and the brake holds the wheel to its knuckle, so
-    // the point swings with the knuckle's whole turn: back as a trailing arm rises, which holds the tail down, the textbook
-    // anti-lift (Gillespie 14, Reimpell), and by the strut's change of caster at the front.
+    // element carries `Fn j_z + Ft j_x` (virtual work through the wheel's path): the braking force on the wheel (the car's
+    // own: four locked tyres share a push by their carcasses, not by their loads) acts at the contact point, and the brake
+    // holds the wheel to its knuckle, so the point swings with the knuckle's whole turn: back as a trailing arm rises,
+    // which holds the tail down, the textbook anti-lift (Gillespie 14, Reimpell), and by the strut's change of caster at
+    // the front.
     let spec = golf_resolved();
-    let static_load = [0.3118, 0.3118, 0.1882, 0.1882].map(|s| s * w);
     let drop = |i: usize| {
         let q = car.wheels()[i].pose.strut_travel;
         let other = if i < 2 { 0.0 } else { car.wheels()[i ^ 1].pose.strut_travel };
-        let j = car.kinematics(i).at(q, other).j;
-        let pose = car.kinematics(i).at(q, other);
+        let pose = paired(car.kinematics(i).at(q, other), 1.0);
         let held = (pose.spin_axis * pose.spin_turn).cross(glam::Vec3::new(0.0, 0.0, -0.2885));
-        let jx = f64::from(contact_jacobian(&car, i, q, other, 0.2885).x + held.x);
-        let jz = f64::from(j.z);
+        let jx = f64::from(contact_at(pose, 0.2885).x + held.x);
+        let jz = f64::from(pose.j.z);
         let dfn = if i < 2 { 0.5 * transfer } else { -0.5 * transfer };
-        let ft = decel / G * (static_load[i] + dfn);
+        let ft = -f64::from(car.wheels()[i].longitudinal_force);
         let dq = (dfn * jz - ft * jx) / spec.corners[i].spring_rate.unwrap();
         jz * dq + dfn / p.tyre_rate[i]
     };
@@ -157,9 +156,7 @@ fn s2_braking_load_transfer_and_pitch_gradient() {
         want.to_degrees(),
         want.to_degrees() / (decel / G)
     );
-    // 12 %: the theory has no lateral tyre forces; the rear arms' angled axes turn the camber thrust and the toe's
-    // sideforce into a jacking (the contact point moves sideways as it rises), a few percent of the spring force.
-    assert!(rel(pitch, want).abs() < 0.12, "pitch {} deg against {} deg", pitch.to_degrees(), want.to_degrees());
+    assert!(rel(pitch, want).abs() < 0.05, "pitch {} deg against {} deg", pitch.to_degrees(), want.to_degrees());
 }
 
 /// S3: a steady lateral force `a` (the car's centripetal acceleration seen from the body) rolls the body by
@@ -209,9 +206,7 @@ fn s3_lateral_load_transfer_roll_gradient_and_split() {
     );
     assert!(rel(front, want_f).abs() < 0.07, "front transfer {front} against {want_f}");
     assert!(rel(rear, want_r).abs() < 0.07, "rear transfer {rear} against {want_r}");
-    // 7 %: with the tyres' share of the geometric transfer in the theory the roll is 2.4 % over it on the Golf's stated
-    // 250 kN/m (the 7-10 % "remainder" before was that term, growing with the tyre's compliance).
-    assert!(rel(roll.abs(), phi).abs() < 0.07, "roll {} deg against {} deg", roll.abs().to_degrees(), phi.to_degrees());
+    assert!(rel(roll.abs(), phi).abs() < 0.03, "roll {} deg against {} deg", roll.abs().to_degrees(), phi.to_degrees());
     // The total, independent of the split: sum over the axles of the wheel's gain times the track is the moment.
     let moment = p.track[0] * front + p.track[1] * rear;
     let want_m = p.sprung_mass * accel * p.sprung_h + w_s * arm * phi;

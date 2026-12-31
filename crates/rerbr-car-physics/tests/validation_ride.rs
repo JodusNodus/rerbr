@@ -183,7 +183,7 @@ fn measure(scale: f64, dt: f32) -> Modes {
     (got, modes)
 }
 
-/// R1: the heave and pitch natural frequencies against the two-degree-of-freedom theory, within 3 % (the pitch mode 6 %, see the assert). The stock
+/// R1: the heave and pitch natural frequencies against the two-degree-of-freedom theory, within 3 %. The stock
 /// dampers are near critical (zeta about 0.8, the spec's guessed rally dampers): too heavy to see an oscillation in,
 /// so the same car on a tenth of the damping.
 #[test]
@@ -194,10 +194,7 @@ fn r1_heave_and_pitch_frequencies() {
     let (got, theory) = measure(0.1, DT);
     for (n, ((f, _), (f_th, _, shape))) in got.iter().zip(theory).enumerate() {
         eprintln!("R1 mode {n}: {f:.3} Hz, theory {f_th:.3} Hz (shape {shape:.3} rad/m)");
-        // Within 3 %; the pitch mode 6 %: the Golf's rear arms turn about angled axes (the sourced geometry), a path the
-        // linear theory (a vertical wheel path at a constant rate) does not follow, 5 % over it; 0.2 % with a lateral axis.
-        let bar = if n == 1 { 0.06 } else { 0.03 };
-        assert!(((f - f_th) / f_th).abs() < bar, "mode {n}: {f} Hz against {f_th} Hz");
+        assert!(((f - f_th) / f_th).abs() < 0.03, "mode {n}: {f} Hz against {f_th} Hz");
     }
 }
 
@@ -211,9 +208,8 @@ fn r2_heave_and_pitch_damping_ratios() {
     let (got, theory) = measure(0.1, 0.00175);
     for (n, ((_, z), (_, z_th, _))) in got.iter().zip(&theory).enumerate() {
         eprintln!("R2 mode {n} at 1.75 ms: zeta {z:.4}, theory {z_th:.4} ({:+.1} %)", 100.0 * (z / z_th - 1.0));
-        // Within 15 %; the pitch mode 20 %: its ratio comes from the decay of a few swings of a mode the rear arms'
-        // angled axes couple to heave, and moves by up to 12 points for a 0.3 % change of the pitch inertia (-11.2, -4.9,
-        // -16.5 % over the Golf's track and inertia revisions).
+        // Within 15 %; the pitch mode 20 %: its ratio comes from the decay of a few swings, and moves by up to 12 points
+        // for a 0.3 % change of the pitch inertia (-11.2, -4.9, -16.5 % over the Golf's track and inertia revisions).
         let bar = if n == 1 { 0.20 } else { 0.15 };
         assert!(((z - z_th) / z_th).abs() < bar, "mode {n}: zeta {z} against {z_th}");
     }

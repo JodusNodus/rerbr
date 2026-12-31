@@ -81,9 +81,9 @@ impl Car {
         // angular-momentum reaction enters this step's body torque and takes the same semi-implicit drift (the lagged
         // mean-velocity position update) as every other torque, instead of landing a step late.
         let contacts = self.contact_tyres(&open, &probes, &hubs, world);
-        let wheel_torque = self.turn_wheels(&open, control, &probes, &hubs, &contacts);
+        let spin_torque = self.turn_wheels(&open, control, &probes, &hubs, &contacts);
         let (force, torque) = self.body_loads(&open, &probes, &hubs, &contacts);
-        self.move_body(&open, force, torque, wheel_torque);
+        self.move_body(&open, force, torque, spin_torque);
     }
 
     /// The ground under each hub, about the sprung centre: the ray's hit and the plane the wheel stands on, both on the
@@ -365,7 +365,7 @@ impl Car {
     }
 
     /// Steps the driveline and the wheels' spins on the tyres' forces, with the brakes' heat. Returns the torque the
-    /// wheels leave on the body, N m in the car's frame.
+    /// wheels and the crank leave on the body, N m in the car's frame.
     fn turn_wheels(
         &mut self,
         open: &Opening,
@@ -397,6 +397,7 @@ impl Car {
         let spins: [f32; 4] = std::array::from_fn(|i| self.wheels[i].spin);
         let rear_mu = 0.5 * (self.corners[2].disc.mu_scale() + self.corners[3].disc.mu_scale());
         self.drive_state.set_air(open.air);
+        let crank = self.crank_momentum_iso();
         let next_spins = self.drive_state.step(
             &self.driveline,
             dt,
@@ -410,12 +411,16 @@ impl Car {
             self.handbrake_rear * rear_mu,
             v_forward,
         );
-        // A wheel carries H = I spin axis. Subtract its change from the external torque about
+        // A wheel carries H = I spin axis, and so does the crank. Subtract their change from the external torque about
         // the sprung centre. Patch forces already act at the contact point (`body_loads`). Rolling
         // resistance is an additional external couple, so its share of spin loss cancels.
-        // Only the wheel has a known physical spin axis. Reflected gearbox inertia stays
+        // The gearbox's output has no known axis: its reflected inertia stays
         // in the shaft solve. Hub damage wobble affects the tyre contact alone.
-        let mut wheel_torque = Vec3::ZERO;
+        // Exact endpoints in the body frame, plus the gyroscopic transport of the mean momentum at the body's opening
+        // angular velocity.
+        let omega = self.ang_vel;
+        let change = |h0: Vec3, h1: Vec3| (h1 - h0) / dt + omega.cross((h0 + h1) * 0.5);
+        let mut spin_torque = -change(crank, self.crank_momentum_iso());
         for i in 0..4 {
             let c = &self.corners[i];
             let old_arg = self.kin_arg(i, open.rack_prev, |j| open.travels[j]);
@@ -427,10 +432,7 @@ impl Car {
             let new_axis = c.pose(self.wheels[i].travel, new_arg).spin_axis * c.side;
             let h0 = old_axis * spins[i] * c.wheel_inertia;
             let h1 = new_axis * next_spins[i] * c.wheel_inertia;
-            // Exact rack and travel endpoints in the body frame, plus the gyroscopic
-            // transport of the mean momentum at the body's opening angular velocity.
-            let dh = (h1 - h0) / dt + self.ang_vel.cross((h0 + h1) * 0.5);
-            wheel_torque += new_axis * contacts[i].tyre.rolling_moment - dh;
+            spin_torque += new_axis * contacts[i].tyre.rolling_moment - change(h0, h1);
             if c.kin.source == Source::LiveAxle {
                 // What turned the wheel past its brake, the road and its own inertia.
                 self.axle_drive[i] = c.wheel_inertia * (next_spins[i] - spins[i]) / dt + forward_forces[i] * radii[i]
@@ -447,7 +449,7 @@ impl Car {
             wheel.spin = spin;
             wheel.roll = (wheel.roll + spin * dt).rem_euclid(20.0 * std::f32::consts::PI);
         }
-        wheel_torque
+        spin_torque
     }
 
     /// The force on the sprung body and its torque about the sprung centre, world: its weight, what the hubs pass on and
@@ -522,14 +524,14 @@ impl Car {
         (force + aero_force, torque + aero_torque)
     }
 
-    /// Moves the body on `force` and `torque` (world, the torque about the sprung centre) and the wheels' torque (the
-    /// car's frame), semi-implicit Euler: velocities, then positions and orientation.
-    fn move_body(&mut self, open: &Opening, force: Vec3, torque: Vec3, wheel_torque: Vec3) {
+    /// Moves the body on `force` and `torque` (world, the torque about the sprung centre) and the wheels' and the crank's
+    /// torque (the car's frame), semi-implicit Euler: velocities, then positions and orientation.
+    fn move_body(&mut self, open: &Opening, force: Vec3, torque: Vec3, spin_torque: Vec3) {
         let (dt, r) = (open.dt, open.r);
         let dv = force * (dt / self.sprung_mass);
         self.vel_cg += dv;
         self.acc = (self.vel_cg - self.vel_last) / dt;
-        let torque_body = r.transpose() * torque + wheel_torque;
+        let torque_body = r.transpose() * torque + spin_torque;
         let inertia = Vec3::from_array(self.inertia);
         let gyro = self.ang_vel.cross(inertia * self.ang_vel);
         let alpha = (torque_body - gyro) / inertia;
