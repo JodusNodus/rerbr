@@ -1,4 +1,4 @@
-//! The engine's heat (ours, `notes/physical-damage.md` phase 3): the coolant and the oil as two lumped masses, the heat
+//! The engine's heat (ours): the coolant and the oil as two lumped masses, the heat
 //! the engine puts in, the radiator, the oil cooler and the body that take it out, and what the cooling parts' damage
 //! does to it: a leaking radiator, a stopped water pump, a leaking oil system. It gives the realistic engine its oil
 //! temperature (`rbr_engine::Inputs::engine_temperature`), a derate and a friction torque, and says when the engine is

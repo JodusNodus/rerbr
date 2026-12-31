@@ -1,4 +1,4 @@
-//! What damaged parts do to the car's physics (`notes/physical-damage.md`, phase 2): each a physical change of the part,
+//! What damaged parts do to the car's physics (`docs/physical-reference.md` "Damage"): each a physical change of the part,
 //! set as [`Effects`] by whatever keeps the car's damage ([`crate::Car::set_damage_effects`]). The game's rules say which
 //! part is damaged and by how much (`rerbr-car-damage`); this module says what that does to a car: a top mount moved on the
 //! body (the strut's camber follows from the linkage), a tie rod shortened (toe), a hub bent (the wheel wobbles), a

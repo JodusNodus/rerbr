@@ -74,7 +74,7 @@ pub struct Driveline {
     pub fx: DriveFx,
 }
 
-/// What damaged parts do to the drive (`notes/physical-damage.md` phase 2), set by [`crate::Car::set_damage_effects`]. None
+/// What damaged parts do to the drive, set by [`crate::Car::set_damage_effects`]. None
 /// as built: every field then leaves the drive as the core built it, to the bit.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DriveFx {

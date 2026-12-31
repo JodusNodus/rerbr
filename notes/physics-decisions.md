@@ -1,17 +1,11 @@
 # Physics decision register
 
-[Player guide and current version](../docs/experimental-physics.md#recent-changes) ·
-[Engineering reference](../docs/physical-reference.md) · [Protected outcomes](#protected-outcomes) ·
-[Full wets](#full-wets-on-damp-tarmac)
-
-This register explains why the active model behaves as it does. Dates and versions identify the
-decision or its last review. The [evidence notebook](physical-realism.md#evidence-kinds) distinguishes
-measurements, proxies, inference, fits and guesses. An owner choice can use any of them.
-The [way of working](../docs/development.md#working-on-the-physics) applies when revising a decision.
-
-[Profiles](#profiles-and-records) · [Tyres](#catalogue-and-condition) · [Tarmac](#tarmac) ·
-[Loose ground](#gravel-snow-and-ice) · [Road](#road-and-water) · [Chassis](#chassis-and-controls) ·
-[Power](#power-and-air) · [Damage](#contacts-and-damage)
+Why the physics is as it is, one row a decision, and what was tried and dropped. "Owner" marks the owner's own choice; a
+version or date says when it was taken or last looked at. What a number rests on stands beside it in the code, how the
+model works in the [engineering reference](../docs/physical-reference.md), how it compares with the real thing in
+[physical-realism.md](physical-realism.md), what is open under
+["What would settle it"](physical-realism.md#what-would-settle-it). Change a row by the
+[way of working](../docs/development.md#working-on-the-physics).
 
 ## Profiles and records
 
@@ -28,7 +22,7 @@ The [way of working](../docs/development.md#working-on-the-physics) applies when
 | Size one catalogue to the car. Owner, 2026-12-10 and 16 | [Construction](../docs/physical-reference.md#from-file-to-wheel) keeps the tyre independent of a particular chassis tune. The car still supplies dimensions, pressure and wheel loads. | Same-compound tests across widths, rims and loads that contradict the size response |
 | Offer Pro and Classic to any car. Owner, 2026-12-26 | [Classic levels](tyre-catalogue.md#the-classic-set-2026-12-26) are estimates from sparse period evidence. A single modern curve would lose the gentler post-peak behaviour. [Paired rig tests](../crates/rerbr-car-physics/tests/tyre_ranges.rs) protect the intended shares. | Comparable period tyre curves, particularly for gravel and ice |
 | Keep peak adhesion independent of inflation pressure. 2026-12-17 | Three published datasets disagree on the sign. [Pressure](../crates/rerbr-tyre-model/src/pressure.rs) changes stiffness, which can still move a measured peak. | Controlled hot pressure sweeps at fixed load, wear and temperature |
-| Set gauge pressure at departure after warmers. Owner, 0.1.65 | [GT86 trials](gt86-replay.md#temperature-and-pressure) tracked pressures better given a measured fill. Use carcass temperature for the gas and keep the spring rated at catalogue pressure. A guessed running temperature shifted the start and [rim exposure](gt86-replay.md#rim-strikes). Keep heat transfer unchanged given the mixed yaw results. | Matched rally runs with starting fills, gas temperatures, hot pressures, impacts and steering |
+| Set gauge pressure at departure after warmers. Owner, 0.1.65 | [GT86 trials](../harness/gt86_trials.py) tracked pressures better given a measured fill. Use carcass temperature for the gas and keep the spring rated at catalogue pressure. A guessed running temperature shifted the start and how often the rim struck. Keep heat transfer unchanged given the mixed yaw results. | Matched rally runs with starting fills, gas temperatures, hot pressures, impacts and steering |
 | Offer Cold and 35 °C only. Owner, 0.1.66 | Apply the [rally heating limit](tyre-catalogue.md#stage-temperatures-0133) in every playable mode, including school. [Warmers](../crates/rbr-launcher/src/settings/tyres.rs) never cool a tyre below ambient. Older 60 °C choices use 35 °C. | Different starting rules or measured tread and carcass temperatures at stage start |
 | Faster wear for soft and wet tyres. Owner, 2026-12-24 | [Wear model](physical-realism.md#tyre-catalogue-temperature-wear-pressure) uses friction work. The soft multiplier and extra wear above the window are estimates. Equal fresh grip on dry gravel leaves wear as the cost of choosing soft. | Paired compound runs including work, temperature and tread depth over several stages |
 
@@ -39,7 +33,7 @@ The [way of working](../docs/development.md#working-on-the-physics) applies when
 | Retain about 83% of peak at 30° and delay the initial fall. Owner, 2026-12-27 and 28 | [Rolling-tyre tests](tyre-evidence.md#the-fall-past-the-side-peak) superseded the November high-grip choice. The level is towards the upper end of measured proxies. Moving the 15° shoulder in 0.1.58 preserved the 30° constraint. | Rolling rally-tyre sweeps beyond peak with slip angle, wheel speed and temperature |
 | Separate medium, soft and wet. Owner, 2026-12-13 and 23 | The two dry compounds share the warm force curve. [Tyre evidence](../data/tyres/SOURCES.md) supports different temperature windows and a wet pattern with a different speed loss. A blanket wet multiplier would also change sliding and braking. | Same-road tests of the three patterns over speed and water depth |
 | Raise dry-pattern side grip in rain. 0.1.57 | [GT86 data and slide limits](tyre-realism.md#not-at-the-middle-and-why) support a wet/dry ratio near three quarters. More grip would widen the mismatch with fully sideways sliding. Road tyres are a proxy. | Rally data for both the peak and the locked or broadside force at the same speeds |
-| Limit the gain as a wheel unloads. 0.1.59 | The old power law extrapolated too far below its fit. [Four road sets](gt86-replay.md#held-on-the-real-motion) support a linear continuation at low load. Keeping the high-load power law preserves the heavy-wheel sweep. The rear of the GT86 still has residual error. | Low-load measurements on rally tyres or independent axle force estimates |
+| Limit the gain as a wheel unloads. 0.1.59 | The old power law extrapolated too far below its fit. [Four road sets](../crates/rerbr-tyre-model/src/brush.rs) support a linear continuation at low load. Keeping the high-load power law preserves the heavy-wheel sweep. The rear of the GT86 still has residual error. | Low-load measurements on rally tyres or independent axle force estimates |
 
 [Inspect the load calculation and separate tyre from chassis](../docs/physical-reference.md#tyre-and-road).
 The damp transition is recorded [below](#full-wets-on-damp-tarmac).
@@ -70,7 +64,7 @@ The damp transition is recorded [below](#full-wets-on-damp-tarmac).
 | --- | --- | --- |
 | Build linkage geometry and allow car-specific setup ranges. 0.1.23 onward | [Setup effects](physical-setup.md) and [validation](physical-car-validation.md) distinguish wheel rate, spring rate and linkage travel. Class defaults can misrepresent a specific axle. | Measured motion ratios, alignment through travel or damper curves |
 | Hold the first lower joint's height while steering a [multilink](physical-car.md#multilink). | Holding the hub height would suppress steering jacking. The [Audi study](physical-car-validation.md#published-five-link-suspensions) puts the spring on link one. Equating constant outer joint height to constant spring length remains a guess. | Spring attachment points or measured wheel lift through lock at fixed spring length |
-| Keep suspension compliance experimental and require axle data. | [Wishbone checks](physical-car-validation.md#suspension-bushing-trial) need coupled pivots. A universal steering loss hides load paths. The [GT86 tests](gt86-replay.md#steering-and-rear-toe) favour different modes by corner type and cannot identify individual bush rates. Five-link recession remains unresolved. | Matched wheel loads, hub motion, toe and camber at known spring and rack constraints, plus rate-dependent measurements |
+| Keep suspension compliance experimental and require axle data. | [Wishbone checks](physical-car-validation.md#suspension-bushing-trial) need coupled pivots. A universal steering loss hides load paths. The [GT86 tests](../harness/gt86_trials.py) favour different modes by corner type and cannot identify individual bush rates. Five-link recession remains unresolved. | Matched wheel loads, hub motion, toe and camber at known spring and rack constraints, plus rate-dependent measurements |
 | Keep pack brake torques and bias. 0.1.21 | [Homologated dimensions](physical-realism.md#brakes) support the hardware. Raising torque to match one gravel turn would also move lockup and heat. Pad fade at extreme temperature is uncertain. | Matched hydraulic pressure, rotor temperature, bias and deceleration |
 | Derive feedback from front forces and steering geometry. 0.1.47 onward for bore torque | [Steering moment](physical-realism.md#body-suspension-and-steering) depends on the moving steering axis. [Feedback](../docs/force-feedback.md) filters what the driver feels independently of car motion. | Rack torque traces with speed, steering and wheel loads |
 
@@ -94,16 +88,21 @@ The damp transition is recorded [below](#full-wets-on-damp-tarmac).
 
 | Choice | Why and evidence | Revisit with |
 | --- | --- | --- |
-| Use crush and wheel contact geometry for impacts. 0.1.28 and 0.1.56 | [Damage rules](physical-damage.md#decisions) separate a hard strike from a scrape. An incorrectly placed hull can produce a false impact before any threshold is reached. Strengths include guesses. | Component load tests, measured hull clearances and instrumented impacts |
-| Model leaks and broken parts over time. 0.1.54–55 for driveshafts and mounts | [Failure mechanisms](physical-damage.md) leave a broken shaft's stub turning in the differential. Normal landings no longer accumulate spurious mount damage. [Review](physical-damage-review.md) lists the evidence gaps. | Measured puncture leak times and mount loads through repeated landings |
+| Leave the game's damage rules where they are not real, keep its state, tables and links. Owner, 2026-12-23 | One strength a level for body, suspension and tyres, in place of the game's softer wheel shares: Realistic is close to reality, Safe and Reduced break the same things later. [How it works](../docs/physical-reference.md#damage) | Break rates of real suspension parts; crash data of a rally car |
+| Size a hit by its crush, not by the impulse at a point. 0.1.28 | A full wall gave the same strongest impulse at 10 and at 20 km/h, because the faster hit was shared by three points of the body. [Crush](../crates/rerbr-contacts/src/crush.rs) follows barrier and pole tests of road cars, sides and rear by the front's law. Weighting the game's events by our step's length was tried and dropped: a hit in one step wore the parts five times too little. | Instrumented impacts, side and rear tests |
+| Keep the physical body where the model stands. 0.1.56 | A hull placed too low makes a false impact before any threshold is reached. | Measured hull clearances |
+| Let wheels hit rocks and kerbs, and arms bend and break. 0.1.28, 0.1.46 and 0.1.47 for walls, slabs and slopes | The body alone let a wheel pass through a 15 cm rock. A face met at an angle pushes along its own normal, or the wheel climbs the wall. Past a wheel's width onto a slab its top carries the wheel, or a slide ends with more energy than it had. The [strengths](../crates/rerbr-car-physics/src/obstacle.rs) are guesses beside calculated Group A arms. | Component load tests |
+| Cut tyres by impacts only, never at random. Owner, 2026-12-18 | The pinch counts no more than the wheel's own mass brings at its closing speed: without that cap a jump in the ground's plane cut two to four tyres a gravel stage. | Measured cuts and leak times |
+| Read the top mount's load as NGP's sum. 0.1.55 | Damping counts off while the strut compresses. Read as the force through the mount, clean landings wore the mounts out. Scaling the input to hide it was rejected. | Mount loads through repeated landings |
+| Keep a broken driveshaft's stub in the differential. 0.1.54 | The other wheel then gets what the lock holds against it: nothing through an open one, all through a locked one. | |
+| Leak a radiator past a damage of 0.3. Owner | A bent core runs hot and holds, as NGP's does; a split one loses its water, which NGP's never does. No value of the heat model is fitted to NGP. | A holed radiator's time to overheat |
+| Mend the gearbox whole at a service. | The original leaves its worn factor, so a gearbox worn out by a crash would stay dead after its repair. Only on the physical car. | |
 
 ## Protected outcomes
 
-The [outcomes test](../crates/rerbr-car-physics/tests/outcomes.rs) compares every baseline row.
-The following subset also has explicit limits. Ratios are dimensionless. A single tyre's side
-grip is force divided by load. The final column gives the date or version of the decision.
-The [source rows](../data/physics-outcomes.csv) retain the original reasons and the
-[verification rules](verification.md#locked-outcomes) explain how to review a change.
+These outcomes carry limits of their own: the [test](../crates/rerbr-car-physics/tests/outcomes.rs) fails past them, and
+only the owner moves them. Side grip is force over load of one tyre. The reasons are in the
+[rows](../data/physics-outcomes.csv), the rules in [verification.md](verification.md#locked-outcomes).
 
 <!-- outcomes:start -->
 | Quantity | Result | Allowed | Decided |

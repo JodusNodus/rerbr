@@ -2373,7 +2373,7 @@ const PART_IDS: [u32; 38] = [
 ];
 
 /// A crash's zone and part levels as a line each: the zones above 0 (the zone's level, its dent) and the parts' severities
-/// above 0 (NGP's rules for the wheels), for `notes/physical-damage.md`'s comparison.
+/// above 0 (NGP's rules for the wheels).
 fn crash_table(label: &str, d: &rbr_gameplay::car_damage::CarriedDamage) {
     use rbr_gameplay::car_damage::{level, Rules, ZONES};
     let zones: Vec<String> = (0..ZONES)
@@ -2390,7 +2390,8 @@ fn crash_table(label: &str, d: &rbr_gameplay::car_damage::CarriedDamage) {
 }
 
 /// `--ignored`: the Fiesta Rally2 driven straight on from the start of RSF 504 at full throttle, under NGP's car and under
-/// ours, to the first damage and 3 s on; the zone and part levels of each (the check of `notes/physical-damage.md` phase 1).
+/// ours, to the first damage and 3 s on; the zone and part levels of each. The two leave the road
+/// at different places, so the severities compare by order only.
 #[test]
 #[ignore]
 fn the_crash_table_of_both_cars() {
@@ -2467,8 +2468,8 @@ fn ngp_s_damage_at_each_level() {
 
 /// NGP's car with the radiator's damage word at each of 0, 0.3 and 0.9 (`--damage-in`'s 0x3B00; the game's cap is 0.9),
 /// revving in neutral at 60 % throttle on the brakes (the drive `a_hit_radiator_overheats_the_engine_over_a_drive` runs on
-/// ours): the engine's, the engine coolant's and the radiator's temperatures (K) every 20 s, for the comparison of
-/// `notes/physical-damage.md`.
+/// ours): the engine's, the engine coolant's and the radiator's temperatures (K) every 20 s, beside
+/// `damage_runs::physical_s_radiator_overheat`.
 #[test]
 #[ignore]
 fn ngp_s_radiator_overheat() {

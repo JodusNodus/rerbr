@@ -1,4 +1,4 @@
-//! A recorded drive on the physical car (ours, `notes/gt86-replay.md`): the log's steering goes in as it is, the pedals and
+//! A recorded drive on the physical car (ours, for `harness/gt86_replay.py`): the log's steering goes in as it is, the pedals and
 //! gears as recorded with a controller on them that holds the log's speed, and what the car then does comes out beside it:
 //! yaw rate, lateral g, sideslip. The road is the flat plane; nothing measured but the speed corrects the car, unless it is
 //! held. The recorded pedal is the driver's, so the car's anti-lock stands between it and the brakes.
@@ -14,7 +14,7 @@
 //! `kp` and `ki` are the speed controller gains in pedal fraction per m/s and per metre.
 //! `air`, `road` and the initial tyre temperature `start` are in °C.
 //!
-//! Experimental tyre trials: `inflation=fixed|start|carcass` and `skin=road|trial` (see notes/gt86-replay.md).
+//! Experimental tyre trials: `inflation=fixed|start|carcass` and `skin=road|trial` (see `harness/gt86_trials.py`).
 //! `gas_ref` sets the gas temperature in °C at which the setup pressure is specified. The
 //! pressure trial uses the compound reference if this temperature is unknown.
 //! With either temperature trial, `fill_fl`, `fill_fr`, `fill_rl` and `fill_rr` specify initial gauge kPa.

@@ -1,4 +1,4 @@
-//! What damaged parts do to the physical car (`notes/physical-damage.md`, phase 2): each [`Effects`] field changes the car as
+//! What damaged parts do to the physical car: each [`Effects`] field changes the car as
 //! the part's damage should, and no effects leave it as built, to the bit.
 
 use glam::Vec3;

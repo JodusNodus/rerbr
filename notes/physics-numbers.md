@@ -20,7 +20,7 @@ That order is where to look for facts next.
 
 - **May lie in**: the lowest and highest believable value, from evidence or judgement (the file's `range from`).
   **Evidence** is where held sources put a value of ours that they do not bear out; [for and
-  against](data-hunt.md#values-evidence-puts-elsewhere).
+  against](physical-realism.md#what-would-settle-it).
 - **In a drive**: the greatest change with the number at either end, over the drives' own noise. The autopilot drove a
   Golf on tarmac and gravel, wet too where the number is about water, and a Fabia R5 on gravel, on Physical 0.1.69. It
   keeps to a plan of speeds, so its times say little of the grip at the limit; the outcomes do.

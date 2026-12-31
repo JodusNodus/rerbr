@@ -479,7 +479,8 @@ pub const TARMAC_CLASS: u32 = 2;
 /// How much of its friction a tyre has at `over` times its reference load, for the peak force's load exponent `n`:
 /// `over^(n-1)` from the reference load up, and below it straight on along the slope there. The power alone runs away
 /// as a wheel gets light (1.20 of the 4 kN level at 1 kN and 1.31 at 0.5 across); four published road sets, linear in
-/// load, give 1.06-1.14 and 1.06-1.17 (`notes/gt86-replay.md`), this 1.10 and 1.11.
+/// load, give 1.06-1.14 and 1.06-1.17 (`tno-205-60r15`, `continental-225-50r18`, `mf61-example`, `mf52-example`), this 1.10
+/// and 1.11.
 pub fn load_factor(over: f64, n: f64) -> f64 {
     if over < 1.0 {
         1.0 + (1.0 - n) * (1.0 - over)

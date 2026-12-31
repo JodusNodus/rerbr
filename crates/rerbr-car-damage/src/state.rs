@@ -37,7 +37,8 @@ pub mod at {
     /// The electrics' master word.
     pub const ELECTRICS: u32 = 0x3C00;
     /// The tyres' part words (0x20 each, 8 floats; NGP's wear sectors), which the physical car's tyres write as the
-    /// share of their pressure lost (`notes/physical-damage.md` "Phase 4").
+    /// share of their pressure lost. So their wear cannot be here: it goes from stage to stage beside the damage
+    /// (`--tyre-wear`).
     pub const TYRE: u32 = 0x3D04;
     /// The wheels' damage records (0x38 each): the top mount's side deflection is at +4.
     pub const WHEEL_RECORD: u32 = 0x3C04;
