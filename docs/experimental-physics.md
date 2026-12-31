@@ -184,7 +184,8 @@ surface, temperature and speed make a comparison much more useful.
 ### Physical 0.1.73
 
 - Cars roll less freely. The gearbox, the axles and the brake pads now drag when no power goes through them. Out of gear
-  you lose about 0.5 km/h more in the first five seconds from 100 km/h, and 0 to 100 km/h takes up to 0.05 seconds longer.
+  you lose 0.5 to 0.7 km/h more in the first five seconds from 100 km/h, and 0 to 100 km/h takes up to 0.06 seconds
+  longer.
 - An engine mounted lengthwise leans the car on the throttle and the brakes, which shows most in a jump. The Sierra and the
   Alpine get theirs with their next update.
 - Turbos take longer to spin up at low revs: about a quarter longer in Group A cars, a twentieth in Rally2 cars.
