@@ -28,8 +28,9 @@ pub const SPRING_BASE: f32 = 0.75;
 
 /// Bump-stop rate, N/m along the strut, where the corner gives none. A guess: a simulated rallycross car's equivalent
 /// stop is 250 kN/m (`kth-2015-rallycross-jump-simulation`, table 11); a VW Rabbit's in a simulation start at 26-53 and
-/// stiffen (`deleys-parada-1986-rollover-vol2`, table 32). Many rally stops are hydraulic, and no force curve of one is
-/// held.
+/// stiffen (`deleys-parada-1986-rollover-vol2`, table 32). Many rally stops are hydraulic and mostly damp, an i20 R5's
+/// over its last 24 to 27 mm (`scribd-i20-r5-tb007-damper-ride-height`). No force curve of one is held, so a car that
+/// states no damping for its stop has none.
 pub const FALLBACK_BUMP_STOP_RATE: f32 = 80_000.0;
 /// Motion ratio at init where the core gives no derived view, the element taken at the wheel: a setting (see
 /// [`FALLBACK_BUMP_STOP_LENGTH`]).
@@ -152,13 +153,12 @@ pub const GEAR_ENGAGE: f32 = 0.12;
 
 /// The shift's phase times `[latency, gear out, engage]`, s, by the core's `driveline.gearbox_kind`, up or down, where
 /// the core states no phase time (no maker splits a shift into its phases, so the splits are guesses on whole-shift
-/// times): a paddle actuator about 50 ms up
-/// (Geartronics bench up < 50 ms, down < 80 ms, `geartronics-paddleshift-quick-setup`; MoTeC 40-80 ms,
-/// `hpacademy-314-paddle-shift-motec-m1`), 1.5 × down; a sequential lever 0.12 s either way (the drum's 70-80 ms,
-/// `stockhammer-2026-motorcycle-shift-drum-actuation`, plus the hand); an H-pattern 0.40 s (throttle off to on in
-/// three cars' track logs: 0.40-0.50 s in the median, 0.27-0.39 s in the quicker quarter; `revs-hd122pw0365`,
-/// `revs-tt103jr6546`, `libxrk-toyota-86-fuji-2025`). No kind: [`SHIFT_LATENCY`], [`GEAR_DISENGAGE`], [`GEAR_ENGAGE`]
-/// both ways. Paddle and H-pattern medium, the lever low.
+/// times): a paddle actuator about 50 ms up (Geartronics bench up < 50 ms, down < 80 ms,
+/// `geartronics-paddleshift-quick-setup`; MoTeC 40-80 ms, `hpacademy-314-paddle-shift-motec-m1`), 1.5 × down; a
+/// sequential lever 0.12 s either way (the drum's 70-80 ms, `stockhammer-2026-motorcycle-shift-drum-actuation`, plus
+/// the hand); an H-pattern 0.40 s (throttle off to on in three cars' track logs: 0.40-0.50 s in the median, 0.27-0.39 s
+/// in the quicker quarter; `revs-hd122pw0365`, `revs-tt103jr6546`, `libxrk-toyota-86-fuji-2025`). No kind:
+/// [`SHIFT_LATENCY`], [`GEAR_DISENGAGE`], [`GEAR_ENGAGE`] both ways. Paddle and H-pattern medium, the lever low.
 pub fn shift_phases(kind: Option<GearboxKind>, down: bool) -> [f32; 3] {
     match kind {
         None => [SHIFT_LATENCY, GEAR_DISENGAGE, GEAR_ENGAGE],
@@ -204,22 +204,24 @@ pub const EFFICIENCY_FWD: f32 = 0.94;
 pub const EFFICIENCY_RWD: f32 = 0.92;
 pub const EFFICIENCY_AWD: f32 = 0.89;
 
-/// Drag area of the downforce devices per square metre of lift area squared, 1/m²: the form of induced drag, `Cd·A_dev =
-/// WING_DRAG × (Cl·A)²`, added to the body's drag area for a source whose drag is the body's alone (an NGP file's). Fitted
-/// on real cars: the 2017-21 World Rally Cars at full throttle on straights (`wrc-plus-telemetry`, 244 tarmac drives) have
-/// a drag area of 1.74 m² against their files' 0.81 m² with 3.54 m² of lift area, (1.74 - 0.808) / 3.54²; the same rule on
-/// the 2006 files gives 0.82 and 1.08 m² against the 2004 20 % WRC model's 0.85 (Dominy & Richardson, SAE 2004-01-3508).
-/// The lift area is the file's downforce at its reference speed over `0.5 ρ v²`, at this physics' air.
+/// Drag area of the downforce devices per square metre of lift area squared, 1/m²: the form of induced drag,
+/// `Cd·A_dev = WING_DRAG × (Cl·A)²`, added to the body's drag area for a source whose drag is the body's alone (an NGP
+/// file's). Fitted on real cars: the 2017-21 World Rally Cars at full throttle on straights (the WRC's telemetry,
+/// webappsdata.wrc.com, 244 tarmac drives read by `harness/rally_wot.py fit`) have a drag area of 1.74 m² against their
+/// files' 0.81 m² with 3.54 m² of lift area, (1.74 - 0.808) / 3.54²; the same rule on the 2006 files gives 0.82 and
+/// 1.08 m² against the 2004 20 % WRC model's 0.85 (Dominy & Richardson, SAE 2004-01-3508). The lift area is the file's
+/// downforce at its reference speed over `0.5 ρ v²`, at this physics' air.
 pub const WING_DRAG: f32 = 0.074;
 /// The share of an NGP file's downforce the real cars have, both axles, the balance kept, inferred from telemetry
-/// (`wrc-plus-telemetry`): their hard straight braking gains with the dynamic pressure as 1.3-1.5 m² of lift area would
-/// give (nine tarmac rallies, the 1.74 m² drag taken off) where the game's i20 Coupe WRC reads 2.4-3.1 m² with the file's
-/// 3.54. Applied only to a downforce an NGP file states; the devices' drag stays on the file's figure.
+/// (webappsdata.wrc.com): their hard straight braking gains with the dynamic pressure as 1.3-1.5 m² of lift area would
+/// give (nine tarmac rallies, the 1.74 m² drag taken off) where the game's i20 Coupe WRC reads 2.4-3.1 m² with the
+/// file's 3.54. Applied only to a downforce an NGP file states; the devices' drag stays on the file's figure.
 pub const NGP_DOWNFORCE_LEVEL: f32 = 0.5;
-/// The loss from engine to road of a four-wheel-drive car, as a share of the engine's torque, where the source is an NGP
-/// file: the real 2017-21 World Rally Cars lose 17-20 % to the road from their sheets' 380 PS (`wrc-plus-telemetry`; the
-/// low end taken, user 2026-11-11), where the files' `DriveTrainLoss_NGP` is 12 %. The efficiency is
-/// the file's or this, the lower; two-wheel-drive files keep theirs (8-10 %, no telemetry of one).
+/// The loss from engine to road of a four-wheel-drive car, as a share of the engine's torque, where the source is an
+/// NGP file: the real 2017-21 World Rally Cars put 221-234 kW on the road (webappsdata.wrc.com,
+/// `harness/rally_wot.py fit`) of their sheets' 380 PS (280 kW), 17-20 % less, the low end by the owner's decision,
+/// where the files' `DriveTrainLoss_NGP` is 12 %. The efficiency is the file's or this, the lower; two-wheel-drive
+/// files keep theirs (8-10 %, no telemetry of one).
 pub const AWD_LOSS: f32 = 0.17;
 
 /// Tread width, m, where a car's core states no tyre width. A guess: rally tyres have 0.14-0.185 m of tread on gravel

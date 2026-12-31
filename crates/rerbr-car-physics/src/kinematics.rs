@@ -659,14 +659,16 @@ impl Kinematics {
     /// A twist-beam axle's trailing arm: the wheel centre and spin axis turn about the arm's pivot axis, a wheel's rise
     /// `w` (m, in the table's travel: `q`) fixing the angle; a travel scale (`with_travel_scale`) counts it in the
     /// element's metres. Parallel bump turns both arms alike and twists nothing. In roll the beam twists about its
-    /// shear-centre line, the arms' ends turning by half the angle difference each way about it; the wheel centres
-    /// then shift along the car, opposite on the two sides, and the rigid beam yaws by `-(shift_left - shift_right) /
-    /// track`: the roll steer, which vanishes with the shear-centre line at the wheel centres' height. The wheel's
-    /// spin axis takes that yaw (read with the other wheel's travel as [`Kinematics::at`]'s second argument); the
-    /// centre's small shift is not applied (Heißing and Ersoy, *Chassis Handbook*, the twist-beam axle; Milliken and
-    /// Milliken, *Race Car Vehicle Dynamics*, ch. 19, on the beam's shear centre). In doubt: patent US20100301579A1 and
-    /// SAE 810420 judge the line's height against the bushes, which hold the axle on the car. A line under both steers
-    /// the axle into the turn here and out of it by theirs.
+    /// shear-centre line, the arms' ends turning by half the angle difference each way about it; the wheel centres then
+    /// shift along the car, opposite on the two sides, and the rigid beam yaws by
+    /// `-(shift_left - shift_right) / track`: the roll steer, which vanishes with the shear-centre line at the wheel
+    /// centres' height. The wheel's spin axis takes that yaw (read with the other wheel's travel as
+    /// [`Kinematics::at`]'s second argument); the centre's small shift is not applied (Heißing and Ersoy, *Chassis
+    /// Handbook*, the twist-beam axle; Milliken and Milliken, *Race Car Vehicle Dynamics*, ch. 19, on the beam's shear
+    /// centre). In doubt: the bushes hold the axle on the car, so in roll each wheel should turn about the line from
+    /// its bush to the shear centre. A shear centre under the bushes then steers the axle out of the turn, where one
+    /// under the wheel centres steers it in here. SAE 810420, known by a summary only, goes by the height over the
+    /// bushes, and patent US20100301579A1 calls steering out what such axles do by nature.
     pub fn twist_beam(points: BeamPoints, q_range: (f32, f32), left: bool) -> Result<Kinematics, String> {
         let axis = if points.arm_axis.y < 0.0 { -points.arm_axis } else { points.arm_axis }.normalize();
         let arm = ArmPoints { pivot: points.arm_pivot, axis, centre: points.centre, spin_axis: points.spin_axis };

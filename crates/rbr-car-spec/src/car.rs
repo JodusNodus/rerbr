@@ -440,7 +440,9 @@ pub struct Steering {
     pub steering_wheel_lock_rad: Option<f64>,
     /// The rack's travel for one turn of the steering wheel, m.
     pub rack_travel_per_turn: Option<f64>,
-    /// Steering wheel angle over road wheel angle (a magnitude), as a source states it.
+    /// Steering wheel angle over road wheel angle (a magnitude), as a source states it: 13 for the rack homologated for
+    /// the Impreza 555 (`fia-1993-homologation-a5480-impreza-555`), 12 on a Focus WRC
+    /// (`crashnet-2006-focus-rs-wrc-06-specs`).
     #[serde(default)]
     pub ratio: Option<f64>,
     /// The inner road wheel's steer angle at full lock, radians (the larger of the two): 33° on a Lancer Evo IV and an
@@ -533,9 +535,12 @@ pub struct Corner {
     #[serde(default)]
     pub fast_rebound_damping: Option<f64>,
     pub fast_rebound_threshold: Option<f64>,
-    /// The main spring's free length along the strut: the strut length at which the main spring's force is
-    /// zero (its branch alone), m. Strut lengths here are measured along the strut axis from the strut's foot
-    /// on the lower arm (the reference every field below uses), as the setup has it, layered by surface.
+    /// The main spring's free length along the strut: the strut length at which the main spring's force is zero (its
+    /// branch alone), m. Strut lengths here are measured along the strut axis from the strut's foot on the lower arm
+    /// (the reference every field below uses), as the setup has it, layered by surface. It sets the ride height: on
+    /// tarmac makers stand an i20 R5 69 mm lower in front and 88 behind than on gravel, a Fabia R5 75 at both ends
+    /// (`scribd-hyundai-i20-r5-user-manual`, `scribd-skoda-fabia-r5-user-manual-2017`), an old Escort 25
+    /// (`ford-rs-escort-rally-preparation-manual`).
     #[serde(default)]
     pub spring_free_strut_length: Option<f64>,
     /// The helper spring's span along the strut: how far it extends beyond its solid (minimum) length, m. The
@@ -583,7 +588,9 @@ pub struct AxleSetup {
     /// along the strut); AC states it per hub-height difference, its element being the wheel at
     /// `motion_ratio_at_init = 1` (see [`Corner`]).
     pub anti_roll_bar: Option<f64>,
-    /// Static camber at rest, degrees (negative: the top leans in), as a source states it.
+    /// Static camber at rest, degrees (negative: the top leans in), as a source states it: -2.0 in front and -1.3
+    /// behind on a Clio Rally4 for tarmac (`autotecnica-2024-clio-rally4-tecnica`), about -1 to -1.5 in front and none
+    /// behind for gravel (`focusrs-forum-rally-alignment-specs`).
     #[serde(default)]
     pub static_camber_deg: Option<f64>,
     /// Static toe at rest, degrees per wheel (each wheel of the axle by this much; the axle's total is twice it),
@@ -670,11 +677,13 @@ pub struct Car {
     pub provenance: BTreeMap<String, Source>,
     pub mass: Option<f64>,
     /// About the centre of gravity, kg m²: `[roll (x), pitch (y), yaw (z)]`. For a car nobody measured, a regression on
-    /// 407 cars by wheelbase, track, roof height and weight (`allen-2003-passenger-vehicle-inertia-estimation`) gives the
-    /// 52 small cars of `heydinger-1999-nhtsa-inertial-parameters` within about a tenth.
+    /// 407 cars by wheelbase, track, roof height and weight (`allen-2003-passenger-vehicle-inertia-estimation`) gives
+    /// the 52 small cars of `heydinger-1999-nhtsa-inertial-parameters` within about a tenth.
     pub inertia: Option<[f64; 3]>,
     /// The centre of gravity in the frame of this module, m. Small road cars have it at 0.388 of their roof's height,
-    /// give or take 0.016 (the same 52 cars).
+    /// give or take 0.016 (the same 52 cars). Rally cars weighed: 0.51 m high on a 208 R2
+    /// (`vut-race-car-suspension-kinematics`), 0.52 on a Group 2 Starlet (`feup-2009-rio-competition-car-dynamics`),
+    /// 0.54 on a Group A Favorit (`vsb-2015-favorit-gra-front-suspension`), the last two within a few centimetres.
     pub cg: Option<Point>,
     pub wheelbase: Option<f64>,
     /// Where the ground and the rear axle are in this car's frame (derived view).

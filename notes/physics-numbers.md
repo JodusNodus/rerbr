@@ -361,9 +361,9 @@ inside a formula or as a fallback where it is used, which the script does not re
 | `FALLBACK_BRAKE_COEFFICIENT`, `FALLBACK_TORQUE_CUT`, `FALLBACK_INLET_AREA` | 0.25; 0.5; 0.0018 | Fallbacks for an engine whose core lacks the figures | the game's |  | defaults.rs |
 | `WHEEL_FORM_FACTOR`, `WHEEL_ASSEMBLY_MASS`, `WHEEL_ASSEMBLY_RADIUS`, `WHEEL_HUB_INERTIA` | 0.6; 22.3; 0.322; 0.1 | Where the core states no wheel spin inertia | source | zegelaar-1998-tyre-dynamic-response; tno-2016-wltp-correction-algorithms; oz-racing-2026-rally-motorsport-wheels; hoosier-2023-gravel-rally-tyre-sizing; … | defaults.rs |
 | `EFFICIENCY_FWD`, `EFFICIENCY_RWD`, `EFFICIENCY_AWD` | 0.94; 0.92; 0.89 | Driveline efficiency, engine to wheels, where the core gives none, by layout | source | yan-2019-manual-transmission-efficiency-torque; patel-2012-manual-transmission-power-losses; kakavas-2016-hypoid-axle-efficiency; … | defaults.rs |
-| `WING_DRAG` | 0.074 | Drag area of the downforce devices per square metre of lift area squared, 1/m² | set to match | wrc-plus-telemetry; SAE 2004-01-3508 | defaults.rs |
-| `NGP_DOWNFORCE_LEVEL` | 0.5 | The share of an NGP file's downforce the real cars have, both axles, the balance kept, inferred from telemetry | inferred | wrc-plus-telemetry | defaults.rs |
-| `AWD_LOSS` | 0.17 | The loss from engine to road of a four-wheel-drive car, as a share of the engine's torque, where the source … | decision | wrc-plus-telemetry | defaults.rs |
+| `WING_DRAG` | 0.074 | Drag area of the downforce devices per square metre of lift area squared, 1/m² | set to match | webappsdata.wrc.com; SAE 2004-01-3508 | defaults.rs |
+| `NGP_DOWNFORCE_LEVEL` | 0.5 | The share of an NGP file's downforce the real cars have, both axles, the balance kept, inferred from telemetry | inferred | webappsdata.wrc.com | defaults.rs |
+| `AWD_LOSS` | 0.17 | The loss from engine to road of a four-wheel-drive car, as a share of the engine's torque, where the source … | decision | webappsdata.wrc.com | defaults.rs |
 | `VISCOUS_EXPONENT` | 0.5 | How a viscous coupling's torque rises with the speed difference, `T ~ dw^this`, where the core rates it | source | r3vlimited-2020-bmw-325ix-viscous-coupler-bench | defaults.rs |
 | `BODY_OVERHANG` | 0.40 | The body's collision box, built from the wheels at init | source | fia-homologation-a5576-peugeot-306-s16 | defaults.rs |
 | `BODY_HEIGHT` | 1.40 | The box's roof over the tyres' contact level at init, m | source | volkswagen-2012-polo-r-wrc-press-kit; tech-racingcars-golf | defaults.rs |

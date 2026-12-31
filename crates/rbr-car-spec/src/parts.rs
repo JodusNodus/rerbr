@@ -159,10 +159,11 @@ pub struct AxleGeometry {
     /// springs, dampers and stops of `corners` work there.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub spring_base: Option<f64>,
-    /// The steering axis at rest, wheels straight: the line from the lower ball joint to the upper one, or to the strut's
-    /// top mount. Caster, rad, positive with the axis's top behind its foot: 2.3-3.3° on a Peugeot 206
-    /// (`peugeot-206-front-axle-geometry-values`), 4.4° on a Lancer Evo X (`mitsubishi-2008-lancer-evo-x-front-suspension`),
-    /// 6.4° on an Impreza STI (`subaru-2008-impreza-sti-front-suspension`).
+    /// The steering axis at rest, wheels straight: the line from the lower ball joint to the upper one, or to the
+    /// strut's top mount. Caster, rad, positive with the axis's top behind its foot: 2.3-3.3° on a Peugeot 206
+    /// (`peugeot-206-front-axle-geometry-values`), 4.4° on a Lancer Evo X
+    /// (`mitsubishi-2008-lancer-evo-x-front-suspension`), 6.4° on an Impreza STI
+    /// (`subaru-2008-impreza-sti-front-suspension`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub caster: Option<f64>,
     /// Kingpin inclination, rad, positive with the axis's top inboard: 9.7°, 13.8° and 15.1° on the same three.
@@ -286,19 +287,23 @@ pub enum DiffKind {
 pub struct Diff {
     /// Derived view.
     pub kind: Option<DiffKind>,
-    /// The torque below which it stays locked (its preload), N·m, as the setup has it. A preload for every
-    /// kind: the torque a torque-biasing diff floors its transfer at, a viscous diff's static term. Plate diffs are sold
-    /// with 29 to 147 N·m (`cusco-lsd-guide`); two racing saloons measured about 350 and 400
-    /// (`rouelle-kloppenborg-2010-optimumg-differential-behavior`, `gadola-chindamo-lenzo-2021-revisiting-mechanical-lsd`).
+    /// The torque below which it stays locked (its preload), N·m, as the setup has it. A preload for every kind: the
+    /// torque a torque-biasing diff floors its transfer at, a viscous diff's static term. A centre's is taken as at the
+    /// wheels, though `viscous_torque` goes through the final drive. Plate diffs are sold with 29 to 147 N·m
+    /// (`cusco-lsd-guide`); a racing saloon's measured 350 to 400
+    /// (`rouelle-kloppenborg-2010-optimumg-differential-behavior`, and as read off its plot by
+    /// `gadola-chindamo-lenzo-2021-revisiting-mechanical-lsd`).
     pub preload_torque: Option<f64>,
-    /// A mapped diff's scale torque, N·m: its lock fraction (from the maps below) times this torque is the
-    /// locking torque it can pass. Its own field, not the preload read differently by kind.
+    /// A mapped diff's scale torque, N·m: its lock fraction (from the maps below) times this torque is the locking
+    /// torque it can pass. Its own field, not the preload read differently by kind. No rally car's active centre is
+    /// known; a road car's Haldex clutch holds about 2000 N·m (`maki-2005-wet-clutch-lsd-friction`).
     #[serde(default)]
     pub scale_torque: Option<f64>,
-    /// Its lock under power, 0 to 1, as the setup has it. A torque-biasing diff's: the most its outputs' torques
-    /// can differ, as a share of their sum, `(bias ratio - 1) / (bias ratio + 1)`: about 0.55 on the first of those saloons.
+    /// Its lock under power, 0 to 1, as the setup has it. A torque-biasing diff's: the most its outputs' torques can
+    /// differ, as a share of their sum, `(bias ratio - 1) / (bias ratio + 1)`: about 0.55 on the saloon of
+    /// [`Diff::preload_torque`].
     pub lock_power: Option<f64>,
-    /// Its lock under braking (coast), 0 to 1, as [`Diff::lock_power`]. On the second the coast ramps did nothing.
+    /// Its lock under braking (coast), 0 to 1, as [`Diff::lock_power`]. That saloon's coast ramps did nothing.
     pub lock_coast: Option<f64>,
     /// A viscous coupling's torque at 100 rpm between the shafts it joins, N·m, as couplings are rated. A centre coupling's
     /// shafts drive the axles' final drives. Absent: from `lock_power` and the engine's peak torque. A Golf Syncro's is set
