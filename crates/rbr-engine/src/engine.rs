@@ -25,9 +25,11 @@ const C_D_PER_CYLINDER: f64 = 0.85;
 const V_IM_SINGLE: f64 = 0.8;
 const V_IM_TURBO: f64 = 1.0;
 pub const V_BOOST: f64 = 2.0;
-/// A turbo's volumetric efficiency on the manifold's density, one value for every speed (guess: EPA's road turbos give
-/// 0.84 to 1.00 at full load, Garrett takes 0.95 to 0.99 for four-valve heads).
-pub const ETA_V_TURBO: f64 = 0.95;
+/// A turbo's volumetric efficiency on the manifold's density over rpm. EPA's road engines at full load give 0.80 to 0.85
+/// at 1500, 0.87 to 0.93 at 2500, 0.95 to 1.04 at 4000 and 0.97 to 1.06 at 6000; a rally cam's low speeds may fill less
+/// (a guess), and past 6000 the fall is a guess.
+const ETA_V_TURBO: [(f64, f64); 6] =
+    [(1000.0, 0.82), (1500.0, 0.85), (2500.0, 0.92), (4000.0, 1.0), (6000.0, 1.02), (8000.0, 0.95)];
 /// NA exhaust back pressure p_a + 0.15 bar·(W/W_rated)² (guess, between an open pipe and a road system: a 1.6 turbo's
 /// catalyst and silencer hold back 0.26 bar at 80 kW, `epa-ford-2016`).
 const NA_BACK_PRESSURE: f64 = 0.15e5;
@@ -97,7 +99,7 @@ impl Spec {
             torque_cut: 1.0,
             cda: c_d * inlet_area,
             v_im: r_v * v_d,
-            eta_v: Curve(vec![(0.0, if turbo { ETA_V_TURBO } else { 1.0 })]),
+            eta_v: Curve(if turbo { ETA_V_TURBO.to_vec() } else { vec![(0.0, 1.0)] }),
             leak: 0.0,
             idle_air: 0.0,
             overrun_air: 0.0,
@@ -425,7 +427,7 @@ pub fn step(spec: &Spec, s: &mut State, x: &Step) -> Out {
             // Without incoming air its outlet temperature says nothing about the gas already in the pipe.
             let (flow, _, outlet) = t.compressor(s.omega_t, s.p_boost, x.t_a, x.p_a);
             if flow > 0.0 && h > 0.0 {
-                let temperature = turbo::intercooled(outlet, x.t_a);
+                let temperature = turbo::intercooled(spec.class.intercooler(), outlet, x.t_a);
                 // At fixed volume p/T tracks stored mass. Heating alone must not change either mass.
                 let ratio = temperature / s.t_im;
                 s.p_boost *= ratio;

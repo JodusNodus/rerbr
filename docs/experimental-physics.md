@@ -159,6 +159,18 @@ Knowing the tyre, load, surface, temperature and speed makes a comparison much m
 
 ## Recent changes
 
+### Physical 0.1.70
+
+Turbo engines breathe closer to measured ones between idle and full throttle. In the Fabia R5 evo and other
+Rally2, R5 and 2011-on World Rally Cars the intercooler now cools the air as it does on a Citroën C3 R5, so the same
+pull takes less boost. Try the Fabia in third at 5000 rpm. Half pedal pulls about 7% less, which leaves more
+travel to work with. Boost comes back a little sooner above 3000 rpm after a lift, and later below that, so
+keep the revs up in hairpins.
+
+The Sierra and the 205 T16 get their boost back sooner too, by about a sixth. Full throttle keeps its curve on
+all our cars, but for 3% at 2250 rpm on the Fabia. Cars without a turbo are the same. [Boost beside
+the Citroën's log](../notes/engine-model.md#boost-against-a-c3-r5s-log)
+
 ### Physical 0.1.69
 
 The Lancia 037 pulls much harder in the first half of the pedal. At 4000 rpm 20% pedal gives about three quarters

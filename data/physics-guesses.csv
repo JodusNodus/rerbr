@@ -21,7 +21,8 @@ crates/rerbr-car-physics/src/brakes.rs,START_C,60,250,,both,"always, the first o
 crates/rbr-engine/src/gas.rs,LAMBDA,0.75,0.95,,evidence,"always, every load","stage time -0.2 % (gravel, turbo)",+17 % a 1993 2.0 turbo engine: s from 5 bar to 90 % of the full torque at 3000 rpm
 crates/rerbr-car-physics/src/defaults.rs,STEERING_ARM,0.067,0.13,,both,a car stating neither linkage nor lock,,-25 % a made four-wheel-drive car on tarmac: yaw gained 1 s after lifting off in a turn in deg/s
 crates/rbr-engine/src/ecu.rs,START_RPM,0.65,0.95,0.78,evidence,"anti-lag cars, standing start","pull g -4.0 % (gravel, turbo)",
-crates/rbr-engine/src/turbo.rs,INTERCOOLER,0.55,0.95,,both,"turbo cars, always","pull g -2.7 % (gravel, turbo)",-6.5 % a 2023 1.6 turbo engine: share of the fuel's energy on the pistons at 4000 rpm
+crates/rbr-engine/src/class.rs,INTERCOOLER,0.55,0.95,,both,"turbo cars, always","pull g -2.7 % (gravel, turbo)",-6.5 % a 2023 1.6 turbo engine: share of the fuel's energy on the pistons at 4000 rpm
+crates/rbr-engine/src/class.rs,INTERCOOLER_R5,0.8,0.97,,evidence,"turbo cars under a 2.5 bar limit, always",not run,not run
 crates/rbr-engine/src/turbo.rs,ETA_C_MAX,0.7,0.78,,evidence,"turbo cars, always","pull g -2.9 % (gravel, turbo)",-4.3 % a 2023 1.6 turbo engine: s from 5 bar to 90 % of the full torque at 2000 rpm
 crates/rerbr-car-physics/src/defaults.rs,ANTI_ROLL_STIFFNESS_TARMAC,1e+04,6e+04,,both,an axle that states no bar,,-19 % a made four-wheel-drive car on tarmac: yaw gained 1 s after lifting off in a turn in deg/s
 crates/rbr-engine/src/ecu.rs,ALS_BOOST,5e+04,1.6e+05,,both,"anti-lag cars, off the pedal","pull g -3.6 % (gravel, turbo)",+0.9 % a 1993 2.0 turbo engine: N m lost opening the pedal to 0.4 in 0.4; 2; 8 s after a lift at 5000 rpm

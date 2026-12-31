@@ -57,6 +57,26 @@ pub struct Class {
     pub compression: f64,
 }
 
+/// The intercooler's effectiveness on a car with no better figure (a guess): no log of an older or a road-based rally
+/// car; a road car's top-mount measured 0.57, 0.91 under water spray (Ma'arof 2020).
+const INTERCOOLER: f64 = 0.7;
+/// The same under a boost limit (inferred): on a tarmac test road a C3 R5's charge stays within 5 °C of the outside air
+/// for most of a lap and reaches 25 to 30 °C, read off a plot (`feup-2020-citroen-c3-r5-dynamics`). That the
+/// others cool as this one car does is a guess.
+const INTERCOOLER_R5: f64 = 0.9;
+
+impl Class {
+    /// The intercooler's effectiveness. The rules that cap the boost at 2.5 bar are those of the engines built for
+    /// rallying since 2011 (R5, Rally2, WRC 1.6).
+    pub(crate) fn intercooler(&self) -> f64 {
+        if self.boost_cap.is_some_and(|cap| cap <= 2.5) {
+            INTERCOOLER_R5
+        } else {
+            INTERCOOLER
+        }
+    }
+}
+
 /// The year a group's car most likely has when its metadata gives none (rule 9: the group's middle era).
 fn middle_year(group: &str) -> u32 {
     match group {

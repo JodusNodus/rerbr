@@ -84,10 +84,10 @@ pub const START_RIM: f64 = 0.5;
 pub const START_BODY: f64 = 1.0;
 
 /// The anti-lag map, a guess (`notes/engine-model.md`). Keep full air on a partial lift. On pickup, release the extra
-/// opening and cuts first, then the spark limit as the driver asks for more load. A C3 R5's
-/// stage log (`feup-2020-citroen-c3-r5-dynamics`) holds the plate at 0.15 to 0.20 of its area off the pedal, for over
-/// 3 s, with 1.2 to 1.6 bar of boost before it. Tuners take 25 to 50° off the timing and cut up to about 40 % of the
-/// fuel (`link-retard-table`, `hpa-als-forum`).
+/// opening and cuts first, then the spark limit as the driver asks for more load. A C3 R5's log from a tarmac test
+/// road, read off a plot (`feup-2020-citroen-c3-r5-dynamics`), holds the plate at 0.15 to 0.20 of its area off the
+/// pedal, for over 3 s, with 1.2 to 1.6 bar of boost before it. Tuners take 25 to 50° off the timing and cut up to
+/// about 40 % of the fuel (`link-retard-table`, `hpa-als-forum`).
 const ALS_AIR_END: f64 = 0.12;
 const ALS_SPARK_FADE: f64 = 0.20;
 pub const ALS_ARM: f64 = 0.45;

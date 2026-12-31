@@ -380,7 +380,7 @@ mod tests {
     fn the_calibration_is_pinned() {
         let turbo = result_hash(turbo());
         let na = result_hash(&crate::calibrate::calibrate(&samples::na()));
-        assert_eq!((CALIBRATION_VERSION, turbo, na), (7, 9_089_053_471_073_429_025, 5_962_392_659_421_539_090));
+        assert_eq!((CALIBRATION_VERSION, turbo, na), (7, 10_664_139_786_526_706_308, 5_962_392_659_421_539_090));
     }
 
     #[test]
