@@ -116,7 +116,7 @@ front and rear use, steering, speed, slip and wheel loads before changing the ty
 [`Driveline::build`](../crates/rerbr-car-physics/src/driveline/mod.rs) turns the core's engine into
 [`rbr_engine::Params`](../crates/rbr-engine/src/lib.rs). `realistic` calibrates itself on them once per car and then
 takes a pedal, a speed and the air each step and gives a net crank torque. It has no NGP code. `curve`, the torque curve
-times the pedal with a drag line, serves tests of the driveline.
+times the pedal with a drag line, serves the closeness tests and the tests of the driveline.
 
 ### From the pedal to the torque
 
@@ -127,7 +127,8 @@ One [step](../crates/rbr-engine/src/engine.rs) goes in this order.
 2. **Throttle.** A cable moves the plate at once along the linkage's stated travel; without one, the plate follows the pedal.
    An electronic throttle follows a pedal table after some 30 ms, and the table is a World Rally Car's: slower than the
    pedal above 20 %, full only at the floor. The air's way through is the open area, 1 − cos θ from a plate shut at 7°.
-   Several bores into one plenum add their areas. Idle, overrun and anti-lag air add as shares of the area.
+   Several bores into one plenum add their areas. Idle and overrun air add to it as shares of the bore; anti-lag
+   holds the plate itself open.
 3. **Air** ([`gas.rs`](../crates/rbr-engine/src/gas.rs)). The throttle is an orifice, choked below 0.53 of the pressure before
    it. Behind one throttle lies a plenum, which holds pressure between the strokes. With a
    [throttle per cylinder](../crates/rbr-engine/src/runner.rs) each cylinder draws through its own bore in its own stroke, a
@@ -203,7 +204,9 @@ What can hold, holds rigidly. There are no springy shafts.
   throttle, brake and speed maps. A lock passes torque from the faster side to the slower and never past equal speeds.
 - **[Shift](../crates/rerbr-car-physics/src/driveline/shift.rs)**: the request's delay, in which the old gear pulls; the
   gear out, with the cut upwards and a blip downwards; the engagement, where clutch and throttle come back together. A
-  driver who declutches or lifts for a gear on the lever has none of these times.
+  driver who declutches or lifts for a gear on the lever has none of these times. Nothing refuses a downshift that
+  over-revs the engine, as a paddle box's control unit does (`tudelft-2015-paddle-shift-gearbox`, 2.2.2.2). The options
+  gear guard and neutral lock reach NGP's car only.
 - **Stall and start.** The clutch kills an engine under 0.4 of its idle. The starter or wheels turning it over half its idle bring it
   back. Its [heat](../crates/rerbr-car-physics/src/driveline/heat.rs) sets the oil's friction and can end it.
 
