@@ -225,8 +225,8 @@ Who decides the air:
   alone.
 - `--fog off|light|heavy`, `--clouds` and `--precipitation` put any sky over any row.
 
-The fog volume (`volumetrics/`): froxels of 160 x 90 x 64 (half that at `Detail::Low`), 0.5 to 800 m in exponential
-slices, jittered and reprojected, lit once by the sun through the cascades and the clouds' shadow, the sky, and the
+The fog volume (`volumetrics/`): a froxel per 12 x 12 pixels (24 x 24 at `Detail::Low`), 64 exponential slices from 0.5
+to 800 m, jittered and reprojected, lit once by the sun through the cascades and the clouds' shadow, the sky, and the
 lamps. Each pixel marches it to its depth.
 
 - Nothing nearer than 3 m marches, so the cabin holds no fog.
@@ -311,9 +311,12 @@ triangles, so nothing in a load may take room per placed triangle. A replay keep
 - The tone curve is Uchimura's (2017), its parameters fitted to 32 photographs of rally and forest roads
   (`~/rerbr-dev/references/photos`, whole and lower-frame L* percentiles). Above the knee a colour keeps its hue and
   gives up chroma (`--tone hue`; `channel` is the plain curve on each channel).
-- `--hdr` asks for an HDR10 or scRGB surface and does so only with `RERBR_HDR=1`.
-- `albedo_remap` (`albedo.wgsl`): the stage textures' grass (0.12 to 0.13), dirt (0.18) and snow (0.77) are in the
-  measured range; neutral grey road and rock are 2 to 3 times too bright and are lowered (`examples/albedo_survey.rs`).
+- `--hdr` works on macOS (extended range). On Windows and Linux it asks for an HDR10 or scRGB surface, and only with
+  `RERBR_HDR=1`. wgpu has no call for HDR metadata. DX12 offers PQ with Windows' HDR switched off, so the display is
+  asked too (`hdr_output::choose`).
+- `albedo_remap` (`albedo.wgsl`): the stage textures' grass (0.12 to 0.13), dirt (0.18) and snow (0.77) are kept;
+  neutral grey road and rock are 2 to 3 times brighter than the real ones and are lowered (`examples/albedo_survey.rs`).
+  The real ranges it aims at were never checked against a source.
 
 What the light must match (sources in `~/rerbr-dev/references/light`: USNO Circular 171, Krochmann 1974, Darula and
 Kittler 2002, White 2017):
@@ -325,7 +328,7 @@ Kittler 2002, White 2017):
 | Clear sky at 28 to 51 degrees | 7.3 to 15 klx | 8.0 to 9.9 klx |
 | Overcast sky | 9 to 16.6 klx | 7.8 to 12.5 klx |
 | Road through the windscreen by day | 400 to 2000 cd/m2 | 300 to 1500 cd/m2 |
-| Dash top by day | 100 to 400 cd/m2 | 10 to 240 cd/m2 |
+| Dash top by day | 100 to 400 cd/m2 | 17 to 240 cd/m2 |
 | Cabin roof lining, by day | under 100 cd/m2 | 0.1 to 15 cd/m2 |
 
 ### Colour chart
@@ -656,13 +659,13 @@ steps of glare where strips met.
 `bin/viewer/window.rs`, `window/feed.rs`, `live/mod.rs`, `playback/lead.rs`. Each frame, in this order:
 
 1. Acquire the surface's texture (`desired_maximum_frame_latency` 2). This is where the loop waits.
-2. Read the input thread's last poll. The thread polls the devices every 1 ms.
-3. `Live::pump`: send the payloads due and wait at most 6 ms for the answers, so the frame draws the step of the input
-   it read.
+2. Read the input thread's last poll, for the menus, the flags and the gear.
+3. `Live::pump`: take the answers that came, without waiting. The car is drawn at the newest step (`playback/lead.rs`).
 4. Build, encode, submit, present.
 
-- The live process steps on its own clock with the newest input (NGP's own input thread polls every 1.1 ms, and a change
-  reaches the car's control in 1.0 ms at the median). The picture is a render frame behind.
+- The live process steps on its own clock. The input thread polls the devices every 1 ms and sends it each change, so the
+  car's input does not wait for a frame. (In RSF, NGP's thread polls every 1.1 ms, and a change reaches the car's control
+  in 1.0 ms at the median.) The picture is a render frame behind.
 - The pacer (`bin/viewer/pacer.rs`) delays a frame's start when the GPU is the limit, and on Wayland paces to the
   refresh. Under sway, mailbox and immediate alternate short and long frames; fifo is even.
 - `RBR_LATENCY=script` flips the steering every 500 ms and prints the time to each stage of the frame at exit; `frames`
@@ -717,6 +720,10 @@ the fog volume takes 0.12 ms in the fast one.
 - Captures that compare frames draw a few first (`--frames 3`).
 - Two machines differ by 2 to 3 of 255 on the same build. Compare on one.
 - Runs with TAA judge moving things on `--sequence`, never on a single shot.
+- Switches for comparing, read from the environment: `RBR_SUN_AT=elevation,compass` sets the sun of a stage that states
+  its north, `RBR_METER_EV` fixes the exposure, `RERBR_NO_TERRAIN_DETAIL` leaves the near ground's detail out,
+  `RBR_PROFILE=wait|stamps` picks how passes are timed, `RBR_PARTICLES_TIMING` and `RBR_BTB_STATS` print counts, and
+  `RBR_BTB_INSTANCE=off|asked|auto` sets which models of a converted stage are drawn as instances.
 
 ### Benchmark
 
@@ -727,8 +734,11 @@ display that is on: without one the window has no size, or never draws.
 ### Where a frame goes
 
 - At 4K the scene is bound by pixels: foliage and grass most, then opaque ground. Its fragment shaders hold 72 to 84
-  registers on RADV. The sun's cascades are bound by geometry and do not shrink with the resolution or the map. The post
-  pass and the resolve go by the output's size, not the render scale.
+  registers on RADV. The post pass and the resolve go by the output's size, not the render scale.
+- The sun's cascades do not shrink with the frame. They go by the plants' triangles and by the map: 4096 to 2048 texels
+  takes them from 8.3 to 3.3 ms on Ouninpohja (RX 9060 XT). On an M3 Pro a smaller map saves 0.4 to 1.9 ms.
+- An installed car holds 29,000 to 708,000 triangles (`impreza95`, Clio Rally3), and each is drawn in both of the car's
+  shadow layers, the prepass, the scene and the motion pass.
 - On the CPU a frame is mostly the scene's update and its encoding. wgpu's encoding does not get faster over threads.
   Metal has no multi-draw, so its draws are recorded one by one.
 - A wet road costs in screen reflections, dense grass in the cascades and the scene, mirrors 0.4 to 1 ms each when
@@ -752,6 +762,7 @@ What was chosen, and what was tried and dropped. "User" marks a choice of look t
 | Fixed alpha cut for plants in the sun's maps | One or two levels finer fill the crowns, a threshold per level opens sparse ones, dither washes the dapple out | |
 | Crowns shaded as ellipsoids | Normals per leaf or pixel, turned copies of a card, light through leaves, a tint per tree and dithered crowns were not seen or looked wrong; one volume's normal turns backlit spruces black | |
 | No wind in the grass | It has no motion vectors, so the resolve smears it | Motion for GPU-made cards |
+| No glints on snow | Crystals of 2 cm show only under a clear sky within 10 to 15 m | |
 | Relief from CC0 height tiles | A texture's own brightness as height draws stripes. Poly Haven's photographed surfaces did not look right on every stage. A second layer at three times the size hardly shows. The relief bending the sky's light shows nothing | |
 | No single cut for facades | A survey of 20,238 textures over 542 stages finds no clean line between walls, banks and roofs | |
 | No far plane | At the game's 10 km the pushed backdrop is cut: 298 of 404 community folders cross it from some point | |
@@ -787,7 +798,8 @@ Look:
 - Relief: shimmer in motion, the tile's repeat, mirrors and cubes were judged in stills only. Pitched roofs keep the
   bank path, not looked at. A stage whose road has no collision label takes no relief (476).
 - Nordschleife: broad changes of light on dry ground, cause not found.
-- Cut-out backdrop strips keep a faint light fringe (462): their edge texels hold the photograph's sky.
+- Cut-out backdrop strips keep a faint light fringe (462): their edge texels hold the photograph's sky. Filling the clear
+  texels from the kept ones at load changed three pixels a frame.
 - A converted Assetto Corsa stage without GrassFX gets poor grass: the detector was fitted on retail ground.
 - Stage lamps cast no shadow, and fires (`feu`) give no light.
 - Lamps still dark or wrong: pods and bumper lamps drawn in body classes (ADAM R2, 208 R2 and Rally4), points off their
@@ -805,7 +817,8 @@ Formats and the original:
 - Sky dome and cloud inputs (`SkyDome.vso` `c41` to `c66`), the stage's own in-scatter, the stage's `c90`, the car's
   `c41`, `c67`, `c68`, the blend bits of an object's kind byte, reflection items `(1,7)`, `pc_e_window_*` panels.
 - `RenderLights`' second visibility test (0x100158b0) and the motion of a part after `OnDetachFromParent`.
-- No recorded crash detaches a door by itself, so a hanging and a lost door were only seen by hand.
+- No recorded crash detaches a door by itself, so a hanging and a lost door were only seen by hand. The door's functor
+  tables ask for an impact of about 9000; the hardest one recorded gave 8814.
 
 Gaps in what was checked:
 

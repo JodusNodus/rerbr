@@ -107,7 +107,7 @@ const SKY_WEIGHT: u32 = 1u;
 // grey before the tone curve's scale (`TONE_SCALE`), shifted by the exposure compensation curve (`compensation`). The
 // curve is Krawczyk, Myszkowski and Seidel's (2005) key value against the adapting luminance, relative to a sunny
 // scene's (EV100 15): dim scenes are drawn darker, as a dim scene looks darker to the adapted eye (twilight 1 to 3 EV
-// down, a moonlit night about 4.5). With `TONE_SCALE` `KEY` shows at 0.50 of white (`TONE_M`).
+// down, a moonlit night about 4.5). With `TONE_SCALE` `KEY` shows at 0.50 of white.
 const KEY: f32 = 0.3681;
 const CALIBRATION: f32 = 12.5;
 const EV100_RANGE: vec2<f32> = vec2<f32>(-8.0, 18.0);

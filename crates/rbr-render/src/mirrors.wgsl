@@ -4,7 +4,7 @@
 // (`mirrors::mark`); the glass samples the image where its own point lies in the image's view.
 
 // True with mirror passes (`Enhance::mirrors` not off; a pipeline override, so that a frame without them pays nothing
-// for them).
+// for them). Only the glass's pipelines set it: in every pipeline it costs 1.1 ms a frame at 1440p (M-series).
 override MIRRORS: bool = false;
 
 // `mirrors::MOST_MIRRORS`.
