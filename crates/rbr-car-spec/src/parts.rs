@@ -66,9 +66,10 @@ pub enum SuspensionKind {
     /// A rigid axle across both wheels, held by its links (`AxleGeometry::axle_links`) and sprung at two seats on it
     /// (`AxleGeometry::spring_base`). The final drive is in it, where the axle is driven.
     LiveAxle,
-    /// Trailing arms joined by a torsion beam (a twist-beam axle): each arm turns about its pivot axis
-    /// (`Suspension::lower_arm_pivot` and `lower_arm_axis`), the beam between them twists in roll
-    /// (`AxleGeometry::beam_torsional_stiffness`, `beam_shear_centre`).
+    /// Trailing arms joined by a torsion beam (a twist-beam axle): the body holds each arm at its bush
+    /// (`Suspension::lower_arm_pivot`), the beam between them twists in roll (`AxleGeometry::beam_shear_centre`,
+    /// `beam_torsional_stiffness`). The points give the lines the wheels turn about: `lower_arm_axis` is read only for
+    /// NGP, which has no such axle.
     TwistBeam,
     /// A swing axle: each wheel is fixed square to its own half axle, which turns about the line through its joint at the
     /// final drive and the radius arm's mount on the body (`Suspension::lower_arm_pivot` and `lower_arm_axis`). The camber
@@ -140,13 +141,13 @@ pub struct AxleGeometry {
     /// [`Suspension`]'s points are in: a hardpoint plus this is the car's (mirrored in `y` for the right wheel).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hardpoints_origin: Option<Point>,
-    /// A twist-beam axle: the beam's torsional stiffness (the torque per radian of the two arms' angle difference),
-    /// N m/rad. The beam alone, a separate bar's rate is `axles[].anti_roll_bar`.
+    /// A twist-beam axle: how much the beam's twist holds the car against roll, the moment per radian the line through the
+    /// wheel centres leans on the body, N m/rad. The beam alone, a separate bar's rate is `axles[].anti_roll_bar`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub beam_torsional_stiffness: Option<f64>,
-    /// A twist-beam axle: a point on the beam's shear-centre line (the line its sections twist about, parallel to the
-    /// arms' pivot axis; the car's centre plane carries it), m, ISO frame. Where it lies against the wheel centre sets
-    /// the roll steer.
+    /// A twist-beam axle: the shear centre of the beam's section on the car's centre plane, m, ISO frame. The beam twists
+    /// about it, and it lies past the closed edge of an open section: over a beam open downwards. Over the bushes
+    /// (`Suspension::lower_arm_pivot`) the axle steers into the turn as the body rolls, under them out of it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub beam_shear_centre: Option<Point>,
     /// A live axle: every link that holds it, both sides', at rest, from the origin the hardpoints have

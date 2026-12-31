@@ -865,10 +865,11 @@ impl Car {
     /// through the path's `J`, and the brake's torque on the knuckle through its turn about the axle, over the generalised
     /// mass `m_u |J|^2`. Returns the tyre's and the element's mean forces.
     ///
-    /// On a live axle each wheel moves with both travels ([`crate::kinematics::Pose::other`]), so each of these works on the
-    /// other hub's travel too and the two accelerations are solved together. The axle carries the final drive: its housing
-    /// takes the drive's reaction on the wheels as it does the brakes', and the propeller shaft's torque leans it against
-    /// the body, pressing the left wheel down under power (an engine turning clockwise seen from the front; Gillespie ch. 2).
+    /// On a live axle and a twist beam each wheel moves with both travels ([`crate::kinematics::Pose::other`]), so each of
+    /// these works on the other hub's travel too and the two accelerations are solved together. A live axle carries the final
+    /// drive: its housing takes the drive's reaction on the wheels as it does the brakes', and the propeller shaft's torque
+    /// leans it against the body, pressing the left wheel down under power (an engine turning clockwise seen from the
+    /// front; Gillespie ch. 2).
     ///
     /// An obstacle beside the ground (`obstacles`, about the sprung centre) pushes a wheel as the ground does, off its own
     /// point and with friction; what its push asks of the arms across the car past their strength moves the wheel back
