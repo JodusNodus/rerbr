@@ -215,7 +215,8 @@ pub const EFFICIENCY_AWD: f32 = 0.89;
 pub const WING_DRAG: f32 = 0.074;
 /// The share of an NGP file's downforce the real cars have, both axles, the balance kept, inferred from telemetry:
 /// their hard straight braking gains with the dynamic pressure as 1.3-1.5 m² of lift area would give (nine tarmac
-/// rallies, the 1.74 m² drag taken off) where the game's i20 Coupe WRC reads 2.4-3.1 m² with the file's 3.54.
+/// rallies of webappsdata.wrc.com, the 1.74 m² drag taken off) where the game's i20 Coupe WRC reads 2.4-3.1 m² with
+/// the file's 3.54.
 /// Weak: the rallies read from 0.9 to 3.1 (`harness/rally_wot.py`), all of one class of car, and their corners show no
 /// gain, the fastest tenth level in g from 40 to 170 km/h on seven tarmac rallies. Applied only to a downforce an NGP
 /// file states; the devices' drag stays on the file's figure.

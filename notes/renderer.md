@@ -788,6 +788,7 @@ What was chosen, and what was tried and dropped. "User" marks a choice of look t
 | Low is our look, cheaper | User. Without the sun's maps everything stands in the sun, and overdraw's shading comes back. Textures at 1024 look soft | |
 | Work kept in order on the CPU | A front-to-back prepass, the scene recorded on threads, rayon for characters and parts (worse at the 99th percentile), culling whole cells first and integer sort keys gave nothing | A wgpu whose encoding scales |
 | No pipeline cache of our own on disk | A changed shader misses it as it misses the driver's | |
+| No reflection of the cabin in the windscreen | User, 2026-12-03. A mirror pass cost about 1.2 ms and was barely seen; a curved-glass trial that marched the depth looked the same | A cheaper pass that shows at a glance |
 
 ## Open
 
@@ -809,6 +810,8 @@ Look:
 - Lamps still dark or wrong: pods and bumper lamps drawn in body classes (ADAM R2, 208 R2 and Rally4), points off their
   mesh (Clio Rally3's pods), Fiesta WRC 2014's tails, 911 SC RS's lit parts in `CarPaint`, Escort Mk II's extra
   headlamps, Focus 2006's shared reverse point, cars without a lit tail part.
+- Never built: puffs lit from six sides (Unity's VFX Graph documentation) and a wind field that carries the dust
+  (Rockenbeck, GDC 2021).
 - The windscreen's bead size and rate are tuned by eye; simulated runners leave no wet trail; wiper blades stand 1 to 5
   cm off the glass.
 - A tyre has the model's size, not the physics'. A recording holds no tyre. The M3 E30's snow rim shows points over the

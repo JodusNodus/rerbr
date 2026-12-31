@@ -9,7 +9,7 @@ model works in the [engineering reference](../docs/physical-reference.md), how i
 
 ## Profiles and records
 
-| Choice | Why and evidence | What could change it |
+| Choice | Why and evidence | What would change it |
 | --- | --- | --- |
 | Freeze NGP 7.4.778. Keep new forces in Physical. Owner, 2026-12-22 | [Recorded drives](verification.md#original-recorded-drive) test reproduction of the original. Improving NGP's grip would invalidate that comparison. | A mismatch needs a recorded case and a port review. A better physical measurement belongs in Physical. |
 | Physical is a car of its own, on the spec's core and our own engine and tyre models. Owner, 2026-12-10 and 11 | A car built inside NGP's step can change only what that step leaves open, and moves the frozen port with it. [`rust-check.sh`](../scripts/rust-check.sh) keeps the two [apart](../docs/physical-reference.md#crates-and-what-they-may-use). | NGP's port leaving the game |
@@ -24,9 +24,10 @@ model works in the [engineering reference](../docs/physical-reference.md), how i
 
 ## Catalogue and condition
 
-| Choice | Why and evidence | Revisit with |
+| Choice | Why and evidence | What would change it |
 | --- | --- | --- |
 | Size one catalogue to the car. Owner, 2026-12-10 and 16 | A tyre grips the same on every car, and the car supplies dimensions, pressure and wheel loads. A tyre's grip and stiffness then follow its size by [ETRTO's load law](../crates/rerbr-tyre-model/src/catalogue.rs). Left out: NGP's tuning factor per car, a competition load factor and a rule for width on loose ground, none with data behind it. | Same-compound tests across widths, rims and loads |
+| Put every tyre on every ground at the middle of its believable range or a little above. Owner, 2026-12-26 | The ranges are published ones ([tyre-ranges.csv](../data/tyre-ranges.csv)), mostly of road tyres, and a rally tyre is unlikely to be the worst of them. | A force curve of a rally tyre |
 | Offer Pro and Classic to any car. Owner, 2026-12-26 | Each Classic tyre is its Pro one with a [share of the grip](../data/tyres/SOURCES.md#the-classic-set), a softer carcass and a gentler fall. No tyre of the period has a published grip test. [Paired rig tests](../crates/rerbr-car-physics/tests/tyre_ranges.rs) hold the shares. A car names its set by hand, because a class can keep an old car on current tyres. On Pro tyres three tall narrow cars of 102 tip over on flat tarmac by grip alone, the Escort Mk II Grp4 and the Trabant P 800 RS at 1.27 g and the Wartburg 353 at 1.18. On Classic none does. | Period tyre curves, above all for gravel and ice |
 | Two dry tarmac compounds, one full wet, no damp tyre. Owner, 2026-12-13 | Rallies run a softer and a harder dry tyre and one full wet, and the wet data are of those. The medium is Pirelli's RA7 and the soft its RA9. The RA5, whole from 70 °C, never wins here, where a hot tarmac stage takes the tread to 87 °C. The RA7+ wins or ties everywhere, which would leave no choice. | Measured grip of two compounds on one road |
 | Keep peak grip independent of inflation pressure | Three published sets disagree on the sign and Goodyear finds no trend (arXiv 2305.18422). [Pressure](../crates/rerbr-tyre-model/src/pressure.rs) moves stiffness and the patch, which can still move a measured peak. | Hot pressure sweeps at fixed load, wear and temperature |
@@ -37,7 +38,7 @@ model works in the [engineering reference](../docs/physical-reference.md), how i
 
 ## Tarmac
 
-| Choice | Why and evidence | Revisit with |
+| Choice | Why and evidence | What would change it |
 | --- | --- | --- |
 | Keep about 83 % of the side peak at 30° and start the fall late. Owner, 2026-12-27 and 28 | [Measured rolling tyres](../data/tyres/SOURCES.md#stiffness-and-slide) keep 0.73 to 0.90 at 30°, WRC crews 0.80 to 0.83 at 30 to 40°. 0.83 is the upper end. A GT86's rear axle, the only one read on a car, keeps 0.97 at 10 to 20°. The fall follows the slip angle, because side force past 4° does not change from 10 to 121 km/h (SAE 760029). Against it: a bias tyre at 1.0 at 30° (`bergman-1977-trr621`). A wheel locked in the dry then keeps 0.02 more than TRL's band at 100 km/h. | Rolling rally-tyre sweeps beyond the peak |
 | Side grip of the dry tyres in rain is three quarters of the dry. Owner, 2026-12-28 | A GT86's logs give 0.77 falling to 0.73 with speed. More grip would take a tyre slid fully sideways under 0.60 of its wet peak, where a bias tyre keeps 0.67 (`bergman-1977-trr621`). | A rally tyre's wet peak and its locked force at the same speeds |
@@ -50,7 +51,7 @@ model works in the [engineering reference](../docs/physical-reference.md), how i
 
 ## Gravel, snow and ice
 
-| Choice | Why and evidence | Revisit with |
+| Choice | Why and evidence | What would change it |
 | --- | --- | --- |
 | Set loose levels from rally telemetry. Owner, 2026-11-08 to 13 | Whole-car force in Finland 2021's slides and saturated braking (`harness/rally_wot.py`). Road tyres on loose stone read 0.55 to 0.77, far under what crews hold, and give the curve's shape only. Finland is the grippiest of six rallies, the others 5 to 14 % lower. [The depth law](../crates/rerbr-tyre-model/src/grip.rs) puts the loosest gravel 7 % under the firm one. | A rally tyre on a rig with controlled material, depth and speed |
 | Let gravel force rise to a plateau | [Croft-White's](../crates/rerbr-tyre-model/src/loose.rs) WRC telemetry has no fall to 32°. Tried and left: a peak and fall, by 12 to 20 % over 20 to 45°, which damps a slide less; the brush's own stiffness under the same curve; one shear length for both axes; a force that leans along the wheel as NGP's does, for which no gravel data exists. | Sweeps at stage speed, several loads and past 32° |
@@ -65,17 +66,17 @@ model works in the [engineering reference](../docs/physical-reference.md), how i
 
 ## Road and water
 
-| Choice | Why and evidence | Revisit with |
+| Choice | Why and evidence | What would change it |
 | --- | --- | --- |
 | A wheel on two materials is two tyres side by side | Each takes its share of the load on its own ground alone. One dominant material or one averaged friction puts some mixes over the better ground or under the worse. That the shares add is ours. | A tyre measured across an edge at known load |
-| Spread roughness across wavelengths. Owner, 2026-12-27 | One repeated wavelength hums at a fixed pitch. [Road spectra](../crates/rbr-world/src/bumps.rs) give a range of lengths, smoothed over the patch. Gravel's height is scaled to 0.6. | Rally road profiles and wheel loads at speed |
+| Spread roughness across wavelengths, on every stage, with no switch. Owner, 2026-12-27 | One repeated wavelength hums at a fixed pitch. [Road spectra](../crates/rbr-world/src/bumps.rs) give a range of lengths, smoothed over the patch. Gravel's height is scaled to 0.6. | Rally road profiles and wheel loads at speed |
 | Share one water map with the renderer | [Water](water.md) keeps wetness apart from puddle depth. Displaced water slows the car. The wheel behind meets less of it, by a share that is a guess. | Tandem wheel tests with measured depth, drag and lift |
 | Roads of one surface differ little, as the game has them | Its clean, sprinkled and covered tarmac span 5 % of grip and its gravels 4 %. What crews corner at differs by 12 % either way between rallies: 1.17 to 1.49 g on tarmac (the fastest tenth of the corners at 60 to 80 km/h), 0.73 to 0.96 on gravel (the fastest quarter). Not all of that is grip: crews brake in Germany as they do in Spain. | One tyre's grip measured on several rally roads |
 | Leave "Sprinkled" and "Covered" tarmac near clean tarmac | The game's hold 0.95 to 0.98 of clean, real loose layers on tarmac 0.35 to 0.60. A stage may use them for its whole road. | A survey of the stages that use them, and the owner |
 
 ## Chassis and controls
 
-| Choice | Why and evidence | Revisit with |
+| Choice | Why and evidence | What would change it |
 | --- | --- | --- |
 | Solve each axle's own points once, with rigid joints, into a table. 0.1.23 onward | Camber gain, roll centre and bump steer then belong to the car and not to its class. A car of free bodies on joints moves and pushes [the same](../crates/rerbr-car-physics/tests/validation_multibody.rs), so simulating the links each step buys nothing. The rubber of a top mount, 700 to 900 N/mm in series, takes under 10 % off a 30 to 60 N/mm spring (`uspto-2021-mcpherson-strut-top-mount-stiffness`). | Camber and toe through travel, measured on a car whose points we have |
 | Let the road's force work along the path of the contact point, not along the strut as NGP does | That path gives the roll centre of the SAE construction (`chen-tsai-lai-2012-strut-sla-roll-centre`). NGP's strut leans in, so its roll centre comes out below the ground. The same pack cars roll 1.0 to 1.9°/g here and 1.9 to 3.2 there, and ours put more of the load transfer on the front. Their lower arms fall 7 to 13° to the outside, which puts most roll centres at 0.12 to 0.24 m. An average road strut has 25 to 75 mm (same source). | The arm angle or roll centre of a rally strut at ride height |
@@ -87,7 +88,7 @@ model works in the [engineering reference](../docs/physical-reference.md), how i
 
 [How it works](../docs/physical-reference.md#engine-driveline-brakes-and-air).
 
-| Choice | Why and evidence | Revisit with |
+| Choice | Why and evidence | What would change it |
 | --- | --- | --- |
 | Simulate air, boost and friction, and calibrate them on the car's torque table | The table scaled by the pedal has no spool, no engine braking and no lag. The simulated engine gives the table back at full pedal and falls short of it only where a turbo has no boost yet. A mean torque at the limiter was dropped: it holds the revs still, a real one bounces. | A rally engine's torque, boost and pedal together |
 | State the engine's hardware in our cars' files, guess it for imported cars. Owner | Group and year gave the Lancia 037 four throttles it never had and the Sierra 8.5 : 1 for its 7.2. A known bore does not say how the pedal moves it: the Golf's and Volvo's linkages change half pedal more than their bores do. | For any car, a source for a field its `sources.md` marks a guess |
@@ -108,7 +109,7 @@ model works in the [engineering reference](../docs/physical-reference.md), how i
 
 ## Force feedback
 
-| Choice | Why and evidence | What could change it |
+| Choice | Why and evidence | What would change it |
 | --- | --- | --- |
 | Send the front tyres' torque alone, as a straight line without a road texture. Owner, 2026-12-11 and 27 | The [ground's bumps](../crates/rbr-world/src/bumps.rs) reach the wheel through the tyres' loads. A texture would add them twice. | |
 | Leave out the drive shafts' torque. Owner, 2026-12-28 | A real front-drive car has it: by the shaft, a drive force's lever is about 69 mm on the Golf, not the scrub's 3 mm. In nine player drives rerun with it, the force told the front slip angle no better (R² 0.01 to 0.04 lower). On the throttle in corners the Saxo's pull to straight fell from 5.5 to 2.3 N·m, and shaking at 3 to 30 Hz rose by 25 to 50 %. | Rim torque logged on a front-drive rally car under power |
@@ -121,7 +122,7 @@ model works in the [engineering reference](../docs/physical-reference.md), how i
 
 ## Contacts and damage
 
-| Choice | Why and evidence | Revisit with |
+| Choice | Why and evidence | What would change it |
 | --- | --- | --- |
 | Find and solve contacts with our own code | NGP's solver works on state in its memory image. A second car there would need changes to the frozen port. | |
 | Collide as the hull of the car's own model, where the model stands | A box with its floor at 0.14 m scraped the road on a third of RSF 504's steps, and a hull placed too low makes a false impact before any threshold is reached. | A body with a hollow that one hull fills |

@@ -17,7 +17,7 @@ import sys
 ROOT = Path(__file__).resolve().parent.parent
 ELSEWHERE = ("rbr-recomp", "rerbr-cars", "rerbr-tracks", "rerbr-content", "rustyAC")
 TEXT = {".md", ".rs", ".py", ".sh", ".toml", ".csv", ".json", ".wgsl", ".yml", ".example"}
-NAMED = re.compile(r"""(?<![\w./*{-])(?P<file>(?:[\w.-]+/|/)*[\w-]+\.md)\b(?P<fragment>\#[\w-]+)?
+NAMED = re.compile(r"""(?<![\w./*{-])(?<!join\(")(?P<file>(?:[\w.-]+/|/)*[\w-]+\.md)\b(?P<fragment>\#[\w-]+)?
                        (?:[`)]*(?:'s|,|:)?\s\(?"(?P<section>[^"\n]+)")?""", re.X)
 LOG = re.compile(r"^#+ .*(?:\b20\d\d\b|\b0\.1\.\d+|\b(?:[Mm]ilestone|[Ss]lice|[Pp]hase|[Rr]ound) \d)", re.M)
 

@@ -213,6 +213,7 @@ suspension arm) disagree with those readers and are not used.
 | NGP's strut keeps its slide-axis load | The hub's own path was tried on 42 cars (40 m circle to 70 km/h): roll 12 to 26 % less, the front 7 to 22 mm lower at rest, stage time within 0.1 %. It is another car, not a mend | Nothing. Physical has its own suspension |
 | Residue is 0, not the stack's bytes | No recorded drive reads another value from those words | A drive that differs from its recording at a word fed by one |
 | The step runs on typed state, not on a memory image | The image hid who owns a word, and a stale one went unseen | Nothing |
+| Memory the original reads and never writes is 0 in our load | It read whatever its heap held, so there is no right value to copy | A recording that needs another value |
 
 ## Open points
 

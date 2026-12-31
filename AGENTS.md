@@ -3,14 +3,13 @@
 ReRBR is a Rust reimplementation of Richard Burns Rally 1.02 with NGP 7 physics: a standalone program, no original
 code running, that plays the 1.02 stages, the NGP cars and the modded stages. The NGP physics is bit-exact against
 recordings of the original and frozen; gameplay began as the original's and changes where we name it
-(`notes/status.md`, 2026-12-24). Rendering, sound, the HUD and the launcher are new; UI, menus and the 1.02 renderer
+(`notes/status.md`, Decisions). Rendering, sound, the HUD and the launcher are new; UI, menus and the 1.02 renderer
 are not carried over.
 
 ## Start here
 
 1. Run `git status --short` and preserve existing changes.
-2. Read `notes/status.md` (current state, open items, decisions) and `docs/development.md` (set up, running, code
-   map, rules, checks).
+2. Read `notes/status.md` (what is open, decisions) and `docs/development.md` (set up, running, rules, checks).
 3. Open the note for your area.
 
 `README.md` is the user-facing overview. Keep this file an index. Paths under `src/` in comments refer to rbr-recomp, the
@@ -78,55 +77,53 @@ rerbr-tracks → `publish.py` in rerbr-content → published. Publishing is alwa
 
 ## Notes
 
-| Area | Note |
+For players:
+
+| Page | What it tells |
 | --- | --- |
-| Scope, "done means", milestones | `notes/rust-plan.md` |
-| Current state, each system's state, open items, decisions | `notes/status.md`; replaced decisions: `notes/decisions-archive.md` |
-| Physics: step, x87 and float rules, store seam, subsystems | `notes/physics.md` |
-| Physics for players, Physical engineering reference, decisions and limits | `docs/experimental-physics.md`, `docs/tyre-model.md`, `docs/physical-reference.md`, `notes/physics-decisions.md` |
-| NGP 7.4.778, force feedback, H-shifter | `notes/ngp.md` |
-| File formats | `notes/formats.md`; key tables `data/physics-lsp-fields.md`, `data/ngp-lsp-keys.md` |
-| BTB stages (experimental) | `notes/btb.md` |
-| Assetto Corsa tracks converted to BTB stages (experimental) | `notes/assetto.md` |
-| DiRT Rally stages converted to BTB stages (experimental) | `notes/dirt-rally.md` |
-| Real-world stages from LiDAR, orthophotos and OSM (the track maker): its own repository, rerbr-tracks, on the BTB writer | rerbr-tracks' `notes/track-maker.md` |
-| Playground (ours): the four prepared courses the driving checks use and refreshing them; the stage itself is rerbr-tracks' | `notes/playground.md` |
-| Our cars on NGP: their own NGP values (`ngp.json`), the fill they come from, the strut fit | `notes/ngp-fill.md` |
-| AC and NGP subsystems researched for our own physics (research; the route is `notes/physical-car.md`): integration, driveline, suspension | `notes/ac-physics-integration.md`, `notes/ac-physics-driveline.md`, `notes/ac-physics-suspension.md` |
-| Powertrain, brakes, aero and tyre of the physical car against rustyAC's AC 1.16 (research): per subsystem verdicts, ranked issues | `notes/ac-physics-powertrain-review.md` |
-| Our chassis against rustyAC's (research): body, suspension, hub, steering, contacts, ranked issues | `notes/ac-physics-chassis-review.md` |
-| Renderer and visual systems | `notes/renderer.md` |
-| Sound | `notes/sound.md` |
-| Gameplay: control payload, race flow, timing, options, weather, season, saves | `notes/gameplay.md` |
-| Championship (ours): built rallies and seasons, pace model, field, standings, save | `notes/season.md` |
-| Sessions (ours, planned): course, format, session, mode; circuit and hotlap; the refactor's plan and state | `notes/session.md` |
-| The physical car's engine model (also the retired experimental profiles') | `notes/engine-model.md` |
-| Water on the roads (ours): the water map, its build, what the physics and the renderer take from it | `notes/water.md` |
-| Tyre evidence Physical cites (WRC telemetry, loose-v1, ice, rolling resistance) | `notes/tyre-evidence.md` |
-| Tyre grip against reality (ours): every tyre on every ground, its published range and our place in it, gaps | `notes/tyre-realism.md` |
-| The data hunt of 2026-12 (research): where Physical agrees with it, what it changed, what is open for the owner, the values evidence puts elsewhere, what is still missing, where each source went | `notes/data-hunt.md` |
-| Tyre catalogue (ours, design): shared tyre types sized by the car's tyre; the brush's response to size, the size law, the kind mapping | `notes/tyre-catalogue.md` |
-| Car model (ours, design): one car description for NGP, our models, AC-style and future physics | `notes/car-model.md` |
-| ReRBR's own cars and stages as versioned packs (ours): the manifest, installing, making one; the publishing plan | `docs/packs.md`; `notes/sources.md` |
-| A car's folder (ours, the definition): layout, naming, the model's contents, budgets, licence; the checks' car | `docs/cars.md` |
-| Our cars (numbers, sound, Blender models, textures, the converter, `./car build`): their own repository, rerbr-cars | rerbr-cars' `README.md` |
-| Physical car (ours, design): our car physics from the spec's core, the world–car contract, closeness tests against NGP | `notes/physical-car.md` |
-| Physical car damage (ours, design): the game's damage rules on our car, effects as physical parts, punctures, phases | `notes/physical-damage.md` |
-| Physical car damage reviewed (research): measured crashes, kerbs and rocks against real-world evidence, ranked improvements | `notes/physical-damage-review.md` |
-| Physical car setups (ours, design): what each setup key does in a real car and in ours, the gaps ranked | `notes/physical-setup.md` |
-| Physical car against reality (ours, the overview): where the locked outcomes stand beside real tyres and engines, per subsystem the mechanism, the real-world data and its kind, deliberate choices, gaps | `notes/physical-realism.md` |
-| What each number of Physical rests on: a source, a fit, the owner's decision or a guess (generated from the comments beside them); the guesses ranked by what they do in a drive (`data/physics-guesses.csv`): where to look for facts next | `notes/physics-numbers.md` |
-| Physical car validation (ours): experiments against textbook mechanics (statics, ride modes, handling, tyre, braking), results and findings | `notes/physical-car-validation.md` |
-| A real GT86's track logs replayed on the physical car (ours): yaw from the recorded steering, tyre temperatures, what the car lacks | `notes/gt86-replay.md` |
-| Vehicle dynamics references for the physical car (research): suspension, steering and body; driveline, brakes and aero; sources in `~/rerbr-dev/references/sources` (one library, tyre and engine sources too) | `notes/vehicle-dynamics-suspension.md`, `notes/vehicle-dynamics-driveline.md` |
-| Evidence for the physical car's guessed constants (research): per constant, code value, evidence, recommendation | `notes/vehicle-dynamics-evidence.md` |
-| Cameras, HUD, launcher | `notes/cameras-hud-launcher.md` |
-| Steering input (ours): sticks and keys, the steering filter's additions | `notes/steering-input.md` |
-| Standalone install-file audit (ours) | `notes/standalone.md` |
-| Standalone and modern systems plan: phases, decisions, state | `notes/standalone-plan.md` |
-| Content sources (design): kinds, library, precedence, ISO import | `notes/sources.md` |
-| Locked outcomes (`data/physics-outcomes.csv`: what Physical gives beside its decisions and the real thing), recordings, masks | `notes/verification.md`, `harness/README.md` |
-| Third-party references and licences | `notes/references/README.md` |
+| `docs/experimental-physics.md`, `docs/force-feedback.md` | How Physical drives, and what the wheel gives |
+| `docs/cars.md`, `docs/packs.md` | A car's folder and the checks' car; getting, installing and making packs |
+| `docs/assetto-tracks.md`, `docs/import-disc.md`, `docs/screens.md` | Adding Assetto Corsa tracks, importing the retail disc, ultrawide and triple screens |
+
+Physical, our car physics:
+
+| Page | What it holds |
+| --- | --- |
+| `docs/physical-reference.md` | How it works: a step, the tyre, the axles and what each setup key does, engine to brakes, damage, how it meets the game, how to measure it |
+| `notes/physics-decisions.md` | Why it is so, and what was tried and dropped |
+| `notes/physical-realism.md` | Where it stands beside the real thing, what misses, what would settle each open point |
+| `notes/physics-numbers.md` | What each number rests on, generated from the comments beside them; the guesses ranked by what they do in a drive: `data/physics-guesses.csv` |
+| `data/tyres/SOURCES.md`, `data/tyre-ranges.csv` | The tyre types: what each value rests on, the published ranges |
+| `notes/water.md` | Water on the roads: the water map, how it is built, what the physics and the renderer take from it |
+| `notes/verification.md`, `harness/README.md` | How the checks work: locked outcomes (`data/physics-outcomes.csv`), gates, recordings, masks, stage sweep, measuring cost |
+
+The original and NGP:
+
+| Page | What it holds |
+| --- | --- |
+| `notes/physics.md` | NGP's physics, frozen and exact: the step in order, where each quantity is, float rules, porting rules, store seam |
+| `notes/ngp.md` | NGP 7.4.778: adding a version, stepping, load path, controls, force feedback, H-shifter, UDP telemetry |
+| `notes/ngp-fill.md` | Our cars on NGP: their own values (`ngp.json`), the fill they come from, the strut fit |
+| `notes/car-model.md` | The car file, `car.json`: who reads what, adding a field, an NGP pack as a car file |
+| `notes/playground.md` | The four prepared courses of the driving checks, and making them again |
+| `notes/formats.md` | File formats: what spans several files; each layout stands at its parser. Key tables `data/physics-lsp-fields.md`, `data/ngp-lsp-keys.md` |
+
+Stages, picture, sound and game:
+
+| Page | What it holds |
+| --- | --- |
+| `notes/btb.md`, `notes/assetto.md`, `notes/dirt-rally.md` | BTB stages, and Assetto Corsa and DiRT Rally ones converted to them (experimental) |
+| `notes/renderer.md` | The renderer: how a frame is made, each system's rules, measuring |
+| `notes/sound.md` | Sound: sources in play, places, volumes, voices, banks |
+| `notes/gameplay.md` | Controls and the steering filter, race flow, rally school, weather, sessions and circuits, saves |
+| `notes/season.md` | The championship: the pace model's calibration, choices |
+| `notes/cameras-hud-launcher.md` | Cameras, HUD, launcher: rules across the pages, the player's folder, replays' side files |
+| `notes/sources.md` | Where the game's files come from: the sources list, the retail disc, how our packs are published |
+| `notes/references/README.md` | Third-party code, data and recordings: licences and what each covers |
+
+In the other repositories: how a car is made and checked (`rerbr-cars/README.md`, `rerbr-cars/docs/process.md`,
+`rerbr-cars/docs/requirements.md`), and the track maker (`rerbr-tracks/notes/track-maker.md`). The papers, logs and manuals the
+comments name are in the reference library, `~/rerbr-dev/references/sources`.
 
 ## Important paths
 
@@ -138,24 +135,24 @@ rerbr-tracks → `publish.py` in rerbr-content → published. Publishing is alwa
 | `crates/rbr-image` | Image decoding (JPEG, PNG, BMP, every DDS layout) and DXT1/DXT5/BC7 encoding with mips, for the renderer and the converters |
 | `crates/rbr-btb-writer` | The BTB stage writing the converters share (experimental): textures, meshes, road, pacenotes, collision checks, stage preparation |
 | `crates/rbr-stage-edits` | Hand edits of a built stage (ours): props placed, generated objects removed or changed, in a JSON beside the stage's sources; written by the viewer's edit mode, applied by rerbr-tracks' build |
-| `crates/rbr-car-model` | The car model writer our cars' models are made with (`notes/car-model.md`): pieces, styles, the template's model and ini, the shaders file |
-| `crates/rbr-dirt-rally` | DiRT Rally stages as BTB stages (experimental): readers of the player's install (PSSG, binary XML, JPAK collision), kept in this crate, and the import on the shared BTB writer |
+| `crates/rbr-car-model` | The car model writer our cars' models are made with: pieces, styles, the template's model and ini, the shaders file (`docs/cars.md`, "The model") |
+| `crates/rbr-dirt-rally` | DiRT Rally and DiRT Rally 2.0 stages as BTB stages (experimental): readers of the player's install (PSSG, binary XML, JPAK collision, NeFS archives), kept in this crate, and the import on the shared BTB writer |
 | `crates/rbr-math` | Shared vector, quaternion, matrix and x87-compatible math primitives used by physics, gameplay and rendering |
 | `crates/rbr-physics` | Physics ports (1.02 and NGP), `ports.csv` lists them; the step (the runner) on the ports and the typed state in `src/step` |
 | `crates/rbr-world` | The world (ours and the ports' shared half): stage, entities, collision solver, drive line, `WorldHandle`/`StageWorld` queries, scenery, and the foundation (`mem`, store seam, exe view, math) the ports share; `rbr-physics` depends on it, the physical glue depends on it instead of `rbr-physics` |
-| `crates/rerbr-car-physics` | Our physical car (the Physical profile): rigid body on four corners, suspension, driveline, aids, aero, damage hooks, built from the car spec's core only and stepped through the contract; no NGP code (`notes/physical-car.md`) |
-| `crates/rerbr-car-contract` | The world–car contract (ours): `CarControl`, `CarPose`, `WheelPose` today; the `CarPhysics`/`WorldQuery` traits with slice 1 (`notes/physical-car.md`) |
-| `crates/rerbr-contacts` | Body contacts (ours, pure): the car's box against triangles and convex hulls, resolved as impulses (contract item 5, `notes/physical-car.md` "Body contacts"); what stands against a wheel (`wheel`) |
-| `crates/rerbr-car-damage` | The physical car's damage (ours, pure): the game's damage state (lossless with `CarriedDamage`), the exe's tables, the impact rules, zones from the car model's maps, the impact's force; tests against the port (`notes/physical-damage.md`) |
-| `crates/rerbr-car-tests` | The closeness tests (ours): pad manoeuvres, straight-line schedules, ported metrics, noise floor and report over the contract; run as `rbr-standalone --car-tests` (`notes/physical-car.md`) |
-| `crates/rbr-engine` | Engine models (ours): the `realistic` model the physical car drives and its calibration from a car's data, the `curve` model (`notes/engine-model.md`) |
+| `crates/rerbr-car-physics` | Our physical car (the Physical profile): rigid body on four corners, suspension, driveline, aids, aero, damage hooks, built from the car file's core only and stepped through the contract; no NGP code (`docs/physical-reference.md`) |
+| `crates/rerbr-car-contract` | The world-car contract (ours): the plain values and the two traits, `CarPhysics` and `WorldQuery`, a car and a world meet in (`docs/physical-reference.md`, "The contract") |
+| `crates/rerbr-contacts` | Body contacts (ours, pure): the car's hull or box and the movable props against triangles and convex hulls, resolved as impulses; what stands against a wheel (`wheel`) (`docs/physical-reference.md`, "Contacts and props") |
+| `crates/rerbr-car-damage` | The physical car's damage (ours, pure): the game's damage state (lossless with `CarriedDamage`), the exe's tables, the impact rules, zones from the car model's maps, the impact's force; tests against the port (`docs/physical-reference.md`, "Damage") |
+| `crates/rerbr-car-tests` | The closeness tests (ours): pad manoeuvres, straight-line schedules, metrics, noise floor and report over the contract; run as `rbr-standalone --car-tests` (`docs/physical-reference.md`, "Measuring") |
+| `crates/rbr-engine` | Engine models (ours): `realistic`, the mean-value engine Physical drives, calibrated on a car's full-load curve; `curve`, the torque curve the closeness tests and the driveline's tests use |
 | `crates/rbr-ffb` | Force-feedback models (ours, no NGP state): the road's texture and the physical car's tyre torque; `rbr-standalone`'s `ngp_ffb` feeds NGP's car into them |
 | `crates/rbr-counters` | Work counts for measuring the step and the frame: retired instructions, cycles, allocations |
-| `crates/rerbr-water` | The water map (ours, pure): wetness and standing water per road spot from the `.col`, `.trk` and the weather; road material families |
-| `crates/rerbr-tyre-model` | The tyre models' physics (ours): `brush`, `loose`, `thermal`, `bore` over their own inputs, no `rbr-physics` |
+| `crates/rerbr-water` | The water map (ours, pure): wetness and standing water per road spot from the `.col`, `.trk` and the weather; road material families (`notes/water.md`) |
+| `crates/rerbr-tyre-model` | The tyres (ours): the types in `data/tyres` sized to a car (`catalogue`), hard ground (`brush`), loose ground (`loose`), grip per ground (`grip`), heat and wear (`tread`, `thermal`), pressure, flats, bore torque; no `rbr-physics` |
 | `crates/rbr-gameplay` | Gameplay loop: input to car control, tick, stage events, timing, race flow |
 | `crates/rbr-season` | The championship (ours): built rallies and seasons on any installed stages; the 1.02 AI engine (`ai`), service park, field, tracks, standings, save |
-| `crates/rbr-car-spec` | The car description, `car.json` (ours, design `notes/car-model.md`): the core with sources, curves and per-surface values, and simulator namespaces; one version is read |
+| `crates/rbr-car-spec` | The car file, `car.json` (ours, `notes/car-model.md`): the core with sources, curves and per-surface values, and simulator namespaces; one version is read. The fields' docs hold real cars' figures with their sources |
 | `crates/rbr-ngp-car` | NGP packs as car specs and back, lossless (`ngp-car`): the core where a key's meaning is clear, the rest verbatim in `ngp`; and our cars' own NGP values (`own`), made from their core and laid over an installed pack |
 | `crates/rbr-lang` | The texts a player reads (ours): one JSON per language, `t!` (`docs/development.md`, Texts) |
 | `crates/rbr-session` | Sessions (ours): course, format, timing events, lap timing and end rules over the 1.02 loop |
@@ -168,7 +165,7 @@ rerbr-tracks → `publish.py` in rerbr-content → published. Publishing is alwa
 | `crates/rbr-recording` | Harness recording and live record readers |
 | `harness/` | Driving manoeuvres and telemetry against real drives, session files |
 | `RBR_RECORDINGS` | Recorded drives (`drive-*.bin`, RSF sessions); not in git, published set via `scripts/fetch-test-data.sh` |
-| `docs/` | The development guide, the install guide, the physics map, packs, a car's folder, the reference shots |
+| `docs/` | The development guide, the players' pages, Physical's reference, the reference shots |
 | `original/` | Original binaries and game data (gitignored, `SHA256SUMS` only) |
 | `data/` | Test data hashes and file lists, generator inputs |
 | `scripts/` | `rust-check.sh`, `guide-check.sh` (this guide's rules over the added lines), `daily-check.sh` (main's daily checks), `gate.sh` (the checks' car on Playground), `gt86-check.sh` (a real car's track drives on the physical car), `checks-car.sh` (fetches that car), `same-drive.sh` (its drives recorded on one system and replayed on another), `ngp-playground-check.sh` (the NGP Golf on Playground), `compat-check.sh` (Rust tests with installed data), `test.sh` (a crate's tests, binaries side by side), `heavy.sh` (the machine-wide queue), `dev-env.sh` (the `dev.env` folders), `render-shots.py` (reference shots, `data/shots.json`), `weather-sheet.py` (local weather reference), `grade-chart.py` (the `viewer --chart` ColorChecker read against its own colours), `bench.py` (worst-case frame rate), `make-hrtf.py` (the headphone mode's filters), `school-sweep.sh` (every lesson headless), `stage-sweep.sh` (every RSF stage headless), generators of Rust tables, NGP tools |
@@ -201,8 +198,7 @@ Look here before writing one; extend it when it nearly fits.
   through `./dev ngp-gate`. The original comparison tools are archived at `dfa33a13b`.
   Physical is checked by its locked outcomes, `scripts/gate.sh`, `./dev gt86`, `rerbr-car-tests` and its autopilot traces.
 - Presentation (rendering, sound, HUD, launcher) never changes the physics: it reads the physics' state after a step
-  through `rbr_physics::step::read` (plain values; the memory image is being retired, `notes/status.md` decisions), or copies
-  a payload at an existing host sink, without writing to it.
+  through `rbr_physics::step::read` (plain values), or copies a payload at an existing host sink, without writing to it.
 - One module or crate per system. Shared files (`renderer.rs`, `viewer.rs`, both `live.rs`, `lib.rs`, `Cargo.toml`,
   the README tables) get small hooks only. Data parsers go in `rbr-formats` (DiRT Rally's stay in `rbr-dirt-rally`), one module per format, with a test over
   every retail file it covers (`RBR_DATA`).
