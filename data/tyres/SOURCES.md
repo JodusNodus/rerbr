@@ -91,7 +91,7 @@ What the whole gives can be held against: a tarmac tyre going from 1.6 bar cold 
 | the same, soft and wet types | 0.9e-10 | 1.5 times as fast. Teams and makers say soft tyres wear faster (`toyota-2017-rally-mexico-day-three`), none by how much | G |
 
 - One value serves every ground. Pirelli and Michelin rate roads smooth, medium or abrasive for the choice of compound and give no figure (`pirelli-ra-asphalt-pdf`, `michelin-pspro-rally-sheet`).
-- A worn tread's dry grip falls (`tread::wear_grip`). A summer road tyre's and a semi-slick's rises a little instead.
+- A worn tread's dry grip falls (`tread::wear_grip`) and its stiffness stays. With 60 % of its tread gone a summer road tyre is 30 % stiffer and grips 10 % more (`singh-sivaramakrishnan-2023-goodyear`), and a touring car's slick stiffens 6 % per 0.75 mm (`chalmers-richardson-2017`). No rally tyre is measured.
 - Not found: wear on a tarmac stage, a rally tyre's measured abrasion, a tread measured after a stage.
 
 ## The Classic set
