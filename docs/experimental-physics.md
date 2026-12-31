@@ -44,7 +44,9 @@ NGP's pedal scales the torque curve at once. In Physical the throttle opens, the
 time to spin up. At full throttle, at sea level and 20 °C, the engine gives the car's own torque curve. High stages cost
 power. Cold air adds some, less than its temperature suggests because it warms up on the way into the cylinders.
 
-![Four small graphs of torque after the pedal goes to the floor. The engine without a turbo follows at once. The turbo engine starts near half its torque and needs most of a second for the rest. NGP's torque jumps.](images/engine-model/tip-in.png)
+![Torque after the pedal goes to the floor at a held speed. The engine without a turbo follows at once. The turbo engine starts at 160 to 170 N·m and needs under a second for the rest at 5000 rpm, two seconds at 3000 and longer at 2500. NGP's torque jumps.](images/engine-model/tip-in.png)
+
+Both engines start from no boost here. Keep a turbo engine above 4000 rpm and its pull comes back soonest.
 
 At low revs a small pedal movement already gives much of the torque there is, more than in NGP. An engine with a
 throttle for each cylinder picks up early in the pedal's travel and then builds evenly. Anti-lag, where the car has it,
