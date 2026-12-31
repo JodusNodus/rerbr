@@ -322,8 +322,8 @@ fn the_turbo_spools_like_gt_power_and_anti_lag_keeps_it() {
     }
 }
 
-/// A slowly opening pedal used to give a burst from the charge left by anti-lag and then lose
-/// pull as that charge ran out. Average over firings, including any ignition cuts.
+/// The charge anti-lag leaves must not give a slowly opening pedal a burst and then lose pull as it runs out. Average
+/// over firings, including any ignition cuts.
 #[test]
 fn returning_from_anti_lag_builds_torque_through_a_slow_or_fast_opening() {
     for (name, params, engine) in models().iter().filter(|(_, _, m)| m.spec().class.anti_lag) {
@@ -627,8 +627,8 @@ fn a_closed_pedal_far_below_idle_gets_only_the_feed_forward_air() {
 }
 
 /// A pull-away at a closed pedal: the clutch's bite holds the engine at 80 % of idle for 3 s (the idle air winds
-/// up), then the car carries it to idle + 150 rpm (in game the Fiesta Rally2 lurched to 1375 rpm and crept there,
-/// its idle 1200): the wound-up air bleeds off, so the engine comes back to idle rather than being held over it.
+/// up), then the car carries it to idle + 150 rpm: the wound-up air bleeds off, so the engine comes back to idle rather
+/// than being held over it.
 #[test]
 fn idle_air_wound_up_by_a_clutch_bite_bleeds_off_above_idle() {
     for (name, p, m) in models().iter().filter(|(_, _, m)| m.calibration().class.unwrap().idle == Idle::Ecu) {
@@ -662,8 +662,8 @@ fn launch_revs(m: &Realistic, inertia: f32, dt: f32, seconds: f32) -> f64 {
 }
 
 /// The boost pipe and the manifold fill as one implicit step, so a launch's revs do not depend on the step: with
-/// each solved on the other's old pressure the throttle's coupling (far faster than a step) held the pair back, a
-/// 7 ms step reaching 0.1 s's revs 8 % late. A turbo car without a class (no anti-lag, a cable throttle): the Fiesta
+/// each solved on the other's old pressure the throttle's coupling, far faster than a step, holds the pair back, by 8 %
+/// of the revs after 0.1 s at a 7 ms step. A turbo car without a class (no anti-lag, a cable throttle): the Fiesta
 /// Rally2's.
 #[test]
 fn a_launch_does_not_depend_on_the_step() {

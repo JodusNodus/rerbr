@@ -1,7 +1,8 @@
 """Plots of examples/curves.rs's CSVs.
 
 python3 -I plot.py DIR [car:litres ...]: a panel sheet per car, DIR/<car>.png.
-python3 -I plot.py --figures DIR OUT: the figures of docs/experimental-physics.md from the sample cars' CSVs.
+python3 -I plot.py --figures DIR OUT: the figures of docs/experimental-physics.md from the sample cars' CSVs, which
+belong in docs/images/engine-model. Both need matplotlib.
 """
 import csv, sys, os, collections, math
 import matplotlib

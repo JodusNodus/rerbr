@@ -1,16 +1,13 @@
-//! The `curve` model: the plain torque-curve engine, behind the same [`Model`] interface as `realistic` and with
-//! no NGP wrapper involved (the physical car's engine, `notes/physical-car.md` "Alignment after slice 2").
+//! The `curve` model: the plain torque-curve engine behind the same [`Model`] interface as `realistic`, for tests that
+//! want an engine with nothing to remember.
 //!
-//! It is slice 1's curve engine from `rerbr-car-physics` moved here, with its guessed closed-throttle braking
-//! replaced by the car's brake coefficient: the full-throttle curve times the throttle (cut to the car's
-//! shift-cut share while a shift runs, and to nothing at or over the rev limit), less closed-throttle braking
+//! It gives the full-throttle curve times the throttle (cut to the car's shift-cut share while a shift runs, and to
+//! nothing at or over the rev limit), less closed-throttle braking
 //! `(1 - throttle) · brake_coefficient · max_torque · (speed / rev limit)`, so the braking at the limit under a
 //! closed throttle is the coefficient's share of peak torque and it tapers linearly to nothing at a standstill.
-//! The idle hold is the slice-1 governor (a clamped gain on the speed error below idle, acting under 5 %
-//! throttle): the model's own constants, not the car's data. It only adds torque: an idle valve opens below idle and
-//! is shut above it, where the closed-throttle braking is the whole of the engine's drag (the governor pulling at its
-//! clamp above idle had trebled the engine braking on a lift, 0.35 of peak torque on top of the coefficient's). Air pressure, temperature and the turbo are not
-//! read: a curve already states the torque the fitted engine makes.
+//! The idle hold is a clamped gain on the speed error below idle, acting under 5 % throttle: the model's own
+//! constants, not the car's data. It only adds torque, as an idle valve opens below idle and is shut above it. Air
+//! pressure, temperature and the turbo are not read: a curve already states the torque the fitted engine makes.
 
 use crate::{Inputs, Model, Params};
 

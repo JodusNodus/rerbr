@@ -1,5 +1,12 @@
-//! What the car's group, year and turbo flag tell of its engine's hardware (the FIA articles per class mapped onto the
-//! RSF group names), and a few facts by folder no rule can know (sources in `notes/engine-model.md`).
+//! What the car's group, year and turbo flag tell of its engine's hardware: the FIA articles per class mapped onto the
+//! RSF group names, and a few facts by folder no rule can know. They are for imported cars. Ours state their hardware
+//! ([`Car`], `Params`), which goes before the group's rule and the folder's fact.
+//!
+//! Sources: Appendix J 1985-2001 (historicdb.fia.com/regulations/period-appendix-j); the FIA's articles 254 (Group N),
+//! 254A (Super 2000), 255 (Group A, Super 1600), 255A (World Rally Cars from 2011), 260 (R1 to R3, Rally3 to Rally5)
+//! and 261 (Rally2); tech-racingcars.wikidot.com for the old cars' engines. The period articles name no boost limit and
+//! no anti-lag for Groups N and A and do not ban drive-by-wire there, so when a car got those rests on the cars'
+//! history, not on a rule.
 
 use crate::Car;
 
@@ -77,7 +84,7 @@ impl Class {
     }
 }
 
-/// The year a group's car most likely has when its metadata gives none (rule 9: the group's middle era).
+/// The year a group's car most likely has when its metadata gives none: the group's middle era.
 fn middle_year(group: &str) -> u32 {
     match group {
         "Group 4" => 1978,
@@ -125,11 +132,11 @@ fn restrictor(group: &str, year: u32) -> Option<f64> {
     Some(mm / 1000.0)
 }
 
-/// A turbo's compression ratio by its group (`notes/engine-model.md`): Group B 7.0 (the road ur-quattro's 2.1 7.0, the
-/// 205 T16's 6.5, the S1 E2's and the Delta S4's 7.5), Group A and N/R4 on their road engines 8.5 (YB, EJ20 and
-/// Integrale 8.0, 3S-GTE 8.5–8.8, 4G63 8.5–9.0, EJ257 8.2, 4B11T 9.0), R5/Rally2 and WRC 1.6 their rules' maximum,
-/// 10.5 and 12.5 (FIA 261 and 255A; guess: direct-injection race engines built to the cap, their own unpublished),
-/// the rest 9.5 (the race engines' unpublished, their road bases' 10.0–10.5).
+/// A turbo's compression ratio by its group: Group B 7.0 (the road ur-quattro's 2.1 7.0, audiurquattro.fr; the
+/// 205 T16's 6.5, ultimatespecs.com; the S1 E2's and the Delta S4's 7.5), Group A and N/R4 on their road engines 8.5 (YB,
+/// EJ20 and Integrale 8.0, 3S-GTE 8.5–8.8, 4G63 8.5–9.0, EJ257 8.2, 4B11T 9.0, motorreviewer.com), R5/Rally2 and WRC 1.6
+/// their rules' maximum, 10.5 and 12.5 (FIA 261 and 255A; guess: direct-injection race engines built to the cap, their
+/// own unpublished), the rest 9.5 (the race engines' unpublished, their road bases' 10.0–10.5).
 fn compression(group: &str) -> f64 {
     match group {
         "Group B" => 7.0,
@@ -140,8 +147,9 @@ fn compression(group: &str) -> f64 {
     }
 }
 
-/// Facts by folder (without `_ngp6`/`_ngp7`) that the rules cannot know (tech-racingcars, FIA 254, Wikipedia;
-/// `notes/engine-model.md`): cylinders where they are not 4, and the sourced exceptions to the rules.
+/// Facts by folder (without `_ngp6`/`_ngp7`) that the rules cannot know: cylinders where they are not 4 (known engines;
+/// tech-racingcars.wikidot.com for the Audi and the 911s, Wikipedia for the Rally2, Rally3 and Rally4 cars), and the
+/// exceptions to the rules.
 struct Fact {
     folder: &'static str,
     cylinders: Option<u32>,
@@ -175,7 +183,8 @@ const FACTS: [Fact; 24] = [
     fact("Ford_Fiesta_Rally4", 3),
     fact("Peugeot_208_Rally4", 3),
     fact("Toyota_GR_Yaris_Rally2", 3),
-    // cars.md 24: the road Evo IX's cable throttle.
+    // Group N keeps the series accelerator cable (FIA 254, 6.1), and the road Evo VIII and IX have one (Mitsubishi
+    // MN100169).
     Fact {
         folder: "Mitsubishi_Lancer_Evo_IX_N4",
         cylinders: None,
@@ -183,7 +192,7 @@ const FACTS: [Fact; 24] = [
         idle: None,
         anti_lag: None,
     },
-    // cars.md 33: the road F4R 197's motorised throttle (rule 3 gives cable before 2008).
+    // Inferred: the road Clio 3 RS has a motorised throttle body (Renault 82 00 110 998). Nothing is public on the R3's.
     Fact {
         folder: "Renault_Clio_III_R3",
         cylinders: None,
@@ -191,7 +200,9 @@ const FACTS: [Fact; 24] = [
         idle: None,
         anti_lag: None,
     },
-    // Competition guess. The Group A kit appears to omit the road KR's idle bypass (notes/part-throttle.md).
+    // A guess: Volkswagen Motorsport's later Group A kit shows no idle hose at the throttle
+    // (`vw-motorsport-golf2-groupa`, pp. 20-21), where the road KR engine has an idle stabiliser and an overrun valve
+    // (Haynes 1081).
     Fact {
         folder: "VW_Golf_II_GTI_16V_GrpA",
         cylinders: None,
@@ -199,7 +210,7 @@ const FACTS: [Fact; 24] = [
         idle: Some(Idle::Stop),
         anti_lag: None,
     },
-    // cars.md 12: an NA R2 that NGP flags turbo; an R2 has no anti-lag.
+    // Naturally aspirated, though NGP flags a turbo, so no anti-lag.
     Fact { folder: "Ford_Fiesta_R2", cylinders: None, actuation: None, idle: None, anti_lag: Some(false) },
 ];
 
@@ -207,8 +218,7 @@ fn key(folder: &str) -> &str {
     folder.strip_suffix("_ngp6").or_else(|| folder.strip_suffix("_ngp7")).unwrap_or(folder)
 }
 
-/// The class of `car` with NGP's turbo flag `turbo` (the class rules, then [`FACTS`], then what the car's own data
-/// state; `notes/engine-model.md`).
+/// The class of `car` with NGP's turbo flag `turbo`: the class rules, then [`FACTS`], then what the car's own data state.
 pub fn classify(car: &Car, turbo: bool) -> Class {
     let group = car.group.as_deref().unwrap_or("");
     let known = !group.is_empty();
@@ -229,9 +239,11 @@ pub fn classify(car: &Car, turbo: bool) -> Class {
         match group {
             // Group B turbo, cable, no restrictor; anti-lag (recirculation) on the Audi from 1985.
             "Group B" => class.anti_lag = car.folder.starts_with("Audi") && year >= 1985,
-            // Group A turbo, cable, restrictor by year, anti-lag from 1992.
+            // Group A turbo, cable, restrictor by year, anti-lag from 1992. The year is a guess: Toyota calls its ST205 of
+            // late 1994 the pioneer, and the works Escort Cosworth of 1994 has one (cars.bonhams.com, lot 235).
             "Group A7" | "Group A8" => class.anti_lag = year >= 1992,
-            // WRC, DBW from 1999, anti-lag; 2.5 bar from 2011 (FIA 255A), about 4 bar before (forum reports, guess).
+            // WRC, DBW from 1999 (the Impreza's, Wikipedia), anti-lag; 2.5 bar from 2011 (FIA 255A), about 4 bar before
+            // (a guess on forum reports of 3 to 4, forums.nasioc.com and passionford.com).
             "WRC 2.0" | "WRC 1.6" => {
                 class.actuation = if year >= 1999 { Actuation::Dbw } else { Actuation::Cable };
                 class.anti_lag = true;
@@ -261,7 +273,8 @@ pub fn classify(car: &Car, turbo: bool) -> Class {
         class.restrictor = restrictor(group, year);
     } else {
         match group {
-            // Inferred: the old and the high-revving NA classes have a throttle per cylinder.
+            // Inferred: race engines of the old and the high-revving NA classes ran twin-choke carburettors, injection
+            // slides or a throttle per cylinder. A Group 4 911 SC on its road K-Jetronic would have one throttle.
             "Group 4" | "Group B" | "Group A8" | "Super 2000" => class.intake = Intake::PerCylinder,
             "Group A7" if year >= 1993 => class.intake = Intake::PerCylinder,
             // The R classes' road engines, DBW from 2008.

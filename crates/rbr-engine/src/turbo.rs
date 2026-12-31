@@ -1,5 +1,13 @@
 //! The turbocharger: a normalised compressor map, the turbine and wastegate nozzles, the shaft, the exhaust
-//! temperature and the restrictor (Andersson 2017 / Eriksson–Nielsen MVEM).
+//! temperature and the restrictor (the Eriksson–Nielsen MVEM as in `andersson-2017`).
+//!
+//! Its sources: Guarda, Pesyridis & Sam 2020 (`gt1548-2020`), Jonsson & Lundahl's Chalmers thesis with GT-Power's
+//! tip-ins and a T45's inertia (`chalmers-turbo`), Gorzelic 2012 (`gorzelic-2012`), Thomasson 2014 (`thomasson-2014`),
+//! Perge 2017 (Lubricants 5(3) 29), Chung 2016 (Trans. KSAE 24(1) 33) and 2017 (KAIS 18(1) 585), Watson's inertia law
+//! in Frontiers in Mechanical Engineering 2016, doi 10.3389/fmech.2016.00004, and rF2's engine.ini (tirewall.net). Shaft
+//! speed itself is not fitted: a C3 R5's log sets how the shaft runs up and down, not its rpm. Škoda's manual for the
+//! Fabia R5 evo wants 135 000 rpm or more flat out over 5500 rpm in fourth or fifth and protects the turbo over 190 000
+//! (`scribd-skoda-fabia-r5-evo-user-manual`, pp. 43-56).
 
 use crate::curve::Curve;
 use crate::gas::{self, CP_AIR, CP_EXHAUST, KAPPA_AIR, KAPPA_EXHAUST, PSI_CHOKED, P_REF, R, T_REF};
@@ -25,9 +33,7 @@ pub const OMEGA_STAR: f64 = 15_000.0;
 /// (Guarda 2020; `brunel-2012`), and an engine's pulses average less.
 pub const ETA_T: f64 = 0.65;
 /// Shaft inertia, kg·m²: Perge 2017's measured passenger-car rotor with a 52 mm compressor (measured rotors 1.70e-5 and,
-/// a 2.0 L engine's, 2.72e-5, Chung 2016; Chalmers' T45 1.16e-5 and GT1548 5.5e-6 for smaller engines). With 1e-5 the
-/// samples spooled from 5 bar BMEP to 90 % at 2000 rpm in 0.46–0.53 s, against GT-Power's 0.62–1.02 s for road
-/// turbos at 2100–2400 rpm (Chalmers); now 0.64–0.74 s.
+/// a 2.0 L engine's, 2.72e-5, Chung 2016; Chalmers' T45 1.16e-5 and GT1548 5.5e-6 for smaller engines).
 pub const INERTIA: f64 = 1.7e-5;
 /// The pressure ratio the reference rotor's design point is stated at (a setting of ours).
 const PI_REF: f64 = 2.0;
@@ -40,8 +46,8 @@ const W_REF: f64 = 0.12;
 /// A rotor's inertia (kg·m²) and design speed (rad/s) for the design flow `w_star` (kg/s) and ratio `pi_star`, by
 /// similarity from the reference rotor: the tip speed u ∝ √(Π*^((κ−1)/κ) − 1) (Euler, one work coefficient), the
 /// diameter d ∝ √(W*/u) (one flow coefficient), the inertia ∝ d⁵ (Watson 1981 in Frontiers 2016) and the speed
-/// ∝ u/d. The spool's energy ½Jω² goes with W*^1.5·u^0.5. The mass flow sizes it: with a restrictor's inlet loss in
-/// (the same mass is more volume) the cable_turbo sample spooled in 1.71 s at 3000 rpm, over road turbos' 1.60.
+/// ∝ u/d. The spool's energy ½Jω² goes with W*^1.5·u^0.5. The mass flow sizes it: sized on the larger volume behind a
+/// restrictor, a 1990s Group A sample spools slower than any road turbo simulated.
 pub fn rotor(w_star: f64, pi_star: f64) -> (f64, f64) {
     let rise = |pi: f64| pow(pi, KAPPA_AIR) - 1.0;
     let u = sqrt(rise(pi_star.max(1.1)) / rise(PI_REF));
@@ -87,8 +93,7 @@ pub const RETARD_EXHAUST: f64 = 0.5;
 /// with no solenoid or motor: the pressure crosses 3 m of 6 mm hose within 10 ms (Thomasson 2014), the dome fills in a
 /// few ms (inferred: a 60 cm³ dome through a 3 mm port follows a 7 bar/s boost rise about 2 kPa, 3 ms, behind) and the
 /// valve's spring and mass ring at about 60 Hz (inferred), so 10 ms. Spring gates spike about 1 psi for a split second
-/// (enginebasics); the cable_turbo sample's fixed-speed tip-in spikes 0.4–0.5 psi at 5000–6500 rpm (2.2–2.9 psi with
-/// the 125 ms lag).
+/// (enginebasics.com); with the electronic gate's lag the cable_turbo sample spikes over twice that.
 pub const TAU_WASTEGATE: f64 = 0.125;
 pub const WASTEGATE_BAND: f64 = 1.0e5;
 pub const WASTEGATE_TI: f64 = 0.5;
@@ -200,8 +205,8 @@ impl Spec {
             return (0.0, 0.0, t_in);
         }
         let ratio = p_out / self.inlet(w, p_a);
-        // The efficiency ellipse over flow only: with its pressure axis (0.6 at Π = 1) the steady WOT boost had two
-        // branches (`notes/engine-model.md`).
+        // The efficiency ellipse over flow only: with its pressure axis (0.6 at Π = 1) the steady WOT boost has two
+        // branches.
         let x = (w / self.w_star - 0.8) / 0.8;
         let eta = (ETA_C_MAX - ETA_C_EDGE * x * x).max(ETA_C_MIN);
         let dh = CP_AIR * t_in * (pow(ratio, KAPPA_AIR) - 1.0);

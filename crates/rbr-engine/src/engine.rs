@@ -1,5 +1,12 @@
-//! The mean-value engine: its derived constants ([`Spec`]), its state and one step (Hendricks; Eriksson–Nielsen
-//! MVEM as in Andersson 2017).
+//! The mean-value engine: its derived constants ([`Spec`]), its state and one step.
+//!
+//! The air path is Hendricks and Sorenson's and Eriksson and Nielsen's, as in `andersson-2017`. "EPA's maps" here and in
+//! the other modules are the engine test data packages on the EPA's benchmarking page (`epa-ford-2016` is its Ford): 2013
+//! Chevrolet 2.5, 2013 Ford 1.6 EcoBoost, 2015 Ford 2.7 EcoBoost, 2016 Honda 1.5 L15B7, 2014 Mazda 2.0, 2018 Mazda 2.5,
+//! 2016 Mazda 2.5 turbo, 2018 Toyota 2.5 A25A-FKS. Warm road engines at fixed speeds, with the fuel, the exhaust gas
+//! recirculation and the cams of road engines. Guzzella & Onder is their Introduction to Modeling and Control of
+//! Internal Combustion Engine Systems, 2nd ed., Springer 2010; Heywood his Internal Combustion Engine Fundamentals,
+//! McGraw-Hill 1988.
 
 use crate::class::{Actuation, Class, Idle, Intake};
 use crate::curve::Curve;
@@ -126,9 +133,12 @@ impl Spec {
         cda * runner.at(log(cda * sqrt(R * t) / swept))
     }
 
-    /// Colder air warms more on the way into the cylinders. Taylor fig. 6-19 gives the resulting change in
-    /// volumetric efficiency at fixed pressure for naturally aspirated engines. The turbo's charge goes through
-    /// the compressor and intercooler, outside those tests.
+    /// Colder air warms more on the way into the cylinders, so at fixed pressures the charge goes with 1/√T: a Plymouth
+    /// six and a Ford V8 (C. F. Taylor, The Internal-Combustion Engine in Theory and Practice, vol. 1, fig. 6-19) and
+    /// over 1600 tests of aviation engines (NACA Report 190). The brake power correction of directive 80/1269/EEC, §6.4,
+    /// asks for 3.09 % from 30 to 15 °C; `model.rs` holds ours to it. It covers 288 to 308 K at full pedal: outside that
+    /// and at part pedal this is an estimate. The turbo's charge goes through the compressor and the intercooler,
+    /// outside those tests.
     fn volumetric_efficiency(&self, rpm: f64, t: f64) -> f64 {
         let reference = self.eta_v.at(rpm);
         // Calibration uses f64 and the live air comes in as f32. Keep reference air identical in both.
@@ -428,7 +438,8 @@ pub fn step(spec: &Spec, s: &mut State, x: &Step) -> Out {
     let mut blow_off = 0.0;
     for _ in 0..n {
         if let Some(t) = &spec.turbo {
-            // Estimate the shared charge temperature from the compressor at the start of this substep.
+            // Estimate the shared charge temperature from the compressor at the start of this substep. That both volumes
+            // take it at once is a guess: telling them apart needs pressure, temperature and flow through a pickup.
             // Without incoming air its outlet temperature says nothing about the gas already in the pipe.
             let (flow, _, outlet) = t.compressor(s.omega_t, s.p_boost, x.t_a, x.p_a);
             if flow > 0.0 && h > 0.0 {
@@ -456,8 +467,7 @@ pub fn step(spec: &Spec, s: &mut State, x: &Step) -> Out {
             let bov = t.a_bov * blow_off;
             // The boost pipe and the manifold are one implicit step, the pipe's pressure the root over the manifold's
             // own step: the open throttle couples them in far less than a step, so each solved on the other's old
-            // pressure filled the pair late, the later the longer the step (a standing launch's 0 to 60 took 0.4 s
-            // longer at 7 ms than at 1/1440 s).
+            // pressure would fill the pair late, the later the longer the step.
             let rate = |p: f64| {
                 let w_c = t.compressor(s.omega_t, p, x.t_a, x.p_a).0;
                 let w_th = gas::orifice(cda, p, manifold(p), t_im);
