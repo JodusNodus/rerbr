@@ -1,4 +1,4 @@
-//! The calibrations on disk: a calibration is a pure function of its [`Params`] and takes up to two seconds on a turbo,
+//! The calibrations on disk: a calibration is a pure function of its [`Params`] and takes a few seconds on a turbo,
 //! and every drive the launcher starts is a new process, so a host that sets a directory ([`set_calibration_cache`])
 //! keeps one small file per params there. Unset (the default) means no disk reads or writes.
 //!
