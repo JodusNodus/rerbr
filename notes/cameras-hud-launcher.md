@@ -450,13 +450,17 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   release notes open in a popup once per start (2026-12-11), drawn from a small Markdown subset (headings,
   paragraphs, items, table rows; bold, code, links), with Download opening its page; the sidebar's status area keeps
   a link that reopens it. No setting; a failed check shows nothing.
-- Update install (`update/install.rs`, 2026-12-25; Windows first, macOS and Linux later): Update and restart in the popup
+- Update install (`update/install.rs`; Windows 2026-12-25, Linux 2026-12-31, macOS later): Update and restart in the popup
   downloads the release's zip (in parts, a stopped one goes on), unpacks it beside the programs in `.update/new`, moves
   the old files to `.update/old`, puts the new ones in and starts the new launcher, whose start removes `.update`.
   Windows lets a running program's file be renamed, not written over. A failed or cut-short swap puts the old files
   back. Only files of the zip are touched. It is offered when the release has an `update.txt` signed with the pack
   list's key (`scripts/sign-release.sh`; the key is not in CI, so a GitHub account alone cannot ship a program), the
   build is `package.sh`'s (`RERBR_PACKAGE`) and its folder can be written to; not while a drive or an import runs.
+  On Linux the release's AppImage is downloaded whole into `.rerbr-update` beside the running one and renamed over it
+  (`$APPIMAGE`, only when the launcher runs from inside it); the name stays, for the player's shortcuts, so it can name an
+  older version. One started with `--appimage-extract-and-run` (no FUSE) is started with it again: the runtime does not
+  pass the flag on. No zsync in the launcher: of alpha.12.1's 74.9 MB it reuses 26% from alpha.12 and 12% from alpha.11.
   Open: a real update on Windows. So far it is type-checked for Windows from Linux; one unit test, on a running
   program, runs only on Windows (CI).
 - Stage pictures (Drive page, viewer loading screen; `rbr_render::stage_picture`, 2026-11-03): retail stages show
