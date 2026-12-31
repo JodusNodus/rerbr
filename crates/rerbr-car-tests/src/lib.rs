@@ -14,4 +14,4 @@ pub mod trace;
 
 pub use manoeuvre::{Kind, Manoeuvre, Pad, PadControl, PadSense};
 pub use report::{Band, Report, Row};
-pub use road::Road;
+pub use road::{Bumpy, Road};

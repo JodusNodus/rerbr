@@ -62,7 +62,7 @@ real ranges for the Fabia, the 037 and the Sierra; the GT86's replay ([gt86-repl
 | Beside the evidence a number of ours was set from | 45 (readings in the real range: 54 of 73) |
 | Grip by ground, inside [its range](../data/tyre-ranges.csv), which most of the levels were set from | 63 |
 | A decision alone | 5 |
-| Nothing: it only shows what a change does | 211 |
+| Nothing: it only shows what a change does | 215 |
 
 A reading outside its range is bold.
 

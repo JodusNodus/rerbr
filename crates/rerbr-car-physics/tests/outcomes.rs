@@ -8,9 +8,9 @@ use rbr_car_spec::Layout;
 use rerbr_car_physics::support::{limits, STEP};
 use rerbr_car_physics::{build_with, catalogue, BuildOptions, Car};
 use rerbr_car_tests::metrics::analyse_coast;
-use rerbr_car_tests::outcomes::{hold, row, yaw_gained, Row};
+use rerbr_car_tests::outcomes::{hold, landing, load_swing, row, yaw_gained, Row};
 use rerbr_car_tests::schedules::{run_straight, StraightMode};
-use rerbr_car_tests::{Kind, Road};
+use rerbr_car_tests::{Bumpy, Kind, Road};
 use rerbr_tyre_model::catalogue::{by_name, of, types, Set};
 use rerbr_tyre_model::grip::Ground;
 
@@ -80,6 +80,24 @@ fn car(name: &str, spec: &SpecCar, surface: &str, kind: u32, tag: u32) -> Vec<Ro
     rows.map(|(what, v)| row(format!("{name} on {surface}: {what}"), [v])).into()
 }
 
+/// What a car's springs, dampers, travel stops, hubs and tyres' stiffness do that no flat road shows.
+fn bumps(name: &str, spec: &SpecCar, surface: &str, kind: u32, tag: u32) -> Vec<Row> {
+    let settled = || {
+        let mut car = build(spec, surface, kind);
+        car.settle(STEP, &mut Road(tag), 1.0);
+        car
+    };
+    let swing = load_swing(&mut settled(), &mut Bumpy(Road(tag)), STEP);
+    let landed = landing(&mut settled(), &mut Road(tag), STEP);
+    vec![
+        row(
+            format!("{name} on {surface}: swing of a front; rear wheel's load over the road's bumps by its mean"),
+            swing,
+        ),
+        row(format!("{name} on {surface}: landing from 0.4 m in g; and springing back in m"), landed),
+    ]
+}
+
 fn decisions() -> Vec<Row> {
     rig::decisions(types()).into_iter().map(|(what, v)| row(what, [v])).collect()
 }
@@ -117,6 +135,10 @@ fn measure() -> Vec<Row> {
         let (golf, grounds) = (&golf, [("tarmac", 0, 37), ("gravel", 3, 49), ("snow", 6, 101)]);
         for (surface, kind, tag) in grounds {
             runs.push(s.spawn(move || car("the Golf", golf, surface, kind, tag)));
+            // Snow's bumps are a tenth of gravel's.
+            if surface != "snow" {
+                runs.push(s.spawn(move || bumps("the Golf", golf, surface, kind, tag)));
+            }
         }
         runs.push(s.spawn(move || {
             let held = grounds.map(|(surface, kind, tag)| rolling(golf, surface, kind, tag));
