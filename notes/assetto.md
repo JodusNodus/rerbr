@@ -17,8 +17,9 @@ shader's own rules are in the comments of `src/assetto`; this note holds what sp
 - `FRICTION` picks a tarmac, gravel, dirt or grass of its class. RBR has nothing between its poorest dry tarmac (0.91 of
   the best) and its best gravel (0.69). One tyre serves the whole stage, so on a mixed one the smaller part is driven on
   the wrong tyre.
-- No AC surface becomes snow by itself. For a snow track name the ids: RSF's snow BTB stages use 117 and 103 most, and
-  DiRT Rally's Sweden (`dr_sweed`, declared gravel) takes `--surface ROAD=117 --surface EDGE=102 --surface OUT=103`.
+- Only a surface CSP marks as `ICE` becomes snow by itself. For a snow track name the ids: RSF's snow BTB stages use 117
+  and 103 most, and DiRT Rally's Sweden (`dr_sweed`, declared gravel) takes `--surface ROAD=117 --surface EDGE=102
+  --surface OUT=103`.
 - `AC_Joux_Verte_SS7_2020_reverse`, which a reference shot and the weather sheets use, is
   `rbr-ac-tracks ac --track <joux_verte_2020_2024> --layout joux_verte_SS7_2020 --name AC_Joux_Verte_SS7_2020_reverse
   --reverse-ai`.

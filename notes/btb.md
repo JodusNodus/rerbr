@@ -22,6 +22,8 @@ sources is no reference (`Track::source_newer_than_cache`).
   `physics`. Its place, which gives the sun and the climate, is its own: `latitude` and `longitude`, else the country
   (`countrycode`, else RSF's stage list).
 - `rbr-standalone --btb 41` drives a prepared stage; `--stage pad-<name>` a flat pad of one material (`rbr_btb::pad`).
+- To check a converted stage: `rbr-ac-tracks prepare` and `probe` (holes, steps and creases under both wheel tracks),
+  `scripts/btb-autopilot.py` (whether it can be driven to the finish) and `scripts/btb-shots.py` (pictures along the road).
 
 ## Collision
 
