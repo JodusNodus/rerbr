@@ -15,12 +15,15 @@ use crate::scenery::Hull;
 use crate::solve::{restitution, Body};
 use crate::BodyShape;
 
-/// The stiffness per metre of contact width, N/m², and the width the edges add, m.
+/// The stiffness per metre of contact width, N/m² (`jsheld-2017-frontal-crush-stiffness-trends`).
 const STIFFNESS: f32 = 0.70e6;
+/// The width the edges add, m, set to match a 0.219 m pole (`brown-1995-festiva-rigid-pole-tests`).
 pub(crate) const EDGE: f32 = 0.28;
-/// The stiffness of the pole tests' hit (0.219 m wide), N/m: the hit the damage's thresholds are stated for.
+/// The stiffness of the pole tests' hit (`brown-1995-festiva-rigid-pole-tests`, 0.219 m wide), N/m: the hit the
+/// damage's thresholds are stated for.
 pub const POLE_STIFFNESS: f32 = STIFFNESS * (0.219 + EDGE);
-/// The crush that springs back, m: the pole tests' 0.44-0.47 m at the most against 0.39-0.42 m left.
+/// The crush that springs back, m: the pole tests' 0.44-0.47 m at the most against 0.39-0.42 m left
+/// (`brown-1995-festiva-rigid-pole-tests`).
 pub const SPRINGBACK: f32 = 0.05;
 /// Contacts whose normals are within this angle's cosine are one hit (the solver's setting).
 pub(crate) const SAME_HIT_COS: f32 = 0.7;

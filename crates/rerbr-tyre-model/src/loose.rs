@@ -79,7 +79,7 @@ impl Soil {
     }
 }
 
-/// The braking slip the berm starts to grow from (ours: near lock, where the tread stops rolling over the material).
+/// The braking slip the berm starts to grow from (a guess: near lock, where the tread stops rolling over the material).
 pub const BERM_FROM: f64 = 0.8;
 
 /// The free rolling peak friction at each load over the reference load's: lateral and longitudinal.
@@ -143,8 +143,8 @@ pub fn driving_slip(vsx: f64, vx: f64, vr: f64) -> f64 {
 /// stated, hard turns built it up to 10 cm, TR-10-11 p. 18) fitted: 6.28° (rms 0.0012 μ/max over 1-38°), rounded.
 /// NGP's deeper gravel (25-30 mm) takes it ([`GRAVEL_DEPTH_ALPHA0_DEG`]).
 pub const GRAVEL_ALPHA0_DEG: f64 = 6.3;
-/// The same on wet gravel (NGP's WaterFactor 1): Coutermarsh & Shoop's wet gravel (Fig. 15) fitted: 9.7° (rms 0.0015).
-/// Its ratio to [`GRAVEL_ALPHA0_DEG`] scales every depth's dry α0.
+/// The same on wet gravel (NGP's WaterFactor 1): Coutermarsh & Shoop's wet gravel (SAE 2010-01-0374, Fig. 15) fitted:
+/// 9.7° (rms 0.0015). Its ratio to [`GRAVEL_ALPHA0_DEG`] scales every depth's dry α0.
 pub const GRAVEL_WET_ALPHA0_DEG: f64 = 9.7;
 /// Dry gravel's α0, degrees, at NGP's loose layer depths, m (`SoilThickness`; shallow 9-15, deep 17.5-22.5, deeper
 /// 25-30 mm): linear between, the ends held. A thin layer on a packed base builds force faster than a deep one (ours,
@@ -184,7 +184,8 @@ pub fn gravel_alpha0_deg(depth: f64, wetness: f64) -> f64 {
 /// 11° by 6°) is the one patch's at NGP's slope (90 % by 7.5°, the peak at 12°). Ours: the Nordic tyre's shares on a
 /// studded rally tyre (road studs read as studless on snow there, Hjort), the same driving as braking.
 pub const SNOW_HELD_LEVEL: f64 = 0.40;
-/// The held snow's share of the longitudinal slip stiffness: the Nordic tyre's 1.46 of 10.74 ([`SNOW_HELD_LEVEL`]).
+/// The held snow's share of the longitudinal slip stiffness: the Nordic tyre's 1.46 of 10.74 (Baliga & Hiregoudar 2018,
+/// [`SNOW_HELD_LEVEL`]).
 pub const SNOW_HELD_STIFFNESS: f64 = 0.14;
 
 /// NGP's surface class of its gravel materials (`Gravel_*`, ids 1-51; snow is 3, grass 5, rock 4, rough 0).

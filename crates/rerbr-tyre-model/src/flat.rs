@@ -40,7 +40,8 @@ pub const RIM_OVER_TYRE: f64 = 5.0;
 /// The crushed layer's energy at which the wall is cut, J: DOT 139's least plunger energy, 1950 in lb.
 pub const PINCH_ENERGY: f64 = 220.0;
 /// A pinch just over the limit leaks with this time constant, s, and a large one no faster than [`LEAK_TAU_FAST`]: the
-/// time constant is `SLOW / (1 + GAIN x excess)` for `excess` the ratio over the limit less 1.
+/// time constant is `SLOW / (1 + GAIN x excess)` for `excess` the ratio over the limit less 1. Guesses: a slit of a few
+/// millimetres loses a tyre in tens of seconds, one of centimetres in a few.
 pub const LEAK_TAU_SLOW: f64 = 20.0;
 pub const LEAK_TAU_FAST: f64 = 4.0;
 pub const LEAK_GAIN: f64 = 2.0;
@@ -51,9 +52,9 @@ pub const CARRIED_TAU: f64 = LEAK_TAU_SLOW;
 /// dry asphalt 0.4-0.6, on loose gravel a little less, on snow and ice little; wet surfaces lose [`RIM_WET_LOSS`]).
 pub const RIM_FRICTION: [f64; 7] = [0.5, 0.45, 0.55, 0.25, 0.5, 0.08, 0.4];
 pub const RIM_WET_LOSS: f64 = 0.3;
-/// The rim's friction is the Coulomb law smoothed below this slip speed, m/s.
+/// The rim's friction is the Coulomb law smoothed below this slip speed, m/s (the solver's setting).
 pub const RIM_SLIP_SMOOTHING: f64 = 0.3;
-/// The shortest section height taken, m.
+/// The shortest section height taken, m (the solver's setting).
 const MIN_SECTION: f64 = 0.01;
 
 /// The pressure state of a tyre that can lose air, and its rim.

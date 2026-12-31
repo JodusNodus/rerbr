@@ -5,9 +5,10 @@
 /// The air's temperature where a stage gives none ([`crate::Car::set_air`]), °C (a guess: a mild stage day; ISA's sea
 /// level is 15 °C).
 pub const AMBIENT_C: f32 = 20.0;
-/// The density the cars' downforce is stated at, kg/m³: the standard atmosphere's at sea level and 15 °C.
+/// The density the cars' downforce is stated at, kg/m³: the standard atmosphere's at sea level and 15 °C, by
+/// definition.
 pub const STATED_DENSITY: f32 = 1.225;
-/// 0 °C in K.
+/// 0 °C in K, by definition.
 pub const KELVIN: f32 = 273.15;
 
 /// The air at the car.

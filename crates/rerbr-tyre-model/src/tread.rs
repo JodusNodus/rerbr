@@ -57,7 +57,7 @@ const RUBBER_DENSITY: f64 = 1052.0;
 /// 1.6 kJ/kg·K; Gent & Walter give 1300 for a whole passenger tyre, rolling resistance chapter).
 const TREAD_SPECIFIC_HEAT: f64 = 2400.0;
 const CARCASS_SPECIFIC_HEAT: f64 = 1600.0;
-/// The share of the tread band's area the grooves take, from the FIA's tread rule (17 % at least, 2006 copy): the
+/// The share of the tread band's area the grooves take, from the tread rule of the FIA 2006 (17 % at least): the
 /// rubber is the rest.
 const GROOVE_SHARE: f64 = 0.17;
 /// The skin's thickness, m: the depth heat reaches in a corner's time, sqrt(α t) with α = k/(ρ c) = 1e-7 m²/s and
@@ -66,10 +66,11 @@ const SKIN: f64 = 0.0005;
 /// The areal densities of a tyre's tread band and sidewall, kg/m²: 20.2 and 5.9 (Gent & Walter, ch. 10, a car tyre's bands), for the carcass's mass: band and sidewalls less the tread rubber.
 const BAND_DENSITY: f64 = 20.2;
 const SIDEWALL_DENSITY: f64 = 5.9;
-/// The road's conduction coefficient over the patch, W/(m²·K): Kelly & Sharp's as West & Limebeer take it (Table 2).
+/// The road's conduction coefficient over the patch, W/(m²·K): Kelly & Sharp's as West & Limebeer take it (VSD 2022,
+/// Table 2).
 const ROAD_CONDUCTION: f64 = 12_000.0;
 /// The share of the patch that conducts to the road: the mean of West & Limebeer's non-sliding shares of the patch
-/// (0.3 and 0.8, Table 2, eq. 14).
+/// (0.3 and 0.8; VSD 2022, Table 2, eq. 14).
 const ROAD_SHARE: f64 = 0.55;
 /// The conductance between the tread and the carcass per tread area, W/(m²·K): West & Limebeer's fitted `p3` for the
 /// four tyres of a race car (252.5, 263.5, 174.9 and 181.4: `west-e-thesis-2020` Table B.5), over the tread's area
@@ -86,8 +87,8 @@ const TREAD_CARCASS_CONDUCTION: f64 = 218.1;
 /// "Tread deformation"). A view factor's size: the rim barrel sees part of the disc, the upright, calliper and air the rest.
 const RIM_SHARE: f64 = 0.4;
 /// A wet road's extra cooling of the tread over a dry one, per unit wetness, on both the road's conduction and the
-/// air's convection (spray and the water film). Estimated by matching the rolling tread's
-/// cooling to Ejsmont et al.'s sidewall cooling as a proxy (notes/tyre-catalogue.md).
+/// air's convection (spray and the water film). Set to match the rolling tread's cooling to the sidewall's of Ejsmont
+/// et al. 2015, a proxy (`notes/tyre-catalogue.md`).
 const WET_COOLING: f64 = 0.8;
 /// The tread rubber's loss tangent, tan δ, at its working temperature: tread compounds are specified by it at 60 °C, the
 /// rolling-resistance indicator; 0.06-0.15 for low-rolling-resistance passenger treads, 0.23-0.29 "moderate" (US

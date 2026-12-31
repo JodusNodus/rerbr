@@ -18,22 +18,24 @@
 /// +0.71 kN/m per kPa is +0.15 per +0.5 bar at ~240 kN/m, MF's 0.88 gives +0.20 at 2.2 bar; Richardson's slick 1.9 →
 /// 2.1 bar +9.7 %, MF +9.3 %).
 pub const PFZ1: f64 = 0.88241;
-/// Cornering stiffness against pressure (`PPY1`) and the pressure's share in the load that sets its curve (`PPY2`).
+/// MF 6.1 example, the cornering stiffness against pressure (`PPY1`) and the pressure's share in the load that sets its
+/// curve (`PPY2`).
 pub const PPY1: f64 = 0.34039;
 pub const PPY2: f64 = 1.1056;
-/// The set's load shape of the cornering stiffness (`PKY2`, `PKY4`), which `PPY2` bends.
+/// MF 6.1 example, the load shape of the cornering stiffness (`PKY2`, `PKY4`), which `PPY2` bends.
 pub const PKY2: f64 = 3.313;
 pub const PKY4: f64 = 2.7364;
 /// The brush's `fz0` over the set's `Fz0`, so the load the cornering stiffness's pressure term is read at: `fz0` is
 /// 0.5 of the rated load (TMeasy's P_N), the set's `Fz0` 0.69 of it (`notes/tyre-catalogue.md`, "Reference point").
 pub const LOAD_OVER_SET_LOAD: f64 = 0.5 / 0.69;
-/// Longitudinal slip stiffness against pressure, linear and quadratic (`PPX1`, `PPX2`).
+/// MF 6.1 example, the longitudinal slip stiffness against pressure, linear and quadratic (`PPX1`, `PPX2`).
 pub const PPX1: f64 = -0.8733;
 pub const PPX2: f64 = 0.7035;
-/// Lateral carcass stiffness against pressure (`PCFY3`; op het Veld's measured +9.5 % per +0.5 bar, MF's +13 %).
+/// MF 6.1 example, the lateral carcass stiffness against pressure (`PCFY3`; op het Veld's measured +9.5 % per +0.5 bar,
+/// MF's +13 %).
 pub const PCFY3: f64 = 0.69715;
 
-/// Rolling resistance against pressure, `(p / p0)^QSY8` (the example's and Continental's; TNO's -0.409).
+/// MF 6.1 example, the rolling resistance against pressure, `(p / p0)^QSY8` (Continental's the same, TNO's -0.409).
 pub const QSY8: f64 = -0.4;
 /// The rolling resistance coefficient of a tyre with no air (G): cars coasting in drive on one flat front tyre slow at
 /// 0.03-0.07 g and on a flat rear one at 0.02-0.04 g, on whole tyres at 0.024-0.048 g (Robinette & Fay and White et al.,
@@ -41,7 +43,7 @@ pub const QSY8: f64 = -0.4;
 /// carries. Blowout models take 12 to 30 times the whole tyre's (0.1-0.3), over those coasts.
 pub const FLAT_ROLLING: f64 = 0.06;
 
-/// The standard atmosphere, kPa: a tyre's stated pressure is over it.
+/// The standard atmosphere, kPa, by definition: a tyre's stated pressure is over it.
 const ATMOSPHERE: f64 = 101.325;
 
 /// The pressure (kPa, gauge) at the gas temperature `gas` (K) of a tyre that has `warm_kpa` at `warm` (K): the absolute
@@ -76,7 +78,8 @@ pub fn cornering_at_load(dpi: f64, load_share: f64) -> f64 {
     factor(load_share.clamp(LOAD_SHARES[0], LOAD_SHARES[1])) / factor(1.0)
 }
 
-/// The loads, over the brush's `fz0`, the sets' load curve is taken at (it turns down past its peak, far over any fit).
+/// The loads, over the brush's `fz0`, the sets' load curve is taken at (a setting: it turns down past its peak, far
+/// over any fit).
 const LOAD_SHARES: [f64; 2] = [0.1, 2.5];
 
 fn cy_shape(dpi: f64, load_share: f64) -> f64 {

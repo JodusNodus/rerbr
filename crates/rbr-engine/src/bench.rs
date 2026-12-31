@@ -8,7 +8,7 @@ use crate::{Inputs, Model};
 
 /// NGP's step, s.
 pub const DT: f32 = 1.0 / 720.0;
-/// A fixed-speed run holds its speed with the wheels turning and the body moving: no start mode.
+/// A fixed-speed run holds its speed with the wheels turning and the body moving: no start mode. Settings of the bench.
 const ROLLING_WHEELS: [f64; 4] = [100.0; 4];
 const ROLLING_BODY: f64 = 100.0;
 

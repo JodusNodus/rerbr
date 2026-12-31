@@ -24,7 +24,7 @@ pub fn ground_friction(class: u32, on_soil: bool) -> f32 {
 }
 
 /// A point behind a ground face counts as touching only this shallow (m), unless it crossed the face since the last
-/// step: deeper is the other side of the ground mesh, not a contact.
+/// step: deeper is the other side of the ground mesh, not a contact (the solver's setting).
 pub(crate) const SHALLOW: f32 = 0.25;
 /// A ground face looking up more than this (its normal's z) is a floor: what is above it is outside, whichever way a point
 /// came to be under it. A guess, the 60 degrees past which the wheels take a face for a wall.
@@ -396,7 +396,7 @@ fn across(n: Vec3, m: Vec3) -> bool {
 /// Whether the body only grazes the side `n` of a solid that its point `p` is `depth` past, having come in by the side
 /// `met`: at the point, and over the little of the body that follows it in, it reaches no further than [`GRAZE`].
 fn grazes(body: &BodyShape, p: Vec3, (n, depth): (Vec3, f32), met: Vec3) -> bool {
-    const FOLLOWS: [f32; 4] = [0.0, 0.05, 0.1, 0.15];
+    const FOLLOWS: [f32; 4] = [0.0, 0.05, 0.1, 0.15]; // m, the solver's settings
     let reach = |back: &f32| body.goes_on(p + met * *back, -n).map(|on| depth + on - back * met.dot(n));
     depth <= GRAZE && FOLLOWS.iter().filter_map(reach).all(|r| r <= GRAZE)
 }

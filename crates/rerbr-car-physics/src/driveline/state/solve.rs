@@ -48,7 +48,7 @@ struct Brake {
 /// to its capacity. Interpolation solves a linear branch in one trial. When
 /// brakes or locks change branch, safeguard the bracket with bisection.
 fn constrain<T>(limit: f64, evaluate: impl Fn(f64) -> (f64, T)) -> (f64, T) {
-    const TOL: f64 = 1e-8;
+    const TOL: f64 = 1e-8; // the solver's setting
     let (mut a, mut b) = (0.0, limit);
     let (mut fa, free) = evaluate(a);
     if b == 0.0 || fa.abs() < TOL {

@@ -3,7 +3,7 @@
 use libm::{exp, pow, sqrt};
 use std::f64::consts::PI;
 
-/// The reference oil temperature, K (90 °C, the model's warm engine).
+/// The reference oil temperature, K (90 °C, the model's warm engine by definition).
 pub const T_OIL_REF: f64 = 363.0;
 
 /// Vogel oil viscosity, mPa·s: μ = 0.00862·exp(2040/(T − 89.6)) (a fit to Anton Paar's 10W-40; only its ratio is used).
@@ -102,10 +102,10 @@ impl Geometry {
 /// diesels, and SI motoring tests allowed 3e-3, SAE 890836 p. 10).
 const VALVE_LOSS: f64 = 3.0;
 
-/// The highest crank torque of a cylinder closed at half stroke at 1 atm and pushed up to its top, over its swept volume
-/// and compression ratio, Pa: the gas at an index of 1.25 on the crank's lever (rod 1.75 strokes) peaks 22-26° before the
-/// top at 0.92, 1.10 and 1.38 bar for ratios of 7, 8.5 and 11 (derived; no measured holding torque of a warm engine
-/// found). The gas leaks away over seconds and lets a real car creep; none does here.
+/// The highest crank torque of a cylinder closed at half stroke at 1 atm and pushed up to its top, over its swept
+/// volume and compression ratio, Pa: the gas at an index of 1.25 on the crank's lever (rod 1.75 strokes) peaks 22-26°
+/// before the top at 0.92, 1.10 and 1.38 bar for ratios of 7, 8.5 and 11 (inferred; no measured holding torque of a
+/// warm engine found). The gas leaks away over seconds and lets a real car creep; none does here.
 const HOLD_PRESSURE: f64 = 1.28e4;
 
 #[cfg(test)]

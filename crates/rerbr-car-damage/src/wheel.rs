@@ -23,18 +23,18 @@
 use crate::rules::Tuning;
 use crate::state::{at, DamageState};
 
-/// The game's physics step (`MaxTimeStep`, 1/720 s, `notes/ngp.md` "Stepping"): the rules below are one application per game
-/// step; a caller stepping at `dt` applies them `dt / GAME_STEP` times (a load held over the step grows the words as the
-/// game's many steps would).
+/// The game's physics step (`MaxTimeStep`, 1/720 s, `notes/ngp.md`): the rules below are one application per game
+/// step; a caller stepping at `dt` applies them `dt / GAME_STEP` times (a load held over the step grows the words as
+/// the game's many steps would).
 pub const GAME_STEP: f32 = 1.0 / 720.0;
 
-/// The wheel definition's defaults (`CWheel::CDef::CDef`): the strut force at which the top mount starts to deform and
-/// at which it is gone, N; the hub's torque, N m.
+/// NGP's wheel definition's defaults (`CWheel::CDef::CDef`): the strut force at which the top mount starts to deform
+/// and at which it is gone, N; the hub's torque, N m.
 pub const TOP_MOUNT_THRESHOLD: f32 = 32_000.0;
 pub const TOP_MOUNT_MAX_FORCE: f32 = 70_000.0;
 pub const HUB_THRESHOLD: f32 = 8_000.0;
 pub const HUB_MAX_TORQUE: f32 = 60_000.0;
-/// The steering rod's lower and upper force along the axle, N (`wheel_init`: 28000 and 60000 times the factor).
+/// The steering rod's lower and upper force along the axle, N (NGP's `wheel_init`: 28000 and 60000 times the factor).
 pub const STEERING_LOW: f32 = 28_000.0;
 pub const STEERING_HIGH: f32 = 60_000.0;
 

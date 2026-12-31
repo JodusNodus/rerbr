@@ -39,25 +39,26 @@
 
 /// Load exponent of the cornering stiffness, Cy ~ Fz^M_CY: 0.6 from the load
 /// sweep of Singh & Sivaramakrishnan (Goodyear, arXiv 2305.18422); the two
-/// sets give 0.47 and 0.69.
+/// sets give 0.47 and 0.69, Avon's slicks 0.26-0.85 with a median of 0.62 (`avon-racing-tyre-data-2001-2003`).
 pub const M_CY: f64 = 0.6;
 /// Load exponent of the longitudinal slip stiffness, Cx ~ Fz^M_CX: mean of the
-/// sets' 1.31 and 1.08 (brush theory, C = 2 c_p a^2 with a^2 ~ Fz, gives 1).
+/// sets' 1.31 and 1.08, MF 6.1's example and TMeasy's (brush theory, C = 2 c_p a^2 with a^2 ~ Fz, gives 1).
 pub const M_CX: f64 = 1.2;
 /// Longitudinal over cornering stiffness at the nominal load: mean of the
-/// sets' 1.62 and 1.15. loose-v1 (gravel, snow) takes it as is; the hard-surface brush takes [`HARD_KX_OVER_KY`].
+/// sets' 1.62 and 1.15, MF 6.1's example and TMeasy's; Hoosier's slicks 1.0-1.6 (`github-race-tyre-tir-2026`). loose-v1
+/// (gravel, snow) takes it as is; the hard-surface brush takes [`HARD_KX_OVER_KY`].
 pub const KX_OVER_KY: f64 = 1.4;
 /// The hard-surface brush's (tarmac, ice) longitudinal over cornering stiffness, 1.1 times [`KX_OVER_KY`]:
 /// with 1.4 the tyre rig measured Kx/Ky 1.16 at 4 kN, the band's bottom (1.15-1.62), and
 /// Kx/Fz 26.6; with 1.1 times it 1.23 and 28.2. Racing tyres point higher: the A2RL slick's Kx/Fz is at least 29-36,
 /// and AC EVO's tyres (a sim's values, not data: GT4 Clubsport, MX-5 Cup, A110 S on the Nordschleife) give Kx/Ky
-/// 1.3-1.4 at Kx/Fz 39-46. The braking peak's slip bounds it: 1.1 puts it at κ 0.08, the band's floor; 1.2 gives
+/// 1.3-1.4 at Kx/Fz 39-46. Set to match the braking peak's slip: 1.1 puts it at κ 0.08, the band's floor; 1.2 gives
 /// 0.07 (and Kx/Fz 29.5, Kx/Ky 1.29).
 pub const HARD_KX_OVER_KY: f64 = 1.1 * KX_OVER_KY;
 /// Load exponent of the lateral peak force from the reference load up, Fy ~ Fz^N_MU_Y: ~0.87 from the
-/// Goodyear load sweep. Below it [`load_factor`] holds.
+/// Goodyear load sweep (arXiv 2305.18422); Avon's slicks fall faster, 0.66-0.89. Below it [`load_factor`] holds.
 pub const N_MU_Y: f64 = 0.87;
-/// Load exponent of the longitudinal peak force: the sets' longitudinal
+/// Load exponent of the longitudinal peak force: the sets' (MF 6.1's example and TMeasy's) longitudinal
 /// friction falls with load at 0.72 and 0.39 of the lateral rate (mean 0.55),
 /// so 1 - 0.55 (1 - N_MU_Y) = 0.93.
 pub const N_MU_X: f64 = 0.93;
@@ -67,7 +68,8 @@ pub const N_MU_X: f64 = 0.93;
 /// with their a ∝ Fz^0.6 the trail grows ∝ Fz^0.93-1.01. The mean (ours).
 pub const M_TRAIL: f64 = 0.35;
 
-/// Load exponent of the contact patch's half length, a ∝ Fz^0.6: the sets' of [`M_TRAIL`], whose exponent is over it.
+/// Load exponent of the contact patch's half length, a ∝ Fz^0.6: the sets' of [`M_TRAIL`] (TNO's, Continental's and the
+/// MF 6.1 one), whose exponent is over it.
 pub const M_HALF_LENGTH: f64 = 0.6;
 
 /// The contact patch's half length at the load `fz`, from its `half_length` at the calibration load `fz0`.
@@ -125,7 +127,7 @@ pub fn friction_sliding_speed(vs: f64, vr: f64) -> f64 {
 }
 
 /// The share of the static friction's lead sideways that a fully wet road takes from the start
-/// ([`lateral_static_share`]): it holds the wet peak where WRC's rain drives set it ([`THIN_FILM_LOSS`]).
+/// ([`lateral_static_share`]): set to match the wet peak of WRC's rain drives ([`THIN_FILM_LOSS`]).
 pub const WET_LEAD_LOSS: f64 = 0.4;
 /// The lowest speed, m/s, the lateral transition follows the slip at (SAE 760029's 10 km/h): under it the sliding speed
 /// itself counts, so a tyre creeping on a parked car keeps its static friction.
@@ -152,7 +154,7 @@ pub fn friction_at(mu_s: f64, mu_k: f64, share: f64, vs: f64) -> f64 {
     (mu_k + (mu_s - mu_k) * share) * libm::exp(-SPEED_DECAY * vs)
 }
 
-/// Floor of the rolling speed, m/s (keeps the theoretical slips finite).
+/// Floor of the rolling speed, m/s (keeps the theoretical slips finite; the solver's setting).
 pub const V_MIN: f64 = 0.5;
 /// Water film at W = 1: h = W times 0.7 mm. Measured films on drained
 /// highways: 0.18 mm at 1.5 mm/h rain, 0.56-0.85 mm at 7.8-10.2 mm/h (PLOS
@@ -186,12 +188,12 @@ pub const DRAIN_SPEED: f64 = 6.3;
 /// 80 / 67 km/h on 0.5 / 0.7 / 1 mm; Gallaway-Huebner's -0.26 for deep water, via Ketabdari et al., PLOS ONE 2022).
 pub const FILM_EXP: f64 = 0.43;
 /// Speed over v_on at which a patch on a road without texture is wholly lifted (the drum: half lost within ~1.6 v_on),
-/// unless [`V_TOTAL`] is higher (ours, with [`DRAIN_SPEED`]).
+/// unless [`V_TOTAL`] is higher (fitted with [`DRAIN_SPEED`]).
 pub const LIFT_AT: f64 = 2.2;
 /// The road texture's share of the speed of whole lift, m/s, at a texture and film of 0.7 mm, ∝ texture and
 /// h^-[`FILM_EXP`]: the texture's asperities pierce the film and keep a lifted patch in contact, so on a road the
 /// loss grows slowly past the onset (Dijks: a bald tyre on 0.5 mm keeps 0.52 of new at 130 km/h, on 1.5 mm 0.73 at
-/// 80) where the drum's collapses (ours, with [`DRAIN_SPEED`]).
+/// 80) where the drum's collapses (fitted with [`DRAIN_SPEED`]).
 pub const TEXTURE_LIFT: f64 = 50.0;
 /// Wet friction kept at total hydroplaning: μ ≤ 0.05 (Horne & Dreher, NASA TN D-2056, 1963).
 pub const WET_KEPT: f64 = 0.05;
@@ -289,10 +291,11 @@ pub fn camber_slip_velocity(sin: f64, vr: f64) -> f64 {
 }
 
 /// The inclination past which the peak friction's camber term stops growing, rad (10 deg): MF's `γ²` law is fitted
-/// within a few degrees, and a wheel leaning further is a body or kerb contact, not a setup.
+/// within a few degrees, and a wheel leaning further is a body or kerb contact, not a setup. A guess.
 pub const CAMBER_MU_LIMIT: f64 = 10.0 * core::f64::consts::PI / 180.0;
 
-/// The least the camber term leaves of the peak friction.
+/// The least the camber term leaves of the peak friction: a setting, which no set here comes near within
+/// [`CAMBER_MU_LIMIT`].
 pub const CAMBER_MU_FLOOR: f64 = 0.5;
 
 /// The factor on a peak friction for a tyre inclined to the road by the sine `sin`, MF 6.1's `1 - P γ²` with `p` the
@@ -358,7 +361,7 @@ pub fn wet_loss(w: f64, v: f64, d: f64) -> f64 {
 /// damp (W 0.25) loses a quarter of it. Flat to 60 km/h as Veith found the wet peak to ~50 km/h (ASTM STP 793, via
 /// Beautru 2012). A tarmac tyre's type states its own (`data/tyres/SOURCES.md`): this one is every other tyre's.
 pub const THIN_FILM_LOSS: f64 = 0.0037;
-/// The speed the thin-film loss starts from, m/s: 60 km/h, the curves' common point.
+/// The speed the thin-film loss starts from, m/s: 60 km/h, the curves' common point (Reimpell & Sponagel 1986).
 pub const THIN_FILM_FROM: f64 = 60.0 / 3.6;
 
 /// The thin-film factor on friction at the wetness `w` and the speed `v`, m/s, for the tyre's `loss` per m/s
@@ -383,9 +386,9 @@ pub fn wet_speed_factor(w: f64, v: f64, d: f64, loss: f64) -> f64 {
     thin_film(w, v, loss) * wet_loss(w, v, d) / wet_loss(w, v, 1.0)
 }
 
-/// Reimpell & Sponagel's thin-film loss per m/s over 60 km/h against the film, mm (the curves [`THIN_FILM_LOSS`] is
-/// read from; the 1 mm curve's 100 and 140 km/h points 0.0095 and 0.0099): the speed loss grows with the water the
-/// patch must squeeze out. Held past 1 mm, where [`partial_lift`] takes over.
+/// The thin-film loss of Reimpell & Sponagel 1986 per m/s over 60 km/h against the film, mm (the curves
+/// [`THIN_FILM_LOSS`] is read from; the 1 mm curve's 100 and 140 km/h points 0.0095 and 0.0099): the speed loss grows
+/// with the water the patch must squeeze out. Held past 1 mm, where [`partial_lift`] takes over.
 const THIN_FILM_BY_FILM: [(f64, f64); 5] = [(0.0, 0.0), (0.2, 0.0014), (0.5, 0.0058), (0.7, 0.0074), (1.0, 0.0097)];
 
 /// [`THIN_FILM_BY_FILM`] at the film `h`, m, over its value at the game's film [`FILM_MAX`].
@@ -414,13 +417,13 @@ pub fn wet_speed_factor_at(w: f64, v: f64, d: f64, loss: f64, h: f64) -> f64 {
     (thin * partial_lift(v, d * TREAD_NEW, ROAD_TEXTURE, film) / wet_loss(w, v, 1.0)).clamp(WET_KEPT, 1.0)
 }
 
-/// Water's density, kg/m^3.
+/// Water's density, kg/m^3 (textbook: fresh water).
 const WATER_DENSITY: f64 = 1000.0;
 /// The displacement drag coefficient of a tyre in standing water on its frontal area in the water, below its
 /// hydroplaning speed (0.75: EASA NPA 14/2004, AMC 25.1591 7.1.2, aircraft tyres).
 pub const DISPLACEMENT_DRAG: f64 = 0.75;
 /// The depths over which standing water starts to drag, m: below the first the patch squeezes a film out rather than
-/// pushing water ahead (the drag is whole from the second).
+/// pushing water ahead (the drag is whole from the second). A guess.
 pub const DRAG_FROM: [f64; 2] = [0.5e-3, 1.5e-3];
 
 /// The drag of standing water `h` deep (above the texture's tops, m) on a tyre `width` wide, m, rolling at `speed`,

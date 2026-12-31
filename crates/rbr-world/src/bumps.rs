@@ -13,18 +13,19 @@ use rerbr_car_contract::{Bump, Patch};
 
 /// How many waves: two and a half of them an octave.
 const WAVES: usize = 14;
-/// The longest and the shortest wave, cycles/m: the stage meshes' median edge is 2.5 m, so they carry what is longer than
-/// 2 m; a patch some 0.14 m long averages away what is shorter than 0.12 m.
+/// The longest and the shortest wave, cycles/m: the stage meshes' median edge is 2.5 m, so they carry what is longer
+/// than 2 m; a patch some 0.14 m long averages away what is shorter than 0.12 m (inferred).
 const BAND: [f64; 2] = [0.5, 8.0];
 /// The fall of the height's power with the wave's number, by surface: loose ground's under 2 m on twelve gravel sections
 /// (World Bank TP45, Fig I.2) and ISO 8608's for the rest.
 const LOOSE_FALL: f64 = 1.46;
 const HARD_FALL: f64 = 2.0;
-/// Loose ground's height over NGP's. NGP's gravels are as rough under 2 m as roads of IRI 6 to 21 m/km by TP45's law (a
-/// graded gravel road has 4 to 6, a used one 8, a rough one 12 to 16); at 0.6 they are 4 to 13.
+/// Loose ground's height over NGP's, set to match the roads of World Bank TP45. NGP's gravels are as rough under 2 m as
+/// roads of IRI 6 to 21 m/km by TP45's law (a graded gravel road has 4 to 6, a used one 8, a rough one 12 to 16); at
+/// 0.6 they are 4 to 13.
 const LOOSE_LEVEL: f64 = 0.6;
-/// The turns between one wave's phase and the next's, and between their directions: irrational against each other, so no
-/// two waves line up.
+/// The turns between one wave's phase and the next's, and between their directions: irrational against each other, so
+/// no two waves line up (settings).
 const PHASE_TURN: f64 = 0.618_033_988_749_894_9;
 const DIRECTION_TURN: f64 = 0.414_213_562_373_095_1;
 

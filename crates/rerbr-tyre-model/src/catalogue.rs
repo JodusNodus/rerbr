@@ -20,9 +20,10 @@ use crate::wheel::{rolling_pressure, BrushCompound, Vertical, ROLLING_RESISTANCE
 use serde::Deserialize;
 use std::sync::OnceLock;
 
-/// Rated-load exponent on the annulus volume (ETRTO; D).
+/// Rated-load exponent on the annulus volume (ETRTO's formula, `etrto-2015-malinverni-standardisation`; D).
 pub const LOAD_EXPONENT: f64 = 0.8;
-/// Vertical stiffness times sidewall height over the rated load (the sets' 4.3; D). The rated load is `2 fz0`.
+/// Vertical stiffness times sidewall height over the rated load (TNO's, Continental's and MF 6.1's example sets 4.2 to
+/// 4.5; D). The rated load is `2 fz0`.
 pub const VERTICAL_OVER_LOAD_PER_HEIGHT: f64 = 4.3;
 /// The share of the contact pressure balance the patch's tread area takes, `f` in `a0 = fz0 / (2 w f p)` (G: the
 /// value that gives 0.07 m at 4 kN, 0.20 m tread and 2.2 bar).

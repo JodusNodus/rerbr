@@ -44,7 +44,7 @@ pub fn autoshift_control(
 
 /// The launch revs as a share of the rev limit: where a driver holds the engine on the line (near the
 /// torque peak on the packs, whose peaks sit roughly 0.7-0.8 of the limit). The test driver reads no
-/// curve, so this fraction is its whole knowledge, kept in the driver, not the car.
+/// curve, so this fraction is its whole knowledge, kept in the driver, not the car. Guess.
 const LAUNCH_REV_FRACTION: f32 = 0.72;
 
 /// The test driver's standing-start launch (ours): full throttle up to [`LAUNCH_REV_FRACTION`] of the

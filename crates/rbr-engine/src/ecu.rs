@@ -13,13 +13,15 @@ pub fn spark_efficiency(retard: f64) -> f64 {
 
 /// Idle: 27° base retard, a torque reserve with η_ign about 0.8 (an MPC idle's spark-efficiency setpoint 0.75,
 /// arXiv 2012.02859; idle control uses at most about 30 % of the reserve, US 7418943), the spark free 10° earlier and
-/// 15° later (MoTeC idle setup); the loops' bandwidths, Hz (inferred), and the idle air's ceiling, the plate's area at
-/// 10 % position (Haltech's DBW idle maximum starts at about 10 %, HPA webinar 138).
+/// 15° later (MoTeC idle setup).
 pub const IDLE_RETARD: f64 = 27.0;
 pub const IDLE_ADVANCE_ROOM: f64 = 10.0;
 pub const IDLE_RETARD_ROOM: f64 = 15.0;
+/// The idle loops' bandwidths, Hz (inferred).
 pub const IDLE_AIR_HZ: f64 = 0.5;
 pub const IDLE_SPARK_HZ: f64 = 3.0;
+/// The idle air's ceiling, the plate's area at 10 % position (Haltech's DBW idle maximum starts at about 10 %,
+/// hpacademy.com webinar 138).
 pub const IDLE_AIR_MAX_LIFT: f64 = 0.10;
 /// The idle loops run with the pedal closed below idle + 800 rpm (the overrun cut's band, inferred).
 pub const IDLE_BAND: f64 = 800.0;
@@ -39,27 +41,28 @@ pub fn anti_stall(rpm: f64, idle: f64) -> f64 {
     }
     ((rpm - lo) / (hi - lo)).clamp(0.0, 1.0)
 }
-/// Overrun fuel cut: pedal under 0.02 above idle + 800 rpm, resumed below idle + 300 rpm or on the pedal (stealth316,
-/// MSExtra, Hondata).
+/// Overrun fuel cut: pedal under 0.02 above idle + 800 rpm, resumed below idle + 300 rpm or on the pedal (the
+/// thresholds are guesses; cutting and resuming at two speeds is stealth316.com's, msextra.com's and Hondata's).
 pub const PEDAL_CLOSED: f64 = 0.02;
 pub const DFCO_ON: f64 = 800.0;
 pub const DFCO_OFF: f64 = 300.0;
-/// The overrun air: with the fuel cut the manifold holds 0.2·p_a (decel vacuum 17–23 kPa), sized at 3000 rpm and
-/// opened in proportion to the cylinders' flow at other speeds, so the hold is the same at every speed.
+/// The overrun air: with the fuel cut the manifold holds 0.2·p_a, set to match the 17–26 kPa of engines on the overrun
+/// (EPA's fuel-cut points), sized at 3000 rpm and opened in proportion to the cylinders' flow at other speeds, so the
+/// hold is the same at every speed.
 pub const OVERRUN_P: f64 = 0.2;
 pub const OVERRUN_RPM: f64 = 3000.0;
 /// The overrun air's decay once the cut ends, s: a dashpot's or idle valve's hand-over to the idle loop (inferred).
 pub const OVERRUN_TAU: f64 = 0.5;
 /// The idle loop's least air over idle with the fuel on: what holds 0.1·p_a at any speed, as the overrun air (road
-/// engines' lowest fired loads are 9.2–34 kPa, EPA; race ECUs hold a throttle aim minimum, MoTeC FK8R; the level is
-/// ours, under every sample's idle need).
+/// engines' lowest fired loads are 9.2–34 kPa, EPA; race ECUs hold a throttle aim minimum, MoTeC FK8R; the level is a
+/// guess, under every sample's idle need).
 pub const IDLE_FLOOR_P: f64 = 0.1;
 /// Rev limiter, Link's convention: ignition cut 0 → 100 % over the 200 rpm below the limit, fuel cut from 100 rpm above
-/// it (Link G4+ control range 200 rpm, settling 100–150 rpm under the limit, hard cut +50 to +200; HPA webinars 084 and
-/// 171), so RPMLimit is the cap, as NGP and the class rules read it.
+/// it (Link G4+ control range 200 rpm, settling 100–150 rpm under the limit, hard cut +50 to +200; hpacademy.com
+/// webinars 084 and 171), so RPMLimit is the cap, as NGP and the class rules read it.
 pub const LIMITER_RANGE: f64 = 200.0;
 pub const LIMITER_FUEL: f64 = 100.0;
-/// No combustion below this speed, rpm (cranking speeds 150–250 rpm, turboford).
+/// No combustion below this speed, rpm (cranking speeds 150–250 rpm, turboford.org).
 pub const FIRE_RPM: f64 = 150.0;
 /// Launch control, once armed on cars whose class ran anti-lag. With the pedal over `START_PEDAL`, every wheel at
 /// or below `START_RIM` and the body at or below `START_BODY`, the limiter sits at `START_RPM` of the rev limit.
@@ -73,7 +76,7 @@ pub const START_RPM: f64 = 0.6;
 pub const START_RIM: f64 = 0.5;
 pub const START_BODY: f64 = 1.0;
 
-/// Estimated anti-lag map (see notes/engine-model.md). Keep full air on a partial lift. On pickup,
+/// The anti-lag map, a guess (`notes/engine-model.md`). Keep full air on a partial lift. On pickup,
 /// release the extra opening and cuts first, then the spark limit as the driver asks for more load.
 /// The final part of the timer uses the same order even if the driver holds the pedal still.
 const ALS_AIR_END: f64 = 0.12;

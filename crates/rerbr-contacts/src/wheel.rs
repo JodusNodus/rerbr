@@ -14,11 +14,12 @@ use rerbr_car_contract::{WheelDisc, WheelObstacle};
 use crate::scenery::{Hull, Scenery};
 use crate::Source;
 
-/// Two obstacles that push a wheel within this angle's cosine of each other are one: the deeper (a wall's two triangles).
+/// Two obstacles that push a wheel within this angle's cosine of each other are one: the deeper (a wall's two
+/// triangles; the solver's setting).
 const SAME_PUSH: f32 = 0.7;
-/// A flat face turned less than this (the sine) from the tread is the tread's to meet: some 10 degrees.
+/// A flat face turned less than this (the sine) from the tread is the tread's to meet: some 10 degrees. A guess.
 const SHOULDER: f32 = 0.17;
-/// A push within this angle's cosine of the axle is the wheel's own face's: some 3 degrees.
+/// A push within this angle's cosine of the axle is the wheel's own face's: some 3 degrees (the solver's setting).
 const ALONGSIDE: f32 = 0.9986;
 
 /// One obstacle and what it is part of.
@@ -159,9 +160,10 @@ impl Frame<'_> {
     /// past last. A gap counts as just touched: how fast the wheel moves there tells which side is next (the gap's own time
     /// does not: a wheel driving at a kerb never closes the gap to its face).
     fn since(&self, (depth, push, _): &Meeting) -> f32 {
-        // At the first touch both depths are next to nothing: this much of each leaves the choice to the speeds, m.
+        // At the first touch both depths are next to nothing: this much of each leaves the choice to the speeds, m (the
+        // solver's setting).
         const TOUCH: f32 = 0.002;
-        // Slower than this the wheel stands there, m/s: the shallower side is the one it is at.
+        // Slower than this the wheel stands there, m/s: the shallower side is the one it is at (the solver's setting).
         const STILL: f32 = 0.1;
         let closing = -push.dot(Vec3::from_array(self.wheel.velocity));
         (depth.max(0.0) + TOUCH) / closing.max(STILL)
@@ -182,7 +184,7 @@ impl Frame<'_> {
         // The nearest point of the points' hull to the axle is on the line between two of them; of the lines that share it
         // (an edge along the axle, or one that ends there), the one the tread presses most of.
         let width = |a: Vec3, b: Vec3, d: f32| {
-            const JUST_IN: f32 = 0.005;
+            const JUST_IN: f32 = 0.005; // m, the solver's setting
             let radius = self.wheel.radius.max(d.sqrt()) + JUST_IN;
             let [start, end] = WheelObstacle::pressed([a.y, a.z], [b.y - a.y, b.z - a.z], radius);
             (b.x - a.x).abs() * (end - start)

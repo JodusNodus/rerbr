@@ -13,7 +13,7 @@ Every type states its curves at its **reference size** and **reference load** (`
 | Cx0 | 1.4 × Cy0 (`catalogue::CX_OVER_CY` = `KX_OVER_KY`) | | mean of the MF and TMeasy sets' 1.62 and 1.15; Kx/Fz 32, inside the slick's measured 29-36 (`notes/tyre-evidence.md`); was the brush's NGP-fit 1.54 | D |
 | peak μ load sensitivity | `(Fz/fz0)^(n−1)`, n_y 0.87, n_x 0.93 (`N_MU_Y`, `N_MU_X`); below fz0 `1 + (1−n)(1 − Fz/fz0)` | | brush constants, partly fitted to NGP's load tables (`notes/tyre-evidence.md` "Candidate"); below fz0 four published road sets (`notes/gt86-replay.md`) | G (NGP-fit); D below fz0 |
 | vertical stiffness | `4.3 · 2 fz0 / h`, h = R − r_rim, a linear spring; the spec's `vertical_stiffness` replaces it | N/m | three MF sets: k_z h / L_max 4.3 / 4.2 / 4.5 (`notes/tyre-catalogue.md`); slick 221-251 N/mm (`hoosier-2023-formula-atlantic-tire-spring-rates`) | D |
-| rim radius, if the spec has none | R − (h/W)_ref · W | m | type's reference proportion | G |
+| rim radius, if the spec has none (`rim_radius`) | R − (h/W)_ref · W | m | type's reference proportion | G |
 | tread width, if none | 0.85 W | m | type's `tread_ratio` (tread narrower than the section) | G |
 | half length at fz0 | `fz0 / (2 w_tread f p)`, f = 0.65 | m | pressure balance, contact pressure ∝ p; f from 0.07 m at 4 kN, 0.20 m tread, 2.2 bar (the old default); half length ∝ sqrt(Fz/fz0) (`tn:pacejka-book` 4.E1) | D form, G f |
 | lateral carcass stiffness | `Cα(fz0) / (1.5 R)` | N/m | relaxation length σ = R at nominal (Pacejka), MF-Swift 1.0-1.8 (mean 1.43), car tyre bench 0.3-0.9 m (`tyre-model.md` relaxation row); 1.5 kept, its settling length 0.38 m at 4 kN is inside the bench band; follows Cα | G |
@@ -48,7 +48,7 @@ Every type states its curves at its **reference size** and **reference load** (`
 
 | Field | Value | Unit | Source / derivation | Grade |
 |---|---|---|---|---|
-| `c_alpha` | 24.5 dry tarmac types, 22.9 others | per rad | Cα/Fz between the car-mounted slick's front axle 30-32 and the radial rows; the rally tyre's 22.9 (`notes/tyre-evidence.md`); Cy0 91.6 kN/rad at 4 kN. Not 1.3 times NGP's slope's 17.6; was 21.25 (the old default) | G (bracketed by published rows, no measured rally tyre) |
+| `c_alpha` | 24.5 dry tarmac types, 22.9 others | per rad | Cα/Fz between the car-mounted slick's front axle 30-32 and the radial rows (the R888R 21.9-22.3, `megaride-2024`; Avon's slicks about 28 on a drum, `avon-racing-tyre-data-2001-2003`); the rally tyre's 22.9 (`notes/tyre-evidence.md`); Cy0 91.6 kN/rad at 4 kN. Not 1.3 times NGP's slope's 17.6; was 21.25 (the old default) | G (bracketed by published rows, no measured rally tyre) |
 | `slide_slip` | dry 0.3 on the dry tarmac types, 0.2 on the others; wet 0.5 | sin α | rolling tyres past the peak, `notes/tyre-evidence.md` "The fall past the side peak" | proxy (no measured rally tyre in full; a WRC rear in the band) |
 | Stribeck, speed and wet-slide constants | `brush.rs` (`V_S`, `WET_LEAD_LOSS`, ...) | | unchanged | as in `notes/tyre-evidence.md` |
 | reference load | 4000 | N | the old default's `fz0`; at the reference size | G |
@@ -76,7 +76,7 @@ One row a ground, dry and wet where the ground is both, and every number is the 
 
 ## Per type
 
-| Type | Kinds | Reference size (W, R, rim) | Pressure | Thin-film loss |
+| Type | Kinds | Reference size (W, R, rim) | Pressure, `pressure_kpa` | Thin-film loss, `thin_film_loss` |
 |---|---|---|---|---|
 | `rally-tarmac-dry` (the launcher's Tarmac medium) | 0 | 0.235, 0.3226, 0.2286 m (235/40R18, Rally2 tarmac: `rallystore-pirelli-ra-235-40r18`, `rallystore-pirelli-sottozero-235-40r18`) | 220 kPa G | 0.0050 per m/s (user decision 2026-12-13, Rally de España 2018 rain) D |
 | `rally-tarmac-soft` | 1 | as dry | as dry | as dry; only the window and the wear differ, no maker or test gives a compound's grip or wear against another's |
@@ -138,8 +138,8 @@ Per wheel a skin of the tread, the tread under it and the carcass, driven by the
 | reference, `rally-tarmac-wet` | 30 °C | the wet levels are TRL, Veith and wet-stage values with no tyre temperature stated; a tyre runs about 30 °C on a wet road against 60 on a dry one (Persson et al. 2005, `persson-2005-prb`, a calculation); Ejsmont's wet-road tyres 6-7 K cooler | G (D direction) | |
 | reference, `rally-gravel-hard` | 75 °C | the loose levels are NGP's free-rolling peak at its best-grip temperature (77 °C), with WRC gravel telemetry (in-use, no temperature stated); inside AT6's window | G (NGP-fit) | NGP 77 °C |
 | reference, `rally-gravel-soft` | 60 °C | as hard, but 77 °C lies above the soft compound's window (20-60): the reference is the highest temperature at which it still gives its whole grip, so a tyre inside its window gets the catalogue's level, not more | G | |
-| grip below the window | −0.5 %/K, floor 0.6 | one passenger tyre measured warming 0.7 → 1.05 over about 70 K (Sensors 22 (2022) 6380, Fig. 16: 0.5 %/K); a GT86 on semi-slicks loses 0.38 (0.2-0.7) %/K over nine corners of a cold lap (`libxrk-toyota-86-fuji-2025`); bracketed by a GT tyre's 1.1 %/K (Farroni et al., read off a figure ±0.1) and a super-soft race tyre's 0.18 %/K (West & Limebeer, VSD 2022, Fig. 2a) | G (bracketed by D) | `RubMyFct` 0.838 at 20 °C (−0.4 %/K to 65 °C), the same order |
-| grip above the window | −0.3 %/K, floor 0.6 | West & Limebeer 0.15 %/K (Fig. 2a, to 160 °C); Farroni's GT tyre falls to 0.85 past its optimum | G | `RubMyFct` 0.85 at 130 °C (−0.25 %/K from 85 °C): the same order |
+| grip below the window (`cold_slope`) | −0.5 %/K, floor 0.6 | one passenger tyre measured warming 0.7 → 1.05 over about 70 K (Sensors 22 (2022) 6380, Fig. 16: 0.5 %/K); a GT86 on semi-slicks loses 0.38 (0.2-0.7) %/K over nine corners of a cold lap (`libxrk-toyota-86-fuji-2025`); bracketed by a GT tyre's 1.1 %/K (Farroni et al., read off a figure ±0.1) and a super-soft race tyre's 0.18 %/K (West & Limebeer, VSD 2022, Fig. 2a) | G (bracketed by D) | `RubMyFct` 0.838 at 20 °C (−0.4 %/K to 65 °C), the same order |
+| grip above the window (`hot_slope`) | −0.3 %/K, floor 0.6 | West & Limebeer 0.15 %/K (Fig. 2a, to 160 °C); Farroni's GT tyre falls to 0.85 past its optimum | G | `RubMyFct` 0.85 at 130 °C (−0.25 %/K from 85 °C): the same order |
 | tread depth | 8 mm tarmac, 10 mm gravel | FIA rule: grooves 5.5 mm deep at least (2006 copy). Makers since found: dry tarmac 5.5-5.8, wet 5.8-6.5, gravel 11-12 mm (Hankook, MRF, Yokohama, Michelin). Tried on 2026-12-27 with the groove shares below: the tread runs 1-2 °C cooler and the grip's mean moves 0.3 %, so not changed | G | NGP 10 mm |
 | rubber density | 1052 kg/m³ | measured, carbon-black NR/SBR tread compound (Polymers 15 (2023) 4503, recipe 1; web, no local copy) | D | |
 | specific heat | tread 2400, carcass 1600 J/(kg·K) | West & Limebeer Table 2 (a race tyre's fit); Gent & Walter give 1300 for a whole passenger tyre | D | |

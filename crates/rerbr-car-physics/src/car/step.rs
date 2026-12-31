@@ -347,7 +347,7 @@ impl Car {
         }
         // The ground's force at the patch and its aligning moment, about the steering line: the lateral and
         // longitudinal forces at their trail and scrub levers, the load at the caster/KPI lever.
-        const ROLLING_SPEED: f32 = 1.0;
+        const ROLLING_SPEED: f32 = 1.0; // m/s, where the moments are whole: the solver's setting
         let (n, radius, tyre) = (probe.normal, w.loaded_radius, &contact.tyre);
         let patch = steer_patch(centre, axle, n, radius, centre - n * radius);
         let lever = |dir: Vec3| gain * (moment_about_line(line, Vec3::ZERO, patch, dir) + slide(dir));

@@ -4,7 +4,7 @@ use glam::{Mat3, Vec3};
 
 use crate::{matrix, rotation};
 
-/// The scenery's lookup cells, m.
+/// The scenery's lookup cells, m (a setting).
 const CELL: f32 = 8.0;
 
 /// A fixed convex object in world space: its outward planes (`n·x = d`), vertices and edges, and its bounds.

@@ -10,7 +10,8 @@
 use crate::rules::{functor_value, next_draw};
 use crate::state::{at, DamageState};
 
-/// The smallest `threshold x pinch` a draw can turn into a cut: below `1 / 1.1` (the spread's top) none can.
+/// The smallest `threshold x pinch` a draw can turn into a cut: below `1 / 1.1` (the top of the game's spread) none
+/// can.
 const LEAST: f32 = 1.0 / 1.1;
 
 /// Whether the pinch of `ratio` cuts the tyre of wheel `w`, which `leaking` already is not (a cut tyre is cut). Returns

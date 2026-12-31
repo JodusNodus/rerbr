@@ -34,7 +34,7 @@ pub fn restitution(v: f32) -> f32 {
 }
 
 /// Penetration left alone (m), the time over which the rest is worked off (s), and the fastest it is pushed out
-/// (m/s): the pose's push, independent of the step (the solver's settings).
+/// (m/s): the pose's push, independent of the step (the solver's setting).
 const SLOP: f32 = 0.005;
 const PUSH_TIME: f32 = 0.05;
 const PUSH_SPEED: f32 = 1.0;

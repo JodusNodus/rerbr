@@ -20,7 +20,7 @@ pub struct ZoneMap {
     pub map_b: (u16, Vec<u8>),
 }
 
-/// The probe's inner end in the body frame, and its segment's length, m (`Collide6000`).
+/// The game's probe: its inner end in the body frame, and its segment's length, m (`Collide6000`).
 const ORIGIN: [f32; 3] = [0.0, 0.0, 0.35];
 const REACH: f32 = 10.0;
 

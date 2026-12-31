@@ -16,14 +16,14 @@ use crate::kinematics::{Kinematics, Pose};
 use glam::{DVec3, Mat3, Vec3};
 use rerbr_car_contract::{GroundHit, WorldQuery};
 
-/// The travel clamp margins beyond the stops, m of strut length.
+/// The travel clamp margins beyond the stops, m of strut length (the solver's settings).
 const TRAVEL_LOW_MARGIN: f32 = 0.05;
 const TRAVEL_HIGH_MARGIN: f32 = 0.02;
 /// The steepest face a wheel stands on: a hit whose normal is more than 60° from the body's up (cosine under this) is
 /// a wall, a kerb's riser or an object's side, not ground the wheel's travel can carry the car on. Through the
 /// virtual-work load (`element / n . J`) such a face asks for an unbounded force (RSF 504's 4.0 km hairpin: a rear
 /// wheel's ray met a vertical face, n . J 0.021, a 6.2 MN load and a 26 m/s kick in one 7 ms step). The wheel hangs
-/// instead; the body's contacts meet the face.
+/// instead; the body's contacts meet the face. The angle is a guess.
 pub const MIN_GROUND_COS: f32 = 0.5;
 /// The droop strap's rate along the element, N/m: stiff against the hub's mass (about 24 Hz on 45 kg, resolved by the
 /// hub's substeps) and soft against a body's shocks (20 kN at the 20 mm margin). Guess.

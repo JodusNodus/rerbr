@@ -13,12 +13,12 @@ pub const TYRE_SHARE: f64 = 0.5;
 /// thickness squared over the diffusivity (NGP's layer, 0.5 mm of a 10 mm tread: about 1.5 s).
 pub const RUBBER_CONDUCTIVITY: f64 = 0.25;
 
-/// Air at 20 °C: conductivity, W/(m·K), and kinematic viscosity, m²/s (standard property values, ours).
+/// Air at 20 °C: conductivity, W/(m·K), and kinematic viscosity, m²/s (textbook: dry air).
 pub const AIR_CONDUCTIVITY: f64 = 0.0257;
 pub const AIR_VISCOSITY: f64 = 1.51e-5;
 
-/// A standing tyre's cooling in still air, W/(m²·K): natural convection, 1.32 (ΔT/D)^0.25 = 4 on a 0.6 m cylinder 60 K over
-/// the air (Holman, Heat Transfer), and radiation, 4 ε σ T³ = 6 at 320 K.
+/// A standing tyre's cooling in still air, W/(m²·K): natural convection, 1.32 (ΔT/D)^0.25 = 4 on a 0.6 m cylinder 60 K
+/// over the air (textbook: Holman, Heat Transfer), and radiation, 4 ε σ T³ = 6 at 320 K.
 pub const STILL_AIR: f64 = 10.0;
 
 /// The tread's forced convection coefficient at the speed `v` (m/s), W/(m²·K): Nu = 0.0239 Re^0.805 over the length

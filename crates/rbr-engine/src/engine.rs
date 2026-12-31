@@ -11,11 +11,11 @@ use crate::turbo;
 use libm::{exp, log, pow, sqrt};
 use std::f64::consts::PI;
 
-/// rpm per rad/s.
+/// rpm per rad/s, by definition.
 pub const RPM: f64 = 30.0 / PI;
-/// Throttle discharge coefficients: one throttle 0.80, a throttle per cylinder 0.85 (0.8 from throttle-body fits; 0.85
-/// guess).
+/// One throttle's discharge coefficient (inferred from throttle-body fits).
 const C_D_SINGLE: f64 = 0.80;
+/// The discharge coefficient of a throttle per cylinder (guess).
 const C_D_PER_CYLINDER: f64 = 0.85;
 /// Manifold volume over displacement: one throttle 0.8, turbo after the throttle 1.0 (guess); the boost pipe 2.0
 /// (guess).

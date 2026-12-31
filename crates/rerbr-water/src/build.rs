@@ -39,9 +39,9 @@ impl Hasher for TileHasher {
 type TileMap = HashMap<[i32; 2], u32, BuildHasherDefault<TileHasher>>;
 const TILE_CELLS: usize = TILE * TILE;
 
-/// A collision triangle spanning more than this, metres, is a wall or a sliver, not road.
+/// A collision triangle spanning more than this, metres, is a wall or a sliver, not road (a setting).
 const MAX_SPAN: f32 = 64.0;
-/// A triangle steeper than this (its normal's z below it) is not road.
+/// A triangle steeper than this (its normal's z below it) is not road (a setting).
 const MIN_NORMAL_Z: f32 = 0.6;
 
 /// The neighbours' offsets, the four sides first, and their distances in cells.
@@ -72,83 +72,85 @@ fn wear_factor(wear: Wear) -> f32 {
 }
 
 /// Wheel tracks' distances from the road's edge, m: a lane's outer and inner track (lane wheel paths about 0.7-0.9 m
-/// in from its edge and 1.5-1.8 m apart, AASHTO lane and vehicle widths).
+/// in from its edge and 1.5-1.8 m apart, inferred from AASHTO's lane and vehicle widths).
 const TRACKS: [f32; 2] = [0.8, 2.3];
-/// A track's half width, m (the Gaussian's): a rut about 0.5 m across.
+/// A track's half width, m (the Gaussian's): a rut about 0.5 m across. A guess.
 const TRACK_WIDTH: f32 = 0.22;
-/// How far a track wanders across the road, m, over this length along it, m (ours: ruts follow the traffic's line).
+/// How far a track wanders across the road, m, over this length along it, m (a guess: ruts follow the traffic's line).
 const TRACK_WANDER: f32 = 0.25;
 const TRACK_WANDER_SCALE: f32 = 15.0;
-/// Rut depths at wear factor 1, m: gravel 30 mm (unsealed roads' ruts 20-50 mm, ARRB unsealed roads manual); tarmac
-/// 4 mm (asphalt rutting under 5 mm on a road in good repair, FHWA LTPP distress manual's low severity under 6 mm).
+/// Rut depths at wear factor 1, m, inferred from what manuals call usual: gravel 30 mm (unsealed roads' ruts 20-50 mm,
+/// ARRB unsealed roads manual); tarmac 4 mm (asphalt rutting under 5 mm on a road in good repair, FHWA LTPP distress
+/// manual's low severity under 6 mm).
 const RUT: [f32; 2] = [0.004, 0.030];
-/// Hollows along a loose road's wheel tracks at wear factor 1, m deep (ours): the wheels' bouncing digs short dips into
-/// the ruts, so a wet gravel road holds strings of puddles in its tracks even on a grade. The noise's top share (from
-/// `RUT_HOLLOW_FROM` to `.y`) over `RUT_HOLLOW_SCALE` m: dips of about 1-3 m along a track.
+/// Hollows along a loose road's wheel tracks at wear factor 1, m deep (a guess): the wheels' bouncing digs short dips
+/// into the ruts, so a wet gravel road holds strings of puddles in its tracks even on a grade. The noise's top share
+/// (from `RUT_HOLLOW_FROM` to `.y`) over `RUT_HOLLOW_SCALE` m: dips of about 1-3 m along a track.
 const RUT_HOLLOW: [f32; 2] = [0.0, 0.05];
 const RUT_HOLLOW_FROM: [f32; 2] = [0.4, 0.8];
 const RUT_HOLLOW_SCALE: f32 = 2.5;
 /// How far in from the road's edge the distance is measured, m: the relief's terms reach no further in (beyond, the
-/// middle of a wide area).
+/// middle of a wide area). A setting.
 const EDGE_REACH: f32 = 4.0;
-/// Potholes: one candidate per square of this side, m.
+/// Potholes: one candidate per square of this side, m (a setting).
 const POTHOLE_GRID: f32 = 4.0;
-/// Candidates kept, tarmac by wear (new, normal, worn) and gravel per unit wear factor.
+/// Candidates kept, tarmac by wear (new, normal, worn) and gravel per unit wear factor. Guesses.
 const POTHOLE_TARMAC: [f32; 3] = [0.005, 0.03, 0.08];
 const POTHOLE_GRAVEL: f32 = 0.15;
 /// Radius ranges, m, and depth ranges, m (tarmac, gravel): FHWA LTPP's potholes 25-50 mm deep and more; gravel's
-/// deeper and wider.
+/// deeper and wider, a guess.
 const POTHOLE_RADIUS: [[f32; 2]; 2] = [[0.2, 0.6], [0.25, 0.9]];
 const POTHOLE_DEPTH: [[f32; 2]; 2] = [[0.015, 0.040], [0.030, 0.090]];
-/// Unevenness at wear factor 1, m (tarmac, gravel): its octaves, m, and their weights.
+/// Unevenness at wear factor 1, m (tarmac, gravel): its octaves, m, and their weights. Guesses.
 const UNEVEN: [f32; 2] = [0.004, 0.008];
 const UNEVEN_SCALES: [f32; 3] = [6.0, 2.5, 1.0];
 const UNEVEN_WEIGHTS: [f32; 3] = [0.5, 0.3, 0.2];
-/// Tarmac's edge sag at wear factor 1, m, over this distance from the edge, m: worn edges settle below the crown's line.
+/// Tarmac's edge sag at wear factor 1, m, over this distance from the edge, m: worn edges settle below the crown's
+/// line. A guess.
 const EDGE_SAG: f32 = 0.006;
 const EDGE_SAG_WIDTH: f32 = 0.6;
 /// What holds the water at the road's edge, at most, m (tarmac, gravel): the verge's lip over tarmac, a gravel road's
-/// berm of graded-off stones; broken in places, where the water runs off.
+/// berm of graded-off stones; broken in places, where the water runs off. A guess.
 const BERM: [f32; 2] = [0.010, 0.025];
-/// The deepest a puddle stands, m (tarmac, gravel), and the least depth kept.
+/// The deepest a puddle stands, m (tarmac, gravel), and the least depth kept. Guesses.
 const POND_MAX: [f32; 2] = [0.06, 0.10];
 const POND_MIN: f32 = 0.0005;
 /// Freeman's (1991) multiple-flow exponent.
 const FLOW_EXP: f32 = 1.1;
-/// The least slope the film takes (a flat road still drains).
+/// The least slope the film takes (a flat road still drains; a setting).
 const MIN_SLOPE: f32 = 0.005;
-/// The film's cap, m.
+/// The film's cap, m (a setting).
 const FILM_MAX: f32 = 0.006;
 /// Texture depths, m: tarmac by grade (fine, medium, coarse; rally tarmac's mean texture depth 0.4-1.2 mm), a loose
-/// road's surface stones.
+/// road's surface stones. Guesses inside that.
 const TEXTURE_TARMAC: [f32; 3] = [0.0004, 0.0007, 0.0010];
 const TEXTURE_LOOSE: f32 = 0.003;
-/// Tarmac's settlement dips at wear factor 1, m deep (ours): the noise's top share (from `DIP_FROM`) over `DIP_SCALE` m,
-/// shallow hollows of 1-3 m where the base has settled or a patch sits low, the birdbaths a wet road's puddles stand in
-/// on the flat (a 3 mm one holds water on a grade under 0.3 %).
+/// Tarmac's settlement dips at wear factor 1, m deep (a guess): the noise's top share (from `DIP_FROM`) over
+/// `DIP_SCALE` m, shallow hollows of 1-3 m where the base has settled or a patch sits low, the birdbaths a wet road's
+/// puddles stand in on the flat (a 3 mm one holds water on a grade under 0.3 %).
 const DIP: f32 = 0.007;
 const DIP_FROM: [f32; 2] = [0.55, 0.9];
 const DIP_SCALE: f32 = 2.0;
-/// Tarmac's edge pockets at wear factor 1, m deep (ours): sunken and broken stretches of a rural road's edge, 1-4 m
+/// Tarmac's edge pockets at wear factor 1, m deep (a guess): sunken and broken stretches of a rural road's edge, 1-4 m
 /// along it (the noise's top share from `POCKET_FROM`, over `POCKET_SCALE` m) and reaching `POCKET_WIDTH` m in, where
 /// the water running down the edge stands behind the verge's lip: the common wet-tarmac puddle on a grade.
 const POCKET: f32 = 0.04;
 const POCKET_FROM: [f32; 2] = [0.5, 0.75];
 const POCKET_SCALE: f32 = 3.0;
 const POCKET_WIDTH: f32 = 0.7;
-/// Tarmac's texture varies by this share either way over patches of `TEXTURE_PATCH` m (ours: repairs, worn and fresher
-/// stretches), so the film over it does.
+/// Tarmac's texture varies by this share either way over patches of `TEXTURE_PATCH` m (a guess: repairs, worn and
+/// fresher stretches), so the film over it does.
 const TEXTURE_VARY: f32 = 0.3;
 const TEXTURE_PATCH: f32 = 25.0;
 /// How much of the routed rain passes a cell, log-scaled from the first to the second drainage length, m: 0 where a
-/// cell takes its own rain alone (a crest, the crown), 1 where a sag, the low edge or a rut gathers it.
+/// cell takes its own rain alone (a crest, the crown), 1 where a sag, the low edge or a rut gathers it. Guesses.
 const COLLECT: [f32; 2] = [0.5, 30.0];
-/// The road's patches of wetness: value noise of these scales, m, and weights (signed, about -1 to 1).
+/// The road's patches of wetness: value noise of these scales, m, and weights (signed, about -1 to 1). Guesses.
 const PATCH_SCALES: [f32; 3] = [15.0, 5.0, 1.5];
 const PATCH_WEIGHTS: [f32; 3] = [0.5, 0.3, 0.2];
 /// Wet: the wetness from `WET_DRIEST` (damp: a crest's or the crown's that drains as it rains) to 1 (saturated) by
 /// `WET_BASE` plus `WET_COLLECT` of the rain gathered plus `WET_NOISE` of the patches; saturated wherever water stands
-/// over the texture (from 0 to `WET_FILM` m) and within `WET_HALO` m of a puddle.
+/// over the texture (from 0 to `WET_FILM` m) and within `WET_HALO` m of a puddle. Guesses.
 const WET_DRIEST: f32 = 0.3;
 const WET_BASE: f32 = 0.2;
 const WET_COLLECT: f32 = 0.7;
@@ -157,12 +159,12 @@ const WET_FILM: f32 = 0.2e-3;
 const WET_HALO: f32 = 1.2;
 /// Damp: the family's damp level times `DAMP_BASE` plus `DAMP_COLLECT` of the rain gathered plus `DAMP_SHELTER` of the
 /// trees' shelter plus `DAMP_NOISE` of the patches (dry where it falls to 0: exposed crests and crowns, a drying
-/// patch), drier in tarmac's driven tracks and wetter along the low edges.
+/// patch), drier in tarmac's driven tracks and wetter along the low edges. Guesses.
 const DAMP_BASE: f32 = 0.0;
 const DAMP_COLLECT: f32 = 1.1;
 const DAMP_SHELTER: f32 = 1.6;
 const DAMP_NOISE: f32 = 2.4;
-/// The trees' shelter over the road (ours): each tree of the stage's collision meshes (`Tree_Large`, `_Medium`,
+/// The trees' shelter over the road (a guess): each tree of the stage's collision meshes (`Tree_Large`, `_Medium`,
 /// `_Small`) hides up to `CROWN_COVER` of the sky and the sun from a point, falling off as a Gaussian of the distance
 /// to its trunk over `CROWN_REACH` m (by its kind, times its placement's scale; a crown's width and the shadow its
 /// height casts), counted to twice that (at most `SHELTER_GRID` m) and from trees no more than `CROWN_BELOW` m below
@@ -171,18 +173,18 @@ const CROWN_REACH: [f32; 3] = [10.0, 7.0, 5.0];
 const CROWN_COVER: f32 = 0.25;
 const CROWN_BELOW: f32 = 6.0;
 const SHELTER_GRID: f32 = 16.0;
-/// Damp: puddles lose this depth and keep this share of the rest, kept from this depth, m.
+/// Damp: puddles lose this depth and keep this share of the rest, kept from this depth, m. Guesses.
 const DAMP_POND_LOSS: f32 = 0.004;
 const DAMP_POND_SHARE: f32 = 0.6;
 const DAMP_POND_MIN: f32 = 0.001;
-/// Damp: how far from a puddle the road is still soaked, m.
+/// Damp: how far from a puddle the road is still soaked, m. A guess.
 const DAMP_HALO: f32 = 1.5;
 
 /// How far from the stage's drive line the map reaches, m: across (a road 10 m wide whose line runs by one edge, its
 /// verges' berms) and up or down (a road crossing under or over another). A converted stage's terrain is often road to
-/// the collision (Cauterets' 5.8 km² of `Tarmac`): the map stays on the road the stage runs.
+/// the collision (Cauterets' 5.8 km² of `Tarmac`): the map stays on the road the stage runs. A setting.
 const CORRIDOR: [f32; 2] = [15.0, 8.0];
-/// The corridor's grid cell, m.
+/// The corridor's grid cell, m (a setting).
 const CORRIDOR_CELL: f32 = 16.0;
 /// The most cells a map holds (1 km² of road; retail's largest 0.24): past it the stage gets no map.
 const MOST_CELLS: usize = 16 << 20;
@@ -280,7 +282,7 @@ fn barycentric(c: [[f32; 3]; 3], x: f32, y: f32) -> Option<[f32; 3]> {
     let a = ((c[1][1] - c[2][1]) * (x - c[2][0]) + (c[2][0] - c[1][0]) * (y - c[2][1])) / d;
     let b = ((c[2][1] - c[0][1]) * (x - c[2][0]) + (c[0][0] - c[2][0]) * (y - c[2][1])) / d;
     let e = 1.0 - a - b;
-    const SLACK: f32 = -1e-4;
+    const SLACK: f32 = -1e-4; // a setting
     (a >= SLACK && b >= SLACK && e >= SLACK).then_some([a, b, e])
 }
 
@@ -757,10 +759,10 @@ fn smooth(road: &Road, values: &[f32]) -> Vec<f32> {
 }
 
 /// Manning's roughness of the water's flow over the road, s/m^(1/3) (tarmac, gravel): asphalt 0.013-0.016, gravel
-/// 0.025-0.033 (Chow, Open-channel hydraulics, 1959, table 5-6).
+/// 0.025-0.033 (Chow 1959, Open-channel hydraulics, table 5-6).
 const MANNING: [f32; 2] = [0.015, 0.03];
 /// How much of the texture's depth the running water must rise over to count (tarmac, gravel): tarmac's to the
-/// texture's tops, as Gallaway's film counts; a loose road's to half its stones' depth (ours: a rut's bed is
+/// texture's tops, as Gallaway's film counts; a loose road's to half its stones' depth (a guess: a rut's bed is
 /// compacted fines, its stones pushed aside).
 const FLOW_OVER: [f32; 2] = [1.0, 0.5];
 

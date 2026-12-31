@@ -173,17 +173,17 @@ pub struct StrutDamage {
     pub fold: [f64; 2],
 }
 
-/// The table's step in element travel, m.
+/// The table's step in element travel, m (a setting).
 const Q_STEP: f64 = 0.004;
 /// Rack nodes on each side of centre.
 const RACK_NODES: usize = 8;
-/// The central difference's half step for `J`, m.
+/// The central difference's half step for `J`, m (a setting).
 const J_STEP: f64 = 1e-5;
 /// How high a strut's top mount stands over its lower ball joint, m (0.5 to 0.7 on the installed cars): the height the
 /// game's top mount damage is stated at ([`Kinematics::damaged`]).
 const TOP_MOUNT_HEIGHT: f64 = 0.6;
 /// The steepest path of a double wishbone's wheel (m of path per m of travel) that is a pose of the axle and not its
-/// arms or its tie rod nearly in line, where the path's slope grows without end just before the linkage binds.
+/// arms or its tie rod nearly in line, where the path's slope grows without end just before the linkage binds. Guess.
 const STEEPEST_PATH: f64 = 1.6;
 
 /// A MacPherson strut corner's points at its init pose (ISO car frame), and its body points.

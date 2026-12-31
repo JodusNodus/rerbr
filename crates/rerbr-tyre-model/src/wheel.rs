@@ -63,7 +63,7 @@ pub fn rolling_pressure(reference_kpa: f64, kpa: f64) -> f32 {
 }
 
 /// The speed, m/s, the rolling resistance is whole from; under it it fades to 0 at rest, so a stopped car is held by it
-/// to within a creep of a few cm/s.
+/// to within a creep of a few cm/s (the solver's setting).
 const ROLLING_KNEE: f32 = 0.1;
 
 /// The radius a tyre rolls on over its unloaded one where its type states none ([`BrushCompound::rolling_over_free`]):
@@ -582,13 +582,13 @@ impl Brush {
 /// Approximate sink as compliance times mean patch pressure up to the layer depth. Multiplying by length
 /// first keeps the area bounded by load even as the tyre lifts. The world supplies depth, not compaction.
 fn gravel_drag(load: f64, length: f64, width: f64, depth: f64, lateral: f64) -> f64 {
-    const DENSITY: f64 = 1300.0; // kg/m³
-    const COMPLIANCE: f64 = 1.5e-7; // m/Pa
+    const DENSITY: f64 = 1300.0; // kg/m³, NGP's gravel material 17
+    const COMPLIANCE: f64 = 1.5e-7; // m/Pa, inferred: the firm end of gravel's range
     if width <= 0.0 {
         return 0.0;
     }
     let area = (length * depth).min(COMPLIANCE * load / width);
-    const MAX_SPEED: f64 = 8.0; // m/s
+    const MAX_SPEED: f64 = 8.0; // m/s, set to match the ramp and the slides
     let speed = lateral.clamp(-MAX_SPEED, MAX_SPEED);
     -DENSITY * area * speed.abs() * speed
 }
