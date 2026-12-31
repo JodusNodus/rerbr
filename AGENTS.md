@@ -87,7 +87,7 @@ rerbr-tracks → `publish.py` in rerbr-content → published. Publishing is alwa
 | Water on the roads (ours): the water map, its build, what the physics and the renderer take from it | `notes/water.md` |
 | Tyre evidence Physical cites (WRC telemetry, loose-v1, ice, rolling resistance) | `notes/tyre-evidence.md` |
 | Tyre grip against reality (ours): every tyre on every ground, its published range and our place in it, gaps | `notes/tyre-realism.md` |
-| The data hunt of 2026-12 (research): where Physical agrees with it, what it changed, what is open for the owner, what is still missing, where each source went | `notes/data-hunt.md` |
+| The data hunt of 2026-12 (research): where Physical agrees with it, what it changed, what is open for the owner, the values evidence puts elsewhere, what is still missing, where each source went | `notes/data-hunt.md` |
 | Tyre catalogue (ours, design): shared tyre types sized by the car's tyre; the brush's response to size, the size law, the kind mapping | `notes/tyre-catalogue.md` |
 | Car model (ours, design): one car description for NGP, our models, AC-style and future physics | `notes/car-model.md` |
 | ReRBR's own cars and stages as versioned packs (ours): the manifest, installing, making one; the publishing plan | `docs/packs.md`; `notes/sources.md` |
@@ -98,7 +98,7 @@ rerbr-tracks → `publish.py` in rerbr-content → published. Publishing is alwa
 | Physical car damage reviewed (research): measured crashes, kerbs and rocks against real-world evidence, ranked improvements | `notes/physical-damage-review.md` |
 | Physical car setups (ours, design): what each setup key does in a real car and in ours, the gaps ranked | `notes/physical-setup.md` |
 | Physical car against reality (ours, the overview): where the locked outcomes stand beside real tyres and engines, per subsystem the mechanism, the real-world data and its kind, deliberate choices, gaps | `notes/physical-realism.md` |
-| What each number of Physical rests on: a source, a fit, the owner's decision or a guess (generated from the comments beside them) | `notes/physics-numbers.md` |
+| What each number of Physical rests on: a source, a fit, the owner's decision or a guess (generated from the comments beside them); the guesses ranked by what they do in a drive (`data/physics-guesses.csv`): where to look for facts next | `notes/physics-numbers.md` |
 | Physical car validation (ours): experiments against textbook mechanics (statics, ride modes, handling, tyre, braking), results and findings | `notes/physical-car-validation.md` |
 | A real GT86's track logs replayed on the physical car (ours): yaw from the recorded steering, tyre temperatures, what the car lacks | `notes/gt86-replay.md` |
 | Vehicle dynamics references for the physical car (research): suspension, steering and body; driveline, brakes and aero; sources in `~/rerbr-dev/references/sources` (one library, tyre and engine sources too) | `notes/vehicle-dynamics-suspension.md`, `notes/vehicle-dynamics-driveline.md` |

@@ -233,8 +233,8 @@ world too.
 **Before the edit**
 
 1. **Start from a gap**: a [known miss](../notes/physical-realism.md#against-the-real-thing), a
-   [guess](../notes/physics-numbers.md), or something felt in a drive. Trace it to the mechanism and the number that cause
-   it.
+   guess ([the most felt first](../notes/physics-numbers.md#guesses-the-most-felt-first)), or something felt in a drive.
+   Trace it to the mechanism and the number that cause it.
 2. **Look first.** Read what the number rests on, why it was [decided](../notes/physics-decisions.md) and what would change
    that, and the area's note. Then search the reference library by the quantity (`~/rerbr-dev/references/sources`, its
    `INDEX*.md` list it by subject): a work read for one number often holds another.
@@ -246,8 +246,8 @@ world too.
    that cancel are still two errors. No exception for one car, tyre or stage.
 5. **Say in the comment of every number what it rests on**: a named source (a paper, a maker, a web address, an entry of
    the reference library), what it was fitted to or set to match, that it is inferred, the owner's decision, the game's, or a
-   setting. Where there is nothing, call it a guess and give the range it may lie in. A new value needs a new reason, so the
-   comment changes with it. A tyre type's values say it in `data/tyres/SOURCES.md`.
+   setting. Where there is nothing, call it a guess and put the range it may lie in into `data/physics-guesses.csv`.
+   A new value needs a new reason, so the comment changes with it. A tyre type's values say it in `data/tyres/SOURCES.md`.
 6. **Keep what tests apart from what tunes.** Hold some of the data back before choosing a number on it. What chose the
    number no longer tests it: its rows turn to `set from`.
 

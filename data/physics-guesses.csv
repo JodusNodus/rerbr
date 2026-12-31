@@ -1,0 +1,205 @@
+file,number,low,high,evidence,range from,acts,drive,outcome
+crates/rbr-engine/src/ecu.rs,ALS_RETARD,35,65,,both,"anti-lag cars, off the pedal and at launch","cornering g +21 % (gravel, turbo)",+45 % a 2023 1.6 turbo engine: N m lost opening the pedal to 0.4 in 0.4; 2; 8 s after a lift at 5000 rpm
+crates/rbr-engine/src/turbo.rs,W_REF,0.085,0.16,,evidence,"turbo cars, always (spool)","pull g -3.9 % (gravel, turbo)",+106 % a 2023 1.6 turbo engine: s from 5 bar to 90 % of the full torque at 2000 rpm
+crates/rerbr-tyre-model/src/wheel.rs,ROLLING_RESISTANCE,0.0075; 0.014; 0.0075; 0.011; 0.015; 0.008; 0.03,0.015; 0.03; 0.013; 0.03; 0.03; 0.03; 0.12,,both,"always, by the ground",stage time -1.1 % (wet tarmac),+98 % the Golf rolling from 60 km/h on tarmac; gravel; snow: resistance over its weight
+crates/rbr-engine/src/runner.rs,VOLUME,0.15,0.8,,judgement,"per-cylinder throttle cars, part throttle",,+76 % a 1978 2.0 engine: share of the full torque with 0.2; 0.4; 0.6 of the pedal at 5000 rpm
+crates/rerbr-car-physics/src/defaults.rs,HANDBRAKE_OVER_REAR_SERVICE,1.5,3.8,,both,"lever pulled, cars stating no handbrake torque",,-71 % a rear-wheel-drive car that states little on tarmac: yaw after 1 s of handbrake in rad/s
+crates/rerbr-tyre-model/src/tread.rs,WET_WEAR_RELIEF,0.1,0.8,,judgement,only on a damp or wet road,,-64 % rally-tarmac-wet: tread in C and wear in 1/1000 after 30 s at 6 deg
+crates/rerbr-tyre-model/src/catalogue.rs,PATCH_FILL,0.67,0.95,0.8,evidence,always,steering weight -32 % (gravel),-32 % a dry tarmac tyre at 4.4 kN: mm of aligning arm at 0.5 deg; of greatest moment over side at 8 deg
+crates/rerbr-car-physics/src/brakes.rs,PAD_CURVE,20; 0.58; 150; 0.75; 250; 0.88; 700; 0.95; 800; 0.88; 900; 0.55; 1000; 0.35,20; 0.98; 150; 0.98; 250; 1; 700; 1; 800; 1; 900; 0.92; 1000; 0.85,,both,always; past 800 °C hardly ever,braking g -4.5 % (gravel),+35 % a rear-wheel-drive car that states little on tarmac: yaw gained 1 s after braking in a turn in deg/s
+crates/rerbr-tyre-model/src/catalogue.rs,SIGMA_OVER_RADIUS,0.9,2,,evidence,always,"pull g -3.3 % (gravel, turbo)",-40 % a dry tarmac tyre: m rolled to 63 % of its side force at 1 deg
+crates/rbr-engine/src/engine.rs,ETA_V_TURBO,0.8,1.02,,evidence,"turbo cars, always","pull g -3.0 % (gravel, turbo)",+33 % a 1993 2.0 turbo engine: s from 5 bar to 90 % of the full torque at 3000 rpm
+crates/rbr-engine/src/turbo.rs,TAU_EXHAUST,0.05,1,,judgement,"turbo cars, when the load changes","throttle used -0.4 % (gravel, turbo)",+39 % a 1993 2.0 turbo engine: s from 5 bar to 90 % of the full torque at 3000 rpm
+crates/rbr-engine/src/ecu.rs,PEDAL_CLOSED,0.005,0.05,,evidence,"ECU-idle cars, closed-pedal lifts",,+38 % a 2012 1.6 engine: kPa in the manifold idling; pulling nothing at 2500 rpm
+crates/rbr-engine/src/calibrate.rs,PI_ETA_IG,0.32,0.42,,both,turbo cars' calibration; cap in ruleless classes,"stage time -0.1 % (gravel, turbo)",+32 % a 1993 2.0 turbo engine: s from 5 bar to 90 % of the full torque at 3000 rpm
+crates/rbr-engine/src/turbo.rs,ETA_C_EDGE,0.1,0.6,,both,"turbo cars, full boost at low rpm","throttle used -0.6 % (gravel, turbo)",-31 % a 1993 2.0 turbo engine: s from 5 bar to 90 % of the full torque at 3000 rpm
+crates/rbr-engine/src/ecu.rs,ALS_AIR_END,0.11,0.3,,both,"anti-lag cars, picking up the pedal","pull g +5.7 % (gravel, turbo)",+2.0 % a 2023 1.6 turbo engine: N m lost opening the pedal to 0.4 in 0.4; 2; 8 s after a lift at 5000 rpm
+crates/rbr-engine/src/engine.rs,V_BOOST,1.5,8,,both,"turbo cars, boost rising or falling","stage time +0.3 % (gravel, turbo)",+20 % a 2023 1.6 turbo engine: s from 5 bar to 90 % of the full torque at 2000 rpm
+crates/rbr-engine/src/turbo.rs,ETA_T,0.55,0.75,,both,"turbo cars, always","throttle used +0.1 % (gravel, turbo)",+29 % a 1993 2.0 turbo engine: s from 5 bar to 90 % of the full torque at 3000 rpm
+crates/rerbr-car-physics/src/aids.rs,TAKE_UP_RATE,2,15,,evidence,clutch help or automatic gears,pull g +5.0 % (tarmac),
+crates/rerbr-car-physics/src/brakes.rs,START_C,60,250,,both,"always, the first one or two stops","stage time -0.1 % (gravel, turbo)",+21 % a rear-wheel-drive car that states little on tarmac: yaw gained 1 s after braking in a turn in deg/s
+crates/rbr-engine/src/gas.rs,LAMBDA,0.75,0.95,,evidence,"always, every load","stage time -0.2 % (gravel, turbo)",+17 % a 1993 2.0 turbo engine: s from 5 bar to 90 % of the full torque at 3000 rpm
+crates/rerbr-car-physics/src/defaults.rs,STEERING_ARM,0.067,0.13,,both,a car stating neither linkage nor lock,,-25 % a made four-wheel-drive car on tarmac: yaw gained 1 s after lifting off in a turn in deg/s
+crates/rbr-engine/src/ecu.rs,START_RPM,0.65,0.95,0.78,evidence,"anti-lag cars, standing start","pull g -4.0 % (gravel, turbo)",
+crates/rbr-engine/src/turbo.rs,INTERCOOLER,0.55,0.95,,both,"turbo cars, always","pull g -2.7 % (gravel, turbo)",-6.5 % a 2023 1.6 turbo engine: share of the fuel's energy on the pistons at 4000 rpm
+crates/rbr-engine/src/turbo.rs,ETA_C_MAX,0.7,0.78,,evidence,"turbo cars, always","pull g -2.9 % (gravel, turbo)",-4.3 % a 2023 1.6 turbo engine: s from 5 bar to 90 % of the full torque at 2000 rpm
+crates/rerbr-car-physics/src/defaults.rs,ANTI_ROLL_STIFFNESS_TARMAC,1e+04,6e+04,,both,an axle that states no bar,,-19 % a made four-wheel-drive car on tarmac: yaw gained 1 s after lifting off in a turn in deg/s
+crates/rbr-engine/src/ecu.rs,ALS_BOOST,5e+04,1.6e+05,,both,"anti-lag cars, off the pedal","pull g -3.6 % (gravel, turbo)",+0.9 % a 1993 2.0 turbo engine: N m lost opening the pedal to 0.4 in 0.4; 2; 8 s after a lift at 5000 rpm
+crates/rbr-engine/src/turbo.rs,WASTEGATE_BAND,4e+04,2e+05,,both,"electronic-throttle turbo cars, near full boost","pull g -3.5 % (gravel, turbo)",
+crates/rerbr-car-physics/src/driveline/heat.rs,OIL_SHARE,0.04,0.25,,both,always,"pull g -2.7 % (gravel, turbo)",-2.0 % a made four-wheel-drive car on tarmac: yaw gained 1 s after lifting off in a turn in deg/s
+crates/rbr-engine/src/turbo.rs,RESTRICTOR_LOSS,0.05,0.35,,judgement,"restricted cars, high flow","throttle used +0.2 % (gravel, turbo)",-14 % a 2023 1.6 turbo engine: s from 5 bar to 90 % of the full torque at 2000 rpm
+crates/rerbr-tyre-model/src/tread.rs,TREAD_TAN_DELTA,0.12,0.35,,evidence,always,stage time -0.6 % (wet tarmac),-8.1 % rally-tarmac-dry: tread in C and wear in 1/1000 after 30 s at 6 deg
+crates/rbr-engine/src/ecu.rs,ALS_SPARK_FADE,0.05,0.28,,both,"anti-lag cars, picking up the pedal","stage time -0.3 % (gravel, turbo)",+3.8 % a 2023 1.6 turbo engine: N m lost opening the pedal to 0.4 in 0.4; 2; 8 s after a lift at 5000 rpm
+crates/rbr-engine/src/turbo.rs,TAU_WASTEGATE,0.05,0.4,,both,"electronic-throttle turbo cars, near full boost","pull g -2.6 % (gravel, turbo)",
+crates/rbr-engine/src/ecu.rs,ALS_ARM,0.2,0.55,,both,"anti-lag cars, off the pedal","pull g -2.6 % (gravel, turbo)",
+crates/rerbr-water/src/build.rs,TRACK_WANDER_SCALE,8,50,,both,only on damp or wet roads,stage time -1.3 % (wet tarmac),
+crates/rbr-engine/src/calibrate.rs,PER_CYLINDER_BORE,0.04,0.05,,both,NA per-cylinder cars stating no bore,,+11 % a 1978 2.0 engine: share of the full torque with 0.2; 0.4; 0.6 of the pedal at 5000 rpm
+crates/rbr-engine/src/engine.rs,C_D_PER_CYLINDER,0.7,1,,evidence,"per-cylinder throttle cars, part throttle",,-9.0 % a 1978 2.0 engine: share of the full torque with 0.2; 0.4; 0.6 of the pedal at 5000 rpm
+crates/rbr-engine/src/engine.rs,V_IM_TURBO,0.8,2.5,,both,"turbo cars, every pedal move","cornering g +0.5 % (gravel, turbo)",+6.4 % a 1993 2.0 turbo engine: s from 5 bar to 90 % of the full torque at 3000 rpm
+crates/rbr-engine/src/turbo.rs,SPRING_BAND,2e+04,8e+04,,both,"cable-throttle turbo cars, at full boost",,+7.5 % a 1993 2.0 turbo engine: s from 5 bar to 90 % of the full torque at 3000 rpm
+crates/rbr-engine/src/turbo.rs,T_EM_RATED,1173,1263,,evidence,"turbo cars, high flow",,+6.9 % a 1993 2.0 turbo engine: s from 5 bar to 90 % of the full torque at 3000 rpm
+crates/rbr-engine/src/turbo.rs,RESTRICTOR_CD,0.9,0.99,,both,"restricted cars, high flow","throttle used -0.3 % (gravel, turbo)",-5.7 % a 2023 1.6 turbo engine: s from 5 bar to 90 % of the full torque at 2000 rpm
+crates/rbr-engine/src/ecu.rs,ALS_TIMEOUT,2,12,,both,"anti-lag cars, lifts over 3 s","braking g +1.3 % (gravel, turbo)",
+crates/rbr-engine/src/ecu.rs,ALS_AREA,0.1,0.3,,both,"anti-lag cars, off the pedal","stage time +0.2 % (gravel, turbo)",
+crates/rerbr-car-physics/src/defaults.rs,SHIFT_BLIP_GAIN,0.002,0.015,,evidence,every downshift with simulated phases,"braking g +1.1 % (gravel, turbo)",
+crates/rbr-engine/src/engine.rs,GAMMA_RESIDUAL,1.2,1.4,,both,"always, most at low manifold pressure","sideslip -1.0 % (gravel, turbo)",+4.2 % a 1993 2.0 turbo engine: kPa in the manifold idling; pulling nothing at 2500 rpm
+crates/rerbr-car-physics/src/defaults.rs,GEAR_DISENGAGE,0.015,0.25,,both,a car stating no times and no kind,,+4.9 % a four-wheel-drive car that states little on tarmac: 0-100 km/h in s
+crates/rbr-engine/src/engine.rs,NA_BACK_PRESSURE,5000,4e+04,,both,"NA cars, high flow",,+4.7 % a 1978 2.0 engine: bar to turn it over at full pedal at 4000 rpm; 6000 over 2000 rpm
+crates/rerbr-car-physics/src/brakes.rs,VENT_FACTOR,1,2.5,,both,"always, solid discs too",tyre pressure +0.6 % (gravel),-2.7 % a rear-wheel-drive car that states little on tarmac: yaw gained 1 s after braking in a turn in deg/s
+crates/rbr-engine/src/turbo.rs,WASTEGATE_TI,0.3,3,,both,"electronic-throttle turbo cars, near full boost","throttle used +0.5 % (gravel, turbo)",-2.8 % a 2023 1.6 turbo engine: s from 5 bar to 90 % of the full torque at 2000 rpm
+crates/rerbr-tyre-model/src/tread.rs,WEAR_GRIP_LOSS,0,0.2,,evidence,"always, grows with the wear",wheel load spread +0.6 % (gravel),+2.4 % rally-tarmac-dry: side peak half worn
+crates/rbr-engine/src/ecu.rs,ETB_TAU,0.02,0.06,,evidence,"electronic-throttle cars, every pedal move","cornering g +0.5 % (gravel, turbo)",+1.1 % a 2023 1.6 turbo engine: s from 5 bar to 90 % of the full torque at 2000 rpm
+crates/rbr-engine/src/engine.rs,V_IM_SINGLE,1,2.5,2.1,evidence,"single-throttle NA cars, every pedal move",steering used +0.7 % (tarmac),-2.1 % a four-wheel-drive car that states little on tarmac: yaw gained 1 s after lifting off in a turn in deg/s
+crates/rerbr-car-physics/src/driveline/heat.rs,OIL_FULL,365.1,393.1,,judgement,"always, the oil sits in this band","pull g +0.4 % (tarmac, 40 °C)",+1.2 % a made four-wheel-drive car on tarmac: yaw gained 1 s after lifting off in a turn in deg/s
+crates/rerbr-tyre-model/src/loose.rs,BERM_FROM,0.65,0.95,,both,braking near lock on loose ground,wheel load spread +0.5 % (gravel),+2.1 % rally-gravel-hard: braking peak at 0.5; 1; 2; 6; 8 kN
+crates/rerbr-tyre-model/src/pressure.rs,DPI_LIMIT,0.32,0.6,,both,extreme setup pressure or a leak,,+3.0 % rally-tarmac-wet: side at 2 deg at 150; 280 kPa
+crates/rerbr-car-physics/src/driveline/heat.rs,OIL_COOLER_CONDUCTANCE,0.2,1,0.5,both,"always, once the oil passes 85 °C","wheel load spread +1.1 % (tarmac, 40 °C)",-0.7 % a made four-wheel-drive car on tarmac: yaw gained 1 s after lifting off in a turn in deg/s
+crates/rbr-engine/src/turbo.rs,W0,0.45,0.9,,evidence,"turbo cars, always","throttle used +0.3 % (gravel, turbo)",+1.8 % a 1993 2.0 turbo engine: s from 5 bar to 90 % of the full torque at 3000 rpm
+crates/rbr-engine/src/ecu.rs,ETB_TRAVEL,0.03,0.1,,evidence,"electronic-throttle cars, every pedal move","throttle used +0.3 % (gravel, turbo)",+1.7 % a 2023 1.6 turbo engine: s from 5 bar to 90 % of the full torque at 2000 rpm
+crates/rbr-engine/src/turbo.rs,DROOP,0.4,2.5,,both,"turbo cars, always","throttle used +0.5 % (gravel, turbo)",-0.7 % a 2023 1.6 turbo engine: s from 5 bar to 90 % of the full torque at 2000 rpm
+crates/rerbr-car-physics/src/defaults.rs,TYRE_DAMPING_RATIO,0.01,0.06,,evidence,always,wheel load spread +1.1 % (tarmac),
+crates/rerbr-car-physics/src/driveline/heat.rs,OIL_COOLANT_CONDUCTANCE,0.3,3,,both,always,"cornering g +0.4 % (gravel, turbo)",
+crates/rbr-engine/src/ecu.rs,ALS_LIFT,0.02,0.11,,both,"anti-lag cars, picking up the pedal","steering weight -0.1 % (gravel, turbo)",+1.9 % a 2023 1.6 turbo engine: N m lost opening the pedal to 0.4 in 0.4; 2; 8 s after a lift at 5000 rpm
+crates/rbr-engine/src/ecu.rs,DFCO_ON,600,1500,,evidence,"ECU-idle cars, closed-pedal lifts",,+2.0 % a 1993 2.0 turbo engine: s from 5 bar to 90 % of the full torque at 3000 rpm
+crates/rerbr-car-physics/src/defaults.rs,REBOUND_DAMPING,2700,8000,,evidence,a car that states none,,-1.8 % a four-wheel-drive car that states little on tarmac: yaw gained 1 s after braking in a turn in deg/s
+crates/rerbr-water/src/build.rs,RUT_HOLLOW,0; 0.013,0.003; 0.06,,evidence,"gravel, only when damp or wet",braking g -1.2 % (wet gravel),
+crates/rerbr-water/src/build.rs,DIP_SCALE,1,4,,both,"tarmac, only when damp or wet",braking g -1.0 % (wet gravel),
+crates/rerbr-tyre-model/src/flat.rs,RIM_OVER_TYRE,2,10,,both,tyre crushed onto its rim,"wheel load spread -0.8 % (gravel, turbo)",
+crates/rerbr-water/src/build.rs,POND_MAX,0.03; 0.05,0.1; 0.2,,both,"wet or damp stages, deepest puddles only",braking g -1.0 % (wet gravel),
+crates/rerbr-tyre-model/src/tread.rs,HOT_WEAR,0.01,0.04,,evidence,tread hotter than its window,,+1.4 % a soft gravel tyre's wear over a hard one's
+crates/rerbr-water/src/build.rs,POTHOLE_TARMAC,0; 0.005; 0.02,0.01; 0.08; 0.3,,both,"tarmac, only when damp or wet",braking g -0.9 % (wet gravel),
+crates/rerbr-car-physics/src/defaults.rs,BUMP_DAMPING,2000,6500,,evidence,a car that states none,,+1.3 % a front-wheel-drive car that states little on tarmac: yaw gained 1 s after braking in a turn in deg/s
+crates/rerbr-car-physics/src/support.rs,LAUNCH_REV_FRACTION,0.62,0.9,,evidence,"test drivers only, standing starts",,+1.2 % the Golf on tarmac: 0-100 km/h in s
+crates/rerbr-car-physics/src/obstacle.rs,FRICTION,0.4,0.9,,evidence,"only against rocks, kerbs and posts",wheel load spread +0.6 % (gravel),
+crates/rerbr-car-physics/src/driveline/heat.rs,OIL_OPEN,343.1,363.1,,judgement,"always, the oil sits in this band",,+1.1 % a made four-wheel-drive car on tarmac: yaw gained 1 s after lifting off in a turn in deg/s
+crates/rerbr-car-physics/src/defaults.rs,GEAR_ENGAGE,0.025,0.2,,both,a car stating no times and no kind,,-1.0 % a four-wheel-drive car that states little on tarmac: 0-100 km/h in s
+crates/rerbr-car-physics/src/brakes.rs,H_NATURAL,5,15,,both,only a nearly standing car,wheel load spread +0.5 % (gravel),
+crates/rerbr-car-physics/src/driveline/heat.rs,RADIATOR_FACE,0.001,0.0022,,both,always,steering used +0.5 % (tarmac),
+crates/rerbr-tyre-model/src/brush.rs,DRAG_FROM,0; 0.0002,0.00015; 0.001,0; 0.0002,both,only in standing water,cornering g +0.7 % (wet tarmac),
+crates/rbr-engine/src/ecu.rs,DFCO_OFF,100,500,,evidence,"ECU-idle cars, closed-pedal lifts",,+1.0 % the Golf on gravel: yaw gained 1 s after braking in a turn in deg/s
+crates/rerbr-water/src/build.rs,BERM,0; 0.01,0.03; 0.05,,both,"road's edge, only damp or wet",sideslip -2.6 % (wet gravel),
+crates/rerbr-water/src/build.rs,POCKET_SCALE,1,6,,both,"tarmac's edge, only damp or wet",sideslip -2.5 % (wet gravel),
+crates/rbr-engine/src/turbo.rs,T_EM_MAX,1240,1423,1263,evidence,"anti-lag cars, off the pedal; launch","throttle used +0.2 % (gravel, turbo)",
+crates/rerbr-car-physics/src/wake.rs,LEFT_IN_TRACK,0.05,0.3,,both,"rear wheels in standing water, in line","steering used +0.9 % (wet gravel, worn)",
+crates/rerbr-car-physics/src/defaults.rs,TYRE_WIDTH,0.14,0.215,,evidence,a car that states no tyre width,,+0.5 % a made four-wheel-drive car on tarmac: yaw gained 1 s after lifting off in a turn in deg/s
+crates/rbr-engine/src/ecu.rs,ALS_REARM,0.22,0.5,,both,"anti-lag cars, picking up the pedal","throttle used +0.1 % (gravel, turbo)",
+crates/rerbr-water/src/build.rs,POTHOLE_RADIUS,0.1; 0.3; 0.15; 0.5,0.3; 0.9; 0.4; 1.2,,evidence,only on damp or wet roads,steering weight -1.0 % (wet tarmac),
+crates/rerbr-water/src/build.rs,TEXTURE_LOOSE,0.001,0.01,,judgement,"gravel, only in the wet setting",steering weight -0.8 % (wet tarmac),
+crates/rbr-engine/src/ecu.rs,ALS_CUT,0,0.6,,both,"anti-lag cars, off the pedal","steering weight -0.2 % (gravel, turbo)",
+crates/rerbr-water/src/build.rs,POTHOLE_GRAVEL,0.03,0.6,,evidence,"gravel, only when damp or wet",throttle used +0.2 % (wet gravel),
+crates/rbr-engine/src/ecu.rs,START_RIM,0.3,2.8,2.8,both,"anti-lag cars, first moment of a start","steering weight -0.2 % (gravel, turbo)",
+crates/rerbr-car-physics/src/driveline/heat.rs,RAM_RATIO,0.2,0.5,,both,"always when moving, over the fan's air","steering weight -0.1 % (gravel, turbo)",
+crates/rerbr-car-physics/src/driveline/heat.rs,METAL_HEAT_CAPACITY,100,400,,both,"always, only how fast the water warms","steering weight -0.1 % (gravel, turbo)",
+crates/rbr-engine/src/ecu.rs,IDLE_FLOOR_P,0.08,0.2,,both,"ECU-idle cars, closed pedal, near idle","steering weight -0.1 % (gravel, turbo)",
+crates/rbr-engine/src/calibrate.rs,PI_CAP,3.3,4.5,,both,turbo cars' calibration; cap in ruleless classes,,
+crates/rbr-engine/src/curve_model.rs,IDLE_GAIN,0.5,5,,judgement,"curve engine only, below idle",,
+crates/rbr-engine/src/curve_model.rs,IDLE_MAX_FRACTION,0.15,0.6,,judgement,"curve engine only, far below idle",,
+crates/rbr-engine/src/curve_model.rs,IDLE_PEDAL,0.005,0.1,,evidence,"curve engine only, below idle",,
+crates/rbr-engine/src/ecu.rs,ALS_BURN,0.3,0.9,,judgement,"anti-lag cars, off the pedal",,
+crates/rbr-engine/src/ecu.rs,ALS_TRIM,0,0.3,,both,"anti-lag cars, off the pedal",,
+crates/rbr-engine/src/ecu.rs,ANTI_STALL_FULL,200,350,,both,"ECU-idle cars, closed pedal, under idle",,
+crates/rbr-engine/src/ecu.rs,ANTI_STALL_ZERO,0.3,0.55,,both,"ECU-idle cars, closed pedal, under idle",,
+crates/rbr-engine/src/ecu.rs,FIRE_RPM,80,220,,evidence,starting and stalling,not driven,not run
+crates/rbr-engine/src/ecu.rs,START_BODY,0.5,2.8,2.8,both,"anti-lag cars, first moment of a start",,
+crates/rbr-engine/src/ecu.rs,START_PEDAL,0.5,0.97,,evidence,"anti-lag cars, standing start",,
+crates/rbr-engine/src/turbo.rs,ETA_C_MIN,0.2,0.55,,both,almost never,,
+crates/rbr-engine/src/turbo.rs,TAU_SPRING,0.005,0.05,,judgement,"cable-throttle turbo cars, boost changing fast",,
+crates/rbr-world/src/handle.rs,SNOWBANK_RESISTANCE,0.05,0.4,,both,"snow stages, wheels on the ploughed bank",,
+crates/rerbr-car-damage/src/rules.rs,ACTUATOR_THRESHOLD,5000,1.1e+04,,both,"only in hard crashes, Reduced and up",,
+crates/rerbr-car-physics/src/aids.rs,DOWNSHIFT_OF_LANDING,0.75,0.97,,evidence,"automatic gears, high torque peak or wide gears",,
+crates/rerbr-car-physics/src/aids.rs,DOWNSHIFT_OF_PEAK,0.65,1.05,0.9,evidence,"automatic gears, second gear and up",,
+crates/rerbr-car-physics/src/aids.rs,LOCK_INPUT,0.5; 0.95,0.9; 1.15,,both,"clutch help on, near idle in gear",,
+crates/rerbr-car-physics/src/aids.rs,REQUEST_DWELL,0.4,0.9,,both,automatic gears only,,
+crates/rerbr-car-physics/src/aids.rs,UPSHIFT_AT_LIMIT,0.9,0.98,,evidence,"automatic gears, shift point near the limiter",,
+crates/rerbr-car-physics/src/brakes.rs,INNER_OVER_OUTER,0.65,0.73,,evidence,cooling of every disc,not driven,not run
+crates/rerbr-car-physics/src/damage.rs,CONTROL_ARM_BEND,0.03; 0,0.1; 0.04,,both,only after an arm is damaged,,
+crates/rerbr-car-physics/src/damage.rs,FOLD,0.1; 0.05,0.5; 0.4,,judgement,only when an arm is broken,,
+crates/rerbr-car-physics/src/defaults.rs,ANTI_ROLL_STIFFNESS_GRAVEL,0,3e+04,,both,an axle that states no bar,,
+crates/rerbr-car-physics/src/defaults.rs,BODY_CLEARANCE,0.18,0.32,,both,only a car without a model hull,,
+crates/rerbr-car-physics/src/defaults.rs,BREAKAWAY_SPEED,2,20,,judgement,"stalled car in gear, near rest",,
+crates/rerbr-car-physics/src/defaults.rs,FALLBACK_BUMP_STOP_RATE,5e+04,3e+05,,both,"a car that states none, bottoming",,
+crates/rerbr-car-physics/src/defaults.rs,PUSH_START_FRACTION,0.42,0.65,,both,"dead engine, in gear, wheels turning",,
+crates/rerbr-car-physics/src/defaults.rs,SHIFT_LATENCY,0.01,0.1,,both,a car stating no times and no kind,,
+crates/rerbr-car-physics/src/defaults.rs,SPRING_BASE,0.6,0.77,,both,a live axle that states none,,
+crates/rerbr-car-physics/src/defaults.rs,STALL_SPEED_FRACTION,0.15,0.4,0.25,evidence,"in gear, engine dragged under idle",,
+crates/rerbr-car-physics/src/defaults.rs,STARTER_TORQUE_FRACTION,0.15,0.4,0.2,both,"dead engine, ignition held",,
+crates/rerbr-car-physics/src/defaults.rs,STUB_INERTIA,0.0005,0.007,,both,only after a driveshaft breaks,,
+crates/rerbr-car-physics/src/defaults.rs,VISCOUS_TIME_S,1,6,,both,a viscous diff that states no rating,,
+crates/rerbr-car-physics/src/driveline/heat.rs,BODY_CONDUCTANCE,0.05,0.4,,judgement,always; counts only without the radiator,,
+crates/rerbr-car-physics/src/driveline/heat.rs,BOIL_HEAT,1.7e+06,2.26e+06,,judgement,only once the coolant boils at 129 °C,,
+crates/rerbr-car-physics/src/driveline/heat.rs,BRAKE_EFFICIENCY,0.25,0.36,,both,only with the simple curve engine,,
+crates/rerbr-car-physics/src/driveline/heat.rs,CAP_PRESSURE,6.5e+04,1.6e+05,,evidence,only with a holed radiator,,
+crates/rerbr-car-physics/src/driveline/heat.rs,DERATE_LOSS,0.3,0.9,,judgement,"only overheated, water over 110 °C",,
+crates/rerbr-car-physics/src/driveline/heat.rs,DESIGN_FACE_SPEED,10,10,,judgement,always,,
+crates/rerbr-car-physics/src/driveline/heat.rs,DESIGN_NTU,0.5,1.5,,judgement,always,,
+crates/rerbr-car-physics/src/driveline/heat.rs,DRY_FRICTION,0.05,0.5,,judgement,only after most of the oil is lost,,
+crates/rerbr-car-physics/src/driveline/heat.rs,DRY_SECONDS,10,180,,judgement,only after most of the oil is lost,,
+crates/rerbr-car-physics/src/driveline/heat.rs,FAN_BAND,2,10,,evidence,"only slow or standing, water over 98 °C",,
+crates/rerbr-car-physics/src/driveline/heat.rs,FAN_SPEED,2,4.5,,both,under 10 m/s with the fan on,,
+crates/rerbr-car-physics/src/driveline/heat.rs,LEVEL_DRY,0.2,0.6,,judgement,only after a leak or a boil,,
+crates/rerbr-car-physics/src/driveline/heat.rs,LEVEL_FULL,0.75,0.95,,both,only after a leak or a boil,,
+crates/rerbr-car-physics/src/driveline/heat.rs,MOTORED_SHARE,0.3,0.7,,both,on the overrun with the fuel cut,,
+crates/rerbr-car-physics/src/driveline/heat.rs,OIL_LEAK,0.015,0.3,,both,only after damage to the oil system,,
+crates/rerbr-car-physics/src/driveline/heat.rs,OIL_METAL_HEAT_CAPACITY,30,200,,judgement,"always, only how fast the oil warms",,
+crates/rerbr-car-physics/src/driveline/heat.rs,OIL_REFERENCE,353.1,373.1,,both,"always, but only the gauge shows it",,
+crates/rerbr-car-physics/src/driveline/heat.rs,OIL_THINNING,35,80,,both,"always, but only the gauge shows it",,
+crates/rerbr-car-physics/src/driveline/heat.rs,RADIATOR_HOLE,5e-06,0.0002,,judgement,only after a hit that splits the radiator,,
+crates/rerbr-car-physics/src/driveline/heat.rs,RELIEF_PRESSURE,3.9,6,,evidence,"over 3100 rpm, only the gauge",,
+crates/rerbr-car-physics/src/driveline/heat.rs,SUPPLY_DRY,0.05,0.25,,both,only after damage to the oil system,,
+crates/rerbr-car-physics/src/driveline/heat.rs,SUPPLY_OK,0.35,0.75,,both,only after damage to the oil system,,
+crates/rerbr-car-physics/src/driveline/heat.rs,T_DERATE,373.1,391.1,,evidence,"only overheated, water over 110 °C",,
+crates/rerbr-car-physics/src/driveline/heat.rs,T_FAIL,408.1,443.1,,both,only after damage or a long overheat,,
+crates/rerbr-car-physics/src/driveline/heat.rs,T_FAN,362.1,376.1,,evidence,"only slow or standing, water over 98 °C",,
+crates/rerbr-car-physics/src/driveline/heat.rs,T_OIL_FAIL,433.1,473.1,,both,only after damage or a long overheat,,
+crates/rerbr-car-physics/src/driveline/state/solve.rs,ARCH_RUB,100,1500,,judgement,only when an arm is broken,,
+crates/rerbr-car-physics/src/obstacle.rs,ARM_STRENGTH,11,50,,evidence,only in hard hits on rocks or kerbs,,
+crates/rerbr-car-physics/src/obstacle.rs,GIVE_MAX,0.08,0.2,,both,only once an arm has given way,,
+crates/rerbr-car-physics/src/suspension.rs,STRAP_RATE,4e+05,2e+06,,both,a wheel hanging at full droop,,
+crates/rerbr-contacts/src/find.rs,GRAZE,0.03,0.1,,judgement,only sliding along wall ends,,
+crates/rerbr-tyre-model/src/bore.rs,PARKING_SPEED,0.05,1,,both,steering a wheel under 0.1 m/s,,
+crates/rerbr-tyre-model/src/brush.rs,CAMBER_MU_LIMIT,0.087,0.262,,evidence,a wheel leaning past 10 deg,,
+crates/rerbr-tyre-model/src/flat.rs,LEAK_GAIN,0.5,10,,judgement,only after a cut tyre,,
+crates/rerbr-tyre-model/src/flat.rs,LEAK_TAU_FAST,0.5,5,,judgement,only after a cut tyre,,
+crates/rerbr-tyre-model/src/flat.rs,LEAK_TAU_SLOW,6,120,,judgement,only after a cut tyre,,
+crates/rerbr-tyre-model/src/flat.rs,RIM_FRICTION,0.3; 0.3; 0.3; 0.1; 0.3; 0.03; 0.3,0.6; 0.8; 0.6; 0.4; 0.7; 0.2; 0.8,,both,a flat tyre on its rim,,
+crates/rerbr-tyre-model/src/flat.rs,RIM_WET_LOSS,0,0.5,,judgement,"flat tyre on its rim, wet",,
+crates/rerbr-tyre-model/src/pressure.rs,FLAT_ROLLING,0.017,0.2,,both,tyre over half deflated,,
+crates/rerbr-water/src/build.rs,COLLECT,0.25; 10,1.5; 60,,both,"wet and damp stages, always",,
+crates/rerbr-water/src/build.rs,CROWN_BELOW,3,12,,judgement,"damp stages, trees below the road",,
+crates/rerbr-water/src/build.rs,CROWN_COVER,0.1,0.45,,judgement,damp stages with trees beside the road,,
+crates/rerbr-water/src/build.rs,CROWN_REACH,6; 4; 2.5,15; 11; 8,,judgement,damp stages with trees beside the road,,
+crates/rerbr-water/src/build.rs,DAMP_BASE,0,0.6,,judgement,"damp stages, always",,
+crates/rerbr-water/src/build.rs,DAMP_COLLECT,0.5,2,,judgement,"damp stages, always",,
+crates/rerbr-water/src/build.rs,DAMP_HALO,0.3,3,,judgement,"damp stages, beside puddles",,
+crates/rerbr-water/src/build.rs,DAMP_NOISE,1,3.5,,judgement,"damp stages, always",,
+crates/rerbr-water/src/build.rs,DAMP_POND_LOSS,0.001,0.01,,judgement,"damp stages, all puddles",,
+crates/rerbr-water/src/build.rs,DAMP_POND_SHARE,0.3,0.9,,judgement,"damp stages, all puddles",,
+crates/rerbr-water/src/build.rs,DAMP_SHELTER,0.5,2.5,,judgement,"damp stages, always",,
+crates/rerbr-water/src/build.rs,DIP,0.003,0.012,,evidence,"tarmac, only when damp or wet",,
+crates/rerbr-water/src/build.rs,DIP_FROM,0.4; 0.75,0.65; 1,,both,"tarmac, only when damp or wet",,
+crates/rerbr-water/src/build.rs,EDGE_SAG,0.001,0.02,,evidence,"tarmac's edge, only damp or wet",,
+crates/rerbr-water/src/build.rs,EDGE_SAG_WIDTH,0.3,1.2,,both,"tarmac's edge, only damp or wet",,
+crates/rerbr-water/src/build.rs,FLOW_OVER,1; 0,1; 1,,judgement,"wet gravel, water running in ruts",,
+crates/rerbr-water/src/build.rs,PATCH_SCALES,8; 3; 0.8,30; 10; 3,,judgement,"wet and damp stages, always",,
+crates/rerbr-water/src/build.rs,PATCH_WEIGHTS,0.35; 0.2; 0.1,0.7; 0.35; 0.3,,judgement,"wet and damp stages, always",,
+crates/rerbr-water/src/build.rs,POCKET,0.01,0.06,,evidence,"tarmac's edge, only damp or wet",,
+crates/rerbr-water/src/build.rs,POCKET_FROM,0.35; 0.65,0.6; 0.95,,both,"tarmac's edge, only damp or wet",,
+crates/rerbr-water/src/build.rs,POCKET_WIDTH,0.3,1.2,,both,"tarmac's edge, only damp or wet",,
+crates/rerbr-water/src/build.rs,POTHOLE_DEPTH,0.01; 0.03; 0.015; 0.05,0.03; 0.08; 0.05; 0.15,,evidence,only on damp or wet roads,,
+crates/rerbr-water/src/build.rs,RUT,0.002; 0.008,0.01; 0.045,,evidence,only in the wet,not driven,not run
+crates/rerbr-water/src/build.rs,RUT_HOLLOW_FROM,0.25; 0.65,0.55; 0.95,,both,"gravel, only when damp or wet",,
+crates/rerbr-water/src/build.rs,RUT_HOLLOW_SCALE,1,5,,evidence,"gravel, only when damp or wet",,
+crates/rerbr-water/src/build.rs,TEXTURE_PATCH,5,150,,both,"tarmac, only in the wet setting",,
+crates/rerbr-water/src/build.rs,TEXTURE_TARMAC,0.0002; 0.0004; 0.0006,0.0007; 0.0012; 0.002,,evidence,"tarmac, only in the wet setting",,
+crates/rerbr-water/src/build.rs,TEXTURE_VARY,0.15,0.6,,evidence,"tarmac, only in the wet setting",,
+crates/rerbr-water/src/build.rs,TRACK_WANDER,0.1,0.5,,both,only on damp or wet roads,,
+crates/rerbr-water/src/build.rs,TRACK_WIDTH,0.15,0.5,,evidence,only on damp or wet roads,,
+crates/rerbr-water/src/build.rs,UNEVEN,0.002; 0.004,0.01; 0.025,,evidence,only on damp or wet roads,,
+crates/rerbr-water/src/build.rs,UNEVEN_WEIGHTS,0.41; 0.28; 0.13,0.59; 0.33; 0.26,,evidence,only on damp or wet roads,,
+crates/rerbr-water/src/build.rs,WET_BASE,0,0.4,,both,"wet stages, always",,
+crates/rerbr-water/src/build.rs,WET_COLLECT,0.4,1,,both,"wet stages, always",,
+crates/rerbr-water/src/build.rs,WET_DRIEST,0.15,0.6,,both,"wet stages, always",,
+crates/rerbr-water/src/build.rs,WET_FILM,0.0001,0.0005,,both,"wet stages, where water covers the texture",,
+crates/rerbr-water/src/build.rs,WET_HALO,0.3,3,,judgement,"wet stages, beside puddles",,
+crates/rerbr-water/src/build.rs,WET_NOISE,0,1.5,,judgement,"wet stages, always",,
+crates/rerbr-water/src/field.rs,WET_RAIN_MM_H,2,15,,both,"wet stages, always",,

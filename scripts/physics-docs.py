@@ -22,6 +22,7 @@ CHART = "docs/images/tyre-grip.svg"
 TYPES = "data/tyres"
 OUTCOMES = "data/physics-outcomes.csv"
 RANGES = "data/tyre-ranges.csv"
+GUESSES = "data/physics-guesses.csv"
 VERSION = "crates/rbr-recording/src/physics.rs"
 START, END = "<!-- outcomes:start -->", "<!-- outcomes:end -->"
 
@@ -219,13 +220,24 @@ def cell(text, most):
     return text if len(text) <= most else text[:most].rsplit(" ", 1)[0] + " …"
 
 
+def guesses():
+    """What each guess may be instead and what that does to the car, by file and name, the most felt first."""
+    rows = list(csv.DictReader(read(GUESSES).splitlines()))
+    found = {(row["file"], row["number"]): row for row in rows}
+    if len(found) != len(rows):
+        raise ValueError(f"{GUESSES}, where a guess is listed twice")
+    return found
+
+
 def resting():
-    count, listed = Counter(), {part: [] for part in PARTS}
+    count, listed, unsure = Counter(), {part: [] for part in PARTS}, {}
     for part, path, names, values, comment, _ in numbers():
         kind = basis(comment) or "nothing"
         count.update({(kind, part): len(names), (kind, "All"): len(names)})
-        if kind != "setting":
-            what = re.split(r"[:;.](?: |$)", re.sub(r" \([^()]*\)", "", comment), maxsplit=1)[0]
+        what = re.split(r"[:;.](?: |$)", re.sub(r" \([^()]*\)", "", comment), maxsplit=1)[0]
+        if kind == "guess":
+            unsure.update({(path, name): (cell(value, 40), cell(what, 110)) for name, value in zip(names, values)})
+        elif kind != "setting":
             named = dict.fromkeys(m[0].strip("`(, ").replace("(", "") for m in SOURCE.finditer(comment))
             listed[part].append(f"| {', '.join(f'`{n}`' for n in names)} | {cell('; '.join(values), 60)} | {cell(what, 110)} "
                                 f"| {kind} | {cell('; '.join(named), 160)} | {Path(path).name} |")
@@ -233,6 +245,16 @@ def resting():
     table = [f"| Rests on | {' | '.join(parts)} |", "| --- |" + " ---: |" * len(parts)]
     for kind in KINDS:
         table.append(f"| {kind.capitalize()} | {' | '.join(str(count[kind, part]) for part in parts)} |")
+    table += ["", "## Guesses, the most felt first", "", "| Number | Value | May lie in | Acts | In a drive | In an outcome | "
+              "What it is | In |", "| --- | --- | --- | --- | --- | --- | --- | --- |"]
+    for (path, name), row in guesses().items():
+        if (path, name) in unsure:
+            value, what = unsure[path, name]
+            ends = zip(row["low"].split("; "), row["high"].split("; "), strict=True)
+            within = cell("; ".join(f"{low} to {high}" for low, high in ends), 60)
+            told = f" **evidence: {row['evidence']}**" if row["evidence"] else ""
+            table.append(f"| `{name}` | {value} | {within}{told} | {row['acts']} | {row['drive']} | {row['outcome']} "
+                         f"| {what} | {Path(path).name} |")
     for part, rows in listed.items():
         table += ["", f"## {part}", "", "| Number | Value | What it is | Rests on | Named beside it | In |",
                   "| --- | --- | --- | --- | --- | --- |", *rows]
@@ -245,6 +267,11 @@ def unsaid():
         if basis(comment) is None:
             yield (f"{path}:{line}: {', '.join(names)}: say in the comment what the number rests on, a named source or "
                    "that it is a guess (docs/development.md, Working on the physics)")
+
+    unsure = {(path, name) for _, path, names, _, comment, _ in numbers() if basis(comment) == "guess" for name in names}
+    for path, name in sorted(unsure ^ guesses().keys()):
+        yield (f"{path}: {name} is a guess: say in {GUESSES} what it may lie in" if (path, name) in unsure else
+               f"{path}: {name} is no guess any more: take it out of {GUESSES}")
 
     def keys(value, key):
         return {k for name, v in value.items() for k in keys(v, name)} if isinstance(value, dict) else {key}

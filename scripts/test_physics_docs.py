@@ -46,6 +46,12 @@ class PhysicsDocs(unittest.TestCase):
             errors = self.errors_with(path, f"{docs.read(path).partition('#[cfg(test)]')[0]}\n{bare}\n")
             self.assertTrue(any("NEW" in error for error in errors))
 
+    def test_a_guess_says_what_it_may_lie_in(self):
+        rows = docs.read(docs.GUESSES)
+        path, name = rows.splitlines()[1].split(",")[:2]
+        self.assertTrue(any(name in e and "may lie in" in e for e in self.errors_with(docs.GUESSES, rows.replace(f",{name},", ",OLD,", 1))))
+        self.assertTrue(any("OLD is no guess" in e for e in self.errors_with(docs.GUESSES, rows + f"{path},OLD,1,2,,,,,\n")))
+
     def test_a_comment_speaks_for_the_numbers_right_under_it_only(self):
         self.assertEqual(self.groups("/// A guess.", "const A: f32 = 3.0;", "pub const B: [f32; 2] = [", "    3.0, 4.0,", "];",
                                      "const C: f32 = 5.0; // m, by definition", "", "const D: f32 = 6.0;"),

@@ -16,6 +16,17 @@ The [Fuji pressure check](part-throttle.md#electronic-throttle-on-a-road-car) us
 - 41 dry sessions, 14 days, 4,128 turns, 2025-06 to 2026-01, four named tyres and unnamed ones; one engine, before the crash of 2026-04-06.
 - The steering goes in as recorded. Speed is held to the log's by the pedals, so this tests steering to yaw, not pace.
 - Tyre: the catalogue's `rally-tarmac-dry` in 255/40 R17, not adapted to the real tyres. Road: the flat plane.
+- **What another tyre allows.** The real car ran Yokohama A052 and A050, Bridgestone RE-71RS and NS-4A, not rally tyres.
+  Its front axle still levels off where ours does ([1.29 against 1.31](#held-on-the-real-motion)), and scaling the grip
+  by 0.9, 0.95, 0.975, 1, 1.025, 1.05 and 1.1 gives a yaw error outside slides of 17.4, 15.5, 15.3, 15.3, 15.3, 15.4 and
+  15.5 % (the 21 development sessions, 0.1.69), in slides 68-74 % at every level. So it is not scaled, and its level is
+  not what the slides miss. Read from these logs how force builds and falls, the car's balance and one axle against the
+  other, which share a tyre. Never a rally tyre's grip level, its best temperature or loose ground: those stand on
+  [rally data](tyre-realism.md#strongest-evidence).
+- **No single guess of ours explains what is missed.** At either end of its [range](physics-numbers.md#reading-the-guesses), none of the 52
+  guesses that could act here moves the 15.3 % outside slides by more than 0.15, or the 70 % in slides by more than 0.3. So look in
+  how the model is built or in this car's own numbers. One is told apart: with `PATCH_FILL` at 0.8, where tyre measurements
+  put it, the error in gentle turns rises from 10.2 to 11.0 %.
 - Suspension roll uses the wheel centres' height difference in body axes. The former projection onto a world axis
   varied by 2.7° in a steady circle. `harness/test_gt86_replay.py` checks both axles as the heading changes.
   The correction changes only the two roll channels.
