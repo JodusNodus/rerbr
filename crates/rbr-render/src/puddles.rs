@@ -449,7 +449,7 @@ const SHOULDER_REACH: f32 = 8.0;
 
 /// Marks what the BTB road sheen (`Surface::sheen`, `ReRbrSheen`) needs beyond [`mark_roads`], over a road ([`roads`]):
 /// the road material (a texture of `roads`) the collision calls gravel or dirt (0.5), within [`SHOULDER_REACH`] of
-/// tarmac, takes the tarmac's 1 (Roure's shoulders showed as a dark band beside the sheened tarmac).
+/// tarmac, takes the tarmac's 1 (else such a shoulder shows as a dark band beside the sheened tarmac: Roure).
 pub(crate) fn mark_sheen(meshes: &mut [Mesh], roads: &Roads) {
     const CELL: f32 = SHOULDER_REACH;
     let mut tarmac: HashMap<(i32, i32), Vec<[f32; 3]>> = HashMap::new();

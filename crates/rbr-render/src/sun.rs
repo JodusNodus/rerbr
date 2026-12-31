@@ -1,10 +1,9 @@
-//! Real-time sun shadows on the stage (`sun.wgsl`, sampled by `sun_light` in `shader.wgsl`): a renderer addition,
-//! not the game's look. The stages' baked light maps (no longer read) held the sun's shadows on
-//! the ground chunks only, at one atlas per stage, for the bake's sun; these cascades cover the near [`SPLITS`] metres
-//! at full resolution, cast by every opaque and alpha-tested stage draw (so foliage dapples the light) and received by
-//! every stage draw. A fourth layer ([`far`]) holds the stage about the eye out to [`FAR_RADIUS`] at about a metre a
-//! texel (0.3 ms a frame at 1080p on Semetin's 3.4 million vertices): with it the baked map is not used at all, so the
-//! shadows follow any sun.
+//! Real-time sun shadows on the stage (`sun.wgsl`, sampled by `sun_light` in `shader.wgsl`): a renderer addition, not
+//! the game's look. The stages' baked light maps hold the sun's shadows on the ground chunks only, at one atlas per
+//! stage, for the bake's sun, and are not read; these cascades cover the near [`SPLITS`] metres at full resolution,
+//! cast by every opaque and alpha-tested stage draw (so foliage dapples the light) and received by every stage draw. A
+//! fourth layer ([`far`]) holds the stage about the eye out to [`FAR_RADIUS`] at about a metre a texel, so the shadows
+//! follow any sun.
 
 use crate::gpu_util::{self, UNIFORM};
 use crate::renderer::{depth_binding, texture_entry, Detail, Enhance};
@@ -41,8 +40,8 @@ pub(crate) const LAMP: usize = 4;
 pub(crate) const WORLD: usize = 5;
 const LAYERS: usize = 6;
 /// The cascade drawn at [`SIZE`] texels on [`Detail::Ultra`] too ([`Quality::drawn`]), and copied up into its layer:
-/// the third, 45 to 150 m out, whose foliage made it the costliest pass at 4096 (10 ms of an AC conversion's frame,
-/// 3.4 ms at 2048), and whose shadows are as far.
+/// the third, 45 to 150 m out, whose foliage makes it the costliest pass at 4096 (three times its time at 2048), and
+/// whose shadows are as far.
 const COARSE: usize = 2;
 
 /// What the sun's maps are drawn at: the texels across each layer, and the soft shadows' search and filter in texels
@@ -429,9 +428,9 @@ pub(crate) enum Due {
 
 /// What the cascades were last drawn with (ours): the frame reads each through the matrix it was drawn with while that
 /// still holds the view's slice, under the same light and size; then it is drawn again. A moving caster that touched it
-/// has the moving ones alone drawn again, on its turn ([`TURNS`]). Only the stage casts into them (the car has its own map), so a held cascade is the one
-/// drawn now. A cascade's sphere (`cascades`) holds its slice with metres to spare: at 0.3 m a frame the near one is
-/// drawn every 20 to 50 frames, straight or through a bend (2026-12-17, 1.4 to 1.9 ms of 9 at 1440p before).
+/// has the moving ones alone drawn again, on its turn ([`TURNS`]). Only the stage casts into them (the car has its own
+/// map), so a held cascade is the one drawn now. A cascade's sphere (`cascades`) holds its slice with metres to spare:
+/// at 0.3 m a frame the near one is drawn every 20 to 50 frames, straight or through a bend.
 #[derive(Debug, Default)]
 pub(crate) struct CascadesDrawn {
     held: [Option<HeldCascade>; 3],

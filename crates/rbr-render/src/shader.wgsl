@@ -628,8 +628,8 @@ fn sky_direction(p: vec2<f32>, normal: vec3<f32>) -> vec3<f32> {
 
 // How much farther than it is the backdrop's depth lies (ours): its upright faces (tree lines, panoramas) and its
 // terrain (faces up, or no normal without the lit vertices). The terrain is the land beyond the stage, laid lower than
-// the land it stands for: at its own depth it showed over the stage's far ground (560 Nechanice's field at 1.4 km took
-// 1.3, 1.1 left it; 580's valley took 3).
+// the land it stands for: at its own depth it shows over the stage's far ground (560 Nechanice's field at 1.4 km needs
+// 1.3, 580's valley 3).
 const BACKDROP_BEHIND: f32 = 1.3;
 const BACKDROP_TERRAIN_BEHIND: f32 = 3.0;
 
@@ -1279,17 +1279,16 @@ fn shade_stage(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
 }
 
 // A texel's backlight (ours): the texel glows in the light of its emissive mask (the RBRHUD gauges' `emissive_mask`,
-// `rbr_render::dials`; a car texture's own mask; the start board's digits, `rbr_render::start_board`), the mask's colour
-// (the bulbs' pools on analog faces) plus its alpha in white (displays, warning lamps), always on and at its own
-// luminance (`mode.glow.z`, `textures::GlowKind`) and added to the light the face reflects, so the exposure decides what
-// shows (user's call, 2026-11-25; was by night and at dusk only, the brighter of the two): a dial's backlight at `DIAL_LUMINANCE`, which the day's light drowns; a display (a gauge with
-// no needle: digits, bars, lamps) at `DISPLAY_LUMINANCE` by day, dimmed to a dial's as the lamps come on
+// `rbr_render::dials`; a car texture's own mask; the start board's digits, `rbr_render::start_board`), the mask's
+// colour (the bulbs' pools on analog faces) plus its alpha in white (displays, warning lamps), always on (user's call)
+// and at its own luminance (`mode.glow.z`, `textures::GlowKind`) and added to the light the face reflects, so the
+// exposure decides what shows: a dial's backlight at `DIAL_LUMINANCE`, which the day's light drowns; a display (a gauge
+// with no needle: digits, bars, lamps) at `DISPLAY_LUMINANCE` by day, dimmed to a dial's as the lamps come on
 // (`frame.dusk.w`), as a dash's light sensor dims it; the start board's lit lamps at an LED display's
-// (`SIGNAL_LUMINANCE`) in their signal's colour. In a mirror's pass (`frame.night.z`) the light is what a
-// recessed face shows past its bezel at `facing`, the cosine to the eye (`DIAL_RECESS`): the dials are flat in the
-// meshes, and the windscreen, seeing them from some 75 degrees off, mirrored every face whole at night (Audi quattro
-// A2, Helette). The main view sees the dials about head on, and the lamps standing out of the dash (the A2's orange
-// dome) glow on their sides.
+// (`SIGNAL_LUMINANCE`) in their signal's colour. In a mirror's pass (`frame.night.z`) the light is what a recessed face
+// shows past its bezel at `facing`, the cosine to the eye (`DIAL_RECESS`): the dials are flat in the meshes, and a
+// mirror sees them from far to the side. The main view sees the dials about head on, and the lamps standing out of the
+// dash (the Audi quattro A2's orange dome) glow on their sides.
 fn backlit(colour: vec3<f32>, texel: vec3<f32>, uv: vec2<f32>, facing: f32) -> vec3<f32> {
     if (mode.glow.x == 0.0) {
         return colour;
@@ -1305,7 +1304,7 @@ fn backlit(colour: vec3<f32>, texel: vec3<f32>, uv: vec2<f32>, facing: f32) -> v
     let l = select(DIAL_LUMINANCE, mix(DISPLAY_LUMINANCE, DIAL_LUMINANCE, dusk), mode.glow.z == 2.0);
     // The car's own instrument light (`mode.lamp`; the car description's `lights.dash`): the light behind what is
     // printed white. A coloured needle or mark is its own filter and keeps its hue, by the texel's saturation (as a
-    // plain product the Golf's orange needles and red line went yellow-green under its green, 2026-12-18).
+    // plain product orange needles and a red line go yellow-green under a green light).
     var tint = vec3<f32>(1.0);
     if (any(mode.lamp.rgb != vec3<f32>(0.0))) {
         let top = max(texel.r, max(texel.g, texel.b));
@@ -1338,11 +1337,11 @@ const SIGNAL_LUMINANCE: f32 = 2500.0;
 // shows, at 75 degrees 7 %.
 const DIAL_RECESS: f32 = 0.25;
 
-// Car glass is neutral (ours, user's decision 2026-12-22): its texture's translucent texels, painted as a tint for the
-// game's look, neither darken nor colour the view through it, from inside or out; only what is printed on the glass
-// (sun strips, visors, banners) shows, lit. A texel is printed from its alpha's x, wholly at y, or by its colour's
-// chroma (max - min) whatever its alpha (the BMW M3 E30's yellow banner at alpha 0.47); a blue or green tint's chroma
-// stays under it. `glass::printed` takes the same for the windscreen's dust.
+// Car glass is neutral (ours, user's decision): its texture's translucent texels, painted as a tint for the game's
+// look, neither darken nor colour the view through it, from inside or out; only what is printed on the glass (sun
+// strips, visors, banners) shows, lit. A texel is printed from its alpha's x, wholly at y, or by its colour's chroma
+// (max - min) whatever its alpha (the BMW M3 E30's yellow banner at alpha 0.47); a blue or green tint's chroma stays
+// under it. `glass::printed` takes the same for the windscreen's dust.
 const GLASS_PRINTED: vec2<f32> = vec2<f32>(0.5, 0.75);
 const GLASS_PRINTED_CHROMA: vec2<f32> = vec2<f32>(0.3, 0.45);
 
@@ -1451,12 +1450,11 @@ fn shade_car(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
     // In the in-car view the interior has no shadow of the car's own body and no light from the surroundings, as
     // in the game (`notes/formats.md` "Shaders and vertex layouts", car constants), and [`INTERIOR_AMBIENT`] times the ambient.
     let inside = in_car();
-    // The surroundings' light (two lookups of four probes and two of the sky a pixel), only where the face takes it.
-    // Inside the car: the paint outside the interior set (the bonnet through the glass), and the interior set but by
-    // the day's light with the sun's cascades, where `cabin_day_lit`'s sun takes the cascades (where it would take
-    // `outside.a` instead, its term is 0) and only paint open to the sky (`CABIN_OUT`) mixes in the outside's light.
-    // The rest takes the interior ambient. The same frame; at Low in the cockpit on a low-end GPU the cabin's faces
-    // were 3.7 of 15 ms, the most of it this lookup and `cabin_lights`'.
+    // The surroundings' light (two lookups of four probes and two of the sky a pixel), only where the face takes it:
+    // the most of the cockpit's cost with `cabin_lights`'. Inside the car: the paint outside the interior set (the
+    // bonnet through the glass), and the interior set but by the day's light with the sun's cascades, where
+    // `cabin_day_lit`'s sun takes the cascades (where it would take `outside.a` instead, its term is 0) and only paint
+    // open to the sky (`CABIN_OUT`) mixes in the outside's light. The rest takes the interior ambient.
     var outside = vec4<f32>(1.0);
     let cascades = frame.sun_shadow.x != 0.0 && frame.sun_shadow.z == 0.0;
     let paint = mode.fresnel.z != 0.0;
@@ -1615,9 +1613,9 @@ fn shade_car(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
         // Paint reflects less and a little blurred (`PAINT_GLOSS`).
         var shine = reflected(reflect(-view, n), PAINT_GLOSS.y) * f * PAINT_GLOSS.x * alpha * clean;
         // In the cabin only paint open to the sky (the bonnet seen through the glass, as `cabin_light` takes it) keeps
-        // its reflection, of what it sees out of the windows (`cabin_open`); the rest none, whatever its class's Fresnel
-        // (the Clio Rally3's dash, `Kf` 1 from 0, read as glass). The plastics' faint sheen of the sky (2 to 3 %) went
-        // 2026-12-17 (user decision): 0.18 ms on a slow GPU.
+        // its reflection, of what it sees out of the windows (`cabin_open`); the rest none, whatever its class's
+        // Fresnel (the Clio Rally3's dash, `Kf` 1 from 0, reads as glass). The plastics' faint sheen of the sky (2 to 3
+        // %) is left out too (user decision: not worth its time on a slow GPU).
         if (cabin_face) {
             let paint = select(0.0, smoothstep(CABIN_OUT.x, CABIN_OUT.y, 1.0 - v.specular.z), mode.fresnel.z != 0.0);
             // With the day's light the coat takes the open paint's reflection.
@@ -1807,8 +1805,8 @@ fn own_light(v: VertexOut, sun_seen: f32, under_cloud: f32) -> vec3<f32> {
         // Tufts, our grass cards (`grass.rs`) and the stage's alike, are lit as a dense field: a tight wrap, so each
         // clump has a lit and a shaded side, the sun and the sky shut out deeper down it, the sun the more the lower it
         // is (`GRASS_SUN_BASE` from a low sun to a high one), no straw in their tips, and the light through the blades
-        // tinted by their vertex colour. Lit as lone tufts (a wide wrap, warm tips), 580's ferns were 2.4 to 3.7 times
-        // as bright as our grass beside them.
+        // tinted by their vertex colour. Lit as lone tufts (a wide wrap, warm tips), a stage's ferns come out 2.4 to
+        // 3.7 times as bright as our grass beside them.
         let wrap = select(GRASS_WRAP, CROWN_WRAP, crown);
         let wrapped = max(facing + wrap, 0.0) / (1.0 + wrap);
         let behind = max(-facing, 0.0);
@@ -1854,8 +1852,8 @@ fn own_light(v: VertexOut, sun_seen: f32, under_cloud: f32) -> vec3<f32> {
         bounce = BOUNCE * (sky_unit * g.sky + sun_unit * g.sun * (1.0 - under_cloud));
     }
     // The contact shading on the sky's and the bounce's light, never the sun's (`contact_light`). The sky's takes the
-    // darker of it and the sky the vertex sees, as `combine_ao` means: multiplied, the road under Odry's trees (0.06 of
-    // the sky) took the screen's 0.3 near the car on top.
+    // darker of it and the sky the vertex sees, as `combine_ao` means: multiplied, the road under trees that hide most
+    // of the sky would take the screen's share near the car on top.
     var contact = 1.0;
     if (SUN_MASK) {
         contact = contact_at(pixel, v.world);
@@ -1907,8 +1905,8 @@ const CROWN_SHRUB: vec2<f32> = vec2<f32>(1.0, 3.0);
 const CROWN_BASE: f32 = 0.75;
 const CROWN_WRAP: f32 = 0.25;
 const CROWN_INNER: f32 = 0.7;
-// A crown's sun through its leaves, behind (a tuft's is `TUFT_TRANSMIT`): at 0.35 and straw-tinted, Joux Verte's
-// backlit spruces glowed lime and yellow where CSP draws them olive (`notes/renderer.md`, 2026-11-20).
+// A crown's sun through its leaves, behind (a tuft's is `TUFT_TRANSMIT`): at 0.35 and straw-tinted, backlit spruces
+// glow lime and yellow where Assetto Corsa's CSP draws them olive (Joux Verte).
 const CROWN_TRANSMIT: f32 = 0.1;
 const TUFT_GROUND: vec3<f32> = vec3<f32>(0.3, 0.24, 0.14);
 

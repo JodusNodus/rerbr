@@ -1,8 +1,8 @@
 //! The car's parts that move on their own (ours): the wheels, the steering wheel, a hung door. Their vertices are kept
 //! in the car's model space as the body's are ([`Renderer::set_car_vertices`]), given again only when their damage
 //! changes, and each is placed on the GPU by a matrix of its own ([`Renderer::set_part_matrix`]), drawn with its slot
-//! in the instance index (`placement` in `shader.wgsl`): placing them and giving them each frame took the main thread
-//! up to a millisecond.
+//! in the instance index (`placement` in `shader.wgsl`): placed on the CPU and given each frame they take the main
+//! thread up to a millisecond.
 
 use super::meshes::placed_box;
 use super::Renderer;

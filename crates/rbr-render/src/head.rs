@@ -1,8 +1,8 @@
-//! The lock to the horizon of the views fixed to the car (cockpit, bonnet, bumper), ours: the view stays level while the
-//! car leans and bounces, on top of the game's seat shake in the cockpit ([`crate::views::Mount::shaken`]). It only
+//! The lock to the horizon of the views fixed to the car (cockpit, bonnet, bumper), ours: the view stays level while
+//! the car leans and bounces, on top of the game's seat shake in the cockpit ([`crate::views::Mount::shaken`]). It only
 //! tilts the view about the eye, from the frames' car poses on the physics clock, so it is the same at any frame rate,
-//! in a replay and in a video. It never turns the view sideways: a look into corners and slides was tried and dropped
-//! (user, 2026-11-01: it made them sick).
+//! in a replay and in a video. It never turns the view sideways: a look into corners and slides makes the player sick
+//! (user).
 //!
 //! The lock is a share, 0 (fixed to the car) to 1 ([`crate::camera_prefs`], the player's "Lock to horizon"):
 //! - the view's up follows the body's through a lag ([`LAG_SECONDS`]), [`STEADY`] of the way, so the fast pitch and roll
@@ -20,7 +20,7 @@ use glam::{Quat, Vec3};
 use rbr_math::math::smoothstep;
 use rbr_recording::pose::CarPose;
 
-/// The lock out of the box: a light one, the cockpit's feel since 2026-11-01.
+/// The lock out of the box: a light one.
 pub const DEFAULT_LOCK: f32 = 0.15;
 /// The share of the body's pitch and roll against its lagged up taken out, at [`DEFAULT_LOCK`] (from none without a
 /// lock) and at a full one.

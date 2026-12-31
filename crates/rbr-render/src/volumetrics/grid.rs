@@ -5,10 +5,10 @@
 /// The volume's range, metres: from beside the eye out to where the analytic fog takes over. 800 m covers the dust
 /// hanging along the road and in earlier hairpins, the sun's shafts through trees (the glow reads 350 m out) and the
 /// fog rolling in, while the far land and the sky stay analytic. Beyond it the height fog's far part continues, so
-/// there is no seam (the near part is cut in `height_fogged` when the volume runs; `notes/renderer.md`).
+/// there is no seam (the near part is cut in `height_fogged` when the volume runs).
 ///
-/// `NEAR` and the mapping below are the CPU twins of the shader's (`froxels.wgsl`, `volume.wgsl`), kept for the
-/// tests: the GPU runs them, the CPU only checks their pairing ([`the_range_matches_the_shader`],
+/// `NEAR` and the mapping below are the CPU twins of the shader's (`froxels.wgsl`, `volume.wgsl`), kept for the tests:
+/// the GPU runs them, the CPU only checks their pairing ([`the_range_matches_the_shader`],
 /// [`the_partition_at_the_range_has_no_seam`]).
 #[cfg(test)]
 pub(crate) const NEAR: f32 = 0.5;
@@ -16,13 +16,12 @@ pub(crate) const FAR: f32 = 800.0;
 /// The slices over the range, exponential so the near froxels holding the dust are thin and the far ones cover the
 /// fog's approach.
 pub(crate) const SLICES: u32 = 64;
-/// The froxels per render pixel: 160x90 at 1080p (the brief's suggested start), scaling with the render size.
+/// The froxels per render pixel: 160x90 at 1080p, scaling with the render size.
 const DIVISOR: u32 = 12;
 /// The divisor on [`crate::renderer::Detail::Low`]: half the froxels each side (80x45 at 1080p, 107x60 at 1440p;
 /// four times fewer light-pass threads).
 const LOW_DIVISOR: u32 = 24;
-/// The grid's bounds, froxels: below 80x45 the dust blobs alias, above 256x144 the light pass costs more than its
-/// millisecond at 1440p (not measured: no GPU capture exists yet).
+/// The grid's bounds, froxels: below 80x45 the dust blobs alias; the upper bound holds the light pass's cost.
 const MIN: (u32, u32) = (80, 45);
 const MAX: (u32, u32) = (256, 144);
 

@@ -637,10 +637,9 @@ const OVERCAST_SHARE: f32 = 0.25;
 // The open ground's light's colour at noon (as `NOON_OPEN`).
 const WHITE: vec3<f32> = vec3<f32>(1.06, 0.99, 0.92);
 // The eye adapts less to warm light than to white (a lamp-lit room still looks warm), and the player's eye is adapted
-// to the screen, so a low sun keeps some of its gold, as in a photograph (user's call, 2026-11-01): as the open
-// ground's light's red over blue grows from `WHITE`'s to `WARM_RATIO.y` times it, `D` falls to `WARM_D` of itself (the
-// sun 13 degrees up: 1.29 times, `D` 0.45). Neutral and bluer light (noon, overcast, twilight, night) keeps the full
-// `D`.
+// to the screen, so a low sun keeps some of its gold, as in a photograph (user's call): as the open ground's light's
+// red over blue grows from `WHITE`'s to `WARM_RATIO.y` times it, `D` falls to `WARM_D` of itself (the sun 13 degrees
+// up: 1.29 times, `D` 0.45). Neutral and bluer light (noon, overcast, twilight, night) keeps the full `D`.
 const WARM_RATIO: vec2<f32> = vec2<f32>(1.0, 1.35);
 const WARM_D: f32 = 0.4;
 

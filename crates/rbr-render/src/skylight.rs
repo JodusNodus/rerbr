@@ -51,29 +51,26 @@ struct Air {
     height: f32,
 }
 
-/// The aerosol depths sit in the measured ranges at 550 nm (Hess, Koepke and Schult 1998, OPAC: clean continental 0.064,
-/// average continental 0.151, polluted 0.327), the humid weathers' grown by the aerosol's swelling with humidity
+/// The aerosol depths sit in the measured ranges at 550 nm (Hess, Koepke and Schult 1998, OPAC: clean continental
+/// 0.064, average continental 0.151, polluted 0.327), the humid weathers' grown by the aerosol's swelling with humidity
 /// (Hänel 1976, `(1 - RH)^-0.3`: 1.6 times at 80 %, 2 at 90 %). The reaches put the visibility (95 % hidden, 2.5 times
 /// the reach) in the International Visibility Code's bands: clear 47 km (very clear, over 20), hazy 10 km (light haze,
-/// 4 to 10). The haze is what the aerosol and the air leave of the reach ([`haze_at_eye`]): until 2026-12-23 it took the
-/// whole reach and they came on top, so the clear days showed 19 to 25 km and an overcast one 20. The aerosol alone holds
-/// the arid and the overcast air to 30 and 36 km.
+/// 4 to 10). The haze is what the aerosol and the air leave of the reach ([`haze_at_eye`]). The aerosol alone holds the
+/// arid and the overcast air to 30 and 36 km.
 ///
-/// Ours on every stage, in place of the sections' fog colours, `FogEnd` and weather words (2026-11-21). The clear day's
-/// by [`Climate`] (2026-12-03): the clean air as Joux Verte's mountain against a photograph (`notes/assetto.md`: a
-/// warm grey at aerosol 0.2 drew it near white, this blue-grey within 15 levels of the photograph); the others ordered
-/// as OPAC's clean maritime, average continental and desert depths but held near the clean air's (0.12 continental
-/// flattened Odry's low sun in its forest, 0.08 still dimmed it), the desert's under the `hazy` row's; their
-/// visibilities (2.5 times the reach) 33, 37 and 30 km; humid air greyer, dusty air warmer and deeper. Not yet set
-/// against photographs as the clean air was.
+/// Ours on every stage, in place of the sections' fog colours, `FogEnd` and weather words. The clear day's by
+/// [`Climate`]: the clean air as Joux Verte's mountain against a photograph (a warm grey at aerosol 0.2 draws it near
+/// white, this blue-grey within 15 levels of the photograph); the others ordered as OPAC's clean maritime, average
+/// continental and desert depths but held near the clean air's (0.12 continental flattens Odry's low sun in its forest,
+/// 0.08 still dims it), the desert's under the `hazy` row's; their visibilities (2.5 times the reach) 33, 37 and 30 km;
+/// humid air greyer, dusty air warmer and deeper. These are not set against photographs.
 ///
-/// The reaches of the clear climates, [`GREY_AIR`] and [`HAZY_AIR`] are the eye-set ones (2026-11 to 12) over the
-/// linear mix (2026-12-19, `render/linear-stage`): they were set through a mix on display colours, which veils dark
-/// ground much less than `ground * transmittance + in-scatter` does, so at the same density the linear stage drew
-/// shaded foliage a blue wall. Each is its old reach over the scale `scripts/air-fit.py` finds (clean 0.41, maritime
-/// 0.46, continental 0.44, arid 0.45, grey 0.46, hazy 0.58: the linear mix over grey ground of 0.08 nearest the display
-/// mix at the old reach, along a horizontal ray toward and away from the sun, 100 m to 3 km, suns of 60 and 35
-/// degrees; the fit's best scale falls toward a low sun, which is the forward scattering). The aerosol is unchanged.
+/// The reaches of the clear climates, [`GREY_AIR`] and [`HAZY_AIR`] were set by eye through a mix on display colours,
+/// which veils dark ground much less than the linear `ground * transmittance + in-scatter` does. Each is that reach
+/// over the scale `scripts/air-fit.py` finds (clean 0.41, maritime 0.46, continental 0.44, arid 0.45, grey 0.46, hazy
+/// 0.58: the linear mix over grey ground of 0.08 nearest the display mix, along a horizontal ray toward and away from
+/// the sun, 100 m to 3 km, suns of 60 and 35 degrees; the fit's best scale falls toward a low sun, which is the forward
+/// scattering).
 const CLEAR_AIR: Air = Air { aerosol: 0.05, hue: Vec3::new(0.55, 0.64, 0.80), reach: 18.8, height: 0.15 };
 const MARITIME_AIR: Air = Air { aerosol: 0.06, hue: Vec3::new(0.60, 0.67, 0.79), reach: 13.0, height: 0.2 };
 const CONTINENTAL_AIR: Air = Air { aerosol: 0.06, hue: Vec3::new(0.58, 0.65, 0.78), reach: 14.8, height: 0.2 };
@@ -104,10 +101,9 @@ impl Climate {
         }
     }
 }
-/// Under an overcast sky: a cloud deck does not thicken the air under it (17.4 km reach, 43 km visibility: 8 km, 20 km, 2026-12-03 through the display mix; 15 km
-/// reach, 37 km, was above the measured range then), so the
-/// far land keeps its shape and darkness, blue-grey (Chevron's video, 2026-11-27: at 4.6 km the ridges 3 km off read
-/// near white once the haze reached the stage).
+/// Under an overcast sky: a cloud deck does not thicken the air under it (17.4 km reach, 43 km visibility), so the far
+/// land keeps its shape and darkness, blue-grey, as in a video of the Chevron stage (at a reach of 4.6 km ridges 3 km
+/// off read near white).
 const GREY_AIR: Air = Air { aerosol: 0.08, hue: Vec3::new(0.64, 0.69, 0.78), reach: 17.4, height: 0.2 };
 /// Under rain or snow (2.8 km reach: light rain's 7 km visibility over 2.5; the row's own fog replaces it under a fog row).
 const WET_AIR: Air = Air { aerosol: 0.1, hue: Vec3::new(0.68, 0.71, 0.76), reach: 2.8, height: 0.2 };
@@ -126,8 +122,8 @@ const SNOW_ALBEDO: f32 = 0.6;
 pub(crate) const SNOW_KEY: f32 = SNOW_ALBEDO / GROUND_ALBEDO;
 const WET_DARKENING: f32 = 0.65;
 /// The share of the sky's light the stage takes. With the sun out, half a stop of the photo fit's one-stop reduction.
-/// Under a closed deck by day all of it (user's call, 2026-12-23): the air scatters all of it too, so half on the ground
-/// showed the veil twice as strong. At night the fitted level.
+/// Under a closed deck by day all of it (user's call): the air scatters all of it too, so half on the ground shows the
+/// veil twice as strong. At night the fitted level.
 const AMBIENT_SHARE: f32 = std::f32::consts::FRAC_1_SQRT_2;
 const OVERCAST_AMBIENT_SHARE: f32 = 1.0;
 const NIGHT_AMBIENT_SHARE: f32 = 0.5;
@@ -277,8 +273,8 @@ fn moon_light(atmosphere: &Atmosphere) -> (Vec3, Vec3) {
 }
 
 /// The renderer's units per cd/m2 at night, and the most the day's pre-exposure reaches (`NIGHT_PRE_EXPOSURE` in
-/// `skylight.wgsl`): the moonlit night's earlier level (the open ground's white, `MOONLIGHT` times `NIGHT_ALBEDO` in
-/// `night.wgsl`, 0.004 linear, for a full moon's 0.25 lux).
+/// `skylight.wgsl`): it draws the open ground's white (`MOONLIGHT` times `NIGHT_ALBEDO` in `night.wgsl`) at 0.004
+/// linear under a full moon's 0.25 lux.
 pub(crate) const NIGHT_PRE_EXPOSURE: f32 = 0.004 * std::f32::consts::PI / 0.25;
 
 pub(crate) const LUMA: Vec3 = Vec3::new(0.2126, 0.7152, 0.0722);

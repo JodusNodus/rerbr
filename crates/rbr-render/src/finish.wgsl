@@ -1,17 +1,17 @@
 
 // A converted car's material's finish (ours, `car::cabin::finish_uniform`, `mode.finish`), the same in every view: DiRT
-// Rally's shaders as their disassembly reads (notes `renderer.md`). Inside, `interior.fx`, `interior_flock.fx`,
-// `interior_carbon.fx`; outside, `carpaint_metallic.fx` (its Shiny Metal; the paint keeps the clear coat),
-// `car_wheel.fx`, `car_light_pod.fx` (its reflection gated by the lit colour's brightness) and `car_matt.fx` (a
-// highlight alone). The reflection's strength is the specular texel (`gloss`) times the specular's gain, at most 1
-// (outside DiRT's `sat(2 * spec)`), times the Fresnel from `min` facing the eye to `max` at grazing along
-// `(1 - n.v)^power` (the interior's; the exterior shaders' sigmoid takes constants packed in a way not read); a carbon's
-// lacquer its `min` alone; a flock's times its fuzz (`finish_fuzz`). It mirrors the surroundings (`paint_surroundings`:
-// the cube drawn at the car, else the probes), white or in the material's colour, sharp (`FINISH_BLUR.x` of the cube's
-// levels) or soft (`.y`), over the lit texel in linear light; in the cabin only where it sees out of the windows
-// (`cabin_open`), the less of them the softer. The sun's highlight is the Phong lobe `pow(R.L, power)` at the same
-// strength in the Phong colour (in the cabin `CABIN_PHONG` of the sun, as DiRT halves its interior's diffuse sun), with
-// a flock's fuzz lit white and a carbon's fibres' highlight.
+// Rally's shaders as their disassembly reads. Inside, `interior.fx`, `interior_flock.fx`, `interior_carbon.fx`;
+// outside, `carpaint_metallic.fx` (its Shiny Metal; the paint keeps the clear coat), `car_wheel.fx`, `car_light_pod.fx`
+// (its reflection gated by the lit colour's brightness) and `car_matt.fx` (a highlight alone). The reflection's
+// strength is the specular texel (`gloss`) times the specular's gain, at most 1 (outside DiRT's `sat(2 * spec)`), times
+// the Fresnel from `min` facing the eye to `max` at grazing along `(1 - n.v)^power` (the interior's; the exterior
+// shaders' sigmoid takes constants packed in a way not read); a carbon's lacquer its `min` alone; a flock's times its
+// fuzz (`finish_fuzz`). It mirrors the surroundings (`paint_surroundings`: the cube drawn at the car, else the probes),
+// white or in the material's colour, sharp (`FINISH_BLUR.x` of the cube's levels) or soft (`.y`), over the lit texel in
+// linear light; in the cabin only where it sees out of the windows (`cabin_open`), the less of them the softer. The
+// sun's highlight is the Phong lobe `pow(R.L, power)` at the same strength in the Phong colour (in the cabin
+// `CABIN_PHONG` of the sun, as DiRT halves its interior's diffuse sun), with a flock's fuzz lit white and a carbon's
+// fibres' highlight.
 const FINISH_BLUR: vec2<f32> = vec2<f32>(0.5, 3.5);
 // The open share from which a cabin's face mirrors the outside and to which it does in full (`finish_mirror`).
 const CABIN_MIRRORED: vec2<f32> = vec2<f32>(0.2, 0.8);

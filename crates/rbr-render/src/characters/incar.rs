@@ -1,4 +1,4 @@
-//! The in-car driver and co-driver (ours, 2026-12-03): our two figures (`assets/crew/`, Microsoft Rocketbox bodies,
+//! The in-car driver and co-driver (ours): our two figures (`assets/crew/`, Microsoft Rocketbox bodies,
 //! MIT, with our race suits, helmets, HANS and pacenote book; `CREDITS.md`, built by `scripts/crew/build.sh`) in every
 //! car, with or without an install. They do what the 1.02 crew did, from the car's own data and the simulation:
 //!

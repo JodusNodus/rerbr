@@ -83,7 +83,7 @@ pub fn off_axis(left: f32, right: f32, bottom: f32, top: f32, near: f32) -> Mat4
 
 /// A world matrix as stored in `.sgc`: three rows of `[R | t]`. The rotation and the translation act on
 /// column vectors, so the matrix takes node positions to the car's frame. (The loader stores the same
-/// numbers transposed, rbr-recomp `notes/formats/sgc.md`, section 4.)
+/// numbers transposed, `rbr-recomp/notes/formats/sgc.md`, section 4.)
 pub fn affine(rows: [[f32; 4]; 3]) -> Mat4 {
     Mat4::from_cols(
         Vec4::new(rows[0][0], rows[1][0], rows[2][0], 0.0),
@@ -131,7 +131,7 @@ pub fn physics_pose_to_stage(position: Vec3, orientation: Quat) -> (Vec3, Quat) 
 /// (3, 4-6), a scale (7-9) and a second angle and axis (10, 11-13); each rotation is the quaternion
 /// `axis * sin(angle / 2), cos(angle / 2)`. On column vectors `L = T * R1 * R2 * S * R2^-1` (the loader's row-vector
 /// `R2^-1 * S * R2 * R1 * T`). On the body the block is the identity; the wheels turn by pi about y and the doors
-/// undo their node's rotation (rbr-recomp `notes/formats/sgc.md`, section 5.2).
+/// undo their node's rotation (`rbr-recomp/notes/formats/sgc.md`, section 5.2).
 pub fn part_to_car(world: [[f32; 4]; 3], words: [f32; 14]) -> Mat4 {
     let rotation = |angle: f32, axis: [f32; 3]| {
         let (sin, cos) = (angle * 0.5).sin_cos();
@@ -146,12 +146,12 @@ pub fn part_to_car(world: [[f32; 4]; 3], words: [f32; 14]) -> Mat4 {
 /// `HingeDefaultAngle` of the side doors in every retail car's `common.lsp` (radians).
 pub const HINGE_DEFAULT_ANGLE: f32 = 0.01;
 
-/// A door panel hung open by the hinge angle: its placement ([`part_to_car`]) turned about the exterior door's
-/// hinge point `hinge` (its node translation) by the angle over the rest angle, about the car's up axis, mirrored
-/// for the right door (`side` +1 for the left door and -1 for the right, as in [`hinged_panel_to_car`]). At the rest
-/// angle this is the identity. The physics turns the door about the same axis by the hinge angle
-/// (`rbr_physics::entities::store::HingeStore::hinge_angle`): the lab in `notes/renderer.md` "Damage visuals"
-/// turns a right door by +(angle - rest) about model up, matching the body's world rotation.
+/// A door panel hung open by the hinge angle: its placement ([`part_to_car`]) turned about the exterior door's hinge
+/// point `hinge` (its node translation) by the angle over the rest angle, about the car's up axis, mirrored for the
+/// right door (`side` +1 for the left door and -1 for the right, as in [`hinged_panel_to_car`]). At the rest angle this
+/// is the identity. The physics turns the door about the same axis by the hinge angle
+/// (`rbr_physics::entities::store::HingeStore::hinge_angle`): a right door turns by +(angle - rest) about the model's
+/// up, as the body turns in the world.
 pub fn door_swing(hinge: [f32; 3], side: f32, angle: f32) -> Mat4 {
     let hinge = Vec3::from(hinge);
     Mat4::from_translation(hinge)

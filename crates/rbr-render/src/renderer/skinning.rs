@@ -1,8 +1,8 @@
-//! Meshes skinned on the GPU (ours): the in-car crew ([`crate::characters::incar`]). Their rest vertices are given
-//! once ([`Renderer::set_skin`]); each frame they move, their bones' matrices ([`Renderer::skin`]), and before the
-//! frame's first view a compute pass (`skinning.wgsl`) skins them into their own vertices in the shared vertex buffer,
-//! keeping where they were drawn last for the motion's previous positions. Skinned on the CPU and given each frame
-//! they took the main thread half a millisecond, two at times.
+//! Meshes skinned on the GPU (ours): the in-car crew ([`crate::characters::incar`]). Their rest vertices are given once
+//! ([`Renderer::set_skin`]); each frame they move, their bones' matrices ([`Renderer::skin`]), and before the frame's
+//! first view a compute pass (`skinning.wgsl`) skins them into their own vertices in the shared vertex buffer, keeping
+//! where they were drawn last for the motion's previous positions. Skinned on the CPU and given each frame they take
+//! the main thread half a millisecond, two at times.
 
 use super::frame::{mark, span};
 use super::meshes::{GpuMesh, MeshBuffers};

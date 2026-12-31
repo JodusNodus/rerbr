@@ -19,7 +19,7 @@ use rbr_math::math::smoothstep;
 use std::cell::RefCell;
 use std::sync::OnceLock;
 
-/// The ground's albedo: the notes' surveyed road and dirt range (`notes/renderer.md` "Time of day and night").
+/// The ground's albedo: within the roads' and dirt's range on the installed stages (`examples/albedo_survey.rs`).
 pub(crate) const ALBEDO: f32 = 0.15;
 /// What a wet road keeps of its albedo (`WET_DARKEN` in `shader.wgsl`).
 const WET_DARKEN: f32 = 0.7;

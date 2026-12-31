@@ -98,7 +98,8 @@ fn untone(c: vec3<f32>) -> vec3<f32> {
 fn load_scene(pixel: vec2<i32>) -> vec3<f32> {
     let last = vec2<i32>(textureDimensions(scene)) - 1;
     // The float target holds what the passes wrote, NaN and infinity included: kept to 0..64, by its strongest channel,
-    // so a lamp drawn at its luminance (`LIGHT_CAP`) keeps its hue (held channel by channel, every lamp came out white).
+    // so a lamp drawn at its luminance (`LIGHT_CAP`) keeps its hue (held channel by channel, every lamp comes out
+    // white).
     let read = textureLoad(scene, clamp(pixel, vec2<i32>(0), last), 0).rgb;
     let c = clamp(select(read, vec3<f32>(0.0), read != read), vec3<f32>(0.0), vec3<f32>(65504.0));
     return c * min(1.0, 64.0 / max(max(c.r, max(c.g, c.b)), 1e-6));

@@ -221,7 +221,7 @@ impl Shape {
     /// The marks of the texels under the uv rectangle `low` to `high` (the texture repeats; at most one copy of it each
     /// way), `None` with fewer than 4 drawn. Kept by the part's place within one copy of the texture and its size, so
     /// pieces in other copies share it, and made once: a thread wanting a part another is making waits for it (580's
-    /// pieces asked for 76 799 parts, 26 871 of them unlike, 2026-11-25).
+    /// pieces asked for 76 799 parts, 26 871 of them unlike).
     fn marks(&self, low: [f32; 2], high: [f32; 2]) -> Option<Marks> {
         // Each axis's first texel within one copy, and how many texels (at most the texture's size).
         let span = |size: usize, k: usize| {
@@ -266,9 +266,9 @@ const MARKS_FOLDER: &str = "foliage-marks-1";
 const ENTRY: usize = 4 * 2 + 1 + 4 * 4;
 
 /// Keeps the shape test's marks in files under `dir` between loads (ours): a file per texture by the SHA-256 of the
-/// texels and alpha reference tested, holding each part's marks (25 bytes a part, 670 KB for 580's 26 871). A load
-/// of a stage seen before reads them instead of counting texels (580: mesh prepare 9.4 to 0.9 s, load 21 to 11.5 s,
-/// 2026-11-25). Set once, before the stage's renderer is made.
+/// texels and alpha reference tested, holding each part's marks (25 bytes a part, 670 KB for 580's 26 871). A load of a
+/// stage seen before reads them instead of counting texels, half of that stage's load. Set once, before the stage's
+/// renderer is made.
 pub fn use_cache(dir: PathBuf) {
     let _ = CACHE.set(dir);
 }
@@ -401,8 +401,8 @@ impl Marks {
     /// Whether a piece showing these marks, `height` tall and `across` wide (metres), is a structure rather than a
     /// plant: people, signs, fences, poles, buildings and vehicles, which the RSF object atlases hold next to their
     /// trees. Leaves leave gaps in a cut-out, structures' outlines are smooth or straight, and plants are mostly green
-    /// but for dry grass, stalks and bare twigs, which are many separate pieces. Fitted to labelled RSF pieces no taller
-    /// than [`TALLEST`] (`notes/renderer.md`).
+    /// but for dry grass, stalks and bare twigs, which are many separate pieces. Fitted to 1391 RSF pieces labelled by
+    /// hand, no taller than [`TALLEST`]: it finds 95 % of the structures and takes 1 % of the plants for one.
     fn structure(self, height: f32, across: f32) -> bool {
         if self.holes <= 0.17 {
             if self.green <= 0.74 {

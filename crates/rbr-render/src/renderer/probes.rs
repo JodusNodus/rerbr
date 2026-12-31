@@ -85,8 +85,8 @@ impl Probes {
     }
 
     /// `probe_cells` in `shader.wgsl` at `at`: the four surrounding cells' probes of `at`'s level and, in `x` and `y`,
-    /// the blend between them. Taken once a frame at the car (`FrameUniform::car_probes`): each of the car's pixels
-    /// looked it up, a loop over the cells' passes, 0.7 of the cockpit's 3.1 ms lit pass on a slow GPU.
+    /// the blend between them. Taken once a frame at the car (`FrameUniform::car_probes`): a loop over the cells'
+    /// passes, too much for each of the car's pixels.
     pub(super) fn cells(&self, at: Vec3) -> ([i32; 4], [f32; 4]) {
         self.grid.cells_at(&self.points, at)
     }

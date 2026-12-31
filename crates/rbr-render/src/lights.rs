@@ -1,15 +1,15 @@
 //! The car's lights: which lamps are lit, the car parts that show each state, and where each lamp sits.
 //!
-//! The game's rules are in `notes/renderer.md` "Lights". `NPhysics::CCarLightSystem` switches the lamps by kind: the front and
-//! tail lights are on, the brake lights follow the brake pedal (above [`BRAKE_ON`]) and the reverse lights the gear.
-//! `CHH_Car::RenderLights` draws an additive sprite at each lamp with a `Light` section in `<car>_settings.ini`.
-//! In live play the lamps are the game's own ([`Lamps`], the standalone's PEV1 lights event): each kind's switch (the
-//! VCU sets the brake lights from the pedal that brakes, swapped pedals included, and the reverse lights from the
-//! gear), the master word the engine's electrical damage clears, and each lamp's works and glass flags, which the
-//! damage handler clears when a lamp is hit. `lightglass_*` parts show while their lamp's glass is whole. A recorded
-//! drive has none of that: its brake lights follow the recorded brake word (the pedal swap unknown) and its reverse
-//! lights stay off (the recordings hold no gear). Ours: no sprite is drawn (user, 2026-10-31); every lit lamp's part
-//! glows, and the records place the lamps' light on the stage ([`lamp`]).
+//! The game's rules are in `notes/renderer.md` "Lights". `NPhysics::CCarLightSystem` switches the lamps by kind: the
+//! front and tail lights are on, the brake lights follow the brake pedal (above [`BRAKE_ON`]) and the reverse lights
+//! the gear. `CHH_Car::RenderLights` draws an additive sprite at each lamp with a `Light` section in
+//! `<car>_settings.ini`. In live play the lamps are the game's own ([`Lamps`], the standalone's PEV1 lights event):
+//! each kind's switch (the VCU sets the brake lights from the pedal that brakes, swapped pedals included, and the
+//! reverse lights from the gear), the master word the engine's electrical damage clears, and each lamp's works and
+//! glass flags, which the damage handler clears when a lamp is hit. `lightglass_*` parts show while their lamp's glass
+//! is whole. A recorded drive has none of that: its brake lights follow the recorded brake word (the pedal swap
+//! unknown) and its reverse lights stay off (the recordings hold no gear). Ours: no sprite is drawn (user's call);
+//! every lit lamp's part glows, and the records place the lamps' light on the stage ([`lamp`]).
 
 use crate::skylight::LUMA;
 use glam::Vec3;
@@ -18,7 +18,7 @@ use rbr_formats::ini::Section;
 
 /// The brake pedal value above which the brake lights are on (`CCarLightSystem`: the value sent to the drive's brake).
 pub const BRAKE_ON: f32 = 0.1;
-/// The tail and brake lamps' colour: their records' (255, 0, 0 in 351 of the installed cars' 409, 2026-10-31).
+/// The tail and brake lamps' colour: their records' (255, 0, 0 in 351 of the installed cars' 409).
 const LAMP_RED: [f32; 3] = [1.0, 0.0, 0.0];
 
 /// A lamp kind, numbered as `CCarLightSystem` numbers them. `<car>_settings.ini`'s `Id` is `number * 4 + lamp`.
@@ -209,10 +209,10 @@ pub struct Switch {
 impl Switch {
     /// The switch of `part`, one of the car's `parts`, when it is a lamp's: by its switch box, or else by its name.
     /// Ours: many RSF cars switch their lamps' lit parts on the `light` or `brake` box, or with `Predicate = NotUsed`,
-    /// so the game never draws them (the tail lamps of 43 installed cars, the headlamps of 42, 2026-10-31). A lamp's
-    /// lit part, `e_light_lf_lit`, `e_light_lb_lit` and so on, that the game never draws follows its lamp, and so does
-    /// its unlit pair `e_light_lb` when that one's box does not switch it. A lit part the game always draws stays (the
-    /// GC8's `e_light_lb_lit` is its reverse lamp's reflector, which glowed white).
+    /// so the game never draws them (the tail lamps of 43 installed cars, the headlamps of 42). A lamp's lit part,
+    /// `e_light_lf_lit`, `e_light_lb_lit` and so on, that the game never draws follows its lamp, and so does its unlit
+    /// pair `e_light_lb` when that one's box does not switch it. A lit part the game always draws stays (the GC8's
+    /// `e_light_lb_lit` is its reverse lamp's reflector, which would glow white).
     pub fn of_part(part: &Section, parts: &[Section]) -> Option<Switch> {
         Switch::of_box(part).or_else(|| {
             let named = Switch::of_name(&part.name)?;
@@ -296,9 +296,9 @@ impl Switch {
     /// luminance on the lamp's axis, cd/m2: the kind's intensity ([`CANDELA`]) over the part's `area` seen along the
     /// axis (m2, [`projected_area`], held within [`LIT_AREA`]), so that the part shines as its cast light. The
     /// luminance is negative for a headlight's (`lamp_shown` takes a beam's pattern for it, a rear lamp's for the
-    /// others). The rear lamps' textures are no guide: the GC8's brake parts are white reflectors, and the pale red
-    /// lit textures of the Escort Mk II, Fiesta Rally3, 306 Maxi, 911 SC RS, Impreza N14 and Celica ST185 shone white
-    /// at the lamps' luminance (2026-11-19).
+    /// others). The rear lamps' textures are no guide: the GC8's brake parts are white reflectors, and the pale red lit
+    /// textures of the Escort Mk II, Fiesta Rally3, 306 Maxi, 911 SC RS, Impreza N14 and Celica ST185 shine white at
+    /// the lamps' luminance.
     pub fn glow(&self, area: f32) -> [f32; 4] {
         let [r, g, b] = match self.kind {
             Kind::Tail | Kind::Brake => LAMP_RED,
@@ -347,8 +347,8 @@ const LENS_REACH: f32 = 0.15;
 /// The lamps of `points` that can light but that no switched lit part of their kind comes near (`lit_parts`: the kind
 /// and vertices, in the points' space, of each such part of at least [`SHOWN_AREA`]). The game shows them by their
 /// flare alone, which we do not draw: a pod or tail lamp with no lit mesh (21 of 50 cars' pods and ramps, the Alpine
-/// A110's and Delta HF 4WD's tails, 2026-11-19), a lit sliver (the Yaris Rally2's tails), a lit strip inside a housing
-/// the game always draws (the Fiesta Rally2's tails). Their lenses glow instead ([`lens_of`]).
+/// A110's and Delta HF 4WD's tails), a lit sliver (the Yaris Rally2's tails), a lit strip inside a housing the game
+/// always draws (the Fiesta Rally2's tails). Their lenses glow instead ([`lens_of`]).
 pub fn bare<'a>(points: &'a [LampPoint], lit_parts: &[(Kind, &[Vec3])]) -> Vec<&'a LampPoint> {
     let shown = |point: &LampPoint| {
         lit_parts.iter().any(|(kind, vertices)| {
@@ -488,8 +488,8 @@ pub fn lamp_points(settings: &[Section], parts: &[Section], beam: [f32; 3]) -> V
 
 /// Whether `point` is a tail record's lamp facing forward (the model's -z). Modders give always-on lamps the tail's
 /// `Id`, as the game keeps that kind on and shows it by its flare: the Escort Cosworth's headlamps (255, 255, 100) and
-/// pods, the 306 Maxi's pods, the C2 S1600's headlamps again (2026-11-19). As tail lamps they lit nothing ahead, at
-/// 8 cd, and glowed red.
+/// pods, the 306 Maxi's pods, the C2 S1600's headlamps again. As tail lamps they would light nothing ahead, at 8 cd,
+/// and glow red.
 fn forward_tail(point: &LampPoint) -> bool {
     point.light.kind == Kind::Tail && point.normal.normalize_or_zero().z < -0.5
 }

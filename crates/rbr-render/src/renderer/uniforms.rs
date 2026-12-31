@@ -426,7 +426,7 @@ impl Renderer {
         let cloud_height = if cloud_volume { super::cloud_volume::shadow_height(a) } else { 0.0 };
         let dirt = self.car_dirt.look(self.wetness);
         let drizzle = self.wetness == 0.5 && self.effects.rain() == crate::atmosphere::Rain::Light.intensity();
-        // Once: a pass over every mesh's draws (0.035 ms on 580), which the frames took six times.
+        // Once: a pass over every mesh's draws, whose result the frame takes six times.
         let car_bounds = self.car_bounds();
         let (street_light, street) = self.street_lamps(eye, MAX_STREET);
         let parts = self.parts.matrices();

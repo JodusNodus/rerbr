@@ -20,15 +20,16 @@ const BELOW: f32 = 15.0;
 /// How far one sees through the mist at its base (cover 95%: optical depth 3), as a share of `FogEnd`, and how fast it
 /// thins with height (the scale height), metres, for each weather word of the section's name (ours). The weather's fog
 /// sees its visibility (`Atmosphere::visibility`); the shares read an author's `FogEnd` as a visibility. Under fog the
-/// mist is the whole fog (`fogged` in `shader.wgsl`), the sky included, so the land fades into it with no edge: a fog lying
-/// in the valleys that the ridges rise out of, a thicker cloud base, and rain and snow falling through all the air. The
-/// fog sections see half and three quarters as far, as thick next to the road as the linear fog with a mist over it was.
+/// mist is the whole fog (`fogged` in `shader.wgsl`), the sky included, so the land fades into it with no edge: a fog
+/// lying in the valleys that the ridges rise out of, a thicker cloud base, and rain and snow falling through all the
+/// air. The fog sections see half and three quarters as far, so the fog next to the road is as thick as the linear fog
+/// with a mist over it.
 const HEAVY_FOG: (f32, f32) = (0.5, 150.0);
 const LIGHT_FOG: (f32, f32) = (0.75, 250.0);
 const PRECIPITATION: (f32, f32) = (1.0, 600.0);
 /// Clear sections: dawn and dusk mist hugging the valleys, none by day (the day's haze is the clear air's,
-/// `skylight::Air`). The visibility is the eye-set one over the display mix divided by the scale that brings the
-/// linear mix to it (0.53: 900 m before; `scripts/air-fit.py`).
+/// `skylight::Air`). The visibility is 900 m, set by eye over a mix of display colours, divided by 0.53, the scale that
+/// brings the linear mix to it (`scripts/air-fit.py`).
 const MIST: (f32, f32) = (1700.0, 22.0);
 /// The scale height the mist rises to as it burns off, metres.
 const MIST_RISEN: f32 = 60.0;

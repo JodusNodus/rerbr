@@ -161,8 +161,7 @@ impl ParticleTarget {
         if !mist && billboards.is_none() {
             return false;
         }
-        // Over the whole frame: the billboards are the GPU's, so the CPU does not know the pixels they cover (only
-        // those were reduced, drawn and laid before; the whole frame cost no measurable time more at 4K, 2026-12-02).
+        // Over the whole frame: the billboards are the GPU's, so the CPU does not know the pixels they cover.
         if !mist_laid {
             effects.write_reduced(queue, self.half());
             self.reduce_depth(encoder);

@@ -166,8 +166,8 @@ fn fs_rain(v: Out) -> @location(0) vec4<f32> {
 // metres across) so that the veil is never even. It takes the fog's colour, greyer under the light. The lamps light it
 // within `MIST_LAMP_SPAN` metres of the eye (their light where the ray is that far, or at the scene if nearer), over the
 // mist's cover of that span alone: their light falls off with the square of the distance, so the air about the car
-// holds nearly all of what the mist scatters back. Over the whole ray's cover, a far hill seen through a beam took the
-// mist of hundreds of metres lit as at 25 m, a flat grey slab cut out by the hill's outline (night Luceram 131 cockpit).
+// holds nearly all of what the mist scatters back. Over the whole ray's cover, a far hill seen through a beam would
+// take the mist of hundreds of metres lit as at 25 m, a flat grey slab cut out by the hill's outline.
 const MIST_DENSITY: f32 = 0.003;
 const MIST_LAMP_SPAN: f32 = 25.0;
 const MIST_COVER: f32 = 0.5;
