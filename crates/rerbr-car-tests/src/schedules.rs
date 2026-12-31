@@ -3,7 +3,7 @@
 //! [`crate::manoeuvre::Pad`]'s; this module runs them and adds the standing-start, braking, coast
 //! and rest schedules the closeness tests measure, in the shapes `harness/car_pace.py`,
 //! `brake_test.py` and `coast_test.py` drive (full throttle and the race shift points; braked
-//! declutched at the full pedal, or threshold at a slip target; coasted declutched).
+//! declutched at the full pedal, or threshold at a slip target; coasted out of gear).
 //!
 //! Pedals are quantized to the payload's 1/255 steps (`(x·255).round()/255`), as the autopilot's
 //! quantized payloads carry them; the pad's steering stays the exact float. The noise floor's
