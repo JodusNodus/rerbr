@@ -413,6 +413,10 @@ a vertex and weighs it by the sky and sun of the moment.
 - The lamps' bounce in the cabin is taken 40 times (`CABIN_LAMP_LIGHT`). That is not energy-honest: the honest value is
   invisible.
 - BC7 textures must be decoded for the bake, or their albedo counts as white.
+- Tried against flat dark plastics and dropped: a normal from the texel's brightness (nothing at a slope of 3, wet
+  blotches at 8), a grain bump (not seen under TAA), a reflection on the dials' glass (a grey veil), an albedo floor
+  (the i20's flocked dash loses its texture), the near occlusion at twice its weight (recessed faces black), and the
+  original textures in place of the upscaled ones (grainier, no less flat).
 - `--debug-view cabin-light`, `cabin-albedo` and the other `cabin-*` views show the terms.
 
 ## Lights
