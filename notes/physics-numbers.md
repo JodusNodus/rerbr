@@ -42,7 +42,7 @@ inside a formula or as a fallback where it is used, which the script does not re
 | Guess | 18 | 75 | 57 | 1 | 1 | 49 | 1 | 0 | 202 |
 | Set to match | 14 | 1 | 2 | 1 | 0 | 0 | 1 | 1 | 20 |
 | Inferred | 2 | 3 | 21 | 0 | 0 | 1 | 1 | 0 | 28 |
-| Source | 67 | 37 | 25 | 5 | 0 | 3 | 2 | 0 | 139 |
+| Source | 69 | 37 | 25 | 5 | 0 | 3 | 2 | 0 | 141 |
 | The game's | 2 | 13 | 2 | 0 | 15 | 0 | 0 | 0 | 32 |
 | Setting | 9 | 30 | 19 | 38 | 0 | 14 | 2 | 3 | 115 |
 
@@ -276,7 +276,7 @@ inside a formula or as a fallback where it is used, which the script does not re
 | `TREAD_NEW` | 8.0e-3 | Groove depth of a new tyre, 8 mm | source | ADAC's 2026 | brush.rs |
 | `ROAD_TEXTURE` | 0.7e-3 | Mean profile depth of the road's macrotexture, 0.7 mm, which drains with the grooves and keeps a lifted … | source | LCA 2017 | brush.rs |
 | `V_TOTAL` | 24.98 | Total hydroplaning speed, m/s | source | NASA TN D-2056 | brush.rs |
-| `DRAIN_SPEED` | 6.3 | Drainage speed of the tread, m/s | set to match | Williams & Evans, ASTM STP 793, 1983; SWOV R-73-08, 1973; TRR 621 | brush.rs |
+| `DRAIN_SPEED` | 6.3 | Drainage speed of the tread, m/s | set to match | Williams & Evans, ASTM STP 793, 1983; SWOV R-73-08, 1973; TRR 621; autobild-contidrom-sportscars; continental-2021-test-report | brush.rs |
 | `FILM_EXP` | 0.43 | The onset's film exponent | source | Ketabdari et al., PLOS ONE 2022 | brush.rs |
 | `LIFT_AT` | 2.2 | Speed over v_on at which a patch on a road without texture is wholly lifted, unless `V_TOTAL` is higher | set to match |  | brush.rs |
 | `TEXTURE_LIFT` | 50.0 | The road texture's share of the speed of whole lift, m/s, at a texture and film of 0.7 mm, ∝ texture and … | set to match |  | brush.rs |
@@ -303,17 +303,17 @@ inside a formula or as a fallback where it is used, which the script does not re
 | `ROLLING_LOSS` | 0.02 | The rolling radius a tyre loses with all its air | source | IOP Conf. Ser. 252, 2017 | flat.rs |
 | `PINCH_ENERGY` | 220.0 | The crushed layer's energy at which the wall is cut, J | source | DOT 139 | flat.rs |
 | `GRAVEL_DEPTH_LEVEL`, `DIRT_DEPTH_LEVEL`, `SNOW_DEPTH_LEVEL` | [(0.015, 1.0), (0.030, 0.96)]; [(0.009, 1.0), (0.020, … | The factor on a ground's grip at its loose layer's depth, linear between the two depths and held past them | decision |  | grip.rs |
-| `GRAVEL_DAMP_LEVEL` | 1.0 / 0.925 | Gravel's level at damp over NGP's | decision | Moyer 1933; González 2015 | grip.rs |
-| `HEAP_DEPTH` | 0.05 | The loose layer's depth, m, that heaps up whole ahead of a locked wheel | nothing |  | grip.rs |
+| `GRAVEL_DAMP_LEVEL` | 1.0 / 0.925 | Gravel's level at damp over NGP's | decision | Moyer 1933; González 2015; buck-coutermarsh-shoop-2010 | grip.rs |
+| `HEAP_DEPTH` | 0.05 | The loose layer's depth, m, that heaps up whole ahead of a locked wheel | source | DOT HS 808; Finland 2021 | grip.rs |
 | `GRAVEL_ALPHA0_DEG` | 6.3 | Gravel's shear law reaches 1 - 1/e of the friction at this slip angle on dry deep gravel, degrees | source | TR-10-11 p. 11 | loose.rs |
 | `GRAVEL_WET_ALPHA0_DEG` | 9.7 | The same on wet gravel | source | SAE 2010-01-0374 | loose.rs |
 | `GRAVEL_DEPTH_ALPHA0_DEG` | [(0.009, 3.4), (0.0175, 4.8), (0.025, GRAVEL_ALPHA0_DEG)] | Dry gravel's α0, degrees, at NGP's loose layer depths, m | set to match | Gee-Clough & Sommer 1981; El-Razaz 1988; Metz 1993; Hindiyeh 2013 | loose.rs |
-| `SNOW_HELD_LEVEL` | 0.40 | The share of snow's level the snow held in the tread carries | source | Baliga & Hiregoudar, Chalmers MSc 2018; Albinsson et al., AVEC'16, Fig. 7; Hjort et al., AVEC'24, Fig. 2b; Coupe WRC 2020 | loose.rs |
+| `SNOW_HELD_LEVEL` | 0.40 | The share of snow's level the snow held in the tread carries | source | Baliga & Hiregoudar, Chalmers MSc 2018; Albinsson et al., AVEC'16, Fig. 7; Hjort et al., AVEC'24, Fig. 2b; Arctic 2021; Sweden 2018 | loose.rs |
 | `SNOW_HELD_STIFFNESS` | 0.14 | The held snow's share of the longitudinal slip stiffness | source | Baliga & Hiregoudar 2018 | loose.rs |
 | `PFZ1` | 0.88241 | MF 6.1 example, `VERTICAL_STIFFNESS`'s pressure term | source | MF 6.1; Yoon & Kim 2021 | pressure.rs |
-| `PPY1`, `PPY2` | 0.34039; 1.1056 | MF 6.1 example, the cornering stiffness against pressure and the pressure's share in the load that sets its … | source | MF 6.1 | pressure.rs |
+| `PPY1`, `PPY2` | 0.34039; 1.1056 | MF 6.1 example, the cornering stiffness against pressure and the pressure's share in the load that sets its … | source | MF 6.1; arXiv 2305.18422 | pressure.rs |
 | `PKY2`, `PKY4` | 3.313; 2.7364 | MF 6.1 example, the load shape of the cornering stiffness, which `PPY2` bends | source | MF 6.1 | pressure.rs |
-| `LOAD_OVER_SET_LOAD` | 0.5 / 0.69 | The brush's `fz0` over the set's `Fz0`, so the load the cornering stiffness's pressure term is read at | nothing |  | pressure.rs |
+| `LOAD_OVER_SET_LOAD` | 0.5 / 0.69 | The brush's `fz0` over the MF 6.1 example's `Fz0`, so the load the cornering stiffness's pressure term is … | source | MF 6.1 | pressure.rs |
 | `PPX1`, `PPX2` | -0.8733; 0.7035 | MF 6.1 example, the longitudinal slip stiffness against pressure, linear and quadratic | source | MF 6.1 | pressure.rs |
 | `PCFY3` | 0.69715 | MF 6.1 example, the lateral carcass stiffness against pressure | source | MF 6.1 | pressure.rs |
 | `QSY8` | -0.4 | MF 6.1 example, the rolling resistance against pressure, `(p / p0)^QSY8` | source | MF 6.1 | pressure.rs |
@@ -326,12 +326,12 @@ inside a formula or as a fallback where it is used, which the script does not re
 | `RUBBER_DENSITY` | 1052.0 | The tread rubber's density, kg/m³ | source | Polymers 15 2023 | tread.rs |
 | `TREAD_SPECIFIC_HEAT`, `CARCASS_SPECIFIC_HEAT` | 2400.0; 1600.0 | The tread's specific heat, J/(kg·K), and the carcass's | source | VSD 2022, Table 2 | tread.rs |
 | `GROOVE_SHARE` | 0.17 | The share of the tread band's area the grooves take, from the tread rule of the FIA 2006 | source | FIA 2006; pirelli-citroen-racing-trophy-2011; ep4605249b1-michelin-rally-block | tread.rs |
-| `BAND_DENSITY`, `SIDEWALL_DENSITY` | 20.2; 5.9 | The areal densities of a tyre's tread band and sidewall, kg/m² | source | Gent & Walter, ch. 10 | tread.rs |
+| `BAND_DENSITY`, `SIDEWALL_DENSITY` | 20.2; 5.9 | The areal densities of a tyre's tread band and sidewall, kg/m² | source | Gent & Walter, ch. 10; michelin-recommendations-2018-03; versenyabroncs-hankook-rally-weights; dmack-2011-wrc-technical-information | tread.rs |
 | `ROAD_CONDUCTION` | 12_000.0 | The road's conduction coefficient over the patch, W/(m²·K) | source | VSD 2022, Table 2 | tread.rs |
 | `ROAD_SHARE` | 0.55 | The share of the patch that conducts to the road | source | VSD 2022, Table 2, eq. 14 | tread.rs |
 | `TREAD_CARCASS_CONDUCTION` | 218.1 | The conductance between the tread and the carcass per tread area, W/(m²·K) | source | west-e-thesis-2020 | tread.rs |
 | `RIM_SHARE` | 0.4 | The share of the brake disc's radiation that reaches the rim and through it the tyre's carcass and gas | set to match | Stefanelli et al., Vehicles 6 2024; pirelli-ra-asphalt-pdf | tread.rs |
-| `WET_COOLING` | 0.8 | A wet road's extra cooling of the tread over a dry one, per unit wetness, on both the road's conduction and … | set to match | Ejsmont et al. 2015 | tread.rs |
+| `WET_COOLING` | 0.8 | A wet road's extra cooling of the tread over a dry one, per unit wetness, on both the road's conduction and … | set to match | Ejsmont et al. 2015; ejsmont-2015-road-wetness-rolling-resistance | tread.rs |
 | `ROLLING_SPEED` | [5.184e-7, 0.0, 5.184e-7, 0.0, 0.0, 5.184e-7, 0.0] | The speed term of the rolling resistance per material class, per² | source | SAE J2452; Ground Vehicles, eq. 1.1 | wheel.rs |
 | `ROLLING_OVER_FREE` | 3.05 / std::f64::consts::PI | The radius a tyre rolls on over its unloaded one where its type states none | source | Standards Manual 2005 | wheel.rs |
 | `DENSITY` | 1300.0 | kg/m³, NGP's gravel material 17 | the game's |  | wheel.rs |

@@ -109,22 +109,22 @@ A reading outside its range is bold.
 | a 1993 2.0 turbo engine: kPa in the manifold idling; pulling nothing at 2500 rpm | 25.3; 19.14 | 22.3 to 50; 18.5 to 27.2 | proxy: road engines: EPA's maps; tuners' idles (engine-model.md) |
 | a 1993 2.0 turbo engine: share of the fuel's energy on the pistons at 4000 rpm | 0.3815 | 0.32 to 0.4 | proxy: road engines: EPA's maps; the fuel-air cycle at most: Heywood fig 5-9 (engine-model.md) |
 | a 1993 2.0 turbo engine: torque at 2500 rpm with 50 kPa in the manifold over 100 kPa's | 0.3888 | 0.27 to 0.42 | proxy: two road turbos: EPA's maps (engine-model.md) |
-| rally-tarmac-dry: braking at slip 0.02; 0.05; 0.1; 0.3 | **0.5905**; 1.142; 1.39; 1.291 | 0.6 to 0.95; 0.92 to 1.3; ?; ? | inferred: crews' braking g by slip, WRC Germany 2019, Spain 2021 and 2022; a GT86 on semi-slicks (tyre-evidence.md, data-hunt.md) |
-| rally-gravel-hard: braking at slip 0.02; 0.05; 0.1; 0.3 | 0.2879; 0.548; 0.7327; 0.8048 | ?; 0.31 to 0.57; 0.44 to 0.75; 0.64 to 0.9 | inferred: crews' median braking g by slip, five gravel rallies of the WRC 2022-23, 0.04 either way for the channels' delay (tyre-evidence.md) |
+| rally-tarmac-dry: braking at slip 0.02; 0.05; 0.1; 0.3 | **0.5905**; 1.142; 1.39; 1.291 | 0.6 to 0.95; 0.92 to 1.3; ?; ? | inferred: crews' braking g by slip; WRC Germany 2019 and Spain 2021-22: harness/rally_wot.py slip; a GT86 on semi-slicks: libxrk-toyota-86-fuji-2025 |
+| rally-gravel-hard: braking at slip 0.02; 0.05; 0.1; 0.3 | 0.2879; 0.548; 0.7327; 0.8048 | ?; 0.31 to 0.57; 0.44 to 0.75; 0.64 to 0.9 | inferred: crews' median braking g by slip; five gravel rallies of the WRC 2022-23; 0.04 either way for the channels' delay: ~/rerbr-dev/hunt-analysis/scripts/brake_slip.py |
 
 **Set from**
 
 | Outcome | Ours | Real | Evidence |
 | --- | --- | --- | --- |
-| a dry tarmac tyre at 30 deg over its side peak | 0.827 | 0.73 to 0.9 | proxy: fitted road tyres' full slide; a road racing tyre; Croft-White, Cranfield 2006, figs 4.29-4.30 |
-| a dry tarmac tyre at 15 deg over its side peak | 0.9284 | 0.89 to 0.99 | proxy: a racing slick at 14 deg: Richardson, Chalmers 2017; a GT86's track tyres at 13-20 deg (gt86-replay.md); a shaved road radial falls further |
-| a dry tarmac tyre's side grip in the wet over the dry | 0.752 | 0.73 to 0.77 | proxy: a GT86's track tyres in its own logs (gt86-replay.md) |
-| a dry tarmac tyre's side grip at 1 kN over 4 kN | 1.127 | 1.06 to 1.14 | proxy: four published road sets (gt86-replay.md) |
+| a dry tarmac tyre at 30 deg over its side peak | 0.827 | 0.73 to 0.9 | proxy: road Magic Formula sets 0.73-0.83; locked road tyres 0.73-0.82 (TRL PPR496); Croft-White; Cranfield 2006; figs 4.29-4.30; WRC Spain 2021: harness/rally_wot.py sideslip |
+| a dry tarmac tyre at 15 deg over its side peak | 0.9284 | 0.89 to 0.99 | proxy: a racing slick at 14 deg: Richardson; Chalmers 2017; a GT86's track tyres at 13-20 deg: m3rlin45-gt86-track-logs-2025-26; a shaved road radial falls further: SAE 2006-01-0559 |
+| a dry tarmac tyre's side grip in the wet over the dry | 0.752 | 0.73 to 0.77 | proxy: a GT86's track tyres in its own logs: m3rlin45-gt86-track-logs-2025-26 |
+| a dry tarmac tyre's side grip at 1 kN over 4 kN | 1.127 | 1.06 to 1.14 | proxy: TNO 205/60R15; Continental 225/50R18; the MF 6.1 and MF 5.2 examples |
 | a dry tarmac tyre's side grip at 280 kPa over 220 | 0.9886 | 0.91 to 1.033 | proxy: fitted sets of TNO; MF 6.1 and Continental for 50 kPa more, which disagree in sign; racing slicks lose 5-9 %: Avon and Hoosier |
-| a gravel tyre's side grip on gravel | 0.9979 | 0.97 to 1.01 | inferred: WRC cars' g in slides at 60-160 km/h, Finland 2021 (tyre-evidence.md) |
+| a gravel tyre's side grip on gravel | 0.9979 | 0.97 to 1.01 | inferred: WRC cars' g in slides at 60-160 km/h; Finland 2021: harness/rally_wot.py sideslip |
 | a gravel tyre at 45 deg over its side peak | 1 | 0.96 to 1.06 | inferred: a WRC car at 28-32 deg: Croft-White, Cranfield 2006 |
 | damp gravel's side grip over dry | 0.9904 | 0.92 to 1.03 | proxy: tyres of 1933 towed at 15 deg over a sprinkled gravel road: Moyer, HRB Proc. 13 |
-| a studded tyre's side grip on packed snow | 0.8834 | 0.69 to 0.98 | inferred: WRC cars' corners, Sweden 2022-23 and Arctic 2021 (tyre-realism.md) |
+| a studded tyre's side grip on packed snow | 0.8834 | 0.69 to 0.98 | inferred: WRC cars' corners; Sweden 2022-23 and Arctic 2021: ~/rerbr-dev/hunt-analysis/scripts/snow_places.py; harness/rally_wot.py sideslip |
 | a studded tyre locked over braking on packed snow | 1 | 0.93 to 1 | proxy: winter tyres on hard packed snow: VTI's trailer; Hjort et al., AVEC'24 |
 | a dry tarmac tyre from 2 to 6 kN: power of the load in its side peak; in its cornering stiffness | 0.8744; 0.6157 | 0.68 to 0.94; 0.45 to 0.91 | proxy: road tyres: Goodyear arXiv 2305.18422 figs 9, 15; fitted sets of MF 6.1, TNO and Continental; Milliken RCVD fig 2.9; racing slicks on Avon's drum, 2.9-5.9 kN |
 | a dry tarmac tyre: deg at its side peak; slip at its braking peak | 8; 0.1 | 5.6 to 8.5; 0.08 to 0.18 | proxy: fitted sets of road and racing tyres; Milliken RCVD fig 2.9 |
@@ -163,7 +163,7 @@ A reading outside its range is bold.
 | a 1993 2.0 turbo engine: C in the exhaust idling; at the most power | 605.4; **960.1** | 296 to 657; 828 to 954 | proxy: road engines: EPA's maps (engine-model.md) |
 | a 1993 2.0 turbo engine: C in the exhaust at 13 bar at 2500 rpm | **626.9** | 684 to 811 | proxy: four road turbos: EPA's maps (engine-model.md) |
 | a 1993 2.0 turbo engine: bar at 1500 rpm with 100 kPa in the manifold | 9.678 | 8.5 to 12 | inferred: a restricted rally turbo by a balance: a C3 R5's logged boost and the makers' torque (engine-model.md) |
-| rally-snow: braking at slip 0.02; 0.05; 0.1; 0.3 | 0.2632; 0.5147; 0.6692; 0.8085 | ?; 0.45 to 0.56; 0.58 to 0.68; 0.73 to 0.81 | inferred: crews' median braking g by slip, WRC Sweden 2022-23, 0.04 either way for the channels' delay (tyre-evidence.md) |
+| rally-snow: braking at slip 0.02; 0.05; 0.1; 0.3 | 0.2632; 0.5147; 0.6692; 0.8085 | ?; 0.45 to 0.56; 0.58 to 0.68; 0.73 to 0.81 | inferred: crews' median braking g by slip; WRC Sweden 2022-23; 0.04 either way for the channels' delay: ~/rerbr-dev/hunt-analysis/scripts/brake_slip.py |
 | the Golf rolling from 60 km/h on tarmac; gravel; snow: resistance over its weight | 0.0102; 0.0182; 0.0148 | 0.007 to 0.0135; 0.015 to 0.025; 0.01 to 0.03 | proxy: road cars on Swedish roads: VTI 748A; CRREL TR-10-11 on rally gravel; VTI 971A and CRREL 95-7 on packed snow, where the range is ours |
 <!-- outcomes:end -->
 
