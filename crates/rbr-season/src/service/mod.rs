@@ -1,7 +1,7 @@
 //! The service park between two stages of a rally: the repair part tree from the car's `repair.ini`, the repair
 //! orders, the time budget and the late penalty. Pure; the damage it reads and repairs is [`CarriedDamage`].
 //!
-//! Traced (the asm, this task):
+//! Traced (the asm):
 //! - **Budget** (0x5c70c0, the service page's set-up): 20 minutes for the season events of kind 5 and 7, 40 for kind 6,
 //!   none (-1) otherwise; outside a season 20. In seconds (`* 60.0`) into the park (`*0x7d2af8`, `M5b0050`): +4 the time
 //!   left, +0 the clock's rate 1.0, +8 set when the budget is above 20.1 s. With no damaged part the park closes at
