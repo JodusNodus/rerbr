@@ -37,6 +37,33 @@ class PhysicsDocs(unittest.TestCase):
         extra = docs.read(docs.OUTCOMES).rstrip() + '\nnew outcome,1; 5,,,,0; 0,2; 2,proxy,tested against,"a rig, 1990"\n'
         self.assertTrue(any(docs.REALITY in error for error in self.errors_with(docs.OUTCOMES, extra)))
 
+    def groups(self, *lines):
+        return [(names, docs.basis(comment)) for names, _, comment, _ in docs.constants("\n".join(lines))]
+
+    def test_a_number_that_rests_on_nothing_it_says_is_caught(self):
+        path = "crates/rerbr-tyre-model/src/bore.rs"
+        for bare in ("const NEW: f64 = 3.0;", "/// How stiff the tyre is, N/m.\npub const NEW: f64 = 3.0;"):
+            errors = self.errors_with(path, f"{docs.read(path).partition('#[cfg(test)]')[0]}\n{bare}\n")
+            self.assertTrue(any("NEW" in error for error in errors))
+
+    def test_a_comment_speaks_for_the_numbers_right_under_it_only(self):
+        self.assertEqual(self.groups("/// A guess.", "const A: f32 = 3.0;", "pub const B: [f32; 2] = [", "    3.0, 4.0,", "];",
+                                     "const C: f32 = 5.0; // m, by definition", "", "const D: f32 = 6.0;"),
+                         [(["A", "B"], "guess"), (["C"], "setting"), (["D"], None)])
+
+    def test_a_guess_near_a_source_does_not_pass_for_sourced(self):
+        self.assertEqual(docs.basis("The tread's loss (Gent & Walter, ch. 10: 0.1-0.3; a guess inside that)."), "guess")
+        self.assertEqual(docs.basis("The tread's loss (Gent & Walter, ch. 10)."), "source")
+        self.assertIsNone(docs.basis("The tread's loss, 0.2 at 2000 rpm (see `notes/tyre-catalogue.md`)."))
+
+    def test_a_number_beside_another_constant_needs_its_own_ground(self):
+        self.assertTrue(docs.follows("1.0 - PFZ1"))
+        self.assertFalse(docs.follows("1.1 * PFZ1"))
+
+    def test_a_new_value_of_the_tyre_types_needs_a_source(self):
+        path = "data/tyres/rally-snow.json"
+        self.assertTrue(any("`stiction`" in error for error in self.errors_with(path, '{"grip": {"stiction": 1.0}}')))
+
     def told(self, before, now, versions=("1", "2")):
         """The report and the errors of `--since` over two short lists."""
         head = "outcome,value,low,high,decided,real low,real high,evidence,role,source\n"

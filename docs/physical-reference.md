@@ -2,7 +2,7 @@
 
 [Player guide and current version](experimental-physics.md#recent-changes) ·
 [Decisions and limits](../notes/physics-decisions.md) · [Evidence by subsystem](../notes/physical-realism.md) ·
-[NGP step](physics-map.md)
+[What each number rests on](../notes/physics-numbers.md) · [NGP step](physics-map.md)
 
 Use this page for the path from an input to a force and the test that can catch a regression.
 The [design history](../notes/physical-car.md) and [validation notebook](../notes/physical-car-validation.md)

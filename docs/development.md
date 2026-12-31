@@ -240,7 +240,12 @@ imported values, surface data and the shared world. Check the following before c
    Run `python3 scripts/physics-docs.py --write` to refresh the grip chart, the register's numerical table and [the
    comparison with the real thing](../notes/physical-realism.md#against-the-real-thing) from the checked-in data.
    Inspect the diff. This command never accepts new physics results.
-4. Run `scripts/guide-check.sh`. It checks the guide version, generated figures and local references.
+4. Say in the comment of every number what it rests on: a named source (a paper, a maker, a web address, an entry of the
+   reference library), what it was fitted to or set to match, that it is inferred, the owner's decision, the game's, or a
+   setting. Where there is nothing, call it a guess. `--write` lists them in [what the numbers rest
+   on](../notes/physics-numbers.md); a tyre type's values say it in `data/tyres/SOURCES.md`.
+5. Run `scripts/guide-check.sh`. It checks the guide version, generated figures and local references, and fails on a number
+   that says nothing about its ground.
    It cannot judge whether an explanation still holds. In the handoff, name the pages reviewed and what
    changed, or explain why no edits were needed.
 

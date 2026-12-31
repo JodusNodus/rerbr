@@ -97,6 +97,7 @@ rerbr-tracks → `publish.py` in rerbr-content → published. Publishing is alwa
 | Physical car damage reviewed (research): measured crashes, kerbs and rocks against real-world evidence, ranked improvements | `notes/physical-damage-review.md` |
 | Physical car setups (ours, design): what each setup key does in a real car and in ours, the gaps ranked | `notes/physical-setup.md` |
 | Physical car against reality (ours, the overview): where the locked outcomes stand beside real tyres and engines, per subsystem the mechanism, the real-world data and its kind, deliberate choices, gaps | `notes/physical-realism.md` |
+| What each number of Physical rests on: a source, a fit, the owner's decision or a guess (generated from the comments beside them) | `notes/physics-numbers.md` |
 | Physical car validation (ours): experiments against textbook mechanics (statics, ride modes, handling, tyre, braking), results and findings | `notes/physical-car-validation.md` |
 | A real GT86's track logs replayed on the physical car (ours): yaw from the recorded steering, tyre temperatures, what the car lacks | `notes/gt86-replay.md` |
 | Vehicle dynamics references for the physical car (research): suspension, steering and body; driveline, brakes and aero; sources in `~/rerbr-dev/references/sources` (one library, tyre and engine sources too) | `notes/vehicle-dynamics-suspension.md`, `notes/vehicle-dynamics-driveline.md` |
