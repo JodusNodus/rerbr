@@ -17,6 +17,9 @@ bins=(rerbr viewer rbr-standalone)
 # The oldest macOS the app runs on: rustc, and cmake for SDL3, build for it.
 export MACOSX_DEPLOYMENT_TARGET=11.0
 
+# The launcher may put a newer release in this one's place (crates/rbr-launcher/src/update/install.rs).
+export RERBR_PACKAGE=1
+
 build() {
     (cd "$root" && cargo build --profile play -p rbr-launcher -p rbr-render -p rbr-standalone \
         --bin rerbr --bin viewer --bin rbr-standalone --features rbr-input/sdl-static)
@@ -193,8 +196,6 @@ windows() {
     export RUSTFLAGS="${RUSTFLAGS:-} -C target-feature=+crt-static"
     CMAKE_TOOLCHAIN_FILE_x86_64_pc_windows_msvc=$(cygpath -m "$root/scripts/packaging/windows-static-crt.cmake")
     export CMAKE_TOOLCHAIN_FILE_x86_64_pc_windows_msvc
-    # The launcher may replace its own folder's files with a newer release's (crates/rbr-launcher/src/update/install.rs).
-    export RERBR_PACKAGE=1
     build
     local folder=$dist/ReRBR zip=ReRBR-$version-windows-x86_64.zip
     rm -rf "$folder" "$dist/$zip"

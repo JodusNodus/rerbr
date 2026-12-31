@@ -1,10 +1,12 @@
 //! A newer release on GitHub: checked once at the start, on its own thread. When there is one its notes open in a
 //! popup, once per start, with a link to its page; the sidebar's status area keeps a link that opens the popup
-//! again. On Windows its button installs the release and starts it ([`install`]), when the release is signed and the
-//! launcher's folder can be written to; else it opens the page. Nothing is downloaded before the player asks; a failed
+//! again. On Windows and Linux its button installs the release and starts it ([`install`]), when the release is signed
+//! and the launcher's folder can be written to; else it opens the page. Nothing is downloaded before the player asks; a failed
 //! check shows nothing.
 
 mod install;
+
+pub use install::restart;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -42,8 +44,8 @@ impl Release {
 
 /// The newer release, once the check found one.
 static NEWER: OnceLock<Release> = OnceLock::new();
-/// The folder to install it in and its package, when it can be. Set before [`NEWER`].
-static PACKAGE: OnceLock<(PathBuf, install::Package)> = OnceLock::new();
+/// What it replaces and its package, when it can be installed. Set before [`NEWER`].
+static PACKAGE: OnceLock<(install::Place, install::Package)> = OnceLock::new();
 /// Whether the check has ended, found or not.
 static CHECKED: AtomicBool = AtomicBool::new(false);
 /// Whether the popup shows; it opens on its own the first time the check finds a release.
@@ -58,9 +60,9 @@ pub fn start(here: &Path) {
         match body {
             Ok(body) => {
                 if let Some(release) = newer(env!("CARGO_PKG_VERSION"), &body) {
-                    if let Some(folder) = install::folder() {
-                        match install::package(&release) {
-                            Ok(package) => _ = PACKAGE.set((folder, package)),
+                    if let Some(place) = install::Place::find() {
+                        match install::package(&release, &place) {
+                            Ok(package) => _ = PACKAGE.set((place, package)),
                             Err(e) => eprintln!("launcher: update check: {e}"),
                         }
                     }
@@ -149,16 +151,16 @@ impl Updater {
     pub fn screenshot(&mut self, ctx: &egui::Context) {
         let notes =
             "The twelfth alpha.\n\n## New\n\n- **Cars and stages.** ReRBR's own are downloads now.\n- **Updates.** \
-                     ReRBR installs a new version itself, on Windows.\n";
+                     ReRBR installs a new version itself.\n";
         let release = Release { tag: "v0.1.0-alpha.99".into(), notes: notes.into(), assets: Vec::new() };
-        self.modal(ctx, &release, Some(&(PathBuf::new(), install::Package::example())), true);
+        self.modal(ctx, &release, Some(&install::example()), true);
     }
 
     fn modal(
         &mut self,
         ctx: &egui::Context,
         release: &Release,
-        package: Option<&(PathBuf, install::Package)>,
+        package: Option<&(install::Place, install::Package)>,
         idle: bool,
     ) {
         let url = format!("{PAGE}tag/{}", release.tag);
@@ -200,9 +202,9 @@ impl Updater {
                 close |= ui.button(t!("update.later")).clicked();
             },
         );
-        if let Some((folder, package)) = start {
+        if let Some((place, package)) = start {
             self.problem = None;
-            self.job = Some(Job::start(move |report, cancel| install::install(&folder, &package, report, cancel)));
+            self.job = Some(Job::start(move |report, cancel| install::install(&place, &package, report, cancel)));
         }
         if close || result.closed() {
             // Its download goes on from there the next time.
