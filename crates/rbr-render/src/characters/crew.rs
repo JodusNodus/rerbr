@@ -1,4 +1,4 @@
-//! The in-car crew's pure model after 1.02's (rbr-recomp `notes/stage-characters.md`, section 7): the wheel's turn,
+//! The in-car crew's pure model after 1.02's (`rbr-recomp/notes/stage-characters.md`, section 7): the wheel's turn,
 //! the hand-move ring for the gear and handbrake, the Hermite hand curve, the two-bone arm IK and the node edit. No
 //! files, no GPU; [`super::incar`] poses our figures with it.
 //!

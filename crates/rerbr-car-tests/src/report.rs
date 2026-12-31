@@ -1,9 +1,9 @@
 //! The closeness report (ours): per pairing × car × test × metric the physical car's value, NGP's,
-//! the delta, the noise floor, the tolerance `max(band, 3 × floor)` and pass/fail (decision 1's bar:
+//! the delta, the noise floor, the tolerance `max(band, 3 × floor)` and pass/fail (the bar:
 //! 90 % of car × metric pairs pass and no car fails a whole test), with a per-subsystem summary
 //! ("furthest off" = the subsystem with the most failing metrics, weighted by delta over tolerance).
-//! The pairings separate chassis from tyre: `plain` our car on our brush against bare NGP, `brush`
-//! the attribution pairing, both cars on our calibrated brush (NGP through the `ngp-brush` profile).
+//! The one pairing is `plain`, our car on our brush against bare NGP. It is a cross-check: what the car should do
+//! is for the locked outcomes (`notes/verification.md`), which rest on real cars.
 
 /// The engineering band for one metric: a relative share of NGP's value and/or an absolute amount
 /// (0 for neither). The tolerance is `max(rel·|ngp|, abs, 3·floor)`.
@@ -46,7 +46,7 @@ impl Row {
         }
     }
 
-    /// `max(band, 3 × floor)` (decision 1).
+    /// `max(band, 3 × floor)`.
     pub fn tolerance(&self) -> f64 {
         let band = match self.ngp {
             Some(n) => (self.band.rel * n.abs()).max(self.band.abs),

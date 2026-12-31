@@ -1,5 +1,5 @@
 //! Race driving (`--race LAT,BRAKE,SLIP`, ours, test tooling): the autopilot at the car's measured limits on a line that
-//! uses the road's width, so stage times can be read against real ones (`notes/physical-realism.md`, "Race autopilot").
+//! uses the road's width, so stage times can be read against real ones.
 //!
 //! At the start the mode builds the line once: stations every `STEP` m of driveline, the road's edges at each from the
 //! stage's collision mesh (`Ground`: the ground's material is road, gravel, tarmac, snow or dirt, and its height stays

@@ -377,7 +377,7 @@ struct Plane {
 }
 
 /// The car's `points` (from its centre of gravity) into `plane` for some `seconds`, in steps of some microseconds: the
-/// force the body gives by (`notes/physical-car.md`, "Body contacts") on each point under it, until it leaves at the restitution of
+/// force the body gives by (`Give`) on each point under it, until it leaves at the restitution of
 /// the speed it was met at.
 fn crushing(car: &Rigid, points: &[DVec3], plane: &Plane, seconds: f64) -> Rigid {
     const STILL: f64 = 1e-2;

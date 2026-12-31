@@ -1,7 +1,7 @@
-//! Body contacts (ours, contract item 5; `notes/physical-car.md` "Body contacts"): a car's collision shape (the convex
+//! Body contacts (ours): a car's collision shape (the convex
 //! hull of its model's body, else a box) against the world's triangles and convex hulls, and the impulses that resolve
 //! the contacts. Pure functions over plain
-//! shapes: the world reads its geometry (`rbr-physics`' read side) and the glue (`rbr-standalone`'s
+//! shapes: the world reads its geometry (`rbr-world`) and the glue (`rbr-standalone`'s
 //! `physics/contacts.rs`) hands it here and applies the impulses through `CarPhysics::apply_impulse`; this crate
 //! knows no image, no stage and no car model.
 //!

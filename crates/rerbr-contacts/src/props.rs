@@ -605,7 +605,7 @@ mod tests {
 
     /// The upper crate of a stack of two yawed against the lower one stays on it: it rests on the overlap of the two
     /// faces, its centre over the support, and neither tips nor slides, at both steps and at yaws from 0.05 to 0.7 rad
-    /// (the finder gave the vertices alone, too few and one-sided support points there; `notes/physical-car.md`).
+    /// (the finder gave the vertices alone, too few and one-sided support points there).
     #[test]
     fn a_yawed_stack_of_crates_stays_up() {
         let mut failed = Vec::new();

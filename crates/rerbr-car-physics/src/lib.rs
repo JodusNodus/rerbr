@@ -1,7 +1,7 @@
-//! Our physical car (experimental, slice 1 of `notes/physical-car.md`): a rigid body on four corners, an
+//! Our physical car (`docs/physical-reference.md`): a rigid body on four corners, an
 //! engine through `rbr-engine`'s `Model` (the `realistic` model by default, `curve` selectable in
 //! [`BuildOptions`]) and a driveline with the diffs by kind, built from the car spec's core only and
-//! stepped through the world–car contract on a fixed step. The tyre is not part of the car (decision 2):
+//! stepped through the world–car contract on a fixed step. The tyre is not part of the car:
 //! the caller supplies the four wheel tyres behind `rerbr-tyre-model`'s car-neutral interface in
 //! [`BuildOptions`], whose default is the library's brush compound. No NGP code and no NGP values: NGP is the comparison, not
 //! the source. Values the core lacks are the documented defaults in [`defaults`].

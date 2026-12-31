@@ -1,10 +1,9 @@
-//! The glue between the world and `rerbr-contacts` for our physical car's body (contract item 5,
-//! `notes/physical-car.md` "Body contacts"): after each car step, the ground mesh's faces under the box
-//! ([`WorldQuery::ground_triangles`]), the fixed scenery's hulls and the props near it go to [`rerbr_contacts::find`],
-//! each ground contact takes the friction of the material under it ([`rerbr_contacts::ground_frictions`]), the props
-//! step with the car's contacts in one solve ([`Props::step`]) and the car takes its impulses through
-//! [`CarPhysics::apply_impulse`]. The body is the convex hull of the car's own shape ([`CarPhysics::body_hull`]), else
-//! its box.
+//! The glue between the world and `rerbr-contacts` for our physical car's body: after each car step,
+//! the ground mesh's faces under the body's box ([`WorldQuery::ground_triangles`]), the fixed scenery's hulls and the
+//! props near it go to [`rerbr_contacts::find`], each ground contact takes the friction of the material under it
+//! ([`rerbr_contacts::ground_frictions`]), the props step with the car's contacts in one solve ([`Props::step`]) and
+//! the car takes its impulses through [`CarPhysics::apply_impulse`]. The body is the convex hull of the car's own shape
+//! ([`CarPhysics::body_hull`]), else its box.
 
 use std::sync::Arc;
 

@@ -1,6 +1,6 @@
 # Our engine loops
 
-Renders an engine's loops (`docs/cars.md` "Sound") from its data and fits them to recordings of real cars. The engines of the default banks
+Renders an engine's loops from its data and fits them to recordings of real cars. The engines of the default banks
 (`notes/sound.md` "Default engine banks") are here, `banks/<kind>/`, their loops in `crates/rbr-sound/sounds/engines/<kind>/`; each of our own
 cars has its engine and its loops in rerbr-cars, `cars/<id>/sound/` and `Engine/`, where `./car sound <id>` runs this. Development tools: the
 game plays the loops, it runs none of this, and no recording is in the loops or in a repository.

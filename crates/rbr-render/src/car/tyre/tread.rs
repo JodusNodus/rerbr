@@ -5,7 +5,7 @@
 //! directional tread sweeps back from its middle (`u` falls as `|v|` grows), so its point leads over the top, as a
 //! rain tyre is fitted. The designs are generic rally treads, not a maker's: a cut slick, an intermediate and a rain
 //! tyre for tarmac, block treads opening up from the dry to the wet gravel tyre, and a narrow studded snow tyre, each
-//! after what such tyres look like (`notes/renderer.md` "Tyres").
+//! after what such tyres look like.
 
 use super::section::Shape;
 use super::Kind;

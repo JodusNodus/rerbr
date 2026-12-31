@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds the in-car crew's figures (crates/rbr-render/assets/crew/) from Microsoft Rocketbox (MIT) and the
-# hands of Blender Studio's Human Base Meshes (CC0) with Blender 5.2: `notes/renderer.md` "In-car crew".
+# hands of Blender Studio's Human Base Meshes (CC0) with Blender 5.2.
 #
 #   scripts/crew/build.sh ROCKETBOX HANDS WORK
 #

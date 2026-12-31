@@ -4,7 +4,7 @@
 //! ([`tread`]), drawn with a sidewall and a tread map made for the kind ([`maps`]).
 //!
 //! The models' own tyres are 100 to 2000 triangles of rubber on most cars, with the tread only in the diffuse
-//! texture and no normal map, and they cannot follow the fitted tyre (`notes/renderer.md` "Tyres").
+//! texture and no normal map, and they cannot follow the fitted tyre.
 
 use std::ops::Range;
 

@@ -7,7 +7,7 @@ use std::collections::HashMap;
 /// The side of the cell whose vertices, those that face about one way, share a point, metres.
 const CELL: f32 = 0.02;
 /// How far a point's light reaches over the surface it lies on, metres: 0.6 stops of blotches with the light taken at
-/// each vertex alone, 0.14 so (`notes/renderer.md`, "Cabin bake").
+/// each vertex alone, 0.14 so.
 const REACH: f32 = 0.05;
 
 /// The points, a vertex's place and normal each.

@@ -6,8 +6,10 @@
 //!
 //! A run is broken when its state goes non-finite, it gains energy or spins up, is launched or falls off the
 //! world, sinks into the ground, loses a wheel, vibrates at rest, stands on its wheels unable to move either way,
-//! or its engine is dead. Resting on the roof or side is not broken. Summaries and the traces of broken runs go to
-//! `/tmp/rerbr-crashes/`. Skipped without the data env; the full sweep is `--ignored` (minutes).
+//! or its engine is dead. Resting on the roof or side is not broken. Open: some runs break only because the outside
+//! assistance puts the car down with a wheel hanging where the road bends under it; it drives off from there.
+//! Summaries and the traces of broken runs go to `/tmp/rerbr-crashes/`. Skipped without the data env; the full sweep
+//! is `--ignored` (minutes).
 
 use std::fmt::Write as _;
 use std::path::PathBuf;

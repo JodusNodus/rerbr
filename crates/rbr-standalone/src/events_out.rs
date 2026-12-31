@@ -62,7 +62,7 @@ pub fn write(mut live: Live, stage: &StageData, recording: &Path, out: &Path) ->
         }
         if live.next_step() > pre {
             if diverged.is_none() {
-                // The typed read (contract item 1), bit-identical to parsing the answer's frame.
+                // The typed read, bit-identical to parsing the answer's frame.
                 let ours = pose_bits_of(&rbr_physics::step::read::car_pose(live.runner()));
                 if recorded.get(&live.next_step()).is_none_or(|r| *r != ours) {
                     diverged = Some(live.next_step());

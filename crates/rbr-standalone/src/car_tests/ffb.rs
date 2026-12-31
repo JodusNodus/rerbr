@@ -1,4 +1,4 @@
-//! `--car-tests --ct-tests ffb` (measurement tooling, `notes/physical-car.md` "Force feedback, three physics"): the
+//! `--car-tests --ct-tests ffb` (measurement tooling): the
 //! wheel force of each pack car under NGP and our physical car on the same pad schedules.
 //! One CSV per car, physics and schedule in `OUT/ffb/`, one row per step: the control, the torque before NGP's curve
 //! (NGP's own filtered torque, or ours from `Car::steering`), the same torque rebuilt from the front tyres as the

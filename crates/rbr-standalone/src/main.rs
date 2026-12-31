@@ -191,7 +191,7 @@ fn live(args: &Args, data: &Data, race: &boot::Race, stage: &StageData) -> ExitC
         let boot = if chosen.is_some() { live::Live::boot_physical } else { live::Live::boot };
         let mut live = boot(data, &args.stage, race, stage, args.marker_settings, true)?;
         if let Some(chosen) = chosen {
-            // Our physical car on the stage alone, no NGP car; its force is its tyres' (decision 9).
+            // Our physical car on the stage alone, no NGP car; its force is its tyres'.
             let (car, damage) = physical::fitted(data, race, &chosen, args.physics.engine, live.world_handle())?;
             live.set_physical_car(car, &chosen.spec, race);
             live.set_physical_damage(damage);

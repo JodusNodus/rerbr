@@ -5,23 +5,19 @@ use rerbr_car_contract::CarPhysics;
 use super::car::Physical;
 
 /// The force feedback's scale on the column torque ([`rbr_ffb::tyre_ffb::physical_torque`]'s `scale` over the car's
-/// `SteerRead`, N m): puts our car's torque in the units NGP's curve and the car's sensitivity take. Matched on tarmac
-/// against NGP's own geometry levers (Fiesta Rally2, S 105, headless autopilot over 10 m/s, 2026-12-16, torque per g of
-/// lateral acceleration at 0.2-0.5 g, `notes/physical-car.md` "Force feedback"): RSF 107 322 against 324, RSF 117 299
-/// against 354. The torque is now the car's geometry's (its caster, scrub and KPI), so a car with little caster, the
-/// Golf's 1.5 degrees, is lighter by its own geometry, not by this scale. Gravel is lighter (RSF 101: 227 against 306):
-/// our loose tyre's own physics, left as it is; the per-surface sensitivity is the knob for a heavier gravel wheel.
+/// `SteerRead`, N m): puts our car's torque in the units NGP's curve and the car's sensitivity take. 1, as both are
+/// rack travel per turn: on tarmac the Fiesta Rally2 gives per g of lateral acceleration what NGP's front tyres give
+/// through NGP's own levers (322 against 324 on RSF 107, 299 against 354 on RSF 117, at 0.2 to 0.5 g). A car with
+/// little caster is lighter by its own geometry, and gravel by the loose tyre's (227 against 306 on RSF 101): the
+/// per-surface sensitivity is the player's knob for that.
 const FFB_SCALE: f32 = 1.0;
 
 /// The force feedback's level (S), a presentation scale on the tyres' column torque, the same for every car and
 /// surface, on top of [`FFB_SCALE`] and the car's own sensitivity: the wheel a driver feels is `S` times the car's own
-/// torque before NGP's curve. Chosen to match the strength of the reference (NGP and the experimental physics with
-/// `--ffb-tyres`, wheel linearity 100, the user's strength 1; the physical car's wheel is always linearity 100), over
-/// the Golf, the Fiesta Rally2 and the Porsche 911 SC RS
-/// on the pads' ramps and the autopilot's stage drives (2026-12-19): the stage drives want 1.08 (force rms and corner
-/// force), the pads' peaks 1.25, so 1.15 sits between them with no more saturation than the reference.
-/// `notes/physical-car.md` "Force feedback against the reference" has the candidates and the table. Not physics: it
-/// moves no motion and does not touch NGP's or the experimental force.
+/// torque before NGP's curve. The owner's choice, to the strength of NGP's car with its force rebuilt from the front
+/// tyres (`--ffb-tyres`), over the Golf, the Fiesta Rally2 and the Porsche 911 SC RS: the autopilot's stage drives want
+/// 1.08 (force rms and corner force), the pads' ramps 1.25 (peaks), and 1.15 saturates no more than that force does. It
+/// moves no motion.
 const FFB_LEVEL: f32 = 1.15;
 
 impl Physical {

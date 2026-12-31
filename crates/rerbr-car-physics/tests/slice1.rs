@@ -1,4 +1,4 @@
-//! Slice 1's tests: a synthetic car always (so the logic is checked without game data), and every RSF
+//! The car as a whole: a synthetic car always (so the logic is checked without game data), and every RSF
 //! pack when `RBR_CAR_PACKS` or `RBR_RSF` names the packs — the namespace test, the rest settle, and the
 //! acceleration/braking manoeuvres whose numbers the comparison example prints.
 
@@ -88,7 +88,7 @@ fn synthetic_accelerates_and_brakes() {
     assert!(brake.distance.is_some_and(|d| d > 20.0 && d < 80.0), "braking distance {:?}", brake.distance);
 }
 
-/// The diffs by kind (slice 2): the synthetic car with a locked centre and torque-biasing axle diffs
+/// The diffs by kind: the synthetic car with a locked centre and torque-biasing axle diffs
 /// drives to 100 km/h finite alongside the open one. The slipping launch spins the wheels apart, so
 /// the locks bite and the times may differ within a bound. What each kind passes is `driveline`'s
 /// unit test.

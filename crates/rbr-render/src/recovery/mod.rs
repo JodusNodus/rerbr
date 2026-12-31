@@ -1,4 +1,4 @@
-//! The outside assistance as the player sees it (ours, `notes/renderer.md` "Recovery"): the picture fades out on the
+//! The outside assistance as the player sees it (ours): the picture fades out on the
 //! call, people put the car back on its wheels, or push it on when it still stands on them, and the player sits in it
 //! again before its controls come back.
 //!

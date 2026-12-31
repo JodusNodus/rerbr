@@ -146,8 +146,8 @@ const PAST_HEADER: &str = " since yaw beta";
 /// FR RL RR).
 const BODY_HEADER: &str = " roll pitch tfl tfr trl trr";
 
-/// [`BODY_HEADER`]'s values for the typed wheel poses `wheels` and the car pose `pose` (contract item 1: the
-/// strut travels are the typed reads', not the frame bytes').
+/// [`BODY_HEADER`]'s values for the typed wheel poses `wheels` and the car pose `pose` (the strut
+/// travels are the typed reads', not the frame bytes').
 fn body_columns(wheels: &[rerbr_car_contract::WheelPose; 4], pose: &rbr_recording::pose::CarPose) -> String {
     let (left, forward) = (pose.rotate([1.0, 0.0, 0.0]), pose.forward());
     let travel = |w: usize| wheels[w].strut_travel;

@@ -92,9 +92,8 @@ pub struct Damage {
 }
 
 /// Whether the wheel-load rules (top mount up, steering rod, hub: [`rerbr_car_damage::wheel`]) act on the physical car's
-/// damage words. ON (`notes/physical-damage.md` "Phase 4", `notes/physical-car.md` "Ground steps on gravel"): with the
-/// ground query's two faults fixed, whole clean stages on tarmac and gravel stay under the thresholds, so only the car's
-/// hits wear its parts.
+/// damage words. Whole clean stages on tarmac and gravel stay under the thresholds, so only the car's hits wear its parts.
+/// A drive that wears them without one has met a ledge or landed hard.
 pub const WHEEL_LOAD_RULES: bool = true;
 
 /// The seed of the handler's draws: the game's reset leaves it 1 (`reset_damage` sets the flag words, the seed's among
