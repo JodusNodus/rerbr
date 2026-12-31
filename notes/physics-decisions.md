@@ -7,7 +7,7 @@
 This register explains why the active model behaves as it does. Dates and versions identify the
 decision or its last review. The [evidence notebook](physical-realism.md#evidence-kinds) distinguishes
 measurements, proxies, inference, fits and guesses. An owner choice can use any of them.
-The [change checklist](../docs/development.md#physics-changes) applies when revising a decision.
+The [way of working](../docs/development.md#working-on-the-physics) applies when revising a decision.
 
 [Profiles](#profiles-and-records) · [Tyres](#catalogue-and-condition) · [Tarmac](#tarmac) ·
 [Loose ground](#gravel-snow-and-ice) · [Road](#road-and-water) · [Chassis](#chassis-and-controls) ·

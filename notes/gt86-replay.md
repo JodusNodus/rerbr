@@ -26,7 +26,8 @@ The [Fuji pressure check](part-throttle.md#electronic-throttle-on-a-road-car) us
 
 ## Calibrated track car
 
-Physical 0.1.63. `harness/gt86_replay.py` now builds the logged car by default. This changes only
+Physical 0.1.63, the same to the last digit on 0.1.69. `./dev gt86` holds the validation days to `data/gt86-replay.csv` in
+every daily check. `harness/gt86_replay.py` builds the logged car by default. This changes only
 the replay harness. `--bushing-trial` retains the earlier pair. To reproduce the calibration and yaw comparison
 with the local [session logs](https://github.com/m3rlin45/motorsports_data_notebook) and [Fuji damper log](https://github.com/m3rlin45/libxrk/blob/master/tests/test_data/86/fuji_a_2248.csv),
 use NumPy, DuckDB and, for the damper filters, SciPy.

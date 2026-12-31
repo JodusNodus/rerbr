@@ -137,4 +137,4 @@ smallest relevant check. For the car tests, `scripts/checks-car.sh` supplies the
 A passing regression check proves repeatability against its baseline. For accuracy, identify
 which data set a parameter was fitted to and compare against an independent one. See the
 [evidence grades](../notes/physical-realism.md#evidence-kinds), [locked outcomes](../notes/verification.md#locked-outcomes)
-and [physics change checklist](development.md#physics-changes).
+and [way of working](development.md#working-on-the-physics).

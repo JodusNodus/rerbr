@@ -1,0 +1,10 @@
+score,value
+"yaw error, gentle, %",15.02
+"yaw error, medium, %",9.16
+"yaw error, near limit, %",14.8
+"yaw error, direction change, %",17.0
+"yaw error, slide, %",46.58
+"yaw error, all but slides, %",15.46
+"yaw error, all, %",21.71
+spins,1
+speed losses,2

@@ -32,10 +32,11 @@ What the user has asked for again and again. Where no other rule decides, these 
   opt-out lists, no numbers for one stage in the code.
 - **Real, or called a guess.** Physical's numbers, the looks and the sounds follow data. Where there is none, say it is a
   guess in the code and in the note.
-- **Review the docs on every physics change.** Every agent changing physics must check the player guides, engineering
-  reference, decision register and affected area notes against the change, including changes to data and defaults.
-  Update affected pages in the same batch. Report what you checked and changed, or why the docs still hold.
-  See [Physics changes](docs/development.md#physics-changes) for the checks.
+- **Physics goes from guess to fact.** Every agent changing Physical, its data and defaults too, works through
+  [Working on the physics](docs/development.md#working-on-the-physics): start from a known miss or a guess, look in our
+  sources first, say what should move, fix the cause, and compare with the real thing. Review the player guides, the
+  engineering reference, the decision register and the area's notes in the same batch, and report what changed or why they
+  still hold.
 - **A test names the fault it catches.** Write one for behaviour that can break unseen. None that repeats a constant,
   a default or the code's own formula.
 - **Ready to try.** For anything seen, heard or driven, end with what to start and where to look.
@@ -153,7 +154,7 @@ rerbr-tracks → `publish.py` in rerbr-content → published. Publishing is alwa
 | `docs/` | The development guide, the install guide, the physics map, packs, a car's folder, the reference shots |
 | `original/` | Original binaries and game data (gitignored, `SHA256SUMS` only) |
 | `data/` | Test data hashes and file lists, generator inputs |
-| `scripts/` | `rust-check.sh`, `guide-check.sh` (this guide's rules over the added lines), `daily-check.sh` (main's daily checks), `gate.sh` (the checks' car on Playground), `checks-car.sh` (fetches that car), `same-drive.sh` (its drives recorded on one system and replayed on another), `ngp-playground-check.sh` (the NGP Golf on Playground), `compat-check.sh` (Rust tests with installed data), `test.sh` (a crate's tests, binaries side by side), `heavy.sh` (the machine-wide queue), `dev-env.sh` (the `dev.env` folders), `render-shots.py` (reference shots, `data/shots.json`), `weather-sheet.py` (local weather reference), `grade-chart.py` (the `viewer --chart` ColorChecker read against its own colours), `bench.py` (worst-case frame rate), `make-hrtf.py` (the headphone mode's filters), `school-sweep.sh` (every lesson headless), `stage-sweep.sh` (every RSF stage headless), generators of Rust tables, NGP tools |
+| `scripts/` | `rust-check.sh`, `guide-check.sh` (this guide's rules over the added lines), `daily-check.sh` (main's daily checks), `gate.sh` (the checks' car on Playground), `gt86-check.sh` (a real car's track drives on the physical car), `checks-car.sh` (fetches that car), `same-drive.sh` (its drives recorded on one system and replayed on another), `ngp-playground-check.sh` (the NGP Golf on Playground), `compat-check.sh` (Rust tests with installed data), `test.sh` (a crate's tests, binaries side by side), `heavy.sh` (the machine-wide queue), `dev-env.sh` (the `dev.env` folders), `render-shots.py` (reference shots, `data/shots.json`), `weather-sheet.py` (local weather reference), `grade-chart.py` (the `viewer --chart` ColorChecker read against its own colours), `bench.py` (worst-case frame rate), `make-hrtf.py` (the headphone mode's filters), `school-sweep.sh` (every lesson headless), `stage-sweep.sh` (every RSF stage headless), generators of Rust tables, NGP tools |
 
 Treat `original/`, `build/` and the recordings as local data. Do not commit their contents.
 
@@ -181,7 +182,7 @@ Look here before writing one; extend it when it nearly fits.
 
 - NGP 7's port is frozen at tag `ngp-frozen`. The current NGP regression uses fixed Playground recordings
   through `./dev ngp-gate`. The original comparison tools are archived at `dfa33a13b`.
-  Physical is checked by `scripts/gate.sh`, `rerbr-car-tests` and its autopilot traces.
+  Physical is checked by its locked outcomes, `scripts/gate.sh`, `./dev gt86`, `rerbr-car-tests` and its autopilot traces.
 - Presentation (rendering, sound, HUD, launcher) never changes the physics: it reads the physics' state after a step
   through `rbr_physics::step::read` (plain values; the memory image is being retired, `notes/status.md` decisions), or copies
   a payload at an existing host sink, without writing to it.

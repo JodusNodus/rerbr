@@ -13,6 +13,7 @@ Usage: ./dev COMMAND [ARGS...]
                        Run tests, e.g. ./dev test physics -- wheel
   gate [--rebaseline]  Verify the physical Golf on Playground
   ngp-gate [PACK]      Replay the NGP Golf on Playground
+  gt86 [--write]       Hold the physical car to a real GT86's track drives
   compat-check         Run Rust checks with installed data
   bench                Benchmark frame rate
   shots                Render reference shots (--list lists them)
@@ -52,6 +53,7 @@ case "$command" in
         ;;
     gate) exec "$scripts/gate.sh" "$@" ;;
     ngp-gate) exec "$scripts/ngp-playground-check.sh" "$@" ;;
+    gt86) exec "$scripts/gt86-check.sh" "$@" ;;
     compat-check) exec "$scripts/compat-check.sh" "$@" ;;
     bench) exec "$scripts/bench.py" "$@" ;;
     shots) exec "$scripts/render-shots.py" "$@" ;;
