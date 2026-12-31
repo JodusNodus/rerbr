@@ -377,6 +377,9 @@ pub struct Brakes {
     /// Mass of one brake disc, kg, per axle `[front, rear]`.
     #[serde(default)]
     pub disc_mass: [Option<f64>; 2],
+    /// Whether a brake disc has cooling vanes between its faces, per axle `[front, rear]`; unstated it has.
+    #[serde(default)]
+    pub disc_ventilated: [Option<bool>; 2],
 }
 
 impl Brakes {

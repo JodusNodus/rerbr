@@ -1,8 +1,9 @@
 //! The `realistic` model: the calibrated mean-value engine behind the [`Model`] interface (`notes/engine-model.md`).
 
 use crate::calibrate::Calibration;
+use crate::ecu::LaunchControl;
 use crate::engine::{self, Out, Spec, State, Step};
-use crate::{Inputs, Launch, Model, Params, Telemetry};
+use crate::{Inputs, Model, Params, Telemetry};
 use std::sync::{Mutex, PoisonError};
 
 /// One car's engine and its state.
@@ -85,7 +86,7 @@ impl Model for Realistic {
     }
 
     fn set_launch_armed(&mut self, armed: bool) {
-        self.state.launch = if armed && self.spec.has_anti_lag() { Launch::Armed } else { Launch::Off };
+        self.state.launch = if armed && self.spec.has_anti_lag() { LaunchControl::armed() } else { Default::default() };
     }
 
     fn telemetry(&self) -> Telemetry {
@@ -97,7 +98,7 @@ impl Model for Realistic {
             plate: s.plate as f32,
             cut: self.last.cut as f32,
             anti_lag: self.last.anti_lag,
-            launch: s.launch,
+            launch: s.launch.mode,
             blow_off: self.last.blow_off as f32,
             air_pressure: self.last.p_a as f32,
             fuel_power: (self.last.w_fuel * crate::gas::LHV) as f32,

@@ -39,10 +39,10 @@ inside a formula or as a fallback where it is used, which the script does not re
 | Rests on | Tyres | Car | Engine | Body hits | Damage | Water | Ground | Wheel feel | All |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | Decision | 6 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 7 |
-| Guess | 18 | 75 | 59 | 1 | 1 | 49 | 1 | 0 | 204 |
+| Guess | 18 | 75 | 57 | 1 | 1 | 49 | 1 | 0 | 202 |
 | Set to match | 14 | 1 | 2 | 1 | 0 | 0 | 1 | 1 | 20 |
 | Inferred | 2 | 3 | 21 | 0 | 0 | 1 | 1 | 0 | 28 |
-| Source | 69 | 37 | 23 | 5 | 0 | 3 | 2 | 0 | 139 |
+| Source | 69 | 37 | 25 | 5 | 0 | 3 | 2 | 0 | 141 |
 | The game's | 2 | 13 | 2 | 0 | 15 | 0 | 0 | 0 | 32 |
 | Setting | 9 | 30 | 19 | 38 | 0 | 14 | 2 | 3 | 115 |
 
@@ -64,13 +64,13 @@ inside a formula or as a fallback where it is used, which the script does not re
 | `PI_ETA_IG` | 0.38 | 0.32 to 0.42 | turbo cars' calibration; cap in ruleless classes | stage time -0.1 % (gravel, turbo) | +32 % a 1993 2.0 turbo engine: s from 5 bar to 90 % of the full torque at 3000 rpm | The boost target's assumptions | calibrate.rs |
 | `ETA_C_EDGE` | 0.15 | 0.1 to 0.6 | turbo cars, full boost at low rpm | throttle used -0.6 % (gravel, turbo) | -31 % a 1993 2.0 turbo engine: s from 5 bar to 90 % of the full torque at 3000 rpm | Compressor efficiency over flow only | turbo.rs |
 | `ALS_AIR_END` | 0.12 | 0.11 to 0.3 | anti-lag cars, picking up the pedal | pull g +5.7 % (gravel, turbo) | +2.0 % a 2023 1.6 turbo engine: N m lost opening the pedal to 0.4 in 0.4; 2; 8 s after a lift at 5000 rpm | The anti-lag map, a guess | ecu.rs |
-| `V_BOOST` | 2.0 | 1.5 to 8 | turbo cars, boost rising or falling | stage time +0.3 % (gravel, turbo) | +20 % a 2023 1.6 turbo engine: s from 5 bar to 90 % of the full torque at 2000 rpm | Manifold volume over displacement | engine.rs |
+| `V_BOOST` | 2.0 | 1.5 to 8 | turbo cars, boost rising or falling | stage time +0.3 % (gravel, turbo) | +20 % a 2023 1.6 turbo engine: s from 5 bar to 90 % of the full torque at 2000 rpm | A turbo engine's volumes over the displacement | engine.rs |
 | `ETA_T` | 0.65 | 0.55 to 0.75 | turbo cars, always | throttle used +0.1 % (gravel, turbo) | +29 % a 1993 2.0 turbo engine: s from 5 bar to 90 % of the full torque at 3000 rpm | The turbine's efficiency, turbine and bearings' mechanical losses apart | turbo.rs |
 | `TAKE_UP_RATE` | 5.0 | 2 to 15 | clutch help or automatic gears | pull g +5.0 % (tarmac) |  | How fast the clutch may take up, per second, as a share of its capacity | aids.rs |
 | `START_C` | 175.0 | 60 to 250 | always, the first one or two stops | stage time -0.1 % (gravel, turbo) | +21 % a rear-wheel-drive car that states little on tarmac: yaw gained 1 s after braking in a turn in deg/s | The discs' temperature at the start, °C | brakes.rs |
 | `LAMBDA` | 0.88 | 0.75 to 0.95 | always, every load | stage time -0.2 % (gravel, turbo) | +17 % a 1993 2.0 turbo engine: s from 5 bar to 90 % of the full torque at 3000 rpm | The full-load λ, used at every load | gas.rs |
 | `STEERING_ARM` | 0.08 | 0.067 to 0.13 | a car stating neither linkage nor lock |  | -25 % a made four-wheel-drive car on tarmac: yaw gained 1 s after lifting off in a turn in deg/s | Steering-arm length, m, of the straight table | defaults.rs |
-| `START_RPM` | 0.6 | 0.65 to 0.95 **evidence: 0.78** | anti-lag cars, standing start | pull g -4.0 % (gravel, turbo) |  | Launch control, once armed on cars whose class ran anti-lag | ecu.rs |
+| `START_RPM` | 0.78 | 0.65 to 0.95 | anti-lag cars, standing start | not run |  | Launch control, once armed on cars whose class ran anti-lag | ecu.rs |
 | `INTERCOOLER` | 0.7 | 0.55 to 0.95 | turbo cars, always | pull g -2.7 % (gravel, turbo) | -6.5 % a 2023 1.6 turbo engine: share of the fuel's energy on the pistons at 4000 rpm | The intercooler's effectiveness on a car with no better figure | class.rs |
 | `INTERCOOLER_R5` | 0.9 | 0.8 to 0.97 | turbo cars under a 2.5 bar limit, always | not run | not run | The same under a boost limit | class.rs |
 | `ETA_C_MAX` | 0.75 | 0.7 to 0.78 | turbo cars, always | pull g -2.9 % (gravel, turbo) | -4.3 % a 2023 1.6 turbo engine: s from 5 bar to 90 % of the full torque at 2000 rpm | Compressor efficiency over flow only | turbo.rs |
@@ -86,7 +86,7 @@ inside a formula or as a fallback where it is used, which the script does not re
 | `TRACK_WANDER_SCALE` | 15.0 | 8 to 50 | only on damp or wet roads | stage time -1.3 % (wet tarmac) |  | How far a track wanders across the road, m, over this length along it, m | build.rs |
 | `PER_CYLINDER_BORE` | 0.045 | 0.04 to 0.05 | NA per-cylinder cars stating no bore |  | +11 % a 1978 2.0 engine: share of the full torque with 0.2; 0.4; 0.6 of the pedal at 5000 rpm | A throttle per cylinder of unknown size is at least 45 mm | calibrate.rs |
 | `C_D_PER_CYLINDER` | 0.85 | 0.7 to 1 | per-cylinder throttle cars, part throttle |  | -9.0 % a 1978 2.0 engine: share of the full torque with 0.2; 0.4; 0.6 of the pedal at 5000 rpm | The discharge coefficient of a throttle per cylinder, one number for every opening | engine.rs |
-| `V_IM_TURBO` | 1.0 | 0.8 to 2.5 | turbo cars, every pedal move | cornering g +0.5 % (gravel, turbo) | +6.4 % a 1993 2.0 turbo engine: s from 5 bar to 90 % of the full torque at 3000 rpm | Manifold volume over displacement | engine.rs |
+| `V_IM_TURBO` | 1.0 | 0.8 to 2.5 | turbo cars, every pedal move | cornering g +0.5 % (gravel, turbo) | +6.4 % a 1993 2.0 turbo engine: s from 5 bar to 90 % of the full torque at 3000 rpm | A turbo engine's volumes over the displacement | engine.rs |
 | `SPRING_BAND` | 0.5e5 | 2e+04 to 8e+04 | cable-throttle turbo cars, at full boost |  | +7.5 % a 1993 2.0 turbo engine: s from 5 bar to 90 % of the full torque at 3000 rpm | The wastegate, a guess | turbo.rs |
 | `T_EM_RATED` | 1223.15 | 1173 to 1263 | turbo cars, high flow |  | +6.9 % a 1993 2.0 turbo engine: s from 5 bar to 90 % of the full torque at 3000 rpm | The exhaust's temperature at the rated flow, K | turbo.rs |
 | `RESTRICTOR_CD` | 0.95 | 0.9 to 0.99 | restricted cars, high flow | throttle used -0.3 % (gravel, turbo) | -5.7 % a 2023 1.6 turbo engine: s from 5 bar to 90 % of the full torque at 2000 rpm | The restrictor's discharge coefficient and its loss k_r at choke | turbo.rs |
@@ -96,11 +96,11 @@ inside a formula or as a fallback where it is used, which the script does not re
 | `GAMMA_RESIDUAL` | 1.3 | 1.2 to 1.4 | always, most at low manifold pressure | sideslip -1.0 % (gravel, turbo) | +4.2 % a 1993 2.0 turbo engine: kPa in the manifold idling; pulling nothing at 2500 rpm | The residual gas's ratio of specific heats in the ideal-cycle η_v | engine.rs |
 | `GEAR_DISENGAGE` | 0.08 | 0.015 to 0.25 | a car stating no times and no kind |  | +4.9 % a four-wheel-drive car that states little on tarmac: 0-100 km/h in s | Shift times, s, where the core gives none and states no gearbox kind | defaults.rs |
 | `NA_BACK_PRESSURE` | 0.15e5 | 5000 to 4e+04 | NA cars, high flow |  | +4.7 % a 1978 2.0 engine: bar to turn it over at full pedal at 4000 rpm; 6000 over 2000 rpm | NA exhaust back pressure p_a + 0.15 bar·(W/W_rated)² | engine.rs |
-| `VENT_FACTOR` | 2.0 | 1 to 2.5 | always, solid discs too | tyre pressure +0.6 % (gravel) | -2.7 % a rear-wheel-drive car that states little on tarmac: yaw gained 1 s after braking in a turn in deg/s | A vented disc's total convective cooling over its outer faces' own | brakes.rs |
+| `VENT_FACTOR` | 2.0 | 1 to 2.5 | always, ventilated discs | tyre pressure +0.6 % (gravel) | -2.7 % a rear-wheel-drive car that states little on tarmac: yaw gained 1 s after braking in a turn in deg/s | A ventilated disc's total convective cooling over its outer faces' own, which are all a solid one has | brakes.rs |
 | `WASTEGATE_TI` | 0.5 | 0.3 to 3 | electronic-throttle turbo cars, near full boost | throttle used +0.5 % (gravel, turbo) | -2.8 % a 2023 1.6 turbo engine: s from 5 bar to 90 % of the full torque at 2000 rpm | The wastegate, a guess | turbo.rs |
 | `WEAR_GRIP_LOSS` | 0.10 | 0 to 0.2 | always, grows with the wear | wheel load spread +0.6 % (gravel) | +2.4 % rally-tarmac-dry: side peak half worn | The grip a tread worn out has lost of a new one's, a guess | tread.rs |
 | `ETB_TAU` | 0.03 | 0.02 to 0.06 | electronic-throttle cars, every pedal move | cornering g +0.5 % (gravel, turbo) | +1.1 % a 2023 1.6 turbo engine: s from 5 bar to 90 % of the full torque at 2000 rpm | The electronic throttle | ecu.rs |
-| `V_IM_SINGLE` | 0.8 | 1 to 2.5 **evidence: 2.1** | single-throttle NA cars, every pedal move | steering used +0.7 % (tarmac) | -2.1 % a four-wheel-drive car that states little on tarmac: yaw gained 1 s after lifting off in a turn in deg/s | Manifold volume over displacement | engine.rs |
+| `V_IM_SINGLE` | 2.0 | 0.5 to 2.8 | single-throttle NA cars, every pedal move | not run | +2.4 % a four-wheel-drive car that states little on tarmac: yaw gained 1 s after lifting off in a turn in deg/s | The volume between one throttle and the valves over the displacement, without a turbo | engine.rs |
 | `OIL_FULL` | 373.15 | 365.1 to 393.1 | always, the oil sits in this band | pull g +0.4 % (tarmac, 40 °C) | +1.2 % a made four-wheel-drive car on tarmac: yaw gained 1 s after lifting off in a turn in deg/s | The oil cooler's thermostat opens over this band, K | heat.rs |
 | `BERM_FROM` | 0.8 | 0.65 to 0.95 | braking near lock on loose ground | wheel load spread +0.5 % (gravel) | +2.1 % rally-gravel-hard: braking peak at 0.5; 1; 2; 6; 8 kN | The braking slip the berm starts to grow from | loose.rs |
 | `DPI_LIMIT` | 0.5 | 0.32 to 0.6 | extreme setup pressure or a leak |  | +3.0 % rally-tarmac-wet: side at 2 deg at 150; 280 kPa | The range of `dpi` the factors are held to, a guess | pressure.rs |
@@ -138,7 +138,6 @@ inside a formula or as a fallback where it is used, which the script does not re
 | `TEXTURE_LOOSE` | 0.003 | 0.001 to 0.01 | gravel, only in the wet setting | steering weight -0.8 % (wet tarmac) |  | Texture depths, m | build.rs |
 | `ALS_CUT` | 0.3 | 0 to 0.6 | anti-lag cars, off the pedal | steering weight -0.2 % (gravel, turbo) |  | The anti-lag map, a guess | ecu.rs |
 | `POTHOLE_GRAVEL` | 0.15 | 0.03 to 0.6 | gravel, only when damp or wet | throttle used +0.2 % (wet gravel) |  | Candidates kept, tarmac by wear and gravel per unit wear factor, a share of the 16 m² squares | build.rs |
-| `START_RIM` | 0.5 | 0.3 to 2.8 **evidence: 2.8** | anti-lag cars, first moment of a start | steering weight -0.2 % (gravel, turbo) |  | Launch control, once armed on cars whose class ran anti-lag | ecu.rs |
 | `RAM_RATIO` | 0.3 | 0.2 to 0.5 | always when moving, over the fan's air | steering weight -0.1 % (gravel, turbo) |  | The ram air at the core is this share of the car's speed | heat.rs |
 | `METAL_HEAT_CAPACITY` | 200.0 | 100 to 400 | always, only how fast the water warms | steering weight -0.1 % (gravel, turbo) |  | ---- Masses and sizes, per kW of peak power The engine metal that follows the coolant's temperature, J/K per … | heat.rs |
 | `IDLE_FLOOR_P` | 0.1 | 0.08 to 0.2 | ECU-idle cars, closed pedal, near idle | steering weight -0.1 % (gravel, turbo) |  | The idle loop's least air over idle with the fuel on | ecu.rs |
@@ -151,7 +150,6 @@ inside a formula or as a fallback where it is used, which the script does not re
 | `ANTI_STALL_FULL` | 300.0 | 200 to 350 | ECU-idle cars, closed pedal, under idle |  |  | Anti-stall | ecu.rs |
 | `ANTI_STALL_ZERO` | 0.5 | 0.3 to 0.55 | ECU-idle cars, closed pedal, under idle |  |  | Anti-stall | ecu.rs |
 | `FIRE_RPM` | 150.0 | 80 to 220 | starting and stalling | not driven | not run | No combustion below this speed, rpm | ecu.rs |
-| `START_BODY` | 1.0 | 0.5 to 2.8 **evidence: 2.8** | anti-lag cars, first moment of a start |  |  | Launch control, once armed on cars whose class ran anti-lag | ecu.rs |
 | `START_PEDAL` | 0.9 | 0.5 to 0.97 | anti-lag cars, standing start |  |  | Launch control, once armed on cars whose class ran anti-lag | ecu.rs |
 | `ETA_C_MIN` | 0.4 | 0.2 to 0.55 | almost never |  |  | Compressor efficiency over flow only | turbo.rs |
 | `TAU_SPRING` | 0.01 | 0.005 to 0.05 | cable-throttle turbo cars, boost changing fast |  |  | The wastegate, a guess | turbo.rs |
@@ -307,7 +305,7 @@ inside a formula or as a fallback where it is used, which the script does not re
 | `GRAVEL_DEPTH_LEVEL`, `DIRT_DEPTH_LEVEL`, `SNOW_DEPTH_LEVEL` | [(0.015, 1.0), (0.030, 0.96)]; [(0.009, 1.0), (0.020, … | The factor on a ground's grip at its loose layer's depth, linear between the two depths and held past them | decision |  | grip.rs |
 | `GRAVEL_DAMP_LEVEL` | 1.0 / 0.925 | Gravel's level at damp over NGP's | decision | Moyer 1933; González 2015 | grip.rs |
 | `HEAP_DEPTH` | 0.05 | The loose layer's depth, m, that heaps up whole ahead of a locked wheel | source | tyre-evidence.md`, "Straight braking" | grip.rs |
-| `GRAVEL_ALPHA0_DEG` | 6.3 | Gravel's shear law reaches 1 - 1/e of the friction at this slip angle on dry deep gravel, degrees | source | TR-10-11 p. 18 | loose.rs |
+| `GRAVEL_ALPHA0_DEG` | 6.3 | Gravel's shear law reaches 1 - 1/e of the friction at this slip angle on dry deep gravel, degrees | source | TR-10-11 p. 11 | loose.rs |
 | `GRAVEL_WET_ALPHA0_DEG` | 9.7 | The same on wet gravel | source | SAE 2010-01-0374 | loose.rs |
 | `GRAVEL_DEPTH_ALPHA0_DEG` | [(0.009, 3.4), (0.0175, 4.8), (0.025, GRAVEL_ALPHA0_DEG)] | Dry gravel's α0, degrees, at NGP's loose layer depths, m | set to match | Gee-Clough & Sommer 1981; El-Razaz 1988; Metz 1993; Hindiyeh 2013 | loose.rs |
 | `SNOW_HELD_LEVEL` | 0.40 | The share of snow's level the snow held in the tread carries | source | Baliga & Hiregoudar, Chalmers MSc 2018; Albinsson et al., AVEC'16, Fig. 7; Hjort et al., AVEC'24, Fig. 2b; Coupe WRC 2020 | loose.rs |
@@ -408,6 +406,7 @@ inside a formula or as a fallback where it is used, which the script does not re
 | `OVERRUN_P`, `OVERRUN_RPM` | 0.2; 3000.0 | The overrun air | set to match |  | ecu.rs |
 | `OVERRUN_TAU` | 0.5 | The overrun air's decay once the cut ends, s | inferred |  | ecu.rs |
 | `LIMITER_RANGE`, `LIMITER_FUEL` | 200.0; 100.0 | Rev limiter, Link's convention | source | hpacademy.com | ecu.rs |
+| `START_SPEED`, `START_HOLD` | 10.0 / 3.6; 1.0 | The start is made at this speed and launch control stays for `START_HOLD` more | source | scribd-skoda-fabia-r5-user-manual-2017; scribd-skoda-fabia-r5-evo-user-manual | ecu.rs |
 | `C_D_SINGLE` | 0.80 | One throttle's discharge coefficient, one number for every opening | inferred | US 6591667 | engine.rs |
 | `FRICTION_FADE` | 5.0 | Below this speed friction and pumping fade to 0 with the speed's sign | inferred |  | engine.rs |
 | `VALVE_LOSS` | 3.0 | The valves' flow loss constant, Pa·s²/m² | source | SAE 2003-01-0725; SAE 890836 | friction.rs |

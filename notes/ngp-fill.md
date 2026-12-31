@@ -175,7 +175,7 @@ Each constant and its evidence is in the doc comment.
 
 - `FrontArea` is the core's frontal area. NGP's `DragCoefficient` is `CdA / A`, so the drag force does not depend on it.
 - Brake discs: `BrakeMass` as is, `BrakeRadiusEff` 0.81 of the outer radius (the middle of a 0.62 ring), `BrakePlateArea` 0.857 of the
-  ring's two faces (median of 84 installed discs), `BrakeVentArea` 1.05 of it (61 of 73). The pedal pressures are solved after, with
+  ring's two faces (median of 84 installed discs), `BrakeVentArea` 1.05 of it (61 of 73), 0 on a solid disc. The pedal pressures are solved after, with
   the new radius.
 - Engine: `CylinderVolume_NGP` is a quarter of the displacement on every car (`rbr-engine`), `EngineMass_NGP` its thermal mass, 20.0 kg
   per litre in all 42 packs (19.5-20.5), so the spec's mass times 20/70. NGP's torque does not come from these keys (the WOT table).

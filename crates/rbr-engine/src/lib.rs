@@ -142,7 +142,7 @@ pub trait Model: Send {
     /// Back to a new model's state, keeping what it built for the car: the stage's restart.
     fn restart(&mut self);
 
-    /// Arm at a standing start or cancel at the line. Moving away also cancels it.
+    /// Arm launch control for one standing start, or clear it. Driving off ends it (`ecu::LaunchControl`).
     fn set_launch_armed(&mut self, _armed: bool) {}
 
     /// The current state, including launch control armed between steps.

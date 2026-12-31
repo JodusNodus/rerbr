@@ -173,7 +173,8 @@ const EFFECTIVE_RADIUS: f64 = (1.0 + DISC_RING) / 2.0;
 /// `BrakePlateArea_NGP` over the area of the friction ring's two faces: 0.857 median over the 84 front and rear discs of the
 /// installed packs (0.66 to 1.13).
 const PLATE_FILL: f64 = 0.857;
-/// `BrakeVentArea_NGP` over `BrakePlateArea_NGP`: 1.05 in 61 of the 73 installed discs that have one (up to 1.18).
+/// `BrakeVentArea_NGP` over `BrakePlateArea_NGP`: 1.05 in 61 of the 73 installed discs that have one (up to 1.18); a solid
+/// disc's is 0.
 const VENT_TO_PLATE: f64 = 1.05;
 
 /// A disc's `(BrakeRadiusEff, BrakePlateArea)` for its outer radius.
@@ -1363,7 +1364,8 @@ fn apply(car: &Car, stances: [Option<Stance>; 2], pack: &mut PackEdit) -> Result
                 e.num(&p, &format!("BrakeMass_{wheel}_NGP"), masses[a])?;
                 e.num(&p, &format!("BrakeRadiusEff_{wheel}_NGP"), effective)?;
                 e.num(&p, &format!("BrakePlateArea_{wheel}_NGP"), plate)?;
-                e.num(&p, &format!("BrakeVentArea_{wheel}_NGP"), plate * VENT_TO_PLATE)?;
+                let vents = if brakes.disc_ventilated[a].unwrap_or(true) { plate * VENT_TO_PLATE } else { 0.0 };
+                e.num(&p, &format!("BrakeVentArea_{wheel}_NGP"), vents)?;
             }
             Ok(())
         })?;

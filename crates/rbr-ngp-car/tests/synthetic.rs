@@ -25,7 +25,8 @@ fn pack(shape_peak: &str, gravel_radius: &str) -> Vec<PackFile> {
          FrontArea 2.0 DragCoefficient 0.4 EffWheelRadius 0.3 MaxSteeringLock 0.6 SteeringRackRatio 0.05\n\
          FrontDownforce_NGP 1000 RearDownforce_NGP 1500\n Engine (\"Engine\" {} )\n\
          Drive (\"Drive\" EngineInertia 0.1 GearBoxInertiaIn 0.02 GearBoxInertiaOut 0.01 MidBrakeTempCOF_NGP 0.6\n\
-         BrakeRadiusEff_LF_NGP 0.12 BrakePistonArea_LF_NGP 0.004 Unknown_NGP 5)\n\
+         BrakeRadiusEff_LF_NGP 0.12 BrakePistonArea_LF_NGP 0.004 BrakeVentArea_LF_NGP 0.07 BrakeVentArea_LR_NGP 0.0 \
+         Unknown_NGP 5)\n\
          ControlUnit (\"ControlUnit\" RPMLimit 7000)))))\n",
         tq(shape_peak)
     );
@@ -63,6 +64,8 @@ fn each_mapping_converts_and_inverts() {
     assert!((i[0] - 250.0).abs() < 1e-9 && (i[1] - 1000.0).abs() < 1e-9 && (i[2] - 2000.0).abs() < 1e-9);
     assert_eq!(c.cg, Some([1.3, 0.0, 0.32]));
     assert_eq!((c.aero.frontal_area, c.tyre_radius), (Some(2.0), Some(0.3)));
+    // Unread, a pack's solid discs would cool as if they had vanes.
+    assert_eq!(c.brakes.disc_ventilated, [Some(true), Some(false)]);
     // NGP's DragCoefficient 0.4 is the true Cd times its reference density (its drag `0.5 (rho / rho_ref) x A v^2`).
     assert_eq!(c.aero.drag_coefficient, Some(0.4 / rbr_ngp_car::slots::NGP_DRAG_REFERENCE_DENSITY));
     let d = c.aero.downforce.unwrap();

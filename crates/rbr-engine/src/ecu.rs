@@ -68,20 +68,22 @@ pub const LIMITER_FUEL: f64 = 100.0;
 /// No combustion below this speed, rpm. A guess under the speeds a starter turns an engine at, 200-300 r/min
 /// (`subaru-2002-impreza-sti-service-manual-supplement`), where World Rally engines catch at 290-400.
 pub const FIRE_RPM: f64 = 150.0;
-/// Launch control, once armed on cars whose class ran anti-lag. With the pedal over `START_PEDAL`, every wheel at
-/// or below `START_RIM` and the body at or below `START_BODY`, the limiter sits at `START_RPM` of the rev limit.
-/// While it cuts, the fired events retard by `ALS_RETARD`, so a standing start builds boost on the line. Link's launch
-/// control limits the engine to a launch RPM for stationary starts, retards the ignition while active (their examples
-/// trim −30 to −35°) and adds fuel, and drops the trim as soon as a non-driven wheel turns (Link G4+ launch control);
-/// the four numbers are guesses. The pedal: Rally2 manuals ask for full throttle, 94 % of World Rally starts off snow
-/// are over 0.9, and on snow crews hold about 0.65 (WRC telemetry). The limit, which holds the engine about 4 % lower:
-/// those crews wait at 0.72-0.79 of their top engine speed, and R5 and Rally2 manuals set 0.67-0.99, less where it is
-/// slippery (`scribd-citroen-c3-rally2-user-guide-e`, `scribd-skoda-fabia-r5-evo-user-manual`). The two speeds tell a
-/// standing start from a moving car: a Fabia R5 evo keeps its launch mode to 10 km/h (2.8 m/s) and one second more.
+/// Launch control, once armed on cars whose class ran anti-lag: with the pedal over `START_PEDAL` the limiter sits at
+/// `START_RPM` of the rev limit. While it cuts, the fired events retard by `ALS_RETARD`, so a standing start builds boost
+/// on the line. Link's launch control limits the engine to a launch rpm for stationary starts, retards the ignition while
+/// active (their examples trim -30 to -35°) and adds fuel (Link G4+ launch control). The two numbers are guesses: a crew
+/// chooses its revs by the grip, ours has the one. The pedal: Rally2 manuals ask for full throttle, 94 % of World Rally
+/// starts off snow are over 0.9, and on snow crews hold about 0.65 (WRC telemetry). The limit, which holds the engine up to
+/// 4 % lower: those crews wait at 0.72-0.79 of their top engine speed. Manuals offer, of 7500 rpm, 0.80-0.90 on tarmac and
+/// 0.73-0.87 on gravel (`scribd-citroen-c3-rally2-user-guide-e`), or from slippery ground to good grip 0.67-0.93
+/// (`scribd-skoda-fabia-r5-user-manual-2017`) and 0.73-0.99 (`scribd-skoda-fabia-r5-evo-user-manual`).
 pub const START_PEDAL: f64 = 0.9;
-pub const START_RPM: f64 = 0.6;
-pub const START_RIM: f64 = 0.5;
-pub const START_BODY: f64 = 1.0;
+pub const START_RPM: f64 = 0.78;
+/// The start is made at this speed (m/s) and launch control stays for `START_HOLD` (s) more: 10 km/h and one second, a rule
+/// of the FIA's by the manuals of the Fabia R5 (`scribd-skoda-fabia-r5-user-manual-2017`, p. 37) and R5 evo
+/// (`scribd-skoda-fabia-r5-evo-user-manual`, p. 51). Link's trim goes sooner, once a non-driven wheel turns.
+const START_SPEED: f64 = 10.0 / 3.6;
+const START_HOLD: f64 = 1.0;
 
 /// The anti-lag map, a guess (`notes/engine-model.md`). Keep full air on a partial lift. On pickup, release the extra
 /// opening and cuts first, then the spark limit as the driver asks for more load. A C3 R5's log from a tarmac test
@@ -105,7 +107,7 @@ pub const ALS_BURN: f64 = 0.6;
 const ALS_RUNOUT: f64 = 0.5;
 pub const ALS_FADE: f64 = 0.1;
 
-/// Launch control for one standing start.
+/// What launch control is doing.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Launch {
     #[default]
@@ -116,20 +118,37 @@ pub enum Launch {
     Active,
 }
 
-impl Launch {
-    /// A lift on the line lets the driver try again. Moving away ends the start even with the pedal released.
-    pub(crate) fn step(&mut self, pedal: f64, wheels: [f64; 4], body: f64) -> bool {
-        if *self == Self::Off {
+/// Launch control for one standing start.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct LaunchControl {
+    pub mode: Launch,
+    /// How long the start has been made, s.
+    made: Option<f64>,
+}
+
+impl LaunchControl {
+    pub(crate) fn armed() -> Self {
+        Self { mode: Launch::Armed, made: None }
+    }
+
+    /// A lift lets the driver try again until the start is made, which ends it whatever the pedal does. That a spinning
+    /// wheel's rim counts as the car's speed is inferred: such a car reads its speed at a wheel.
+    pub(crate) fn step(&mut self, pedal: f64, wheels: [f64; 4], body: f64, dt: f64) -> bool {
+        if self.mode == Launch::Off {
             return false;
         }
-        *self = if body.abs() > START_BODY || wheels.iter().any(|w| w.abs() > START_RIM) {
-            Self::Off
-        } else if pedal > START_PEDAL {
-            Self::Active
-        } else {
-            Self::Armed
+        self.made = match self.made {
+            Some(since) => Some(since + dt),
+            None => wheels.iter().chain([&body]).any(|v| v.abs() >= START_SPEED).then_some(0.0),
         };
-        *self == Self::Active
+        self.mode = if self.made.is_some_and(|since| since >= START_HOLD) {
+            Launch::Off
+        } else if pedal > START_PEDAL {
+            Launch::Active
+        } else {
+            Launch::Armed
+        };
+        self.mode == Launch::Active
     }
 }
 

@@ -282,7 +282,9 @@ slip (0.1.44; road tyres 36.3-41.7 m).
 - Physical sits below the pea-stone curve at every angle. This is the load-scaled displacement: the test point is
   6.7 kN, where the scale is 1.115. The curve is an all-terrain road tyre at walking speed, and Krueger's load
   exponent supports the scaling. Kept on purpose (0.1.21).
-- A locked wheel's gain is under the pea stone's: the berm scales with depth, and the test states none. Our 25 mm is a guess.
+- A locked wheel's gain straight ahead is under the pea stone's: the berm scales with depth, and our 25 mm is a guess from
+  that test's ruts. Its side force is low because our rally tyre grips harder sideways than braking and that road tyre the
+  other way round: at the road tyre's levels it is as measured (a test in `loose.rs`).
 - The whole car is 2-3 % under the inferred stage band, as NGP is. The band comes from stage times with ±10 %
   transfer, on cambered roads with ruts; the pad is flat.
 
@@ -453,7 +455,7 @@ The 15% pedal comparison previously quoted here had no direct measurement.
 Checks: 0-100 km/h Polo R WRC 4.02 s against VW's claim of about 3.9 s at 200 kg less; Sport quattro 3.05 s against
 Audi's 3.1 s. Launch runs at the traction limit with the test driver's slip guard.
 [Launch control](engine-model.md#launch-control) arms only at stage starts from 0.1.63. The class proxy
-and the 60% cap are guesses. The i20 holds about 4930 rpm against a median 6660 on the recorded Hyundais.
+and the 78% cap are guesses. On the i20 that is 6670 rpm; the recorded Hyundais wait at a median 6660.
 
 Ramp angles and preloads of rally differentials and Mitsubishi's centre clutch (2000 N·m) are now held (`notes/data-hunt.md`);
 no measured lock, no other active centre's capacity and no rally engine's inertia.

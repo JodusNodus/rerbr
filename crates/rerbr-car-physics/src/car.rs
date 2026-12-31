@@ -438,7 +438,7 @@ impl Car {
         self.drive_state.clutch_torque
     }
 
-    /// Arm launch control for one standing start or cancel it at the line. Placing the car clears it.
+    /// Arm launch control for one standing start, or clear it. Driving off ends it, and placing the car clears it.
     pub fn set_launch_armed(&mut self, armed: bool) {
         self.drive_state.set_launch_armed(armed);
     }

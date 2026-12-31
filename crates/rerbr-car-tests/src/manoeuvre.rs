@@ -308,7 +308,7 @@ impl Pad {
                 let frozen = self.calm >= CALM || !matches!(self.phase, Phase::Approach);
                 if !frozen {
                     // A standing start, as the plain driver's: first once the revs pass `LAUNCH` of the limit or
-                    // set no new maximum for `PEAK_TIME` (the experimental engine's start limiter sits under it).
+                    // set no new maximum for `PEAK_TIME`.
                     if sense.gear < FIRST && throttle > 0.0 && sense.engine > self.launch_peak {
                         (self.launch_peak, self.launch_peak_at) = (sense.engine, step);
                     }

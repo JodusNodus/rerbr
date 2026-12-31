@@ -94,7 +94,8 @@ then builds more evenly. The response of each real car remains uncertain.
 On turbo cars with anti-lag, an amber **LAUNCH** outline above the gear means launch control is
 armed. Hold the car on the brake with the clutch down and press past 90% throttle. **LAUNCH** fills
 green as the lower limiter takes over to build boost. Wait for **GO** on the countdown before you
-move. You can lift and try again while stationary, even after GO. The badge goes out as you leave.
+move. You can lift and try again while stationary, even after GO. The lower limit stays until one
+second after you pass 10 km/h, as in the real cars, and then the badge goes out.
 
 ### Suspension, brakes and drivetrain
 
@@ -158,6 +159,17 @@ If you have measurements, [tell us about them](https://github.com/JodusNodus/rer
 Knowing the tyre, load, surface, temperature and speed makes a comparison much more useful.
 
 ## Recent changes
+
+### Physical 0.1.72
+
+Launch control holds the engine at 78% of the rev limit, where rally crews wait, up from 60%. It keeps that limit until
+one second after you pass 10 km/h.
+
+Engines with one throttle and no turbo, as in the Golf, the Volvo and the Lancia 037, lose and regain their pull a little
+more slowly when you lift and go back on the throttle.
+
+Solid brake discs now run hotter than ventilated ones, which have vanes to cool them. Our cars with solid discs are the Golf,
+Escort, Volvo and Saxo behind and the Alpine at both ends. On a long stage those discs get about 100 °C hotter than before.
 
 ### Physical 0.1.71
 

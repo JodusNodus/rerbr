@@ -49,7 +49,7 @@
 //!   NHTSA's berm is graded gravel; compacted snow shears off rather than heaping. A rally tyre on snow is studded.
 //! - Combined: the berm acts against the sliding velocity, with the friction (Svendenius's collinear slide), so a
 //!   locked tyre's side force is its locked level times sin α, linear in the slip angle and below free rolling at every angle
-//!   (Coutermarsh, Fig. 16, fig ±0.02: 0.72 sin α against a free rolling 0.55, 1.31 sin α of it; here 1.3 sin α).
+//!   (Coutermarsh, Fig. 16, fig ±0.02: 0.72 sin α against a free rolling 0.55; here 0.71-0.73 sin α at that tyre's levels).
 //!
 //! Ours: the smoothstep and its start at a braking slip of 0.8, no berm when driving, and the berm independent of speed
 //! (no speed trend in the locked-wheel data, 40-80 km/h).
@@ -140,8 +140,8 @@ pub fn driving_slip(vsx: f64, vx: f64, vr: f64) -> f64 {
 }
 
 /// Gravel's shear law reaches 1 - 1/e of the friction at this slip angle on dry deep gravel, degrees ([`shear`]):
-/// Coutermarsh & Shoop's pea stone (Fig. 15; 0.64 cm stone on recycled asphalt, the loose depth under the test not
-/// stated, hard turns built it up to 10 cm, TR-10-11 p. 18) fitted: 6.28° (rms 0.0012 μ/max over 1-38°), rounded.
+/// Coutermarsh & Shoop's pea stone (Fig. 15; 0.64 cm stone on recycled asphalt, its depth not stated, the ruts dug to the
+/// asphalt 25-44 mm from the top of their rims, TR-10-11 p. 11) fitted: 6.28° (rms 0.0012 μ/max over 1-38°), rounded.
 /// NGP's deeper gravel (25-30 mm) takes it ([`GRAVEL_DEPTH_ALPHA0_DEG`]).
 pub const GRAVEL_ALPHA0_DEG: f64 = 6.3;
 /// The same on wet gravel (NGP's WaterFactor 1): Coutermarsh & Shoop's wet gravel (SAE 2010-01-0374, Fig. 15) fitted:
@@ -301,6 +301,8 @@ fn cal_input(cal: &Calibration, v: f64, alpha: f64) -> EvalInput {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::catalogue;
+    use crate::grip::Ground;
 
     /// A ground of friction 1 both ways, where a locked wheel heaps up a twentieth more.
     const GROUND: Grip = Grip { side: 1.0, brake: 1.0, drive: 1.0, locked: 1.05 };
@@ -575,6 +577,27 @@ pub(crate) mod tests {
         }
         let ratio = at(&c, 4000.0, 15.0, 35.0, -1.0, 1.0).fy.abs() / peak;
         assert!((ratio - GROUND.locked * 35f64.to_radians().sin()).abs() < 0.01, "{ratio}");
+    }
+
+    /// The fault: a berm made bigger to mend a rally tyre's miss on the pea stone. That tyre grips harder sideways than
+    /// braking and the test's the other way round, so the berm is judged at the test tyre's own levels.
+    #[test]
+    fn at_the_pea_stone_tyres_own_levels_a_locked_wheel_keeps_the_side_force_it_had() {
+        // Side 0.55 and driving 0.65 of the load, at 6.7 kN (TR-10-11, p. 6).
+        let mut c = loose();
+        c.cal.fz0 = 6700.0;
+        c.levels = Levels { load: vec![6700.0], lateral: vec![0.55], longitudinal: vec![0.65] };
+        let stones = catalogue::for_kind(3).grip.on(Ground::Gravel, 0.8925, 0.025, 0.0, false);
+        let side = |deg: f64, rolling: f64| {
+            let free = cal_input(&c.cal, 1.65, deg.to_radians());
+            let x = EvalInput { spin: rolling * free.spin, ..free };
+            physical(&x, &c, DEEP, &Grip { locked: stones.locked, ..GROUND }).fy.abs()
+        };
+        // Locked over rolling, SAE 2010-01-0374 Fig. 16, the mean of both ways of steering, and the reading's error.
+        for (deg, measured, error) in [(20.0, 0.45, 0.03), (30.0, 0.655, 0.04)] {
+            let ours = side(deg, 0.0) / side(deg, 1.0);
+            assert!((ours - measured).abs() < error, "{deg}: {ours}");
+        }
     }
 
     #[test]

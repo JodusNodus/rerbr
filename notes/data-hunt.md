@@ -80,15 +80,12 @@ first. "Tried" is the change on Physical 0.1.69 in the [guesses' runs](physics-n
 
 | Number | Ours | Evidence | For it | Against it | Tried |
 | --- | --- | --- | --- | --- | --- |
-| `V_IM_SINGLE`, a single throttle's manifold over the displacement | 0.8 | 1.3-2.5, 2.1 | A GT86's logged pressure; a 2.8 V6 | One car at 20 Hz with an unknown lag; a small old manifold may be near 1 | Lift-off yaw 1-2 % less |
-| `START_RPM`; `START_RIM`, `START_BODY`: launch revs, and where that mode ends | 0.6; 0.5, 1 m/s | 0.78; 2.8 m/s | 1,722 WRC starts at 0.72-0.79 of the top revs; two Fabia R5 manuals end it a second after 10 km/h | An earlier trial won 0.02 s to 100 km/h; the cabin's sound reads both | Peak pull 3-4 % off, near the noise |
 | `DOWNSHIFT_OF_PEAK`, automatic gears | 0.6 | 0.9 | 2016 Polo R WRC: 4600 rpm in the median of 5,000, torque peak at 5000 | Works drivers, mostly braking; more shifts for a player | No effect without automatic gears |
 | `STALL_SPEED_FRACTION`, of the idle | 0.4 | 0.25 | WRC engines came back from 79 dips to 300-900 rpm and died from 160-350 | 10 Hz hides the bottom; anti-stall software; no carburettor engine measured | Not reached |
 | `T_EM_MAX`, anti-lag's hottest exhaust | 1150 °C | 990 °C | An i20 R5 stops at 990, a DS3 R3T at 950; a C3 R5 never passed 975 | A probe reads under the gas's peaks; a thesis has 1100 | Nothing past 0.3 % |
 | `OIL_COOLER_CONDUCTANCE` | 1 | 0.5 | Two Rally2 makers run 105-135 °C, ours 95-97 | `OIL_SHARE` may be the wrong one instead; a long climb would near the 140 °C alarm | Nothing past 1 % |
 | `STARTER_TORQUE_FRACTION` | 0.4 | 0.2 | 1.1-1.4 kW starters give 40-70 N m at the crank; Rally1 engines take 0.2-0.4 s | Right for the small engines; no share gives the real time without compression strokes | Not reached |
 | `INNER_OVER_OUTER`, a brake disc's ring | 0.65 | 0.69 | The disc its comment cites; AP's 295-356 mm discs 0.65-0.73 | Inside the makers' spread; the pad's radius goes with it | Not run |
-| `VENT_FACTOR` on solid discs | 2 | 1 | A solid disc has two faces; the Golf's and the Escort's rears are solid | Each car would have to say which it has | Every disc at 1: braking into a turn turns the car 3 % less |
 | `GROOVE_SHARE`, void of the tread | 0.17 | 0.31 tarmac, 0.39 gravel | Pirelli's drawing; Michelin's and Bridgestone's patents | | Earlier trial: 1-2 °C, 0.3 % of grip |
 | `DRAG_FROM`, `DISPLACEMENT_DRAG`: water's drag | 0.5-1.5 mm; 0.75 | 0-0.2 mm; 1.2 | Tyres in 0.2-2 mm (VTI 971A) | About 25 N a wheel at 1 mm | Nothing in the wet drive |
 | Tarmac `RUT`, only in the wet | 4 mm | 7-10 mm | Finnish minor roads, Nottinghamshire's A roads | A UK rally road's scan has 4.5, a German road 1.0 | Not run |

@@ -130,6 +130,13 @@ pub fn fill(view: &View, car: &mut Car) {
             "pad friction x MaxHandbrakePressure x HandbrakePercentage_NGP x the rear wheels' piston area x effective radius",
         );
     }
+    // The common file's alone: no installed pack has a solid disc on one surface and a ventilated one on another.
+    car.brakes.disc_ventilated = ["LF", "LR"].map(|wheel| {
+        view.number(Role::Common, &["CAR_ROOT", "Drive"], &format!("BrakeVentArea_{wheel}_NGP")).map(|area| area > 0.0)
+    });
+    if car.brakes.disc_ventilated != [None; 2] {
+        derived(car, "brakes.disc_ventilated", "BrakeVentArea_NGP of the left wheels, 0 on a solid disc");
+    }
 }
 
 /// The derived views that follow the default setup (and the options file) of a surface: its gearing and handbrake.

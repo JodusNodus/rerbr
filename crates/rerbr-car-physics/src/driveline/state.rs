@@ -145,7 +145,7 @@ impl DriveState {
         self.heat.restart();
     }
 
-    /// Pass the stage's start and departure to the engine.
+    /// Pass the stage's start to the engine.
     pub(crate) fn set_launch_armed(&mut self, armed: bool) {
         self.engine.set_launch_armed(armed);
     }

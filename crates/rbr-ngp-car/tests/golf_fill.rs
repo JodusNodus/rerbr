@@ -38,6 +38,7 @@ fn each_surface_uses_the_discs_its_brake_pressures_were_solved_for() {
     let Some(rsf) = std::env::var_os("RBR_RSF").map(PathBuf::from) else { return };
     let (peers, _) = load_peers(&default_dirs(Some(&rsf)));
     let Some(mut car) = checks_spec() else { return };
+    car.brakes.disc_ventilated = [Some(true), Some(false)];
     for (surface, radius, mass) in [
         ("tarmac", [0.1775, 0.15], [7.7, 6.2]),
         ("gravel", [0.15, 0.15], [6.2, 6.2]),
@@ -53,6 +54,7 @@ fn each_surface_uses_the_discs_its_brake_pressures_were_solved_for() {
     for s in ["tarmac", "gravel", "snow"] {
         let source = car.resolve(car.variant_for(s), car.default_setup_for(s)).unwrap().brakes;
         let actual = read.resolve(read.variant_for(s), read.default_setup_for(s)).unwrap().brakes;
+        assert_eq!(actual.disc_ventilated, source.disc_ventilated, "{s}");
         let bias = source.front_share.unwrap();
         for i in 0..4 {
             let radius = source.disc_radius[i / 2].unwrap() * 0.81;

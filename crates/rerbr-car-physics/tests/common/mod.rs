@@ -68,6 +68,7 @@ pub fn synthetic() -> SpecCar {
         handbrake_torque: None,
         disc_radius: [None, None],
         disc_mass: [None, None],
+        disc_ventilated: [None, None],
     };
     car.steering = Steering {
         steering_wheel_lock_rad: Some(4.2),

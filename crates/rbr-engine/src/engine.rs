@@ -3,7 +3,7 @@
 
 use crate::class::{Actuation, Class, Idle, Intake};
 use crate::curve::Curve;
-use crate::ecu::{self, AntiLag, Events, Launch};
+use crate::ecu::{self, AntiLag, Events, LaunchControl};
 use crate::friction::{self, Geometry};
 use crate::gas::{self, AFR, LAMBDA, LHV, P_REF, R, T_REF};
 use crate::runner;
@@ -19,10 +19,15 @@ const C_D_SINGLE: f64 = 0.80;
 /// The discharge coefficient of a throttle per cylinder, one number for every opening (guess: a single 60 mm road
 /// throttle runs 0.70 near closed, 0.87 at 50° and about 1.0 open on the flow bench, US 6591667).
 const C_D_PER_CYLINDER: f64 = 0.85;
-/// Manifold volume over displacement (guesses): one throttle 0.8, where a GT86 fills and empties as if it were 1.3 to
-/// 2.5 (`libxrk-toyota-86-fuji-2025`) and a 2.8 V6 has 2.1 (Guzzella & Onder); after a turbo's throttle 1.0, where
-/// 4G63 race plenums have 2.3 to 2.5; the boost pipe 2.0, where Rally2 allows 20 L, 12.5 times its 1.6 (FIA 261).
-const V_IM_SINGLE: f64 = 0.8;
+/// The volume between one throttle and the valves over the displacement, without a turbo: a guess for any one engine, near
+/// the two best known. A GT86's logged pressure follows its throttle best at 1.6 to 2.8 and misses under 1.3
+/// (`libxrk-toyota-86-fuji-2025`, 20 Hz); a 2.8 V6 has 2.1 (Guzzella & Onder). Our cars' inlets, by photo I of their
+/// homologation forms, scaled on the spacing of the cylinders and their depth guessed: about 2.0 on the Golf (A-5295), 1.5
+/// on the Volvo (A-5115) and 1.6 behind the Lancia 037's slide (B-210), whose blower stands before it. The least we know is
+/// 0.5, a 1.275 l engine's 615 cm³ (Hendricks et al., SAE 960037, read in an excerpt only).
+const V_IM_SINGLE: f64 = 2.0;
+/// A turbo engine's volumes over the displacement (guesses): behind the throttle, where 4G63 race plenums have 2.3 to 2.5,
+/// and the boost pipe's before it, where Rally2 allows 20 L, 12.5 times its 1.6 (FIA 261).
 const V_IM_TURBO: f64 = 1.0;
 pub const V_BOOST: f64 = 2.0;
 /// A turbo's volumetric efficiency on the manifold's density over rpm. EPA's road engines at full load give 0.80 to 0.85
@@ -246,7 +251,7 @@ pub struct State {
     pub dfco: bool,
     pub events: Events,
     pub anti_lag: AntiLag,
-    pub launch: Launch,
+    pub launch: LaunchControl,
     /// Turbo: shaft speed (rad/s), wastegate opening and its integral, exhaust temperature (K) and pressure (Pa),
     /// the compressor's last flow (kg/s).
     pub omega_t: f64,
@@ -270,7 +275,7 @@ impl State {
             dfco: false,
             events: Events::new(),
             anti_lag: AntiLag::default(),
-            launch: Launch::Off,
+            launch: LaunchControl::default(),
             omega_t: 0.0,
             wastegate: 0.0,
             wastegate_i: 0.0,
@@ -343,7 +348,7 @@ pub fn step(spec: &Spec, s: &mut State, x: &Step) -> Out {
         ecu::AntiLagControl::default()
     };
     let anti_lag = als.air > 0.0;
-    let start = s.launch.step(pedal, x.wheels, x.body);
+    let start = s.launch.step(pedal, x.wheels, x.body, dt);
     // The limiter's cap: the start speed in start mode, the rev limit otherwise.
     let cap = if start { ecu::START_RPM * spec.rpm_limit } else { spec.rpm_limit };
     if !ecu_idle || pedal >= ecu::PEDAL_CLOSED || rpm < spec.rpm_idle + ecu::DFCO_OFF {
