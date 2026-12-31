@@ -101,7 +101,8 @@ Development happens mostly on macOS and Linux, so Windows may have more bugs for
    - **macOS** 11 or later, Apple silicon: drag ReRBR from the `.dmg` to Applications. The first time macOS blocks
      it: press **Done**, then **Open Anyway** in System Settings → Privacy & Security.
    - **Linux** x86_64: `chmod +x` the `.AppImage` and start it. It needs FUSE 2 or 3; without it, add
-     `--appimage-extract-and-run`.
+     `--appimage-extract-and-run`. When a newer version is out, ReRBR offers to install it itself; the file keeps its
+     name.
 2. **Start it.** The launcher takes it from there: **Get cars…** and **Get stages…** download ReRBR's own and list the
    community's. If you have Richard Burns Rally, add it too ([below](#adding-richard-burns-rally)).
 

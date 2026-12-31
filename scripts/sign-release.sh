@@ -2,8 +2,8 @@
 # Makes a draft release's update.txt, which the launcher's "Update and restart" needs (docs/development.md,
 # "Packaging"): sign-release.sh TAG
 #
-# Downloads the release's Windows zip and writes its name, size and SHA-256 to dist/update.txt under our signature (the
-# pack list's key; $RERBR_KEY, default ~/.config/rerbr/catalogue-key.pem). Nothing leaves this computer: the command
+# Downloads the release's Windows zip and Linux AppImage and writes their names, sizes and SHA-256 to dist/update.txt
+# under our signature (the pack list's key; $RERBR_KEY, default ~/.config/rerbr/catalogue-key.pem). Nothing leaves this computer: the command
 # that adds the file to the release is printed.
 set -euo pipefail
 
@@ -14,7 +14,8 @@ public=decc1d184f518ec4729296ede08fef04acc825e9e1b0ae82472e8341041a6bc8
 repo=JodusNodus/rerbr
 dist=$(cd "$(dirname "$0")/.." && pwd)/dist
 version=${tag#v}
-name=ReRBR-$version-windows-x86_64.zip
+windows=ReRBR-$version-windows-x86_64.zip
+linux=ReRBR-$version-x86_64.AppImage
 
 if [[ $(openssl pkey -in "$key" -pubout -outform DER | tail -c 32 | od -An -v -tx1 | tr -d ' \n') != "$public" ]]; then
     echo "sign-release.sh: $key is not the key the launcher knows" >&2
@@ -23,11 +24,20 @@ fi
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-gh release download "$tag" --repo "$repo" --pattern "$name" --dir "$tmp"
-size=$(stat -c %s "$tmp/$name")
-sha256=$(sha256sum "$tmp/$name" | cut -d ' ' -f 1)
-printf '{"version": "%s", "windows": {"name": "%s", "size": %s, "sha256": "%s"}}\n' \
-    "$version" "$name" "$size" "$sha256" >"$tmp/list.json"
+gh release download "$tag" --repo "$repo" --pattern "$windows" --pattern "$linux" --dir "$tmp"
+
+# entry NAME: the file's name, size and SHA-256 as JSON.
+entry() {
+    local size sha256
+    size=$(stat -c %s "$tmp/$1")
+    sha256=$(sha256sum "$tmp/$1" | cut -d ' ' -f 1)
+    printf '{"name": "%s", "size": %s, "sha256": "%s"}' "$1" "$size" "$sha256"
+}
+# Assigned first: a missing file ends the script here, not inside printf's arguments.
+windows_entry=$(entry "$windows")
+linux_entry=$(entry "$linux")
+printf '{"version": "%s", "windows": %s, "linux-x86_64": %s}\n' "$version" "$windows_entry" "$linux_entry" \
+    >"$tmp/list.json"
 openssl pkeyutl -sign -rawin -inkey "$key" -in "$tmp/list.json" -out "$tmp/signature"
 mkdir -p "$dist"
 {
@@ -36,6 +46,6 @@ mkdir -p "$dist"
     cat "$tmp/list.json"
 } >"$dist/update.txt"
 
-echo "$dist/update.txt is signed for $name. To add it to the release, before publishing it:"
+echo "$dist/update.txt is signed for $windows and $linux. To add it to the release, before publishing it:"
 echo
 echo "  gh release upload $tag $dist/update.txt --repo $repo"
