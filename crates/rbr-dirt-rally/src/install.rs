@@ -41,7 +41,9 @@ struct Game {
 }
 
 /// The archives of DiRT Rally 2.0's data-level files, first match wins, and of its patch layers over the location
-/// archives (a newer copy of a route's or area's file), in the order read.
+/// archives (a newer copy of a route's or area's file), in the order read. The game's own order is a guess: the patch
+/// layers hold only files under `tracks/locations` and share no path with each other, and 451 of `game_2_1`'s 629 files
+/// differ from the location archive's copy.
 const DATA_ORDER: [&str; 3] = ["game.nefs", "game_1.dat", "game.dat"];
 const PATCH_ORDER: [&str; 2] = ["game_2_1.dat", "game_2.dat"];
 

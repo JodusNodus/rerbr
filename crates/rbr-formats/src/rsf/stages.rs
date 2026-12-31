@@ -382,7 +382,7 @@ pub fn texture_map(folder: &Path, id: u32) -> Result<FilenameMap, String> {
 
 /// The retail track a stage was built on, from the empty marker file `track-<id>_<base>_<name>` in its folder (`103`
 /// has `track-103_21_Falstone II`): its textures stand in for the stage's that neither its archive nor its remap has
-/// (ours, inferred from the files: RSF's plugin is not traced; `notes/formats.md` "RSF stages").
+/// (ours, inferred from the files: RSF's plugin is not traced).
 pub fn base_track(folder: &Path, id: u32) -> Option<u32> {
     let prefix = format!("track-{id}_");
     std::fs::read_dir(folder).ok()?.flatten().find_map(|entry| {

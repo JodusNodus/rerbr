@@ -1,7 +1,7 @@
 //! CSP's tree lists: `extension/*.ini` `[TREES]` names lists (`LIST_<n>`, in `extension/trees`) of `tree:` lines, each
 //! a `.bin` zip holding a `tree.ini`, LOD meshes and their textures. A tree is far too heavy to draw: 17,000 stand
-//! along Mulholland, 3,000 oaks of 10,000 triangles within 300 m of Roure. Each is drawn as [`CARDS`] crossed vertical
-//! cards, each card the tree's most detailed LOD rendered from one side (`rbr_btb_writer::trees`).
+//! along Mulholland, 3,000 oaks of 10,000 triangles within 300 m of Roure. Each is drawn as its most detailed LOD near by
+//! and as crossed cards of that LOD's picture beyond (`rbr_btb_writer::trees`).
 //!
 //! The mesh format (`.mesh`, little endian) is undocumented, read from the files: a version word (1), a flag byte and
 //! the texture names (`u32` count, each a `u32` hash, a `u32` length and the name), then parts of an albedo and a normal

@@ -1,18 +1,18 @@
 //! The four physics files the RSF plugin `Plugins/rbr_rx.dll` builds from the BTB sources, byte-identical to its
-//! `CACHE/` output. Layouts below were read off the 19 cached folders of the local install (see
-//! `notes/btb.md`); every builder's output parses with the matching reader (`trk`, `mat`,
-//! `markers`/`dls`, `lbs`).
+//! `CACHE/` output. Layouts below were read off 19 cached folders of an install; every builder's output parses with
+//! the matching reader (`trk`, `mat`, `markers`/`dls`, `lbs`).
 //!
 //! - `trk`: one `(3, 0x14)` driveline chunk (the first seven `K<i>` values as `f32`, the two `u16`s zero) and one
 //!   `(3, 0x16)` chunk whose payload is a `u32` mesh count plus the `ksh.ksh` bytes ([`crate::ksh`]: one mesh per
 //!   `CollisionModel` 1/2 object). [`trk_from`] builds it from the track alone; four cached folders build it empty.
 //! - `mat`: nine entries (`dry`/`damp`/`wet` by `new`/`normal`/`worn`, 11 characters, space padded) with identical
 //!   runs: `[MAPS]` count runs of 16x16 cells each, in `data0..data15` order. ReRBR's own `damp<j>`/`wet<j>` rows
-//!   (converted stages) replace the damp and wet entries' rows.
+//!   (converted stages) replace the damp and wet entries' rows, so that wet weather reaches the physics.
 //! - `dls`: a fixed 299-byte `MINAATAD` template (version 18) holding the first `count` pace notes as the
 //!   `Driveline` set's marker keys; the rest (offsets aside) is constant across all cached folders.
-//! - `lbs`: a `(2, 11)` start chunk (identity matrix with the spawn translation, the position twice, `(0, angleZ,
-//!   0)` rotation), then empty `(2, 10)` and `(1, 0)` chunks.
+//! - `lbs`: a `(2, 11)` start chunk (identity matrix with the spawn translation, the position twice, `(angleX,
+//!   angleZ, 0)` rotation), then empty `(2, 10)` and `(1, 0)` chunks, which no retail stage has and the game never
+//!   reads.
 
 use crate::track::{DrivelinePoint, PaceNote, Spawn, SurfaceMaps, Track};
 
@@ -202,7 +202,7 @@ mod tests {
 
     #[test]
     fn empty_dls_has_the_cached_length() {
-        // No notes: the 299-byte `.dls` of the `notes/btb.md` layout: 168 head bytes, no keys, 131 tail bytes.
+        // No notes: the 299-byte `.dls`: 168 head bytes, no keys, 131 tail bytes.
         let file = dls(&[]);
         assert_eq!(file.len(), 299);
         assert_eq!(&file[file.len() - 19..file.len() - 9], b"Driveline\0");

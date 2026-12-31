@@ -1,7 +1,10 @@
 //! The area's colour grade: the day's palette (`postprocess/palettes.pssg`, the `Palette` of the day's post effect,
 //! `dd_<area>_day`), a 3D look-up table of 32 x 16 x 16 `u8` BGRA texels (x green, y blue * 16 + red) that DiRT Rally
 //! applies last, to the tone-mapped, display-coded frame. It is written as a 32 x 256 RGBA PNG of the same layout,
-//! which the renderer reads as a 3D texture (`[ReRbrAir]` `grade`, `notes/btb.md`).
+//! which the renderer reads as a 3D texture (`[ReRbrAir]` `grade`, `rbr_btb::track::Air`).
+//!
+//! That it works on the coded colour is measured on Germany's frames: there it gives the sunlit road the game's hue (red
+//! over blue 1.60 against 1.56; ungraded 1.12), on linear light it blackens it (37/27/18 against 139/116/89).
 use crate::install::Route;
 use crate::pssg::Pssg;
 

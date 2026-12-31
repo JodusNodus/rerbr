@@ -4,7 +4,6 @@
 //! A `[Name]` line opens a section, and `key = value` lines follow it. Keys may contain spaces
 //! (`Car Part`, `Fade In Time`) and values may be separated by tabs. Inline comments do not occur.
 //! Values are returned trimmed, with quotes kept; callers that expect quoted paths strip them.
-//! See `notes/formats.md` "Cars".
 //!
 //! The game reads them with `GetPrivateProfileStringA` (`NLBLib2::NFileCore::ReadIniString`, `src/nlblib2/NFileUtils.cpp`),
 //! which rejects no line: it only finds `key = value` lines by key in a named section. So lines no lookup can find are
@@ -58,7 +57,8 @@ pub fn parse(text: &str) -> Result<Vec<Section>, Infallible> {
     Ok(sections(text))
 }
 
-/// The sections of the file at `path`, its text decoded lossily. The only failure is reading it; the error names it.
+/// The sections of the file at `path`, its text decoded lossily: the game reads bytes, and installs carry some that are
+/// not UTF-8 (`Maps/Tracks.ini`). The only failure is reading the file; the error names it.
 pub fn read(path: &Path) -> Result<Vec<Section>, String> {
     let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     Ok(sections(&String::from_utf8_lossy(&bytes)))

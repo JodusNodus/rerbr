@@ -232,8 +232,11 @@ fn parse_road(root: &Element) -> Result<Vec<Section>, String> {
         .collect()
 }
 
-/// One subcall of a pacenote. Types: 1 left and 2 right corners (`angle` the total turn in degrees), 3 a call without
-/// a corner; 5 to 9 undecoded. The modifiers and `distance_link` are undecoded.
+/// One subcall of a pacenote. Types: 1 left and 2 right corners (`angle` the total turn in degrees; the side is that of
+/// the line's turn for 82 % of calls), 3 the distance to the next corner (`distance_link` grows with it: a median 71 m
+/// for 3, 109 for 4, 140 for 5), 6 the finish (once a route). Types 5 and 7 to 9, the modifiers, `delay` and the rest of
+/// `distance_link` show nothing on the line (crest, dip, width, a corner's length or tightening) and are undecoded; the
+/// icons of `b_osd_codriver_a.pssg` list what they may say, without a table.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Subcall {
     pub kind: u32,
@@ -635,7 +638,7 @@ mod tests {
                 assert!((2.0..40.0).contains(&width), "{id}: gate {width}");
             }
         }
-        // route.md's table.
+        // The lengths as the files have them.
         let length = |id: &str| course(&install.route(id).unwrap()).unwrap().length();
         for (id, expect) in [
             ("greece/ghymno_rally_01/route_0", 9666.5),

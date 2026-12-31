@@ -8,17 +8,21 @@
 //! plus `Objects.zip`/`Textures.zip` (the `.x` meshes: [`crate::xfile`], [`crate::xform`]). Some folders carry a `CACHE/`
 //! subfolder the RSF plugin `Plugins/rbr_rx.dll` wrote: `trk.trk`, `mat.mat`, `dls.dls` and `lbs.lbs` (the physics
 //! files the game loads), `col.col`, `ksh.ksh` and minimaps. The `CACHE` files are the oracle for [`crate::classic`]:
-//! the builders return bytes identical to the plugin's output. See `notes/btb.md`.
+//! the builders return bytes identical to the plugin's output.
 //!
 //! All text files are read as bytes and decoded lossily, as the game's `GetPrivateProfileStringA` reads bytes; some
 //! installs carry non-UTF-8 bytes in them. Section lookup is first-match, case-insensitive, and key lookup within a
 //! section is first-match, case-insensitive, matching the Windows ini calls the plugin makes (duplicate `[MAP<i>]`
 //! sections occur: the first wins, as `Sagen Sweden 2012`'s cache proves). A section header only counts at the start
 //! of a line: in `Kinamba Yala` and `Olocau Gatova` a `data15` line is missing its newline (`... 69[MAP1]`), so that
-//! `[MAPn]` is not a section and its map reads all zeros, and the trailing `69[MAP1]` token reads 69 (`atoi`).
+//! `[MAPn]` is not a section and its map reads all zeros, and the trailing `69[MAP1]` token reads 69 (`atoi`). No cache
+//! checks a map or row that is missing altogether (`Pirttikulma`'s `MAP14`, `Pirttikulma snow`'s `data12`): it reads
+//! zeros too.
 //!
-//! Numbers with BTB's French-locale decimal comma (`LODOut=2679,576`, `SpecularColor=0,4235294,...`) parse through
-//! [`decimal_floats`]; `colBox` is read as the plugin's `sscanf` reads it ([`scan_col_box`]).
+//! BTB writes numbers in the author's locale (`LODOut=2679,576`, `SpecularColor=0,4235294,...`), the plugin reads them in
+//! the C locale (`FUN_10008bc0`), where a comma separates: `colBox` ([`scan_col_box`]), `LODIn` and `LODOut`
+//! ([`scan_float`]) are read as it does. How its effect loader reads the colours of `materials.ini` is unknown:
+//! [`decimal_floats`] takes their commas as decimal ones.
 
 use rbr_formats::{ini, stage_files};
 use std::path::{Path, PathBuf};
@@ -27,7 +31,7 @@ use std::path::{Path, PathBuf};
 pub type RawEntries = Vec<(String, String)>;
 
 /// The numbers in `s`: each `-?\d+[.,]\d+` or integer token, in order, as `f64` (`,` is BTB's decimal comma, `.` the
-/// plain point). Used for `LODOut`, `SpecularColor`, `SpecularPower`, `colBox`, `sunDirection` and `ambient`.
+/// plain point). Used for `SpecularColor`, `SpecularPower`, `sunDirection`, `ambient` and ReRBR's own keys.
 pub fn decimal_floats(s: &str) -> Vec<f64> {
     let bytes = s.as_bytes();
     let mut out = Vec::new();
@@ -119,7 +123,7 @@ impl Track {
 
     /// The first of `sources` edited after `CACHE/<cache>` was written, if any: the cache then describes older
     /// sources and is no reference for them (`Burgknop`'s objectlist.ini is 11 minutes younger than its cache; the pace
-    /// notes of `Burgknop reverse` a day).
+    /// notes of `Burgknop reverse` a day; in 65 of 105 cached folders a pace note tool saved `pacenotes.ini` anew).
     pub fn source_newer_than_cache(&self, cache: &str, sources: &[&str]) -> Option<String> {
         let mtime = |path: PathBuf| std::fs::metadata(path).and_then(|m| m.modified()).ok();
         let cached = mtime(self.folder.join("CACHE").join(cache))?;
@@ -284,7 +288,7 @@ pub struct Air {
     pub saturation: Option<f32>,
     pub exposure: Option<f32>,
     pub sun_tint: Option<[f32; 3]>,
-    /// How many stops down a fully sunlit day is exposed under our sun lighting (`sun_stops`; the renderer's own 1.5 when absent).
+    /// How many stops down a fully sunlit day is exposed under our sun lighting (`sun_stops`; the renderer's own when absent).
     pub sun_stops: Option<f32>,
     /// A colour look-up table in `Textures.zip` (`grade`): a 32 x 256 PNG, x green, y blue * 16 + red, RGB, that the
     /// post pass applies last, to the display-coded frame; the renderer's own look when absent.
@@ -365,8 +369,8 @@ impl TrackInfo {
 }
 
 /// The parsed `spawn.ini` `[SPAWN]`: the sixteen `m<i>` words and the three angles. Every folder in the install
-/// keeps `m00..m11` identity, `m15` zero and `angleX`/`angleY` zero; the cache's start matrix and vectors carry
-/// `m12/m13/m14` and `angleZ`.
+/// keeps `m00..m11` identity, `m15` zero and `angleY` zero, and `angleX` zero but for `Circuit ACCT Ivato`'s 0.0075; the
+/// cache's start matrix and vectors carry `m12/m13/m14`, `angleX` and `angleZ`.
 #[derive(Debug, Clone)]
 pub struct Spawn {
     pub matrix: [f64; 16],
@@ -600,7 +604,8 @@ impl Settings {
     }
 }
 
-/// One parsed `objectlist.ini` `[Object_<i>]` placement.
+/// One parsed `objectlist.ini` `[Object_<i>]` placement. On all 140,857 of a 72-folder install `Moveable` is 0 and
+/// `ShadowCaster` 0 or absent: neither tells anything, and the objects cast.
 #[derive(Debug, Clone)]
 pub struct Object {
     pub index: usize,
@@ -620,7 +625,8 @@ pub struct Object {
     /// whose faces still go to `col.col`, for a collision mesh that is never drawn (converted stages).
     pub collision_only: bool,
     /// `SunCascades=0` (ReRBR's own key): the object casts no shadow into the sun's near cascades, only into its far
-    /// layer (converted stages' trees back from the road, whose foliage filled the cascades). Absent: it casts.
+    /// layer, the lamps' map and the bakes (converted stages' trees back from the road, whose foliage fills the
+    /// cascades). Absent: it casts.
     pub sun_cascades: bool,
     /// `ReRbrInstanced=1` (ReRBR's own key): the renderer stores the mesh once and draws each placement as an instance.
     /// Absent: the placements are expanded into world-space vertices.
@@ -633,7 +639,7 @@ pub struct Object {
 
 /// `sscanf(value, "%f, %f, %f")` in the C locale: three numbers, each followed by a comma right after it, white
 /// space free. `colBox=0,15, 1, 0,15` therefore reads (0, 15, 1) - the decimal commas are separators. `None` when
-/// fewer than three read (the plugin then takes the mesh's bounding box).
+/// fewer than three read (then the mesh's bounding box is taken; no stage of an install shows the plugin's choice).
 pub fn scan_col_box(s: &str) -> Option<[f32; 3]> {
     let mut rest = s;
     let mut out = [0.0f32; 3];
@@ -716,8 +722,8 @@ impl Object {
     fn parse_all(sections: &[ini::Section]) -> Result<Vec<Object>, String> {
         let objects = ini::section(sections, "OBJECTS").ok_or("objectlist.ini: no [OBJECTS]")?;
         let count: usize = objects.get("count").and_then(|v| v.parse().ok()).ok_or("objectlist.ini: bad count")?;
-        // By lowercase name, the first of a name as `ini::section` takes it: a search per object was quadratic
-        // (Finland's 4.2 s, `notes/btb.md` "Load phases").
+        // By lowercase name, the first of a name as `ini::section` takes it: a search per object is quadratic (4.2 s
+        // for the 67k sections of DiRT Rally's Finland, against 0.11 s).
         let mut by_name = std::collections::HashMap::new();
         for s in sections {
             by_name.entry(s.name.to_ascii_lowercase()).or_insert(s);
@@ -764,7 +770,9 @@ impl Material {
     }
 }
 
-/// The parsed `materials.ini`: the `MAT_<i>` names in order and their sections.
+/// The parsed `materials.ini`: the `MAT_<i>` names in order and their sections. A name is a section's, or one with
+/// `-blend<n>` behind it, which no mesh uses. In 30 of 72 folders some name no section: what the plugin makes of those
+/// is unknown.
 #[derive(Debug, Clone)]
 pub struct Materials {
     pub names: Vec<String>,

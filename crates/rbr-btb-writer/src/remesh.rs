@@ -650,7 +650,7 @@ mod tests {
 
     #[test]
     fn a_layout_without_features_writes_the_faces_it_wrote_before() {
-        // The digests before a layout could ask for closer rows (5 Dec 2026).
+        // The digests of the faces without a layout's closer rows, which must not change them.
         let grid_level = twisted();
         let grid = Grid::new(grid_level.iter().collect(), 4.0);
         assert_eq!(digest(&build_with(&line(), &grid, Some(&Bump))), 2482060285097864809);

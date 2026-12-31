@@ -1,5 +1,5 @@
-//! The co-driver of the Pacenote plugin (`Plugins/Pacenote`, `notes/formats.md` "Pacenote plugin"): the
-//! voices, the call styles and the distance calls a co-driver mod installs.
+//! The co-driver of the Pacenote plugin (`Plugins/Pacenote`): the voices, the call styles and the distance calls a
+//! co-driver mod installs. Read from the plugin's files; nothing of the plugin is copied or run.
 //!
 //! - `PaceNote.ini` `[SETTINGS]`: `sounds` the voice, a folder under `sounds/` (`english\male\steve`, `Janne Laahanen
 //!   EnNu A`), `muteReplayPacenotes`;
@@ -13,6 +13,11 @@
 //! - a range set, `config/ranges/<set>.ini`, the same tree with `[RANGE::<metres>]` calls;
 //! - the editor's texts, `language/<language>/**/strings.ini` `[STRINGS]`, by call name (`EASYLEFT=6 Left`): how the
 //!   installed style says each call (V3 packs install one style each, its corners in `packages/corners/strings.ini`).
+//!
+//! In a V3 pack every style file loads the same packages, and the install is the style: its
+//! `packages/corners/Descriptive.ini` gives each grade a recording (`EASYLEFT` plays `six_left1.ogg` in Janne Laahanen's
+//! Numeric A and `five_left1.ogg` in his B). So a voice's folder sounds right only with its own install; the folder of
+//! his B has no `flat_left`. RSF installs Numeric A.
 //!
 //! A call without a sound file is skipped (`rbr_sound::custom_codriver`). The definition files
 //! carry `;` comments after values and section names.

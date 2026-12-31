@@ -3,7 +3,8 @@
 //! A `.xform` file is an array of 4x4 `f32` matrices in row-major order
 //! (Direct3D convention: the translation is elements 12..14, element 15 is
 //! 1.0), one per placed instance of the mesh its `objectlist.ini` entry
-//! names. See `notes/btb.md` "Meshes".
+//! names. All 141,350 files of a 72-stage install (4,671,721 placements) end
+//! every matrix in 1.0.
 
 use std::fmt::{self, Display, Formatter};
 

@@ -1,6 +1,6 @@
 //! The character scripts the exe finds for a stage's `(2, 14)` items (`Root/Scripts.rbz`, a rally's folder in it, and an
 //! RSF stage's own `CustomData/Scripts` over them), parsed on demand ([`crate::lua`]). Shared by the renderer, which runs
-//! them, and the physics host, which only asks what [`Scripts::collides`] says (rbr-recomp `notes/stage-characters.md`).
+//! them, and the physics host, which only asks what [`Scripts::collides`] says (`rbr-recomp/notes/stage-characters.md`).
 
 use crate::data::Data;
 use crate::lua::{self, Chunk};

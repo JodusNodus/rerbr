@@ -1,7 +1,9 @@
 //! Reader for the game's `CHELALIC` archives: `Physics/physics.dat` (inside `physics.rbz`) and the
 //! loose `Textures/{particles,splash,fence}.dat`.
 //!
-//! Layout, little-endian, verified on all four retail archives (`notes/formats.md` "Archives"):
+//! 1.02 never opens `Physics/physics.dat`; four of its files differ from `physics.rbz`'s.
+//!
+//! Layout, little-endian, verified on all four retail archives:
 //!
 //! - Header, 16 bytes: the 8-byte magic `CHELALIC`, a u32 record count `N` at 8, and a u32
 //!   `data_start` at 12. The game compares the magic with `_stricmp` and reads `data_start - 16`
@@ -10,7 +12,8 @@
 //!   name of `name_len` bytes (NUL-padded, a multiple of 4): `u32 offset`, `u32 size`,
 //!   `u32 sibling_count` (the group size on the first record of each group), `u32 child_count`
 //!   (non-zero for a directory: its children follow), `u32 name_len`.
-//! - File data: `data_start + offset`, `size` bytes. Directories have offset and size 0.
+//! - File data: `data_start + offset`, `size` bytes. Directories have offset and size 0. The root directory is a path on
+//!   a developer's disk, which the game drops.
 //!
 //! Only the record table is read here; the data is sliced on demand by [`file_data`].
 

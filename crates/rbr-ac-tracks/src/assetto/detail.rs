@@ -7,7 +7,7 @@ use crate::assetto::kn5::Model;
 use crate::assetto::multilayer::{fit, sample, texture};
 use rbr_image::Image;
 
-/// The largest side of a detail bake: four times the usual 1024 px road diffuse, 8 MB as DXT1.
+/// The largest side of a detail bake: four times the usual 1024 px road diffuse, 16 MB as BC7.
 const LIMIT: u32 = 4096;
 
 /// The baked diffuse of a detail material, or `None` when it uses no detail or a texture is missing.

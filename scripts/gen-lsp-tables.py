@@ -33,8 +33,8 @@ HEADER = """\
 //! `CBitField` name tables and the DefManager registry, read from the
 //! original 1.02 executable's `.data`.
 //!
-//! The bit counts come from the `GetBitCount` overrides (see
-//! `notes/formats.md` "Physics scripts"); every name and address below is read
+//! The bit counts come from the `GetBitCount` overrides, whose addresses stand
+//! beside the tables; every name and address below is read
 //! from the binary. Generated (run `python3 -I -B scripts/gen-lsp-tables.py`
 //! from the repo root to regenerate).
 """
@@ -48,7 +48,7 @@ BIT_TABLES = [
 ]
 
 REGISTRY = 0x7C7FA0
-# Expected (name, factory) pairs from notes/formats.md "Physics scripts"; checked
+# Expected (name, factory) pairs, as traced in the exe; checked
 # against the binary to catch address drift, not used as data.
 EXPECTED_REGISTRY = [
     ("Ground", 0x51BAA0),

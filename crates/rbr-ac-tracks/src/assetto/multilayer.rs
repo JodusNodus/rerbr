@@ -171,7 +171,7 @@ pub fn bake(model: &Model, index: usize, metres: [f64; 2], brighten: bool) -> Op
     Some(((width, height, rgba), gain))
 }
 
-/// A tile bake has at most this many texels (2 MB as DXT1) and this long a side (a road tile 128 m long at 1.6 cm).
+/// A tile bake has at most this many texels (4 MB as BC7) and this long a side (a road tile 128 m long at 1.6 cm).
 const TILE_TEXELS: f64 = 4_194_304.;
 const TILE_SIDE: u32 = 8192;
 

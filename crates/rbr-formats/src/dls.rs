@@ -2,7 +2,10 @@
 //!
 //! `E12_AnimSet::Load020` (`FUN_00479020`) checks the two-word
 //! `MINAATAD` signature, reads version/minor words, then follows ten
-//! file-relative table offsets. The tables below keep unknown records as
+//! file-relative table offsets: 0 animation sets, 1 splines, 2 triggers,
+//! 3 cameras, 4 track emitters, 5 helicams (unused), 6 sound spheres, 7 the
+//! name block, 8 the finish zone (`0xffffffff` for none), 9 the named
+//! triggers' ids. The tables below keep unknown records as
 //! their original u32 words while decoding the widths and nesting the loader
 //! actually reads. In particular, table 6 is an array of Vec4 sphere records;
 //! `E12_Spheres::Add` (`FUN_004772a0`) copies xyz and squares w as its radius.
@@ -167,7 +170,7 @@ pub struct DlsFile<'a> {
     pub spheres: Vec<DlsSphere>,
     /// Byte table copied by the loader for referenced animation names/data.
     pub string_bytes: Vec<u8>,
-    /// Optional four-word world/default vector (`0xffffffff` means absent).
+    /// The finish zone, four words (`0xffffffff` means absent).
     pub world_vector: Option<[u32; 4]>,
     /// Table-9 word pairs in file order (the loader stores them swapped).
     pub table_9: Vec<DlsTable9Record>,

@@ -1,8 +1,8 @@
 //! `CBitField` name tables and the DefManager registry, read from the
 //! original 1.02 executable's `.data`.
 //!
-//! The bit counts come from the `GetBitCount` overrides (see
-//! `notes/formats.md` "Physics scripts"); every name and address below is read
+//! The bit counts come from the `GetBitCount` overrides, whose addresses stand
+//! beside the tables; every name and address below is read
 //! from the binary. Generated (run `python3 -I -B scripts/gen-lsp-tables.py`
 //! from the repo root to regenerate).
 

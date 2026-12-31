@@ -20,8 +20,15 @@
 //! `MeshTextureCoords`, `ColorRGBA`, `ColorRGB`, `Material`,
 //! `MeshMaterialList`, `TextureFilename`, `VertexDuplicationIndices` and, on
 //! some meshes, `VertexElement`/`DeclData` or `FVFData`. Every mesh is a
-//! top-level unnamed `Mesh` with triangles only. See `notes/btb.md`
-//! "Meshes".
+//! top-level unnamed `Mesh` with triangles only.
+//!
+//! What the 60,973 files of a 72-stage install hold: all are `xof 0303bin
+//! 0032`, with one mesh, no named object, reference or `Frame`, and no
+//! vertex colours. 60,452 have one UV set, the other 521 none. Each has one
+//! material, whose colours and power are 0: it is the name of a section of
+//! `materials.ini` (all but Cauterets' `vieuxpylone\mat*` and one name of La
+//! Serra). `DeclData` (18,170 files, seven element patterns) and `FVFData`
+//! (1,035 files) never occur together.
 
 use rbr_formats::le::{self, Truncated};
 use std::collections::HashMap;
@@ -1029,7 +1036,8 @@ impl TextureFilename {
     }
 }
 
-/// A typed `VertexDuplicationIndices` child: BTB's shared-vertex map.
+/// A typed `VertexDuplicationIndices` child: BTB's shared-vertex map. D3DX
+/// refuses a mesh whose map is not sound ([`crate::col`]).
 #[derive(Debug, Clone, PartialEq)]
 pub struct VertexDuplicationIndices {
     pub original_vertex_count: u32,
@@ -1062,7 +1070,8 @@ impl VertexDuplicationIndices {
 }
 
 /// One BTB `VertexElement`: a Direct3D vertex declaration element
-/// (`Type`, `Method`, `Usage`, `UsageIndex`).
+/// (`Type`, `Method`, `Usage`, `UsageIndex`). That the numbers are
+/// Direct3D's is read off the payloads, whose lengths fit in every file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct VertexElement {
     pub ty: u32,
@@ -1130,8 +1139,8 @@ impl DeclData {
 }
 
 /// A typed `FVFData`: BTB's extra UV sets with their raw DWORD payload. The
-/// `code` is a Direct3D FVF code: 258 (`0x102`) files hold one further UV set
-/// per vertex, 514 (`0x202`) files two.
+/// `code` is a Direct3D FVF code: 258 (`0x102`, 926 files) holds one further
+/// UV set per vertex, 514 (`0x202`, 109 files) two.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FvfData {
     pub code: u32,

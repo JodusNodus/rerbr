@@ -14,7 +14,7 @@
 //! - The distance is the driveline's arc coordinate: the same domain as the
 //!   `value` channel of the `.trk` kind-`0x14` driveline records.
 //!
-//! See `notes/formats.md` "Markers" for the evidence and the open tags.
+//! Bit 31 of a key's second word is the game's own mark, set once the key has fired.
 
 use crate::dls::{self, DlsAnimationEntry, DlsFile};
 use crate::le::{c_str, until_nul};

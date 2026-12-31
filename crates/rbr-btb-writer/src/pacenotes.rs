@@ -1,9 +1,8 @@
 //! Pace notes from a driveline's shape (the converter's own, checked by driving), in the note types 1.02's co-driver voices
 //! (`rbr_gameplay::markers::slot_word_id`): corners cut from the curvature and graded by tightest radius and turn, `long`
 //! and `tightens` flags, crests and jumps from the height profile at the speed a car carries there, and a distance key
-//! after a note with room before the next one. The constants of [`Rules`] are fitted against Luppis V3's notes on the
-//! RSF stages (`notes/btb.md`, "Generated pacenotes"): where it finds a human's corner, grade and flags, not a physical
-//! law.
+//! after a note with room before the next one. The constants of [`Rules`] are fitted against a person's notes: where they
+//! find that person's corner, grade and flags, not a physical law.
 
 /// A note: its `.dls` tag, flag word and distance along the driveline, metres.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -45,7 +44,16 @@ pub const ROOM: f64 = 30.0;
 pub use rbr_formats::markers::{TAG_CREST, TAG_DISTANCE, TAG_JUMP};
 pub use rbr_formats::pacenote::notes::{FLAG_LONG, FLAG_TIGHTENS};
 
-/// The rules the corners are called by, fitted against Luppis V3's notes on the RSF stages (`notes/btb.md`).
+/// The rules the corners are called by, fitted against Luppis V3's notes on 239 stages of RallySimFans (their drivelines
+/// at 2.5 m, the classic ones' 7 to 25 m by a Hermite spline), and tried on 60 others. There, a match being the same side
+/// within 30 m:
+///
+/// - Corners: 86 % of theirs found, 82 % of ours theirs. Of DiRT Rally's own calls on 72 routes, 75 % and 84 %.
+/// - Grades: 51 % the same, 92 % within one. Grading by the radius alone gives 50 %, adding the turn 52 %; the speed a
+///   car enters at, the run's length and a shorter radius add nothing, as a person grades by eye.
+/// - `long`: 62 % found, 36 % right; `tightens`: 38 % and 39 %. The curvature alone does not say where a person calls
+///   either. Nothing in the line tells where they say cut or don't cut (4 and 7 % of corners), so those are not called.
+/// - Crests and jumps: 38 % found, 27 % right. People call 1.5 a stage, and the height profile hardly says which.
 #[derive(Debug, Clone)]
 pub struct Rules {
     /// A corner is a run of one-sided curvature over `1 / flat_radius` that turns `min_turn` degrees at least and is
@@ -56,7 +64,8 @@ pub struct Rules {
     pub len_p: f64,
     /// A run is cut at a valley under `valley` of its peak where it rises again (0: no cutting).
     pub valley: f64,
-    /// A corner is called where its curvature first reaches this fraction of its peak.
+    /// A corner is called where its curvature first reaches this fraction of its peak (a person's call lies 2 m before
+    /// half the peak, give or take 6 m; from the corner's start the spread is 8 m).
     pub call_at: f64,
     /// A corner's grade: `radius / turn ^ grade_turn` (metres, degrees) up to each of these, hairpin to easy; flat above.
     pub grade_turn: f64,
