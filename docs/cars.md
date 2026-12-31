@@ -150,7 +150,7 @@ seconds, the damping coefficient divided by stiffness. Choose one model per axle
 
 Each mode gives the hub or axle movement per metre of deflection of one spring. Give `translation`
 in m/m, `rotation` in rad/m and positive `stiffness` in N/m. A moment can then displace the hub
-just as a force can turn it. The [GT86 trial](../notes/gt86-replay.md#front-bushing-trial) uses this
+just as a force can turn it. The [GT86 trial](../harness/gt86_replay.py) (`--bushing-trial`) uses this
 **guess** for a front axle. At the left hub, 1 kN to the left without a moment moves it 0.5 mm
 left and turns it 0.10° right.
 

@@ -1,16 +1,11 @@
 # Physics decision register
 
-[Player guide and current version](../docs/experimental-physics.md#recent-changes) ·
-[Engineering reference](../docs/physical-reference.md) · [Protected outcomes](#protected-outcomes)
-
-This register explains why the active model behaves as it does. Dates and versions identify the
-decision or its last review. The [evidence notebook](physical-realism.md#evidence-kinds) distinguishes
-measurements, proxies, inference, fits and guesses. An owner choice can use any of them.
-The [way of working](../docs/development.md#working-on-the-physics) applies when revising a decision.
-
-[Profiles](#profiles-and-records) · [Force feedback](#force-feedback) · [Tyres](#catalogue-and-condition) · [Tarmac](#tarmac) ·
-[Loose ground](#gravel-snow-and-ice) · [Road](#road-and-water) · [Chassis](#chassis-and-controls) ·
-[Power](#power-and-air) · [Damage](#contacts-and-damage)
+Why the physics is as it is, one row a decision, and what was tried and dropped. "Owner" marks the owner's own choice; a
+version or date says when it was taken or last looked at. What a number rests on stands beside it in the code, how the
+model works in the [engineering reference](../docs/physical-reference.md), how it compares with the real thing in
+[physical-realism.md](physical-realism.md), what is open under
+["What would settle it"](physical-realism.md#what-would-settle-it). Change a row by the
+[way of working](../docs/development.md#working-on-the-physics).
 
 ## Profiles and records
 
@@ -26,19 +21,6 @@ The [way of working](../docs/development.md#working-on-the-physics) applies when
 | Take maths from one library. 0.1.43 | A system's own `sin` or `powf` differs in the last digit, and a replay is the inputs stepped again. Six Playground drives of 9000 frames came out equal on glibc, musl and ARM. | |
 | Separate gameplay from the frozen simulation. Owner, 2026-12-24 | [Named gameplay decisions](status.md#decisions) allow fixes such as timing while preserving the original reference at `ngp-frozen`. | Document the affected mode and add a behavioural check when the gameplay rule changes. |
 | Separate records by physics and tyre set. Owner, 2026-12-26 | [Versioning](../crates/rbr-recording/src/physics.rs) retains times within a major/minor line. Replays resimulate inputs and therefore require an exact version. | If performances cease to be comparable, review the records line. Retest old replay rejection whenever version rules change. |
-
-## Force feedback
-
-| Choice | Why and evidence | What could change it |
-| --- | --- | --- |
-| Send the front tyres' torque alone, as a straight line without a road texture. Owner, 2026-12-11 and 27 | The [ground's bumps](../crates/rbr-world/src/bumps.rs) reach the wheel through the tyres' loads. A texture would add them twice. | |
-| Leave out the drive shafts' torque. Owner, 2026-12-28 | A real front-drive car has it: by the shaft, a drive force's lever is about 69 mm on the Golf, not the scrub's 3 mm. In nine player drives rerun with it, the force told the front slip angle no better (R² 0.01 to 0.04 lower). On the throttle in corners the Saxo's pull to straight fell from 5.5 to 2.3 N·m, and shaking at 3 to 30 Hz rose by 25 to 50 %. | Rim torque logged on a front-drive rally car under power |
-| Leave out the front wheels' gyroscopic torque. Owner, 2026-12-28 | It adds 3 to 29 % to the force. What it tells is the body's lean and one-sided bumps, nothing of the grip. | |
-| Add no steering friction or column give. Owner, 2026-12-28 | A wheel base has friction of its own. A rack's 1.5 N·m over 0.5° of rim buzzed at 7 to 10 Hz on a simulated wheel base whose force comes 10 ms late. | A trial on a real wheel base |
-| Take each wheel's lever at the lowest point of a thin disc. 2026-12-19 | A sphere's contact moves sideways with every tilted ground triangle, 18 mm at 3.5° against a scrub of 3 mm. On gravel the disc raised the R² of the Golf's torque on its front side force from 0.35 to 0.90 (0.3 to 10 Hz). On tarmac it gained nothing (0.88 to 0.85). | A tyre's contact patch measured on a cross slope |
-| Let the wheel go light once the front tyres slide. 2026-12-27 | Four published tyre sets (TNO 205/60R15, Continental 225/50R18, the examples of the Magic Formula 6.1 and 5.2; 3 and 5 kN) keep 0.38 to 0.76 of their 1° trail at 4°, cross zero at 7 to 13° and go negative past it. Ours falls to zero where the whole patch slides. A small trail kept past that point was considered for a steadier wheel and contradicts all four. | A rally tyre's aligning moment past its peak |
-| One level of 1.15 for every car. Owner, 2026-12-19 | Against the force rebuilt from the front tyres of NGP's car on our brush tyre, stage drives ask for 1.08 and pad peaks for 1.25. Cars and surfaces spread over 0.82 to 1.14 of it at this level, so no single number fits all. Each car has a sensitivity for the rest. | Rim torque measured on a rally car |
-| Accept that the force lags the steering by 20 to 50 ms | That is the tyre's relaxation, whose length sits inside [published ones](../data/tyres/SOURCES.md). NGP's own force lags as much. A length taken from the force curve's slope saved 3 ms and cost the Golf 0.05 g in a steady circle, unexplained. | A rally tyre's relaxation length at small slip |
 
 ## Catalogue and condition
 
@@ -95,11 +77,11 @@ The [way of working](../docs/development.md#working-on-the-physics) applies when
 
 | Choice | Why and evidence | Revisit with |
 | --- | --- | --- |
-| Build linkage geometry and allow car-specific setup ranges. 0.1.23 onward | [Setup effects](physical-setup.md) and [validation](physical-car-validation.md) distinguish wheel rate, spring rate and linkage travel. Class defaults can misrepresent a specific axle. | Measured motion ratios, alignment through travel or damper curves |
-| Hold the first lower joint's height while steering a [multilink](../docs/cars.md#multilink-suspension-in-physical). | Holding the hub height would suppress steering jacking. The [Audi study](physical-car-validation.md#published-five-link-suspensions) puts the spring on link one. Equating constant outer joint height to constant spring length remains a guess. | Spring attachment points or measured wheel lift through lock at fixed spring length |
-| Keep suspension compliance experimental and require axle data. | [Wishbone checks](physical-car-validation.md#suspension-bushing-trial) need coupled pivots. A universal steering loss hides load paths. The [GT86 tests](gt86-replay.md#steering-and-rear-toe) favour different modes by corner type and cannot identify individual bush rates. Five-link recession remains unresolved. | Matched wheel loads, hub motion, toe and camber at known spring and rack constraints, plus rate-dependent measurements |
-| Keep pack brake torques and bias. 0.1.21 | Homologated Impreza calipers of 38.1 and 41.3 mm (`fia-1993-homologation-a5480-impreza-555`) and the area ratio of Alcon's gravel pair, 1.56 (`alcon-2017-catalogue`), match the packs'. Raising torque to match one gravel turn would also move lockup and heat. Pad fade at extreme temperature is uncertain. | Matched hydraulic pressure, rotor temperature, bias and deceleration |
-| Derive feedback from front forces and steering geometry. 0.1.47 onward for bore torque | [Steering moment](physical-realism.md#body-suspension-and-steering) depends on the moving steering axis. [Feedback](../docs/force-feedback.md) filters what the driver feels independently of car motion. | Rack torque traces with speed, steering and wheel loads |
+| Solve each axle's own points once, with rigid joints, into a table. 0.1.23 onward | Camber gain, roll centre and bump steer then belong to the car and not to its class. A car of free bodies on joints moves and pushes [the same](../crates/rerbr-car-physics/tests/validation_multibody.rs), so simulating the links each step buys nothing. The rubber of a top mount, 700 to 900 N/mm in series, takes under 10 % off a 30 to 60 N/mm spring (`uspto-2021-mcpherson-strut-top-mount-stiffness`). | Camber and toe through travel, measured on a car whose points we have |
+| Let the road's force work along the path of the contact point, not along the strut as NGP does | That path gives the roll centre of the SAE construction (`chen-tsai-lai-2012-strut-sla-roll-centre`). NGP's strut leans in, so its roll centre comes out below the ground. The same pack cars roll 1.0 to 1.9°/g here and 1.9 to 3.2 there, and ours put more of the load transfer on the front. Their lower arms fall 7 to 13° to the outside, which puts most roll centres at 0.12 to 0.24 m. An average road strut has 25 to 75 mm (same source). | The arm angle or roll centre of a rally strut at ride height |
+| Hold the first lower link's outer height while a [multilink](../docs/physical-reference.md#how-an-axle-is-built) steers | Holding the hub instead would take away the lift from steering. One published front axle, [an Audi A4's](../crates/rerbr-car-physics/tests/multilink/benchmarks.rs), has its spring on that link. That a constant height is a constant spring length is a guess. | Where the spring stands on the car, or its wheel's lift through lock |
+| Keep suspension compliance experimental: only for an axle with data of its own | A front mode guessed for the GT86 costs our cars 6 to 11 % of side acceleration at the same steering, a milder one 1 to 2 %, so no single value fits all. A measured axle gave 0.16 mm/kN sideways (`jing-2017-kinematic-compliance-test`), and its toe depended on the steering assistance. A WRC car's rear wheel turned less than 0.1° under 5 kN (`croft-white-2006-cranfield`, fig. 4.23). The two legs of a wishbone share its ball joint: as separate rods they miss the toe of [two simulated axles](../crates/rerbr-car-physics/tests/bushings/race.rs) by four times. The five-link rig stays [unexplained](physical-realism.md#misses-no-row-holds). | Hub movement, toe and camber against load on one car, with its spring and rack held in a known way |
+| Keep pack brake torques and bias. 0.1.21 | Group A hardware matches them: Impreza calipers of 38.1 and 41.3 mm (`fia-1993-homologation-a5480-impreza-555`), and Alcon's WRC gravel pair has their area ratio of 1.56 (`alcon-2017-catalogue`). Raising the torque to match one gravel turn would also move lockup and heat. | Hydraulic pressure, disc temperature and deceleration logged together on one car |
 
 ## Power and air
 
@@ -124,26 +106,43 @@ The [way of working](../docs/development.md#working-on-the-physics) applies when
 | Hold what sticks rigidly: no springy driveshafts | Shafts of 15-250 kN·m/rad (`mdpi-2019-dry-clutch-thermal-dynamic`) swing at 10-30 Hz, which is judder and clunk, not how the car drives. | A shift or a launch that needs them |
 | Thin the air with the height in the stage and the race's temperature | A restrictor at its choke passes air with the pressure, so the engine and the drag both feel it. | A height above the sea for each stage |
 
+## Force feedback
+
+| Choice | Why and evidence | What could change it |
+| --- | --- | --- |
+| Send the front tyres' torque alone, as a straight line without a road texture. Owner, 2026-12-11 and 27 | The [ground's bumps](../crates/rbr-world/src/bumps.rs) reach the wheel through the tyres' loads. A texture would add them twice. | |
+| Leave out the drive shafts' torque. Owner, 2026-12-28 | A real front-drive car has it: by the shaft, a drive force's lever is about 69 mm on the Golf, not the scrub's 3 mm. In nine player drives rerun with it, the force told the front slip angle no better (R² 0.01 to 0.04 lower). On the throttle in corners the Saxo's pull to straight fell from 5.5 to 2.3 N·m, and shaking at 3 to 30 Hz rose by 25 to 50 %. | Rim torque logged on a front-drive rally car under power |
+| Leave out the front wheels' gyroscopic torque. Owner, 2026-12-28 | It adds 3 to 29 % to the force. What it tells is the body's lean and one-sided bumps, nothing of the grip. | |
+| Add no steering friction or column give. Owner, 2026-12-28 | A wheel base has friction of its own. A rack's 1.5 N·m over 0.5° of rim buzzed at 7 to 10 Hz on a simulated wheel base whose force comes 10 ms late. | A trial on a real wheel base |
+| Take each wheel's lever at the lowest point of a thin disc. 2026-12-19 | A sphere's contact moves sideways with every tilted ground triangle, 18 mm at 3.5° against a scrub of 3 mm. On gravel the disc raised the R² of the Golf's torque on its front side force from 0.35 to 0.90 (0.3 to 10 Hz). On tarmac it gained nothing (0.88 to 0.85). | A tyre's contact patch measured on a cross slope |
+| Let the wheel go light once the front tyres slide. 2026-12-27 | Four published tyre sets (TNO 205/60R15, Continental 225/50R18, the examples of the Magic Formula 6.1 and 5.2; 3 and 5 kN) keep 0.38 to 0.76 of their 1° trail at 4°, cross zero at 7 to 13° and go negative past it. Ours falls to zero where the whole patch slides. A small trail kept past that point was considered for a steadier wheel and contradicts all four. | A rally tyre's aligning moment past its peak |
+| One level of 1.15 for every car. Owner, 2026-12-19 | Against the force rebuilt from the front tyres of NGP's car on our brush tyre, stage drives ask for 1.08 and pad peaks for 1.25. Cars and surfaces spread over 0.82 to 1.14 of it at this level, so no single number fits all. Each car has a sensitivity for the rest. | Rim torque measured on a rally car |
+| Accept that the force lags the steering by 20 to 50 ms | That is the tyre's relaxation, whose length sits inside [published ones](../data/tyres/SOURCES.md). NGP's own force lags as much. A length taken from the force curve's slope saved 3 ms and cost the Golf 0.05 g in a steady circle, unexplained. | A rally tyre's relaxation length at small slip |
+
 ## Contacts and damage
 
 | Choice | Why and evidence | Revisit with |
 | --- | --- | --- |
-| Use crush and wheel contact geometry for impacts. 0.1.28 and 0.1.56 | [Damage rules](physical-damage.md#decisions) separate a hard strike from a scrape. An incorrectly placed hull can produce a false impact before any threshold is reached. Strengths include guesses. | Component load tests, measured hull clearances and instrumented impacts |
 | Find and solve contacts with our own code | NGP's solver works on state in its memory image. A second car there would need changes to the frozen port. | |
-| Collide as the hull of the car's own model | A box with its floor at 0.14 m scraped the road on a third of RSF 504's steps. | A body with a hollow that one hull fills |
+| Collide as the hull of the car's own model, where the model stands | A box with its floor at 0.14 m scraped the road on a third of RSF 504's steps, and a hull placed too low makes a false impact before any threshold is reached. | A body with a hollow that one hull fills |
 | Let the body [give where it is hit](../crates/rerbr-contacts/src/give.rs). 0.1.42 | Barrier tests state the force by depth. A rigid corner stops in one step of 1.4 ms, which turned a rolling car by up to 391°/s at once. | Crush tests of a side, a roof or a floor. The front's law stands for them |
 | Work overlap off on the pose, never as speed | As speed it stayed with the car: up to 1 m/s out of a deep hit, and 16 mm/s on a car standing 6 mm deep. | |
 | Meet a wall, a trunk or a ceiling only from its front. 0.1.50 | Many stage solids are one-sided or inside out. Taking them from behind pulled standing cars in and rolled them over. | |
 | One separating direction for props, the hull's own points for fixed scenery | One direction keeps stacks and logs steady. In a thin wall it could let the car out on the far side. | A car seen resting badly on a scenery edge |
-| Model leaks and broken parts over time. 0.1.54–55 for driveshafts and mounts | [Failure mechanisms](physical-damage.md) leave a broken shaft's stub turning in the differential. Normal landings no longer accumulate spurious mount damage. [Review](physical-damage-review.md) lists the evidence gaps. | Measured puncture leak times and mount loads through repeated landings |
+| Leave the game's damage rules where they are not real, keep its state, tables and links. Owner, 2026-12-23 | One strength a level for body, suspension and tyres, in place of the game's softer wheel shares: Realistic is close to reality, Safe and Reduced break the same things later. [How it works](../docs/physical-reference.md#damage) | Break rates of real suspension parts; crash data of a rally car |
+| Size a hit by its crush, not by the impulse at a point. 0.1.28 | A full wall gave the same strongest impulse at 10 and at 20 km/h, because the faster hit was shared by three points of the body. [Crush](../crates/rerbr-contacts/src/crush.rs) follows barrier and pole tests of road cars, sides and rear by the front's law. Weighting the game's events by our step's length was tried and dropped: a hit in one step wore the parts five times too little. | Instrumented impacts, side and rear tests |
+| Let wheels hit rocks and kerbs, and arms bend and break. 0.1.28, 0.1.46 and 0.1.47 for walls, slabs and slopes | The body alone let a wheel pass through a 15 cm rock. A face met at an angle pushes along its own normal, or the wheel climbs the wall. Past a wheel's width onto a slab its top carries the wheel, or a slide ends with more energy than it had. The [strengths](../crates/rerbr-car-physics/src/obstacle.rs) are guesses beside calculated Group A arms. | Component load tests |
+| Cut tyres by impacts only, never at random. Owner, 2026-12-18 | The pinch counts no more than the wheel's own mass brings at its closing speed: without that cap a jump in the ground's plane cut two to four tyres a gravel stage. | Measured cuts and leak times |
+| Read the top mount's load as NGP's sum. 0.1.55 | Damping counts off while the strut compresses. Read as the force through the mount, clean landings wore the mounts out. Scaling the input to hide it was rejected. | Mount loads through repeated landings |
+| Keep a broken driveshaft's stub in the differential. 0.1.54 | The other wheel then gets what the lock holds against it: nothing through an open one, all through a locked one. | |
+| Leak a radiator past a damage of 0.3. Owner | A bent core runs hot and holds, as NGP's does; a split one loses its water, which NGP's never does. No value of the heat model is fitted to NGP. | A holed radiator's time to overheat |
+| Mend the gearbox whole at a service. | The original leaves its worn factor, so a gearbox worn out by a crash would stay dead after its repair. Only on the physical car. | |
 
 ## Protected outcomes
 
-The [outcomes test](../crates/rerbr-car-physics/tests/outcomes.rs) compares every baseline row.
-The following subset also has explicit limits. Ratios are dimensionless. A single tyre's side
-grip is force divided by load. The final column gives the date or version of the decision.
-The [source rows](../data/physics-outcomes.csv) retain the original reasons and the
-[verification rules](verification.md#locked-outcomes) explain how to review a change.
+These outcomes carry limits of their own: the [test](../crates/rerbr-car-physics/tests/outcomes.rs) fails past them, and
+only the owner moves them. Side grip is force over load of one tyre. The reasons are in the
+[rows](../data/physics-outcomes.csv), the rules in [verification.md](verification.md#locked-outcomes).
 
 <!-- outcomes:start -->
 | Quantity | Result | Allowed | Decided |

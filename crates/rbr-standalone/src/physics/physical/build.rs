@@ -173,7 +173,7 @@ pub fn fitted(
     Ok((car, damage))
 }
 
-/// The damage `race` gives `car` (`notes/physical-damage.md`): the race's level and the damage a championship carried
+/// The damage `race` gives `car` ([`super::damage`]): the race's level and the damage a championship carried
 /// in, the zones of the car model's collision body (`fit`, where [`use_body_hull`] found it) when its maps are there,
 /// else the hull's octants (labelled G, [`rerbr_car_damage::zones::octant`]).
 fn race_damage(

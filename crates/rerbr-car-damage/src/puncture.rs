@@ -1,4 +1,4 @@
-//! The puncture rule (ours, `notes/physical-damage.md` "Phase 4"): a tyre cut by a pinch of the wall against the rim's
+//! The puncture rule (ours; the game has no punctures): a tyre cut by a pinch of the wall against the rim's
 //! edge. The tyre reports the pinch as the energy in its crushed layer over the energy that cuts it
 //! (`rerbr_tyre_model::flat`, 1 at the limit); the rule is the impact rules' own shape: the level's threshold times the
 //! pinch, drawn with the seeded spread of 0.9 to 1.1 ([`crate::rules`]'s functor value), against 1. At the level Off the
@@ -6,6 +6,9 @@
 //! Realistic one with the draw between 0.91 and 1.11 times. A cut tyre is the tyre's part words falling
 //! ([`DamageState::set_tyre_deflation`]); the seed steps only for a pinch that could cut (so a drive without one leaves the
 //! seed, and with it every later impact's draw, as it was).
+//!
+//! For scale: a real 205/55R16 at 30 degrees is cut from 30 km/h on a 90 mm kerb and from 20 on a 110 mm one (patent
+//! US10369849B2).
 
 use crate::rules::{functor_value, next_draw};
 use crate::state::{at, DamageState};

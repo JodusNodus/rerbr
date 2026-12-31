@@ -2,7 +2,7 @@
 
 [Player guide and current version](experimental-physics.md#recent-changes) ·
 [Decisions and limits](../notes/physics-decisions.md) · [Evidence by subsystem](../notes/physical-realism.md) ·
-[What each number rests on](../notes/physics-numbers.md) · [NGP step](../notes/physics.md#step)
+[What each number rests on](../notes/physics-numbers.md) · [NGP step](physics-map.md)
 
 Use this page for the path from an input to a force, how the game drives the car, and the test that can
 catch a regression.
@@ -213,11 +213,73 @@ steering, speed, slip and wheel loads before changing the tyre.
 
 | System | Working rule | How to challenge it |
 | --- | --- | --- |
-| [Suspension](../crates/rerbr-car-physics/src/suspension.rs) and [kinematics](../crates/rerbr-car-physics/src/kinematics.rs) | Geometry sets wheel pose and motion ratio. A linear spring segment has ΔF = k Δx (N/m × m). Damping uses shaft speed in m/s and separate bump and rebound slopes. | [Statics](../crates/rerbr-car-physics/tests/validation_static.rs), [ride modes](../crates/rerbr-car-physics/tests/validation_ride.rs) and [handling](../crates/rerbr-car-physics/tests/validation_handling.rs). Wheel rate differs from spring rate. |
-| [Multilink](cars.md#multilink-suspension-in-physical) | Five fixed lengths locate each upright at a given travel. Holding the first lower joint at fixed height approximates fixed spring length when steering. Rack torque includes force along the moving steering axis times its translation per radian. | [Shared ball joints reproduce double wishbones](../crates/rerbr-car-physics/tests/multilink.rs). [Rig, published geometries and independent joint model](../notes/physical-car-validation.md#published-five-link-suspensions) check wheel paths, roll centres, loads and steering. The base linkage assumes rigid joints. |
-| [Bushings](cars.md#experimental-suspension-bushings), experimental | Forces and moments at the hub change position and alignment about the design load. Spring modes share a damping time constant on each axle. The static rig holds rack and travel. | [Two wishbone simulations and a five-link rig](../notes/physical-car-validation.md#suspension-bushing-trial). The measured five-link recession remains unresolved. The [GT86 replay](../notes/gt86-replay.md#calibrated-track-car) estimates front yaw compliance from driving behaviour. The rate is a guess. |
-| Steering | Steering linkage and tyre moments determine rack torque. Changing feedback changes the output to the wheel. | [Steering torque](../crates/rerbr-car-physics/tests/validation_steer_torque.rs), [live feedback](../crates/rbr-standalone/src/physics/physical/ffb.rs), [driver controls](force-feedback.md) |
-| [Damage](../crates/rerbr-car-damage/src/lib.rs) | Contacts feed impact zones and wheel loads. Leaks, bent parts, heat and drivetrain failures feed back into the car. | [Effects tests](../crates/rerbr-car-physics/tests/damage_effects.rs), [damage evidence](../notes/physical-damage-review.md). Compare contact geometry before adjusting a failure threshold. |
+| [Suspension](../crates/rerbr-car-physics/src/suspension.rs) and [kinematics](../crates/rerbr-car-physics/src/kinematics.rs) | Each hub is a mass of its own between the tyre's vertical spring and its suspension. [The axle's points](#how-an-axle-is-built) decide where the wheel goes and how its forces reach the body. A linear spring segment has ΔF = k Δx (N/m × m). Damping uses the spring's speed in m/s, with separate bump and rebound slopes and a knee in each. | [Statics](../crates/rerbr-car-physics/tests/validation_static.rs), [ride modes](../crates/rerbr-car-physics/tests/validation_ride.rs), [hubs](../crates/rerbr-car-physics/tests/validation_wheel.rs) and [handling](../crates/rerbr-car-physics/tests/validation_handling.rs). Wheel rate is spring rate over the square of the motion ratio. |
+| [Bushings](cars.md#experimental-suspension-bushings), experimental | Without them every joint is rigid. With them the load at the hub, beyond the standing car's, moves and turns the wheel by one linear matrix, delayed by a time constant. The static rig holds rack and travel. | [Two simulated wishbones](../crates/rerbr-car-physics/tests/bushings/race.rs) agree. A [measured five-link rig](../notes/physical-realism.md#misses-no-row-holds) does not. |
+| Steering | The rack goes where the steering wheel puts it, by `rack_travel_per_turn`. Its torque is each force's moment about the wheel's own steering line, plus the force along that line where the line moves (multilink). The column has no inertia, friction, give or assistance. On road cars the wheel has 0.05 kg·m², the column 0.15 to 0.3 N·m of friction and the torsion bar 1 to 2.5 N·m/° (`dellamico-2013-hydraulic-power-steering-pressure-control`, `grondahl-2018-epas-functional-model`). Changing feedback changes only what the driver feels. | [Steering geometry](../crates/rerbr-car-physics/tests/validation_steering.rs), [steering torque](../crates/rerbr-car-physics/tests/validation_steer_torque.rs), [live feedback](../crates/rbr-standalone/src/physics/physical/ffb.rs), [driver controls](force-feedback.md) |
+
+### How an axle is built
+
+[`build.rs`](../crates/rerbr-car-physics/src/build.rs) solves each wheel's linkage once and stores it as a
+[table](../crates/rerbr-car-physics/src/kinematics.rs): wheel centre, spin axis and steering line over the spring's travel `q` and a second
+argument. That is the rack's travel, or the other wheel's on a twist beam and a live axle. The step only reads the table, so
+a kind of suspension is whatever fills it (`Kinematics::strut` and its neighbours).
+
+- **Which one runs.** A kind whose points are missing or do not close runs on what the points left allow, at worst straight up
+  and down. `Car::unlike_stated` says so on the setup page and in the drive's log.
+- **Loads.** No roll centre, anti-dive or anti-squat is stated anywhere. The road's force acts on the body at the contact patch
+  and works on the hub's travel along the path of that contact point. The path decides how much the links carry past the
+  spring: the same roll centre as drawn from the instant centres. A brake holds the wheel to its carrier, so its torque works
+  on the travel too. A driveshaft's torque reacts on the body, on a live axle on the axle itself.
+- **Rates.** Springs, dampers, stops and bars are per metre of `q`. A fallback from [`defaults.rs`](../crates/rerbr-car-physics/src/defaults.rs) is stated
+  at the wheel and enters times the motion ratio squared. A stated `motion_ratio_at_init` scales the table to it.
+- **At rest.** `static_camber_deg` and `static_toe_deg` are the wheels' with the car standing. The points of a double wishbone,
+  a multilink and a live axle are the standing car's and include both. The other kinds hang at `at_init`, and the build turns
+  them until they stand as stated: camber on the spin axis, toe there too or on a steered strut's tie rod.
+- **Past its reach** a linkage's path goes straight on. `Kinematics::extrapolated` counts those poses. Between the
+  stops there should be none.
+- **Left out on every axle:** the turning inertia of a carrier, and what a spinning wheel does to its carrier. That part turns
+  the whole body instead.
+
+| Kind | Built from | Movement and loads | Known limits |
+| --- | --- | --- | --- |
+| Strut | `suspension[w]`: lower arm's pivot and axis, top mount, rack end and axis. `at_init`: ball joint, slide axis, tie rod joint | The arm swings, the strut slides through its mount and the tie rod sets the turn. Camber gain, bump steer and Ackermann follow | The top mount is rigid |
+| Straight path | The wheel's place and motion ratio. In front the steering arm or `road_wheel_lock_rad`, and caster, kingpin inclination and scrub if stated | The wheel goes straight up the body. Both front wheels steer by the same angle about the stated line | No camber gain, bump steer or Ackermann. The roll centre lies on the ground |
+| Double wishbone | `axle_geometry[a]`: `hardpoints` with the upper arm, `hardpoints_origin`, `track` | The spring sits on the lower arm, which steering leaves where it is. So the wheel rises or drops as the kingpin leans | With its arms or tie rod nearly in line the path steepens without end. Over 1.6 m per metre it goes straight on |
+| [Multilink](cars.md#multilink-suspension-in-physical) | `axle_geometry[a]`: `wheel_links`, `hardpoints_origin`, `track` | Five fixed lengths place the carrier. The steering line moves with travel and rack, so a steered axle keeps three times the rack steps | Steering holds the first lower link's outer height, a guess that the spring sits there. Damage moves the lower pair or the upper pair of links as one, a guess |
+| Twist beam | `suspension[w]`: the arm's bush and axis. `axle_geometry[1]`: `beam_shear_centre`, `beam_torsional_stiffness` | Each wheel swings about its bush. The beam's twist is an anti-roll bar of K/track² at the wheels. A difference in travel yaws both wheels alike: roll steer | The bushes are rigid, so side force does not steer the axle. [Which way roll steers it](../notes/physical-realism.md#misses-no-row-holds) is in doubt |
+| Swing axle | `suspension[w]`: `lower_arm_pivot` and `_axis`, the line through the joint at the final drive and the radius arm's mount | The wheel stays square to its half axle, so camber follows ride height. Side force lifts the car by the joint's height over the half axle's length | `path_ratio` may not be held above zero: a floor of half the wheel's load takes that lift away |
+| Semi-trailing arm | The same two fields, the line through the arm's two bushes | The line's sweep sets the camber and toe gained in bump, its fall towards the middle the roll centre | Compliance only as a whole wheel's, not a bush at a time |
+| Live axle, rear only | `axle_geometry[1]`: `axle_links`, `track`, `hardpoints_origin`, `spring_base` | One rigid piece. The two travels set its height and lean, the links' lengths the rest, by least squares. A force on one wheel moves both. Springs stand `spring_base` b apart: roll stiffness k b²/2. The final drive's reaction works on the links, the propeller shaft's torque presses the left wheel down | Links that miss a joint by over 15 mm are refused. No steered live axle, no wind-up or side give of leaf springs, no roll stiffness from bushes, no bent links. Its mass sits at the wheels, so it is a little lazy in roll |
+
+[`validation_multibody.rs`](../crates/rerbr-car-physics/tests/validation_multibody.rs) drives each kind but the straight path beside
+the same car as free bodies held by joints, and says what it cannot see. [`benchmarks.rs`](../crates/rerbr-car-physics/tests/multilink/benchmarks.rs)
+holds multilinks to published ones, [`wishbone.rs`](../crates/rerbr-car-physics/tests/wishbone.rs) double wishbones to a second solver,
+[`live_axle.rs`](../crates/rerbr-car-physics/tests/live_axle.rs) live axles to textbook mechanics, and the unit tests beside the table the one-arm axles.
+After a change, look at the car's own figures: `cargo run -p rerbr-car-physics --example handling_probe -- car.json figures`.
+
+### What each setup key does
+
+A setup's keys are paths in the car's core. The setup page lists those the car gives a range
+([`meta`](../crates/rbr-launcher/src/setup_page/physical.rs)) and shows the [figures](../crates/rerbr-car-physics/src/figures.rs) of the edited car
+beside them. `<w>` is LF, RF, LR or RR, `<a>` front or rear, `<d>` centre, front or rear.
+
+| Key | In our car |
+| --- | --- |
+| `corners.<w>.spring_rate`, `helper_spring_rate`, `helper_spring_span` | N/m along the spring. The helper works in series until its span is used up. They set ride frequency and, with the bars, each axle's share of the roll |
+| `corners.<w>.spring_free_strut_length` | Ride height. Longer raises the body and its centre of gravity, about millimetre for millimetre on the Golf, and leaves less droop. `platform_height` is not a ride setting: alone it lowers the car |
+| `corners.<w>.bump_stop_rate`, `bump_stop_packers` | The rubber's rate and how much sooner it touches. The ride height stays |
+| `corners.<w>.bump_damping`, `rebound_damping`, `fast_bump_damping`, `fast_rebound_damping`, `fast_bump_threshold` | Slope below and above a speed of the spring. No heat, no fade |
+| `axles.<a>.anti_roll_bar` | N/m of difference in travel. A twist beam's own stiffness comes on top |
+| `axles.<a>.static_camber_deg` | Moves the tyre's thrust and its peak, which falls with the square of the lean to the road ([`camber.rs`](../crates/rerbr-tyre-model/src/camber.rs)). A degree or two in front pays in corners and costs in braking. Heat across the tread is not modelled |
+| `axles.<a>.static_toe_deg` | Per wheel, positive inward. Drag, heat and wear follow from the slip |
+| `suspension.<w>.axle_inclination`, `tie_rod_length`, `top_mount_choice` | Camber, toe and top mount of an NGP import. The [importer](../crates/rbr-ngp-car/src/player.rs) poses its links again |
+| `corners.<w>.tyre_start_pressure` | Gauge Pa at the start, after any warmers, 100 to 350 kPa. Within the car's own range where it gives one. A car or a saved setup that states only a running pressure starts 20 kPa under it on tarmac and gravel, for the warming, a guess ([`catalogue.rs`](../crates/rerbr-car-physics/src/catalogue.rs)) |
+| `brakes.max_pressure.<a>`, `brakes.front_share` | Torque at full pedal and its split. A stop at a g locks both axles together at the front share b/L + a h/L (b from the centre of gravity to the rear axle, h its height, L the wheelbase). The handbrake has a torque of its own and no key |
+| `driveline.diffs.<d>.preload_torque`, `scale_torque`, `viscous_torque`, `lock_power`, `lock_coast` | What holds the two sides together, by the [kind of differential](../crates/rerbr-car-physics/src/driveline/diff.rs). A mapped one takes the largest of its throttle, brake and speed maps. `handbrake_release`, centre only: the pull from which it opens |
+| `driveline.gear_set_choice`, `driveline.final_drive` | Which stated set of gears, and the final ratio |
+| `steering.steering_wheel_lock_rad` | How far the steering wheel turns, and with it the rack's travel at full lock |
+
+The tyre type is the race's choice, not a setup's. Nothing sets anti-lag, brake ducts or pads.
 
 ## Engine, driveline, brakes and air
 
@@ -347,10 +409,65 @@ downforce and more drag; any other source's figures stand.
 Compare wheel speeds and the torque into the axle before blaming tyre slip, and pad fade before blaming grip. The
 [decisions](../notes/physics-decisions.md#power-and-air) say what was tried.
 
+## Damage
+
+[Contacts](../crates/rbr-standalone/src/physics/contacts.rs) find what the body hits,
+[`crush`](../crates/rerbr-contacts/src/crush.rs) says how deep, the [damage crate](../crates/rerbr-car-damage/src/lib.rs)
+runs the game's rules on that and [`Effects`](../crates/rerbr-car-physics/src/damage.rs) says what the damaged parts do to
+the car. The [glue](../crates/rbr-standalone/src/physics/physical/damage.rs) joins them each step.
+
+- **State.** The game's own damage words. The HUD, the dents, the sounds, the service park and `--damage-in` and
+  `--damage-out` read the physical car as they read NGP's.
+- **Size of a hit.** The depth it crushes, told once as the hit begins, though the body then gives to it for some 50 ms.
+  The parts' thresholds are read as hits on a 0.219 m pole. A part that several body points reach takes the deepest, once.
+- **Place.** The car model's zone maps name the part behind a body point. A model without them takes the hull's octants.
+- **Level.** One strength for body, suspension and tyres: Off only dents, Safe is 5 times and Reduced 1.4 times as strong
+  as Realistic. A hit can end the engine from Reduced up.
+- **Wheels** meet rocks, kerbs and steep faces in each substep of the hub, on the tread or on a side face. The tyre's
+  vertical curve pushes the wheel off and its moment goes to the steering. Past the
+  [arms' strength](../crates/rerbr-car-physics/src/obstacle.rs) the wheel goes back in the body and the control arm bends.
+- **Wheel loads** wear the top mount, the hub and the steering rod by [NGP's rules](../crates/rerbr-car-damage/src/wheel.rs),
+  on the quantities NGP's step has. In the top mount's sum a compressing damper counts off, so it is not the force through
+  the mount. Measure them at `RERBR_DRIVE_HZ=720`: the headless step of 7 ms averages a landing's spike away.
+- **Punctures** come only from a pinch against the [rim](../crates/rerbr-tyre-model/src/flat.rs). Its energy is the crushed
+  layer's, and no more than the wheel's own mass brings at its closing speed, about 3.5 m/s to cut. The tyre leaks for
+  seconds to a minute and runs on its rim.
+- **Engine.** Radiator, water pump and oil feed the [heat model](../crates/rerbr-car-physics/src/driveline/heat.rs). A
+  radiator worn up to 0.3 runs hot and holds, past that it leaks. Overheated coolant or oil, or a minute of dry
+  bearings, ends the engine.
+
+| Damaged part | What the car does |
+| --- | --- |
+| Top mount | It sits up to 50 mm off on the body, camber and toe follow |
+| Steering rod | Up to 15 mm shorter: toe, and less lock |
+| Hub | The wheel wobbles by up to 0.07 rad |
+| Control arm | The ball joint sits up to 60 mm back. Broken, the wheel folds, loses its driveshaft and rubs in the arch |
+| Driveshaft | The wheel is off the drive. Its stub turns in the differential, so the other wheel gets what the lock holds |
+| Differential | Open, unless it was built locked |
+| Clutch, gearbox | Less clutch torque; the gear jumps out over 10,000 N·m times what is left of the gearbox |
+| Gear actuator, starter, front brake circuit | No more shifts, no restart, no front brakes |
+| Door latch | The door swings. Picture only |
+
+On a one-arm rear axle the arm is the link, so its wheel turns with the bend. A live axle does not bend.
+
+What does nothing: no rule writes the damper's or the brake caliper's word, and no zone reaches the cooling hoses, the oil
+cooler, the hydraulics and one lamp. A wheel never leaves the car. Body damage changes neither its aero nor its shape for
+later contacts. The signs of the hub's and the rod's loads follow the port's axle frame and were never compared with an NGP
+drive.
+
+A service mends the gearbox whole on the physical car; the original leaves its factor worn. Tyre wear travels from stage to
+stage beside the damage (`--tyre-wear`), because the tyres' words hold their lost air.
+
+[`tests/port.rs`](../crates/rerbr-car-damage/tests/port.rs) holds the rules to the port, [effects
+tests](../crates/rerbr-car-physics/tests/damage_effects.rs) and [flat tyres](../crates/rerbr-car-physics/tests/flat_tyre.rs)
+hold what they do. The ignored tests of [`damage_probe`](../crates/rbr-standalone/src/physics/damage_probe.rs) drive real
+cars into poles, walls, rocks and kerbs. Look at where the contact is before moving a threshold.
+[Decisions](../notes/physics-decisions.md#contacts-and-damage).
+
 ## Reproducing a result
 
 From the repository root, use the [development setup](development.md#test-data) and run the
-smallest relevant check. For the car tests, `scripts/checks-car.sh` supplies the published Golf.
+smallest check that answers the question. `scripts/checks-car.sh` supplies the published Golf the car tests drive.
 
 | Question | Command |
 | --- | --- |
@@ -360,11 +477,12 @@ smallest relevant check. For the car tests, `scripts/checks-car.sh` supplies the
 | Do ride frequency and damping still agree with mechanics? | `cargo test -p rerbr-car-physics --test all validation_ride` |
 | How closely do five links follow the rig, published curves and joint model? | `cargo test -p rerbr-car-physics --test all multilink -- --nocapture` |
 | What does bushing compliance change under braking and lateral force? | `cargo test -p rerbr-car-physics --test all bushing -- --nocapture` |
-| Does the calibrated GT86 predict yaw on held-out track days? | [Build the replay and supply the logs](../notes/gt86-replay.md#calibrated-track-car), then `scripts/heavy.sh python3 harness/gt86_replay.py --compare` |
-| How do steering, rear toe and tyre heat affect the same turns? | [GT86 component trials](../notes/gt86-replay.md#component-trials) with `scripts/heavy.sh python3 harness/gt86_trials.py suspension tyres weather fill`. The replay can also hold pressure fixed, specify measured fills and vary skin conduction. |
-| Do driving traces still match? | `scripts/gate.sh` for Physical and `./dev ngp-gate` for NGP |
+| Does it turn as a real GT86 did on its track days? | `./dev gt86` ([the logs and what they can say](../harness/gt86_replay.py)) |
+| How do that car's steering, rear toe, tyre pressure and heat affect the same turns? | `scripts/heavy.sh python3 harness/gt86_trials.py suspension tyres weather targets fill` |
+| What does a crash, a rock or a kerb break? | `scripts/heavy.sh cargo test --release -p rbr-standalone damage_probe::matrix -- --ignored --nocapture`, or `obstacles`, `wheels`, `effects`; needs RSF's cars |
+| Do driving traces still match? | `./dev gate` for Physical and `./dev ngp-gate` for NGP |
 
-A passing regression check proves repeatability against its baseline. For accuracy, identify
-which data set a parameter was fitted to and compare against an independent one. See the
-[evidence grades](../notes/physical-realism.md#evidence-kinds), [locked outcomes](../notes/verification.md#locked-outcomes)
+A passing regression check proves repeatability against its baseline. For accuracy, find
+which data a number was fitted to and compare against other data. See the
+[evidence kinds](../notes/physical-realism.md#evidence-kinds), [locked outcomes](../notes/verification.md#locked-outcomes)
 and [way of working](development.md#working-on-the-physics).

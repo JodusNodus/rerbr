@@ -1,9 +1,10 @@
 //! The physical car's damage (ours): the game's damage state and impact rules on values, with no memory image.
 //!
-//! What the game does when the car hits something (`notes/physics.md` "Damage", `notes/physical-damage.md`): the
-//! car's collision probe names the part of the body the contact is on ([`zones`]), the contact's size is the impact
-//! (the collision solver's normal impulse; the penalty contacts' force x 0.08), and `E36DamageOps::Slot1` raises that zone's damage and runs the part tables with the level's
-//! threshold times the impact ([`rules`]). The state is the words the game carries from stage to stage
+//! What the game does when the car hits something (`notes/physics.md` "Damage"; what our car makes of it:
+//! `docs/physical-reference.md` "Damage"): the car's collision probe names the part of the body the contact is on
+//! ([`zones`]), the contact's size is the impact (the collision solver's normal impulse; the penalty contacts' force x
+//! 0.08), and `E36DamageOps::Slot1` raises that zone's damage and runs the part tables with the level's threshold times
+//! the impact ([`rules`]). The state is the words the game carries from stage to stage
 //! ([`DamageState`], lossless to and from `rbr_gameplay::car_damage::CarriedDamage`), so everything that reads the game's
 //! damage (the HUD, the dents, the sounds, the service park, the saves) reads this.
 //!

@@ -1,4 +1,4 @@
-//! The physical car's damage (`notes/physical-damage.md`): the game's damage state on our car's contacts, and (phase 2) what
+//! The physical car's damage (`docs/physical-reference.md` "Damage"): the game's damage state on our car's contacts, and what
 //! the damaged parts do to its physics ([`Damage::effects`]). Each step's crush of the body ([`crate::physics::contacts::Contacts::crushes`]) goes to
 //! the zone and functor table of the body point it is at ([`Zones`]) and through the rules at the race's damage level
 //! ([`rerbr_car_damage::crush`]) on the state the HUD (CDM1),
@@ -326,8 +326,8 @@ impl Damage {
         self.state.kill_engine();
     }
 
-    /// What the damaged parts do to the car's physics (phase 2): the parts' words as [`Effects`], by the part tables of
-    /// `notes/physical-damage.md`. The level Off wears no part (the original's, phase 1), so it has no effect either.
+    /// What the damaged parts do to the car's physics: the parts' words as [`Effects`]. The level Off wears no part, as in
+    /// the original, so it has no effect either.
     pub fn effects(&self) -> Effects {
         if self.state.level() == Level::Off {
             return Effects::NONE;

@@ -1,4 +1,14 @@
-"""GT86 sensitivity tests on the calibrated car (notes/gt86-replay.md).
+"""GT86 sensitivity tests on `gt86_replay.py`'s calibrated car, one change at a time. What each group shows:
+
+- `suspension`: the front hubs' yaw spring helps gentle and medium turns, rigid mounts win outside slides on five of the
+  seven validation days. Rear toe-in of ±0.10 deg per 25 mm of bump helps one kind of turn and hurts another; the real toe
+  curve is not known.
+- `tyres`, `weather`, `fill`: the measured fill with the gas law brings the pressure's error from 21.2 to 5.7 kPa, and the yaw
+  error outside slides rises on every validation day.
+- `weather`, `fill`: a tenth of the road's heat conduction brings the skin's error from 37.8 to 24.3 K. A shorter way through
+  the rubber as well brings it to 18.6 K and more than doubles the spins.
+- `targets`: which gas temperature a setup's pressure stands for cannot be read here, the best one differs between the days
+  the car was fitted on and the others.
 
     cargo build --release -p rerbr-car-physics --example replay
     scripts/heavy.sh python3 harness/gt86_trials.py suspension tyres weather targets fill

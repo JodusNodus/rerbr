@@ -23,62 +23,38 @@ runs with every merge that touches it. Physical is held by its [locked outcomes]
 `data/physics-outcomes.csv` holds what Physical gives: every catalogue tyre's side, braking, driving and locked grip on
 every ground, how five tyres' force builds with slip, load, speed, lean, pressure, heat and wear, what four made engines
 give by the pedal and after a lift, and what the checks' car (on tarmac, gravel and snow) and a made four-wheel-drive car
-do at their limits, braking in a turn and lifting off among them. The checks' car also rolls over tarmac's and gravel's
-own bumps and lands from 0.4 m: on a flat road 30 % more damping, a stiffer tyre or a longer travel stop moves next to
-nothing. rerbr-cars holds its cars the same way (`checks/outcomes.csv`). The physics gives the same bits on every system, so `crates/rerbr-car-physics/tests/outcomes.rs`
-(5 s) fails on any difference and lists each outcome's old and new value. `rust-check.sh` runs it at every merge, whatever
-changed. For a change that is meant:
+do at their limits. The checks' car also rolls over tarmac's and gravel's own bumps and lands from 0.4 m, because a flat road
+hides the dampers, the tyre's stiffness and the travel stops. rerbr-cars holds its cars the same way (`checks/outcomes.csv`).
+The physics gives the same bits on every system, so `crates/rerbr-car-physics/tests/outcomes.rs` (5 s) fails on any
+difference and lists each outcome's old and new value. `rust-check.sh` runs it at every merge. For a change that is meant:
 
 1. Raise `PHYSICAL_VERSION` (`crates/rbr-recording/src/physics.rs`): `rust-check.sh` fails when an outcome differs from
    main's under main's version, also when two branches took the same number.
 2. `RERBR_OUTCOMES_BLESS=1 cargo test -p rerbr-car-physics --test all outcomes`, and commit the file: its diff is the list
    of what the change did. `python3 scripts/physics-docs.py --since main` tells it beside the real ranges, and
    `--write` brings the notes' tables up to date.
-3. Once it is merged, rerbr-cars' list is behind: write that one too (`./car check` there fails and says how), and read what
-   the change did to the nine cars.
+3. Once it is merged, write rerbr-cars' list too (`./car check` there fails and says how), and read what the change did to
+   the nine cars.
 
 A row with `low`, `high` and `decided` is a decision, the owner's or the evidence's, with its date and reason
 ([decision register](physics-decisions.md#protected-outcomes)). Outside those bounds nothing is written: ask who decided it
-before changing them. A new decision that a number can state gets a row in `decisions()` there.
+before changing them. A new decision that a number can state gets a row in that test's `decisions()`.
 
 A row with `real low` and `real high` has a range of the real thing, one place for each of its values, with its source, its
-evidence, `measured`, `proxy` (another tyre, car or engine), `inferred` or `simulation`
-([what they mean](physical-realism.md#evidence-kinds)), and its role. `tested against`: none of our numbers was chosen on
-it. `set from`: one was, also where the choice was only informed by it, so being near it proves nothing. When in doubt it is
-`set from`, and a row turns to it the day a number is chosen on its evidence.
-[Where we stand](physical-realism.md#against-the-real-thing) is written from them. A value outside its range is a known miss and may stand; one that goes further out fails and is not
-written. When the loss is taken on purpose, that is a decision: state it in `low`, `high` and `decided`. A comparison with
-NGP is for finding a cause and is never such a range.
+[kind of evidence](physical-realism.md#evidence-kinds) and its role. `tested against`: none of our numbers was chosen on
+it. `set from`: one was, also where the evidence only informed the choice, so being near it proves nothing. When in doubt
+it is `set from`, and a row turns to it the day a number is chosen on its evidence.
+[Where we stand](physical-realism.md#against-the-real-thing) is written from them. A value outside its range is a known
+miss and may stand. One that goes further out fails and is not written; a loss taken on purpose is a decision, stated in
+`low`, `high` and `decided`. A comparison with NGP helps to find a cause and is never such a range.
 
-The list stays worth reading by three rules:
+Three rules keep the list worth reading:
 
-- A new row is there for real evidence, a decision, or a fault we had. The many rows with neither range nor decision only
-  show what a change does elsewhere; that they hold says nothing of how real they are, and the report counts them apart.
+- A new row is there for real evidence, a decision, or a fault we had. The rows with neither range nor decision only show
+  what a change does elsewhere, say nothing of how real they are, and are counted apart.
 - A range changes only with its source. `--since` scores both versions by today's ranges and names those that changed.
 - An investigation ends with a row or two here, and its script goes in the same change. A script stays only while its
   question is open, or when it replays real telemetry, which no row can: `./dev gt86` does, in the daily check.
-
-### The retired scorecards' ranges
-
-The scorecards retired with the list held 252 real ranges (`git show 4af3367a3:data/engine-targets.csv`, `tyre-targets.csv`,
-`vehicle-targets.csv`). Each was gone through on 2026-12-31:
-
-| Where it is now | Ranges |
-| --- | --- |
-| On a row of the list | 118 |
-| Held by a named test: a slide's direction, light braking in a turn, side grip at 10-20°, TRL's speeds, pressure, wet cooling (`rerbr-tyre-model`), the FIA's restrictors (`rbr-engine`) | 38 |
-| Cited at the constant it set or bounds, where a row would only repeat the constant | 27 |
-| Dropped | 69 |
-
-Why the 69 were dropped:
-
-- 25 are the levels of road tyres on gravel, snow and ice, or bounds on one side only. A rally tyre's level is not theirs; ours is
-  held on every ground by `data/tyre-ranges.csv`.
-- 16 make a claim a row holds on better evidence, 2 more on a better tyre.
-- 13 are another tyre, soil or snow than any stage has, or a range too wide to say anything.
-- 9 are a fifth engine sample's, made as a real car. This repository holds none.
-- 3 are whole-car stops with locked wheels, which showed the test driver and not the tyre. A row on the tyre replaces them.
-- 1 is a term left out on purpose: cornering stiffness against temperature (`physics-decisions.md`).
 
 ## Driving gates
 

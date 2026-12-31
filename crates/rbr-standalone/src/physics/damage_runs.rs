@@ -1,6 +1,6 @@
-//! The physical car's damage (`notes/physical-damage.md`, phase 1) on crashes: the rules on our contacts' impulses, the
-//! damage level, the carried damage, a repeat; and the table of a crash's zone and part levels (`--ignored`, for the
-//! notes' comparison with NGP's).
+//! The physical car's damage (`docs/physical-reference.md` "Damage") on crashes: the rules on our contacts' impulses, the
+//! damage level, the carried damage, a repeat; and the table of a crash's zone and part levels (`--ignored`, beside NGP's,
+//! `live::tests::the_crash_table_of_both_cars`).
 
 use glam::Vec3;
 use rbr_gameplay::car_damage::CarriedDamage;
@@ -132,7 +132,7 @@ fn a_repeated_crash_repeats_its_damage_and_the_carried_damage_round_trips() {
     });
 }
 
-/// A car dropped wheels first onto the road (`notes/physical-damage.md`, phase 4): from a kerb's height the tyres hold, from
+/// A car dropped wheels first onto the road (`rerbr_car_damage::puncture`): from a kerb's height the tyres hold, from
 /// 2.5 m the wheels' own energy at the rim cuts one at the top level, never at the level Off; the same drop cuts the same
 /// tyre; the puncture is the tyre's part words, carried out of the stage, and the next stage starts that tyre flat.
 #[test]
@@ -187,7 +187,7 @@ fn a_hard_landing_cuts_a_tyre_a_kerb_does_not_and_the_carried_puncture_starts_th
 }
 
 /// Which cars' models carry zone maps (`--ignored`: every installed pack; a spec car (`--car-spec`) takes the model it is
-/// given with `--car-model`): the count with and without, for `notes/physical-damage.md`.
+/// given with `--car-model`): the count with and without.
 #[test]
 #[ignore]
 fn the_zone_maps_of_every_installed_car() {
@@ -332,7 +332,7 @@ fn a_killed_engine_does_not_run_or_start() {
 
 /// Ours on NGP's drive (`live::tests::ngp_s_radiator_overheat`): the radiator's word at 0, 0.3 and 0.9, revving in neutral
 /// at 60 % throttle on the brakes, the oil's and the coolant's temperatures (K) every 20 s for 300 s, and when the engine
-/// failed; for the comparison of `notes/physical-damage.md`.
+/// failed.
 #[test]
 #[ignore]
 fn physical_s_radiator_overheat() {
@@ -398,7 +398,7 @@ const DT: f32 = 1.0 / 720.0;
 
 /// A hard hit on the front left wheel at the top level leaves the car with that wheel's top mount moved (its camber changed
 /// at the wheel) and the car coasting straight off its line; the same drive repeats exactly, and the damage carried out of the
-/// stage gives the same car at the next start (`notes/physical-damage.md`, phase 2).
+/// stage gives the same car at the next start.
 #[test]
 fn a_hard_front_left_hit_changes_the_wheels_camber_and_pulls_the_car_and_a_repeat_and_the_carried_damage_agree() {
     let (rsf, car) = FIESTA;

@@ -10,7 +10,7 @@ Reimplementation of Richard Burns Rally for the next era of rally sims. Not a mo
 - **NGP 7 physics.** NGP 7.4.778 from your install, or downloaded by the launcher when you have none.
 - **Experimental physics that go beyond NGP.** ReRBR's own suspension, drivetrain, tyres and damage. You choose them in
   Settings > General > Physics. [Compare the models](docs/experimental-physics.md),
-  [choose tyres](docs/tyre-model.md) or [adjust a setup](docs/experimental-physics.md#setting-up-a-car).
+  [choose tyres](docs/experimental-physics.md#choosing-tyres) or [adjust a setup](docs/experimental-physics.md#setting-up-a-car).
 - **Our own cars.** An Alpine A110 1600S, Lancia Rally 037, Peugeot 205 Turbo 16, Ford Sierra RS Cosworth 4x4, VW
   Golf II GTI 16V and Citroën Saxo Super 1600, modelled from scratch. The launcher downloads them, and they drive on
   the experimental physics.

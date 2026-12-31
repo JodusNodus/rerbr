@@ -224,33 +224,35 @@ Some changes need more:
 | sound | a short audio render |
 | a file format | a test that parses every retail file it covers |
 | A change meant to alter how the car drives, or the gate | `scripts/gate.sh` checks the checks' car, a Golf, on Playground with the limits in `data/playground-gate.csv` and checks two mixed-loop traces for equality. A metric that moved from its baseline in the same file fails it; `--rebaseline` writes the measured values there after a deliberate change. |
-| Physical's steering, tyres, suspension or chassis | `./dev gt86` drives a real GT86's logged steering on the held-out days, and holds the car on the real motion on all days. It fails when the yaw rate or an axle's side force is further from the real car's than in `data/gt86-replay.csv`; `--write` keeps new ones with the change. It needs the [logs](../notes/gt86-replay.md) and is skipped without them. |
+| Physical's steering, tyres, suspension or chassis | `./dev gt86` drives a real GT86's logged steering on the held-out days, and holds the car on the real motion on all days. It fails when the yaw rate or an axle's side force is further from the real car's than in `data/gt86-replay.csv`; `--write` keeps new ones with the change. It needs the logs [`harness/gt86_replay.py`](../harness/gt86_replay.py) names and is skipped without them. |
 | NGP port, its world or its step | `./dev ngp-gate [PACK]` replays the fixed Golf controls and compares the state with the Playground baseline. |
 
 ## Working on the physics
 
 Physical becomes more real by closing a known miss or replacing a guess with a fact, one at a time, and the checks keep
 what was won. These steps hold for every change to it: parameters, defaults, imported values, surface data and the shared
-world too.
+world too. How it works is in the [reference](physical-reference.md).
 
 **Before the edit**
 
-1. **Start from a gap**: a [known miss](../notes/physical-realism.md#against-the-real-thing), a
-   guess ([the most felt first](../notes/physics-numbers.md#guesses-the-most-felt-first)), or something felt in a drive.
-   Trace it to the mechanism and the number that cause it.
-2. **Look first.** Read what the number rests on, why it was [decided](../notes/physics-decisions.md) and what would change
-   that, and the area's note. Then search the reference library by the quantity (`~/rerbr-dev/references/sources`, its
-   `INDEX*.md` list it by subject): a work read for one number often holds another.
+1. **Start from a gap**: a [known miss](../notes/physical-realism.md#against-the-real-thing), an [open
+   point](../notes/physical-realism.md#what-would-settle-it), a guess ([the most felt
+   first](../notes/physics-numbers.md#guesses-the-most-felt-first)), or something felt in a drive. Trace it to the mechanism
+   and the number that cause it.
+2. **Look first.** Read the comment beside the number, why it was [decided](../notes/physics-decisions.md) and what would
+   change that. Then search the reference library by the quantity (`~/rerbr-dev/references/sources`, its `INDEX*.md` list it
+   by subject): a work read for one number often holds another.
 3. **Say what should move**: which [outcomes](../notes/verification.md#locked-outcomes), which way, and which should not.
 
 **The edit**
 
 4. **Fix the cause, one thing at a time.** A number with a source is not bent to make up for an error elsewhere: two errors
    that cancel are still two errors. No exception for one car, tyre or stage.
-5. **Say in the comment of every number what it rests on**: a named source (a paper, a maker, a web address, an entry of
-   the reference library), what it was fitted to or set to match, that it is inferred, the owner's decision, the game's, or a
-   setting. Where there is nothing, call it a guess and put the range it may lie in into `data/physics-guesses.csv`.
-   A new value needs a new reason, so the comment changes with it. A tyre type's values say it in `data/tyres/SOURCES.md`.
+5. **Say in the comment of every number what it rests on**: the real source by name (a paper, a maker, a web address, an
+   entry of the reference library, a log and the script that reads it), what it was fitted to, that it is inferred, the
+   owner's decision, the game's, or a setting. A note is no source. Where there is nothing, call it a guess and put the
+   range it may lie in into `data/physics-guesses.csv`. A new value needs a new reason, so the comment changes with it. A
+   tyre type's values say it in `data/tyres/SOURCES.md`.
 6. **Keep what tests apart from what tunes.** Hold some of the data back before choosing a number on it. What chose the
    number no longer tests it: its rows turn to `set from`.
 
@@ -259,18 +261,19 @@ world too.
 7. **Compare with step 3 and with the real thing.** An outcome that moved unforeseen is a finding: explain it before going
    on. Follow the [outcome rules](../notes/verification.md#locked-outcomes); what gets less real is the owner's choice. For
    steering, tyres and chassis also run `./dev gt86`, the real track drives.
-8. **Bring the docs along.** Follow the change through the [player guide](experimental-physics.md), [tyre
-   guide](tyre-model.md) and [force feedback](force-feedback.md): setup advice, choices, limitations and records. When
-   `PHYSICAL_VERSION` changes, make the first entry under [Recent changes](experimental-physics.md#recent-changes) a
-   `### Physical X.Y.Z` heading and explain the effect; earlier versions stay as history. Compare the [Physical
-   reference](physical-reference.md) or [NGP step](../notes/physics.md#step), the area's notes and the
-   [decisions](../notes/physics-decisions.md) with the code and tests. Write down the evidence, what is uncertain, what was
-   tried and rejected, and what would justify another decision. Keep a pending proposal apart from the model in this
-   checkout.
+8. **Put each fact in its one place** (`AGENTS.md`, "Where a fact goes") and take out what the change made untrue.
+   - Why it is so, and what was tried and dropped: a row in the [decisions](../notes/physics-decisions.md).
+   - A gap opened or closed: [what would settle it](../notes/physical-realism.md#what-would-settle-it).
+   - A mechanism the code cannot show at a glance: the [reference](physical-reference.md).
+   - What a player notices: the [guide](experimental-physics.md) and [force feedback](force-feedback.md). A new
+     `PHYSICAL_VERSION` becomes the `### Physical X.Y.Z` heading under [Recent
+     changes](experimental-physics.md#recent-changes), one or two plain sentences, and the one before it a row of the table
+     there. After a release the rows older than it go.
 9. **Run** `python3 scripts/physics-docs.py --write`, which refreshes the tables, the chart and the list of numbers from the
    repository's data and never accepts new results, and read its diff. Then `scripts/guide-check.sh`: it fails on stale
-   tables, on a number that says nothing about its ground, and on one that changed under its old comment. It cannot judge
-   whether an explanation holds. In the handoff, name the pages reviewed and what changed, or why they still hold.
+   tables, on a number that says nothing about its ground, on one that changed under its old comment, and on a reference to a
+   note that is gone. It cannot judge whether an explanation holds. In the handoff, name the pages reviewed and what
+   changed, or why they still hold.
 
 When editing the documentation check itself, run `python3 -B scripts/test_physics_docs.py`.
 
