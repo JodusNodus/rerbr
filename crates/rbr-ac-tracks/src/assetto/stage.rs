@@ -479,7 +479,7 @@ fn texel_metres(distance: f64) -> f64 {
 /// The tile textures of the builders whose material is world-space multilayer (`multilayer::bake_tile`), as BC7
 /// files with the meshes drawn with them, baked on every core; `None` for the others, the materials the renderer sums per
 /// pixel (`drawn_per_pixel`, [`materials::Layers`]), a tile that does not fit and a tile whose material bake is already
-/// as fine.
+/// as fine (a road's diffuse repeated along it can be 4 to 17 mm a texel, which a coarser bake blurs).
 fn tile_bakes(
     model: &kn5::Model,
     builders: &[(DrawKey, Builder)],

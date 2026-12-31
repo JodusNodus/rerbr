@@ -288,7 +288,7 @@ pub struct Air {
     pub saturation: Option<f32>,
     pub exposure: Option<f32>,
     pub sun_tint: Option<[f32; 3]>,
-    /// How many stops down a fully sunlit day is exposed under our sun lighting (`sun_stops`; the renderer's own 1.5 when absent).
+    /// How many stops down a fully sunlit day is exposed under our sun lighting (`sun_stops`; the renderer's own when absent).
     pub sun_stops: Option<f32>,
     /// A colour look-up table in `Textures.zip` (`grade`): a 32 x 256 PNG, x green, y blue * 16 + red, RGB, that the
     /// post pass applies last, to the display-coded frame; the renderer's own look when absent.

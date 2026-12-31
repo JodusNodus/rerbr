@@ -14,7 +14,7 @@
 //! `GLL/GLF/GLS+ > GLE+` and `GWS+ > GMW+` medium gravel. The file's `MECHANICS` give each the depth of its loose
 //! layer, which orders the gravels' ids ([`known`]). Only `SSS+` (`> SWL_`, the loose-snow
 //! class, no DiRT Rally code) keeps the packed-snow guess ([`inferred`]); every code of the 40 areas' collision (first routes)
-//! resolve. `ROK+` and `RBK+` (rock, 14 areas) inherit `TRM_`, the hard class, and stay DiRT Rally's 49.
+//! resolves. `ROK+` and `RBK+` (rock, 14 areas) inherit `TRM_`, the hard class, and stay DiRT Rally's 49.
 //! DiRT Rally has its own `GD2`/`GM2` and no materials file ([`rbr`]).
 
 use rbr_formats::le::cstr_at;

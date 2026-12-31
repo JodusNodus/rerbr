@@ -607,7 +607,8 @@ pub fn normalise_light(materials: &str, areas: &BTreeMap<String, f64>) -> String
 /// The dry sheen of a material, `[roughness, strength]`, `None` for a cut-out, blended or foliage one. The renderer
 /// draws it only where the collision surface under the vertex is tarmac. From AC's Blinn-Phong exponent `n`: GGX
 /// `alpha = sqrt(2 / (n + 2))`, roughness `sqrt(alpha)` in 0.45 to 0.85; a material without `ksSpecular` or with
-/// `n < 1` takes [`ROAD_ROUGHNESS`]. AC's own fresnel values are author tuning and not read. The strength is
+/// `n < 1` takes [`ROAD_ROUGHNESS`]. AC's own fresnel values (`fresnelC`, `fresnelEXP`, `fresnelMaxLevel`)
+/// are not read, as authors set them at odds with each other: 0, 0 and 0.7 make a constant 70 % mirror. The strength is
 /// [`SHEEN_STRENGTH`].
 pub fn sheen(mat: &Material) -> Option<[f32; 2]> {
     if is_transparent(mat) || mat.shader.contains("Grass") {
