@@ -47,8 +47,7 @@ def variants(group):
 def exits(s):
     """First four seconds on a fast, unbraked straight after cornering, at 50 Hz."""
     straight = (abs(s["lat"]) < .25) & (s["v"] > 20) & (s["brake"] < .02)
-    edges = np.flatnonzero(np.diff(np.r_[False, straight, False]))
-    for a, b in edges.reshape(-1, 2):
+    for a, b in gt.spans(straight):
         if a >= 150 and b - a >= 200 and np.max(abs(s["lat"][a-150:a])) >= .9:
             yield slice(a, a+200)
 

@@ -173,8 +173,8 @@ What the replays of real drives show and a locked outcome cannot. The GT86 is a 
 
 | What | Ours | The real car | What is known of the cause |
 | --- | --- | --- | --- |
-| Yaw rate from the driver's steering, held-out days | 15.46 % off outside slides, 46.58 % in them (`data/gt86-replay.csv`) | 0 | Boosted trees on the same inputs leave 10.8 %, so at most about a third of it can be won ([gt86-replay.md](gt86-replay.md#what-10--would-take)) |
-| Rear side force over load, coasting at 4-9° | 0.13 more, 0.16 on the power | 1.26 at 7-9° | The front carries more of the load transfer and a light tyre gains grip; that explains a part, and the rear suspension is guessed ([held on the real motion](gt86-replay.md#held-on-the-real-motion)) |
+| Yaw rate from the driver's steering, held-out days | about 15 % off outside slides, 47 % in them (`data/gt86-replay.csv`) | 0 | Boosted trees on the same inputs leave 10.8 %, so at most about a third of it can be won ([gt86-replay.md](gt86-replay.md#what-10--would-take)) |
+| Side force over load, held on the real motion | 0.06 to 0.15 more in front, 0.13 to 0.22 behind (`data/gt86-replay.csv`) | 1.02 to 1.15 | Its track tyre may grip less than ours, at both ends alike. The rear's extra is a fault of its own, its cause open: the rear suspension is guessed ([held on the real motion](gt86-replay.md#held-on-the-real-motion)) |
 | Slowing after a lift in 3rd and 4th, 58-145 km/h | 18 % less | | Half of it also in neutral: gearbox oil, bearings and brake pads, which the car has none of ([engine-model.md](engine-model.md)) |
 | Tread surface's temperature after five minutes | 35 °C | 72-76 °C | The road takes the skin's heat too easily; nothing reads the skin, and the trial paths cost yaw ([tyre heat](gt86-replay.md#tyre-heat)) |
 | Extra steering at 0.6 g | 3.5° of wheel on rigid mounts | 7.2° | Bushes give; two other cars disagree on how much, so it stays [experimental](gt86-replay.md#two-revs-cars-does-the-steering-give) |

@@ -1,10 +1,20 @@
-score,value
-"yaw error, gentle, %",14.86
-"yaw error, medium, %",9.15
-"yaw error, near limit, %",14.85
-"yaw error, direction change, %",17.04
-"yaw error, slide, %",46.58
-"yaw error, all but slides, %",15.51
-"yaw error, all, %",21.74
-spins,1
-speed losses,2
+score,ours,real,corners
+"yaw error, gentle, %",14.86,,
+"yaw error, medium, %",9.15,,
+"yaw error, near limit, %",14.85,,
+"yaw error, direction change, %",17.04,,
+"yaw error, slide, %",46.58,,
+"yaw error, all but slides, %",15.51,,
+"yaw error, all, %",21.74,,
+spins,1,,
+speed losses,2,,
+"side force over load, front, 3-5 deg",1.078,1.022,784
+"side force over load, front, 5-7 deg",1.236,1.141,570
+"side force over load, front, 7-9 deg",1.304,1.154,188
+"side force over load, rear, 3-5 deg",1.187,1.053,1040
+"side force over load, rear, 5-7 deg",1.333,1.117,200
+"side force over load, rear, 7-9 deg",1.378,1.176,6
+"side force over load, front, slides",0.953,0.844,30
+"side force error, front, slides, %",32.54,,30
+"side force over load, rear, slides",1.168,0.984,30
+"side force error, rear, slides, %",28.73,,30

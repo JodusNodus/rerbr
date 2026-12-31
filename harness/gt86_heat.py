@@ -78,8 +78,7 @@ def tyres(logs, s):
 def stint(*outputs):
     """First ten-minute or longer stretch where every replay is running without a reset."""
     moving = np.logical_and.reduce([o["stopped"] == 0 for o in outputs])
-    edge = np.flatnonzero(np.diff(np.r_[0, moving.astype(int), 0])).reshape(-1, 2)
-    return next((slice(a, b) for a, b in edge if (b - a) * 0.02 >= 600), None)
+    return next((slice(a, b) for a, b in gt86.spans(moving) if (b - a) * 0.02 >= 600), None)
 
 
 def departure(s):

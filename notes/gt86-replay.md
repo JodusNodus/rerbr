@@ -17,9 +17,9 @@ The [Fuji pressure check](part-throttle.md#electronic-throttle-on-a-road-car) us
 - The steering goes in as recorded. Speed is held to the log's by the pedals, so this tests steering to yaw, not pace.
 - Tyre: the catalogue's `rally-tarmac-dry` in 255/40 R17, not adapted to the real tyres. Road: the flat plane.
 - **What another tyre allows.** The real car ran Yokohama A052 and A050, Bridgestone RE-71RS and NS-4A, not rally tyres.
-  Its front axle still levels off where ours does ([1.29 against 1.31](#held-on-the-real-motion)), and scaling the grip
-  by 0.9, 0.95, 0.975, 1, 1.025, 1.05 and 1.1 gives a yaw error outside slides of 17.4, 15.5, 15.3, 15.3, 15.3, 15.4 and
-  15.5 % (the 21 development sessions, 0.1.69), in slides 68-74 % at every level. So it is not scaled, and its level is
+  Held on the real motion its front axle levels off well under ours ([1.15 against 1.30](#held-on-the-real-motion)). The free drive
+  does not see that: scaling the grip by 0.9, 0.95, 0.975, 1, 1.025, 1.05 and 1.1 gives a yaw error outside slides of 17.4, 15.5, 15.3, 15.3, 15.3, 15.4 and
+  15.5 % (the 21 development sessions, 0.1.69), in slides 68-74 % at every level. So it is not scaled there, and its level is
   not what the slides miss. Read from these logs how force builds and falls, the car's balance and one axle against the
   other, which share a tyre. Never a rally tyre's grip level, its best temperature or loose ground: those stand on
   [rally data](tyre-realism.md#strongest-evidence).
@@ -36,7 +36,7 @@ The [Fuji pressure check](part-throttle.md#electronic-throttle-on-a-road-car) us
 
 ## Calibrated track car
 
-Physical 0.1.63, the same to the last digit on 0.1.69. `./dev gt86` holds the validation days to `data/gt86-replay.csv` in
+Physical 0.1.63, the same to the last digit on 0.1.69; 0.1.71 moves no yaw error by more than 0.2 points. `./dev gt86` holds the validation days to `data/gt86-replay.csv` in
 every daily check. `harness/gt86_replay.py` builds the logged car by default. This changes only
 the replay harness. `--bushing-trial` retains the earlier pair. To reproduce the calibration and yaw comparison
 with the local [session logs](https://github.com/m3rlin45/motorsports_data_notebook) and [Fuji damper log](https://github.com/m3rlin45/libxrk/blob/master/tests/test_data/86/fuji_a_2248.csv),
@@ -568,7 +568,10 @@ antenna (2.15 m ahead of the rear axle, fitted). Scripts and README: `~/rerbr-de
 | Physical 0.1.57, `slide_slip` 0.2 | 0.98 | 0.94 | 0.91 |
 | 0.1.58, 0.3 | 0.99 | 0.97 | 0.93 |
 
-- **The front's peak height holds** (the rear's does not, [below](#held-on-the-real-motion)); **past it ours fell too early.** The real rear keeps more than 0.2 gives in all eight variants of the
+- **Neither axle's peak height holds** ([below](#held-on-the-real-motion)). The real front here agrees with that check (1.14 at 5-7°, 1.15
+  at 7-9°), but ours was worked out from the car's side acceleration, which on 0.1.71 reads 0.05-0.08 under its tyres' own
+  force (1.20 and 1.29 at 6 and 8° in the same samples).
+- **Past the peak ours fell too early.** The real rear keeps more than 0.2 gives in all eight variants of the
   uncertain inputs and all six of slip source and scale (1-6 points; three of the six leave room for none). Changed in 0.1.58
   ([tyre-evidence.md](tyre-evidence.md#the-fall-past-the-side-peak)).
 - Below 5° the real front is softer: partly its steering and suspension giving, not told apart, so left alone.
@@ -592,43 +595,73 @@ The logs do not allow it. Turns but slides, days not used for the fit (2026-12-2
 
 ## Held on the real motion
 
-The car is kept on the real yaw rate and sideslip by side forces at its axles, on the ground; what they have to be is our error in
-axle force, at the real state, with nothing building up. 271 min of cornering, 41 sessions. Coasting:
+The car is kept on the real yaw rate and [sideslip](#grip-against-slip-angle) by side forces at its axles, on the ground; what
+they have to be is our error in axle force, at the real state, with nothing building up. `./dev gt86` does it beside the free
+drive and keeps both in `data/gt86-replay.csv`: the calibrated car, all 41 sessions, 60 % of the driving over 12 m/s (elsewhere the
+sideslip is not known). Coasting at steady yaw rate and slip, Physical 0.1.71:
 
-| Side force over load | Real | Physical 0.1.58 |
-| --- | --- | --- |
-| Front, 7-9° (963 corners) | 1.29 | 1.31 |
-| Rear, 7-9° (53 corners; 80 % range) | 1.26 (1.22-1.29) | 1.40 |
-| Rear's extra slip at 0.6 / 0.8 / 1.0 | 0.15 / 0.18 / 0.24° | |
-| Front's extra slip at 0.6 / 0.8 / 1.0 | 0.46 / 0.57 / 0.66° | |
+| Side force over load | Real | Ours | Corners |
+| --- | ---: | ---: | ---: |
+| Front, 3-5° | 1.02 | 1.08 | 784 |
+| Front, 5-7° | 1.14 | 1.24 | 570 |
+| Front, 7-9° | 1.15 | 1.30 | 188 |
+| Rear, 3-5° | 1.05 | 1.19 | 1,040 |
+| Rear, 5-7° | 1.12 | 1.33 | 200 |
+| Rear, 7-9°, shown only | 1.18 | 1.38 | 6 |
+| Front, countersteering in slides, any pedal | 0.84 | 0.95 | 30 slides |
+| Rear, the same | 0.98 | 1.17 | 30 slides |
 
-- **The differential and the drive split hold**: each rear wheel's slip under power is within 1 point of the real one's nearly
-  everywhere, 1.6 at worst.
-- **The rear's stiffness holds, its ceiling is about 0.14 too high** (0.11-0.19): on every tyre and track, in both directions and on
-  all days but 2025-10-04; the same in corners where the tail later steps out and where it does not, so not a matter of slippery
-  moments. The real axles level off nearly alike, as four equal tyres should; ours part, because the rear carries less of the load transfer (the
-  front 66 %, from the damper pots) and our tyre gains much grip as its load falls.
+- **How to read it.** The real force is ours and the push together, less the road's slope. Coasting is the brakes off and both axles' drive
+  under 0.12 of their load; steady is the slip changing by less than 3 deg/s for 0.1 s of a corner or more. The front's slip is read with
+  the steering at 15.1, so the steering's give counts as slip. All days, because the held-out ones have only 95 of the rear's 200
+  corners at 5-7° and 16 of the 30 slides, and bins compare only over the same days. The check fails when a row moves away from the real
+  car by more than 0.01, the slides' error half a point. A bin under 100 corners cannot fail it.
+- **The road's bank is not grip.** These tracks lean into their turns, by 1.5° in the middle (10/90 % of 839 places: -0.3 to 4.0; the
+  accelerometer's vertical reading alone gives 1.5° too), and the held car stands on a flat plane, where speed times yaw rate all counts as
+  tyre force: 0.05-0.07 too much in these rows. So the real car's whole side force over its load is the direction of the force its
+  accelerometer feels, less the body's lean of 1.7° per g, zeroed on each log's straights. That it can be trusted: between passes of 781 places at different speeds the reading grows by 1.030 (80 % range 1.028-1.033) of
+  the path's side acceleration, and the lean alone gives 1.030; left and right turns agree within 0.02; the bank of each place taken out
+  instead, from the GPS's course, gives the rows within 0.025.
+- **What it can tell.** Our own free drive put in as the real car comes back within 0.01, on a flat road and on one leaning
+  1.5°, wherever a row has over 60 corners. 5 or 10 % less grip moves the real rows by 0.006 at most (0.008 in the rear's last). Closing the
+  hold's gap in 0.02 or 0.05 s for 0.03 moves them by 0.007 (0.011), the slides' error by 0.2 points. The GPS's delay, 0.08 s, is known to
+  0.01-0.02 s: 0.07 or 0.09 s takes the front's surplus at 3-5° from 0.06 to 0.09 or 0.03, the rear's from 0.13 to 0.16 or 0.12, the rest by
+  0.02 at most. A change of the physics reads finer than that: the delay is the same before and after.
+- **Both axles grip too much, the rear more**: the front by 0.06, 0.10 and 0.15, the rear by 0.13 and 0.22, at 5-7° on every one of the 14 days.
+  With 10 % less grip the front is within 0.03 everywhere and the rear still 0.06-0.10 over. The real car wears
+  [track tyres](#method), ours a rally tyre, so what both axles have too much says nothing sure of the rally tyre. The rear's extra is no
+  such matter: the real axles level off nearly alike; ours part, because the rear carries less of the load transfer (the front 64 %,
+  from the damper pots) and our tyre gains grip as its load falls.
+- **In the slides the front is wrong too.** Within 0.25 s of countersteering ours is 0.11 too strong at the front and 0.18 at the rear, and the
+  force error is 33 and 29 % (root mean square, as the yaw error). Near the limit it is 21 and 23 %. So held, slides are 1.3 to 1.6 times as wrong as other fast turns; driving freely three times (47 against 15 %), the rest being nobody catching
+  the car. Judged over the whole turns that hold them it would be 23 and 26 %, but only 14 % of that time is near countersteering. Part of the
+  error is the method's (4-8 % with our own car as the real one) and part the logs' noise, not known how much. Sideslip is known in
+  30 of the 115 slides.
+- The figures below are an earlier study's (scratch, the car from its specs), read on a flat road: their differences stand, their levels do not.
 - **A light wheel gripped too well; changed in 0.1.59.** `N_MU_Y` 0.87 is fitted over 2-6 kN and ran on below: 1.20 of the 4 kN level
   at 1 kN, 1.31 at 0.5. Four published road sets, linear in load, give 1.06-1.14 and 1.06-1.17. Below the reference load the
   friction now goes straight on (`brush::load_factor`): 1.10 and 1.11, braking 1.05 and 1.06. Above it the
   power stays: the Goodyear sweep follows it to 10 kN (0.88), and a straight line would take 5 % from a wheel at 8 kN.
-  - Held, steady slip of 4-9°, real less ours: front coasting -0.019 → -0.005, rear -0.150 → -0.131, rear on the power -0.180 → -0.160. The
-    free drive is no better: all but slides 17.9 → 18.1 %, spins 4 → 6.
+  - Held, steady slip of 4-9°, real less ours: front coasting -0.019 → -0.005, rear -0.150 → -0.131, rear on the power -0.180 → -0.160.
+    The free drive is no better: all but slides 17.9 → 18.1 %, spins 4 → 6.
   - Scorecard 77 → 78 rows in band: `tarmac-peak-fx-load-exponent` 0.933 → 0.943 (band from 0.94), the side's 0.850 → 0.868.
   - Eight cars: cornering peak 0 to -1.3 %, stop from 100 km/h 0.13-0.33 m longer, 0-100 the same, speed gained out of tight
     1 g corners 0 to -1.2 %, the Peugeot 205 T16 E2 -2.4 % (sixteen radii). The grip level was not raised to make up for it.
   - Nothing was retuned after it: the grip rows are stated at 4 kN, where the factor is 1, and wet, locked and sliding shares are ratios at
     one load. The eight cars' tarmac setups (`./car drive`) behave as before on their own tyres, 22 clean runs of 32 for 23. Their grips
     on NGP rank the same before and after on the four cars tried both ways.
-- The rest of the rear's 0.14 is not explained: a more even transfer (0.55) helps the rear by 0.04 and spoils the front by 0.07. The
+- The rest of what the rear has over the front is not explained: a more even transfer (0.55) helps the rear by 0.04 and spoils the front by 0.07. The
   rear suspension is guessed, so it says nothing sure of the tyre.
+- **The rear's stiffness holds.** Bank taken out, on 0.1.71, the real rear slips 0.12 and 0.18° more than ours at 0.6 and 0.8 of its load, the
+  front 0.26 and 0.30°; at 1.0 0.49 and 0.39°, where the level tells.
+- **The differential and the drive split hold**: each rear wheel's slip under power is within 1 point of the real one's nearly
+  everywhere, 1.6 at worst.
 - **Drive and braking in a turn: no fault found.** The real tyres lose up to 0.05 more side force than ours on moderate brakes or
   power at steady slip. A friction shape that takes part of this away (exponent 1.7 for the ellipse's 2) breaks three measured rows that hold
   now. Under hard braking the front is 0.2 low, on guessed brake balance and few corners: open.
-- The front's extra slip, about 0.1° per kN, is the steering's give again.
 - Of 1,626 moments where the tail steps out, 82 % come on the throttle, 11 % under braking, after no more bump than elsewhere.
 - Fitting the car to this error alone gives one that loses the tail in 12 % of one-second free runs (1 % before): rejected.
-- Scripts: `~/rerbr-dev/hunt-analysis/scripts/gt86-held/`.
+- The study's scripts: `~/rerbr-dev/hunt-analysis/scripts/gt86-held/`.
 
 ## Two Revs cars: does the steering give?
 

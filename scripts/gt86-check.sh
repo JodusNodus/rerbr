@@ -1,7 +1,8 @@
 #!/bin/bash
 # A real GT86's track drives on the physical car (notes/gt86-replay.md): its yaw rate from the driver's steering on the
-# held-out days, beside the scores kept in data/gt86-replay.csv. Under a minute. The logs stay outside git: without them it
-# says so and passes. Makes the harness's Python environment in $RBR_DEV/venv when it is not there.
+# held-out days, and its axles' side force beside the real car's when it is held on the real motion, against the scores kept
+# in data/gt86-replay.csv. Under a minute. The logs stay outside git: without them it says so and passes. Makes the
+# harness's Python environment in $RBR_DEV/venv when it is not there.
 # Usage: scripts/gt86-check.sh [--write]   (--write keeps the new scores)
 set -euo pipefail
 cd "$(dirname "$0")/.."
