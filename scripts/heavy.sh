@@ -10,8 +10,8 @@
 # RBR_HEAVY_MEMORY caps the scope (default 60%, systemd's MemoryMax syntax); swap is capped at 2G so a run fails fast
 # instead of thrashing. RBR_HEAVY_TIMEOUT stops a run after that many minutes (default 40, 0 for none; the sweeps set
 # none) so a run that slowed down or hung frees the queue: TERM to its process group, KILL 30 s later, exit 124.
-# RBR_HEAVY_MIN_FREE (GB, default 20, 0 for none) is the free space a run needs on the disks of its directory and /tmp
-# to start; short of it the run is refused with exit 75.
+# RBR_HEAVY_MIN_FREE (GB, default 20, 0 for none) is the free space a run needs to start, on the disks of its directory,
+# /tmp and cargo's `build-dir` where one is set (docs/development.md); short of it the run is refused with exit 75.
 # Without systemd-run (macOS, no user session) only the lock applies; without flock, neither.
 # rust-check.sh, gate.sh and test.sh go through it themselves; a command already inside it (RBR_HEAVY=1) runs as it is.
 # The lock is this script's, not the command's: the command runs without the lock's descriptor, so the lock ends when
@@ -73,11 +73,13 @@ fi
 # space, checked once the lock is ours.
 need=${RBR_HEAVY_MIN_FREE:-20}
 if [ "$need" != 0 ]; then
-    for dir in "$PWD" /tmp; do
+    build=${CARGO_BUILD_BUILD_DIR:-$(sed -n 's/^build-dir *= *"\([^"]*\)".*/\1/p' "${CARGO_HOME:-$HOME/.cargo}/config.toml" 2>/dev/null || true)}
+    build=${build%%/\{*} # The folder above a template's checkouts.
+    for dir in "$PWD" /tmp ${build:+"$build"}; do
         free=$(df --output=avail -BG "$dir" 2>/dev/null | tail -1 | tr -dc 0-9) || free=
         if [ -n "$free" ] && [ "$free" -lt "$need" ]; then
             echo "heavy: only ${free} GB free on $dir's disk, below RBR_HEAVY_MIN_FREE=${need} GB: free space (old /tmp" \
-                "outputs, target/*/incremental) before running" >&2
+                "outputs, cargo clean in a worktree that is done) before running" >&2
             exit 75
         fi
     done

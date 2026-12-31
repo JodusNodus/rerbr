@@ -208,6 +208,10 @@ server as a user service (`SCCACHE_START_SERVER=1`, `SCCACHE_NO_DAEMON=1`, `SCCA
 spawns it: `scripts/heavy.sh` starts `sccache.service` before taking its lock, since a server spawned inside a run
 would live in the run's memory-capped scope. Optional; without it nothing changes.
 
+`build-dir = "/other/disk/cargo-build/{workspace-path-hash}"` in the same `[build]` puts what cargo compiles on another
+disk, a folder per worktree; the finished programs stay in `target/`. `heavy.sh` then checks that disk's free space too.
+`cargo clean` clears both, so run it before removing a worktree.
+
 CI (`.github/workflows/ci.yml`) runs fmt, clippy and the tests with the checks' car on macOS, Ubuntu and Windows, and on macOS (arm64) the
 published recordings as well. Ubuntu then records six Playground drives (`scripts/same-drive.sh record FOLDER`) and
 macOS and Windows replay them (`replay FOLDER`), failing at the first frame that differs. The retail files are not published, so CI skips the tests that need them; run those
