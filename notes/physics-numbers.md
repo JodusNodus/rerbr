@@ -421,7 +421,7 @@ inside a formula or as a fallback where it is used, which the script does not re
 | `STROKE` | 0.25 | The share of the cycle a cylinder draws in | inferred |  | runner.rs |
 | `OMEGA_STAR` | 15_000.0 | The reference rotor's design shaft speed, rad/s | source | Guarda 2020, fig. 2 | turbo.rs |
 | `INERTIA` | 1.7e-5 | Shaft inertia, kg·m² | source | Perge 2017; Chung 2016 | turbo.rs |
-| `LOSS_A`, `LOSS_B` | 0.002; 2.5e-6 | Bearing losses | source | Chung 2017; Perge 2017 | turbo.rs |
+| `LOSS_A`, `LOSS_B` | 0.002; 2.5e-6 | Bearing losses | source | Chung 2017; Perge 2017; Guzzella & Onder p. 50 | turbo.rs |
 | `T_EM_IDLE` | 793.15 | The exhaust's temperature at no flow, K, from which it rises in line with the flow | inferred |  | turbo.rs |
 | `T_EM_MOTORED` | 573.15 | What cylinders that pump air without burning it leave it at, K | inferred |  | turbo.rs |
 | `RETARD_EXHAUST` | 0.5 | Half the work the spark's retard takes reaches the turbine | inferred |  | turbo.rs |

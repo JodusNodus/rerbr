@@ -175,9 +175,29 @@ What the replays of real drives show and a locked outcome cannot. The GT86 is a 
 | --- | --- | --- | --- |
 | Yaw rate from the driver's steering, held-out days | about 15 % off outside slides, 47 % in them (`data/gt86-replay.csv`) | 0 | Boosted trees on the same inputs leave 10.8 %, so at most about a third of it can be won ([gt86-replay.md](gt86-replay.md#what-10--would-take)) |
 | Side force over load, held on the real motion | 0.06 to 0.15 more in front, 0.13 to 0.22 behind (`data/gt86-replay.csv`) | 1.02 to 1.15 | Its track tyre may grip less than ours, at both ends alike. The rear's extra is a fault of its own, its cause open: the rear suspension is guessed ([held on the real motion](gt86-replay.md#held-on-the-real-motion)) |
-| Slowing after a lift in 3rd and 4th, 58-145 km/h | 18 % less | | Half of it also in neutral: gearbox oil, bearings and brake pads, which the car has none of ([engine-model.md](engine-model.md)) |
+| Slowing after a lift in 3rd and 4th, 58-145 km/h | 18 % less | | Half of it also in neutral: gearbox oil, bearings and brake pads, which the car has none of |
 | Tread surface's temperature after five minutes | 35 °C | 72-76 °C | The road takes the skin's heat too easily; nothing reads the skin, and the trial paths cost yaw ([tyre heat](gt86-replay.md#tyre-heat)) |
 | Extra steering at 0.6 g | 3.5° of wheel on rigid mounts | 7.2° | Bushes give; two other cars disagree on how much, so it stays [experimental](gt86-replay.md#two-revs-cars-does-the-steering-give) |
+| The GT86's crank drag with the pedal shut at 3000, 4000, 5000 and 6000 rpm (`m3rlin45-gt86-track-logs-2025-26`, 464 s in 68 sessions) | 31, 36, 41, 46 N·m | 40, 44, 49, 62; a second engine 41, 42, 52, 58 | The gears' loss is in the real figure. Track tyres that roll 0.008 harder than the road car's would take 5-6 N·m off. `FALLBACK_BRAKE_COEFFICIENT` 0.25 would have to be 0.30-0.35 at 6000 |
+| Resistance at 20 m/s without the part that grows with v², over the weight (road cars of 2012-14, `epa-2012-test-car-list-road-load`, `epa-2013-2014-test-car-list-road-load`) | 0.0101-0.0112 | 0.0113 front, 0.0120 rear, 0.0134 four-wheel drive | Gears and bearings that drag without torque. On our cars 1-5 % of a lift's slowing |
+| Share of a full pull at a held linkage, a throttle per cylinder ([runner_check.py](../harness/runner_check.py)) | Corvette Grand Sport .81 at 45-60 % open and .93 at 60-80; Ferrari 250 LM .33 at 12-20 | .69 and .83; .20 | How the shafts follow the linkage is a guess |
+| Rear slip in trail braking on gravel, Group A Impreza (`velenis-2007-med`, fig. 3) | 8° | 42° | Ours brakes at 0.38 g, the paper's near 0.5; its friction and control scales are not stated. Brakes 1.5-2 times stronger give 20-32°, a pull of the handbrake 44°, no chassis number more than 3.4° |
+| Lancia 037 from 70 km/h in fifth over 300 m, full pedal ([chassis 316's test](https://www.lanciarally037.com/corsaprova.htm)) | 9.27 s, 160.2 km/h at 1129 kg | 9.5 s, 161.2 km/h | Crew and gearing of the test car are not known; the sheet's power curve is where ours comes from |
+| A World Rally Car's idle on a stage (telemetry 2017-21) | 1200 rpm, the i20's file | 2250-2750, the Fords 1750-2000 | Probably a stage mode of its own. It keeps braked wheels turning |
+
+## What would settle it
+
+| Open | What is missing | What would settle it |
+| --- | --- | --- |
+| A rally turbo under 2500 rpm | No torque or boost of one is public. The nearest engine is a road 1.6 (`sae-2018-1423`, fig. 23): 8, 12.5, 16-17 and 20 bar at full load at 1000, 1250, 1500 and 1750 rpm | A dyno sheet or a log with boost from 1000 rpm |
+| Part pedal of imported turbos | The turbine's fit reads the torque table's rows as much as its curve. Without the repeated zero rows over the limiter, 30 % pedal at 4000 rpm gives 125 N·m for 191 on the Lancer Evo II and 112 for 172 on the Celica ST185, full pedal the same; 27 of 89 cars move over 10 N·m ([part_load.rs](../crates/rerbr-car-physics/examples/part_load.rs), `--knots`) | A fit that reads the curve; then one engine's part-load torque with boost |
+| Fuel coming back over 2 % pedal | One step of 46 N·m on the Sierra and 30 on the Saxo, not measured on any car | Torque or acceleration as the pedal leaves its stop |
+| Turbos of the 1980s | The charge cooler (0.7) and the rotor follow the modern rule | A log with charge temperature and boost through a lift |
+| Viscous couplings | The curve has no temperature and no hump, which real ones have (`mdpi-2021-viscous-coupling`, `vw-kern-visco-kupplung`) | A rally coupling's torque over speed difference and heat |
+| Active centres | Maps are guesses. The one known capacity is Mitsubishi's, 2000 N·m (`sawase-2001-active-centre-differential-mmtr13`) | A car's centre map with its clutch's capacity |
+| Aero of a rally car | No absolute drag or lift of one is public. Ours does not change with yaw, pitch or ride height | A coast-down and axle loads over speed |
+| Brakes on a mixed stage | The Lancer Evo II's files give 2581 and 549 N·m on tarmac, 1438 and 510 on gravel. With the tarmac's, the inside wheels lock on gravel from 0.75 pedal and the car stops turning | The owner: which variant a mixed stage takes |
+| `AWD_LOSS` 0.17 | The [wheel power behind it](../crates/rerbr-car-physics/src/defaults.rs) was driven at 330-560 m on five of its seven rallies. Over the air's pressure there the loss is 12-17 %, and our air thins with height too | The owner, or crank and wheel torque measured together |
 
 ## Evidence by subsystem
 
@@ -403,74 +423,6 @@ free bodies on joints"). Both were tried in it and removed
 
 Not probed against any measurement: bump and roll steer. The hub-inertia error under large roll found in 0.1.11 was
 fixed in 0.1.12 (`tests/wheel_momentum.rs`).
-
-## Brakes
-
-**Mechanism** (`brakes.rs`, `driveline/state/solve.rs`): maximum torque per wheel from the spec's pressure, piston
-area, radius and pad friction. Each disc is a lumped temperature heated by brake work and cooled by convection and
-radiation; pad friction follows a curve of disc temperature. Brakes, clutch and differentials are solved together.
-
-Torque and bias are the pack's per surface. Group A hardware matches them: GC8 calipers 38.1/41.3 mm (FIA A-5480), and Alcon's
-WRC gravel pair has the packs' area ratio, 1.56.
-
-Checks: threshold stops agree with NGP within 1-3 % and sit between road and semi-slick tests. The first of ten
-repeated stops is 5 % longer than the last (cold pads), as the pad curve predicts. Stage discs run 124-576 °C on RSF 504
-(Brembo: optimum 450-550 °C).
-
-**Trail braking** (Velenis, Tsiotras & Lu, MED 2007, Fig. 3: a Group A Impreza reaching about 42° rear slip): the
-replay reaches 8.0° (NGP 8.7°). Conclusion of 0.1.21: the replay under-drives the car. The paper's track gravel
-has μ 0.5-0.6 and the car brakes near its limit at about 0.5 g; our pad saturates at 0.82 and the replay reaches
-0.38 g. With the brake scaled 1.5-2 times Physical reaches 20-32°; a handbrake pulse gives 44° (NGP 24.5°). No
-chassis factor moves the result by more than 3.4°. WRC Finland 2021 shows braking sideslip of 12° median and 33° at
-the 90th percentile, so large angles are normal in real driving. The paper's control scales are not stated, so this
-row stays a proxy.
-
-**Per-surface brake torques matter.** The Lancer Evo II's tarmac variant gives 2581 / 549 N·m front and rear, its
-gravel variant 1438 / 510. On gravel with the tarmac torques the inside wheels lock from about 0.75 pedal and the car
-stops turning (course change 12.0° at 0.6 pedal, 1.5° at full pedal). Which variant a mixed-surface stage selects
-is a launcher decision, not physics.
-
-## Driveline and engine
-
-**Driveline** (`driveline/`): a stick-slip clutch with a bite curve, gear ratios, differentials by kind (open,
-locked, torque-biasing with preload and power and coast shares, viscous, mapped active), and shifts in three phases
-(latency, gear out with torque cut, engage).
-
-| Value | Used | Evidence | Kind |
-| --- | --- | --- | --- |
-| Plate differential | max(preload, lock × input / 2) | A measured touring car: 350 N·m + 0.55 × input | proxy |
-| Where the gears' loss falls | on the side the power comes from, by the sign of torque × speed | mechanics; a car rolling back on a slipping clutch loses on the way to the engine | derived |
-
-**Engine** (`rbr-engine`, `realistic` by default): a mean-value engine with an air path, throttle, friction and
-pumping, an ECU with cuts and anti-lag, and a turbo, calibrated per car on the car's full-throttle torque curve. Its
-[intake heating estimate](engine-model.md#intake-temperature) for engines without a simulated turbo agrees with
-the standard full-load temperature correction near 20 °C. Response in extreme cold is uncertain.
-Since 0.1.64 the [turbo intake](engine-model.md#intake-temperature) conserves stored air as temperature
-changes. How fast both volumes heat and cool and how much torque anti-lag retains remain estimates.
-The [misses](#against-the-real-thing): closed-throttle braking slightly strong against road engines, a modern turbo's
-part-load torque slightly high at a given manifold pressure, and its exhaust about 80 °C cool at middling load. The [WRC acceleration comparison](part-throttle.md#wrc-stage-data) favours a nonlinear
-response at high rpm. Only 14 steady samples below 4000 rpm passed the stage screen in three rallies.
-The 15% pedal comparison previously quoted here had no direct measurement.
-
-Checks: 0-100 km/h Polo R WRC 4.02 s against VW's claim of about 3.9 s at 200 kg less; Sport quattro 3.05 s against
-Audi's 3.1 s. Launch runs at the traction limit with the test driver's slip guard.
-[Launch control](engine-model.md#launch-control) arms only at stage starts from 0.1.63. The class proxy
-and the 78% cap are guesses. On the i20 that is 6670 rpm; the recorded Hyundais wait at a median 6660.
-
-Ramp angles and preloads of rally differentials and Mitsubishi's centre clutch (2000 N·m) are now held (`notes/data-hunt.md`);
-no measured lock, no other active centre's capacity and no rally engine's inertia.
-
-## Aerodynamics
-
-Drag from the car's drag area, downforce at the axles growing with speed squared, and side drag on a side area.
-
-| Value | Used | Evidence | Kind |
-| --- | --- | --- | --- |
-| Drag area fallback | 0.65 m² | EPA coast-down: Fiesta 0.65, Lancer Evolution 0.71-0.74, Impreza 0.72-0.84 | measured (road cars) |
-| Air (`air.rs`, 0.1.48) | ISA pressure at the car's height in the stage, the race's temperature; 1.204 kg/m³ at 0 m and 20 °C, 0.785 of it at 2000 m. The engine, its cooling, the brakes and the aero read it | US Standard Atmosphere 1976 | standard; the stage's zero stands for sea level, as in NGP |
-
-No absolute drag or lift coefficient of a real rally car is published. Side force has no moment and aero does not
-change with yaw.
 
 ## Deliberate choices
 

@@ -612,7 +612,7 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   (`rbr_engine::calibrate`, 3.8 million engine steps on a turbo, 0.2 million on the Golf; the car's own build is 3 ms and the
   settle ~10 ms). The calibration is a pure function of the engine's params, so it is kept per process
   (`realistic::calibrated`) and later builds of the car (the edited setup's, the closeness tests' scenarios) take it
-  (6 ms); `notes/engine-model.md`.
+  (6 ms).
 - The NGP editor (`setup_page/`) has three columns below the shared header. Left (240): a small overview of the car from above (`board::overview`, parts pick the
   area; bar weight = anti-roll stiffness, diff fill = locking torque, disc glow = brake share, outlined orange where
   their own values differ) over the category list (`board::list`: name, leading values, count badge, tooltip on what
