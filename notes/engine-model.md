@@ -545,9 +545,9 @@ throttle fills less than the same area before a shared plenum. Every car with `I
 
 ## Against measured engines
 
-EPA's steady maps of nine road engines [EPA] (2026-11; the Scorecard below scores them, with the samples and the
-Fiesta Rally2), warm, steady at a fixed speed. Road engines run λ 1, EGR and VVT and are not race engines; they bound
-the physics, not the calibration. "Was" is before this round (`a5ea4790`).
+EPA's steady maps of nine road engines [EPA] (2026-11; the locked outcomes [hold the samples to
+them](#held-against-real-engines)), warm, steady at a fixed speed. Road engines run λ 1, EGR and VVT and are not race
+engines; they bound the physics, not the calibration. "Was" is before this round (`a5ea4790`).
 
 - BMEP at 100 kPa MAP, 1500 / 2500 rpm: road turbos 8.7–11.0 / 7.6–9.3 bar (Ford 1.6 8.68 / 9.26, Ford 2.7 8.92 /
   7.62, Honda 1.5 10.95 / 8.07, Mazda 2.5T 9.20 / 8.88); turbo sample 16.5 / 14.9 (was 15.5 / 14.0), Fiesta Rally2
@@ -638,25 +638,14 @@ the unloaded run-down time of these cars is established.
   both slower than NGP's 489 → 264 in 0.25 s, with the body at 0.27 g instead of the drive of 1.1 g: what differs is the
   load the spinning wheel meets (a car at standstill against its wedge, full lock), not the pedal map.
 
-## Scorecard
+## Held against real engines
 
-`data/engine-targets.csv` holds the published targets (columns `id,system,metric,conditions,low,high,unit,source,
-precision,how`; bands inclusive, an empty bound open, both empty a context row). `harness/engine_scorecard.py` runs
-the `engine_scorecard` example (`crates/rbr-engine/examples/engine_scorecard.rs`, about 5 s) and prints each row's
-value, band and PASS / MISS / CTX; `--only REGEX`, `--json OUT`, `--compare A.json B.json` (as the tyre scorecard).
-`how` is `SAMPLE:KEY` (the synthetic samples or an RSF car's folder, which needs RBR_RSF), `model:KEY` or
-`class:GROUP:YEAR:restrictor_mm`; the script's docstring lists the keys. Rows: closed-pedal braking and its manifold
-pressure, cold friction, part-load torque at a manifold pressure and the zero-torque pressure, K as an efficiency,
-idle and overrun manifold pressures, exhaust temperatures, spool, bearing loss and rotor inertia, λ, restrictors by
-group and year; friction's growth from 2000 to 6000 rpm, the motored WOT friction and pumping at 4000 rpm and its
-growth, WOT mechanical efficiency and WOT over idle air (NA: a motored turbo builds boost), the turbo shaft at idle
-(context). The Rally2 rows are the Fiesta Rally2 (`Ford_Fiesta_Rally2_ngp7`).
-
-Rounds, each on its own bands, from 36/77 (`a5ea4790`) to 60/92 now: the friction by rpm², the idle floor, the exhaust
-heat, the rotor and the restrictors, Sandoval's auxiliaries and the valves' pumping, the new rows and the η_ig band
-on λ 0.88, an NA engine's K under the fuel–air cycle, a turbo's friction at Sandoval's scale, no static bearing
-loss, a turbo's compression ratio by group.
-By system: braking 7/17, friction 8/14, part load 6/15, torque 4/6, idle 9/11, exhaust 6/9, turbo 5/5, class 15/15.
+Four made engines (`rbr_engine::samples`) are in the [locked outcomes](verification.md#locked-outcomes), each reading beside
+the range of the road engines under [Against measured engines](#against-measured-engines) or
+[Friction and pumping](#friction-and-pumping-frictionrs): torque with the pedal shut, at a manifold pressure and by the pedal,
+the manifold at idle and at no torque, motoring, exhaust heat, spool, and the torque lost on the pickup from anti-lag.
+[Where they stand](physical-realism.md#against-the-real-thing). The retired scorecard held more rows on the same sources
+(mechanical efficiency, exhaust on the cut, bearing loss, K as an efficiency): `git show 4af3367a3:data/engine-targets.csv`.
 
 ## In game
 

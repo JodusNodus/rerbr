@@ -42,7 +42,7 @@ def cases(row):
 
 
 def curves(car, queries):
-    result = subprocess.run([ROOT / "target/release/examples/tyre_score", "--conditions", car, *queries],
+    result = subprocess.run([ROOT / "target/release/examples/tyre_ideal", "--conditions", car, *queries],
                             check=True, stdout=subprocess.PIPE, text=True)
     table = {q: [] for q in queries}
     for r in csv.DictReader(result.stdout.splitlines()):
@@ -162,7 +162,7 @@ def repeats(spain, zealand, tables):
 def sweep(cars, queries):
     if not os.environ.get("RBR_HEAVY"):
         os.execv(ROOT / "scripts/heavy.sh", ["heavy.sh", sys.executable, "-B", *sys.argv])
-    subprocess.run(["cargo", "build", "--release", "-p", "rerbr-car-physics", "--example", "tyre_score"],
+    subprocess.run(["cargo", "build", "--release", "-p", "rerbr-car-physics", "--example", "tyre_ideal"],
                    check=True, cwd=ROOT)
     with ThreadPoolExecutor(max_workers=3) as pool:
         return list(pool.map(lambda car: curves(car, sorted(queries)), cars))

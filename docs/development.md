@@ -237,8 +237,9 @@ imported values, surface data and the shared world. Check the following before c
    evidence, uncertainty, rejected alternative and what would justify a different decision. Separate a
    pending proposal from the model in this checkout. Preserve the version on historical experiments.
 3. Follow the [outcome rules](../notes/verification.md#locked-outcomes) for intentional changes.
-   Run `python3 scripts/physics-docs.py --write` to refresh the grip chart and the register's numerical
-   table from the checked-in data. Inspect the diff. This command never accepts new physics results.
+   Run `python3 scripts/physics-docs.py --write` to refresh the grip chart, the register's numerical table and [the
+   comparison with the real thing](../notes/physical-realism.md#against-the-real-thing) from the checked-in data.
+   Inspect the diff. This command never accepts new physics results.
 4. Run `scripts/guide-check.sh`. It checks the guide version, generated figures and local references.
    It cannot judge whether an explanation still holds. In the handoff, name the pages reviewed and what
    changed, or explain why no edits were needed.

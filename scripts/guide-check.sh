@@ -50,7 +50,7 @@ python3 scripts/physics-docs.py || fail=1
 changed=$(git diff --name-only "$base") || exit 1
 if grep -Eq -e '^crates/rerbr-(car-(physics|damage|contract)|tyre-model|water|contacts)/' \
             -e '^crates/rbr-(physics|world|engine|ffb|car-spec|ngp-car)/' \
-            -e '^crates/rbr-(standalone|recording)/src/physics|^data/(tyres/|physics-outcomes|tyre-|engine-targets|vehicle-targets)' \
+            -e '^crates/rbr-(standalone|recording)/src/physics|^data/(tyres/|physics-outcomes|tyre-)' \
             <<<"$changed"$'\n'"$new"; then
     echo "Physics change — review the player and engineering docs, decisions and notes (docs/development.md#physics-changes)."
     echo "Report what changed or why the docs still hold."

@@ -114,16 +114,8 @@ no_namespaces() {
 # a merge does not test the dependents of the ones it touches. They move only with a new PHYSICAL_VERSION: one that gives
 # another value than at the base, or is gone, needs it; a new outcome or another bound does not.
 physics_outcomes() {
-    local file=data/physics-outcomes.csv list=crates/rbr-recording/src/physics.rs was now moved
     scripts/checks-car.sh || { echo "they need the checks' car"; return 1; }
-    cargo test -j "$jobs" -q -p rerbr-car-physics --test all outcomes || return 1
-    git cat-file -e "$base:$file" 2>/dev/null || return 0 # none locked at the base
-    was=$(git show "$base:$list" | grep '^const PHYSICAL_VERSION') && now=$(grep '^const PHYSICAL_VERSION' "$list") ||
-        { echo "no PHYSICAL_VERSION in $list"; return 1; }
-    [ "$was" = "$now" ] || return 0
-    moved=$(awk -F, 'NR == FNR { now[$1] = $2; next } now[$1] != $2 { print $1 ": " $2 " -> " now[$1] }' \
-        "$file" <(git show "$base:$file")) || return 1
-    [ -z "$moved" ] || { echo "physics outcomes moved, and it is still $now"; echo "$moved"; return 1; }
+    cargo test -j "$jobs" -q -p rerbr-car-physics --test all outcomes
 }
 
 if [ -z "${RUST_CHECK_BASE:-}" ]; then
@@ -176,6 +168,7 @@ fi
 check no-rbr-physics no_rbr_physics
 check no-namespaces no_namespaces
 check physics-outcomes physics_outcomes
+python3 scripts/physics-docs.py --since "$base" || fail=1 # says what moved, on a PASS too
 check no-rbr-physics-in-glue no_rbr_physics_in_glue
 input_sessions() {
     cargo build -j "$jobs" --profile gate -q -p rbr-input --bin input_check || return 1

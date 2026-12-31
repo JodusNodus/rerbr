@@ -7,7 +7,7 @@ Where Physical's grip sits against published data, for every tyre on every groun
 2026-12-26): each combination at the middle of a believable range, or a bit above.
 
 - Our grip: one table a tyre, the `grip` of `data/tyres/*.json` ([SOURCES.md](../data/tyres/SOURCES.md) "Grip").
-- Ranges: `data/tyre-ranges.csv`, 238 rows over 119 combinations (tyre, material, `side` / `brake` / `locked`, low,
+- Ranges: `data/tyre-ranges.csv`, 242 rows over 121 combinations (tyre, material, `side` / `brake` / `locked`, low,
   likely, high, kind, basis). At one wheel: 4 kN, 60 km/h, a new tyre at its working temperature.
 - Check: `crates/rerbr-car-physics/tests/tyre_ranges.rs` runs each row through the real wheel and fails outside its
   range. The table, in seconds: `cargo test -p rerbr-car-physics --test all tyre_ranges -- --nocapture`.
@@ -160,9 +160,9 @@ name. The family selects the car variant independently of the tyre and material.
 
 ## Searching the lateral grip tables (Physical 0.1.61)
 
-Run `python3 scripts/tyre-calibrate.py /tmp/rerbr-tyres CAR [CAR ...]` with specs or unpacked NGP pack directories.
-[Search summary](../data/tyre-calibration.csv) uses the 2021 i20 Coupe WRC, 2018 Yaris WRC and 2019 Fiesta WRC
-in that order. Each uses the tyre family's variant and default setup. Only the probe's copies of the tables change.
+A finished search; its scripts are at `4af3367a3` (`scripts/tyre-calibrate.py`). [Search
+summary](../data/tyre-calibration.csv) uses the 2021 i20 Coupe WRC, 2018 Yaris WRC and 2019 Fiesta WRC in that order.
+Each uses the tyre family's variant and default setup. Only the probe's copies of the tables change.
 
 - Try dry and soft tarmac tyres together and full wets separately on wet tarmac (0 to +3% in 0.5% steps),
   both gravel tyres on wet gravel (0 to +6%) and all three tarmac tyres on dry gravel (0 to −6%, both in 1% steps).
@@ -177,7 +177,7 @@ in that order. Each uses the tyre family's variant and default setup. Only the p
   Even Spanish pairs, Estonia and Sardinia are cross-checks. The Spanish halves share roads and crews.
 - Keep the 238 range checks, 15 bounded outcomes and Classic shares. As a conservative search rule also require
   unchanged straight rig forces. Count a second result excluding wider misses against the tyre tests' wet slide
-  and speed bands, [wet gravel shapes](../data/tyre-targets.csv) and [Spain's same-rain comparison](tyre-evidence.md)
+  and speed bands, wet gravel shapes (SAE 2010-01-0374) and [Spain's same-rain comparison](tyre-evidence.md)
   at 49 and 69 km/h. These are proxies. Some crews' tyres are unknown and the slide data are generic.
 - `grid.csv` lists all combinations. `effects.tsv` gives the baseline and changed readings per trial, including
   per-wheel use, loads, speed, pressure, heat, wear and combined slip. Car indices follow argument order.
@@ -204,7 +204,7 @@ These four stages illustrate the game's rain. We don't know the water on the Spa
 
 - [Full wets on damp tarmac](../data/tyre-damp.csv), Physical 0.1.60. At 50 km/h on 38 the Pro and Classic
   side peaks were both 0.962 of saturated (`uncorrected`), now 1.015 and 1.019. At 60 the Pro peak went from
-  1.051 to 1.108 against an inferred 1.10. Road tests in [tyre-targets](../data/tyre-targets.csv) put lateral
+  1.051 to 1.108 against an inferred 1.10. Road tests (SWOV R-73-08; ASTM STP 793) put lateral
   damp/wet near 1.00–1.01 at 50–60. No equivalent rally-tyre measurement.
 - **Guess** for both full wets. Add 7.5% to lateral adhesion at wetness 0.25, fading as the mean of the shared
   damp weight and its square. Smallest half-point step tried with this shape that kept the reference peak
@@ -265,9 +265,7 @@ and tread patterns differ from ours.
 Reproduce with `cargo build --release -p rerbr-car-physics --example tyre_rain` and the retail maps
 (`source scripts/dev-env.sh`). In one `scripts/heavy.sh` run, save `target/release/examples/tyre_rain` to
 `curves.csv` and the same command with `"$RBR_DATA"/Maps/track-{41_M,42_M,43_N,44_E}.col` to `maps.csv`.
-Run `python3 scripts/tyre-rain.py curves.csv maps.csv OUT` on those files. For the before/after car
-checks compare `target/release/examples/tyre_score 0 0 0 0 CAR1 CAR2 CAR3` on the two versions with
-the same three cars and order as the search above.
+Run `python3 scripts/tyre-rain.py curves.csv maps.csv OUT` on those files.
 
 ### Same driver in Spain
 
@@ -289,7 +287,7 @@ with a flat-road estimate. The logs contain no wheel force measurements.
   below it. Check banking, cuts, line and repeatability before attributing these to the tyre. No measured
   bank or water depth here. Prioritise same-car, same-surface damp and wet tyre tests at controlled temperature.
 
-Use `scripts/heavy.sh cargo run --release -p rerbr-car-physics --example tyre_score -- --speeds YARIS_DIR`
+Use `scripts/heavy.sh cargo run --release -p rerbr-car-physics --example tyre_ideal -- --speeds YARIS_DIR`
 on the unpacked 2018 Yaris, saving stdout to `ideal.csv`. Run
 `python3 harness/tyre_wet.py ~/rerbr-dev/wrc-telemetry ideal.csv --checks checks.csv` for the table and
 the cross-checks. The GPS logs stay local.
@@ -438,8 +436,9 @@ Fiesta Rally2 on flat pads, before → after:
 - Gravel braking 0.81 against a likely 0.90: the owner's fit to Finland's braking.
 - Deepest gravel: dry cornering 0.96 against a likely 0.89, wet braking 0.61 against 0.75. One depth law serves both.
 - Loose dirt's and deep snow's fall against packed is a ratio from road tyres; a blocky rally tyre may lose less.
-- Damp over wet on the dry type is 1.10; the rig scorecard's band is 1.00-1.06. That band is new road tyres; a tyre
-  with little tread loses more to standing water, so the wet level stays by the semi-slick stops.
+- Damp over wet on the dry type is 1.10; the range of [road tyres](physical-realism.md#against-the-real-thing) is
+  1.00-1.06. That band is new road tyres; a tyre with little tread loses more to standing water, so the wet level
+  stays by the semi-slick stops.
 - A dry tyre on a wet road corners at 0.75 of its dry peak at 60 km/h and 0.71 at 100 (0.1.57; 0.73 and 0.69 before),
   a little under the GT86's 0.77 and 0.73. More would take a tyre slid fully sideways under 0.60 of its wet peak
   (Bergman 0.67), since that slide is the locked wheel's and that one is at the top of TRL's range. Braking stays: the

@@ -1,0 +1,116 @@
+//! What the engine model makes of its four samples (`rbr_engine::samples`): how much a pedal gives, how it comes back
+//! after a lift, and its pressures, braking and heat beside road engines'.
+use rbr_engine::engine::{step, Spec, State, Step, RPM};
+use rbr_engine::realistic::Realistic;
+use rbr_engine::{bench, calibrate, samples};
+use rerbr_car_tests::outcomes::{row, Row};
+use std::f64::consts::PI;
+
+/// Mean effective pressure of a torque, bar.
+fn bar(spec: &Spec, torque: f64) -> f64 {
+    torque * 4.0 * PI / spec.geometry.v_d / 1e5
+}
+
+/// The pedal at which `f`, rising with it, crosses 0.
+fn pedal_where(f: impl Fn(f64) -> f64) -> f64 {
+    let half = |(low, high): (f64, f64), _| {
+        let mid = 0.5 * (low + high);
+        if f(mid) < 0.0 {
+            (mid, high)
+        } else {
+            (low, mid)
+        }
+    };
+    (0..30).fold((0.0, 1.0), half).1
+}
+
+/// The shut pedal's pull at `rpm` on a coast down from 300 rpm under the limit, which sets off the fuel cut: bar.
+fn coasting(spec: &Spec, rpm: f64) -> f64 {
+    let mut s = State::new();
+    calibrate::steady(spec, &mut s, spec.rpm_limit - 300.0, 0.0);
+    bar(spec, calibrate::steady(spec, &mut s, rpm, 0.0).torque)
+}
+
+/// What it takes to turn the engine over at full pedal without fuel, bar.
+fn motored(spec: &Spec, rpm: f64) -> f64 {
+    let x = Step { stalled: true, ..Step::at(rpm / RPM, 1.0, calibrate::DT) };
+    let mut s = State::new();
+    let runs = (0..(3.0 / calibrate::DT) as usize).map(|_| step(spec, &mut s, &x).torque);
+    -bar(spec, runs.last().unwrap())
+}
+
+/// Seconds at `rpm` from the pedal for 5 bar to 90 % of the full pedal's torque.
+fn spool(spec: &Spec, rpm: f64) -> f64 {
+    let pedal = pedal_where(|x| bar(spec, calibrate::part(spec, rpm, x).1.torque) - 5.0);
+    let (mut s, full) = (calibrate::part(spec, rpm, pedal).0, calibrate::wot(spec, rpm).1.torque);
+    let x = Step::at(rpm / RPM, 1.0, calibrate::DT);
+    let steps = (1..=(5.0 / calibrate::DT) as usize).find(|_| step(spec, &mut s, &x).torque >= 0.9 * full);
+    steps.map_or(f64::NAN, |i| i as f64 * calibrate::DT)
+}
+
+/// `spools`: the engine speed at which a turbo first makes boost to wait for.
+fn sample(name: &str, m: &Realistic, spools: Option<u32>) -> Vec<Row> {
+    let spec = m.spec();
+    let kpa = |rpm, pedal| calibrate::part(spec, rpm, pedal).0.p_im / 1e3;
+    let unloaded = pedal_where(|x| calibrate::part(spec, 2500.0, x).1.torque);
+    // The highest pressure a naturally aspirated engine reaches with some throttle left, and the air's own for a turbo.
+    let filled = if spools.is_some() { 100.0 } else { 90.0 };
+    let pedal = pedal_where(|x| kpa(2500.0, x) - filled);
+    let is = |what: String, values: &[f64]| {
+        row(format!("{name}: {what}"), values.iter().map(|v| *v as f32).collect::<Vec<_>>())
+    };
+    let share = |rpm| {
+        let what = format!("{name}: share of the full torque with 0.2; 0.4; 0.6 of the pedal at {rpm} rpm");
+        row(what, bench::shares(m, f64::from(rpm), [0.2, 0.4, 0.6]))
+    };
+    let mut rows = vec![
+        share(2500),
+        share(5000),
+        is("bar with the pedal shut at 2000; 4000 rpm".into(), &[coasting(spec, 2000.0), coasting(spec, 4000.0)]),
+        is(
+            "kPa in the manifold idling; pulling nothing at 2500 rpm".into(),
+            &[kpa(spec.rpm_idle, 0.0), kpa(2500.0, unloaded)],
+        ),
+        is(
+            format!("bar at 2500 rpm with {filled} kPa in the manifold"),
+            &[bar(spec, calibrate::part(spec, 2500.0, pedal).1.torque)],
+        ),
+    ];
+    if let Some(rpm) = spools {
+        let lifted = bench::lifted(m, 5000.0);
+        let lost = [0.4, 2.0, 8.0].map(|seconds| bench::pickup(&lifted, 5000.0, seconds).0);
+        let power = |knot: &&(f64, f64, f64)| knot.0 * knot.2;
+        let rated = m.calibration().wot.iter().max_by(|a, b| power(a).total_cmp(&power(b))).expect("the knots").0;
+        let celsius = |s: State| s.t_em - 273.15;
+        rows.extend([
+            is("N m lost opening the pedal to 0.4 in 0.4; 2; 8 s after a lift at 5000 rpm".into(), &lost),
+            is(format!("s from 5 bar to 90 % of the full torque at {rpm} rpm"), &[spool(spec, rpm.into())]),
+            is(
+                "C in the exhaust idling; at the most power".into(),
+                &[celsius(calibrate::part(spec, spec.rpm_idle, 0.0).0), celsius(calibrate::wot(spec, rated).0)],
+            ),
+        ]);
+    } else {
+        rows.push(is(
+            "bar to turn it over at full pedal at 4000 rpm; 6000 over 2000 rpm".into(),
+            &[motored(spec, 4000.0), motored(spec, 6000.0) / motored(spec, 2000.0)],
+        ));
+    }
+    rows
+}
+
+pub fn measure() -> Vec<Row> {
+    let names = [
+        ("na", "a 2012 1.6 engine", None),
+        ("turbo", "a 2023 1.6 turbo engine", Some(2000)),
+        ("old", "a 1978 2.0 engine", None),
+        ("cable_turbo", "a 1993 2.0 turbo engine", Some(3000)),
+    ];
+    std::thread::scope(|s| {
+        let runs = names.map(|(key, name, spools)| {
+            let params = samples::all().into_iter().find(|(n, _)| *n == key).expect("a sample").1;
+            s.spawn(move || sample(name, &Realistic::new(&params), spools))
+        });
+        runs.into_iter().flat_map(|r| r.join().unwrap()).collect()
+    })
+}

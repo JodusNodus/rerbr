@@ -1268,9 +1268,9 @@ of the lap are over 150 km/h):
 
 ## Three-model scorecard (0.1.20)
 
-- [Rebuild the report](../harness/README.md#physical-realism-report) with `harness/realism_scorecard.py`.
-  Published rigs, proxies, paired pad tests and shared engine benches stay separate. Input revisions, conditions,
-  all bands and the control grid are in the local `~/rerbr-dev/realism-0.1.20/report.json`.
+- The report's script is retired (`4af3367a3`, `harness/realism_scorecard.py`). Published rigs, proxies, paired pad
+  tests and shared engine benches stay separate. Input revisions, conditions, all bands and the control grid are in
+  the local `~/rerbr-dev/realism-0.1.20/report.json`.
 - Of 19 selected two-sided tyre measurements, 18 are tarmac and one low-speed gravel. Physical is inside
   13, NGP 2 and Experimental 16. The same rigs provide multiple points and informed calibration.
   At 5° and half peak braking force Physical retains 94% of side force, NGP 83% and Experimental 91%

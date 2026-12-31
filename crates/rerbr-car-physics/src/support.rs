@@ -2,6 +2,7 @@
 //! crate so the integration tests and `examples/pace` share one automatic shift; it is for tests only — driving aids
 //! belong in gameplay.
 
+use crate::defaults::GRAVITY;
 use crate::Car;
 use glam::Vec3;
 pub use rerbr_car_contract::worlds::FlatPlane;
@@ -280,6 +281,65 @@ pub fn brake_from_100(car: &mut Car, world: &mut dyn WorldQuery) -> BrakeReport 
         distance: speeds.last().is_some_and(|v| *v < 0.05).then_some(dist),
         time: speeds.last().is_some_and(|v| *v < 0.05).then_some(speeds.len() as f32 * STEP),
         finite: speeds.iter().all(|v| v.is_finite()) && car.resets().none(),
+    }
+}
+
+/// What a car does at its limits on a flat road.
+#[derive(Clone, Copy, Debug)]
+pub struct Limits {
+    /// The most lateral g over 0.25 s, the steering wound on from straight in 12 s with the clutch down from 80 km/h.
+    pub cornering: f32,
+    /// The steering, a share of the lock, at which that run first held 70 % of it.
+    pub steering: f32,
+    /// 0-100 km/h, s, and 100-0 with the full pedal, m; not a number for a car that never gets there.
+    pub t100: f32,
+    pub stop: f32,
+    /// The yaw rate after 1 s of handbrake in a turn from 50 km/h, rad/s.
+    pub handbrake_yaw: f32,
+    /// The speed after 5 s rolling with the clutch down from 100 km/h, km/h.
+    pub rolling: f32,
+}
+
+/// Measures the [`Limits`] of the car `new` builds, a fresh one for each run.
+pub fn limits(new: impl Fn() -> Car, world: &mut dyn WorldQuery) -> Limits {
+    let drive = |car: &mut Car, world: &mut dyn WorldQuery, seconds: f32, control: CarControl| {
+        for _ in 0..(seconds / STEP) as usize {
+            car.step(STEP, &control, world);
+        }
+    };
+    // At rest on the road, then moving at `speed`, m/s, and half a second for its wheels, placed still, to turn with it.
+    let moving = |speed: f32, world: &mut dyn WorldQuery| {
+        let mut car = new();
+        car.place(placed_pose(&car));
+        car.settle(STEP, world, 1.0);
+        car.place(CarPose { velocity: [0.0, -speed, 0.0], ..car.pose() });
+        drive(&mut car, world, 0.5, CarControl { clutch: 1.0, ..Default::default() });
+        car
+    };
+    let mut turning = moving(80.0 / 3.6, world);
+    let (mut held, mut mean) = (Vec::new(), 0.0f32);
+    for i in 0..(12.0 / STEP) as usize {
+        let was = turning.pose();
+        let steering = i as f32 * STEP / 12.0;
+        turning.step(STEP, &CarControl { steering, clutch: 1.0, ..Default::default() }, world);
+        let (now, left) = (turning.pose(), was.rotate([1.0, 0.0, 0.0]));
+        let push: f32 = (0..3).map(|k| (now.velocity[k] - was.velocity[k]) * left[k]).sum();
+        mean += (push / STEP / GRAVITY - mean) * STEP / 0.25;
+        held.push((steering, mean.abs()));
+    }
+    let cornering = held.iter().fold(0.0f32, |most, (_, g)| most.max(*g));
+    let steering = held.iter().find(|(_, g)| *g >= 0.7 * cornering).expect("the run").0;
+    let mut pulled = moving(50.0 / 3.6, world);
+    drive(&mut pulled, world, 1.0, CarControl { steering: 0.3, handbrake: 1.0, clutch: 1.0, ..Default::default() });
+    let mut coasting = moving(100.0 / 3.6, world);
+    drive(&mut coasting, world, 5.0, CarControl { clutch: 1.0, ..Default::default() });
+    Limits {
+        cornering,
+        steering,
+        t100: accelerate(&mut new(), world, 30.0).t100.unwrap_or(f32::NAN),
+        stop: brake_from_100(&mut new(), world).distance.unwrap_or(f32::NAN),
+        handbrake_yaw: pulled.body().angular_velocity[2].abs(),
+        rolling: 3.6 * coasting.pose().speed(),
     }
 }
 

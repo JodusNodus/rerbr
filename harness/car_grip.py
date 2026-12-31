@@ -11,7 +11,7 @@ given: 0.4 on RSF 345 and the gravel and snow pads, the autopilot's 0.5 on the t
 DIR/<car>.<physics>.<surface>.r<R>.p<ramp>.trace (runs whose trace ends are not run again). Per run, on
 car_pace.analyse_circle's hold (first latch to first slide):
 
-- `kin_g`: the scorecard's circle g, v²/R over the fastest 1 s on the commanded radius (`latg`);
+- `kin_g`: the circle's g, v²/R over the fastest 1 s on the commanded radius (`latg`);
 - `glat_g`: the trace's `glat` (the body-axis specific force: what a body-fixed accelerometer reads, with the roll's
   share of gravity and the sideslip's projection) over the same 1 s, and `glat_p95`: the p95 of |glat| 0.5 s means
   over the hold (rally_gg.py's g-g figure);

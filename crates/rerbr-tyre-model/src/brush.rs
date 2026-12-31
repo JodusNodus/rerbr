@@ -47,8 +47,8 @@ pub const M_CX: f64 = 1.2;
 /// Longitudinal over cornering stiffness at the nominal load: mean of the
 /// sets' 1.62 and 1.15. loose-v1 (gravel, snow) takes it as is; the hard-surface brush takes [`HARD_KX_OVER_KY`].
 pub const KX_OVER_KY: f64 = 1.4;
-/// The hard-surface brush's (tarmac, ice) longitudinal over cornering stiffness, 1.1 times [`KX_OVER_KY`]
-/// (2026-11-13): with 1.4 the scorecard's probe measured Kx/Ky 1.16 at 4 kN, the band's bottom (1.15-1.62), and
+/// The hard-surface brush's (tarmac, ice) longitudinal over cornering stiffness, 1.1 times [`KX_OVER_KY`]:
+/// with 1.4 the tyre rig measured Kx/Ky 1.16 at 4 kN, the band's bottom (1.15-1.62), and
 /// Kx/Fz 26.6; with 1.1 times it 1.23 and 28.2. Racing tyres point higher: the A2RL slick's Kx/Fz is at least 29-36,
 /// and AC EVO's tyres (a sim's values, not data: GT4 Clubsport, MX-5 Cup, A110 S on the Nordschleife) give Kx/Ky
 /// 1.3-1.4 at Kx/Fz 39-46. The braking peak's slip bounds it: 1.1 puts it at κ 0.08, the band's floor; 1.2 gives

@@ -66,9 +66,13 @@ rally-gravel-soft,49,side,0.85,0.98,1.10,inferred,WRC telemetry; all-terrain tyr
 rally-gravel-hard,17,brake,0.75,0.90,1.00,inferred,WRC Finland braking sits at our level
 rally-gravel-hard,21,brake,0.75,0.90,1.00,inferred,WRC Finland braking sits at our level
 rally-gravel-hard,49,brake,0.75,0.90,1.00,inferred,WRC Finland braking sits at our level
+rally-gravel-hard,51,side,0.65,0.83,0.98,proxy,wet over dry
+rally-gravel-hard,51,brake,0.55,0.75,0.90,proxy,wet over dry
 rally-gravel-soft,17,brake,0.75,0.90,1.00,inferred,WRC Finland braking sits at our level
 rally-gravel-soft,21,brake,0.75,0.90,1.00,inferred,WRC Finland braking sits at our level
 rally-gravel-soft,49,brake,0.75,0.90,1.00,inferred,WRC Finland braking sits at our level
+rally-gravel-soft,51,side,0.65,0.83,0.98,proxy,wet over dry
+rally-gravel-soft,51,brake,0.55,0.75,0.90,proxy,wet over dry
 rally-gravel-hard,33,side,0.77,0.89,1.00,inferred,firm gravel less the 5-14 % WRC cars lose on the loose rallies
 rally-gravel-soft,33,side,0.77,0.89,1.00,inferred,firm gravel less the 5-14 % WRC cars lose on the loose rallies
 rally-gravel-hard,33,locked,0.75,0.88,1.00,proxy,locked stops on 5 cm of crushed stone

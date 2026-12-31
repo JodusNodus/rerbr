@@ -329,17 +329,11 @@ fn the_turbo_spools_like_gt_power_and_anti_lag_keeps_it() {
 fn returning_from_anti_lag_builds_torque_through_a_slow_or_fast_opening() {
     for (name, params, engine) in models().iter().filter(|(_, _, m)| m.spec().class.anti_lag) {
         for rpm in [4000., 5000., 6000.] {
-            let mut lifted = engine.clone();
-            bench::run(&mut lifted, rpm, None, 3.3, |t| if t < 3. { 1. } else { 0. }, None);
+            let lifted = bench::lifted(engine, rpm);
             assert!(lifted.telemetry().anti_lag);
             for seconds in [8., 2., 0.4] {
-                let rows = bench::run(&mut lifted.clone(), rpm, None, seconds, |t| 0.4 * t / seconds, None);
-                let mut peak = f64::NEG_INFINITY;
-                for window in rows.chunks_exact(36) {
-                    let mean = window.iter().map(|r| r.torque).sum::<f64>() / window.len() as f64;
-                    assert!(peak - mean < 10., "{name} at {rpm} rpm, {seconds} s: {peak} to {mean} N·m");
-                    peak = peak.max(mean);
-                }
+                let (lost, peak) = bench::pickup(&lifted, rpm, seconds);
+                assert!(lost < 10., "{name} at {rpm} rpm, {seconds} s: {lost} N·m lost on the way to {peak}");
                 assert!(peak > 0.1 * f64::from(params.max_torque), "{name} at {rpm} rpm: no pickup");
             }
         }

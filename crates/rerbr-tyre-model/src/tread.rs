@@ -554,8 +554,8 @@ mod tests {
     }
 
     #[test]
-    fn a_wet_road_cools_the_preheated_scorecard_tyre_by_the_fitted_margin_at_equilibrium() {
-        // The lab rig's reading (`physical_scorecard::thermal`): the catalogue tarmac size (0.645 m across, 0.235 m
+    fn a_wet_road_cools_the_preheated_tyre_by_the_fitted_margin_at_equilibrium() {
+        // The catalogue tarmac size (0.645 m across, 0.235 m
         // wide, half-length 60 mm), from the preheated start (75 °C), 80 km/h free rolling.
         // Wait for equilibrium so the preheated tyre's initial cooling does not dominate.
         let p = Params::new(MEDIUM, 0.3226, 0.2286, 0.235);

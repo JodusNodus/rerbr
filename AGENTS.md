@@ -96,7 +96,7 @@ rerbr-tracks → `publish.py` in rerbr-content → published. Publishing is alwa
 | Physical car damage (ours, design): the game's damage rules on our car, effects as physical parts, punctures, phases | `notes/physical-damage.md` |
 | Physical car damage reviewed (research): measured crashes, kerbs and rocks against real-world evidence, ranked improvements | `notes/physical-damage-review.md` |
 | Physical car setups (ours, design): what each setup key does in a real car and in ours, the gaps ranked | `notes/physical-setup.md` |
-| Physical car against reality (ours, the overview): per subsystem the mechanism, the real-world data and its kind, scores, deliberate choices, gaps, what still depends on Experimental | `notes/physical-realism.md` |
+| Physical car against reality (ours, the overview): where the locked outcomes stand beside real tyres and engines, per subsystem the mechanism, the real-world data and its kind, deliberate choices, gaps | `notes/physical-realism.md` |
 | Physical car validation (ours): experiments against textbook mechanics (statics, ride modes, handling, tyre, braking), results and findings | `notes/physical-car-validation.md` |
 | A real GT86's track logs replayed on the physical car (ours): yaw from the recorded steering, tyre temperatures, what the car lacks | `notes/gt86-replay.md` |
 | Vehicle dynamics references for the physical car (research): suspension, steering and body; driveline, brakes and aero; sources in `~/rerbr-dev/references/sources` (one library, tyre and engine sources too) | `notes/vehicle-dynamics-suspension.md`, `notes/vehicle-dynamics-driveline.md` |
@@ -106,7 +106,7 @@ rerbr-tracks → `publish.py` in rerbr-content → published. Publishing is alwa
 | Standalone install-file audit (ours) | `notes/standalone.md` |
 | Standalone and modern systems plan: phases, decisions, state | `notes/standalone-plan.md` |
 | Content sources (design): kinds, library, precedence, ISO import | `notes/sources.md` |
-| Harness, recordings, masks | `notes/verification.md`, `harness/README.md` |
+| Locked outcomes (`data/physics-outcomes.csv`: what Physical gives beside its decisions and the real thing), recordings, masks | `notes/verification.md`, `harness/README.md` |
 | Third-party references and licences | `notes/references/README.md` |
 
 ## Important paths
@@ -147,7 +147,7 @@ rerbr-tracks → `publish.py` in rerbr-content → published. Publishing is alwa
 | `crates/rbr-sound` | Gameplay sound from the car's state (`rbr_recording::car`) and the race's and step's records |
 | `crates/rbr-launcher` | The launcher (binary `rerbr`) |
 | `crates/rbr-recording` | Harness recording and live record readers |
-| `harness/` | Plugin, recorder, playback runs, drive compare |
+| `harness/` | Driving manoeuvres and telemetry against real drives, session files |
 | `RBR_RECORDINGS` | Recorded drives (`drive-*.bin`, RSF sessions); not in git, published set via `scripts/fetch-test-data.sh` |
 | `docs/` | The development guide, the install guide, the physics map, packs, a car's folder, the reference shots |
 | `original/` | Original binaries and game data (gitignored, `SHA256SUMS` only) |
@@ -258,7 +258,8 @@ A Rust batch, as merged, includes:
 - Changes to the NGP port, its world or its step also require `./dev ngp-gate` to print PASS (`rust-check.sh`
   runs it for them when `dev.env` sets `RBR_NGP_PHYSICS` and `RBR_RSF`).
 - A physics outcome that moved (`data/physics-outcomes.csv`, `notes/verification.md` "Locked outcomes") only on purpose:
-  with a new `PHYSICAL_VERSION`, the file written anew, and never past a decision's bounds without its owner.
+  with a new `PHYSICAL_VERSION`, the file written anew, and never past a decision's bounds or further from the real thing
+  without its owner. An investigation ends with a row there, and its script goes. rerbr-cars' list follows.
 - A gate whose metrics moved from their baseline fails; after a deliberate change to the car or the courses,
   `scripts/gate.sh --rebaseline` writes the new baseline into `data/playground-gate.csv`, committed with the change.
   Changes to retail or RSF formats and loading also run the
