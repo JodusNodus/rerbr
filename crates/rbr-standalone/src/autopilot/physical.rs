@@ -10,9 +10,9 @@
 //! driveline for `OFF_ROAD_STEPS` steps, or when it falls (no wheel on the ground, sinking) or its pose goes non-finite.
 //! Saves, records and replays are out of scope (rejected in `args`).
 //!
-//! The controller is the same [`Driver`] the NGP drive runs, at its 7 ms step (`per == 1`, so none of its
-//! NGP-only launch, declutch and stall logic runs: our car has its own clutch, and no clutch help). The
-//! countdown holds the handbrake with the engine revved in neutral, as the NGP drive does.
+//! The controller is the same [`Driver`] the NGP drive runs, at its 7 ms step, without the launch, declutch and stall
+//! logic made for NGP's car ([`Driver::with_physical_car`]): the car's own clutch help works the pedal. The countdown
+//! holds the handbrake with the engine revved in neutral, as the NGP drive does.
 
 use std::fmt::Write as _;
 

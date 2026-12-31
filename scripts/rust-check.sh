@@ -75,7 +75,8 @@ no_rbr_physics() {
 # types through rbr-recording, never rbr-physics (docs/physical-reference.md, "Crates and what they may use").
 # Nor through another crate: every crate the glue names must not depend on rbr-physics, but rbr-ngp-car, NGP's
 # importer, which turns a pack into a spec once at load with NGP's suspension geometry (the importer is NGP's by
-# design, notes/decisions-archive.md 2026-12-10; no NGP code steps the physical car).
+# design, notes/decisions-archive.md 2026-12-10). physics/walls.rs is not listed: it takes the brake walls' impulse
+# from rbr-physics.
 no_rbr_physics_in_glue() {
     local glue=(crates/rbr-standalone/src/physics/physical crates/rbr-standalone/src/physics/world_boot.rs
         crates/rbr-standalone/src/physics/contacts.rs crates/rbr-standalone/src/autopilot/physical.rs)

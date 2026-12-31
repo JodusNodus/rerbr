@@ -61,6 +61,9 @@ order below follows [`Car::advance`](../crates/rerbr-car-physics/src/car/step.rs
   `autopilot/physical.rs`) names neither `rbr-physics` nor a crate built on it. `rbr-ngp-car` is the exception.
 - `rerbr-car-physics` never reads a spec's `namespaces`, where values for other simulators stand.
 
+One file escapes the check. [`walls.rs`](../crates/rbr-standalone/src/physics/walls.rs), which Physical steps, takes
+the brake walls' impulse from `rbr-physics`.
+
 ### The contract
 
 [`CarPhysics`](../crates/rerbr-car-contract/src/traits.rs) is what the game steps and reads. `WorldQuery` is what the
@@ -68,8 +71,9 @@ car asks the world. Values are plain and SI, in the game's frame: z up, the car 
 `CarPose` is at the body's origin, which is not the centre of gravity. The game, the HUD and the timing read the pose
 at the centre of gravity (`Physical::pose`).
 
-The world names what the ground is made of, how wet it is and how deep it lies. The tyre says how much it grips on
-that.
+The world names what the ground is made of, how wet it is and how deep it lies. How much a tyre grips there is its
+own [grip table](../crates/rerbr-tyre-model/src/grip.rs). A material's static friction only tells grounds of one kind
+apart: it scales the table's row.
 
 ### The stage under the car
 
@@ -85,8 +89,8 @@ slot that holds the stock 1.02 car states no engine and is refused.
 1. Take the player's control. In the countdown a car without throttle stands on its brakes. An outside assistance
    holds the control neutral on the handbrake.
 2. Work the [driver aids](../crates/rerbr-car-physics/src/aids.rs) the player has on, the clutch help and the
-   automatic gears. They change the control and nothing inside the car. The car tests and the autopilot leave them
-   off.
+   automatic gears. They change the control and nothing inside the car. The car tests leave them off. The autopilot
+   drives with the clutch help, because it cannot restart a stalled engine.
 3. Find what stands against each wheel beside its ground, then [step the car](#one-step).
 4. Find and resolve the [body's contacts](#contacts-and-props) and step the props.
 5. Give the impacts and the wheels' loads to the [damage](../crates/rbr-standalone/src/physics/physical/damage.rs),
@@ -96,8 +100,8 @@ slot that holds the stock 1.02 car states no engine and is refused.
 7. Update the progress along the drive line, and place the car there when an [outside
    assistance](../crates/rbr-standalone/src/physics/rescue.rs) runs out.
 
-The step's `StepSample` is all that the race flow, school, circuits and championship know of the car. They run the
-same code on either physics.
+The race flow, school, circuits and championship run the same code on either physics. They follow the car through the
+step's `StepSample`. A lesson's verdict also reads its damage, and a rally stage's result its damage and tyre wear.
 
 ### Contacts and props
 
@@ -139,6 +143,10 @@ level for all cars, the car's sensitivity and NGP's curve, which the wheel threa
 line](../crates/rbr-input/src/ffb.rs). Nothing else is added: [no texture, no drive-shaft
 torque](../notes/physics-decisions.md#force-feedback). It reads the car and changes nothing in it. The player's side
 is [force-feedback.md](force-feedback.md).
+
+The kingpin's inclination turns into caster as the wheels steer. The outside wheel, which carries most of the side
+force, loses trail by it. So a car with little caster can go light or pull the wrong way near full lock. That is
+geometry, not a wrong sign.
 
 ### Measuring
 

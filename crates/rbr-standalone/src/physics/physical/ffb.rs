@@ -14,10 +14,10 @@ const FFB_SCALE: f32 = 1.0;
 
 /// The force feedback's level (S), a presentation scale on the tyres' column torque, the same for every car and
 /// surface, on top of [`FFB_SCALE`] and the car's own sensitivity: the wheel a driver feels is `S` times the car's own
-/// torque before NGP's curve. The owner's choice, to the strength of NGP's car with its force rebuilt from the front
-/// tyres (`--ffb-tyres`), over the Golf, the Fiesta Rally2 and the Porsche 911 SC RS: the autopilot's stage drives want
-/// 1.08 (force rms and corner force), the pads' ramps 1.25 (peaks), and 1.15 saturates no more than that force does. It
-/// moves no motion.
+/// torque before NGP's curve. The owner's choice, to the strength of NGP's car on our brush tyre with its force rebuilt
+/// from the front tyres (`--ffb-tyres`), over the Golf, the Fiesta Rally2 and the Porsche 911 SC RS: the autopilot's
+/// stage drives want 1.08 (force rms and corner force), the pads' ramps 1.25 (peaks), and 1.15 saturates no more than
+/// that force does. It moves no motion.
 const FFB_LEVEL: f32 = 1.15;
 
 impl Physical {
@@ -28,8 +28,9 @@ impl Physical {
 
     /// The force the wheel gets, in [-1, 1] before the player's settings: the front tyres' torque
     /// ([`rbr_ffb::tyre_ffb::physical_torque`]) through NGP's curve at the car's sensitivity; 0 without [`Physical::set_ffb`].
-    /// The road's bumps are in it through the tyres' loads, so it takes no texture of its own. NGP's curve is only the encoding to the wheel thread: `rbr_input::ffb::shape` inverts it
-    /// to the line the driver feels, always on this car (the viewer reads `--physics physical`).
+    /// The road's bumps are in it through the tyres' loads, so it takes no texture of its own. NGP's curve is only the
+    /// encoding to the wheel thread: `rbr_input::ffb::shape` inverts it to the line the driver feels, always on this
+    /// car (the viewer reads `--physics physical`).
     pub fn wheel_force(&self) -> f32 {
         let Some(sensitivity) = self.ffb_sensitivity else { return 0.0 };
         rbr_world::ffb_curve::curve(self.wheel_torque(), false, sensitivity)
