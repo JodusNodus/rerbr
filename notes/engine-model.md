@@ -109,7 +109,7 @@ engine (`notes/physical-car.md`, "Alignment after slice 2").
   2.8 L V6 uses the same form (α0 7.9°, 58.7 mm) with a 5.3 mm² leak.
 - Torque from MAP at part load checked against [EPA Ford 1.6]: the 2013 1.6 EcoBoost makes 27 % of its 100 kPa torque
   at 50 kPa and none at 24–26 kPa (2500 rpm); the na sample 28 % at 47 kPa.
-- C_D 0.80 one throttle (inferred: fits are about 0.8 at WOT [C_D estimation]); 0.85 per cylinder (guess). Bores the car
+- C_D 0.80 one throttle (inferred: 0.70 near shut to 1.0 open [US 6591667]); 0.85 per cylinder (guess). Bores the car
   does not give are 45 mm per cylinder at least (guess).
 - Manifold 0.8·V_d one throttle, 0.3·V_d per cylinder, 1.0·V_d turbo, boost pipe 2.0·V_d (guess: ITBs have only
   their runners after the plate (inferred); Rally2 caps the restrictor-to-plate volume at 20 L [FIA 261]). [Guzzella]
@@ -260,7 +260,7 @@ throttle fills less than the same area before a shared plenum. Every car with `I
   0.95–1.00 at full load and 1.00 at part load [EPA Ford 1.6]; tuners run boosted engines at 0.80–0.85 [HPA lambda],
   [EFI Mastery lambda], and Bosch's MED17 enriches to protect the exhaust [Nefmoto LAMBTS], from about 850–950 °C
   [Schiller]. It enters the boost target and the exhaust's flow and heat, not the torque (K absorbs it). η_ig 0.38 for
-  the boost target (weak) [Chegg]; LHV 43.4 MJ/kg, AFR 14.7 (generic).
+  the boost target (guess; road engines 0.32–0.39, the cycle 0.38–0.42); LHV 43.4 MJ/kg, AFR 14.7 (generic).
 
 ## Friction and pumping (`friction.rs`)
 
@@ -367,16 +367,16 @@ throttle fills less than the same area before a shared plenum. Every car with `I
   more than elsewhere (p99 0.038 against 0.070 at 4000–6900 rpm; NGP 0.025 and 0.027), so FFB does not show it.
 - Shift cut keeps the share TorqueCut, airflow kept: S2000 cuts ignition or injection only [FIA 254A], and the
   throttle stays open on such cuts [CSP powertrain].
-- No combustion below 150 rpm or when stalled [turboford] (crank speeds 150–250 rpm).
+- No combustion below 150 rpm (guess, under the 200–300 a starter turns an engine at [Subaru STI 2002]) or when stalled.
 - Anti-lag, Physical 0.1.67. A pedal above 30% arms three seconds of control. Time counts below
   12% pedal above 0.45·RPMLimit. The thresholds are guesses. Link enables
   it above an rpm and a throttle and holds it for a deactivation time after both fall under them [Link ALS manual], 5 s
-  typical [HPA Link ALS]; [MoTeC ALS] was unreachable at the 2026-11 audit. Kick 20 % of the throttle area: a Link
+  typical [HPA Link ALS]; [MoTeC ALS] names the conditions without a number. Kick 20 % of the throttle area: a Link
   user's about 20 % [Link ALS forum]; [Link e-throttle ALS] (about 20 %, 25 % in the closed-pedal cells) was unreachable
   at the audit. As an area (inferred: a 15 % lift opens 5 % of the area, and the turbo ran down). Retard 60° (guess):
   Link's retard table is an offset, −25 to −50° typical [Link retard]; the same user ran about −50°. Fuel +20 %, cut 30
-  % (guess): that user ran a cut of about 60 and fuel 0–2 % [Link ALS forum]; others keep up to 40–80 % of the fuel
-  limit on the lowest throttle row [HPA ALS]. Boost aim 1.2 bar gauge (guess). 60 % of the cut firings' fuel burns in
+  % (guess): that user ran a cut of about 60 and fuel 0–2 % [Link ALS forum]; another cuts up to about 40 % of
+  the fuel on the lowest throttle row [HPA ALS]. Boost aim 1.2 bar gauge (guess). 60 % of the cut firings' fuel burns in
   the manifold (guess), and the retard's lost work heats the exhaust as at idle (Turbo); the exhaust sits at the 1150 °C
   cap within 1 s. At full anti-lag the BOV stays shut to keep the charge.
 - [Release in 0.1.67](part-throttle.md#anti-lag-release-in-0167). Keep the full kick through 10% pedal.
@@ -409,7 +409,7 @@ throttle fills less than the same area before a shared plenum. Every car with `I
 - Compressor, turbine, shaft and wastegate equations (generic) [Andersson], [Moraal turbo].
 - Normalised maps scaled to the engine (generic): maps scaled by the engine's power ratio [US 12056425], maps normalised
   by their peak efficiency [Brunel]; the design point at peak power is ours (inferred). Speed lines by the fan law, flow
-  ∝ ν and pressure rise ∝ ν², ν = ω/ω* (inferred). ω* 15 000 rad/s (guess).
+  ∝ ν and pressure rise ∝ ν², ν = ω/ω* (inferred). ω* 15 000 rad/s, a 390 m/s tip (about 380 on [GT1548]'s map).
 - Continuous surge band 0.05 (guess). Efficiency ellipse in flow only, η_c 0.75 peak, 0.4 floor (guess). The Π axis
   made the steady state bistable (inferred).
 - Restrictor choked flow (generic) [NASA], C_D 0.95, 20 % pressure loss (guess), solved with the compressor by root
@@ -450,8 +450,8 @@ throttle fills less than the same area before a shared plenum. Every car with `I
   2.72e-5 [Chung 2016]; [Chalmers]' T45 1.16e-5 and [GT1548] 5.5e-6 for smaller engines). With 1e-5 the samples
   spooled at 2000 rpm in 0.46–0.53 s, against [Chalmers]' 0.62–1.02 s at 2100–2400 rpm; now 0.64–0.74 s.
 - The rotor by size (`turbo::rotor`, 2026-11-10): the 1.7e-5 rotor at ω* 15 000 is the reference, for a design
-  flow of 0.15 kg/s at Π 2 (guess: flow ∝ D², [Garrett] 60 mm GT2860RS sold for 250–360 hp, 82 mm GT3582R for
-  400–600 hp; its
+  flow of 0.15 kg/s at Π 2 (guess: flow ∝ D²; a GT1548's map scales to about 0.15 [GT1548], the 65–69 mm wheels on
+  the World Rally Cars' FIA forms to 0.09–0.11; the reference's
   52 mm compressor at 15 000 rad/s has a 390 m/s tip, a work coefficient of 0.55 at η_c 0.75). Another turbo's by
   similarity from its design flow W* and ratio Π*: tip speed u ∝ √(Π*^((κ−1)/κ) − 1), diameter d ∝ √(W*/u), inertia
   ∝ d⁵ ([Frontiers 2016] after Watson 1981; the turbine wheel is 70 % of it), ω* ∝ u/d, so ½Jω² ∝ W*^1.5·u^0.5.
@@ -478,7 +478,7 @@ throttle fills less than the same area before a shared plenum. Every car with `I
   [Perge 2017] (oil 90 °C and 50–90 °C). The slow shaft at idle took the calibration's steady test longest, so it
   stops at 10 rad/s of shaft speed per 0.25 s (was 1; results move about 1e-4, the idle shaft 80 rpm).
 - Exhaust temperature affine in flow for the firings that burn, 520 °C at 0 and 950 °C rated, capped at 1150 °C
-  (MoTeC's anti-lag limits; [MoTeC ALS] unreachable at the audit), τ 0.3 s (guess). The 520 °C is the intercept of a
+  (guess; makers stop anti-lag at 950 and 990, `notes/data-hunt.md`), τ 0.3 s (guess). The 520 °C is the intercept of a
   line through EPA's four road turbos' 849 fired points (940 °C at the most flow, rms 85 K; turbine inlet against
   exhaust flow over the engine's most) [EPA]; 950 °C rated is a guess. Firings that do not burn (the fuel cut, cut
   events) leave the air at 300 °C (EPA's fuel-cut points at the turbine 199–422 °C), their fuel burning in the
@@ -492,7 +492,7 @@ throttle fills less than the same area before a shared plenum. Every car with `I
   The shaft's spin-down after a lift without anti-lag (4500 rpm fixed, from WOT: stopped within 0.8 s) is set by the
   compressor's work and the losses, the same before and after; no measured spin-down was found.
   Intercooler effectiveness 0.7 (guess; a road top-mount measured 0.57, 0.91 with water spray [Ma'arof 2020]).
-- Boost target π_wot(n), first from the table with η_ig 0.38, η_v 0.95, capped (class, else 2.5 abs) and by the
+- Boost target π_wot(n), first from the table with η_ig 0.38, η_v 0.95, capped (class, else 3.5 abs) and by the
   restrictor [FIA 261], [FIA 255A], then made consistent with one K (above).
 - Wastegate aim. Electronic (DBW): p_a + (π_wot(n)·p_a − p_a)·min(1, θ/θ_open(n)), θ the throttle's aim position,
   as race ECUs' boost aim tables over rpm × throttle [HPA M1 boost], [HPA Link boost] (inferred: those tables reach
@@ -504,8 +504,8 @@ throttle fills less than the same area before a shared plenum. Every car with `I
   π_wot(n)·p_a whatever the pedal, so a cable turbo kicks at part throttle.
 - Electronic gate: a base opening by rpm (the steady WOT one) plus PID, band 1 bar, Ti 0.5 s, Td 0.08 s on the boost
   (not the error), conditional integration (inferred: boost controllers run a base duty table with closed-loop trim).
-  Td: tip-ins within 5 % overshoot and settled in 1 s (tuning practice, inferred); 0.05–0.12 s all pass. Electronic
-  gate τ 125 ms [Gorzelic] (an electronically commanded gate). Spring: P-only, band 0.5 bar, so it overboosts a little.
+  Td: tip-ins within 5 % overshoot and settled in 1 s (our setting); 0.05–0.12 s all pass. Electronic
+  gate τ 125 ms (guess: [Gorzelic] only assumes it). Spring: P-only, band 0.5 bar, so it overboosts a little.
   Spring τ 10 ms (inferred: the diaphragm feels the boost through its hose, which carries it within 10 ms over 3 m of
   6 mm [Thomasson 2014]; a 60 cm³ dome through a 3 mm port lags a 7 bar/s rise about 3 ms; spring and valve ring at
   about 60 Hz). With the 125 ms of the electronic gate it spiked 15–20 kPa (2.2–2.9 psi) at 5000–6500 rpm, against
@@ -821,7 +821,7 @@ game").
 - A modern turbo's K over the fuel–air cycle (1.04–1.26 of it; turbo sample and Rally2 0.47–0.48 at 4000 rpm
   against 0.40), kept so the tables hold (decided 2026-11: NGP's torque over the ceiling). At the 2.5 bar cap the
   tables ask 13–15 bar of BMEP per bar of boost; the makers claim as much: M-Sport's Fiesta R5 2019 475 N·m at
-  4000 rpm and 290 bhp at 6000 [M-Sport Fiesta R5], Škoda's Fabia R5 evo 212 kW and 425 N·m [Škoda Fabia R5 evo],
+  4000 rpm and 290 bhp [M-Sport Fiesta R5], Škoda's Fabia R5 evo 212 kW and 425 N·m [Škoda Fabia R5 evo],
   VW's Polo R WRC (33 mm) 232 kW at 6250 and 425 N·m at 5000 [VW Polo R WRC], Hyundai's i20 N Rally2 300 hp and
   350 N·m [Hyundai i20 N Rally2] (the Rally2 table 460). Sourced constants close a few % at most: λ none (above),
   η_v 0.95–0.99, an intercooler 0.57–0.91, race compression ratios unpublished (Class). Tried and dropped: η_v
@@ -900,7 +900,7 @@ game").
 - Ford 1.6 EcoBoost, ratings: https://fordauthority.com/fmc/ford-motor-company-engines/ford-ecoboost-family/ford-1-6l-ecoboost-engine/
 - Hyundai i20 N, spec sheet: https://www.hyundai.com/content/dam/hyundai/au/en/models/i20-n/2021/images/i20N_Spec-Table_Oct_2021.pdf
 - Škoda Rally2 engine (Fabia RS Rally2): https://cdn.skoda-storyboard.com/2022/06/FABIA_RS_Rally2_Engine.pdf
-- M-Sport Fiesta R5 2019, "FORD FIESTA R5 2019 TECHNICAL SPECIFICATION" (M-Sport PDF; 290 BHP @ 6000 RPM, 475 Nm @
+- M-Sport Fiesta R5 2019, "FORD FIESTA R5 2019 TECHNICAL SPECIFICATION" (M-Sport PDF; 290 BHP @ 4000 RPM, 475 Nm @
   4000 RPM, 32 mm)
 - Škoda Fabia R5 evo, technical specification (212 kW, 425 Nm): https://cdn.skoda-storyboard.com/2019/12/MOTORSPORT_Technical_specification.pdf
 - VW Polo R WRC, technical specifications (2012; 232 kW at 6250, 425 Nm at 5000, 33 mm): https://web.archive.org/web/20121212190829/http://volkswagen-motorsport.com/index.php?id=339&L=1
@@ -929,7 +929,6 @@ game").
 - Moraal & Kolmanovsky, turbo modelling (SAE 1999-01-0908): https://www.researchgate.net/publication/244520704_Turbocharger_Modeling_for_Automotive_Control_Applications
 - NASA, choked flow: https://www.grc.nasa.gov/www/k-12/airplane/mflchk.html
 - US 6591667, plate area: https://patents.google.com/patent/US6591667
-- C_D estimation: https://www.researchgate.net/publication/224181168_Estimation_of_automotive_engine_parameters_Part_I_Discharge_coefficient_of_throttle_body
 - HPA Alpha-N (ITBs): https://www.hpacademy.com/forum/understanding-afr/show/alpha-n-20/
 - Sandoval & Heywood, An improved friction model for spark-ignition engines (SAE 2003-01-0725; App. B, eq. 14, figs. 6,
   8, 9, 11): https://saemobilus.sae.org/papers/improved-friction-model-spark-ignition-engines-2003-01-0725
@@ -951,7 +950,6 @@ game").
 - MIT 2.61, spark: https://web.mit.edu/2.61/www/Lecture%20notes/Lec.%2009%20SI%20engine%20combustion%20I.pdf
 - US 6363317, spark quadratic: https://image-ppubs.uspto.gov/dirsearch-public/print/downloadPdf/6363317
 - x-engineer, λ: https://x-engineer.org/air-fuel-ratio/
-- Chegg, η_ig 0.38: https://www.chegg.com/homework-help/questions-and-answers/18-gross-indicated-fuel-conversion-efficiency-4-stroke-s-engine-nf-g-038-equivalence-ratio-q73413709
 - rF2 engine.ini: http://tirewall.net/mh-rf2/vehicle/physics/engine_ini.html
 - HPA M1 idle: https://www.hpacademy.com/courses/motec-m1-software-tutorial/additional-functions-idle-speed-control/
 - US 7143741, idle reserve: https://image-ppubs.uspto.gov/dirsearch-public/print/downloadPdf/7143741
@@ -969,7 +967,7 @@ game").
 - HPA 084, Link limiter: https://www.hpacademy.com/previous-webinars/084-link-g4-rev-limit-configuration/
 - HPA 171, limiter: https://www.hpacademy.com/previous-webinars/171-configuring-the-ultimate-rpm-limiter/
 - CSP powertrain, cuts keep airflow: https://github.com/AssettoCN/ac-docs/blob/main/docs/en/car/physics/powertrain.md
-- turboford, cranking: https://www.turboford.org/thread-cranking-rpm
+- Subaru STI 2002, compression test at 200–300 rpm (G1841GE): https://jdmfsm.info/Auto/Japan/Subaru/Impreza/
 - MoTeC ALS: https://motec.zendesk.com/hc/en-gb/articles/14565159804687-Checklist-Anti-Lag-Setup
 - Link ALS forum (a Link user's settings, 2016): https://forums.linkecu.com/topic/6254-anti-lag-settings/
 - Link ALS manual (G4+ help, anti-lag settings): https://www.akao.co.uk/manuals/Link%20G4+%20Manual/antilag_settings.htm
@@ -1005,11 +1003,10 @@ game").
 - MOTOR, idle 27 kPa: https://www.motor.com/magazine-summary/fuel-injection-diagnosis-july-2008/
 - Tuning School, idle 30–50 kPa: https://thetuningschool.com/blogs/news/what-data-is-good-data
 - Chalmers, tip-in and T45 inertia: https://publications.lib.chalmers.se/records/fulltext/255844/255844.pdf
-- GT1548 inertia: https://doi.org/10.3390/app10217452
+- GT1548, inertia and compressor map (Guarda 2020, fig. 2): https://doi.org/10.3390/app10217452
 - Chung 2017, turbo bearing friction 30 000–90 000 rpm (KAIS 18(1) 585–591, Table 6): https://doi.org/10.5762/kais.2017.18.1.585
 - Perge 2017, turbo bearing friction and rotor inertia (Lubricants 5(3) 29, Fig. 9b, Table 1): https://doi.org/10.3390/lubricants5030029
 - Frontiers 2016, turbo lag review (rotor inertia ∝ D⁵ after Watson 1981, turbine wheel ≥ 70 % of it): https://www.frontiersin.org/journals/mechanical-engineering/articles/10.3389/fmech.2016.00004/full
-- Garrett, wheel sizes (GT2860RS 47/60 mm compressor, GT3582R 61/82 mm): https://www.garrettmotion.com/racing-and-performance/performance-catalog/turbo/gt2860rs/ , https://www.garrettmotion.com/racing-and-performance/performance-catalog/turbo/gt3582r/ ; power ranges from a reseller's listing (search result titles, pages not read): https://www.extremepsi.com/Garrett-GT3582R-Turbocharger-400-600-HP.html
 - HPA M1 area forum, throttle area against pedal translation: https://www.hpacademy.com/forum/general-tuning-discussion/show/m1tune-throttle-area-table
 - Chung 2016, turbo rotor inertia of a 2.0 L SI engine's turbo (Trans. KSAE 24(1) 33–38, Table 4): https://doi.org/10.7467/KSAE.2016.24.1.033
 - Brunel, normalised maps: https://bura.brunel.ac.uk/bitstream/2438/14007/1/IMechE%20Turbo%20Conf%202012%20-%20TURBOCHARGER%20MATCHING%20METHODOLOGY.pdf

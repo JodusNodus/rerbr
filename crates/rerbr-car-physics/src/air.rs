@@ -2,8 +2,8 @@
 //! through. The day gives its temperature, the car's height in the stage its pressure, by the standard atmosphere. A
 //! stage's zero is taken as sea level, as NGP takes it: no stage format states an altitude.
 
-/// The air's temperature where a stage gives none ([`crate::Car::set_air`]), °C (a guess: a mild stage day; ISA's sea
-/// level is 15 °C).
+/// The air's temperature where a stage gives none ([`crate::Car::set_air`]), °C. A setting of ours: a mild stage day,
+/// the same 20 °C as the race's default and the engine's calibration. Rally days run from about 0 °C to over 30.
 pub const AMBIENT_C: f32 = 20.0;
 /// The density the cars' downforce is stated at, kg/m³: the standard atmosphere's at sea level and 15 °C, by
 /// definition.

@@ -46,6 +46,12 @@ class PhysicsDocs(unittest.TestCase):
             errors = self.errors_with(path, f"{docs.read(path).partition('#[cfg(test)]')[0]}\n{bare}\n")
             self.assertTrue(any("NEW" in error for error in errors))
 
+    def test_a_guess_says_what_it_may_lie_in(self):
+        rows = docs.read(docs.GUESSES)
+        path, name = rows.splitlines()[1].split(",")[:2]
+        self.assertTrue(any(name in e and "may lie in" in e for e in self.errors_with(docs.GUESSES, rows.replace(f",{name},", ",OLD,", 1))))
+        self.assertTrue(any("OLD is no guess" in e for e in self.errors_with(docs.GUESSES, rows + f"{path},OLD,1,2,,,,,\n")))
+
     def test_a_comment_speaks_for_the_numbers_right_under_it_only(self):
         self.assertEqual(self.groups("/// A guess.", "const A: f32 = 3.0;", "pub const B: [f32; 2] = [", "    3.0, 4.0,", "];",
                                      "const C: f32 = 5.0; // m, by definition", "", "const D: f32 = 6.0;"),
@@ -63,6 +69,25 @@ class PhysicsDocs(unittest.TestCase):
     def test_a_new_value_of_the_tyre_types_needs_a_source(self):
         path = "data/tyres/rally-snow.json"
         self.assertTrue(any("`stiction`" in error for error in self.errors_with(path, '{"grip": {"stiction": 1.0}}')))
+
+    def changed(self, path, before, now, *others):
+        """The errors of a file that read `before` at the base and reads `now`, changed together with `others`."""
+        git = lambda command, *_: "\n".join((path, *others)) if command == "diff" else before
+        with patch.object(docs, "read", lambda _: now), patch.object(docs, "git", git):
+            return list(docs.unexplained("main"))
+
+    def test_an_old_source_does_not_vouch_for_a_new_value(self):
+        path, was = "crates/rerbr-tyre-model/src/brush.rs", "/// The load's power (Gent & Walter, ch. 10).\nconst N: f64 = 0.93;"
+        self.assertIn("N went from 0.93 to 0.95", self.changed(path, was, was.replace("0.93", "0.95"))[0])
+        self.assertEqual(self.changed(path, was, was), [])
+        self.assertEqual(self.changed(path, was, "/// The load's power, a guess.\nconst N: f64 = 0.95;"), [])
+        setting = "/// The solver's setting.\nconst N: f64 = 0.93;"
+        self.assertEqual(self.changed(path, setting, setting.replace("0.93", "0.95")), [])
+
+    def test_a_tyre_type_does_not_change_without_its_sources(self):
+        path, was, now = "data/tyres/rally-snow.json", '{"grip": {"snow": {"side": 0.9}}}', '{"grip": {"snow": {"side": 0.8}}}'
+        self.assertIn("grip snow side changed", self.changed(path, was, now)[0])
+        self.assertEqual(self.changed(path, was, now, "data/tyres/SOURCES.md"), [])
 
     def told(self, before, now, versions=("1", "2")):
         """The report and the errors of `--since` over two short lists."""

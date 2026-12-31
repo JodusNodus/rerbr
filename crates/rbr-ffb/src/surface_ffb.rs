@@ -6,12 +6,13 @@
 
 use std::cell::Cell;
 
-/// The band's edges, Hz: below the lower the pull, above the higher the buzz of NGP's own torque. Guesses.
+/// The band's edges, Hz. Settings of ours: below the lower lies the pull, above the higher the buzz of the car's own
+/// torque.
 const LOW_HZ: f32 = 5.0;
 const HIGH_HZ: f32 = 30.0;
 
-/// The soft limit, times the car's sensitivity `S` (NGP's torque's p90 is about 0.36 `S` on the recorded drives). A
-/// guess.
+/// The soft limit, times the car's sensitivity `S`. A setting of ours: under the p90 of the car's own torque, about
+/// 0.36 `S` on the recorded drives, so a hard hit does not drown the steering.
 const LIMIT: f32 = 0.3;
 
 /// One band-pass: a one-pole low-pass, then a one-pole high-pass.

@@ -290,8 +290,9 @@ pub fn camber_slip_velocity(sin: f64, vr: f64) -> f64 {
     -CAMBER_OVER_CORNERING * sin * vr.abs()
 }
 
-/// The inclination past which the peak friction's camber term stops growing, rad (10 deg): MF's `γ²` law is fitted
-/// within a few degrees, and a wheel leaning further is a body or kerb contact, not a setup. A guess.
+/// The inclination past which the peak friction's camber term stops growing, rad (10 deg). A guess: the set the term is
+/// from holds to -5 and 6 deg (`mf61-example`), two road tyres' sets to 10 (`tno-205-60r15`, `continental-225-50r18`),
+/// race tyres' to 4. A wheel leaning further is a body or kerb contact, not a setup.
 pub const CAMBER_MU_LIMIT: f64 = 10.0 * core::f64::consts::PI / 180.0;
 
 /// The least the camber term leaves of the peak friction: a setting, which no set here comes near within
@@ -420,10 +421,12 @@ pub fn wet_speed_factor_at(w: f64, v: f64, d: f64, loss: f64, h: f64) -> f64 {
 /// Water's density, kg/m^3 (textbook: fresh water).
 const WATER_DENSITY: f64 = 1000.0;
 /// The displacement drag coefficient of a tyre in standing water on its frontal area in the water, below its
-/// hydroplaning speed (0.75: EASA NPA 14/2004, AMC 25.1591 7.1.2, aircraft tyres).
+/// hydroplaning speed (0.75: EASA NPA 14/2004, AMC 25.1591 7.1.2, aircraft tyres). Car tyres at 70 km/h measure 1.2 to
+/// 2.2 in 0.2 to 2 mm of water, 1.3 in 5 mm and 0.9 in 9 mm (`vti-carlson-2021-rr-water-snow`).
 pub const DISPLACEMENT_DRAG: f64 = 0.75;
-/// The depths over which standing water starts to drag, m: below the first the patch squeezes a film out rather than
-/// pushing water ahead (the drag is whole from the second). A guess.
+/// The depths over which standing water starts to drag, m, whole from the second. A guess: a car tyre 14 cm wide pays
+/// 6 N at 0.2 mm, 16 at 0.5 and 34 at 1 mm at 70 km/h (Gengenbach 1967, in `vti-carlson-2021-rr-water-snow`), so films
+/// this thin drag already.
 pub const DRAG_FROM: [f64; 2] = [0.5e-3, 1.5e-3];
 
 /// The drag of standing water `h` deep (above the texture's tops, m) on a tyre `width` wide, m, rolling at `speed`,

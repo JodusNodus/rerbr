@@ -5,7 +5,9 @@
 
 use glam::{Vec2, Vec3};
 
-/// The share of the water's depth left in a cleared path. Guess: the pair's drag fell to under half (NTRS 19660021919).
+/// The share of the water's depth left in a cleared path. A guess: in slush an aircraft's rear wheel dragged a tenth of
+/// what the one ahead of it did, with at most 2.5 mm left in the path (`horne-leland-1962`, p. 21). A car is slower, so
+/// the water has longer to run back.
 pub const LEFT_IN_TRACK: f32 = 0.1;
 
 /// The share of the standing water's depth the wheel at `wheel` meets behind the one at `other` of its side, both `width`

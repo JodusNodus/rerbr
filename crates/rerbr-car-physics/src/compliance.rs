@@ -134,8 +134,9 @@ pub(crate) struct Axle {
     pub(crate) loads: [Load; 2],
 }
 
-// Guessed small-motion limits for the running model. A crash can exceed the loads for
-// which a linear slope is useful. Leave the static rig linear so its slopes stay testable.
+// Settings of ours: the most the bushes may move a hub, m and rad, before the whole response is scaled back. A driven
+// car stays far inside (a WRC car's rear toe gives under 0.1 degrees); a crash can exceed the loads for which a linear
+// slope is useful. The static rig stays linear so its slopes stay testable.
 const MAX_SHIFT: f64 = 0.02;
 const MAX_TURN: f64 = 0.08;
 

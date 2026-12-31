@@ -1977,7 +1977,7 @@ traces byte-identical). Runs and scripts outside the repository. ngp / experimen
   standstill), which `rerbr-car-physics` adds to the wheel torque; it is not a force on the car (as a car force it
   spun the wheel up through `-R · F` until the brush cancelled it, and the car coasted with ~none). The coefficient
   is per compound and material class (`wheel::ROLLING_RESISTANCE`, 2026-12-12: gravel 0.018, CRREL TR-10-11's MPG
-  coast; snow 0.015, a guess inside 0.010-0.030; rock 0.02, HDM-4's cobbles 2 × paved; grass 0.05, class 5 on soil
+  coast; snow 0.015, a guess inside 0.010-0.030; rock 0.02, HDM-4's cobbles 2-3 × paved; grass 0.05, class 5 on soil
   (`soil_depth > 0`, `wheel::GRASS_ROLLING`), Pytka's grass airfield; the fallback and ice tarmac's; on pad-gravel the
   physical car's coast crr is 0.0175-0.0198 against NGP's 0.018-0.021). Tarmac's is 0.0095 (was 0.0065, the label's
   class A): a soft rally tread, label class D 0.0091-0.0105 (`notes/vehicle-dynamics-evidence.md`); `rbr-tyre`'s `brush_compound` takes the same
@@ -2009,7 +2009,8 @@ traces byte-identical). Runs and scripts outside the repository. ngp / experimen
   0.047 g at 94 km/h on tarmac: consistent once engine braking is added back.
 
 - Snowbanks (0.1.47): `Snowwall` and `Snowwall_Bottom` (62, 88) cost a wheel 0.15 of its load over road snow's 0.015
-  (`rbr-world` `SNOWBANK_RESISTANCE`): a leading tyre in 37.5 cm of snow 0.174, 0.05-0.08 in 18-22 cm (CRREL 95-7, Table 3); NGP
+  (`rbr-world` `SNOWBANK_RESISTANCE`): a guess near deep snow's, where a leading tyre took
+  0.17-0.18 in 36-38 cm, and 0.05-0.12 in 18-23 (CRREL 95-7, Table 3); NGP
   about 0.28. The six retail snow stages' wheel tracks lie 0.6-9 % on them along the drive line, 25-39 % at 2 m off it.
 - The rolling radius, 3.05/2π of the diameter, against a car: a works Sierra 4x4 did about 135 mph at 7500 rpm in seventh (Motor Sport, May
   1991); on it ours does 134.0, on the free radius 138.0.

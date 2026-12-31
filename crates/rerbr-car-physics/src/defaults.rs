@@ -19,19 +19,21 @@ pub const GRAVITY: f32 = 9.80665;
 pub const FALLBACK_BUMP_STOP_LENGTH: f32 = 0.14;
 pub const FALLBACK_DROOP_STOP_LENGTH: f32 = 0.32;
 /// The handbrake's rear-axle torque over the rear service brakes' at a full pedal on the car's own balance (not a
-/// setup's: the lever has its own cylinder), where the core states none (G): the 8 installed NGP packs set
-/// `MaxHandbrakePressure x HandbrakePercentage_NGP` over the rear's `MaxBrakePressure` at 2.2 to 3.8 (Peugeot 208
-/// Rally4 2.22, Alpine A110 2.35, Porsche 911 SC RS 2.43, Escort Cosworth 2.80, Fiesta Rally2 3.28, quattro A2 3.38,
-/// Lancer Evo II 3.41, C2 S1600 3.79), median 3.0. A rally hydraulic handbrake has its own calipers sized to lock the
-/// rears at speed; the rear service torque alone (1) only just reaches the tyre's grip.
+/// setup's: the lever has its own cylinder), where the core states none. A guess: 8 installed NGP packs run 2.2 to 3.8,
+/// median 3.0; a rally lever (7:1, 17.8 mm cylinder, `apracing-2026-product-catalogue`) pulled at 200-400 N comes to
+/// about 1 to 3.3 on the pedal's own rear calipers, which the DS3 R3T's works (`citroen-racing-2011-ds3-r3t-manual`).
+/// At 1 the rears sit at the tyre's grip and never lock.
 pub const HANDBRAKE_OVER_REAR_SERVICE: f32 = 3.0;
 
 /// A live axle's springs' spacing over its track where the core states none: leaf springs under the axle tubes or coils
-/// beside them stand inside the wheels (guess).
+/// beside them stand inside the wheels. A guess, over the three held: our Escort's 0.62 and Volvo's 0.69, both partly
+/// estimated, and a simulated big saloon's 0.71 (`deleys-parada-1986-rollover-vol2`, table 37).
 pub const SPRING_BASE: f32 = 0.75;
 
-/// Bump-stop rate, N/m along the strut, where the corner gives none. Guess: rally stops are hydraulic, and no force
-/// curve of one is held.
+/// Bump-stop rate, N/m along the strut, where the corner gives none. A guess: a simulated rallycross car's equivalent
+/// stop is 250 kN/m (`kth-2015-rallycross-jump-simulation`, table 11); a VW Rabbit's in a simulation start at 26-53 and
+/// stiffen (`deleys-parada-1986-rollover-vol2`, table 32). Many rally stops are hydraulic, and no force curve of one is
+/// held.
 pub const FALLBACK_BUMP_STOP_RATE: f32 = 80_000.0;
 /// Motion ratio at init where the core gives no derived view, the element taken at the wheel: a setting (see
 /// [`FALLBACK_BUMP_STOP_LENGTH`]).
@@ -48,19 +50,17 @@ pub const FALLBACK_MOTION_RATIO: f32 = 1.0;
 /// sets 1.7-2.3 × gravel in the same catalogues, `tein-gr-n-rally-spring-lineup`, `pamsport-peugeot-sport-76-rally-springs`).
 pub const SPRING_RATE: f32 = 30_000.0;
 pub const SPRING_RATE_TARMAC: f32 = 55_000.0;
-/// Damping, N·s/m at the wheel, one rate each way: secants of a rally damper's low-speed curve, an Öhlins TPX
-/// strut of a Mini WRC on a dyno at 0.094 m/s giving about 4.5/6.7 kN·s/m bump/rebound at the damper
-/// (`kth-2011-wrc-damper-model-ohlins-tpx`; a rallycross dyno-based curve, `kth-2015-rallycross-jump-simulation`,
-/// rebound over bump 1.4-1.6). ζ about 0.8/1.1 at 30 kN/m and 280 kg sprung a corner. Guess (low-medium: one
-/// rally damper measured, read from a figure).
+/// Damping, N·s/m at the wheel, one rate each way. A guess from low-speed secants: an Öhlins TPX strut of a Mini WRC
+/// gives about 4.5/6.7 kN·s/m bump/rebound at 0.094 m/s (`kth-2011-wrc-damper-model-ohlins-tpx`). Rally dampers soften
+/// with speed: an i20 R5's bump goes from about 6 at 0.2 m/s to 3.7 at 0.8 (`feup-2020-citroen-c3-r5-dynamics`), and
+/// Bilstein rates rally dampers near 2.3/5.3 at 0.52. ζ about 0.8/1.1 at 30 kN/m and 280 kg sprung a corner.
 pub const BUMP_DAMPING: f32 = 4_500.0;
 pub const REBOUND_DAMPING: f32 = 6_500.0;
 /// Roll stiffness of an axle's anti-roll bar, N·m/rad, by the variant's surface, where the core states no bar:
 /// the build takes `K_φ / t²` (t the axle's track) as the bar's rate at the wheel pair, about 7.5 kN/m on gravel
-/// and 18 kN/m on tarmac at t 1.5 m. From the Peugeot 208 Rally4's front bars, 8 200-47 000 N·m/rad over its
-/// 15/18/22 mm bars and two positions, and its rear twist beam's 30 600 alone (`peugeot-sport-2021-208-rally4-user-guide`,
-/// bar-to-value mapping inferred from table order); both axles alike when the layout is unknown. Guess (low-medium:
-/// one car's figures, no measured rally roll gradient).
+/// and 18 kN/m on tarmac at t 1.5 m. A guess inside the Peugeot 208 Rally4's front bars, 8 200-47 000 N·m/rad over
+/// three bars and two positions, and its rear beam's 30 600 alone (`peugeot-sport-2021-208-rally4-user-guide`); both
+/// axles alike when the layout is unknown. An i20 R5's base setups fit no front bar on gravel or dry tarmac.
 pub const ANTI_ROLL_STIFFNESS_GRAVEL: f32 = 17_000.0;
 pub const ANTI_ROLL_STIFFNESS_TARMAC: f32 = 40_000.0;
 /// Unsprung mass per corner, kg, where the core gives none: a gravel rally corner's parts, wheel 9 + tyre 13.5 +
@@ -73,15 +73,16 @@ pub const UNSPRUNG_MASS: f32 = 45.0;
 /// guard on a spec's figure.
 pub const MIN_UNSPRUNG_MASS: f32 = 15.0;
 /// The tyre's vertical damping as a fraction of critical against the hub's mass at the tyre's secant stiffness
-/// (`c = 2 ζ sqrt(k_t m_u)`): 0.05, so about 190 N s/m on a Golf corner. A textbook quarter car carries 1447 N s/m on
-/// 120 kN/m and 36 kg (ζ 0.35, `salem-2018-quarter-car`, an example, not a measurement); passenger tyres measure
-/// in the low hundredths. The damping only keeps the hub's contact from ringing on a step. Guess (low).
+/// (`c = 2 ζ sqrt(k_t m_u)`): 0.05, so about 190 N s/m on a Golf corner. It keeps the hub's contact from ringing on a
+/// step. A guess: a road tyre standing on a four-post rig was set at 0.053 (400 N s/m, `reul-2011-diss`, table 9.4),
+/// rolling tyres settle at 0.01-0.02 (`gent-walter-2006`, ch. 9).
 pub const TYRE_DAMPING_RATIO: f32 = 0.05;
 
 /// Steering-arm length, m, of the straight table (no linkage in the core): it turns rack travel into a road-wheel
 /// angle (`angle = rack / arm`). Where the core states `steering.road_wheel_lock_rad` the arm is the rack's travel
-/// at full lock over that lock instead (`build`); this constant only where it does not. 80 mm gives the packs' rack
-/// travel at full lock (about 44 mm) a road-wheel lock of about 32 degrees, as rally cars have. Guess.
+/// at full lock over that lock instead (`build`); this constant only where it does not. A guess, not a real arm's
+/// length: it turns the packs' short rack (about 44 mm at full lock) into a lock of 31.5 degrees, as a Lancer Evo V
+/// has (28-33, `mitsubishi-1998-lancer-evo-iv-v-technical-information`), whose 68 mm of rack makes its arm 0.126.
 pub const STEERING_ARM: f32 = 0.08;
 
 /// Clutch capacity as a multiple of the engine's peak torque, where the core states no `driveline.clutch_capacity`
@@ -99,23 +100,28 @@ pub const CLUTCH_CAPACITY_FACTOR: f32 = 1.6;
 pub const CLUTCH_BITE_START: f32 = 0.55;
 pub const CLUTCH_BITE_END: f32 = 0.85;
 /// What a broken driveshaft leaves turning in the differential, kg m²: the side gear, the inner joint (about 1.5 kg at
-/// 35 mm) and a piece of the shaft. Guess: anything this light against a wheel's 1.5 does the same to the car.
+/// 35 mm) and a piece of the shaft. A guess, under a road car's whole axle shaft at 0.005-0.007
+/// (`nhtsa-docket-2016-awd-component-analysis`): anything this light against a wheel's 1.5 does the same to the car.
 pub const STUB_INERTIA: f32 = 0.002;
-/// The engine dies when the clutch drags it under this share of its idle speed: a four-stroke cannot hold combustion
-/// much below half its idle (a starter turns an engine over at about 150-250 rpm, against idles of 700-1000 rpm), so
-/// a clutch dumped on held or heavy wheels kills it before it reaches a standstill. Guess (low: no measured stall
-/// speed for a rally engine; the car's core has no field for it).
+/// The engine dies when the clutch drags it under this share of its idle speed, so a clutch dumped on held or heavy
+/// wheels kills it before it reaches a standstill. A guess, and a high one: World Rally engines, idling at 1900-2500
+/// rpm, came back from nearly all of some 80 dips to 300-900 rpm and died from about 350 down (WRC telemetry, 10 Hz),
+/// where this gives 360-720 rpm on idles of 900-1800.
 pub const STALL_SPEED_FRACTION: f32 = 0.4;
-/// The wheels turning a dead engine over this share of its idle speed start it (a push start): well over the speeds a
-/// petrol engine fires at (150-250 rpm, [`CRANKING_SPEED`]), and over [`STALL_SPEED_FRACTION`] so it does not die again
-/// at once. NGP's engine gives its torque again over the same half of idle (its `wrapper_stall_speed`). Guess.
+/// The wheels turning a dead engine over this share of its idle speed start it (a push start): over the 290-400 rpm
+/// World Rally engines catch at on the starter (`wrc-2022-rally1-telemetry`), and over [`STALL_SPEED_FRACTION`] so it
+/// does not die again at once. NGP's engine gives its torque again over the same half of idle (its
+/// `wrapper_stall_speed`). A guess.
 pub const PUSH_START_FRACTION: f32 = 0.5;
-/// The starter turns a dead engine over, on the player's ignition, until it reaches this speed, rad/s (250 rpm: D, a
-/// starter spins a petrol engine at 150-250 rpm, turboford.org), and the engine's own idle control takes it from there
-/// (NGP's starter takes the engine toward 80 rad/s, its own idle band: a cross-check only).
+/// The starter turns a dead engine over, on the player's ignition, until it reaches this speed, rad/s, and the
+/// engine's own idle control takes it from there. 250 rpm: the starter turns a warm engine at 200-300 r/min in
+/// Subaru's compression test (`subaru-2002-impreza-sti-service-manual-supplement`), at 250-300 in Volvo's
+/// (`volvo-1986-tp30176-11-specifications-240`); World Rally cars' reach 300-360 (`wrc-2022-rally1-telemetry`).
 pub const CRANKING_SPEED: f32 = 250.0 * std::f32::consts::TAU / 60.0;
-/// The starter's torque as a share of the engine's peak: it has to beat the compression and friction drag at cranking
-/// speed. Guess (no starter figure; the core has none).
+/// The starter's torque over the breakaway torque, as a share of the engine's peak: it has to beat the friction drag
+/// at cranking speed. A guess, and a high one for a turbo engine: a road car's 1.1-1.4 kW starter has the power for
+/// 40-70 N m at the crank at 150-250 rpm (`volvo-1986-tp30176-11-specifications-240`), 0.10-0.17 of a Rally2 engine's
+/// 420 N m. Rally1 engines take 0.2-0.4 s to reach cranking speed (`wrc-2022-rally1-telemetry`), ours under 0.1 s.
 pub const STARTER_TORQUE_FRACTION: f32 = 0.4;
 /// The starter cranks once the ignition has been held longer than this, s, and while the hold is at most
 /// [`STARTER_HOLD_TO`]: NGP's rule, a game rule not a physical one (`rbr_physics::engine_driveline::starter`'s `WINDOW`,
@@ -129,7 +135,9 @@ pub const BREAKAWAY_SPEED: f32 = 5.0;
 /// Downshift blip gain, throttle per rad/s of speed error to the target gear's gearbox speed: the blip
 /// throttle is this times (target - engine speed), clamped. Sized so the loop is stable at the 7 ms step
 /// (the engine's full-throttle acceleration per unit throttle, about 2.2e3 rad/s² on a typical rally
-/// engine, times this gain times 7 ms is about 0.12). Guess; a core field would state the blip strategy.
+/// engine, times this gain times 7 ms is about 0.12). A guess: drivers' blips, the opening over the speed gained, are
+/// 0.002-0.003 in a Ferrari 250 LM (`revs-hd122pw0365`), 0.008-0.012 in a Corvette Grand Sport (`revs-tt103jr6546`)
+/// and 0.011-0.012 in a GT86 (`libxrk-toyota-86-fuji-2025`).
 pub const SHIFT_BLIP_GAIN: f32 = 0.008;
 /// Fallbacks for an engine whose core lacks the figures (an AC or synthetic car; every NGP import gives
 /// them): closed-throttle braking at the rev limit as a share of peak torque (the packs run 0.20-0.30),
@@ -138,8 +146,9 @@ pub const SHIFT_BLIP_GAIN: f32 = 0.008;
 pub const FALLBACK_BRAKE_COEFFICIENT: f32 = 0.25;
 pub const FALLBACK_TORQUE_CUT: f32 = 0.5;
 pub const FALLBACK_INLET_AREA: f32 = 0.0018;
-/// Shift times, s, where the core gives none and states no gearbox kind (the packs give all three). Guess, slower than
-/// a paddle box's 40-110 ms (`notes/vehicle-dynamics-evidence.md`).
+/// Shift times, s, where the core gives none and states no gearbox kind (the packs give all three). A guess, 0.25 s in
+/// all: between a paddle box's 40-110 ms (`notes/vehicle-dynamics-evidence.md`) and an H-pattern by hand, 0.40-0.50 s
+/// in the median ([`shift_phases`]). The split into three is ours.
 pub const SHIFT_LATENCY: f32 = 0.05;
 pub const GEAR_DISENGAGE: f32 = 0.08;
 pub const GEAR_ENGAGE: f32 = 0.12;
@@ -149,9 +158,10 @@ pub const GEAR_ENGAGE: f32 = 0.12;
 /// splits a shift into its phases, so the splits are guesses on whole-shift times): a paddle actuator about 50 ms up
 /// (Geartronics bench up < 50 ms, down < 80 ms, `geartronics-paddleshift-quick-setup`; MoTeC 40-80 ms,
 /// `hpacademy-314-paddle-shift-motec-m1`), 1.5 × down; a sequential lever 0.12 s either way (the drum's 70-80 ms,
-/// `stockhammer-2026-motorcycle-shift-drum-actuation`, plus the hand); an H-pattern 0.40 s (0.25-0.5 s throttle-off to
-/// on, `grassroots-bimmerworld-clutch-shift-time`, forum). No kind: [`SHIFT_LATENCY`], [`GEAR_DISENGAGE`],
-/// [`GEAR_ENGAGE`] both ways. Paddle medium, the others low.
+/// `stockhammer-2026-motorcycle-shift-drum-actuation`, plus the hand); an H-pattern 0.40 s (throttle off to on in
+/// three cars' track logs: 0.40-0.50 s in the median, 0.27-0.39 s in the quicker quarter; `revs-hd122pw0365`,
+/// `revs-tt103jr6546`, `libxrk-toyota-86-fuji-2025`). No kind: [`SHIFT_LATENCY`], [`GEAR_DISENGAGE`], [`GEAR_ENGAGE`]
+/// both ways. Paddle and H-pattern medium, the lever low.
 pub fn shift_phases(kind: Option<GearboxKind>, down: bool) -> [f32; 3] {
     match kind {
         None => [SHIFT_LATENCY, GEAR_DISENGAGE, GEAR_ENGAGE],
@@ -162,7 +172,8 @@ pub fn shift_phases(kind: Option<GearboxKind>, down: bool) -> [f32; 3] {
     }
 }
 /// A gear the lever selects is the driver's own shift, without the phases above, while the clutch carries less than
-/// this share of its capacity, or, coming out, at this throttle or less (`rbr_input::shifter`'s lift). Guesses.
+/// this share of its capacity, or, coming out, at this throttle or less (`rbr_input::shifter`'s lift). Settings of
+/// ours: they tell a driver who declutches or lifts from one who does not.
 pub const HAND_SHIFT_CLUTCH: f32 = 0.5;
 pub const HAND_SHIFT_THROTTLE: f32 = 0.2;
 /// Where the core states no wheel spin inertia (`tyres[a].spin_inertia`): `WHEEL_FORM_FACTOR × m × R² +
@@ -216,8 +227,8 @@ pub const NGP_DOWNFORCE_LEVEL: f32 = 0.5;
 /// the file's or this, the lower; two-wheel-drive files keep theirs (8-10 %, no telemetry of one).
 pub const AWD_LOSS: f32 = 0.17;
 
-/// Tread width, m, where a car's core states no tyre width (the fitted wheel's tread; a rally tyre's
-/// 180-205 mm). Guess.
+/// Tread width, m, where a car's core states no tyre width. A guess: rally tyres have 0.14-0.185 m of tread on gravel
+/// and 0.15-0.21 on tarmac (`dmack-2012-competition-range`); a 205/65 R15 has 0.181 in a 0.204 section.
 pub const TYRE_WIDTH: f32 = 0.20;
 /// How a viscous coupling's torque rises with the speed difference, `T ~ dw^this`, where the core rates it
 /// (`viscous_torque`): the silicone thins as it shears. A BMW 325iX centre coupling on a lathe from 30 to 220 rpm: 0.35
@@ -228,17 +239,21 @@ pub const VISCOUS_RATED_SPEED: f64 = 100.0 * std::f64::consts::TAU / 60.0;
 /// Viscous diff coefficient per unit of (power lock x peak engine torque), s: the coupling torque is
 /// `lock_power x peak_torque x this x (speed difference)`, N·m·s/rad of speed difference. For a core
 /// without `viscous_torque` (a pack states only the lock fraction; NGP scales its viscous lock by the engine's
-/// peak torque). Guess, tuned only as one global figure against the viscous-centre cars' launches.
+/// peak torque). A guess, tuned as one global figure against the viscous-centre cars' launches; a BMW 325iX coupling on
+/// a bench, turned to the wheels, asks for about 1.5-5 (`r3vlimited-2020-bmw-325ix-viscous-coupler-bench`).
 pub const VISCOUS_TIME_S: f32 = 3.0;
 /// The body's collision box (contract item 5; the core states no collision shape, NGP's boxes stay in `ngp.*`),
-/// built from the wheels at init: the box runs this far past the tyres' fore and aft edges (a rally car's
-/// overhangs less the tyre, about 0.4-0.5 m), m. Guess.
+/// built from the wheels at init: the box runs this far past the tyres' fore and aft edges, m. Eight rally hatchbacks'
+/// homologated overhangs (field 209) less a 0.31 m tyre average 0.40, from 0.32 to 0.50, a Peugeot 306's 0.42
+/// (`fia-homologation-a5576-peugeot-306-s16`); saloons have 0.60-0.76. The box's length also sets the side drag.
 pub const BODY_OVERHANG: f32 = 0.40;
 /// The box's floor over the tyres' contact level at init, m: the bumpers' lower edge of a rally car on its springs
 /// (one box has one floor; at the 0.14 m sill height its ends grazed the road at every change of slope on RSF
-/// 504). Guess.
+/// 504). A guess: a small road car's bumper starts at 0.216 (`tti-2011-mash-3-10-w-beam-guardrail`), and the models of
+/// three installed cars have their lowest point at 0.23-0.26.
 pub const BODY_CLEARANCE: f32 = 0.25;
-/// The box's roof over the tyres' contact level at init, m (a rally hatchback's height). Guess.
+/// The box's roof over the tyres' contact level at init, m: rally cars stand 1.32 to 1.48 high, a Polo R WRC 1.356
+/// (`volkswagen-2012-polo-r-wrc-press-kit`), a Golf II 1.405 (`tech-racingcars-golf`), a Clio R3 1.48, a 911 1.32.
 pub const BODY_HEIGHT: f32 = 1.40;
 /// The side drag coefficient over the side (profile) area: a bluff body broadside to the flow. Square-edged
 /// rectangular prisms and plates in cross flow sit at 1.05-1.3 (Hoerner, Fluid-Dynamic Drag, ch. 3, from memory:

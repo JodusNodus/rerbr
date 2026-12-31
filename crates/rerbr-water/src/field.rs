@@ -36,9 +36,9 @@ pub struct Setting {
     pub rain_mm_h: f32,
 }
 
-/// The rain under [`Level::Wet`], mm/h: a guess, moderate to heavy rain (heavy from 7.6, AMS glossary). One value for
-/// every wet stage, so the physics and the viewer agree without the sky's preset (the viewer may draw more or less
-/// rain).
+/// The rain under [`Level::Wet`], mm/h: a guess, moderate to heavy rain (heavy from 7.6, AMS glossary); six rains of
+/// over 1.5 h measured on motorways fell at 1.5-10.2 (`plos-film-2025`, Table 2). One value for every wet stage, so the
+/// physics and the viewer agree without the sky's preset (the viewer may draw more or less rain).
 pub const WET_RAIN_MM_H: f32 = 6.0;
 
 impl Setting {

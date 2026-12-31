@@ -35,21 +35,25 @@ pub const CRUSHED_LAYER: f64 = 0.0275;
 /// The rolling radius a tyre loses with all its air: 0.9 % for 46 % of the pressure, 260 to 140 kPa, a passenger car's
 /// tyre ("The measurement of dynamic radii for passenger car tyre", fig. 3, IOP Conf. Ser. 252, 2017), carried on in a line.
 pub const ROLLING_LOSS: f64 = 0.02;
-/// The crushed layer's stiffness over the tyre's vertical stiffness (G).
+/// The crushed layer's stiffness over the tyre's vertical stiffness. A guess: a rallycross tyre pressed onto its rim
+/// adds 1.5 to 5 times its own over the first 1-2 mm, still rising (`kth-2015-rallycross-tyre-load-deflection`); the
+/// 2 MN/m tyre sets carry by default is 6 to 10 times a road tyre's.
 pub const RIM_OVER_TYRE: f64 = 5.0;
 /// The crushed layer's energy at which the wall is cut, J: DOT 139's least plunger energy, 1950 in lb.
 pub const PINCH_ENERGY: f64 = 220.0;
 /// A pinch just over the limit leaks with this time constant, s, and a large one no faster than [`LEAK_TAU_FAST`]: the
-/// time constant is `SLOW / (1 + GAIN x excess)` for `excess` the ratio over the limit less 1. Guesses: a slit of a few
-/// millimetres loses a tyre in tens of seconds, one of centimetres in a few.
+/// time constant is `SLOW / (1 + GAIN x excess)` for `excess` the ratio over the limit less 1. Guesses: by choked
+/// outflow from a tyre of about 31 l, 20 s is a hole of about 2.7 mm and 4 s one of 6 mm, the size past which Gent &
+/// Walter (ch. 15) call the loss rapid.
 pub const LEAK_TAU_SLOW: f64 = 20.0;
 pub const LEAK_TAU_FAST: f64 = 4.0;
 pub const LEAK_GAIN: f64 = 2.0;
 /// A tyre carried into a stage already low keeps leaking at this time constant, s (the hole is still there).
 pub const CARRIED_TAU: f64 = LEAK_TAU_SLOW;
 /// The rim's sliding friction on a surface by NGP's material class (0 the fallback material, 1 gravel, 2 tarmac, 3 snow,
-/// 4 rock, 5 ice) and, last, grass and other soil under class 5: a metal rim edge on the ground (G: aluminium and steel on
-/// dry asphalt 0.4-0.6, on loose gravel a little less, on snow and ice little; wet surfaces lose [`RIM_WET_LOSS`]).
+/// 4 rock, 5 ice) and, last, grass and other soil under class 5, and the share of it a wet surface takes
+/// ([`RIM_WET_LOSS`]). Guesses, no metal rim is measured: cars on their roof slide at 0.3-0.4 on hard roads, 0.5-0.7
+/// on gravel and 0.5 on dry grass, bare sheet at 0.4 on asphalt and 0.2 on dirt (`warner-1983-sae830612`).
 pub const RIM_FRICTION: [f64; 7] = [0.5, 0.45, 0.55, 0.25, 0.5, 0.08, 0.4];
 pub const RIM_WET_LOSS: f64 = 0.3;
 /// The rim's friction is the Coulomb law smoothed below this slip speed, m/s (the solver's setting).

@@ -20,18 +20,20 @@ use serde::Deserialize;
 /// (`notes/tyre-catalogue.md`, "Tyre temperature"). Off, the temperatures are tracked and reported and the factor is 1.
 pub const GRIP_FROM_TEMPERATURE: bool = true;
 
-/// The share of the abrasion a wet road takes away, at wetness 1: friction lost in a water film wears little (Persson,
-/// arXiv 2503.19494), and about 30 % less tread wear is quoted for wet roads (an excerpt of Tribology International
-/// S0301679X25002476, not read whole; G).
+/// The share of the abrasion a wet road takes away, at wetness 1, a guess: friction lost in a water film wears little
+/// (Persson, arXiv 2503.19494), about 30 % less tread wear is quoted for wet roads (an excerpt of Tribology
+/// International S0301679X25002476), and locked skids wore tyres little wet, to the cords dry (`lambourn-wesley-2010`).
 const WET_WEAR_RELIEF: f64 = 0.3;
 
-/// The abrasion a tread over its window's top gains per kelvin: about 2 % per °C of rubber temperature is quoted (an
-/// excerpt of the same paper, not read whole; G). Counted from the window's top because the types' coefficients hold
-/// inside it; the paper also quotes studies with the least wear at a middle temperature.
+/// The abrasion a tread over its window's top gains per kelvin. A guess: two road treads on a test trailer gain 1.5 and
+/// 2.4 % of their wear at 75-80 °C per kelvin, from 50 to 80 °C (Gent & Walter, Fig. 13.45); no rally compound is
+/// measured. Counted from the window's top because the types' coefficients hold inside it.
 const HOT_WEAR: f64 = 0.02;
 
-/// The grip a tread worn out has lost of a new one's ([`wear_grip`]), a guess (G): no source gives a rally tyre's grip
-/// against its wear. A tenth, as the square, so one stage's wear (about 14 %) costs 0.2 %, a loop of three 1.8 %.
+/// The grip a tread worn out has lost of a new one's ([`wear_grip`]), a guess: a racing compound is down 2 % at 0.4
+/// worn, 9 at 0.8 and 20 worn out (`west-e-thesis-2020`, Fig. 3.15), a bald road tyre 9-15 % on gravel
+/// (`proctor-parker-2019-satc`) and nothing on dry asphalt before the cords (`lambourn-wesley-2010`). A tenth, as the
+/// square: one stage's wear (about 14 %) costs 0.2 %, a loop of three 1.8 %.
 const WEAR_GRIP_LOSS: f64 = 0.10;
 
 /// The grip factor of a tread worn by `worn` (0 new to 1): 1 new, falling as the square of the wear (the blocks' edges
@@ -41,8 +43,8 @@ pub fn wear_grip(worn: f64) -> f64 {
     1.0 - WEAR_GRIP_LOSS * worn * worn
 }
 
-/// The air's temperature where a stage gives none ([`Params::on_stage`]), K (a guess, as the brakes' 20 °C: a mild stage
-/// day).
+/// The air's temperature where a stage gives none ([`Params::on_stage`]), K. A setting of ours: a mild stage day, the
+/// brakes' 20 °C.
 pub const AMBIENT: f64 = 293.15;
 /// The road's temperature over the air's where a stage gives none, K: West & Limebeer's 35 °C track in 25 °C air (VSD 2022, Table 2).
 pub const ROAD_OVER_AIR: f64 = 10.0;
@@ -58,10 +60,11 @@ const RUBBER_DENSITY: f64 = 1052.0;
 const TREAD_SPECIFIC_HEAT: f64 = 2400.0;
 const CARCASS_SPECIFIC_HEAT: f64 = 1600.0;
 /// The share of the tread band's area the grooves take, from the tread rule of the FIA 2006 (17 % at least): the
-/// rubber is the rest.
+/// rubber is the rest. Makers' own treads have more: 31 % on tarmac (`pirelli-citroen-racing-trophy-2011`), 39 % by
+/// volume on gravel (`ep4605249b1-michelin-rally-block`).
 const GROOVE_SHARE: f64 = 0.17;
-/// The skin's thickness, m: the depth heat reaches in a corner's time, sqrt(α t) with α = k/(ρ c) = 1e-7 m²/s and
-/// t about 2.5 s (a guess: 0.5 mm is also the experimental tyre's layer).
+/// The skin's thickness, m. A setting of ours, the size of the model's top node: the depth heat reaches in a corner's
+/// time, sqrt(α t) with α = k/(ρ c) = 1e-7 m²/s and t about 2.5 s; 1 to 10 s give 0.3 to 1 mm.
 const SKIN: f64 = 0.0005;
 /// The areal densities of a tyre's tread band and sidewall, kg/m²: 20.2 and 5.9 (Gent & Walter, ch. 10, a car tyre's bands), for the carcass's mass: band and sidewalls less the tread rubber.
 const BAND_DENSITY: f64 = 20.2;
@@ -90,10 +93,10 @@ const RIM_SHARE: f64 = 0.4;
 /// air's convection (spray and the water film). Set to match the rolling tread's cooling to the sidewall's of Ejsmont
 /// et al. 2015, a proxy (`notes/tyre-catalogue.md`).
 const WET_COOLING: f64 = 0.8;
-/// The tread rubber's loss tangent, tan δ, at its working temperature: tread compounds are specified by it at 60 °C, the
-/// rolling-resistance indicator; 0.06-0.15 for low-rolling-resistance passenger treads, 0.23-0.29 "moderate" (US
-/// 12,371,552 B2, 2025; US 5,239,009; US 8,071,668: 0.063-0.102); a grip compound sits at the moderate band or above, 0.25
-/// its middle (G inside a D band).
+/// The tread rubber's loss tangent, tan δ, at its working temperature. A guess, no rally compound is measured: at
+/// 60 °C, the rolling-resistance indicator, passenger treads have 0.06-0.15 for low resistance and 0.23-0.29
+/// "moderate" (US 12,371,552 B2, 2025; US 5,239,009; US 8,071,668: 0.063-0.102); three road treads strained by 1-10 %
+/// at 20 °C have 0.24-0.34 (`tolpekina-persson-2019-three-tread-compounds`, Fig. 6).
 const TREAD_TAN_DELTA: f64 = 0.25;
 
 /// The share of a tread block's elastic energy the rubber keeps as heat over one load and release (the rest is given

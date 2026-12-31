@@ -79,7 +79,8 @@ impl Soil {
     }
 }
 
-/// The braking slip the berm starts to grow from (a guess: near lock, where the tread stops rolling over the material).
+/// The braking slip the berm starts to grow from. A guess: near lock, where the tread stops rolling over the material.
+/// Rally cars' braking on gravel is level from 32 % of slip to at least 65 % (`notes/tyre-evidence.md`), so no earlier.
 pub const BERM_FROM: f64 = 0.8;
 
 /// The free rolling peak friction at each load over the reference load's: lateral and longitudinal.

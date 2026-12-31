@@ -37,10 +37,11 @@ pub const PCFY3: f64 = 0.69715;
 
 /// MF 6.1 example, the rolling resistance against pressure, `(p / p0)^QSY8` (Continental's the same, TNO's -0.409).
 pub const QSY8: f64 = -0.4;
-/// The rolling resistance coefficient of a tyre with no air (G): cars coasting in drive on one flat front tyre slow at
+/// The rolling resistance coefficient of an airless tyre, a guess: cars coasting in drive on a flat front tyre slow at
 /// 0.03-0.07 g and on a flat rear one at 0.02-0.04 g, on whole tyres at 0.024-0.048 g (Robinette & Fay and White et al.,
 /// quoted in SAE 2017-01-1427; Cliff & Bowler 0.05-0.07 g, front): about 0.015 g more on the 30 % of the weight a front wheel
-/// carries. Blowout models take 12 to 30 times the whole tyre's (0.1-0.3), over those coasts.
+/// carries. Blowout models take 12 to 30 times the whole tyre's (0.1-0.3), over those coasts; an older table has 0.017
+/// (`warner-1983-sae830612`).
 pub const FLAT_ROLLING: f64 = 0.06;
 
 /// The standard atmosphere, kPa, by definition: a tyre's stated pressure is over it.
@@ -87,9 +88,9 @@ fn cy_shape(dpi: f64, load_share: f64) -> f64 {
     (1.0 + PPY1 * dpi) * libm::sin(PKY4 * libm::atan(load / (PKY2 * (1.0 + PPY2 * dpi))))
 }
 
-/// The range of `dpi` the factors are held to (G): the sets are fitted within a few tenths of nominal and their
-/// quadratic terms leave sense well past it, so ±0.5 (110-330 kPa on the tarmac type, 80-240 on the hard gravel
-/// type).
+/// The range of `dpi` the factors are held to, a guess: their set holds from 200 to 400 kPa at 260 nominal, -0.23 to
+/// 0.54 (`mf61-example`), and its quadratic terms leave sense well past it. ±0.5 is 110-330 kPa on the 220 kPa types;
+/// rally tyres run from 1.5 bar cold to 2.6 hot, -0.32 to 0.18, so the soft side is carried on below the fit.
 pub const DPI_LIMIT: f64 = 0.5;
 
 /// The zero-pressure share of the vertical stiffness: the carcass alone. MF 6.1's linear term `1 + PFZ1 dpi` is the

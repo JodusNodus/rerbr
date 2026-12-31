@@ -415,8 +415,9 @@ pub struct Blow {
 
 /// The level from which our car's engine can die of a hit: the lighter levels' strength only makes it take more.
 const ENGINE_FROM_LEVEL: i32 = 2;
-/// The shift actuator's threshold on our car, for the game's 3000: it sits with the gearbox, behind the radiator and the
-/// engine, about 0.35 m of crush from the bumper on a 1250 kg car (G).
+/// The shift actuator's threshold on our car, for the game's 3000: it sits with the gearbox, behind the radiator and
+/// the engine, 0.32 m of crush on a 1250 kg car (its factor 0.89). A guess: pole tests meet a road car's engine at 0.19
+/// to 0.3 m (`brown-1995-festiva-rigid-pole-tests`, `4n6xprt-narrow-object-frontal-impact-equations`).
 const ACTUATOR_THRESHOLD: f32 = 7500.0;
 
 /// A step's `blows` on our car (`notes/physical-damage.md` "Crush"), by the game's part tables but not its sums: a part

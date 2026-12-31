@@ -169,7 +169,7 @@ missing from the core (tyre section, §5 of physical-car decisions) and is not n
 - Rally damper practice, qualitative only from public pages: monotube dampers with wide adjustment (bump/rebound,
   low/high speed stages on multi-way units), long travel and hydraulic bump-stop behaviour are product features,
   but no public dyno curves or travel/spring numbers were fetchable (manufacturer pages are JS catalogues without
-  data). Our quantitative rally damper data remains the 42 NGP packs' bilinear values in the core.
+  data). Beside the 42 NGP packs' bilinear values, two rally dampers' dyno figures are held (`defaults::BUMP_DAMPING`).
   [reiger-technology-page]
 
 Parameters vs core: has spring rate + free length, helper span/rate, bump/droop lengths, one effective bump rate

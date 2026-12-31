@@ -330,9 +330,10 @@ fn surface_read(tag: u32) -> SurfaceRead {
 
 /// `Snowwall` and `Snowwall_Bottom`, the snow ploughed off the road and its foot.
 const SNOWBANKS: [u32; 2] = [62, 88];
-/// What a snowbank costs a rolling wheel over road snow's coefficient, per newton of load: a leading tyre in 37.5 cm of snow
-/// 0.174, 0.05-0.08 in 18-22 cm (CRREL Report 95-7, Table 3; density 0.22). The bank's depth under the mesh is unknown, so
-/// near the deep one's (G). NGP's own value there is 12 to 31 times its road snow's.
+/// What a snowbank costs a rolling wheel over road snow's coefficient, per newton of load. A guess near deep snow's: a
+/// leading tyre under 7 kN took 0.17-0.18 in 36-38 cm of undisturbed snow and 0.05-0.12 in 18-23 cm
+/// (`richmond-1995-crrel-95-7`, Table 3). Ploughed snow is denser, a rally car's wheel load smaller, and the bank's
+/// depth under the mesh unknown. NGP's own value there is 12 to 31 times its road snow's.
 const SNOWBANK_RESISTANCE: f32 = 0.15;
 
 /// A ground hit's wetness and soil depth: the blend of its two tags' table entries by the hit's weight, as the probe

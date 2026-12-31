@@ -1257,7 +1257,7 @@ Fixes, each with its tests:
 - The engine is `realistic` in the live and headless physical car (`Profile::PHYSICAL`, `BuildOptions::default()`; user
   decision), `curve` stays in the closeness tests unless `--ct-engine realistic`. It does not fire under
   `ecu::FIRE_RPM` (150 rpm), so a dead engine needs a starter: `defaults::CRANKING_SPEED` 250 rpm and
-  `STARTER_TORQUE_FRACTION` 0.4 of peak torque (the speed from a starter's 150-250 rpm, the torque a guess), on the
+  `STARTER_TORQUE_FRACTION` 0.4 of peak torque (the speed from makers' 200-300 rpm, the torque a guess), on the
   player's ignition ("Crashes and the outside assistance", Starter). The stall rule, the aids and the starter are the driveline's and are tested on
   both models (`tests/stall.rs`, `tests/aids.rs`, `tests/engine_response.rs` run each under `curve` and `realistic`).
   Turbo cars show boost on the dash and in the sound (`Physical::state`;
@@ -1289,7 +1289,7 @@ Open for the user:
 - `realistic` on the turbo Fiesta Rally2 revs up in 0.40 s from idle (turbo, no boost at idle; NGP and `curve` 0.20 s)
   and hangs 3.00 s on a lift (anti-lag by the class rule, lower friction; NGP 1.44 s). The NA C2 matches NGP. This is the
   engine model's, left as is.
-- The guesses: `STALL_SPEED_FRACTION` 0.4, `CRANKING_SPEED`, `STARTER_TORQUE_FRACTION`, the aids' constants (`aids.rs`).
+- The guesses: `STALL_SPEED_FRACTION` 0.4, `STARTER_TORQUE_FRACTION`, the aids' constants (`aids.rs`).
 The clutch input is the game's action as for NGP: unbound it rests at 0 (up), an axis that rests pressed is the player's
 `invert axes = clutch`.
 
@@ -1320,9 +1320,10 @@ The clutch input is the game's action as for NGP: unbound it rests at 0 (up), an
   stands 0.23-0.26 m over the ground (Fiesta 0.24, C2 0.26, Alpine 0.23) and it is 3.5-4.0 m long and 1.72 m wide against
   wheelbases of 2.3-2.5 m and tracks of 1.54-1.60 m (the tyres' outer edges at 1.8 m): its ends reach 0.6-0.7 m past the
   axles. `CarPhysics::body_hull` gives the vertices (body frame); `BodyRead.shape` is their bounding box (the broad
-  phase). The aero keeps the guessed box's length and height. A car with no model mesh keeps the box:
+  phase). The aero keeps the box's length and height. A car with no model mesh keeps the box:
   `BODY_OVERHANG` 0.40 m, `BODY_CLEARANCE` 0.25 m, `BODY_HEIGHT` 1.40 m over the contact level at init (`defaults.rs`,
-  guesses). NGP's own boxes are in `ngp.*` and not read. With the floor at the 0.14 m sill height, the box's front and
+  the clearance a guess). NGP's own boxes are in `ngp.*` and not read.
+  With the floor at the 0.14 m sill height, the box's front and
   rear bottom edges grazed the road at slope changes on RSF 504 (8888 of 25917 steps, then the car got stuck). One box
   has one floor, so the floor sat at the bumpers' height; the hull has the body's own underside.
 - World geometry, read only. The ground comes from `CollisionView::ground_triangles`: `seg_test` over the
@@ -1627,7 +1628,7 @@ The clutch input is the game's action as for NGP: unbound it rests at 0 (up), an
   starter takes it (`rbr_physics::engine_driveline::starter`, `WINDOW`): it cranks once the ignition has been held more
   than 0.5 s and at most 2.5 s from the ignition last clear (`defaults::STARTER_HOLD_FROM/TO`; a longer hold must be let
   go and pressed again), with no gear or clutch gate. The starter turns the dead engine at 0.4 of peak torque (G) to
-  250 rpm (D, 150-250 rpm, turboford), where it fires and the engine model's own idle takes over (`DriveState::step`).
+  250 rpm (D, makers' 200-300 rpm), where it fires and the engine model's own idle takes over (`DriveState::step`).
   A running engine is untouched (NGP fades its starter out over the top quarter of its idle band; ours lets go at the
   catch). No automatic restart any more: before, a stalled engine free of the wheels (neutral, clutch pressed, the aid's
   open clutch) restarted at once, which NGP does not do (its engine stalled in gear with the clutch in stays dead until

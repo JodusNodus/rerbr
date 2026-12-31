@@ -32,10 +32,11 @@ What the user has asked for again and again. Where no other rule decides, these 
   opt-out lists, no numbers for one stage in the code.
 - **Real, or called a guess.** Physical's numbers, the looks and the sounds follow data. Where there is none, say it is a
   guess in the code and in the note.
-- **Review the docs on every physics change.** Every agent changing physics must check the player guides, engineering
-  reference, decision register and affected area notes against the change, including changes to data and defaults.
-  Update affected pages in the same batch. Report what you checked and changed, or why the docs still hold.
-  See [Physics changes](docs/development.md#physics-changes) for the checks.
+- **Physics goes from guess to fact.** Every agent changing Physical, its data and defaults too, works through
+  [Working on the physics](docs/development.md#working-on-the-physics): start from a known miss or a guess, look in our
+  sources first, say what should move, fix the cause, and compare with the real thing. Review the player guides, the
+  engineering reference, the decision register and the area's notes in the same batch, and report what changed or why they
+  still hold.
 - **A test names the fault it catches.** Write one for behaviour that can break unseen. None that repeats a constant,
   a default or the code's own formula.
 - **Ready to try.** For anything seen, heard or driven, end with what to start and where to look.
@@ -86,7 +87,7 @@ rerbr-tracks → `publish.py` in rerbr-content → published. Publishing is alwa
 | Water on the roads (ours): the water map, its build, what the physics and the renderer take from it | `notes/water.md` |
 | Tyre evidence Physical cites (WRC telemetry, loose-v1, ice, rolling resistance) | `notes/tyre-evidence.md` |
 | Tyre grip against reality (ours): every tyre on every ground, its published range and our place in it, gaps | `notes/tyre-realism.md` |
-| The data hunt of 2026-12 (research): where Physical agrees with it, what it changed, what is open for the owner, what is still missing, where each source went | `notes/data-hunt.md` |
+| The data hunt of 2026-12 (research): where Physical agrees with it, what it changed, what is open for the owner, the values evidence puts elsewhere, what is still missing, where each source went | `notes/data-hunt.md` |
 | Tyre catalogue (ours, design): shared tyre types sized by the car's tyre; the brush's response to size, the size law, the kind mapping | `notes/tyre-catalogue.md` |
 | Car model (ours, design): one car description for NGP, our models, AC-style and future physics | `notes/car-model.md` |
 | ReRBR's own cars and stages as versioned packs (ours): the manifest, installing, making one; the publishing plan | `docs/packs.md`; `notes/sources.md` |
@@ -97,7 +98,7 @@ rerbr-tracks → `publish.py` in rerbr-content → published. Publishing is alwa
 | Physical car damage reviewed (research): measured crashes, kerbs and rocks against real-world evidence, ranked improvements | `notes/physical-damage-review.md` |
 | Physical car setups (ours, design): what each setup key does in a real car and in ours, the gaps ranked | `notes/physical-setup.md` |
 | Physical car against reality (ours, the overview): where the locked outcomes stand beside real tyres and engines, per subsystem the mechanism, the real-world data and its kind, deliberate choices, gaps | `notes/physical-realism.md` |
-| What each number of Physical rests on: a source, a fit, the owner's decision or a guess (generated from the comments beside them) | `notes/physics-numbers.md` |
+| What each number of Physical rests on: a source, a fit, the owner's decision or a guess (generated from the comments beside them); the guesses ranked by what they do in a drive (`data/physics-guesses.csv`): where to look for facts next | `notes/physics-numbers.md` |
 | Physical car validation (ours): experiments against textbook mechanics (statics, ride modes, handling, tyre, braking), results and findings | `notes/physical-car-validation.md` |
 | A real GT86's track logs replayed on the physical car (ours): yaw from the recorded steering, tyre temperatures, what the car lacks | `notes/gt86-replay.md` |
 | Vehicle dynamics references for the physical car (research): suspension, steering and body; driveline, brakes and aero; sources in `~/rerbr-dev/references/sources` (one library, tyre and engine sources too) | `notes/vehicle-dynamics-suspension.md`, `notes/vehicle-dynamics-driveline.md` |
@@ -153,7 +154,7 @@ rerbr-tracks → `publish.py` in rerbr-content → published. Publishing is alwa
 | `docs/` | The development guide, the install guide, the physics map, packs, a car's folder, the reference shots |
 | `original/` | Original binaries and game data (gitignored, `SHA256SUMS` only) |
 | `data/` | Test data hashes and file lists, generator inputs |
-| `scripts/` | `rust-check.sh`, `guide-check.sh` (this guide's rules over the added lines), `daily-check.sh` (main's daily checks), `gate.sh` (the checks' car on Playground), `checks-car.sh` (fetches that car), `same-drive.sh` (its drives recorded on one system and replayed on another), `ngp-playground-check.sh` (the NGP Golf on Playground), `compat-check.sh` (Rust tests with installed data), `test.sh` (a crate's tests, binaries side by side), `heavy.sh` (the machine-wide queue), `dev-env.sh` (the `dev.env` folders), `render-shots.py` (reference shots, `data/shots.json`), `weather-sheet.py` (local weather reference), `grade-chart.py` (the `viewer --chart` ColorChecker read against its own colours), `bench.py` (worst-case frame rate), `make-hrtf.py` (the headphone mode's filters), `school-sweep.sh` (every lesson headless), `stage-sweep.sh` (every RSF stage headless), generators of Rust tables, NGP tools |
+| `scripts/` | `rust-check.sh`, `guide-check.sh` (this guide's rules over the added lines), `daily-check.sh` (main's daily checks), `gate.sh` (the checks' car on Playground), `gt86-check.sh` (a real car's track drives on the physical car), `checks-car.sh` (fetches that car), `same-drive.sh` (its drives recorded on one system and replayed on another), `ngp-playground-check.sh` (the NGP Golf on Playground), `compat-check.sh` (Rust tests with installed data), `test.sh` (a crate's tests, binaries side by side), `heavy.sh` (the machine-wide queue), `dev-env.sh` (the `dev.env` folders), `render-shots.py` (reference shots, `data/shots.json`), `weather-sheet.py` (local weather reference), `grade-chart.py` (the `viewer --chart` ColorChecker read against its own colours), `bench.py` (worst-case frame rate), `make-hrtf.py` (the headphone mode's filters), `school-sweep.sh` (every lesson headless), `stage-sweep.sh` (every RSF stage headless), generators of Rust tables, NGP tools |
 
 Treat `original/`, `build/` and the recordings as local data. Do not commit their contents.
 
@@ -181,7 +182,7 @@ Look here before writing one; extend it when it nearly fits.
 
 - NGP 7's port is frozen at tag `ngp-frozen`. The current NGP regression uses fixed Playground recordings
   through `./dev ngp-gate`. The original comparison tools are archived at `dfa33a13b`.
-  Physical is checked by `scripts/gate.sh`, `rerbr-car-tests` and its autopilot traces.
+  Physical is checked by its locked outcomes, `scripts/gate.sh`, `./dev gt86`, `rerbr-car-tests` and its autopilot traces.
 - Presentation (rendering, sound, HUD, launcher) never changes the physics: it reads the physics' state after a step
   through `rbr_physics::step::read` (plain values; the memory image is being retired, `notes/status.md` decisions), or copies
   a payload at an existing host sink, without writing to it.

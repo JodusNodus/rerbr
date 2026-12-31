@@ -121,7 +121,7 @@ The list stays worth reading by three rules:
   show what a change does elsewhere; that they hold says nothing of how real they are, and the report counts them apart.
 - A range changes only with its source. `--since` scores both versions by today's ranges and names those that changed.
 - An investigation ends with a row or two here, and its script goes in the same change. A script stays only while its
-  question is open, or when it replays real telemetry, which no row can (by hand, before a release).
+  question is open, or when it replays real telemetry, which no row can: `./dev gt86` does, in the daily check.
 
 ### The retired scorecards' ranges
 

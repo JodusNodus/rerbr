@@ -13,11 +13,13 @@ use std::f64::consts::PI;
 
 /// The calibration's step, s (NGP's).
 pub const DT: f64 = 1.0 / 720.0;
-/// A throttle per cylinder of unknown size is at least 45 mm (guess).
+/// A throttle per cylinder of unknown size is at least 45 mm (guess: homologated ones run 43 mm on the 2.0 Clio
+/// Williams and Mégane and 45 to 47.5 on the 1.6 Saxo, `fia-homologation-a5433-renault-clio-16s-williams`,
+/// `fia-homologation-a5564-citroen-saxo-vts`).
 const PER_CYLINDER_BORE: f64 = 0.045;
-/// The boost target's assumptions: η_ig 0.38, η_v 0.95 (η_ig 0.38 a textbook example; guess), and the bound in a
-/// class without a boost rule, which no installed car reaches (guess; at 2.5 it held the Group N, R4, Rally3 and
-/// Rally4 cars' boost and their K went over the fuel–air cycle's).
+/// The boost target's assumptions (guesses): η_ig 0.38, where road engines measure 0.32 to 0.39 and the fuel–air cycle
+/// gives 0.38 to 0.42, η_v 0.95, and the bound in a class without a boost rule, over the installed cars' most, 3.27
+/// (at 2.5 it held the Group N, R4, Rally3 and Rally4 cars' boost and their K went over the fuel–air cycle's).
 const PI_ETA_IG: f64 = 0.38;
 const PI_CAP: f64 = 3.5;
 /// The restrictor's flow margin (inferred: the boost target stays just under the restrictor's choke).
@@ -36,7 +38,8 @@ const ON_BOOST: f64 = 0.98;
 /// K's grid between the knots, rpm (inferred: the turbo's boost rises faster between knots than K could follow
 /// linearly from the knots alone).
 const GRID: f64 = 250.0;
-/// The implied η_ig·η_v's plausible band (guess).
+/// A setting of ours: an implied η_ig·η_v outside this band is flagged in the report. Measured road engines give 0.27
+/// to 0.39, tuned ones more.
 const ETA_BAND: (f64, f64) = (0.30, 0.55);
 /// A turbo's friction scale at most: the engine of [`crate::friction`]'s source itself (Sandoval & Heywood, SAE
 /// 2003-01-0725). NGP's braking (BrakeCoefficient·MaxTorque) grows with the boosted torque, friction does not: every

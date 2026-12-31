@@ -6,7 +6,8 @@ The car uses published numbers, independent measurements and estimates. The logs
 own project scores its models. Method, results and what they mean: notes/gt86-replay.md.
 
     cargo build --release -p rerbr-car-physics --example replay
-    python3 harness/gt86_replay.py                          # calibrated GT86, needs numpy and duckdb
+    ./dev gt86                                              # the held-out days beside the scores kept in data/gt86-replay.csv
+    python3 harness/gt86_replay.py                          # calibrated GT86, needs harness/requirements.txt
     scripts/heavy.sh python3 harness/gt86_replay.py --compare  # compare with the earlier bushing trial on held-out days
     python3 harness/gt86_replay.py --set grip=0.9 --set mass=1400
     python3 harness/gt86_replay.py --sweep                  # each unknown to both ends of its range
@@ -27,6 +28,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parent.parent
 REPLAY = ROOT / "target/release/examples/replay"
 LOGS = Path.home() / "rerbr-dev/references/datasets/m3rlin45-gt86-track-logs-2025-26"
+SCORES = ROOT / "data/gt86-replay.csv"
 G = 9.80665
 
 # Grades as in the cars' sources.md: M measured on this car, S published for the model, D derived, G guess. The second
@@ -462,6 +464,8 @@ def main():
     a.add_argument("--sweep", action="store_true")
     a.add_argument("--compare", action="store_true", help="compare the calibrated car with the original front bushing trial")
     a.add_argument("--bushing-trial", action="store_true", help="compare rigid and compliant front mounts on the same turns")
+    a.add_argument("--check", action="store_true", help="fail when the held-out days are worse than the kept scores")
+    a.add_argument("--write", action="store_true", help="with --check: keep the new scores")
     a.add_argument("--spec", action="store_true", help="print the car and stop")
     o = a.parse_args()
     changes = {k: float(v) for k, v in (x.split("=") for x in o.set)}
@@ -474,6 +478,8 @@ def main():
         return print(json.dumps(car(params, bushings=o.bushing_trial), indent=1))
     logs = sessions(o.logs, o.first, o.last, o.least_grip)[:: o.every]
     calibrate_gyro(logs)
+    if o.check:
+        return check(logs, o.write)
     if o.compare:
         return compare(logs)
     if o.bushing_trial:
@@ -593,6 +599,31 @@ def compare_results(logs, names, results):
             print(f"{kind:25s} " + " ".join(f"{e[kind]:8.2f}" for e in samples))
         print("Speed RMS error (m/s)   " + "  ".join(f"{x:.3f}" for x in speeds))
         print("Spins / speed losses    " + "  ".join(f"{a}/{b}" for a, b in losses))
+
+
+def check(logs, write):
+    """Hold the calibrated car on the held-out days to the scores kept with the code."""
+    logs = [s for s in logs if s["id"][:10] in VALIDATION]
+    out = run(logs, {})
+    now = {f"yaw error, {k}, %": round(e, 2) for k, (e, _) in score(logs, [p["yaw_rate"] for p in out]).items()}
+    now |= dict(zip(("spins", "speed losses"), stops(out)))
+    kept = {name: float(value) for name, value in list(csv.reader(SCORES.open(newline="")))[1:]} if SCORES.exists() else {}
+    for name, value in now.items():
+        print(f"{name:32s} {kept.get(name, math.nan):8g} -> {value:g}")
+    # A tenth of a point is under every difference between cars that the note draws a conclusion from.
+    worse = [name for name, slack in (("yaw error, all but slides, %", .1), ("yaw error, all, %", .1), ("spins", 0), ("speed losses", 0))
+             if name in kept and now[name] > kept[name] + slack]
+    if write:
+        with SCORES.open("w", newline="") as stream:
+            csv.writer(stream, lineterminator="\n").writerows([("score", "value"), *now.items()])
+        print(f"wrote {SCORES.relative_to(ROOT)}")
+    elif worse:
+        raise SystemExit(f"gt86: FAIL, further from the real car: {'; '.join(worse)}. Find out why; when it is taken on purpose, the "
+                         "owner decides, and ./dev gt86 --write keeps the new scores with the change")
+    elif now != kept:
+        print("gt86: PASS, but the scores moved: ./dev gt86 --write keeps them with the change that moved them")
+    else:
+        print("gt86: PASS")
 
 
 def bushing_trial(logs, changes):

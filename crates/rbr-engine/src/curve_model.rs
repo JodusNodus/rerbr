@@ -18,7 +18,8 @@ use crate::{Inputs, Model, Params};
 const IDLE_GAIN: f32 = 2.0;
 /// The idle hold's most torque, as a share of peak torque (guess).
 const IDLE_MAX_FRACTION: f32 = 0.35;
-/// The throttle under which the idle hold acts (guess).
+/// The throttle under which the idle hold acts (guess: ECUs call the pedal closed under 0.5 to 1 %, Link and MoTeC,
+/// older road systems under 5 to 10 %, msextra.com).
 const IDLE_PEDAL: f32 = 0.05;
 /// Friction fades in over this speed, rad/s, as in `realistic` (inferred: no stiction at rest).
 const FRICTION_FADE: f32 = 5.0;

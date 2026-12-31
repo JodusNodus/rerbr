@@ -43,30 +43,40 @@ impl Settings {
     }
 }
 
-/// The least time between two gear requests of the automatic gears, s: a shift takes up to about 0.3 s in the slowest
-/// gearbox (`defaults::shift_phases`), and the dwell keeps the next decision for after the drive is back. Guess.
+/// The least time between two gear requests of the automatic gears, s: a shift takes up to 0.40 s in the slowest
+/// gearbox (`defaults::shift_phases`), and the dwell keeps the next decision for after the drive is back. A guess:
+/// World Rally crews leave 0.3-0.4 s between two downshifts at the quickest, 0.8-1.1 s in the median
+/// (`wrc-2022-rally1-telemetry`).
 pub const REQUEST_DWELL: f32 = 0.5;
-/// The speed under which the car counts as standing, m/s: the automatic gears take first from neutral there. A
-/// walking pace, so a car rolling back or creeping is not "moving off" yet. Guess.
+/// The speed under which the car counts as standing, m/s: the automatic gears take first from neutral there. A setting
+/// of ours, a third of a walking pace: neutral in a car that rolls faster is the player's.
 pub const STANDSTILL: f32 = 0.5;
 /// How fast the clutch may take up, per second, as a share of its capacity: the foot's release, so a spike in the
-/// target (a blipped throttle) does not snap the drive in. A full release in 0.2 s. Guess (the clutch opens at once:
-/// a foot is quicker pressing than releasing).
+/// target (a blipped throttle) does not snap the drive in. The clutch opens at once, a simplification. A full release
+/// in 0.2 s is a guess between two race cars' pedals after an upshift: 0.05 s (`revs-hd122pw0365`) and 0.3-0.4 s
+/// (`revs-tt103jr6546`), the force from 90 to 10 %.
 pub const TAKE_UP_RATE: f32 = 5.0;
 /// The share of the engine speed the gearbox input must reach for the aid to lock the clutch, `[from, to]` of the
-/// crank's: slip under 30 % starts the take-up, under 5 % locks it. Guess.
+/// crank's: slip under 30 % starts the take-up, under 5 % locks it. A setting of ours.
 const LOCK_SLIP: [f32; 2] = [0.7, 0.95];
 /// The gearbox input speeds, as shares of idle, between which the lock fades in: under the first the wheels cannot
-/// hold the engine over idle, so the clutch stays open; from the second they can. Guess.
+/// hold the engine over idle, so the clutch stays open; from the second they can. A guess round other games' clutch
+/// helps: NGP's fades in over 0.85-0.95 of idle, rFactor 2's works a little under idle (`rf2-engine-ini`).
 const LOCK_INPUT: [f32; 2] = [0.7, 1.0];
 /// An engine this close to its rev limit (as a share of it) is shifted up whatever the gear's race shift point is: a
-/// model whose speed stops short of the point (a limiter that cuts before it) would sit in the gear. Guess.
+/// model whose speed stops short of the point (a limiter that cuts before it) would sit in the gear. A guess: a
+/// limiter starts to cut about 200 rpm under its limit, 0.973 of 7500 (`hpa-084-limiter`), and World Rally crews shift
+/// at 0.89-0.93 of their top engine speed, one time in ten over 0.96-0.98 (`wrc-2022-rally1-telemetry`).
 const UPSHIFT_AT_LIMIT: f32 = 0.97;
 /// A downshift waits for the engine to fall under this share of the speed of peak torque (and never under 1.3 idle):
-/// well under the peak the engine pulls poorly and the next gear down is wanted. Guess.
+/// well under the peak the engine pulls poorly and the next gear down is wanted. A guess, and a low one beside rally
+/// crews: the Polo R WRCs, whose torque peaks at 5000 rpm, change down at 4600 in the median, 0.92 of it, and one time
+/// in ten under 3200 (`wrc-2016-telemetry`).
 const DOWNSHIFT_OF_PEAK: f32 = 0.6;
 /// A downshift point is held under this share of the speed the engine lands at after the upshift out of the gear
-/// below, so the pair cannot hunt (the lower gear's shift point is above where a downshift would land). Guess.
+/// below, so the pair cannot hunt (the lower gear's shift point is above where a downshift would land). A guess: World
+/// Rally crews change down at 0.72-0.86 of that speed in the median, and out of third to fifth on the throttle at
+/// 0.92-0.99 of it (WRC telemetry of 2016, 2022 and 2023).
 const DOWNSHIFT_OF_LANDING: f32 = 0.9;
 
 /// The aids' state over one car.

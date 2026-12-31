@@ -20,10 +20,11 @@ pub const STEERING_ROD_SHORTENING: f64 = 0.015;
 /// The largest tilt of a wobbling axle, rad, at a hub damage of one half or more (the game's: `rbr-physics`
 /// `wheel::axes`, `WOBBLE_TILT`: `0.07 x clamp(2 x damage, -1, 1)`).
 pub const WOBBLE_TILT: f32 = 0.07;
-/// How far a bent control arm leaves the lower ball joint from its place at full damage, m, back and inboard (G: a wheel
-/// arch's clearance is about 0.15 m, and an arm bent that far has broken).
+/// How far a bent control arm leaves the lower ball joint from its place at full damage, m, back and inboard. A guess:
+/// the wheel still turns, and behind a front tyre are 0.05 to 0.13 m to the arch (photos of seven rally cars).
 pub const CONTROL_ARM_BEND: [f64; 2] = [0.06, 0.02];
-/// How far the wheel of a broken control arm folds, rad: its front out, and its top in (G).
+/// How far the wheel of a broken control arm folds, rad: its front out, and its top in. A guess: 0.25 rad puts the
+/// front edge of a 0.3 m wheel some 7 cm out and its rear edge as far in.
 pub const FOLD: [f64; 2] = [0.25, 0.2];
 /// The torque a gearbox holds a gear against when it is whole, N·m (the game's gear band, `+-10000` by the constructor's
 /// default, which the gearbox's factor scales: `rbr-physics` `engine_driveline::drive_worker::gear_band_guard`).

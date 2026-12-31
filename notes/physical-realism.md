@@ -165,6 +165,18 @@ A reading outside its range is bold.
 | the Golf rolling from 60 km/h on tarmac; gravel; snow: resistance over its weight | 0.0102; 0.0182; 0.0148 | 0.007 to 0.0135; 0.015 to 0.025; 0.01 to 0.03 | proxy: road cars on Swedish roads: VTI 748A; CRREL TR-10-11 on rally gravel; VTI 971A and CRREL 95-7 on packed snow, where the range is ours |
 <!-- outcomes:end -->
 
+## Misses no row holds
+
+What the replays of real drives show and a locked outcome cannot. The GT86 is a road car on track tyres, on dry tarmac.
+
+| What | Ours | The real car | What is known of the cause |
+| --- | --- | --- | --- |
+| Yaw rate from the driver's steering, held-out days | 15.46 % off outside slides, 46.58 % in them (`data/gt86-replay.csv`) | 0 | Boosted trees on the same inputs leave 10.8 %, so at most about a third of it can be won ([gt86-replay.md](gt86-replay.md#what-10--would-take)) |
+| Rear side force over load, coasting at 4-9° | 0.13 more, 0.16 on the power | 1.26 at 7-9° | The front carries more of the load transfer and a light tyre gains grip; that explains a part, and the rear suspension is guessed ([held on the real motion](gt86-replay.md#held-on-the-real-motion)) |
+| Slowing after a lift in 3rd and 4th, 58-145 km/h | 18 % less | | Half of it also in neutral: gearbox oil, bearings and brake pads, which the car has none of ([engine-model.md](engine-model.md)) |
+| Tread surface's temperature after five minutes | 35 °C | 72-76 °C | The road takes the skin's heat too easily; nothing reads the skin, and the trial paths cost yaw ([tyre heat](gt86-replay.md#tyre-heat)) |
+| Extra steering at 0.6 g | 3.5° of wheel on rigid mounts | 7.2° | Bushes give; two other cars disagree on how much, so it stays [experimental](gt86-replay.md#two-revs-cars-does-the-steering-give) |
+
 ## Evidence by subsystem
 
 | Subsystem | State | Main evidence | Largest open item |
@@ -178,7 +190,7 @@ A reading outside its range is bold.
 | Tyre heat | Stage tread 62-75 °C in the maker's 50-90 °C window; a real GT86's warm-up on tarmac within 6 K ([gt86-replay.md](gt86-replay.md)) | Pirelli windows, West & Limebeer, Ejsmont; 27 logged drives | Heat split between rubber and gravel unmeasured; the skin 40 K too cold (nothing reads it) |
 | Rolling resistance | Coast 0.0094 tarmac, 0.0176 gravel, both in band | CRREL coast-down, Bosch, HDM-4 | No speed term on loose ground; snow value a guess |
 | Statics, ride, load transfer | Within 0.03-3.6 % of theory | Gillespie, Milliken | Tested on one car (the Golf) |
-| Handling | Understeer gradient 1.02 against 0.51 deg/g from the bicycle model; [GT86 held-out days](gt86-replay.md#calibrated-track-car) at recorded speed and steering, 15.46% yaw error outside slides and 21.71% overall | ISO 4138 and 7401 forms; 4,128 logged turns | Unexplained remainder after corrections is 5.6 %; GT86 slides remain poorly predicted, steering losses uncertain |
+| Handling | Understeer gradient 1.02 against 0.51 deg/g from the bicycle model; [GT86 held-out days](gt86-replay.md#calibrated-track-car) at recorded speed and steering, yaw errors [above](#misses-no-row-holds) | ISO 4138 and 7401 forms; 4,128 logged turns | Unexplained remainder after corrections is 5.6 %; GT86 slides remain poorly predicted, steering losses uncertain |
 | Brakes | Torque from the spec; disc heat and pad fade modelled | Maker catalogues and pad charts | Pad curve past 800 °C; brake variant on mixed stages |
 | Driveline | Diffs by kind, clutch, phased shifts | Maker data, bench papers | Active centre capacity, viscous curve at speed |
 | Engine | [Rows above](#against-the-real-thing), four made engines | Road-engine benches (proxy) | Part-load torque high against road engines |
@@ -309,7 +321,8 @@ Checks: stage tread on RSF 504 62-75 °C, inside the window. Wet cooling of the 
 Holding 1.2 g for ten minutes gives 112 °C, which no stage does and no measurement covers.
 
 **Wear:** worn volume is 0.6e-10 m³/J times friction work (Archard's form after Schallamach and Grosch), 0.9e-10 on the
-soft and wet types (guessed), 30 % less on a wet road and 2 % more per °C of tread over the window (search excerpts' figures).
+soft and wet types (guessed), 30 % less on a wet road (a search excerpt's figure) and 2 % more per °C of tread over the
+window (guessed; two road treads gain 1.5 and 2.4 %).
 The coefficient is set so the owner's gravel drives in 4WD cars wear Hankook's 13-14 % per WRC gravel stage. Grip falls by a tenth of the square of the
 share worn (guessed): 0.2 % after such a stage, 2 % after three. Wear carries between a championship's stages until a service.
 

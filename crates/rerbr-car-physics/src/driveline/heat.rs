@@ -23,16 +23,20 @@ pub struct Params {
 }
 
 // ---- The thermostat
-/// The thermostat begins to open, K: 88 °C, of makers' ratings of 82, 88 and 92 (autopartspro.co.uk). The warm start's
-/// temperature.
+/// The thermostat begins to open, K: 88 °C, beside Renault's 89 (`renault-1996-nt2613a-megane-scenic-mr312`) and the
+/// Volvo 240's 87 or 92 (`volvo-1986-tp30425-4-specifications-240`). Rally cars' open at 78 (C3 Rally2), 83 (306 Group
+/// N) and 85 (Fabia R5 evo). The warm start's temperature.
 pub const T_OPEN: f32 = 361.15;
-/// The thermostat is fully open, K: 101 °C, 13 K over the rating where makers state 12 to 15 (autopartspro.co.uk).
+/// The thermostat is fully open, K: 101 °C, as the 306 Group N's (`peugeot-sport-306-grn-manual`) and Renault's
+/// (`renault-1996-nt2613a-megane-scenic-mr312`). The Impreza STI's is at 91, the C3 Rally2's at 87.
 pub const T_FULL: f32 = 374.15;
-/// The cooling fan comes on over 5 K from this (G: the radiator fan's switch sits just under the thermostat's full
-/// opening on road cars, 3 K under here), K.
+/// The cooling fan comes on over 5 K from this, K: 98 to 103 °C. A guess: makers start theirs from 9 K under the
+/// thermostat's full opening (306 Group N, two steps at 92 and 97 °C) to 2 K over it (C3 Rally2, 89 °C), with 2 to 10 K
+/// between their steps.
 const T_FAN: f32 = T_FULL - 3.0;
 const FAN_BAND: f32 = 5.0;
-/// The fan's air through the core, m/s (G: 2500 m3/h through a 0.3 m2 core is 2.3 m/s; a rally car's fan is bigger).
+/// The fan's air through the core, m/s. A guess: 2500 m3/h through a 0.3 m2 core is 2.3 m/s, and the 1.0 to 1.2 kW of
+/// electric fan per m2 of core on the Impreza STI, the 306 Group N and the Saxo rallycross are good for about 2 to 4.
 const FAN_SPEED: f32 = 3.0;
 
 // ---- Heat in
@@ -41,49 +45,64 @@ const FAN_SPEED: f32 = 3.0;
 /// flow whole, at every load: at low load the share is higher and the fuel less (the heat to the coolant is 2-3 times
 /// the brake power at road loads, Heywood), so the idle is under-heated if anything.
 pub const HEAT_SHARE: f32 = 0.27;
-/// The oil's share of that heat (G: piston cooling and the bearings' film carry a tenth of what the engine gives up;
-/// race engines' oil coolers take 5-10 % of the fuel's power).
+/// The oil's share of that heat, from piston cooling and the bearings' film. A guess: the Lancer Evo V's oil cooler
+/// takes 5.1 kW on 206 kW, 3 % of this heat at full load; the whole friction of a naturally aspirated engine at rated
+/// speed would be about a quarter of it.
 const OIL_SHARE: f32 = 0.10;
 /// A fuel-cut engine drags the car and heats itself: this share of the braking power it absorbs warms the coolant and
-/// oil (G: the rest leaves with the air it pumps).
+/// oil, the rest leaves with the air it pumps. A guess: on road engines with the fuel cut, friction is 0.3 to 0.5 of
+/// the closed pedal's drag at 2000 rpm and about 0.6 from 4000 (`engine-model.md`, "Against measured engines").
 const MOTORED_SHARE: f32 = 0.5;
-/// The brake efficiency a model with no fuel flow is taken to have (D: [Heywood] 34-38 % at full load; 0.30 on a
-/// restricted rally engine, G), to get the fuel's power from the engine's.
+/// The brake efficiency a model with no fuel flow is taken to have, to get the fuel's power from the engine's. A guess
+/// for a rich, restricted rally engine: a 1.6 L road turbo has 34 % at middle load and 32 % near full
+/// (`epa-ford-2016`).
 pub const BRAKE_EFFICIENCY: f32 = 0.30;
 
 // ---- Masses and sizes, per kW of peak power
-/// The engine metal that follows the coolant's temperature, J/K per kW (G: 0.25 kg of block and head per kW, half of
-/// it wet, at 0.8 kJ/kgK for aluminium and iron: a 200 kW engine's 100 kg).
+/// The engine metal that follows the coolant's temperature, J/K per kW. A guess: 0.5 kg of engine per kW, half of it
+/// wet, at 0.8 kJ/kgK for aluminium and iron, so 100 kg at 200 kW; the FIA's least for a rallycross engine is 82 kg.
 const METAL_HEAT_CAPACITY: f32 = 200.0;
-/// The coolant, kg per kW (G: 6 L for 200 kW).
+/// The coolant, kg per kW: 5.6 L at 200 kW, as the Lancer Evo V's 6 L on 206 kW
+/// (`mitsubishi-1998-lancer-evo-iv-v-technical-information`). The Fabia R5 evo has 4.5 L, the i20 R5 6, the Impreza STI
+/// 7.7; naturally aspirated cars up to twice as much per kW.
 const COOLANT_MASS: f32 = 0.03;
 /// The coolant's specific heat, J/kgK (textbook: a 50/50 mix of glycol and water).
 const COOLANT_CP: f32 = 3400.0;
-/// The oil, kg per kW (G: 5 kg for 200 kW).
+/// The oil, kg per kW: 5.9 L at 200 kW, as the 205 T16's 6.5 L on 221 kW (`pts-1984-205-t16-technical`) and the i20
+/// R5's 6.5 L (`scribd-hyundai-i20-r5-user-manual`). The C3 Rally2 has 4.5 L, the Fabia R5 evo 4.8.
 const OIL_MASS: f32 = 0.025;
 /// The oil's specific heat, J/kgK (textbook: engine oil at 100 °C).
 const OIL_CP: f32 = 2000.0;
-/// The sump, filter and bearing metal that follow the oil, J/K per kW (G).
+/// The sump, filter, crank and bearing metal that follow the oil, J/K per kW. A guess: a 13 kg crank, the FIA's least
+/// in rallycross, is about 30 by itself.
 const OIL_METAL_HEAT_CAPACITY: f32 = 100.0;
-/// The radiator core's face, m2 per kW (G: 0.4 m2 at 200 kW, a large rally core).
+/// The radiator core's face, m2 per kW. A guess: 0.4 m2 at 200 kW, a large rally core. The Impreza STI has 1.0e-3 (0.23
+/// m2 on 227 kW), the 306 Group N 1.65e-3 (0.23 m2, 43 mm thick, on 140 kW). With the NTU it sets the water's
+/// temperature.
 const RADIATOR_FACE: f32 = 2.0e-3;
-/// The core's NTU at [`DESIGN_FACE_SPEED`] (G: compact crossflow cores run 0.5-1.5, [Kays and London]).
+/// The core's NTU at [`DESIGN_FACE_SPEED`], m/s, which is only where it is stated. A guess: compact crossflow cores run
+/// 0.5 to 1.5 [Kays and London], a rally core (306 Group N, 43 mm thick) over a road one (Impreza STI, 16 mm).
 const DESIGN_NTU: f32 = 0.75;
 const DESIGN_FACE_SPEED: f32 = 10.0;
 /// The core's conductance follows the air's flow to this power (textbook: the air side's film coefficient over Re^0.6
 /// on a compact core), so NTU goes with the flow to the -0.4.
 const UA_FLOW_EXPONENT: f32 = 0.6;
-/// The ram air at the core is this share of the car's speed (G: a ducted grille takes 0.2-0.5 of it).
+/// The ram air at the core is this share of the car's speed. A guess: a formula for road cars of the 1970s gives 0.21
+/// to 0.23 (`jpl-1979-aerodynamic-resistance-reduction-ev`), a rally car's ducted intake takes more.
 const RAM_RATIO: f32 = 0.3;
-/// The engine's outside, W/K per kW: natural and bay convection from 0.006 m2 per kW at 20 W/m2K (G, textbook
-/// convection coefficients); what a stopped water pump leaves of the radiator's rejection.
+/// The engine's outside, W/K per kW: natural and bay convection. A guess: 0.006 m2 per kW at 20 W/m2K. It is what a
+/// stopped water pump or an empty radiator leaves of the rejection.
 const BODY_CONDUCTANCE: f32 = 0.12;
-/// The oil to the coolant through the oil-water exchanger, W/K per kW (G: a 150 W/K plate cooler at 250 kW).
+/// The oil to the coolant through the oil-water exchanger, W/K per kW. A guess: a 150 W/K plate cooler at 250 kW,
+/// beside an oil-to-air cooler. A car with the exchanger alone (C3 Rally2) needs 1.5 to 3 here for its maker's 105 to
+/// 125 °C.
 const OIL_COOLANT_CONDUCTANCE: f32 = 0.6;
-/// The oil cooler to the air at the design face speed, W/K per kW (G: 10 kW at 40-50 K on 200 kW is 250 W/K).
+/// The oil cooler to the air at the design face speed, W/K per kW. A guess: it holds the oil within a few kelvin of the
+/// water, where makers state 105 to 125 °C (C3 Rally2) and 125 (Fabia R5 evo) over water at 95. The Lancer Evo V's
+/// cooler, 5.1 kW on 206 kW, is 0.25 at 100 K between oil and air and 0.4 at 60.
 const OIL_COOLER_CONDUCTANCE: f32 = 1.0;
-/// The oil cooler's thermostat opens over this band, K (G: race oil circuits open the cooler from 85 °C, fully at 100 °C,
-/// so the oil is not overcooled at light load).
+/// The oil cooler's thermostat opens over this band, K. A guess: from 85 °C, fully at 100 °C, so the oil is not
+/// overcooled at light load; 90 to 135 °C is normal in the Fabia R5 evo.
 const OIL_OPEN: f32 = 358.15;
 const OIL_FULL: f32 = 373.15;
 /// The air's density, kg/m³, and specific heat, J/kgK (textbook: dry air at 20 °C).
@@ -91,13 +110,15 @@ const AIR_DENSITY: f32 = 1.2;
 const AIR_CP: f32 = 1005.0;
 
 // ---- Losses
-/// The coolant system's cap, Pa over the air (a guess among caps of 1.0 to 1.4 bar).
+/// The coolant system's cap, Pa over the air. A guess among caps of 0.65 (Volvo 240) to 1.6 bar (205 T16): the Lancer
+/// Evo V's opens at 1.1, the 306 Group N holds 1.4. [`T_BOIL`] is the boiling point at this pressure.
 const CAP_PRESSURE: f32 = 1.1e5;
-/// A radiator hole at the full damage word's area, m2 (G: a 6 mm by 5 mm split).
+/// A radiator hole at the full damage word's area, m2. A guess: a 6 mm by 5 mm split, which at the cap's pressure
+/// empties a 200 kW car's 6 kg in under half a minute.
 const RADIATOR_HOLE: f32 = 3.0e-5;
 /// The radiator's damage word under which the core is bent, not split, and loses rejection only (the NTU's); over it the
-/// tubes split and the hole's share grows from 0 here to 1 at the word's 1 (G, the product's call: fins and tubes
-/// bent by a moderate hit run hot and hold, as NGP's word does; a split core leaks).
+/// tubes split and the hole's share grows from 0 here to 1 at the word's 1. A setting of ours, as the word has no real
+/// unit: fins and tubes bent by a moderate hit run hot and hold, a split core leaks.
 pub const RADIATOR_SPLIT: f32 = 0.3;
 /// The coolant's density, kg/m3 (textbook: a 50/50 mix of glycol and water).
 const COOLANT_DENSITY: f32 = 1070.0;
@@ -105,42 +126,50 @@ const COOLANT_DENSITY: f32 = 1070.0;
 const DISCHARGE: f32 = 0.6;
 /// The coolant's boiling point at the cap's pressure, K (textbook: a 50/50 mix at 2.1 bar absolute, 129 °C).
 pub const T_BOIL: f32 = 402.15;
-/// What a kilogram of coolant takes to boil off, J/kg (G: water's 2.26 MJ/kg, a little under for the glycol).
+/// What a kilogram of coolant takes to boil off, J/kg. A guess: water's 2.26 MJ/kg, a little under for the glycol and
+/// the liquid thrown out with the steam.
 const BOIL_HEAT: f32 = 2.1e6;
 /// The coolant level (a share of the full charge) above which the radiator is full, and under which the pump takes air
-/// and the block is dry (G: the expansion tank holds the top 15 %; the heads are dry at a third).
+/// and the block is dry. Guesses: the expansion tank holds the top 15 % (the Impreza STI's reservoir is 6 % of its
+/// coolant); the heads are dry at a third.
 const LEVEL_FULL: f32 = 0.85;
 const LEVEL_DRY: f32 = 0.35;
-/// The oil's hole at the damage word's lost pressure of 1, kg/s (a 2.5 mm hole at 4 bar: 0.6 x 4.9e-6 m2 x 30 m/s x
-/// 850 kg/m3 = 0.075 kg/s, D by the orifice equation; the hole's size is G).
+/// The oil's hole at the damage word's lost pressure of 1, kg/s: 0.6 x 4.9e-6 m2 x 30 m/s x 850 kg/m3 by the orifice
+/// equation, a 2.5 mm hole at 4 bar. The hole's size is a guess; the leak cannot pass what the pump moves, 0.09 kg/s at
+/// 600 rpm and 0.9 at 6000 on the Impreza STI.
 const OIL_LEAK: f32 = 0.075;
 
 // ---- Consequences
-/// The ECU derates over this coolant temperature, K (G: race ECUs retard and cut from 110 °C), to the loss
-/// [`DERATE_LOSS`] of the indicated torque at [`T_FAIL`].
+/// The ECU derates over this coolant temperature, K, to the loss [`DERATE_LOSS`] of the indicated torque at [`T_FAIL`].
+/// Guesses: the i20 R5's cuts the anti-lag over 107 °C and falls to its road mode over 115, and 110 is the top of the
+/// Fabia R5 evo's normal range; how much torque goes is ours.
 const T_DERATE: f32 = 383.15;
 const DERATE_LOSS: f32 = 0.6;
-/// The block's limit, K (G: aluminium heads warp and the head gasket lets go at 130-150 °C; 150 °C), and the oil's, K
-/// (G: oils coke and shear down from 150 °C steadily, 180 °C bulk is beyond any race oil).
+/// The block's limit, K, and the oil's, K. Guesses: aluminium heads warp and the head gasket lets go at 130 to 150 °C,
+/// and oils coke and shear down from 150 °C. The Fabia R5 evo's manual calls 125 °C water and 150 °C oil extreme.
 pub const T_FAIL: f32 = 423.15;
 pub const T_OIL_FAIL: f32 = 453.15;
 /// The oil supply (the lower of the damage word's pressure and the sump's level) at which bearings begin to starve and
-/// at which they run dry (G: a wet sump's pickup uncovers at 30-40 % of its charge).
+/// at which they run dry. Guesses: a wet sump's pickup uncovers at 30 to 40 % of its charge; makers' lowest pressures
+/// under load are 0.3 to 0.75 of the normal (Fabia R5 evo, i20 R5), warning lamps at 0.04 to 0.12 (Impreza STI, C2).
 const SUPPLY_OK: f32 = 0.5;
 const SUPPLY_DRY: f32 = 0.15;
-/// A dry crank's friction as a share of the peak torque, and how long it runs dry before the bearings go, s (G: a
-/// spun bearing seizes in under a minute under load).
+/// A dry crank's friction as a share of the peak torque, and how long it runs dry before the bearings go, s. Guesses: a
+/// spun bearing seizes in about a minute under load; the Fabia R5 evo's manual allows 2 s under 1.5 bar at 3500 rpm.
 pub const DRY_FRICTION: f32 = 0.15;
 const DRY_SECONDS: f32 = 60.0;
 
 // ---- The oil pressure gauge: a gear pump feeding bearings through a relief valve
-/// The pressure the pump makes against the bearings per rad/s of the crank at [`OIL_REFERENCE`], bar: 1.5 per 1000 rpm
-/// (G: a rule of thumb gives 1 to 1.5 bar at a hot idle and 10 psi per 1000 rpm on the way up).
+/// The pressure the pump makes against the bearings per rad/s of the crank at [`OIL_REFERENCE`], bar: 1.5 per 1000 rpm,
+/// as the C2 Challenge's 3 bar at 2000 rpm and 90 °C (`citroen-sport-c2-challenge-rallycross`). Renault's F engine has
+/// 1.2, the 106 Group A 2.4.
 const PUMP_PRESSURE: f32 = 1.5 * 60.0 / (1000.0 * std::f32::consts::TAU);
-/// The relief valve's pressure, bar: a hot engine reaches it a little over 3000 rpm (G).
+/// The relief valve's pressure at the gauge, bar: a hot engine reaches it a little over 3000 rpm. A guess among hot
+/// engines at speed: 4.0 (C2 Challenge), 4.5 (205 T16), 5.0 (i20 R5) and 5.5 (306 Group N).
 const RELIEF_PRESSURE: f32 = 4.7;
-/// The oil's temperature the pump's pressure is given at, K (95 °C), and the kelvins that thin or thicken it e-fold
-/// (G).
+/// The oil's temperature the pump's pressure is given at, K (95 °C), and the kelvins that thin or thicken it e-fold.
+/// Guesses: makers state theirs at 80 to 90 °C; a 10W-40's viscosity takes 34 K at 80 °C and 45 at 120, and the
+/// pressure follows it more slowly.
 const OIL_REFERENCE: f32 = 368.15;
 const OIL_THINNING: f32 = 50.0;
 
