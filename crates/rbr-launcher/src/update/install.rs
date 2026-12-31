@@ -1,6 +1,10 @@
-//! The update's install, on Windows: the release's zip, checked against its `update.txt` (its first line our signature
-//! of the rest, as the pack list's), takes the place of the files the launcher runs from. All of it is unpacked before
-//! a file is touched. Windows lets a running program's file be renamed, but not written over or removed: the old files
+//! The update's install: the release's file for this system, checked against its `update.txt` (its first line our
+//! signature of the rest, as the pack list's), takes the place of the one that runs.
+//!
+//! On Linux that is the AppImage: one file, renamed over the old one. The old one runs on until it is closed.
+//!
+//! On Windows the zip's files take the place of the files the launcher runs from. All of it is unpacked before a file
+//! is touched. Windows lets a running program's file be renamed, but not written over or removed: the old files
 //! move to `.update/old` beside the programs and go at the next start ([`finish`]). A swap that fails, or that was cut
 //! short, puts them back.
 
@@ -24,6 +28,8 @@ type Fail = String;
 const LIST: &str = "update.txt";
 /// The update's folder in the programs' folder: the download, and the files on their way in and out.
 const DIR: &str = ".update";
+/// The download's folder beside the AppImage, whose folder is the player's own (Downloads, say).
+const APPIMAGE_DIR: &str = ".rerbr-update";
 const NEW: &str = "new";
 const OLD: &str = "old";
 /// The launcher's file.
@@ -37,56 +43,124 @@ pub struct Package {
     sha256: String,
 }
 
-impl Package {
-    /// One for `--screenshot`.
-    pub fn example() -> Package {
-        Package { url: String::new(), size: 165_499_149, sha256: String::new() }
+/// What an update replaces.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Place {
+    /// The files of the programs' folder, on Windows.
+    Folder(PathBuf),
+    /// The AppImage's file, on Linux.
+    AppImage(PathBuf),
+}
+
+impl Place {
+    /// The running launcher's, when it is one of our packages (`scripts/package.sh` sets `RERBR_PACKAGE`) and can be
+    /// written to.
+    pub fn find() -> Option<Place> {
+        option_env!("RERBR_PACKAGE")?;
+        let program = std::env::current_exe().ok()?;
+        if cfg!(windows) {
+            let folder = program.parent()?;
+            // Explorer runs a program in a zip from a copy of it alone.
+            let unpacked = folder.join("viewer.exe").is_file();
+            (unpacked && writable(&folder.join(DIR))).then(|| Place::Folder(folder.to_path_buf()))
+        } else if cfg!(target_os = "linux") {
+            let var = |name| std::env::var_os(name).map(PathBuf::from);
+            let file = appimage(&program, var("APPIMAGE")?, &var("APPDIR")?)?;
+            writable(&file.with_file_name(APPIMAGE_DIR)).then_some(Place::AppImage(file))
+        } else {
+            None
+        }
+    }
+
+    /// Its package's name in the release's list.
+    fn key(&self) -> String {
+        match self {
+            Place::Folder(_) => "windows".into(),
+            Place::AppImage(_) => format!("linux-{}", std::env::consts::ARCH),
+        }
     }
 }
 
-/// The folder whose files an update replaces: the running launcher's, when it is one of our packages for Windows
-/// (`scripts/package.sh` sets `RERBR_PACKAGE`), is unpacked (Explorer runs a program in a zip from a copy of it alone)
-/// and can be written to.
-pub fn folder() -> Option<PathBuf> {
-    if !cfg!(windows) || option_env!("RERBR_PACKAGE").is_none() {
-        return None;
-    }
-    let folder = std::env::current_exe().ok()?.parent()?.to_path_buf();
-    let dir = folder.join(DIR);
-    let writable = folder.join("viewer.exe").is_file() && fs::create_dir_all(&dir).is_ok();
+/// An update for `--screenshot`.
+pub fn example() -> (Place, Package) {
+    (Place::Folder(PathBuf::new()), Package { url: String::new(), size: 165_499_149, sha256: String::new() })
+}
+
+/// The AppImage `file`, mounted or extracted at `dir`, when `program` is in it: a program started from another AppImage
+/// (a terminal, say) has that one's variables.
+fn appimage(program: &Path, file: PathBuf, dir: &Path) -> Option<PathBuf> {
+    (program.starts_with(dir.canonicalize().ok()?) && file.is_file()).then_some(file)
+}
+
+/// Whether the update's folder `dir` can be made.
+fn writable(dir: &Path) -> bool {
+    let made = fs::create_dir_all(dir).is_ok();
     // Only when it is empty.
-    let _ = fs::remove_dir(&dir);
-    writable.then_some(folder)
+    let _ = fs::remove_dir(dir);
+    made
 }
 
-/// The package of `release` for this system.
-pub fn package(release: &Release) -> Result<Package, Fail> {
+/// The package of `release` for `place`.
+pub fn package(release: &Release, place: &Place) -> Result<Package, Fail> {
     let url = release.asset(LIST).ok_or_else(|| format!("{} has no {LIST}", release.tag))?;
     let text = crate::gvrc::agent().get(url).call().and_then(|mut r| r.body_mut().read_to_string());
-    parse(release, &text.map_err(|e| format!("{LIST}: {e}"))?, KEYS)
+    parse(release, &place.key(), &text.map_err(|e| format!("{LIST}: {e}"))?, KEYS)
 }
 
-/// The package of `release` that its list `text` names, signed by one of `keys`.
-fn parse(release: &Release, text: &str, keys: &[[u8; 32]]) -> Result<Package, Fail> {
+/// The package `key` of `release` that its list `text` names, signed by one of `keys`.
+fn parse(release: &Release, key: &str, text: &str, keys: &[[u8; 32]]) -> Result<Package, Fail> {
     let list = signed_json(LIST, text, keys)?;
     // Another release's list is signed too.
     if list["version"].as_str() != release.tag.strip_prefix('v') {
         return Err(format!("{LIST} is not {}'s", release.tag));
     }
-    let file = &list["windows"];
+    let file = &list[key];
     let url = file["name"].as_str().and_then(|name| release.asset(name));
     let package = |url: &str| Some(Package { url: url.to_owned(), size: file["size"].as_u64()?, sha256: hash(file)? });
     url.and_then(package).ok_or_else(|| format!("{LIST} names no file of {}", release.tag))
 }
 
-/// Downloads `package` and puts its files in the place of `folder`'s: the launcher to start in this one's place.
-pub fn install(folder: &Path, package: &Package, report: Report<'_>, cancel: &AtomicBool) -> Result<PathBuf, Fail> {
+/// Downloads `package` and puts it in `place`: the launcher to start in this one's place.
+pub fn install(place: &Place, package: &Package, report: Report<'_>, cancel: &AtomicBool) -> Result<PathBuf, Fail> {
+    match place {
+        Place::Folder(folder) => install_zip(folder, package, report, cancel),
+        Place::AppImage(file) => install_appimage(file, package, report, cancel),
+    }
+}
+
+/// Puts the AppImage `package` in the place of `file`, whose name stays: the player's shortcuts have it.
+fn install_appimage(file: &Path, package: &Package, report: Report<'_>, cancel: &AtomicBool) -> Result<PathBuf, Fail> {
+    let dir = file.with_file_name(APPIMAGE_DIR);
+    clear(&dir, &package.sha256)?;
+    let new = download(&dir, &package.url, package.size, &package.sha256, report, cancel)?;
+    // It may be run by whom the old one may.
+    let permissions = fs::metadata(file).map_err(with_path(file))?.permissions();
+    fs::set_permissions(&new, permissions).map_err(with_path(&new))?;
+    // On the disk before the old file goes.
+    File::open(&new).and_then(|f| f.sync_all()).map_err(with_path(&new))?;
+    fs::rename(&new, file).map_err(with_path(file))?;
+    let _ = fs::remove_dir(&dir);
+    Ok(file.to_path_buf())
+}
+
+/// Puts the files of the zip `package` in the place of `folder`'s.
+fn install_zip(folder: &Path, package: &Package, report: Report<'_>, cancel: &AtomicBool) -> Result<PathBuf, Fail> {
     let dir = folder.join(DIR);
     clear(&dir, &package.sha256)?;
     let zip = download(&dir, &package.url, package.size, &package.sha256, report, cancel)?;
     let files = unpack(&zip, &dir.join(NEW), report, cancel)?;
     swap(folder, files)?;
     Ok(folder.join(LAUNCHER))
+}
+
+/// Starts the installed `launcher` with this one's arguments.
+pub fn restart(launcher: &Path) -> Result<(), String> {
+    // An AppImage started with this flag, for want of FUSE, is not told of it, and the new one needs it too.
+    let dir = std::env::var_os("APPDIR").map(PathBuf::from);
+    let name = dir.as_deref().and_then(Path::file_name).map(|name| name.to_string_lossy());
+    let extracted = name.is_some_and(|name| name.starts_with("appimage_extracted_"));
+    // The runtime reads the first flag only.
+    crate::data_folder::start(launcher, extracted.then_some("--appimage-extract-and-run"))
 }
 
 /// Removes what earlier tries left in the update's folder `dir`, but for the download of the package `sha256`.
@@ -265,12 +339,12 @@ mod tests {
         texts.iter().map(|(name, text)| (name.to_string(), text.to_string())).collect()
     }
 
-    /// The package of the zip `path`, already downloaded into `folder`.
-    fn downloaded(folder: &Path, path: &Path) -> Package {
+    /// The package of the file `path`, already downloaded into the update's folder `dir`.
+    fn downloaded(dir: &Path, path: &Path) -> Package {
         let bytes = fs::read(path).unwrap();
         let sha256 = format!("{:x}", Sha256::digest(&bytes));
-        fs::create_dir_all(folder.join(DIR)).unwrap();
-        fs::copy(path, folder.join(DIR).join(format!("{sha256}.zip"))).unwrap();
+        fs::create_dir_all(dir).unwrap();
+        fs::copy(path, dir.join(format!("{sha256}.zip"))).unwrap();
         Package { url: "http://127.0.0.1:9/none".into(), size: bytes.len() as u64, sha256 }
     }
 
@@ -291,8 +365,12 @@ mod tests {
         let assets = vec![("a.zip".to_owned(), "https://x/a.zip".to_owned())];
         let release = Release { tag: "v0.2.0".into(), notes: String::new(), assets };
         let package = Package { url: "https://x/a.zip".into(), size: 5, sha256: sha256.clone() };
-        assert_eq!(parse(&release, &list("0.2.0", "a.zip"), &[key]), Ok(package));
-        let why = |text: &str, key| parse(&release, text, &[key]).unwrap_err();
+        assert_eq!(parse(&release, "windows", &list("0.2.0", "a.zip"), &[key]), Ok(package));
+        // Signed for Windows alone, as the releases before Linux's updates.
+        assert!(parse(&release, "linux-x86_64", &list("0.2.0", "a.zip"), &[key])
+            .unwrap_err()
+            .contains("names no file"));
+        let why = |text: &str, key| parse(&release, "windows", text, &[key]).unwrap_err();
         assert!(why(&list("0.2.0", "a.zip"), [0; 32]).contains("wrong signature"));
         assert!(why(&list("0.2.0", "a.zip").replace("0.2.0", "0.3.0"), key).contains("wrong signature"));
         assert!(why(&list("0.1.0", "a.zip"), key).contains("is not v0.2.0's"));
@@ -307,9 +385,9 @@ mod tests {
         let zip = dir.join("a.zip");
         // PowerShell's separators, and a file in a folder of its own.
         zipped(&zip, &[(r"ReRBR\rerbr.exe", "new"), (r"ReRBR\viewer.exe", "new"), (r"ReRBR\more\a.txt", "new")]);
-        let package = downloaded(&folder, &zip);
+        let package = downloaded(&folder.join(DIR), &zip);
         fs::write(folder.join(DIR).join("earlier.part"), "x").unwrap();
-        assert_eq!(install(&folder, &package, &|_| {}, &NOTHING), Ok(folder.join(LAUNCHER)));
+        assert_eq!(install_zip(&folder, &package, &|_| {}, &NOTHING), Ok(folder.join(LAUNCHER)));
         let updated = named(&[("mine.old", "old"), ("more/a.txt", "new"), (LAUNCHER, "new"), ("viewer.exe", "new")]);
         assert_eq!(texts(&folder), updated);
         finish(&folder).unwrap().join().unwrap();
@@ -326,8 +404,8 @@ mod tests {
         let zip = dir.join("a.zip");
         let run = |files: &[(&str, &str)], cancelled| {
             zipped(&zip, files);
-            let package = downloaded(&folder, &zip);
-            let failed = install(&folder, &package, &|_| {}, &AtomicBool::new(cancelled)).unwrap_err();
+            let package = downloaded(&folder.join(DIR), &zip);
+            let failed = install_zip(&folder, &package, &|_| {}, &AtomicBool::new(cancelled)).unwrap_err();
             assert_eq!(texts(&folder), before, "{failed}");
             failed
         };
@@ -338,8 +416,8 @@ mod tests {
         // A file that can't be put in its place, after others were: `viewer.exe` is no folder.
         let blocked = [("ReRBR/a.txt", "new"), ("ReRBR/viewer.exe/b.txt", "new"), ("ReRBR/rerbr.exe", "new")];
         zipped(&zip, &blocked);
-        let package = downloaded(&folder, &zip);
-        let failed = install(&folder, &package, &|_| {}, &NOTHING).unwrap_err();
+        let package = downloaded(&folder.join(DIR), &zip);
+        let failed = install_zip(&folder, &package, &|_| {}, &NOTHING).unwrap_err();
         assert!(failed.ends_with("Nothing was changed"), "{failed}");
         assert_eq!(fs::read_to_string(folder.join(LAUNCHER)).unwrap(), "old");
         assert_eq!(fs::read_to_string(folder.join("viewer.exe")).unwrap(), "old");
@@ -360,6 +438,45 @@ mod tests {
         assert!(!folder.join(DIR).exists());
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn a_running_appimage_is_replaced_and_keeps_its_name_and_permissions() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = crate::test_dir("update-appimage");
+        let (file, new, folder) = (dir.join("My ReRBR.AppImage"), dir.join("new"), dir.join(APPIMAGE_DIR));
+        fs::copy("/bin/sleep", &file).unwrap();
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o750)).unwrap();
+        fs::write(&new, "new").unwrap();
+        let mut running = std::process::Command::new(&file).arg("60").spawn().unwrap();
+        let package = downloaded(&folder, &new);
+        let place = Place::AppImage(file.clone());
+        let installed = install(&place, &package, &|_| {}, &NOTHING);
+        let still_runs = running.try_wait().unwrap().is_none();
+        running.kill().unwrap();
+        running.wait().unwrap();
+        assert_eq!(installed, Ok(file.clone()));
+        assert!(still_runs);
+        assert_eq!(fs::read_to_string(&file).unwrap(), "new");
+        assert_eq!(fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o750);
+        assert!(!folder.exists());
+        // One that does not arrive leaves the old one.
+        let lost = Package { sha256: "ab".repeat(32), ..package };
+        assert!(install(&place, &lost, &|_| {}, &NOTHING).is_err());
+        assert_eq!(fs::read_to_string(&file).unwrap(), "new");
+    }
+
+    #[test]
+    fn only_the_appimage_the_launcher_is_in_is_replaced() {
+        let dir = crate::test_dir("update-place");
+        let file = dir.join("a.AppImage");
+        fs::write(&file, "").unwrap();
+        let mount = dir.canonicalize().unwrap();
+        let inside = mount.join("usr/bin/rerbr");
+        assert_eq!(appimage(&inside, file.clone(), &dir), Some(file.clone()));
+        assert_eq!(appimage(Path::new("/usr/bin/rerbr"), file, &dir), None);
+        assert_eq!(appimage(&inside, dir.join("gone.AppImage"), &dir), None);
+    }
+
     /// The launcher's own file while it runs, which Windows keeps from being written over or removed.
     #[cfg(windows)]
     #[test]
@@ -374,7 +491,7 @@ mod tests {
         assert!(fs::write(folder.join(LAUNCHER), "new").is_err(), "it is held while it runs");
         let zip = dir.join("a.zip");
         zipped(&zip, &[(r"ReRBR\rerbr.exe", "new"), (r"ReRBR\viewer.exe", "new")]);
-        install(&folder, &downloaded(&folder, &zip), &|_| {}, &NOTHING).unwrap();
+        install_zip(&folder, &downloaded(&folder.join(DIR), &zip), &|_| {}, &NOTHING).unwrap();
         assert_eq!(fs::read_to_string(folder.join(LAUNCHER)).unwrap(), "new");
         // The next start comes while the old one is still closing.
         let finished = finish(&folder).unwrap();

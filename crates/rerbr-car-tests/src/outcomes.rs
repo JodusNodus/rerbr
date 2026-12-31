@@ -8,9 +8,9 @@
 
 use std::path::Path;
 
-use rerbr_car_contract::{CarPhysics, WorldQuery};
+use rerbr_car_contract::{CarControl, CarPhysics, CarPose, WorldQuery};
 
-use crate::metrics::analyse_circle;
+use crate::metrics::{analyse_circle, G};
 use crate::{schedules::run_pad, Kind, Manoeuvre};
 
 pub const HEAD: &str = "outcome,value,low,high,decided,real low,real high,evidence,role,source";
@@ -210,6 +210,54 @@ pub fn yaw_gained(
         return Err(format!("{kind:?} at {steering} of the lock from no steady circle: {circle:?}"));
     }
     Ok(circle.dr1 as f32)
+}
+
+/// A standing `car` put on its way at `speed`, m/s, `height` m over where it stands.
+fn send(car: &mut dyn CarPhysics, speed: f32, height: f32) {
+    let CarPose { position: [x, y, z], .. } = car.pose();
+    let pose = CarPose { position: [x, y, z + height], ..car.pose() };
+    car.place(CarPose { velocity: pose.forward().map(|f| f * speed), ..pose });
+}
+
+/// How far the load of a front and of a rear wheel swings about its mean, rms, as a share of it, while the car rolls over
+/// a road's bumps in neutral from 90 km/h: what its dampers, its tyres' stiffness and its hubs' mass do, which no run on
+/// a flat road shows. `car` stands on the road.
+pub fn load_swing(car: &mut dyn CarPhysics, world: &mut dyn WorldQuery, dt: f32) -> [f32; 2] {
+    send(car, 25.0, 0.0);
+    let mut loads = Vec::new();
+    for step in 0..(6.0 / dt) as usize {
+        car.step(dt, &CarControl { clutch: 1.0, ..Default::default() }, world);
+        // The first second goes to the car settling into the bumps.
+        if step as f32 * dt >= 1.0 {
+            loads.push(car.wheels().map(|w| f64::from(w.load)));
+        }
+    }
+    let mean = |of: &dyn Fn(&[f64; 4]) -> f64| loads.iter().map(of).sum::<f64>() / loads.len() as f64;
+    let swing = |w: usize| {
+        let load = mean(&|l| l[w]);
+        mean(&|l| (l[w] / load - 1.0).powi(2)).sqrt() as f32
+    };
+    [0, 2].map(|w| 0.5 * (swing(w) + swing(w + 1)))
+}
+
+/// How a car lands on a flat road at 90 km/h after a fall of 0.4 m: the most it is thrown up with, g over 20 ms, and how
+/// far over its rest height it springs back, m: its springs', dampers' and travel stops' work. `car` stands on the road.
+pub fn landing(car: &mut dyn CarPhysics, world: &mut dyn WorldQuery, dt: f32) -> [f32; 2] {
+    let rest = car.pose().position[2];
+    send(car, 25.0, 0.4);
+    let (mut push, mut hardest, mut top, mut landed) = (0.0f32, 0.0f32, 0.0f32, false);
+    for _ in 0..(3.0 / dt) as usize {
+        let was = car.pose().velocity[2];
+        car.step(dt, &CarControl { clutch: 1.0, ..Default::default() }, world);
+        let CarPose { position, velocity, .. } = car.pose();
+        push += ((velocity[2] - was) / dt / G as f32 - push) * dt / 0.02;
+        hardest = hardest.max(push);
+        landed |= velocity[2] > 0.0;
+        if landed {
+            top = top.max(position[2] - rest);
+        }
+    }
+    [hardest, top]
 }
 
 #[cfg(test)]

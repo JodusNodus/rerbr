@@ -208,6 +208,10 @@ server as a user service (`SCCACHE_START_SERVER=1`, `SCCACHE_NO_DAEMON=1`, `SCCA
 spawns it: `scripts/heavy.sh` starts `sccache.service` before taking its lock, since a server spawned inside a run
 would live in the run's memory-capped scope. Optional; without it nothing changes.
 
+`build-dir = "/other/disk/cargo-build/{workspace-path-hash}"` in the same `[build]` puts what cargo compiles on another
+disk, a folder per worktree; the finished programs stay in `target/`. `heavy.sh` then checks that disk's free space too.
+`cargo clean` clears both, so run it before removing a worktree.
+
 CI (`.github/workflows/ci.yml`) runs fmt, clippy and the tests with the checks' car on macOS, Ubuntu and Windows, and on macOS (arm64) the
 published recordings as well. Ubuntu then records six Playground drives (`scripts/same-drive.sh record FOLDER`) and
 macOS and Windows replay them (`replay FOLDER`), failing at the first frame that differs. The retail files are not published, so CI skips the tests that need them; run those
@@ -385,17 +389,17 @@ artifacts only.
   release, its licences beside it) goes in next to the programs: wgpu compiles the shaders with it in place of FXC
   ([renderer.md](../notes/renderer.md#decisions)). The zip is unsigned; the README says how to get past SmartScreen.
 
-**Updates.** The launcher tells players about a newer release. On Windows its popup installs it too, when the release has
-an `update.txt`: the zip's name, size and SHA-256 under our signature. Without one, and on macOS and Linux, the popup
-opens the release's page. So, once the draft has its packages and before publishing it:
+**Updates.** The launcher tells players about a newer release. On Windows and Linux its popup installs it too, when the release
+has an `update.txt`: the zip's and the AppImage's names, sizes and SHA-256 under our signature. Without one, and on macOS,
+the popup opens the release's page. So, once the draft has its packages and before publishing it:
 
 ```sh
-scripts/sign-release.sh v0.1.0-alpha.12   # downloads the draft's zip, writes dist/update.txt, prints the upload command
+scripts/sign-release.sh v0.1.0-alpha.12   # downloads the draft's two files, writes dist/update.txt, prints the upload command
 ```
 
-To try an update before publishing, start an older package on Windows with `RERBR_RELEASES` set to the address of a
+To try an update before publishing, start an older package on Windows or Linux with `RERBR_RELEASES` set to the address of a
 list of your own: `[{"tag_name": "v…", "body": "…", "assets": [{"name": "…", "browser_download_url": "…"}]}]`, with the
-draft's zip and its `update.txt` as assets.
+draft's zip or AppImage and its `update.txt` as assets.
 
 The icons are in `scripts/packaging/`. The player's files go to the platform's data folder
 ([home.rs](../crates/rbr-launcher/src/home.rs)), since an app bundle is read-only.

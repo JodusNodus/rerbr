@@ -347,7 +347,7 @@ impl App {
                 if let Some(form) = &mut self.form {
                     if let Some(launcher) = form.update.installed.take() {
                         form.save();
-                        if let Err(e) = data_folder::start(&launcher) {
+                        if let Err(e) = crate::update::restart(&launcher) {
                             eprintln!("launcher: {e}");
                         }
                         event_loop.exit();

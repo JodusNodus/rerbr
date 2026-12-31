@@ -89,8 +89,9 @@ A stage load opens the car pack's three `setups/d_*.lsp`, RSF scans every `rsfda
 `data/physics-outcomes.csv` holds what Physical gives: every catalogue tyre's side, braking, driving and locked grip on
 every ground, how five tyres' force builds with slip, load, speed, lean, pressure, heat and wear, what four made engines
 give by the pedal and after a lift, and what the checks' car (on tarmac, gravel and snow) and a made four-wheel-drive car
-do at their limits, braking in a turn and lifting off among them. rerbr-cars holds its cars the same way
-(`checks/outcomes.csv`). The physics gives the same bits on every system, so `crates/rerbr-car-physics/tests/outcomes.rs`
+do at their limits, braking in a turn and lifting off among them. The checks' car also rolls over tarmac's and gravel's
+own bumps and lands from 0.4 m: on a flat road 30 % more damping, a stiffer tyre or a longer travel stop moves next to
+nothing. rerbr-cars holds its cars the same way (`checks/outcomes.csv`). The physics gives the same bits on every system, so `crates/rerbr-car-physics/tests/outcomes.rs`
 (5 s) fails on any difference and lists each outcome's old and new value. `rust-check.sh` runs it at every merge, whatever
 changed. For a change that is meant:
 
