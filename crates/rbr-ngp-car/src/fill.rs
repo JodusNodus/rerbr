@@ -827,6 +827,7 @@ fn overlay(out: &mut Car, source: &Car) {
     out.brakes.handbrake_torque = source.brakes.handbrake_torque;
     out.brakes.disc_radius = source.brakes.disc_radius;
     out.brakes.disc_mass = source.brakes.disc_mass;
+    out.brakes.disc_ventilated = source.brakes.disc_ventilated;
     if out.brakes.pad_friction.is_none() {
         out.brakes.pad_friction = source.brakes.pad_friction;
     }

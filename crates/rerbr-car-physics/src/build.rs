@@ -588,6 +588,8 @@ pub(crate) fn disc_radius(spec: &SpecCar, i: usize) -> Option<f64> {
 
 /// Without disc dimensions use 0.45 of the tyre radius. A missing mass comes from the ring.
 fn brake_disc(spec: &SpecCar, i: usize, tyre_radius: f32) -> crate::brakes::Disc {
+    let b = &spec.brakes;
     let radius = disc_radius(spec, i).map_or(0.45 * tyre_radius, |r| r as f32);
-    crate::brakes::Disc::new(radius, spec.brakes.disc_mass[i / 2].map(|m| m as f32), crate::brakes::START_C)
+    let (mass, ventilated) = (b.disc_mass[i / 2].map(|m| m as f32), b.disc_ventilated[i / 2].unwrap_or(true));
+    crate::brakes::Disc::new(radius, mass, ventilated, crate::brakes::START_C)
 }

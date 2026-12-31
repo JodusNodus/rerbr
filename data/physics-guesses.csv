@@ -45,7 +45,7 @@ crates/rerbr-car-physics/src/defaults.rs,SHIFT_BLIP_GAIN,0.002,0.015,,evidence,e
 crates/rbr-engine/src/engine.rs,GAMMA_RESIDUAL,1.2,1.4,,both,"always, most at low manifold pressure","sideslip -1.0 % (gravel, turbo)",+4.2 % a 1993 2.0 turbo engine: kPa in the manifold idling; pulling nothing at 2500 rpm
 crates/rerbr-car-physics/src/defaults.rs,GEAR_DISENGAGE,0.015,0.25,,both,a car stating no times and no kind,,+4.9 % a four-wheel-drive car that states little on tarmac: 0-100 km/h in s
 crates/rbr-engine/src/engine.rs,NA_BACK_PRESSURE,5000,4e+04,,both,"NA cars, high flow",,+4.7 % a 1978 2.0 engine: bar to turn it over at full pedal at 4000 rpm; 6000 over 2000 rpm
-crates/rerbr-car-physics/src/brakes.rs,VENT_FACTOR,1,2.5,,both,"always, solid discs too",tyre pressure +0.6 % (gravel),-2.7 % a rear-wheel-drive car that states little on tarmac: yaw gained 1 s after braking in a turn in deg/s
+crates/rerbr-car-physics/src/brakes.rs,VENT_FACTOR,1,2.5,,both,"always, ventilated discs",tyre pressure +0.6 % (gravel),-2.7 % a rear-wheel-drive car that states little on tarmac: yaw gained 1 s after braking in a turn in deg/s
 crates/rbr-engine/src/turbo.rs,WASTEGATE_TI,0.3,3,,both,"electronic-throttle turbo cars, near full boost","throttle used +0.5 % (gravel, turbo)",-2.8 % a 2023 1.6 turbo engine: s from 5 bar to 90 % of the full torque at 2000 rpm
 crates/rerbr-tyre-model/src/tread.rs,WEAR_GRIP_LOSS,0,0.2,,evidence,"always, grows with the wear",wheel load spread +0.6 % (gravel),+2.4 % rally-tarmac-dry: side peak half worn
 crates/rbr-engine/src/ecu.rs,ETB_TAU,0.02,0.06,,evidence,"electronic-throttle cars, every pedal move","cornering g +0.5 % (gravel, turbo)",+1.1 % a 2023 1.6 turbo engine: s from 5 bar to 90 % of the full torque at 2000 rpm

@@ -1,6 +1,6 @@
 //! Brake discs' heat and the pad's fade (`notes/ac-physics-powertrain-review.md` item 1): each disc a lumped
 //! temperature, heated by the brake torque times the wheel's speed, cooled by convection growing with the car's
-//! speed (the vanes doubling it) and a radiation term, and the pad's friction a published curve of that temperature. Pure functions and
+//! speed (doubled by the vanes of a ventilated disc) and a radiation term, and the pad's friction a published curve of that temperature. Pure functions and
 //! one small state; the evidence per constant is in `notes/vehicle-dynamics-evidence.md` "Brakes".
 
 /// The discs' temperature at the start, °C: a car at a stage start has come down a liaison section. A guess: a touring
@@ -27,10 +27,9 @@ const AIR_NU: f32 = 1.6e-5;
 const H_NATURAL: f32 = 10.0;
 /// A cast iron disc's emissivity: measured between 0.15 and 0.9 with the surface (`mdpi-2020-disc-brakes-aero-thermal`).
 const EMISSIVITY: f32 = 0.5;
-/// A vented disc's total convective cooling over its outer faces' own. A guess: Limpert is cited for vanes giving "as
-/// much as 50 or 60 percent" of the total at high rotor speed, so 2-2.5; a touring car's discs cooling on a straight
-/// fit 1.0-2.0 (`chalmers-richardson-2017`, fig. 60, disc mass and speed assumed). Every disc is taken as vented; a
-/// solid one, as on many rear axles, has only its faces, 1.0.
+/// A ventilated disc's total convective cooling over its outer faces' own, which are all a solid one has. A guess: Limpert
+/// is cited for vanes giving "as much as 50 or 60 percent" of the total at high rotor speed, so 2-2.5; a touring car's discs
+/// cooling on a straight fit 1.0-2.0 (`chalmers-richardson-2017`, fig. 60, disc mass and speed assumed).
 const VENT_FACTOR: f32 = 2.0;
 /// The Stefan-Boltzmann constant, W/(m²·K⁴), by definition.
 const STEFAN_BOLTZMANN: f32 = 5.670_374e-8;
@@ -76,17 +75,20 @@ pub struct Disc {
     radius: f32,
     /// The cooling surface, m²: both faces of the ring and its edge.
     area: f32,
+    /// What the vanes multiply its convection by, 1 without them.
+    vanes: f32,
     /// The heat the disc radiated in the last step, W (its radiation term, over the whole cooling surface).
     pub radiated: f32,
 }
 
 impl Disc {
-    /// A disc of outer radius `radius` (m) and `mass` kg (`None`: the ring's iron at `MEAN_THICKNESS`; the vanes' cooling is `VENT_FACTOR`) at `temp`.
-    pub fn new(radius: f32, mass: Option<f32>, temp: f32) -> Disc {
+    /// A disc of outer radius `radius` (m) and `mass` kg (`None`: the ring's iron at `MEAN_THICKNESS`) at `temp`.
+    pub fn new(radius: f32, mass: Option<f32>, ventilated: bool, temp: f32) -> Disc {
         let ring = std::f32::consts::PI * radius * radius * (1.0 - INNER_OVER_OUTER * INNER_OVER_OUTER);
         let mass = mass.filter(|m| m.is_finite() && *m > 0.5).unwrap_or(ring * MEAN_THICKNESS * IRON_DENSITY);
         let edge = std::f32::consts::TAU * radius * MEAN_THICKNESS;
-        Disc { temp, mass, radius, area: 2.0 * ring + edge, radiated: 0.0 }
+        let vanes = if ventilated { VENT_FACTOR } else { 1.0 };
+        Disc { temp, mass, radius, area: 2.0 * ring + edge, vanes, radiated: 0.0 }
     }
 
     /// Back to the start's heat (a restart): the stage starts on discs at [`START_C`], as the car was built.
@@ -118,7 +120,7 @@ impl Disc {
     pub(crate) fn step_work(&mut self, dt: f32, work: f32, speed: f32, ambient: f32) {
         let kelvin = |c: f32| c + 273.15;
         let radiation = EMISSIVITY * STEFAN_BOLTZMANN * (kelvin(self.temp).powi(4) - kelvin(ambient).powi(4));
-        let convection = VENT_FACTOR * self.convection(speed) * (self.temp - ambient);
+        let convection = self.vanes * self.convection(speed) * (self.temp - ambient);
         self.radiated = self.area * radiation;
         let cooling = self.area * (convection + radiation);
         self.temp += (work - cooling * dt) / (self.mass * iron_specific_heat(self.temp));
@@ -159,7 +161,7 @@ mod tests {
     #[test]
     fn one_stop_heats_by_the_energy_balance() {
         // 1000 N·m at 100 rad/s for 2 s into a 5 kg disc standing still: 200 kJ less the little it loses.
-        let mut d = Disc::new(0.15, Some(5.0), 20.0);
+        let mut d = Disc::new(0.15, Some(5.0), true, 20.0);
         let (dt, n) = (0.001, 2000);
         for _ in 0..n {
             d.step(dt, 1000.0, 100.0, 0.0, 20.0);
@@ -179,7 +181,7 @@ mod tests {
     #[test]
     fn a_hot_disc_cools_toward_ambient_faster_at_speed() {
         let run = |speed: f32| {
-            let mut d = Disc::new(0.15, Some(5.0), 500.0);
+            let mut d = Disc::new(0.15, Some(5.0), true, 500.0);
             for _ in 0..60_000 {
                 d.step(0.005, 0.0, 0.0, speed, 20.0);
             }
@@ -205,14 +207,14 @@ mod tests {
     #[test]
     fn convection_is_the_published_size() {
         // Published: about 58-60 W/m²K at 60 km/h (a combined analytical model and a CFD run of a 0.044 m² disc).
-        let d = Disc::new(0.15, None, 20.0);
+        let d = Disc::new(0.15, None, true, 20.0);
         let h = d.convection(60.0 / 3.6);
         assert!((50.0..110.0).contains(&h), "h = {h}");
     }
 
     #[test]
     fn a_missing_mass_comes_from_the_ring() {
-        let m = Disc::new(0.185, None, 20.0).mass();
+        let m = Disc::new(0.185, None, true, 20.0).mass();
         assert!((5.0..8.0).contains(&m), "{m}");
     }
 }

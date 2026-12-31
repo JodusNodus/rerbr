@@ -86,7 +86,6 @@ first. "Tried" is the change on Physical 0.1.69 in the [guesses' runs](physics-n
 | `OIL_COOLER_CONDUCTANCE` | 1 | 0.5 | Two Rally2 makers run 105-135 °C, ours 95-97 | `OIL_SHARE` may be the wrong one instead; a long climb would near the 140 °C alarm | Nothing past 1 % |
 | `STARTER_TORQUE_FRACTION` | 0.4 | 0.2 | 1.1-1.4 kW starters give 40-70 N m at the crank; Rally1 engines take 0.2-0.4 s | Right for the small engines; no share gives the real time without compression strokes | Not reached |
 | `INNER_OVER_OUTER`, a brake disc's ring | 0.65 | 0.69 | The disc its comment cites; AP's 295-356 mm discs 0.65-0.73 | Inside the makers' spread; the pad's radius goes with it | Not run |
-| `VENT_FACTOR` on solid discs | 2 | 1 | A solid disc has two faces; the Golf's and the Escort's rears are solid | Each car would have to say which it has | Every disc at 1: braking into a turn turns the car 3 % less |
 | `GROOVE_SHARE`, void of the tread | 0.17 | 0.31 tarmac, 0.39 gravel | Pirelli's drawing; Michelin's and Bridgestone's patents | | Earlier trial: 1-2 °C, 0.3 % of grip |
 | `DRAG_FROM`, `DISPLACEMENT_DRAG`: water's drag | 0.5-1.5 mm; 0.75 | 0-0.2 mm; 1.2 | Tyres in 0.2-2 mm (VTI 971A) | About 25 N a wheel at 1 mm | Nothing in the wet drive |
 | Tarmac `RUT`, only in the wet | 4 mm | 7-10 mm | Finnish minor roads, Nottinghamshire's A roads | A UK rally road's scan has 4.5, a German road 1.0 | Not run |

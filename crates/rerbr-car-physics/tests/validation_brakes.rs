@@ -2,6 +2,7 @@
 //! from 100 km/h with 30 s between, the pedal held where no wheel locks, the discs heating and the pad fading
 //! along the published curve (`rerbr_car_physics::brakes`: the rally pads' charts, Limpert's convection).
 
+use crate::common::synthetic;
 use crate::validation_support;
 use validation_support::*;
 
@@ -87,4 +88,28 @@ fn b2_a_long_descent_fades_the_pad_by_the_curve() {
     let (lo, hi) = (1.0 / share(t[2].min(t[0])).min(1.0), 1.0 / share(t[0].max(t[2])));
     let ratio = last / first;
     assert!(ratio > 1.0 + 0.5 * (lo - 1.0).max(0.0) && ratio < hi * 1.08, "ratio {ratio} against {lo}..{hi}");
+}
+
+/// B3: a disc the car states as solid loses less heat to the wind than a ventilated one, and only on its own axle. Cooled as
+/// if it had vanes, a small rear disc stays at its pads' cold end.
+#[test]
+fn b3_a_solid_disc_keeps_more_of_its_heat() {
+    let coasted = |solid| {
+        let mut spec = synthetic();
+        spec.brakes.disc_ventilated = [Some(true), solid];
+        let mut car = rerbr_car_physics::build(&spec).unwrap();
+        rest(&mut car, 1.0);
+        stop(&mut car, 0.5);
+        let mut pose = placed_pose(&car);
+        pose.velocity = [0.0, -100.0 / 3.6, 0.0];
+        car.place(pose);
+        for _ in 0..(10.0 / DT) as usize {
+            car.step(DT, &CarControl { clutch: 1.0, ..Default::default() }, &mut FlatPlane);
+        }
+        car.disc_temperatures()
+    };
+    let (unstated, solid) = (coasted(None), coasted(Some(false)));
+    eprintln!("B3 {unstated:?} with solid rears {solid:?}");
+    assert!((solid[0] - unstated[0]).abs() < 1.0, "the front discs have their vanes in both");
+    assert!(solid[2] > unstated[2] + 2.0, "the solid rear discs stay hotter");
 }
