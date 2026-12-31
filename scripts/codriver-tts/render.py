@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Render the TTS co-driver vocabulary (phase 5b research) to pack-layout OGGs.
+"""Render the TTS co-driver vocabulary (research) to pack-layout OGGs.
 
 Reads scripts/codriver-tts/vocabulary.tsv (key, phrase) and synthesises one
 clip per row with an offline Piper voice (the TTS engine is a dev tool only:

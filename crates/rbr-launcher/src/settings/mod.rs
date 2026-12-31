@@ -90,7 +90,7 @@ pub struct Settings {
     pub ghost: GhostChoice,
     /// The RBR install folder (`crate::install`).
     pub install_folder: Option<String>,
-    /// Disc-less mode (phase 7): empty `install_folder` is the player folder as the game folder. Old files
+    /// Disc-less mode: empty `install_folder` is the player folder as the game folder. Old files
     /// without the key mean what they did (empty is no game yet).
     pub no_install: Option<bool>,
     /// NGP's `physics.rbz` (`rbr-standalone --ngp-physics`) when not the install folder's.
@@ -275,7 +275,7 @@ pub fn pick_car<'a>(cars: &[Car], names: impl IntoIterator<Item = &'a String>) -
 }
 
 impl Settings {
-    /// Disc-less mode (phase 7): `no_install = on` with an empty install folder. Old files without the key
+    /// Disc-less mode: `no_install = on` with an empty install folder. Old files without the key
     /// mean what they did (empty is no game yet).
     pub fn no_install(&self) -> bool {
         self.no_install == Some(true) && self.install_folder.as_deref().is_none_or(|s| s.trim().is_empty())

@@ -448,7 +448,7 @@ impl Downloads {
 
 impl Form {
     /// Whether NGP can be downloaded: with an install the game folder is a Richard Burns Rally folder; with no
-    /// install (phase 7) the download goes to the player folder anyway. Either way NGP 7.4.778's `physics.rbz`
+    /// install the download goes to the player folder anyway. Either way NGP 7.4.778's `physics.rbz`
     /// (none, or another version's) or its DLL is missing.
     pub fn can_download_ngp(&self) -> bool {
         let there = match self.no_install {

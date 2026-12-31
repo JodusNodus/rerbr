@@ -29,7 +29,7 @@ pub fn read_settings(path: &Path) -> Settings {
 
 /// The form for the game of `settings`: its sources (`sources.ini`, or the list `install_folder` gives), or
 /// `start`'s overrides; or why there is none. The game folder is the first source's, the others are `Data`'s layers
-/// in list order (`crate::sources`). With an empty list (phase 7) the game folder is a dedicated, otherwise-empty folder
+/// in list order (`crate::sources`). With an empty list the game folder is a dedicated, otherwise-empty folder
 /// inside the player folder (`<player folder>/game`, [`rbr_btb::player::GAME`]): `Data::new(<player folder>/game, None)`
 /// and `--data`/`RBR_DATA` point at it, so the game's paths can never collide with the player's own `cars/` etc.
 pub fn load(start: &Start, mut settings: Settings) -> Result<Form, String> {

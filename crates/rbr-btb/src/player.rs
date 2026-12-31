@@ -14,7 +14,7 @@ pub const TRACKS: &str = "tracks";
 /// The folder of the player's own spec cars in the player's folder, one folder per car (`vehicles/<id>/`:
 /// `car.json`, its model and its bank; the launcher lists each folder).
 pub const VEHICLES: &str = "vehicles";
-/// The no-install game folder (phase 7): a dedicated, otherwise-empty folder inside the player folder
+/// The no-install game folder: a dedicated, otherwise-empty folder inside the player folder
 /// (`<player folder>/game`), so the game's `Cars/` etc. can never collide with the player's own `cars/`,
 /// `tracks/` and other content. `Data::new(<player folder>/game, None)` with no install set.
 pub const GAME: &str = "game";

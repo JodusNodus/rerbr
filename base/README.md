@@ -1,8 +1,8 @@
 # The base layer (`base/`)
 
 ReRBR plays without the retail RBR disc: only ReRBR, an NGP 7.4.778 download and community content. The game files
-that setup still reads from the retail install (`notes/standalone.md`) get our own replacements here, one by one,
-as generated tables (phase 3b). This folder is compiled into the binaries (`rbr_formats::embedded`, via a build
+that setup would still read from a retail install have our own replacements here, as generated tables
+(`notes/sources.md` "What is built in"). This folder is compiled into the binaries (`rbr_formats::embedded`, via a build
 script); nothing is found at run time, so nothing can go missing, and `scripts/package.sh` copies nothing.
 
 Rules:

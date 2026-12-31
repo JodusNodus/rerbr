@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # End-to-end check that ReRBR runs with no retail install: it assembles a fresh temporary player home (no install),
 # asks the launcher for the exact commands (`rerbr --command`) and drives every given BTB stage with them, so a
-# disc-less regression fails here. See notes/standalone.md ("No-install launcher") and data/discless-allowlist.txt.
+# disc-less regression fails here. See notes/sources.md ("What an install still gives") and data/discless-allowlist.txt.
 #
 #   scripts/discless-smoke.sh -n NGP -c CAR -s STAGE [-c CAR... -s STAGE...] [-C CARS] [-d CODRIVER]
 #     [-m CAR-NAME] [-N STEPS] [-a AT] [-S SECONDS] [-k] [-o DIR]

@@ -1,4 +1,4 @@
-//! A stage's light and haze from its weather (ours, phase 6e): the weather row's words (`NN[MNEO]_[E_]preset_cloud`,
+//! A stage's light and haze from its weather (ours): the weather row's words (`NN[MNEO]_[E_]preset_cloud`,
 //! for example `54E_crisp_clear`, `54O_E_lightrain_heavycloud`; the names of the 1.02 `Maps/TrackSettings.ini`
 //! sections, which are no longer read) give the fog, the cloud cover and the car's light ([`Atmosphere::of_words`]);
 //! the sun comes from the bake's fit and the clock (`relight`), the sky and its haze from `skylight`. Without a row the

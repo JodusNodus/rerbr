@@ -98,7 +98,7 @@ const TYRE_TIME: f32 = 0.1;
 /// Ours is 32, so the stones and pops play much as they did with hardware voices (at 16 about two in three were
 /// refused) while a crash still cannot pile up sounds without end.
 pub const SOUND_LIMIT: usize = 32;
-/// The race's sounds that always count. The harness's live list (`notes/verification.md` "Plugin", `RBR_POPS`) has 11 (the base
+/// The race's sounds that always count. The harness's live list (`RBR_POPS`) has 11 (the base
 /// object, the mono and stereo Ogg streams, the turbo, the four tyres, the transmission, the two reflections and the
 /// exhaust, less the one the count leaves out), but 9 is what gives each caller the original's made and refused
 /// counts at 60 frames a second (rbr-recomp `notes/sound.md` 2.5); the two are open.

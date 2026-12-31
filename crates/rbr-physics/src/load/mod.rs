@@ -1,6 +1,5 @@
-//! The car's definitions and setups from its `.lsp` layers, as the load builds them (step 2 of the load path:
-//! `notes/rust-plan.md` milestone L). Each file's root group is walked (`ntweak`) on its owner, as the game hands it to
-//! the owner's parse:
+//! The car's definitions and setups from its `.lsp` layers, as the load builds them (step 2 of the load path). Each
+//! file's root group is walked (`ntweak`) on its owner, as the game hands it to the owner's parse:
 //! - the physics definition ([`new_physics_def`], made with the first file) takes
 //!   `misc/prime.lsp`, `physics.lsp`, the car's `common.lsp` and its surface file (`gravel.lsp`, ...)
 //!   ([`physics_file`]): its own tweaks and bit-fields (`Flags`, `DbgFlags`, `LogFlags`), the collision solver's
