@@ -19,10 +19,14 @@ const C_D_SINGLE: f64 = 0.80;
 /// The discharge coefficient of a throttle per cylinder, one number for every opening (guess: a single 60 mm road
 /// throttle runs 0.70 near closed, 0.87 at 50° and about 1.0 open on the flow bench, US 6591667).
 const C_D_PER_CYLINDER: f64 = 0.85;
-/// Manifold volume over displacement (guesses): one throttle 0.8, where a GT86 fills and empties as if it were 1.3 to
-/// 2.5 (`libxrk-toyota-86-fuji-2025`) and a 2.8 V6 has 2.1 (Guzzella & Onder); after a turbo's throttle 1.0, where
-/// 4G63 race plenums have 2.3 to 2.5; the boost pipe 2.0, where Rally2 allows 20 L, 12.5 times its 1.6 (FIA 261).
-const V_IM_SINGLE: f64 = 0.8;
+/// The volume between one throttle and the valves over the displacement, without a turbo: a guess for any one engine, in
+/// the middle of those we know. A GT86's logged pressure follows its throttle best at 1.6 to 2.8 and misses under 1.3
+/// (`libxrk-toyota-86-fuji-2025`, 20 Hz); a 2.8 V6 has 2.1 (Guzzella & Onder); inlets on the homologation forms' photographs,
+/// scaled on the spacing of their cylinders, hold about 2.0 on the Golf GTI 16V, 1.5 on the Volvo 240 and 1.6 behind the
+/// Lancia 037's slide, whose blower stands before it. Hendricks' small 1.275 l engine has 0.5.
+const V_IM_SINGLE: f64 = 2.0;
+/// A turbo engine's volumes over the displacement (guesses): behind the throttle, where 4G63 race plenums have 2.3 to 2.5,
+/// and the boost pipe's before it, where Rally2 allows 20 L, 12.5 times its 1.6 (FIA 261).
 const V_IM_TURBO: f64 = 1.0;
 pub const V_BOOST: f64 = 2.0;
 /// A turbo's volumetric efficiency on the manifold's density over rpm. EPA's road engines at full load give 0.80 to 0.85

@@ -111,9 +111,9 @@ engine (`notes/physical-car.md`, "Alignment after slice 2").
   at 50 kPa and none at 24–26 kPa (2500 rpm); the na sample 28 % at 47 kPa.
 - C_D 0.80 one throttle (inferred: 0.70 near shut to 1.0 open [US 6591667]); 0.85 per cylinder (guess). Bores the car
   does not give are 45 mm per cylinder at least (guess).
-- Manifold 0.8·V_d one throttle, 0.3·V_d per cylinder, 1.0·V_d turbo, boost pipe 2.0·V_d (guess: ITBs have only
+- Manifold 2.0·V_d one throttle, 0.3·V_d per cylinder, 1.0·V_d turbo, boost pipe 2.0·V_d (guess: ITBs have only
   their runners after the plate (inferred); Rally2 caps the restrictor-to-plate volume at 20 L [FIA 261]). [Guzzella]
-  App. B's 2.8 L V6 has 5.8 L (2.1·V_d) and a measured τ of about 0.45 s at 1000 rpm, about 2.5× ours (Open).
+  App. B's 2.8 L V6 has 5.8 L (2.1·V_d) and a measured τ of about 0.45 s at 1000 rpm.
 - W_cyl = η_v·η_res·p·V_d·n/(120RT) and the manifold filling dp/dt = RT/V·(W_in − W_cyl) (generic) [Andersson],
   [Hendricks]. Fully implicit Euler, root-solved per sub-step (inferred: the linearly implicit step overshot a
   per-cylinder tip-in to 2.4 bar).
@@ -903,9 +903,8 @@ game").
   Fiesta Rally2 1.16 → 1.15–1.13 (K 1.55 → 1.56e6 against a ceiling 1.36–1.38e6). All of an unsourced 10.5, intercooler
   0.85, C_D 0.98 and η_v 1.0 together: Rally2 K median 1.47e6 (1.06 of the ceiling), Rally4 1.39e6, Focus WRC 2006 1.41e6.
   So no sourced value moves K materially, and the tables' torque per bar of boost stays unexplained by the charge.
-- Manifold volume: one throttle 0.8·V_d against [Guzzella]'s V6 at 2.1·V_d (measured τ about 2.5× ours), aftermarket
-  race plenums for the 4G63 at 2.3–2.5·V_d [Magnus plenum], [Plazmaman plenum] and a design rule of 2–2.5× the
-  cylinder volume per cylinder [IJERT plenum]; no rally engine's and no textbook figure found. Not changed.
+- A turbo's manifold: 1.0·V_d against aftermarket race plenums for the 4G63 at 2.3–2.5·V_d [Magnus plenum], [Plazmaman
+  plenum] and a design rule of 2–2.5× the cylinder volume per cylinder [IJERT plenum]; no rally engine's found.
 - Modern turbos idle at 16.3–17.5 kPa (Rally2, R5, WRC 2006–2020 on RSF),
   under warm road idles of 22.3–28.5 kPa [EPA] and tuners' 27, 31 and 30–50 kPa [MOTOR], [Gears], [Tuning School];
   every RSF car 16.1–31.5 kPa, the NA ones 21.5–31.5 (`tests/rsf_cars.rs`). The turbo sample and the Fiesta Rally2
