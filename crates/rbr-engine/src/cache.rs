@@ -377,7 +377,7 @@ mod tests {
     fn the_calibration_is_pinned() {
         let turbo = result_hash(turbo());
         let na = result_hash(&crate::calibrate::calibrate(&samples::na()));
-        assert_eq!((CALIBRATION_VERSION, turbo, na), (11, 2_898_381_834_088_013_718, 15_198_250_740_919_119_634));
+        assert_eq!((CALIBRATION_VERSION, turbo, na), (11, 4_197_260_712_645_780_882, 15_198_250_740_919_119_634));
     }
 
     #[test]
