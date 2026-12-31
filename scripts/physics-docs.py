@@ -44,7 +44,7 @@ PARTS = {
 CONSTANT = re.compile(r"\s*(?:pub(?:\([a-z: ]+\))? )?const ([A-Z][A-Z_0-9]*): [^=]*\bf(?:32|64)\b[^=]*=(.*)")
 
 # How a comment names a source: a paper's or rule's number, a maker or author with a year or a place in the work, an entry
-# of the reference library, a web address, a textbook, a note with its section.
+# of the reference library, a web address, a textbook. A note is none: it only tells what a source said.
 SOURCE = re.compile(r"""
     \b(?:SAE|arXiv|DOT|DOT[ ]HS|NTRS|NASA[ ]TN|ISO|ASTM|EASA[ ]NPA|MF|TRR|US|World[ ]Bank|WRC[ ]Sporting[ ]Regulations)
       [ ][A-Z]{0,2}-?\d[\w/.,-]*
@@ -53,8 +53,7 @@ SOURCE = re.compile(r"""
     | \b[A-Z][\w'’-]+(?:[ ](?:&|and)[ ][A-Z][\w'’-]+)?,[ ](?:(?:19|20)\d\d\b(?!-)|(?:ch|eqs?|[Ff]igs?|pp?)\.[ ]?[\w.-]*\w)
     | `[a-z0-9.]+(?:-[a-z0-9.]+){2,}`
     | \b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|org|net|uk)\b
-    | textbook:[ ](?:[^.;)]|\.\d)+
-    | [a-z0-9-]+\.md`,?[ ]"[^"]+\"""", re.X)
+    | textbook:[ ](?:[^.;)]|\.\d)+""", re.X)
 
 # What a number can rest on, and how its comment says so: the first that fits, so a guess near a source stays a guess.
 KINDS = {

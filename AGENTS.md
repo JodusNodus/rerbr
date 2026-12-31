@@ -13,10 +13,27 @@ are not carried over.
    map, rules, checks).
 3. Open the note for your area.
 
-`README.md` is the user-facing overview. Keep this file an index. Put findings in the area's note, briefly: current
-facts and rules with their evidence in one line, no run logs or narratives. Paths under `src/` in comments refer to
-rbr-recomp, the frozen C++98 reconstruction of the 1.02 binaries, which keeps every note as of the split under the
-same paths.
+`README.md` is the user-facing overview. Keep this file an index. Paths under `src/` in comments refer to rbr-recomp, the
+frozen C++98 reconstruction of the 1.02 binaries, which keeps every note as of the split.
+
+## Where a fact goes
+
+A fact has one place, the nearest to what it governs, so that it changes with it or fails a check:
+
+| A fact | Its place |
+| --- | --- |
+| What a number rests on | The comment beside it, naming the real source: the paper, the maker, the entry of the reference library, the log and the script that reads it. Never a note |
+| What the real thing does | An outcome's range (`data/physics-outcomes.csv`), a guess's range (`data/physics-guesses.csv`), a tyre's (`data/tyre-ranges.csv`) |
+| What must not break | A test |
+| Why it is so, or what was tried and dropped | One row in the area's decisions: `notes/physics-decisions.md` for the physics, the area's note for the rest |
+| How it works now, where the code cannot show it | The area's one note |
+| How to run a tool | Its `--help` or docstring |
+| What a player wants to know | `docs/`, in plain words |
+| What happened, when, on which branch, with which runs | Git |
+
+An investigation, a plan or a review gets no note: when it ends, its facts go to these places and the rest is dropped.
+`scripts/notes-check.py` (part of `guide-check.sh`) fails on a reference to a note or section that went, on a note this file
+does not list and on a dated heading.
 
 ## How we build
 
@@ -190,7 +207,8 @@ Look here before writing one; extend it when it nearly fits.
   the README tables) get small hooks only. Data parsers go in `rbr-formats` (DiRT Rally's stay in `rbr-dirt-rally`), one module per format, with a test over
   every retail file it covers (`RBR_DATA`).
 - Never branch on an error's text: give the error a type.
-- A comment states the rule and why it holds. Dates, measurements and what was tried go in the area's note.
+- A comment states the rule, why it holds and what a number rests on. Dates are git's; what was tried and dropped goes in the
+  area's decisions.
 - Physics ports are pure functions over typed values; memory access (`Mem`, raw offsets) only in the subsystem's
   `layout.rs` or `layout/` directory.
 - Never commit game files: no binaries, data, community content or anything extracted from them. The exceptions are
@@ -269,5 +287,5 @@ A Rust batch, as merged, includes:
   relevant tests with `scripts/test.sh --compat -p <crate>` and the required data in `dev.env`.
 - For a format, a test parses every retail file it covers.
 - for visible or audible systems: before/after captures or a short audio render;
-- short updates to the area's note for verified layouts and behaviour, and a report listing commits, checks and
-  blockers.
+- each new fact in [its place](#where-a-fact-goes), what the change made untrue taken out, and a report listing commits,
+  checks and blockers.
