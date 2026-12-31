@@ -41,10 +41,12 @@ use crate::tread;
 /// gravel 0.02, Bosch Automotive Handbook 4th ed. via Wong Table 1.1). Snow 0.015, a guess inside the packed-snow
 /// band 0.010-0.030: the hard surface's plus a compaction share (+0.002-0.015 on compact snow, Fenre & Klein-Paste
 /// 2019 via KTH 2022; hard-packed snow near the hard surface's, VTI 971A; a trailing tyre in a packed rut 0.017 of
-/// snow resistance alone, CRREL 95-7). Rock 0.02: blocks, cobbles and setts 2 × paved in HDM-4's surface factor
-/// (`bennett-greenwood-2003-hdm4-road-user-effects`; low confidence). Grass 0.05: low-pressure tyres on 10-20 cm
-/// grass 0.05-0.07 at 10-18 m/s (`pytka-2019-grass-airfield-rolling-resistance`; low). The fallback material and ice
-/// take tarmac's, a guess (ice: VTI 748A's model with no texture term stays near the hard surface's).
+/// snow resistance alone, CRREL 95-7). Rock 0.02: blocks, cobbles and setts have HDM-4's surface factor 2, paved roads
+/// 0.5 + 0.1 IRI (`bennett-greenwood-2003-hdm4-road-user-effects`; low confidence). Grass 0.05: low-pressure tyres on
+/// 10-20 cm grass 0.05-0.07 at 10-18 m/s (`pytka-2019-grass-airfield-rolling-resistance`; low). The fallback material
+/// and ice take tarmac's, a guess: VTI 748A's model with no texture term stays near the hard surface's and CRREL's has
+/// one figure for main roads and ice (`richmond-1995-crrel`), but old road tyres on ice at 8 km/h measured 0.018-0.041
+/// (`crrel-1983-ice-allseason`).
 /// `notes/tyre-evidence.md` "Rolling resistance", `notes/vehicle-dynamics-evidence.md` "Body and environment".
 pub const ROLLING_RESISTANCE: [f32; 7] = [0.0095, 0.018, 0.0095, 0.015, 0.02, 0.0095, 0.05];
 

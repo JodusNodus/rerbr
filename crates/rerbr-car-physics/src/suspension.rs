@@ -23,10 +23,12 @@ const TRAVEL_HIGH_MARGIN: f32 = 0.02;
 /// a wall, a kerb's riser or an object's side, not ground the wheel's travel can carry the car on. Through the
 /// virtual-work load (`element / n . J`) such a face asks for an unbounded force (RSF 504's 4.0 km hairpin: a rear
 /// wheel's ray met a vertical face, n . J 0.021, a 6.2 MN load and a 26 m/s kick in one 7 ms step). The wheel hangs
-/// instead; the body's contacts meet the face. The angle is a guess.
+/// instead; the body's contacts meet the face. The angle is a setting of ours: past any bank a car drives on (about
+/// 45°), short of an upright face.
 pub const MIN_GROUND_COS: f32 = 0.5;
 /// The droop strap's rate along the element, N/m: stiff against the hub's mass (about 24 Hz on 45 kg, resolved by the
-/// hub's substeps) and soft against a body's shocks (20 kN at the 20 mm margin). Guess.
+/// hub's substeps) and soft against a body's shocks (20 kN at the 20 mm margin). A guess: a VW Rabbit's rebound stops
+/// in a simulation start at 0.18-0.51 MN/m and pass 1 within 4-12 mm (`deleys-parada-1986-rollover-vol2`, table 32).
 const STRAP_RATE: f32 = 1.0e6;
 
 /// A damper's force magnitude at speed `v` >= 0, N: the `slow` rate (N s/m) up to the `knee` speed, then the `fast`

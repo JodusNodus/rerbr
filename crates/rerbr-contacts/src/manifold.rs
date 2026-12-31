@@ -14,9 +14,9 @@ use crate::scenery::Hull;
 
 /// An edge axis wins over the best face axis only when its overlap is under this fraction of the face's, less
 /// [`ABSOLUTE`] (Gregorius's `0.95` and an absolute slack; faces are the stabler manifold, so an edge must be clearly
-/// shallower). A guess carried over from the sources.
+/// shallower). A setting of ours after his; it must stay under 1.
 const RELATIVE: f32 = 0.95;
-/// The absolute slack of that rule and of the choice between the two hulls' faces, m (G).
+/// The absolute slack of that rule and of the choice between the two hulls' faces, m (a setting of ours).
 const ABSOLUTE: f32 = 1e-4;
 /// Two edges whose cross product is under this sine of the angle between them are parallel: no edge axis (a face axis
 /// covers them; the solver's setting).
@@ -25,7 +25,7 @@ const PARALLEL: f32 = 1e-3;
 const ON_PLANE: f32 = 1e-3;
 /// The most points a face contact keeps (Bullet's and ODE's four, G).
 const POINTS: usize = 4;
-/// Clipped points above the reference face by more than this are not in contact, m (a rounding allowance, G).
+/// Clipped points above the reference face by more than this are not in contact, m (a setting of ours, for rounding).
 const REACH: f32 = 1e-5;
 
 /// The least and greatest of `n·v` over the hull's vertices.

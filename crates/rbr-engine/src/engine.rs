@@ -13,20 +13,26 @@ use std::f64::consts::PI;
 
 /// rpm per rad/s, by definition.
 pub const RPM: f64 = 30.0 / PI;
-/// One throttle's discharge coefficient (inferred from throttle-body fits).
+/// One throttle's discharge coefficient, one number for every opening (inferred: a flow-benched 60 mm throttle runs
+/// 0.70 near closed, 0.78 at 30° and about 1.0 open, US 6591667).
 const C_D_SINGLE: f64 = 0.80;
-/// The discharge coefficient of a throttle per cylinder (guess).
+/// The discharge coefficient of a throttle per cylinder, one number for every opening (guess: a single 60 mm road
+/// throttle runs 0.70 near closed, 0.87 at 50° and about 1.0 open on the flow bench, US 6591667).
 const C_D_PER_CYLINDER: f64 = 0.85;
-/// Manifold volume over displacement: one throttle 0.8, turbo after the throttle 1.0 (guess); the boost pipe 2.0
-/// (guess).
+/// Manifold volume over displacement (guesses): one throttle 0.8, where a GT86 fills and empties as if it were 1.3 to
+/// 2.5 (`libxrk-toyota-86-fuji-2025`) and a 2.8 V6 has 2.1 (Guzzella & Onder); after a turbo's throttle 1.0, where
+/// 4G63 race plenums have 2.3 to 2.5; the boost pipe 2.0, where Rally2 allows 20 L, 12.5 times its 1.6 (FIA 261).
 const V_IM_SINGLE: f64 = 0.8;
 const V_IM_TURBO: f64 = 1.0;
 pub const V_BOOST: f64 = 2.0;
-/// A turbo's volumetric efficiency (guess).
+/// A turbo's volumetric efficiency on the manifold's density, one value for every speed (guess: EPA's road turbos give
+/// 0.84 to 1.00 at full load, Garrett takes 0.95 to 0.99 for four-valve heads).
 pub const ETA_V_TURBO: f64 = 0.95;
-/// NA exhaust back pressure p_a + 0.15 bar·(W/W_rated)² (guess).
+/// NA exhaust back pressure p_a + 0.15 bar·(W/W_rated)² (guess, between an open pipe and a road system: a 1.6 turbo's
+/// catalyst and silencer hold back 0.26 bar at 80 kW, `epa-ford-2016`).
 const NA_BACK_PRESSURE: f64 = 0.15e5;
-/// The residual gas's ratio of specific heats in the ideal-cycle η_v (guess: the exhaust's 1.3 rather than air's 1.4).
+/// The residual gas's ratio of specific heats in the ideal-cycle η_v (guess: burned gas, not air's 1.4; with 1.3 the
+/// same factor comes within 0.02 of GM's own filling tables from 20 to 70 kPa, `ecu-lab-pr138`).
 const GAMMA_RESIDUAL: f64 = 1.3;
 /// Below this speed (rad/s) friction and pumping fade to 0 with the speed's sign (inferred: no stiction).
 const FRICTION_FADE: f64 = 5.0;

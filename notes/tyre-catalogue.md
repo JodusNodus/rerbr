@@ -51,7 +51,7 @@ correlate (97 packs: ln mass against ln V slope 0.65, r 0.66) but not tightly.
 | Slip stiffness | Cα = c_α · Fz^0.6 · fz0^0.4, i.e. Cα(fz0) = c_α0 · fz0 with c_α0 a type value; Cx = type ratio × Cα | D scaling, G level | TMeasy dFy0 16.0 P_N, dFx0 18.4 P_N; the three sets at x 0.5: Cα/Fz 15.0 / 21.5 / 21.7 per rad (scatter is aspect ratio, construction and compound; R888R 22, slick 27: `tyre-evidence.md` stiffness against the library). No correction for profile h/W: G |
 | Vertical stiffness | k_z = 4.3 · L_max / h, a linear spring at the working pressure; the spec's `tyres[a].vertical_stiffness` where stated (no pack states one) | D | the three sets: k_z·h/L_max 4.3 / 4.2 / 4.5 (deflection at L_max = 0.23 h); Hoosier 23.0x9.5R15 slick 221-251 N/mm against 241; rallycross 240/640R17 320 N/mm against 260 (−19 %). TMeasy uses 0.16 h (6.25 L/h, 45 % stiffer than the sets). Pressure: +0.71 kN/m per kPa on a 225/45R17 (`lee-yoon-kim-2021-tire-stiffness-pressure`) |
 | Half length (trail, twist and heat) | a(Fz) = a0 (Fz/fz0)^0.6 (sqrt until 0.1.46, and not applied), a0 = fz0 / (2 · w_tread · f · p), f ≈ 0.65 | D form, G f | pressure balance (contact pressure ∝ p) and Pacejka's sqrt; f from the default 0.07 m at 4 kN, 0.20 m, 2.2 bar (not measured). Gives a0 nearly width-free (V^0.8 / W ∝ W^−0.2) and growing with diameter. Brush theory t0 = a/3 stays |
-| Lateral carcass stiffness | c_y = Cα(fz0) / σ, σ = R at fz0 | D rule, G factor | Pacejka's σ ≈ R at nominal load; MF-Swift sets σ/R0 1.0-1.8 (`tyre-evidence.md` relaxation row) |
+| Lateral carcass stiffness | c_y = Cα(fz0) / σ, σ = 1.5 R at fz0 | D rule, G factor | Pacejka's σ ≈ R at nominal load; three MF-Swift sets σ/R0 0.9-1.8 near half the rated load |
 | Relaxation, thermal, rolling resistance | brush's own; not size dependent in v1 | G | |
 | Loose surfaces | width acts through load per width (Fz/W) on soil: narrower sinks and cuts, wider floats | G | direction only (Wong Bekker sinkage, `tn:wong-theory-ground-vehicles`); loose-v1 has no width term now |
 
@@ -396,16 +396,17 @@ stays at its depth for the heat capacities.
   far less. No surface's abrasivity is in it: the world has none.
 - **Compounds**: the soft types and the wet one wear 1.5 times as fast (0.9e-10; G, no figure found).
 - **Heat** (0.1.34, owner 2026-12-24): 2 % more per °C of tread over the window's top (`tread::HOT_WEAR`), so an overheated soft wears
-  out in a loop and the hard types, which stay inside their windows, keep the rate above. About 2 %/°C of rubber temperature is
-  quoted, with other studies' least wear at a middle temperature (search excerpts of the same Tribology International paper; G), hence
-  none below the top. Hankook on Paraguay 2026's softs in heat: "all worn down and there wasn't anything left"
+  out in a loop and the hard types, which stay inside their windows, keep the rate above. A guess: two road treads
+  gain 1.5 and 2.4 % of their wear at 75-80 °C per kelvin (Gent & Walter, Fig. 13.45). The coefficients hold inside the
+  window, so none there. Hankook on Paraguay 2026's softs in heat: "all worn down and there wasn't anything left"
   (https://sports.yahoo.com/articles/high-tyre-wear-blamed-wrc-235526511.html).
 - **Wet road**: 30 % less at wetness 1 (`tread::WET_WEAR_RELIEF`, G: a search excerpt of Tribology International S0301679X25002476
   quotes it, not read whole; Persson, arXiv 2503.19494: friction lost in a lubricant film wears little). Without it wet gravel wore more than
   dry, by the longer slides.
 - **Grip** (0.1.33, user 2026-12-24; G): times `1 - 0.10 worn²` (`tread::wear_grip`), on every surface: 0.2 % off after a stage, 2 % at
   45 % worn, a tenth worn out. The shape stands for a tyre that holds and then goes off. The published evidence is of road and semi-slick
-  tyres, whose dry grip rises a little as they wear (`notes/physical-damage.md` "Phase 5", 3), so the brush has no dry or stiffness term
+  tyres, whose dry grip rises a little or holds as they wear, and of a racing compound, a fifth under its best
+  worn out (`notes/physical-damage.md` "Phase 5", 3), so the brush has no dry or stiffness term
   for wear. Its wet term does follow the wear (`EvalInput::groove_remaining`): nil in a film under half worn, more in standing water.
 - **Gravel soft against hard**: the soft's 2.4 % less on dry gravel stood for wear (a team's "too soft" in the dry), so it is gone (owner,
   2026-12-24, over the 2026-12-16 decision): new, they grip alike in the dry and the soft is 1.2 / 2.4 % ahead at wetness 0.5 / 1 (`data/tyres/SOURCES.md`).
@@ -547,7 +548,7 @@ The catalogue's turn-in values come from published data, not from NGP (`crates/r
 | Cα/Fz at fz0 (nominal `c_alpha`) | 22.9 per rad (was 21.25); at 4 kN the secant at 1° reads 20.3 (was 19.0) | `tyre-evidence.md` "Racing slick on a car: lateral" (front 30-32 /rad) and the radial rows (34, slicks 31-39); a treaded rally tyre sits between, so the brush's earlier 22.9 stands | G (bracketed by published rows, no measured rally tyre) |
 | Cα load exponent | 0.6 kept (`M_CY`) | Goodyear sets 0.47 and 0.69; the slick's front axle 0.9 is confounded with speed; sources leave it open | G |
 | Cx/Cy at fz0 | 1.4 (was 1.54), `catalogue::CX_OVER_CY` | mean of the MF and TMeasy sets' 1.62 and 1.15; gives Kx/Fz 32 at Cα/Fz 22.9, inside the slick's 29-36 | D |
-| σ/R | 1.5 kept (σ = 0.48 m nominal; carcass stiffness follows Cα, so σ does not move with it); measured settling 0.38 m at 4 kN, 15 m/s | MF sets 1.01 / 1.84 (mean 1.43); car tyre bench 0.3-0.9 m | G, inside the band |
+| σ/R | 1.5 kept (σ = 0.48 m nominal; carcass stiffness follows Cα, so σ does not move with it); measured settling 0.38 m at 4 kN, 15 m/s | three MF sets 0.9 / 1.4 / 1.8 near half the rated load; car tyre bench 0.3-0.9 m | G, inside the band |
 
 Relaxation against the steering force's lag (2026-12-18, `tyre-gravel-slip`; no change): Higuchi's 205/60R15 on the flat plank (Pacejka, Tyre and Vehicle Dynamics, Fig 7.8, read off ±0.03 m) has σα 0.62 m at 4 kN, 0.5° of slip, falling to 0.55 / 0.34 / 0.20 / 0.12 / 0.07 m at 1 / 1.5 / 2 / 3 / 4° and rising with load (0.38 m at 2 kN, 0.87 m at 6 kN): the catalogue's 0.5 m at 4 kN (secant, falling as the patch slides) is inside it, and Pacejka's text puts it at about the wheel radius. The steering force's lag after the steering at 1 Hz, 80 km/h, tarmac, Fiesta Rally2: catalogue 28 ms, `brush-ngp` 7, NGP's own filtered torque 26, the benchmark (experimental brush with the tyre force's levers) 10-14. The catalogue's lag is what published σ/V gives (0.5 m / 22 m/s = 23 ms) and NGP's own; the 7-10 ms are the short end (σ about 0.2 m), so the base length stays; its fall with slip follows the force's tangent (Pacejka eq. 7.36), `physical-car.md` FFB item 4.
 

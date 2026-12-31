@@ -11,8 +11,8 @@ use crate::driveline::carrier_speed;
 use crate::driveline::diff::Coupling;
 use rbr_car_spec::Layout;
 
-/// The torque a wheel folded into its arch rubs with, N m (G: about half of what its tyre can turn it with on tarmac, so the
-/// car limps on; on a loose surface or with little load on it the wheel stands).
+/// The torque a wheel folded into its arch rubs with, N m. A guess: about half of what its tyre can turn it with on
+/// tarmac, so the car limps on; on a loose surface or with little load on it the wheel stands.
 const ARCH_RUB: f32 = 500.0;
 
 /// The crank before the clutch takes its impulse: the speed its engine leaves it at, rad/s, and the torque that only

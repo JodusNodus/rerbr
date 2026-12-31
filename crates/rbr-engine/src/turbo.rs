@@ -5,27 +5,35 @@ use crate::curve::Curve;
 use crate::gas::{self, CP_AIR, CP_EXHAUST, KAPPA_AIR, KAPPA_EXHAUST, PSI_CHOKED, P_REF, R, T_REF};
 use libm::{pow, sqrt};
 
-/// The speed line's droop a and the flow of its peak w0, of W/(W*·ν) (normalised map after GT-Power; guess).
+/// The speed line's droop a and the flow of its peak w0, of W/(W*·ν) (a guess, normalised after GT-Power). A GT1548's
+/// measured lines give a droop of 0.6 to 1.8 at the design flow and fall faster past it; its line at Π 2.1 is flat from
+/// half to nine tenths of W* (Guarda 2020, fig. 2).
 const DROOP: f64 = 0.6;
 const W0: f64 = 0.7;
+/// Keeps the flow continuous at surge: a share of W*'s pressure rise (a setting of ours).
 const SURGE_BAND: f64 = 0.05;
-/// Compressor efficiency over flow only: peak 0.75 at 0.8 W*, 0.6 at 0 and 1.6 W*, at least 0.4 (guess).
+/// Compressor efficiency over flow only: peak 0.75 at 0.8 W*, 0.6 at 0 and 1.6 W*, at least 0.4 (a guess). Small
+/// turbos' maps peak at 0.72 to 0.77, with 0.55 to 0.6 at the surge line and 0.4 or less near choke (Guarda 2020,
+/// fig. 2; Jonsson and Lundahl 2013).
 const ETA_C_MAX: f64 = 0.75;
 const ETA_C_EDGE: f64 = 0.15;
 const ETA_C_MIN: f64 = 0.4;
-/// The reference rotor's design shaft speed, rad/s (guess: with its 52 mm compressor a tip speed of 390 m/s, a work
-/// coefficient of 0.55 at Π 2 and η_c 0.75).
+/// The reference rotor's design shaft speed, rad/s: with its 52 mm compressor a tip speed of 390 m/s, a work
+/// coefficient of 0.55 at Π 2 and η_c 0.75. A GT1548's measured map gives 383 m/s there (Guarda 2020, fig. 2).
 pub const OMEGA_STAR: f64 = 15_000.0;
-/// The turbine's efficiency, turbine and bearings' mechanical losses apart (guess).
+/// The turbine's efficiency, turbine and bearings' mechanical losses apart (a guess). Steady maps peak at 0.69 to 0.78
+/// (Guarda 2020; `brunel-2012`), and an engine's pulses average less.
 pub const ETA_T: f64 = 0.65;
 /// Shaft inertia, kg·m²: Perge 2017's measured passenger-car rotor with a 52 mm compressor (measured rotors 1.70e-5 and,
 /// a 2.0 L engine's, 2.72e-5, Chung 2016; Chalmers' T45 1.16e-5 and GT1548 5.5e-6 for smaller engines). With 1e-5 the
 /// samples spooled from 5 bar BMEP to 90 % at 2000 rpm in 0.46–0.53 s, against GT-Power's 0.62–1.02 s for road
 /// turbos at 2100–2400 rpm (Chalmers); now 0.64–0.74 s.
 pub const INERTIA: f64 = 1.7e-5;
-/// The reference rotor's design point: Π 2 and the flow of a 52 mm compressor, kg/s (guess: flow ∝ D², Garrett's
-/// 60 mm GT2860RS for 250–360 hp and 82 mm GT3582R for 400–600).
+/// The pressure ratio the reference rotor's design point is stated at (a setting of ours).
 const PI_REF: f64 = 2.0;
+/// The flow of a 52 mm compressor at [`PI_REF`], kg/s (a guess: flow ∝ D²). A GT1548's map is best at about 0.15 for
+/// this size (Guarda 2020, fig. 2). The 65 to 69 mm wheels of the World Rally Cars' FIA forms, where this rule gives 52
+/// to 56 mm, come to 0.09 to 0.11.
 const W_REF: f64 = 0.15;
 
 /// A rotor's inertia (kg·m²) and design speed (rad/s) for the design flow `w_star` (kg/s) and ratio `pi_star`, by
@@ -46,20 +54,26 @@ pub fn rotor(w_star: f64, pi_star: f64) -> (f64, f64) {
 /// p. 50 has it spinning, if slowly.
 const LOSS_A: f64 = 0.002;
 const LOSS_B: f64 = 2.5e-6;
-/// The intercooler's effectiveness (guess).
+/// The intercooler's effectiveness (a guess). A C3 R5's inlet air stays within 5 °C of the outside air for most of a
+/// stage (`feup-2020-citroen-c3-r5-dynamics`), which would be over 0.9; a road car's small cooler gives less.
 pub const INTERCOOLER: f64 = 0.7;
-/// The restrictor's discharge coefficient and its loss k_r at choke: p_in = p_a·(1 − k_r·(W/W_choke)²) (guess;
-/// k_r inferred: a venturi recovers most of its throat's drop).
+/// The restrictor's discharge coefficient and its loss k_r at choke: p_in = p_a·(1 − k_r·(W/W_choke)²) (a guess). At
+/// 0.95 the makers' 210 to 221 kW through 32 mm already takes 34 to 36 % efficiency, so it cannot be much lower. A
+/// venturi recovers most of its throat's drop, but the throat sits within 50 mm of the wheel (`fia-255a-2016`).
 const RESTRICTOR_CD: f64 = 0.95;
 const RESTRICTOR_LOSS: f64 = 0.2;
-/// The exhaust temperature's lag, s, first order (guess).
+/// The exhaust temperature's lag, s, first order (a guess). A C3 R5's sensor climbs for about 2 s after a lift
+/// (`feup-2020-citroen-c3-r5-dynamics`), its own lag and the manifold's heat included, so the gas is faster.
 pub const TAU_EXHAUST: f64 = 0.3;
 /// The exhaust's temperature at no flow, K, from which it rises in line with the flow: 520 °C (inferred: EPA's four
 /// road turbos, 849 fired points, 520 °C at no flow and 940 °C at the most, rms 85 K).
 const T_EM_IDLE: f64 = 793.15;
-/// The exhaust's temperature at the rated flow, K: 950 °C (guess).
+/// The exhaust's temperature at the rated flow, K: 950 °C (a guess). EPA's four road turbos read 940 at the most flow,
+/// and an i20 R5's exhaust may reach 990 (`scribd-hyundai-i20-r5-user-manual`).
 const T_EM_RATED: f64 = 1223.15;
-/// The most the exhaust reaches, K: 1150 °C (guess, from the limits MoTeC sets an anti-lag).
+/// The most the exhaust reaches, K: 1150 °C (a guess). An i20 R5 stops its anti-lag over 990 °C
+/// (`scribd-hyundai-i20-r5-user-manual`), a DS3 R3T over 950, and a C3 R5 logs at most 975 on a stage
+/// (`feup-2020-citroen-c3-r5-dynamics`); a thesis has 1100 for World Rally Cars (`vut-wrc-chassis-engine-development`).
 pub const T_EM_MAX: f64 = 1423.15;
 /// What cylinders that pump air without burning it leave it at, K: 300 °C (inferred: EPA's road turbos under the fuel
 /// cut, 199–422 °C at the turbine).
@@ -67,22 +81,24 @@ pub const T_EM_MOTORED: f64 = 573.15;
 /// Half the work the spark's retard takes reaches the turbine (inferred: EPA's Ford 1.6 and 2.7 retarded 27–44° at
 /// their lightest loads ran 70–142 K over their neighbours near MBT, 0.23–0.63 of that work).
 pub const RETARD_EXHAUST: f64 = 0.5;
-/// The wastegate: the electronic gate's actuator, s (Gorzelic 2012, 125 ms for an electronically commanded gate); its
-/// proportional band, Pa (fully open 1 bar over the aim, around its base opening), integral time and derivative time
-/// on the boost, s; the spring gate's band (fully open 0.5 bar over its aim) and its lag, s. Bands and times guessed:
-/// the narrowest band the samples hold without a limit cycle through the turbo, and the derivative time that keeps a
-/// tip-in within 5 % overshoot, settled in 1 s (tuning practice; 0.05–0.12 s all do at 3000 and 5000 rpm, 0.08 the
-/// least overshoot). A spring gate's diaphragm feels the boost through its hose, with no solenoid or motor: the
-/// pressure crosses 3 m of 6 mm hose within 10 ms (Thomasson 2014), the dome fills in a few ms (inferred: a 60 cm³
-/// dome through a 3 mm port follows a 7 bar/s boost rise about 2 kPa, 3 ms, behind) and the valve's spring and mass
-/// ring at about 60 Hz (inferred), so 10 ms. Spring gates spike about 1 psi for a split second (enginebasics); the
-/// cable_turbo sample's fixed-speed tip-in spikes 0.4–0.5 psi at 5000–6500 rpm (2.2–2.9 psi with the 125 ms lag).
+/// The wastegate, a guess: the electronic gate's actuator, s (Gorzelic 2012 assumes 125 ms; a C3 R5's logged gate is
+/// within 0.5 s of its target); its proportional band, Pa (fully open 1 bar over the aim, around its base opening, as
+/// strong as one road car's tuned duty gain, `hpa-m1-boost`) and integral time, s; the spring gate's band (fully open
+/// 0.5 bar over its aim; a Volvo 240's rod moves 10 mm in under 0.3 bar) and its lag, s. The band is the narrowest the
+/// samples hold without a limit cycle through the turbo. A spring gate's diaphragm feels the boost through its hose,
+/// with no solenoid or motor: the pressure crosses 3 m of 6 mm hose within 10 ms (Thomasson 2014), the dome fills in a
+/// few ms (inferred: a 60 cm³ dome through a 3 mm port follows a 7 bar/s boost rise about 2 kPa, 3 ms, behind) and the
+/// valve's spring and mass ring at about 60 Hz (inferred), so 10 ms. Spring gates spike about 1 psi for a split second
+/// (enginebasics); the cable_turbo sample's fixed-speed tip-in spikes 0.4–0.5 psi at 5000–6500 rpm (2.2–2.9 psi with
+/// the 125 ms lag).
 pub const TAU_WASTEGATE: f64 = 0.125;
 pub const WASTEGATE_BAND: f64 = 1.0e5;
 pub const WASTEGATE_TI: f64 = 0.5;
-pub const WASTEGATE_TD: f64 = 0.08;
 pub const SPRING_BAND: f64 = 0.5e5;
 pub const TAU_SPRING: f64 = 0.01;
+/// The electronic gate's derivative time on the boost, s. A setting of ours: it keeps a tip-in within 5 % overshoot,
+/// settled in 1 s (0.05–0.12 s all do at 3000 and 5000 rpm, 0.08 the least overshoot).
+pub const WASTEGATE_TD: f64 = 0.08;
 /// The plate's pressure ratio p_im/p_b where it stops controlling the air (inferred).
 pub const AIM_OPEN_RATIO: f64 = 0.95;
 /// The blow-off valve opens over 0.3–0.4 bar across the throttle and empties the boost pipe in about 0.1 s (inferred).
@@ -129,7 +145,7 @@ impl Spec {
         }
     }
 
-    /// The exhaust temperature line through 700 °C at no flow and 950 °C at `w_rated` kg/s.
+    /// The exhaust temperature line through 520 °C at no flow and 950 °C at `w_rated` kg/s.
     pub fn exhaust_line(w_rated: f64) -> (f64, f64) {
         (T_EM_IDLE, (T_EM_RATED - T_EM_IDLE) / w_rated.max(1e-6))
     }

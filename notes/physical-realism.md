@@ -321,7 +321,8 @@ Checks: stage tread on RSF 504 62-75 °C, inside the window. Wet cooling of the 
 Holding 1.2 g for ten minutes gives 112 °C, which no stage does and no measurement covers.
 
 **Wear:** worn volume is 0.6e-10 m³/J times friction work (Archard's form after Schallamach and Grosch), 0.9e-10 on the
-soft and wet types (guessed), 30 % less on a wet road and 2 % more per °C of tread over the window (search excerpts' figures).
+soft and wet types (guessed), 30 % less on a wet road (a search excerpt's figure) and 2 % more per °C of tread over the
+window (guessed; two road treads gain 1.5 and 2.4 %).
 The coefficient is set so the owner's gravel drives in 4WD cars wear Hankook's 13-14 % per WRC gravel stage. Grip falls by a tenth of the square of the
 share worn (guessed): 0.2 % after such a stage, 2 % after three. Wear carries between a championship's stages until a service.
 

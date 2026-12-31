@@ -5,15 +5,20 @@
 use glam::Vec3;
 use rerbr_car_contract::WheelObstacle;
 
-/// The most an arm carries across the car before it bends, N per kg of the car's mass (40 kN on 1250 kg). G: between the
-/// tie rods' measured 26-36 kN and the 40 kN a landing puts through a strut.
+/// The most an arm carries across the car before it bends, N per kg of the car's mass (40 kN on 1250 kg). A guess: two
+/// Group A arms are calculated to yield first at 11 to 20 pushed back and at 25 to 50 sideways
+/// (`vsb-2015-favorit-gra-front-suspension`), and to bend by centimetres takes more. One value stands for both ways.
 pub const ARM_STRENGTH: f32 = 32.0;
-/// How far the wheel moves back in the body before it is against it and the body takes the push, m (G: a wheel arch's
-/// clearance).
+/// How far the wheel moves back in the body before it is against it and the body takes the push, m. A guess: behind a
+/// front tyre are 0.05 to 0.13 m to the arch (photos of seven rally cars), and the tyre and the sheet there give some
+/// more. Under 0.12 m no single hit would break an arm (`ARM_BREAKS`, where the damage is kept).
 pub const GIVE_MAX: f32 = 0.15;
-/// How fast a wheel nothing pushes comes back from its give, m/s (G; what the arm keeps of it is its damage).
+/// How fast a wheel nothing pushes comes back from its give, m/s. A setting of ours: what a bent arm keeps of the give
+/// is its damage, and this only takes the wheel there without a jump.
 pub const GIVE_RETURN: f32 = 1.0;
-/// The tyre's and the rim's sliding friction on rock, kerb and wood (G).
+/// The tyre's and the rim's sliding friction on rock, kerb and wood. A guess: tyres slide at 0.55 to 0.75 on crushed
+/// rock and at 0.45 to 0.9 on wet to dry concrete and asphalt (`marks-2008-skid-uncertainty`), a car's body on concrete
+/// at 0.3 to 0.4 (`warner-1983-sae830612`).
 const FRICTION: f32 = 0.6;
 
 /// Where a wheel presses on an obstacle: the point, the direction it pushes the wheel and the tyre's deflection there.

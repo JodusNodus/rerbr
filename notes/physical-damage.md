@@ -57,7 +57,7 @@ physics to fit.
 2. Alignment, drive, brakes and starter effects. **Done 2026-12-18**, below.
 3. Engine heat and the cooling parts. **Built 2026-12-18**, below.
 4. Punctures and rim running, and the wheel-load rules. **Done 2026-12-18**, below.
-5. Tyre wear on grip: **audited 2026-12-18, nothing built** (the evidence does not support a grip effect; the switch is gone), below.
+5. Tyre wear on grip: audited 2026-12-18, **built 2026-12-24** (0.1.33; the size is a guess), below.
 
 ## Decisions
 
@@ -78,7 +78,7 @@ physics to fit.
   kerb sideways now bends that wheel's rod and arm.
 - **Where**: every body sample the object reaches takes its own depth; a face turned away only dents.
 - **Parts** (`rules::crush`): the game's tables, thresholds read as pole hits (`depth x sqrt(k m)`). A part takes the
-  deepest blow that reaches it, once. The shift actuator sits at 0.35 m (G). The engine can die from Reduced up.
+  deepest blow that reaches it, once. The shift actuator sits at 0.32 m (G). The engine can die from Reduced up.
 - **Dents**: full at 0.105 m, the most the dent data move a bumper.
 - **Doors** (`physical/doors.rs`): a broken latch lets the door swing by the car's acceleration, the air shuts it.
   Picture only; a torn-off door still hangs at its stop.
@@ -129,8 +129,9 @@ before), 49 % at 12-15 (64 %), 94 % from 18.
 - **Steering** (since 0.1.41): the push's moment about a front wheel's steering line goes to the column with the tyre's
   (`Car::steering`, on the ground or in the air), so the wheel kicks to the struck side. The left front on a kerb,
   `damage_probe::obstacles`: 5 cm at 40 km/h 107 N m for 18 ms, 10 cm at 60 km/h 476; the wheel gives what its strength allows.
-- **Arm**: carries 32 N per kg of car across the car (40 kN on 1250 kg, G: tie rods measure 26-36 kN, a landing puts
-  40 kN through a strut). Past it the wheel goes back in the body, up to 0.15 m (G).
+- **Arm**: carries 32 N per kg of car across the car (40 kN on 1250 kg, G: two Group A arms are calculated to
+  yield first at 11 to 20 N per kg pushed back and 25 to 50 sideways, `obstacle.rs`). Past it the wheel goes back in the
+  body, up to 0.15 m (G).
 - **Damage**: the game's control arm word (`0x3C10 + 0x38 w`, wheel part 2, which no game rule writes) grows by the give
   over 0.12 m (G) at Realistic, 1/1.4 and 1/5 of it at Reduced and Safe. One hit can take at most 0.25 at Safe and 0.88 at
   Reduced. Bent, the ball joint sits up to 0.06 m back and 0.02 m in (G). At 1 the arm is broken: the wheel folds (front
@@ -306,19 +307,19 @@ the engine through the damage state after one.
 | Value | Number | Basis |
 | --- | --- | --- |
 | Share of fuel energy to coolant and oil | 0.27 (oil's tenth) | D: 16-35 % (Heywood p. 674-675 as tabulated in COBEM 2009), 27.2 % for a 1.5 L at full load (zenodo 24663169); oil share G |
-| Thermostat | opens 88 °C, full 101 °C | D: 82/88/92 °C ratings, fully open 12-15 K above |
+| Thermostat | opens 88 °C, full 101 °C | D: road cars' open at 87-92 °C, rally cars' at 78-85; fully open at 87 (C3 Rally2) to 101 (306 Group N, Renault) |
 | Fan | on 98-103 °C, 3 m/s through the core | G |
-| Sizes per kW of peak power | metal 200 J/K, coolant 30 g (3.4 kJ/kgK D), oil 25 g (2.0 kJ/kgK D) + 100 J/K, core face 2.0 cm2 | G (a 200 kW car: 6 L, 5 kg oil, 0.4 m2) |
+| Sizes per kW of peak power | metal 200 J/K, coolant 30 g (3.4 kJ/kgK D), oil 25 g (2.0 kJ/kgK D) + 100 J/K, core face 2.0 cm2 | coolant and oil D (a 200 kW car: 5.6 and 5.9 L, as the Lancer Evo V and the i20 R5); metal and core face G (0.4 m2) |
 | Core | NTU 0.75 at 10 m/s, UA ~ flow^0.6; air = 0.3 x the car's speed | NTU range D (Kays and London); the 0.6 exponent D (compact-core film); the rest G |
 | Engine's outside | 0.12 W/K per kW | G (textbook convection, 20 W/m2K on 0.006 m2/kW) |
 | Oil cooler | 1.0 W/K per kW at 10 m/s, thermostat 85-100 °C; oil-water exchanger 0.6 W/K per kW | G |
-| System pressure, boil | 1.1 bar cap, 129 °C boil, 2.1 MJ/kg | D (50/50 glycol at 15 psi), the latent heat G |
+| System pressure, boil | 1.1 bar cap, 129 °C boil, 2.1 MJ/kg | cap G (makers' are 0.65 to 1.6 bar); boil D (50/50 glycol at that pressure), the latent heat G |
 | Radiator hole | 0.3 cm2 at word 1, Cd 0.6; none under word 0.3, linear to the full hole at 1 (0.9 gives 6/7) | G size and split point, D orifice |
 | Oil leak | 0.075 kg/s at pressure word 0 | D orifice (2.5 mm at 4 bar), G size |
 | ECU derate | from 110 °C, 60 % of the torque lost at 150 °C | G |
 | Failure | coolant 150 °C, oil 180 °C, dry bearings 60 s | G |
 | Starved friction | 15 % of the peak torque at dry | G |
-| Oil pressure (gauge) | 1.5 bar per 1000 rpm at 95 °C, e-folding over 50 K, relief 4.7 bar, times the supply | G (1 to 1.5 bar at a hot 900 rpm idle, 10 psi per 1000 rpm on the way up) |
+| Oil pressure (gauge) | 1.5 bar per 1000 rpm at 95 °C, e-folding over 50 K, relief 4.7 bar, times the supply | pump D (C2 Challenge: 3 bar at 2000 rpm, 90 °C); e-folding and relief G (makers' 4.0 to 5.5 bar at speed) |
 
 ### Check
 
@@ -385,12 +386,12 @@ spec rim size) takes this extra load when compressed to the flange.
 | Cutting energy | 220 J (1950 in lb) in the layer, `E = K (d - d_b)^2 / 2` | D: DOT 139's least plunger energy (1950-5200 in lb, `gent-walter-2006`); taking the least is G (a rim edge cuts harder than a plunger) |
 | Energy the wheel brings | `m_unsprung x (fastest closing speed on the ground since the layer's first touch)^2 / 2`; the pinch is the less of it and `E` | G, from a drive: without this a plane that jumps (a ground ledge on 345, a bank on 615) puts the layer 100-180 mm deep in one step with no closing speed (v_n 1.4 m/s at 255 kN) and cut 2-4 tyres per gravel run; the cap makes a cut need a closing speed of 3.5 m/s (the unsprung 35 kg), as a drop of 0.6 m |
 | Rule | `a = (draw x 1e-5 x 0.2 + 0.9) x level threshold x pinch > 1` | the impact rules' own draw (seed, +-10 %); none at Off (threshold 0), pinch 5 times the limit at Safe, 1.3-1.6 at Reduced, 0.91-1.11 at Realistic; the seed steps only for a pinch that could cut |
-| Leak | gauge pressure `p = p0 exp(-t / tau)`, `tau = 20 s / (1 + 2 (pinch - 1))`, at least 4 s; a carried tyre 20 s | G: choked flow, mass flow proportional to pressure (isothermal, gauge pressure above 0.9 bar); a slit of millimetres loses a tyre in tens of seconds, of centimetres in a few |
+| Leak | gauge pressure `p = p0 exp(-t / tau)`, `tau = 20 s / (1 + 2 (pinch - 1))`, at least 4 s; a carried tyre 20 s | G: choked flow, mass flow proportional to pressure (isothermal, gauge pressure above 0.9 bar); from a tyre of about 31 l, 20 s is a hole of about 2.7 mm and 4 s one of 6 mm |
 | Vertical stiffness, cornering and longitudinal slip stiffness, lateral carcass stiffness | MF 6.1's pressure factors in their range (`Factors::at`); below it: vertical and carcass-lateral on the MF linear form to 0 (`1 + PFZ1 dpi`: 12 % of the nominal vertical at zero), slip stiffnesses linearly from the range's edge to 30 % (`1 - PCFY3`) | D: the MF set's linear terms; zero-pressure carcass share bracketed by the 713.9 N/m/kPa + 60.9 kN/m regression of `lee-yoon-kim-2021-tire-stiffness-pressure` (26-28 %) and ETRTO's load formula's P0 term (`etrto-2015-malinverni-standardisation`, section 8); the 30 % and the loose tyre's use of them are G |
 | Contact patch half length | held at its value at the range's edge | G (`p0/p` would grow without bound) |
 | Rolling radius | the whole tyre's, less 2 % with no air (`ROLLING_LOSS`; it was the loaded radius until 0.1.46) | a tyre rolls its belt's length: 0.9 % lost for 46 % of the pressure, measured on a car tyre, carried on in a line |
 | Rolling resistance | 0.06 of the load with no air (`FLAT_ROLLING`), MF's pressure power down to half the pressure | cars coasting in drive on one flat front tyre slow at 0.03-0.07 g, whole ones at 0.024-0.048 (SAE 2017-01-1427) |
-| Rim friction | by NGP's material class: 0.5 fallback, 0.45 gravel, 0.55 tarmac, 0.25 snow, 0.5 rock, 0.08 ice, 0.4 grass, times (1 - 0.3 wet); Coulomb smoothed below 0.3 m/s | G: aluminium and steel on dry asphalt 0.4-0.6, loose gravel a little less, snow and ice little |
+| Rim friction | by NGP's material class: 0.5 fallback, 0.45 gravel, 0.55 tarmac, 0.25 snow, 0.5 rock, 0.08 ice, 0.4 grass, times (1 - 0.3 wet); Coulomb smoothed below 0.3 m/s | G, no metal rim is measured: cars on their roof slide at 0.3-0.4 on hard roads and 0.5-0.7 on gravel, bare sheet at 0.4 on asphalt and 0.2 on dirt (`warner-1983-sae830612`) |
 
 State: the puncture is the tyre part's eight floats (`0x3D04 + 0x20 w`) as the share of the pressure lost (`DamageState::tyre_deflation`), so the HUD (the part's level counts thresholds
 0.2 to 1.0 of the mean, 4 = lost), `--damage-out` and the end page see it; a service repair zeroes
@@ -529,9 +530,9 @@ modelled, `wet_loss` is relative to the same tyre new, `wet_speed_factor` has no
 
 | Surface | Evidence | Verdict |
 |---|---|---|
-| Tarmac dry | Singh & Sivaramakrishnan (Goodyear 2023, a high-performance summer tyre on a rig, constant temperature): 60 % less tread, cornering stiffness +30 %, peak friction +10 %; the paper says other constructions can differ (net-to-gross, patch pressure). Richardson (Chalmers 2017, WTCC slick): Cα +6 % per 0.75 mm worn, "abrasive wear probably insignificant for stiffness" in motorsport, degradation 0.1-0.2 s/lap from rubber change, not abrasion. A track-day article (Grassroots Motorsports, search extract only, page not opened): a semi-slick quickest at 3/32-4/32 in of tread, 0.7 s over new, by less squirm and heat. All dry, hard-surface and pointing the same way (a little more grip, stiffer, from less tread); none a rally tyre, none past 60 % worn. | not built: the sign is supported, the size for a rally tyre is not; over a stage (0.8-2.5 % of dry grip) it is inside the guessed values' bands |
+| Tarmac dry | Singh & Sivaramakrishnan (Goodyear 2023, a high-performance summer tyre on a rig, constant temperature): 60 % less tread, cornering stiffness +30 %, peak friction +10 %; the paper says other constructions can differ (net-to-gross, patch pressure). Richardson (Chalmers 2017, WTCC slick): Cα +6 % per 0.75 mm worn, "abrasive wear probably insignificant for stiffness" in motorsport, degradation 0.1-0.2 s/lap from rubber change, not abrasion. A track-day article (Grassroots Motorsports, search extract only, page not opened): a semi-slick quickest at 3/32-4/32 in of tread, 0.7 s over new, by less squirm and heat. These are dry, hard-surface and point the same way (a little more grip, stiffer, from less tread), none past 60 % worn. Against them a racing compound is 2 % under its best at 0.4 worn and 20 worn out (`west-e-thesis-2020`, Fig. 3.15). None is a rally tyre. | not built: the tyres disagree in sign and none is a rally tyre's; over a stage (0.8-2.5 % of dry grip) it is inside the guessed values' bands |
 | Tarmac wet | Hydroplaning speed falls with tread depth (TRR 621, ADAC, Horne; already in `wet_loss`); our wear is nil in it until half worn | nothing to add |
-| Gravel | none quantified. Qualitative only: Hankook (Paraguay 2026) had soft gravel tyres "fail because of wear" and delaminate in heat on an abrasive stage: wear costing the tyre its life at the end, not a smooth grip curve; a forum post that a gravel tyre run on tarmac loses its block corners and its gravel grip (anecdote). The stiffness term is a hard-road tyre's. | left out |
+| Gravel | One, a road tyre's: worn smooth it brakes 9-15 % less than new without anti-lock (`proctor-parker-2019-satc`). Otherwise qualitative: Hankook (Paraguay 2026) had soft gravel tyres "fail because of wear" and delaminate in heat on an abrasive stage: wear costing the tyre its life at the end, not a smooth grip curve; a forum post that a gravel tyre run on tarmac loses its block corners and its gravel grip (anecdote). The stiffness term is a hard-road tyre's. | left out |
 | Snow | none; the studded tyre has no wear state | left out |
 
 NGP's wear (cosmetic scale, `WearFtr` the opposite sign) and our brush's terms (the passenger tyre's) disagree in sign and both are small at a

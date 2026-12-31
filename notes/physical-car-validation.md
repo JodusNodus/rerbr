@@ -53,7 +53,7 @@ Hsu & Gerdes (affine trail); ISO 4138 (steady circle), ISO 7401 (step steer). Th
 | L3 | Spec bias 0.70 front under the ideal `(b+mu h)/L` = 0.84 at mu 1.1: the rear locks first | rear | rear (pedal 0.69) | matches |
 | L4 | The Golf's bias against the ideal `0.624 + 0.2145 a` (CG 0.531 m, 62.4 % front), straight stop from 100 km/h at pedal 1.0, heading held: 0.75 over-brakes the rear from 0.6 g | rear locks first, the car yaws | rear locks at 0.28 s, sideslip 39 deg (102 deg from 140 km/h); at 0.80 sideslip 1.1 deg | matches; bias 0.75 -> 0.78 (`handling_probe`, below; 0.78 sideslip 1.1 / 2.0 deg) |
 | B1 | Ten stops 100 → 0 km/h, 30 s apart standing, pedal 0.5 (no lock): discs heat by the energy balance; the first stop is on the pad's cold side (0.90 at 150 °C, 1.0 from 250), after it the rally pads hold their average µ to 700 °C | first stop +2 to +12 %; last two inside 1 % | first 47.1 m, last 44.8 m (+5 %), front discs 536 °C | matches |
-| B2 | Thirty-one stops 6 s apart (a descent): the stop lengthens by the curve's loss at the discs' temperature | between the rear's and front's 1/µ share | +16 % at 890 °C front (the curve there, past 800 °C, is a guess) | no source past 800 °C; the vanes' cooling is a factor 2 (Limpert's 50-60 % share) |
+| B2 | Thirty-one stops 6 s apart (a descent): the stop lengthens by the curve's loss at the discs' temperature | between the rear's and front's 1/µ share | +16 % at 890 °C front (the curve there, past 800 °C, is a guess) | past 800 °C only Hawk's hottest race pads have a chart (0.85-0.92 of their peak at 870-930 °C); the vanes' factor 2 is a guess (Limpert's 50-60 % share gives 2-2.5) |
 
 ## Findings
 

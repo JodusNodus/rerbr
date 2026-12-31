@@ -40,9 +40,9 @@ pub const BORE_RADIUS_SHARE: f64 = 2.0 / 3.0;
 /// Fig. 3.47, fig ±10 %).
 pub const RELAXATION_OVER_HALF_LENGTH: f64 = 5.0 / 6.0;
 
-/// The rolling speed, m/s, by which van der Jagt's rounding of the slide has faded out (a guess: Pacejka's V_low is not
-/// given in the sources read; below the 0.2 m/s of the one measured turn slip, which its rounding would put about 25 %
-/// low).
+/// The rolling speed, m/s, by which van der Jagt's rounding of the slide has faded out. A guess: Pacejka's example
+/// takes 1 m/s (V_low, Table 9.2), assumed, not measured. A turn slip's steady torque does not depend on it, for the
+/// rounding only slows the twist's growth.
 pub const PARKING_SPEED: f64 = 0.1;
 
 /// The bore radius, m, of a patch of half length `half_length` and width `width`, m (Rill, eqs. 3.94, 3.98).

@@ -17,7 +17,7 @@ use crate::Source;
 /// Two obstacles that push a wheel within this angle's cosine of each other are one: the deeper (a wall's two
 /// triangles; the solver's setting).
 const SAME_PUSH: f32 = 0.7;
-/// A flat face turned less than this (the sine) from the tread is the tread's to meet: some 10 degrees. A guess.
+/// A flat face turned less than this (the sine) from the tread is the tread's to meet: 10 degrees, a setting of ours.
 const SHOULDER: f32 = 0.17;
 /// A push within this angle's cosine of the axle is the wheel's own face's: some 3 degrees (the solver's setting).
 const ALONGSIDE: f32 = 0.9986;

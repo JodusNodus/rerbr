@@ -42,9 +42,10 @@ pub fn autoshift_control(
     CarControl { throttle, flags, ..Default::default() }
 }
 
-/// The launch revs as a share of the rev limit: where a driver holds the engine on the line (near the
-/// torque peak on the packs, whose peaks sit roughly 0.7-0.8 of the limit). The test driver reads no
-/// curve, so this fraction is its whole knowledge, kept in the driver, not the car. Guess.
+/// The launch revs as a share of the rev limit: where a driver holds the engine on the line. The test driver reads no
+/// curve, so this fraction is its whole knowledge, kept in the driver, not the car. A guess for every car: World Rally
+/// crews wait at 0.72-0.79 of their top engine speed (WRC telemetry), and R5 and Rally2 manuals set 0.67-0.99 of the
+/// limit, less where it is slippery (`scribd-skoda-fabia-r5-evo-user-manual`).
 const LAUNCH_REV_FRACTION: f32 = 0.72;
 
 /// The test driver's standing-start launch (ours): full throttle up to [`LAUNCH_REV_FRACTION`] of the

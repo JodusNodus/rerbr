@@ -72,20 +72,25 @@ fn wear_factor(wear: Wear) -> f32 {
 }
 
 /// Wheel tracks' distances from the road's edge, m: a lane's outer and inner track (lane wheel paths about 0.7-0.9 m
-/// in from its edge and 1.5-1.8 m apart, inferred from AASHTO's lane and vehicle widths).
+/// in from its edge and 1.5-1.8 m apart, inferred from AASHTO's lane and vehicle widths; ruts on Finnish forest roads
+/// lie 0.7-1.1 m in and 1.6-2.3 m apart, `gravel-road-profiles-figshare-33252830`).
 const TRACKS: [f32; 2] = [0.8, 2.3];
-/// A track's half width, m (the Gaussian's): a rut about 0.5 m across. A guess.
+/// A track's half width, m (the Gaussian's): 0.37 m across at half depth. A guess: studded cars keeping to one line
+/// wear a path about 0.3 m across there (HRR 352, 1971), ruts on Finnish forest gravel and a UK route are 0.8-0.9 m.
 const TRACK_WIDTH: f32 = 0.22;
-/// How far a track wanders across the road, m, over this length along it, m (a guess: ruts follow the traffic's line).
+/// How far a track wanders across the road, m, over this length along it, m: ruts follow the traffic's line. Guesses: a
+/// rut's place on a UK route moves 0.10-0.14 m (median) in 10 m of road and 0.2-0.3 m in 50 m
+/// (`uk-27km-3d-road-topography`), ours 0.07 and 0.12 m.
 const TRACK_WANDER: f32 = 0.25;
 const TRACK_WANDER_SCALE: f32 = 15.0;
-/// Rut depths at wear factor 1, m, inferred from what manuals call usual: gravel 30 mm (unsealed roads' ruts 20-50 mm,
-/// ARRB unsealed roads manual); tarmac 4 mm (asphalt rutting under 5 mm on a road in good repair, FHWA LTPP distress
-/// manual's low severity under 6 mm).
+/// Rut depths at wear factor 1, m (tarmac, gravel). Guesses. Tarmac: 3-8 mm on a UK route, 6-7 on average in road
+/// surveys (`vti-748a-2012`, `nottingham-2018-skid-local-roads-uk`). Gravel: 8 mm on public roads (Paige-Green 1989,
+/// p. 4.52), 26-45 on Finnish forest roads, 19-34 where a car braked up to three times (`buck-coutermarsh-shoop-2010`).
 const RUT: [f32; 2] = [0.004, 0.030];
-/// Hollows along a loose road's wheel tracks at wear factor 1, m deep (a guess): the wheels' bouncing digs short dips
-/// into the ruts, so a wet gravel road holds strings of puddles in its tracks even on a grade. The noise's top share
-/// (from `RUT_HOLLOW_FROM` to `.y`) over `RUT_HOLLOW_SCALE` m: dips of about 1-3 m along a track.
+/// Hollows along a loose road's wheel tracks at wear factor 1, m deep: the wheels' bouncing digs short dips into the
+/// ruts, so a wet gravel road holds strings of puddles in its tracks even on a grade. The noise's top share (from
+/// `RUT_HOLLOW_FROM` to `.y`) over `RUT_HOLLOW_SCALE` m. Guesses: dips of 1-3 m, five over 20 mm in 50 m, IRI 15-18;
+/// World Bank TP46 has 5-10 of 6-30 mm in 50 m at IRI 8, 10-20 of 20-40 mm at 12, 5-10 of 40-80 mm at 16.
 const RUT_HOLLOW: [f32; 2] = [0.0, 0.05];
 const RUT_HOLLOW_FROM: [f32; 2] = [0.4, 0.8];
 const RUT_HOLLOW_SCALE: f32 = 2.5;
@@ -94,26 +99,37 @@ const RUT_HOLLOW_SCALE: f32 = 2.5;
 const EDGE_REACH: f32 = 4.0;
 /// Potholes: one candidate per square of this side, m (a setting).
 const POTHOLE_GRID: f32 = 4.0;
-/// Candidates kept, tarmac by wear (new, normal, worn) and gravel per unit wear factor. Guesses.
+/// Candidates kept, tarmac by wear (new, normal, worn) and gravel per unit wear factor, a share of the 16 m² squares.
+/// Guesses: a UK route has 0.01-0.03 holes over 20 mm a square; World Bank TP46's roads of IRI 8 have 1-3 in 50 m on
+/// tarmac (0.05-0.16 a square) and 5-10 shallow ones on gravel (0.3-0.6), damaged Finnish forest roads 0.66.
 const POTHOLE_TARMAC: [f32; 3] = [0.005, 0.03, 0.08];
 const POTHOLE_GRAVEL: f32 = 0.15;
-/// Radius ranges, m, and depth ranges, m (tarmac, gravel): FHWA LTPP's potholes 25-50 mm deep and more; gravel's
-/// deeper and wider, a guess.
+/// Radius ranges, m, and depth ranges at the middle, m (tarmac, gravel). Guesses: a UK route's holes are 0.2-0.8 m
+/// across and 20-55 mm deep; South African gravel roads' worst 0.29-1.83 m (mean 0.78) and 20-59 mm (mean 36;
+/// Paige-Green 1989, p. 4.25); Finnish forest roads' 0.45-1.64 m and 32-65 mm on average over the hole (ours 12-36).
 const POTHOLE_RADIUS: [[f32; 2]; 2] = [[0.2, 0.6], [0.25, 0.9]];
 const POTHOLE_DEPTH: [[f32; 2]; 2] = [[0.015, 0.040], [0.030, 0.090]];
-/// Unevenness at wear factor 1, m (tarmac, gravel): its octaves, m, and their weights. Guesses.
+/// Unevenness at wear factor 1, m (tarmac, gravel), and its octaves' weights. Guesses: a tarmac
+/// lane with its dips has 1.8 mm rms in waves of 1.5-12 m, a German country road 1.6-2.2 (`asam-opencrg-samples`);
+/// gravel off the tracks is of IRI 6-8 (World Bank TP45); measured height spectra give weights within 0.04 of these.
 const UNEVEN: [f32; 2] = [0.004, 0.008];
-const UNEVEN_SCALES: [f32; 3] = [6.0, 2.5, 1.0];
 const UNEVEN_WEIGHTS: [f32; 3] = [0.5, 0.3, 0.2];
+/// The octaves, m (a setting).
+const UNEVEN_SCALES: [f32; 3] = [6.0, 2.5, 1.0];
 /// Tarmac's edge sag at wear factor 1, m, over this distance from the edge, m: worn edges settle below the crown's
-/// line. A guess.
+/// line. Guesses: one side of a German country road and of a UK route's lane lies 9-13 mm under that line 0.1 m in and
+/// 4-7 mm 0.3 m in, level again 0.6-1 m in; the other sides 4 mm or none (`asam-opencrg-samples`).
 const EDGE_SAG: f32 = 0.006;
 const EDGE_SAG_WIDTH: f32 = 0.6;
 /// What holds the water at the road's edge, at most, m (tarmac, gravel): the verge's lip over tarmac, a gravel road's
-/// berm of graded-off stones; broken in places, where the water runs off. A guess.
+/// berm of graded-off stones; broken in places, where the water runs off. Guesses: gravel berms are under 25 mm on a
+/// good road, under 50 on a fair one, 50-100 on a poor one (`intrans-2015-aggregate-rejuvenation`, appendix D).
 const BERM: [f32; 2] = [0.010, 0.025];
-/// The deepest a puddle stands, m (tarmac, gravel), and the least depth kept. Guesses.
+/// The deepest a puddle stands, m (tarmac, gravel). A guess: hollows are 40-80 mm deep on the worst sealed roads
+/// (`worldbank-tp46-roughness-guidelines-1986`, p. 73), potholes 50-100 mm on poor gravel ones
+/// (`illinois-2019-gravel-dirt-roads`, p. 20), a real ford is deeper.
 const POND_MAX: [f32; 2] = [0.06, 0.10];
+/// The least depth kept, m (a setting): under it the water is a film to a tyre (`michelin-2001-grip`, p. 60).
 const POND_MIN: f32 = 0.0005;
 /// Freeman's (1991) multiple-flow exponent.
 const FLOW_EXP: f32 = 1.1;
@@ -121,36 +137,44 @@ const FLOW_EXP: f32 = 1.1;
 const MIN_SLOPE: f32 = 0.005;
 /// The film's cap, m (a setting).
 const FILM_MAX: f32 = 0.006;
-/// Texture depths, m: tarmac by grade (fine, medium, coarse; rally tarmac's mean texture depth 0.4-1.2 mm), a loose
-/// road's surface stones. Guesses inside that.
+/// Texture depths, m: tarmac by grade (fine, medium, coarse), a loose road's surface stones. Guesses: UK rural A roads
+/// have 0.52 mm (sd 0.20, `nottingham-2018-skid-local-roads-uk`), asphalt usually 0.5-0.9 (HDM-4), narrow Swedish roads
+/// a mean profile depth of 0.92 (`vti-748a-2012`); nearest to loose stones, a bound surface dressing has 2.4.
 const TEXTURE_TARMAC: [f32; 3] = [0.0004, 0.0007, 0.0010];
 const TEXTURE_LOOSE: f32 = 0.003;
-/// Tarmac's settlement dips at wear factor 1, m deep (a guess): the noise's top share (from `DIP_FROM`) over
-/// `DIP_SCALE` m, shallow hollows of 1-3 m where the base has settled or a patch sits low, the birdbaths a wet road's
-/// puddles stand in on the flat (a 3 mm one holds water on a grade under 0.3 %).
+/// Tarmac's settlement dips at wear factor 1, m deep: the noise's top share (from `DIP_FROM`) over `DIP_SCALE` m,
+/// shallow hollows where the base has settled or a patch sits low, the birdbaths a wet road's puddles stand in on the
+/// flat (a 3 mm one holds water on a grade under 0.3 %). Guesses: a 3 m straightedge finds 3-4 over 5 mm in 50 m of
+/// lane, on a poor US city street 3-4 (`mit-laser-profiles-2019`), a UK route 5, a German country road 0.4-1.6.
 const DIP: f32 = 0.007;
 const DIP_FROM: [f32; 2] = [0.55, 0.9];
 const DIP_SCALE: f32 = 2.0;
-/// Tarmac's edge pockets at wear factor 1, m deep (a guess): sunken and broken stretches of a rural road's edge, 1-4 m
-/// along it (the noise's top share from `POCKET_FROM`, over `POCKET_SCALE` m) and reaching `POCKET_WIDTH` m in, where
-/// the water running down the edge stands behind the verge's lip: the common wet-tarmac puddle on a grade.
+/// Tarmac's edge pockets at wear factor 1, m deep: sunken and broken stretches of a rural road's edge, 1-4 m along it
+/// (the noise's top share from `POCKET_FROM`, over `POCKET_SCALE` m) and reaching `POCKET_WIDTH` m in, where the water
+/// running down the edge stands behind the verge's lip: the common wet-tarmac puddle on a grade. Guesses, for a broken
+/// edge: 3-4 over 20 mm in 50 m; a UK route's rougher side has 0.7, or 5 with its steps (`uk-27km-3d-road-topography`).
 const POCKET: f32 = 0.04;
 const POCKET_FROM: [f32; 2] = [0.5, 0.75];
 const POCKET_SCALE: f32 = 3.0;
 const POCKET_WIDTH: f32 = 0.7;
-/// Tarmac's texture varies by this share either way over patches of `TEXTURE_PATCH` m (a guess: repairs, worn and
-/// fresher stretches), so the film over it does.
+/// Tarmac's texture varies by this share either way over patches of `TEXTURE_PATCH` m (repairs, worn and fresher
+/// stretches), so the film over it does. Guesses, 14 % rms: a German country road of one surface has 8-17 % (coarse
+/// texture, alike over 5-10 m), UK rural A roads 39 % between 50 m lengths (`nottingham-2018-skid-local-roads-uk`).
 const TEXTURE_VARY: f32 = 0.3;
 const TEXTURE_PATCH: f32 = 25.0;
 /// How much of the routed rain passes a cell, log-scaled from the first to the second drainage length, m: 0 where a
-/// cell takes its own rain alone (a crest, the crown), 1 where a sag, the low edge or a rut gathers it. Guesses.
+/// cell takes its own rain alone (a crest, the crown), 1 where a sag, the low edge or a rut gathers it. Guesses: water
+/// runs 10-18 m to the edge of a 7 m road on a 1-2.5 % grade (`salvi-kumar-2022-plos`, p. 7), and road design limits
+/// its path to 60 m (`arup-2013-drainage`, slide 19).
 const COLLECT: [f32; 2] = [0.5, 30.0];
 /// The road's patches of wetness: value noise of these scales, m, and weights (signed, about -1 to 1). Guesses.
 const PATCH_SCALES: [f32; 3] = [15.0, 5.0, 1.5];
 const PATCH_WEIGHTS: [f32; 3] = [0.5, 0.3, 0.2];
 /// Wet: the wetness from `WET_DRIEST` (damp: a crest's or the crown's that drains as it rains) to 1 (saturated) by
 /// `WET_BASE` plus `WET_COLLECT` of the rain gathered plus `WET_NOISE` of the patches; saturated wherever water stands
-/// over the texture (from 0 to `WET_FILM` m) and within `WET_HALO` m of a puddle. Guesses.
+/// over the texture (from 0 to `WET_FILM` m) and within `WET_HALO` m of a puddle. Guesses: in 6-8 mm/h of rain a road's
+/// film was 0.32 mm 3.6 m from its high side and 0.69 mm at 11.6 m, 0.45 and 1 of the tyre's 0.7 mm at wetness 1
+/// (`plos-film-2025`, Table 2); 0.025-0.23 mm took 75 % of the wet loss at 64 km/h (`beautru-2012-surf`, p. 3).
 const WET_DRIEST: f32 = 0.3;
 const WET_BASE: f32 = 0.2;
 const WET_COLLECT: f32 = 0.7;
@@ -167,15 +191,18 @@ const DAMP_NOISE: f32 = 2.4;
 /// The trees' shelter over the road (a guess): each tree of the stage's collision meshes (`Tree_Large`, `_Medium`,
 /// `_Small`) hides up to `CROWN_COVER` of the sky and the sun from a point, falling off as a Gaussian of the distance
 /// to its trunk over `CROWN_REACH` m (by its kind, times its placement's scale; a crown's width and the shadow its
-/// height casts), counted to twice that (at most `SHELTER_GRID` m) and from trees no more than `CROWN_BELOW` m below
-/// the road. A road through a forest takes about 0.6, an open one none: in the shade it stays damp after the rain.
+/// height casts), counted to twice that (at most `SHELTER_GRID` m) and from trees no
+/// more than `CROWN_BELOW` m below the road. A road through a forest takes about 0.6, an open one none: in the shade it
+/// stays damp after the rain.
 const CROWN_REACH: [f32; 3] = [10.0, 7.0, 5.0];
 const CROWN_COVER: f32 = 0.25;
 const CROWN_BELOW: f32 = 6.0;
+/// The search grid's cell, m (a setting).
 const SHELTER_GRID: f32 = 16.0;
-/// Damp: puddles lose this depth and keep this share of the rest, kept from this depth, m. Guesses.
+/// Damp: puddles lose this depth, m, and keep this share of the rest. Guesses.
 const DAMP_POND_LOSS: f32 = 0.004;
 const DAMP_POND_SHARE: f32 = 0.6;
+/// Damp: the least depth of a puddle kept, m (a setting).
 const DAMP_POND_MIN: f32 = 0.001;
 /// Damp: how far from a puddle the road is still soaked, m. A guess.
 const DAMP_HALO: f32 = 1.5;
@@ -762,8 +789,8 @@ fn smooth(road: &Road, values: &[f32]) -> Vec<f32> {
 /// 0.025-0.033 (Chow 1959, Open-channel hydraulics, table 5-6).
 const MANNING: [f32; 2] = [0.015, 0.03];
 /// How much of the texture's depth the running water must rise over to count (tarmac, gravel): tarmac's to the
-/// texture's tops, as Gallaway's film counts; a loose road's to half its stones' depth (a guess: a rut's bed is
-/// compacted fines, its stones pushed aside).
+/// texture's tops, as Gallaway's film and PAVDRN's Manning flow count (`plos-film-2025`, Table 3); a loose road's to
+/// half its stones' depth (a guess: a rut's bed is compacted fines, its stones pushed aside).
 const FLOW_OVER: [f32; 2] = [1.0, 0.5];
 
 /// The depth of the rain running over the road, m, by Manning's equation for a wide channel (h = (n q / S^1/2)^3/5,
@@ -775,7 +802,7 @@ fn flow_depth(n: f32, length: f32, rain_mm_h: f32, slope: f32) -> f32 {
     libm::powf(n * q / slope.max(MIN_SLOPE).sqrt(), 0.6)
 }
 
-/// The film above the texture's tops, m, by Gallaway et al.'s water film depth (TTI research report 138-5, 1979):
+/// The film above the texture's tops, m, by Gallaway et al.'s water film depth (TTI research report 138-5, 1971):
 /// WFD = 3.38e-3 T^0.11 L^0.43 I^0.59 S^-0.42 - T in inches, feet and in/h (texture depth `texture`, drainage length
 /// `length`, rain `rain_mm_h`, slope `slope`), from 0 to [`FILM_MAX`].
 fn gallaway(texture: f32, length: f32, rain_mm_h: f32, slope: f32) -> f32 {

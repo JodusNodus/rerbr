@@ -19,8 +19,8 @@ use super::rest;
 const SHIFTING: f32 = 0.5;
 /// The 1.02 sim's turbo speed over the model's on one drive, so the whine keeps the pitch range `rbr-sound`'s constants
 /// were set for: 0.79 at the median, 0.78 at the 99th percentile (Fiesta Rally2, track-11_O, 90 s of autopilot, both read
-/// from the same run; `notes/sound.md`). The model's shaft runs faster (its design speed, `rbr_engine::turbo::OMEGA_STAR`,
-/// is a guess).
+/// from the same run; `notes/sound.md`). The model's shaft runs faster (its wheel's size, from `W_REF` in
+/// `rbr_engine::turbo`, is a guess).
 const MODEL_TURBO_SPEED: f32 = 0.78;
 /// The blow-off valve's lift fully open in the 1.02 sim's units (state `+0x48`, `TurboBlowOffCoefficient_NGP`): 1e-4 on
 /// the Fiesta Rally2 with the valve open.

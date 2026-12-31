@@ -183,7 +183,8 @@ const J_STEP: f64 = 1e-5;
 /// game's top mount damage is stated at ([`Kinematics::damaged`]).
 const TOP_MOUNT_HEIGHT: f64 = 0.6;
 /// The steepest path of a double wishbone's wheel (m of path per m of travel) that is a pose of the axle and not its
-/// arms or its tie rod nearly in line, where the path's slope grows without end just before the linkage binds. Guess.
+/// arms or its tie rod nearly in line, where the path's slope grows without end just before the linkage binds. A
+/// setting of ours: a sound axle stays near 1, so any limit well over it does.
 const STEEPEST_PATH: f64 = 1.6;
 
 /// A MacPherson strut corner's points at its init pose (ISO car frame), and its body points.
@@ -279,7 +280,8 @@ pub struct AxlePoints {
     pub ratio: f64,
 }
 
-/// The most a live axle's links may miss their joints by anywhere in its travel, m: what bushes take. Guess.
+/// The most a live axle's links may miss their joints by anywhere in its travel, m, before the build refuses the axle.
+/// A setting of ours: a few mm for the bushes, the rest for joints read off drawings.
 const LINK_GIVE: f64 = 0.015;
 
 impl AxlePoints {

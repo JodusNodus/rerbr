@@ -27,7 +27,7 @@ pub fn ground_friction(class: u32, on_soil: bool) -> f32 {
 /// step: deeper is the other side of the ground mesh, not a contact (the solver's setting).
 pub(crate) const SHALLOW: f32 = 0.25;
 /// A ground face looking up more than this (its normal's z) is a floor: what is above it is outside, whichever way a point
-/// came to be under it. A guess, the 60 degrees past which the wheels take a face for a wall.
+/// came to be under it. A setting of ours: the 60 degrees past which the wheels take a face for a wall.
 const FLOOR: f32 = 0.5;
 /// A point keeps the side it was met at ([`held`]): a face or plane within this angle's cosine of that normal is taken
 /// before a less deep one that is not (the solver's setting: a point inside a thin wall past its middle would otherwise be
@@ -37,11 +37,11 @@ const HELD_COS: f32 = 0.7;
 const MET_DEPTH: f32 = 0.03;
 /// A solid's side the body reaches past by no more than this is only grazed, m ([`slide_off`]): sheet metal folds or slides
 /// off so little of an edge (a car's corners are rounded over some 0.2 m, so what meets it there faces mostly aside) and
-/// cannot carry the car's momentum through it. G: between the centimetre or two two wall panels stand off each other and
+/// cannot carry the car's momentum through it. A guess: between the 1 to 3 cm two wall panels stand off each other and
 /// an overlap that holds the car.
 const GRAZE: f32 = 0.05;
 /// How far below a ground ceiling a floor looking back up still makes the pair one road sheet (a gap no wider than a
-/// coin), m. A guess; the pair seen is 1.6 cm.
+/// coin), m. A setting of ours; the pair seen is 1.6 cm.
 const SHEET_GAP: f32 = 0.05;
 
 /// The 26 lattice points on the box's surface (the corners, the edges' middles, the faces' centres).

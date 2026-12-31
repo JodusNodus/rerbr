@@ -3,16 +3,17 @@
 //! speed (the vanes doubling it) and a radiation term, and the pad's friction a published curve of that temperature. Pure functions and
 //! one small state; the evidence per constant is in `notes/vehicle-dynamics-evidence.md` "Brakes".
 
-/// The discs' temperature at the start, °C: a car at a stage start has come down a liaison section, where discs run
-/// 100-250 °C in street use (road-use figures from web pages, soft), 175 the middle. Brembo's WRC iron discs "do not
-/// need to be brought up to high temperatures" to brake. A guess (G; a start from the service park or a long wait
-/// would be nearer ambient, a product choice). 150 or 175 °C alike for the pad (0.90, 0.93): the first stops differ by
-/// under 3 %.
+/// The discs' temperature at the start, °C: a car at a stage start has come down a liaison section. A guess: a touring
+/// car's discs read 90-130 °C in gentle running and about 200 waiting on the grid after a warm-up lap
+/// (`chalmers-richardson-2017`, fig. 59). No rally start is logged, and a long wait would be nearer the air's. 150 or
+/// 175 °C alike for the pad (0.90, 0.93): the first stops differ by under 3 %.
 pub const START_C: f32 = 175.0;
 
 /// Grey cast iron's density, kg/m³ (textbook: FC250 brake iron).
 const IRON_DENSITY: f32 = 7220.0;
-/// The ring's inner radius over its outer: AP Racing's CP4542 355 mm disc has a 244 mm eye (`msmotorsport-ap-cp4542-355x32-disc`).
+/// The ring's inner radius over its outer. A guess, at the low end: AP Racing's 295-356 mm discs run from 0.65 to 0.73
+/// (`apracing-2026-product-catalogue`), the CP4542 355 mm with its 244 mm eye 0.69
+/// (`msmotorsport-ap-cp4542-355x32-disc`).
 const INNER_OVER_OUTER: f32 = 0.65;
 /// A vented disc's mean metal thickness, m, where the spec has no mass: the thickness less the vanes' air gap
 /// (`msmotorsport-ap-cp4542-355x32-disc`: 32 mm with a 17.5 mm gap, 7.3 kg with its hat, which this ring and thickness
@@ -21,29 +22,27 @@ const MEAN_THICKNESS: f32 = 0.0145;
 /// Air at 20-60 °C: conductivity W/m/K and kinematic viscosity m²/s (textbook: dry air).
 const AIR_K: f32 = 0.0263;
 const AIR_NU: f32 = 1.6e-5;
-/// Natural convection's floor, W/m²K (a guess inside the 5-25 of a hot plate in standing air).
+/// Natural convection's floor, W/m²K: it rules only under about 1 m/s. A guess: a thesis took 5 for an axle housing in
+/// still air (`imperial-2013-rwd-axle-efficiency`), and the flat plate formula gives 6-9 at a disc's size and heat.
 const H_NATURAL: f32 = 10.0;
 /// A cast iron disc's emissivity: measured between 0.15 and 0.9 with the surface (`mdpi-2020-disc-brakes-aero-thermal`).
 const EMISSIVITY: f32 = 0.5;
-/// A vented disc's total convective cooling over its outer faces' own: Limpert finds the vanes give "as much as 50 or
-/// 60 percent" of the total at high rotor speed, so up to 2-2.5 times the faces alone; 2.0 (D band, the pick G: the
-/// vanes' share is lower at low speed, where the floor of 10 W/m²K rules anyway). Every disc is taken as vented.
+/// A vented disc's total convective cooling over its outer faces' own. A guess: Limpert is cited for vanes giving "as
+/// much as 50 or 60 percent" of the total at high rotor speed, so 2-2.5; a touring car's discs cooling on a straight
+/// fit 1.0-2.0 (`chalmers-richardson-2017`, fig. 60, disc mass and speed assumed). Every disc is taken as vented; a
+/// solid one, as on many rear axles, has only its faces, 1.0.
 const VENT_FACTOR: f32 = 2.0;
 /// The Stefan-Boltzmann constant, W/(m²·K⁴), by definition.
 const STEFAN_BOLTZMANN: f32 = 5.670_374e-8;
 
 /// The pad's friction against disc temperature, as a share of the spec's `pad_friction`, taken as the maker's
 /// figure: Ferodo states one average mu over a compound's working window (DS3000 0.48 over 200-650 °C, DSUNO 0.48
-/// over 200-750). `(°C, share)`. Inside the window the curve is flat (the charts' rise inside it, DS3000 0.39 at 150 °C
-/// to 0.51 at 500-600, is the average's spread). Cold end (D, charts read to ±0.01, over each maker's average): at
-/// 150 °C Ferodo DS3000 0.81 and DSUNO 0.92 (their chart starts there), Pagid RST 1-5 0.93-0.97 at 150 (0.89-0.96 at
-/// 100 °C, where their chart starts), mean 0.90; the makers rate their rally compounds to ambient (EBC lists RP-X, the
-/// equivalent of RST 1/5 and DS3000/DSUNO, for 0-750 °C), so none lacks bite cold. The average is reached at 250 °C
-/// (DS3000 at 300, DSUNO at 250, Pagid always: G). 20 °C (G): 0.80, under the cold end's mean slope and above the lowest
-/// share any source gives (a copper road pad at 0.77 of its peak at room temperature, `mdpi-2023-brake-pad-temperature-friction`);
-/// no rally chart goes there. The window ends at 700 °C, the middle of the rally compounds' published ends (DS3000 650,
-/// DSUNO and DS1.11 750; DS3000 reads 1.03 at 700 and 0.94 at 800, DSUNO 1.0 at 800, 800 °C D: 0.95). Past 800 °C no
-/// chart goes (Brembo calls discs past 600-700 °C critical): the fade is a guess (G).
+/// over 200-750). `(°C, share)`. The curve is flat from 250 °C, a little before DSUNO (300) and DS3000 (375) reach
+/// their average, to 700, the middle of the published ends. At 150 °C DS3000 reads 0.81 of its average, DSUNO 0.92,
+/// Pagid RST 1-5 0.93-0.97; at 800 DS3000 0.94, DSUNO 1.0 (`ferodo-2025-car-racing-pads`, p. 6). Guesses: 20 °C, where
+/// Hawk's race pads spread from 0.58 to 0.98 of their peak, and past 800: Hawk's hottest pads hold 0.85-0.92 at
+/// 870-930 °C, the end of their own range, but pads taken 150-300 °C past theirs fall to 0.57-0.88
+/// (`hawk-performance-motorsports-friction-chart`), and a rally compound's range ends at 650-800.
 const PAD_CURVE: [(f32, f32); 7] =
     [(20.0, 0.80), (150.0, 0.90), (250.0, 1.0), (700.0, 1.0), (800.0, 0.95), (900.0, 0.70), (1000.0, 0.45)];
 

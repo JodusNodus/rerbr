@@ -19,7 +19,9 @@ pub const T_REF: f64 = 293.15;
 /// Gasoline's lower heating value, J/kg, and stoichiometric air-fuel ratio (textbook: gasoline).
 pub const LHV: f64 = 43.4e6;
 pub const AFR: f64 = 14.7;
-/// The full-load λ (guess: 0.86 gives the most power, x-engineer.org; EPA's road engines run 0.73-1.06 there).
+/// The full-load λ, used at every load (guess: Hyundai's i20 R5 aims at 0.87 on a stage,
+/// `scribd-hyundai-i20-r5-user-manual`; 0.86 gives the most power, x-engineer.org; a GT86 on track runs 0.87 at
+/// 4000 rpm and 0.75 or less from 6000).
 pub const LAMBDA: f64 = 0.88;
 
 /// The critical pressure ratio (2/(γ+1))^(γ/(γ−1)), γ = 1.4, by definition: below it the orifice is choked.

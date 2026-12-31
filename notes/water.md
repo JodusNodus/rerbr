@@ -53,7 +53,7 @@ Build (per cell, in order):
    the cell's own lowered surface let every edge pocket drain.
 4. Route the rain over the filled surface (multiple flow directions; flats by the flood's order): each cell's upstream
    area, the drainage length.
-5. Film: the more of Gallaway's sheet flow (Gallaway et al. 1979, TTI: water film depth from texture depth, drainage
+5. Film: the more of Gallaway's sheet flow (Gallaway et al. 1971, TTI: water film depth from texture depth, drainage
    length, rain intensity and slope) and the running water by Manning's equation for a wide channel (n 0.015 tarmac,
    0.03 gravel, Chow 1959) over the texture (tarmac's tops; half a loose road's stones, a rut's bed being compacted
    fines), capped at 6 mm: Gallaway's fit is for a lane's short paths, the routed rain gathers into the ruts and along
@@ -101,7 +101,8 @@ Build (per cell, in order):
   90 km/h, 0.59 at 144.
 - A wheel in the track of the one ahead meets a tenth of the depth (`rerbr-car-physics` `wake.rs`, 0.1.47), for the drag and the
   grip: with one wheel behind the other the front one displaced "most, if not all" of the water and the pair dragged under half of
-  two in their own paths (NASA, NTRS 19660021919). A car sliding out of its front tracks meets it whole.
+  two in their own paths (NASA, NTRS 19660021919); the tenth is a guess. A car sliding out of its front tracks meets
+  it whole.
 - Gravel and snow: water deeper than the tread lifts the tyre as on tarmac (`partial_lift`, 0.1.47): in 20 mm a gravel tyre keeps
   its grip at 30 km/h and under 0.8 of it at 100. Not modelled: a planing wheel spinning down.
 - Version raised: physical 0.1.22.

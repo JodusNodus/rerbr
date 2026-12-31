@@ -29,9 +29,10 @@ pub const IDLE_BAND: f64 = 800.0;
 /// wind-down while the overrun air decays, no held wind-up after a clutch's bite).
 pub const IDLE_INTEGRATE: f64 = 100.0;
 /// Anti-stall: the idle air's reach above its feed-forward, whole down to idle − `ANTI_STALL_FULL` rpm, none at
-/// `ANTI_STALL_ZERO` of idle, linear between. Link's anti-stall adds idle valve opening from 150 rpm under the
-/// target, within the valve's clamp (HPA Link idle); that it fades lower is inferred: an engine dragged far under
-/// idle is loaded, not dipping, and a real one stalls. The 300 rpm and the half are guesses.
+/// `ANTI_STALL_ZERO` of idle, linear between. Link's adds opening from 150 rpm under the target (HPA Link idle), and a
+/// GT86 dragged 277 rpm under idle still opens its plate past idle's (`libxrk-toyota-86-fuji-2025`). That the reach
+/// fades lower is inferred: an engine dragged far under idle is loaded, not dipping, and a real one stalls. The 300 rpm
+/// and the half are guesses.
 pub const ANTI_STALL_FULL: f64 = 300.0;
 pub const ANTI_STALL_ZERO: f64 = 0.5;
 pub fn anti_stall(rpm: f64, idle: f64) -> f64 {
@@ -41,8 +42,9 @@ pub fn anti_stall(rpm: f64, idle: f64) -> f64 {
     }
     ((rpm - lo) / (hi - lo)).clamp(0.0, 1.0)
 }
-/// Overrun fuel cut: pedal under 0.02 above idle + 800 rpm, resumed below idle + 300 rpm or on the pedal (the
-/// thresholds are guesses; cutting and resuming at two speeds is stealth316.com's, msextra.com's and Hondata's).
+/// Overrun fuel cut: pedal under 0.02 above idle + 800 rpm, resumed below idle + 300 rpm or on the pedal (guesses: a
+/// GT86 cuts at about idle + 1200 to 1450, not at + 835, and resumes under + 300, `libxrk-toyota-86-fuji-2025`; tuners
+/// cut from + 600 to 1000, msextra.com; ECUs call the pedal closed under 0.005 to 0.01, Link and MoTeC).
 pub const PEDAL_CLOSED: f64 = 0.02;
 pub const DFCO_ON: f64 = 800.0;
 pub const DFCO_OFF: f64 = 300.0;
@@ -53,35 +55,41 @@ pub const OVERRUN_P: f64 = 0.2;
 pub const OVERRUN_RPM: f64 = 3000.0;
 /// The overrun air's decay once the cut ends, s: a dashpot's or idle valve's hand-over to the idle loop (inferred).
 pub const OVERRUN_TAU: f64 = 0.5;
-/// The idle loop's least air over idle with the fuel on: what holds 0.1·p_a at any speed, as the overrun air (road
-/// engines' lowest fired loads are 9.2–34 kPa, EPA; race ECUs hold a throttle aim minimum, MoTeC FK8R; the level is a
-/// guess, under every sample's idle need).
+/// The idle loop's least air over idle with the fuel on: what holds 0.1·p_a at any speed, as the overrun air.
+/// The level is a guess, under every sample's idle need: a GT86 never goes under 0.21 there
+/// (`libxrk-toyota-86-fuji-2025`), road engines' lowest fired loads are 9.2–34 kPa (EPA) and race ECUs hold a throttle
+/// aim minimum (MoTeC FK8R).
 pub const IDLE_FLOOR_P: f64 = 0.1;
 /// Rev limiter, Link's convention: ignition cut 0 → 100 % over the 200 rpm below the limit, fuel cut from 100 rpm above
 /// it (Link G4+ control range 200 rpm, settling 100–150 rpm under the limit, hard cut +50 to +200; hpacademy.com
 /// webinars 084 and 171), so RPMLimit is the cap, as NGP and the class rules read it.
 pub const LIMITER_RANGE: f64 = 200.0;
 pub const LIMITER_FUEL: f64 = 100.0;
-/// No combustion below this speed, rpm (cranking speeds 150–250 rpm, turboford.org).
+/// No combustion below this speed, rpm. A guess under the speeds a starter turns an engine at, 200-300 r/min
+/// (`subaru-2002-impreza-sti-service-manual-supplement`), where World Rally engines catch at 290-400.
 pub const FIRE_RPM: f64 = 150.0;
 /// Launch control, once armed on cars whose class ran anti-lag. With the pedal over `START_PEDAL`, every wheel at
 /// or below `START_RIM` and the body at or below `START_BODY`, the limiter sits at `START_RPM` of the rev limit.
 /// While it cuts, the fired events retard by `ALS_RETARD`, so a standing start builds boost on the line. Link's launch
 /// control limits the engine to a launch RPM for stationary starts, retards the ignition while active (their examples
 /// trim −30 to −35°) and adds fuel, and drops the trim as soon as a non-driven wheel turns (Link G4+ launch control);
-/// the 0.9 pedal, the 0.6 of the limit, the 0.5 m/s at the rim and the 1.0 m/s body speed are guesses: Link leaves the
-/// launch RPM to testing, and the wheel and body thresholds only have to tell a standing start from a moving car.
+/// the four numbers are guesses. The pedal: Rally2 manuals ask for full throttle, 94 % of World Rally starts off snow
+/// are over 0.9, and on snow crews hold about 0.65 (WRC telemetry). The limit, which holds the engine about 4 % lower:
+/// those crews wait at 0.72-0.79 of their top engine speed, and R5 and Rally2 manuals set 0.67-0.99, less where it is
+/// slippery (`scribd-citroen-c3-rally2-user-guide-e`, `scribd-skoda-fabia-r5-evo-user-manual`). The two speeds tell a
+/// standing start from a moving car: a Fabia R5 evo keeps its launch mode to 10 km/h (2.8 m/s) and one second more.
 pub const START_PEDAL: f64 = 0.9;
 pub const START_RPM: f64 = 0.6;
 pub const START_RIM: f64 = 0.5;
 pub const START_BODY: f64 = 1.0;
 
-/// The anti-lag map, a guess (`notes/engine-model.md`). Keep full air on a partial lift. On pickup,
-/// release the extra opening and cuts first, then the spark limit as the driver asks for more load.
-/// The final part of the timer uses the same order even if the driver holds the pedal still.
+/// The anti-lag map, a guess (`notes/engine-model.md`). Keep full air on a partial lift. On pickup, release the extra
+/// opening and cuts first, then the spark limit as the driver asks for more load. A C3 R5's
+/// stage log (`feup-2020-citroen-c3-r5-dynamics`) holds the plate at 0.15 to 0.20 of its area off the pedal, for over
+/// 3 s, with 1.2 to 1.6 bar of boost before it. Tuners take 25 to 50° off the timing and cut up to about 40 % of the
+/// fuel (`link-retard-table`, `hpa-als-forum`).
 const ALS_AIR_END: f64 = 0.12;
 const ALS_SPARK_FADE: f64 = 0.20;
-const ALS_RUNOUT: f64 = 0.5;
 pub const ALS_ARM: f64 = 0.45;
 pub const ALS_LIFT: f64 = 0.1;
 pub const ALS_REARM: f64 = 0.3;
@@ -92,6 +100,9 @@ pub const ALS_TRIM: f64 = 0.2;
 pub const ALS_CUT: f64 = 0.3;
 pub const ALS_BOOST: f64 = 1.2e5;
 pub const ALS_BURN: f64 = 0.6;
+/// Settings of ours: the timer's last seconds, which go in the same order even if the driver holds the pedal still, and
+/// the time the map takes to come in and go, s.
+const ALS_RUNOUT: f64 = 0.5;
 pub const ALS_FADE: f64 = 0.1;
 
 /// Launch control for one standing start.
@@ -122,8 +133,8 @@ impl Launch {
     }
 }
 
-/// The electronic throttle: 30 ms first order, 40 ms full travel (guess; Gorzelic 2012 model it as a 40 ms first-order
-/// lag).
+/// The electronic throttle: 30 ms first order, 40 ms full travel (guess: ours reaches 63 % of a step in 31 ms, 90 % in
+/// 70; a road turbo engine's takes 45 to 70 and 60 to 150, 10 to 20 of it dead time, Andersson 2017).
 const ETB_TAU: f64 = 0.03;
 const ETB_TRAVEL: f64 = 0.04;
 

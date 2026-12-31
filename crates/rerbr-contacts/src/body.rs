@@ -13,10 +13,10 @@ use crate::find::lattice;
 use crate::scenery::Hull;
 use crate::{matrix, rotation, MARGIN};
 
-/// The spacing of the sample points along a hull's edges and over its faces, m (a guess, G): finer than the box
+/// The spacing of the sample points along a hull's edges and over its faces, m (a setting of ours): finer than the box
 /// lattice's (a half extent, 0.6 to 2 m), so that a face resting across a ridge of the ground, or a bumper's lip on a
-/// kerb, is met by a sample where the box's lattice would pass over it. Cost goes with the sample count (`notes/physical-car.md`
-/// "Body contacts").
+/// kerb, is met by a sample where the box's lattice would pass over it. Cost goes with the sample count, 255 to 317 a
+/// car (Body contacts in `notes/physical-car.md`).
 pub const SAMPLE_SPACING: f32 = 0.5;
 
 /// Vertices closer than this are one (m; the solver's setting).

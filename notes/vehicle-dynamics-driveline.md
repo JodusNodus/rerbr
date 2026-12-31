@@ -99,7 +99,8 @@ not engine or tyre faults.
   mean 110.7 ms; this GCU classifies upshifts <60 ms excellent, downshifts take longer because road
   load resists accelerating the engine (`tudelft-2015-paddle-shift-gearbox` 5.7). Production
   single-clutch automatics of the same era: 80-250 ms minimum upshift (its Table 5); an H-pattern
-  manual shift is 0.5-1 s. Dog-ring engagement itself is milliseconds once speeds match
+  manual shift is 0.4-0.5 s in the median of three cars' track logs.
+  Dog-ring engagement itself is milliseconds once speeds match
   (`en-wikipedia-sequential-gearbox`, F1 figure 5 ms, an extreme). Our core's shift latency /
   disengage / engage times from the packs are the right parameters; defaults 0.05/0.08/0.12 s in
   `defaults.rs`. The latency is the delay before the actuator starts: the old gear still drives

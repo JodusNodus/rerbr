@@ -13,7 +13,7 @@ use crate::find::in_triangle;
 use crate::wheel::{clip, nearest};
 
 /// Two faces turned from each other by less than this angle's cosine are one ground to a tyre (15 degrees: its contact
-/// patch, some 0.15 m of a 0.3 m tyre, covers twice that). A guess.
+/// patch, some 0.15 m of a 0.3 m tyre, covers twice that). A setting of ours.
 const TURN: f32 = 0.966;
 /// A face that stands no higher than this over another's plane anywhere is not in front of it, m (the solver's
 /// setting).
