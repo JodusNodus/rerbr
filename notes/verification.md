@@ -123,6 +123,28 @@ The list stays worth reading by three rules:
 - An investigation ends with a row or two here, and its script goes in the same change. A script stays only while its
   question is open, or when it replays real telemetry, which no row can (by hand, before a release).
 
+### The retired scorecards' ranges
+
+The scorecards retired with the list held 252 real ranges (`git show 4af3367a3:data/engine-targets.csv`, `tyre-targets.csv`,
+`vehicle-targets.csv`). Each was gone through on 2026-12-31:
+
+| Where it is now | Ranges |
+| --- | --- |
+| On a row of the list | 118 |
+| Held by a named test: a slide's direction, light braking in a turn, side grip at 10-20°, TRL's speeds, pressure, wet cooling (`rerbr-tyre-model`), the FIA's restrictors (`rbr-engine`) | 38 |
+| Cited at the constant it set or bounds, where a row would only repeat the constant | 27 |
+| Dropped | 69 |
+
+Why the 69 were dropped:
+
+- 25 are the levels of road tyres on gravel, snow and ice, or bounds on one side only. A rally tyre's level is not theirs; ours is
+  held on every ground by `data/tyre-ranges.csv`.
+- 16 make a claim a row holds on better evidence, 2 more on a better tyre.
+- 13 are another tyre, soil or snow than any stage has, or a range too wide to say anything.
+- 9 are a fifth engine sample's, made as a real car. This repository holds none.
+- 3 are whole-car stops with locked wheels, which showed the test driver and not the tyre. A row on the tyre replaces them.
+- 1 is a term left out on purpose: cornering stiffness against temperature (`tyre-catalogue.md`).
+
 ## Driving gates
 
 `scripts/gate.sh` drives the checks' car, a Golf (`docs/cars.md`), on Playground without installed data. Two mixed-loop traces must

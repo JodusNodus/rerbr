@@ -1,8 +1,8 @@
 # The data hunt of 2026-12: what it was worth
 
 Eleven searches for rally data (about 1250 readings), sorted by what they change in Physical, with the checks run on
-them. Reports and readings: `~/rerbr-dev/references/hunt-2026-12/<area>/`; sources beside our own in
-`~/rerbr-dev/references/sources/`. Our analysis scripts: `~/rerbr-dev/hunt-analysis/scripts/`.
+them, and [where each source went](#where-each-source-went). Reports and readings:
+`~/rerbr-dev/references/hunt-2026-12/<area>/`; sources beside our own in `~/rerbr-dev/references/sources/`. Our analysis scripts: `~/rerbr-dev/hunt-analysis/scripts/`.
 
 ## Where Physical agrees with the new data
 
@@ -59,14 +59,16 @@ The packs' springs are 10-36 % off their makers' base sheets either way, inside 
    - Lancia 037: Pininfarina's tunnel, a prototype with a wheel on its roof: Cx 0.558, lift 0.244 front and 0.109 rear. Ours
      has no lift; for the Evolution's spoiler there is no figure.
    - Playground's washboard is 25 mm at 2 m; measured corrugation is 17 mm (mean) at 0.8-0.9 m (Paige-Green 1989).
-5. Smaller terms with one source each: peak side grip against camber (`PDY3` 2.5, slicks' 3.4-3.8), 2 % less peak per 10 % of
-   pressure over the best, 0.3-0.65 bar gained over a stage, water clearing by groove depth (8 mm for every tyre).
-
-## Held now, unused
-
-Differential ramps by car and surface (`hunt-2026-12/driveline-brakes/curves/lsd-ramps-by-car.csv`), Mitsubishi's centre
-clutch 2000 N·m, a 208 R2's scanned front suspension with its camber and bump steer curve (a test for the strut fit), Bilstein's
-rally ratings by car, a T1 damper to 3 m/s, 12 corner weights.
+   - The Sierra's and the Volvo's dampers are guesses, and Bilstein rates rally dampers for both
+     (`bilstein-racing-stotdampare-forza-list`). Rebound / bump at 0.52 m/s, N, ours on tarmac against theirs: Sierra front 2130 / 1380
+     against 3250 / 1500 (Group N), rear 1810 / 1170 against 2600 / 1750; Volvo front 2300 / 1380 against 3000 / 2000, rear 1320 / 790
+     against 2750 / 2000.
+5. Leaning a tyre and its aligning moment: racing slicks put both far over ours (`physical-realism.md`, "Out of band and why").
+   Is a slick's lean near enough a rally tyre's to take?
+6. Loose snow over packed costs our studded tyre 8 % of its grip, road tyres without studs 17-45 % (CRREL). Whether studs reach
+   through is not measured.
+7. Smaller terms with one source each: 2 % less peak per 10 % of pressure over the best, water clearing by groove depth (8 mm for
+   every tyre), a gravel tyre's heavier carcass (`data/tyres/SOURCES.md`).
 
 ## Still missing
 
@@ -74,3 +76,105 @@ A rally tyre on any rig; a 7 mm stud's force on ice; a locked rally tyre on grav
 travel logged on a stage; a rally stage's height profile. Closest known sources, all behind a login or a robot check: SAE
 690214; Rantonen, Tuononen and Sainio 2012 (stud force, ResearchGate 264819084); Pegram 2025 (10.1080/00423114.2025.2501989)
 and O'Neill 2021 (10.1080/00423114.2021.1893766), both open access; Poiret, KTH 2017 (Peugeot DKR).
+
+## Where each source went
+
+Every source of the hunt, by its folder there. **Result**: a range in `data/physics-outcomes.csv` or a comparison above. **Input**:
+it set or bounds a number of ours. **Left**: read, not used, with the reason.
+
+Fifteen readings carry no source id, most from forums and abstracts. One is worth finding: Oago's thesis (Tallinn 2018, only its abstract is
+public) drove one amateur rally car on a rally and a road tyre. The rally tyre's grip over the road tyre's: gravel 1.06 braking and 0.93
+sideways, tarmac 1.09 and 0.98. So a road tyre may stand in for a rally tyre within about 10 %.
+
+- **tarmac-force.** Result: `avon-racing-tyre-data-2001-2003`, `harsh-shyrokau-2019`. Input: `github-race-tyre-tir-2026`,
+  `surrey-fina-2016-friction-of-racing-tyres`, `mavros-2018-flash-temperature-tyre`. Left: `djeumou-2023-drift-learned-tyres` (a drift
+  car's whole axle keeps 0.84-0.98 of its peak; ours is inside, on better rows), `lu-2020-temperature-cornering-stiffness` (one unnamed
+  tyre, a term left out on purpose), `goodyear-1999-fsae-tyre-data` (loads far too light),
+  `farroni-2020-applsci` (demand and grip mixed), `sharp-2016-circuit-racing-rubber-friction` and
+  `tolpekina-persson-2019-three-tread-compounds` (rubber blocks, no tyre).
+- **telemetry.** Result: `wrc-2022-rally1-telemetry`, `wrc-2023-rally1-telemetry`, `revs-yf219gg2055`, `revs-tt103jr6546`,
+  `revs-hd122pw0365` (side force by slip, the throttle's share), `libxrk-toyota-86-fuji-2025`. Left: `wrc-2016-telemetry`,
+  `wrc-2022-26-positions` and `zenodo-2026-extremedrivingirl` (g the crews used, a bound on one side; the second also has Rally2
+  against Rally1 cars).
+- **loose-force.** Result: `sato-tajiri-2006-gravel-tyre`. Left: `canudas-tsiotras-velenis-2001-vsd` (a 1969 car tyre with a braking peak
+  at slip 0.10 and less when locked, against every gravel rally), `kraft-1974-turned-tire` (aircraft tyres; on sand the side force acts
+  ahead of the axle, ours keeps a trail), `nasa-tnd6813-tire-soil-high-speed` (aircraft tyre on clay),
+  `abdolmaleki-2018-lateral-rsm`, `bialczyk-2010-forest-road-surfaces` and `bialczyk-2010-forest-road-loads` (farm tyres at walking pace),
+  `yamashita-2015-ash-sand-on-asphalt` and `ljubljana-2020-gravel-arrester-bed` (ash, sand, a deep bed: on no stage),
+  `sea-2018-atv-groomed-dirt` (ATVs).
+- **snow-ice.** Result: `crrel-2007-lateral-tire-winter`, `chalmers-baliga-2018-snow-brush`, `vti-nordstrom-1990-vaggrepp-is`,
+  `vti-nordstrom-1997-nya-dack`, `traficom-2019-nastarenkaat`, `vti-hjort-2024-korrelation`. On the rally stud on ice (item 1
+  above): `vti-rosengren-1974-dubbar`, `dirtfish-studded-tires`, `vti-hjort-2006-suv-is`. Left, older or fewer tyres on the same
+  question: `vti-ohlsson-1975-vinterdack`, `vti-nordstrom-1987-dubbutredning`, `vti-kullberg-1960-slirskydd`,
+  `hrr136-miller-1966-winter-stud`, `hrr136-002-1966`, `vt-bhoopalam-2015-tire-ice`, `crrel-1986-highway-allseason-traction-aids`,
+  `crrel-1993-three-approaches-winter-traction`, `crrel-1983-ice-allseason`, `vti-nordstrom-1997-tunga` (lorries). Left, deep snow and slush, on
+  no stage: `uaf-lee-2010-testing-system`, `vti-carlson-2018-rullmotstand-sno`, `chalmers-gudmundsson-2019-arctic-trucks`,
+  `crrel-1990-validation-shallow-snow`, `crrel-1990-second-validation-shallow-snow`, `nasa-1963-wet-runway-slush-drag`,
+  `nasa-faa-1961-slush-papers`.
+- **theses-retry.** Result: `ilmenau-2020-acosta-phd`. Input: `lut-2017-mattila-rally-damper-model` (the Fabia). Left:
+  `lboro-2024-furlan-mf-scaling-road-roughness` (a belt test reads 5-10 % over the road: our levels come from stops and stages),
+  `rmit-2024-hartman-friction-speed-temperature-rain` (one road tyre's stops, TRL holds the claim), `erdc-sr-17-1-landing-zone-criteria`
+  (aircraft), `coventry-2018-acosta-teaching-drift` and `krakow-2012-kluziewicz-racing-vs-rally-cornering` (assumed tyres),
+  `krakow-2016-maniowski-rwd-driver-thermo` (fitted lumps), `krakow-2012-maniowski-fwd-setup-cornering`,
+  `itu-2014-karaokay-race-damper-traction`, `tuwien-2023-gram-electric-rallycross-awd`, `tue-2007-pinxteren-dakar-truck`,
+  `upc-2026-fuertes-rally-raid-mcpherson`, `kutyna-2018-clio-rallycross`, `tul-2010-cvrcek-octavia-wrc-kinematics` (cars we do not make).
+- **car-tests.** Input: `teamoneil-2024-rally-tire-test` (gravel tyres' temperatures; its lap times are makes, not types). Left:
+  `carwow-quarter-mile-leaderboard`, `bilsport-2020-01-corolla-2wd-rally-test`, `bilsport-2021-08-gr-yaris-i20n-test`,
+  `racecar-engineering-2011-2025-rally-excerpts`, `robson-1983-given-the-works-description` (cars we do not make).
+- **rally-tyres.** Input, rolling radius: `pirelli-ms-rally-catalogue-rallysport-ca`, `bfgoodrich-competition-catalogue-2009`,
+  `michelin-rallye-range-catalogue-2017`. Input, tread depth and grooves (tried, left as they were):
+  `hankook-motorsports-rally-r213`, `mrf-zdm3-rally-specs`, `yokohama-advan-a053-sizes`, `yokohama-advan-a035-sizes`,
+  `ep4605249b1-michelin-rally-block`, `ep2671731a1-yokohama-rally-tarmac`, `ep1992503b1-sumitomo-rally-asymmetric`,
+  `ep3708387a1-sumitomo-rough-terrain`, `jph082213a-bridgestone-rally-tyre`, `jph0820207a-bridgestone-rally-tyre`,
+  `pirelli-citroen-racing-trophy-2011`, `rallye-magazin-gravel-9`, `fia-2027-wrc-sporting-regulations`. Input, weight, pressure and
+  temperature (`data/tyres/SOURCES.md`): `michelin-recommendations-2018-03`, `versenyabroncs-hankook-rally-weights`,
+  `dmack-2011-wrc-technical-information`, `dmack-2011-product-list`, `michelin-rallye-catalogue-2026`, `hoosier-gravel-rally-use-guide-fr`,
+  `pirelli-rally-brochure-2023-fr`. Input, the rim and the vertical spring: `kth-2015-rallycross-jump-simulation`. Left:
+  `dmack-ter-2018-catalogue` and `nova-avon-tyre-brochure-2025-26` (windows like Pirelli's, whose tables we use),
+  `dmack-2012-competition-range`, `dmack-2015-competition-range`, `michelin-customer-racing-dealer-book-2025` (sizes, stud counts),
+  `ep4472845b1-michelin-fast-warm-up`, `ep3517322a1-sumitomo-dirt-trial`, `jph0446801a-bridgestone-rally-belt`,
+  `jps63275408a-bridgestone-studless-rally` (patents' own test tyres).
+- **road-surface.** Input, our bumps' size and their fall with length (`physical-car.md`, "The ground's bumps"):
+  `worldbank-tp45-irre-1986`, `worldbank-tp46-roughness-guidelines-1986`. Read beside them:
+  `intrans-2021-quarry-fines-unpaved`, `mdpi-2021-gravel-pavement-roughness`, `vayla-ptm-100m-2026`, `asam-opencrg-samples`,
+  `mit-laser-profiles-2019`, `uk-27km-3d-road-topography`. Input, the washboard (item 4): `paige-green-1989-gravel-wearing-course`. Road
+  position (item 2): `wrc-stage-times-start-order`, `diomedes-wrc-road-position`. Left: `vu-2020-dual-track-coherence` (how alike the two
+  wheels' tracks are: not checked on ours), `vu-1997-bruscella-road-roughness`, `pretoria-2009-becker-profiling-rough-terrain`,
+  `pretoria-2014-tyre-offroad-terrain`, `pretoria-2022-offroad-terrain-classification` (test tracks), `gravel-road-profiles-figshare-33252830`,
+  `vayla-gravel-road-geometry-2026`, `intrans-2015-aggregate-rejuvenation` (a stage's own shape and gravel, not the physics'),
+  `nottingham-2018-skid-local-roads-uk`, `slovak-45-asphalt-friction-texture` (skid testers), `crrel-1990-snow-roads-runways`.
+  A bound for the road's temperature, which is the air's plus 10 K here where a stage gives none:
+  `antwerp-cypats-asphalt-temperature` (by day 12 K over the air in June, 8 in April, 1 under in November).
+- **Hardware** (`chassis-aero`, `suspension`, `driveline-brakes`). Input, in the cars' own files (rerbr-cars) or our notes:
+  `pts-1984-205-t16-technical`, `citroen-sport-c2-s1600-manual`, `vsb-2014-peugeot-208-r2-assembly`,
+  `tul-vehicle-moments-of-inertia`, `feup-2020-citroen-c3-r5-dynamics`, `feup-2023-vehicle-dynamics-competition`,
+  `bilstein-2019-klassik-katalog`, `scribd-i20-r5-tb007-damper-ride-height`, `scribd-fabia-r5-evo-setup-sheet-gravel-2021`,
+  `scribd-skoda-fabia-r5-user-manual-2017`, `scribd-hyundai-i20-r5-user-manual`, `scribd-skoda-fabia-r5-evo-user-manual`,
+  `scribd-vw-polo-gti-r5-user-manual`, `hancock-2006-active-differentials-thesis`.
+  Open: `wrcwings-2024-lancia-037-pininfarina-tunnel`, the Bilstein list (item 4). Left, about dampers in general, which ours do not
+  model (heat, friction, blow-off) or that only give a curve's shape: `vgtu-2015-reiger-group-n-impreza-damper-dyno`, `polito-12808-damper-dyno-thesis`,
+  `kramar-motorsport-suspension-part-1`, `resuspension-bilstein-motorsports-2017`, `scribd-maniowski-2014-offroad-rally-dampers`,
+  `scribd-ligier-js-p325-dampers`, `vut-2020-rally-damper-limits`. Left, `vut-group-b-suspension` (a Sierra's centre of gravity at 0.543 m, ours
+  0.481: a student's statement without its source). Left, pads past the heat our discs reach: `hawk-performance-motorsports-friction-chart`.
+  Left, `grp4-escort-front-strut-assembled` (a seller's stiffer tarmac insert; the Escort has Bilstein's own rating). Left, cars we do not
+  make or other versions of ours, to be read when we make them:
+  `citroen-racing-2011-ds3-r3t-manual`, `peugeot-sport-106-kit-maxi-manual`, `peugeot-sport-106-gra-manual`,
+  `peugeot-sport-306-grn-manual`, `citroen-sport-c2-challenge-rallycross`, `citroen-sport-saxo-challenge-t4-grn-rallycross`,
+  `tul-2010-octavia-wrc-suspension-kinematics`, `vsb-2015-favorit-gra-front-suspension`,
+  `belunek-vut-skoda-fabia-vehicle-model`, `vut-weight-parameters-measurement`, `vut-race-car-suspension-kinematics`,
+  `upv-2026-peugeot-205-front-axle`, `vsb-2018-hillclimb-car-dynamics`, `feup-2009-rio-competition-car-dynamics`,
+  `sportauto-supertest-lift-values-golf-focus-m3-rs3`, `wrcwings-rally-aero-articles`,
+  `chalmers-body-torsional-stiffness-validation`, `renault-sport-clio-williams-gra-1997`,
+  `renault-sport-r5-gt-turbo-r21-turbo-preparation`, `pts-205-rallye-gra-preparation`, `citroen-sport-c2-r2-manual`,
+  `vut-autocross-buggy-kinematics`, `citroen-racing-ds3-r3t-manual`, `citroen-sport-saxo-kit-car-manual`,
+  `citroen-sport-c2-r2-s1600-manual`, `renault-sport-rally-parts-books`, `peugeot-sport-1997-306-maxi-group-a-manual`,
+  `peugeot-sport-106-maxi-kit-car-manual`, `peugeot-sport-306-maxi-v1-suspension`,
+  `scribd-fiesta-r5-conversion-kit-tarmac-gravel`, `scribd-208-r2-tarmac-setup-2014`,
+  `scribd-bos-clio-rally5-damper-notice`, `scribd-citroen-c3-rally2-user-guide-e`,
+  `scribd-ohlins-peugeot-208-r2-damper-notice`, `scribd-ohlins-supercar-lites-rx2-manual-2017`,
+  `scribd-citroen-ds3-r5-tarmac-kit`, `scribd-ford-fiesta-rally2-mk2-parts-manual`, `scribd-renault-clio-group-n-catalogue`,
+  `scribd-ford-fiesta-st-group-n-build-manual`, `rally-factory-manuals-citroen-peugeot-renault`,
+  `sawase-2001-active-centre-differential-mmtr13`, `mitsubishi-2003-lancer-evo-viii-technical-information`,
+  `mitsubishi-2001-lancer-evo-vii-workshop-manual`, `fia-historicdb-homologation-forms`, `inagaki-2002-lancer-wrc-mmtr14`,
+  `mdpi-2019-electromagnetic-torque-coupling-hysteresis`, `subaru-2002-impreza-sti-service-manual-supplement`,
+  `subaru-2011-impreza-wrx-sti-service-manual`.

@@ -86,7 +86,7 @@ rerbr-tracks → `publish.py` in rerbr-content → published. Publishing is alwa
 | Water on the roads (ours): the water map, its build, what the physics and the renderer take from it | `notes/water.md` |
 | Tyre evidence Physical cites (WRC telemetry, loose-v1, ice, rolling resistance) | `notes/tyre-evidence.md` |
 | Tyre grip against reality (ours): every tyre on every ground, its published range and our place in it, gaps | `notes/tyre-realism.md` |
-| The data hunt of 2026-12 (research): where Physical agrees with it, what it changed, what is open for the owner, what is still missing | `notes/data-hunt.md` |
+| The data hunt of 2026-12 (research): where Physical agrees with it, what it changed, what is open for the owner, what is still missing, where each source went | `notes/data-hunt.md` |
 | Tyre catalogue (ours, design): shared tyre types sized by the car's tyre; the brush's response to size, the size law, the kind mapping | `notes/tyre-catalogue.md` |
 | Car model (ours, design): one car description for NGP, our models, AC-style and future physics | `notes/car-model.md` |
 | ReRBR's own cars and stages as versioned packs (ours): the manifest, installing, making one; the publishing plan | `docs/packs.md`; `notes/sources.md` |
