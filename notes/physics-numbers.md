@@ -302,7 +302,7 @@ inside a formula or as a fallback where it is used, which the script does not re
 | `CRUSHED_LAYER` | 0.0275 | The thickness of the crushed layer under the flange, m | source | kth-2015-rallycross-jump-simulation | flat.rs |
 | `ROLLING_LOSS` | 0.02 | The rolling radius a tyre loses with all its air | source | IOP Conf. Ser. 252, 2017 | flat.rs |
 | `PINCH_ENERGY` | 220.0 | The crushed layer's energy at which the wall is cut, J | source | DOT 139 | flat.rs |
-| `GRAVEL_DEPTH_LEVEL`, `DIRT_DEPTH_LEVEL`, `SNOW_DEPTH_LEVEL` | [(0.015, 1.0), (0.030, 0.96)]; [(0.009, 1.0), (0.020, … | The factor on a ground's grip at its loose layer's depth, linear between the two depths and held past them | decision |  | grip.rs |
+| `GRAVEL_DEPTH_LEVEL`, `DIRT_DEPTH_LEVEL`, `SNOW_DEPTH_LEVEL` | [(0.015, 1.0), (0.030, 0.96)]; [(0.009, 1.0), (0.020, … | The factor on a ground's grip at its loose layer's depth, linear between the two depths and held past them | decision | TR-10-11, Fig. 13 | grip.rs |
 | `GRAVEL_DAMP_LEVEL` | 1.0 / 0.925 | Gravel's level at damp over NGP's | decision | Moyer 1933; González 2015; buck-coutermarsh-shoop-2010 | grip.rs |
 | `HEAP_DEPTH` | 0.05 | The loose layer's depth, m, that heaps up whole ahead of a locked wheel | source | DOT HS 808; Finland 2021 | grip.rs |
 | `GRAVEL_ALPHA0_DEG` | 6.3 | Gravel's shear law reaches 1 - 1/e of the friction at this slip angle on dry deep gravel, degrees | source | TR-10-11 p. 11 | loose.rs |
@@ -331,9 +331,9 @@ inside a formula or as a fallback where it is used, which the script does not re
 | `ROAD_SHARE` | 0.55 | The share of the patch that conducts to the road | source | VSD 2022, Table 2, eq. 14 | tread.rs |
 | `TREAD_CARCASS_CONDUCTION` | 218.1 | The conductance between the tread and the carcass per tread area, W/(m²·K) | source | west-e-thesis-2020 | tread.rs |
 | `RIM_SHARE` | 0.4 | The share of the brake disc's radiation that reaches the rim and through it the tyre's carcass and gas | set to match | Stefanelli et al., Vehicles 6 2024; pirelli-ra-asphalt-pdf | tread.rs |
-| `WET_COOLING` | 0.8 | A wet road's extra cooling of the tread over a dry one, per unit wetness, on both the road's conduction and … | set to match | Ejsmont et al. 2015; ejsmont-2015-road-wetness-rolling-resistance | tread.rs |
+| `WET_COOLING` | 0.8 | A wet road's extra cooling of the tread over a dry one, per unit wetness, on both the road's conduction and … | set to match | ejsmont-2015-road-wetness-rolling-resistance | tread.rs |
 | `ROLLING_SPEED` | [5.184e-7, 0.0, 5.184e-7, 0.0, 0.0, 5.184e-7, 0.0] | The speed term of the rolling resistance per material class, per² | source | SAE J2452; Ground Vehicles, eq. 1.1 | wheel.rs |
-| `ROLLING_OVER_FREE` | 3.05 / std::f64::consts::PI | The radius a tyre rolls on over its unloaded one where its type states none | source | Standards Manual 2005 | wheel.rs |
+| `ROLLING_OVER_FREE` | 3.05 / std::f64::consts::PI | The radius a tyre rolls on over its unloaded one where its type states none | source | Standards Manual 2005; motorsport-1991-ford-sierra-cosworth-4x4-test | wheel.rs |
 | `DENSITY` | 1300.0 | kg/m³, NGP's gravel material 17 | the game's |  | wheel.rs |
 | `COMPLIANCE` | 1.5e-7 | m/Pa, inferred | inferred |  | wheel.rs |
 | `MAX_SPEED` | 8.0 | m/s, set to match the ramp and the slides | set to match |  | wheel.rs |
