@@ -26,7 +26,7 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
   The 1.02 drives (4 hand-recorded, 35 playback-made) feed playback
   ([verification.md](verification.md#original-recorded-drive)).
 - **NGP 7.4.778:** physics, load path, force feedback and the H-shifter in Rust ([ngp.md](ngp.md)).
-- **Sound** uses the [embedded set](sound.md#sound-sources-in-play-2026-12-29) for driving and service stops.
+- **Sound** uses the [embedded set](sound.md#sound-sources-in-play) for driving and service stops.
   Rally school speech stays on the player's `audio.dat` (user, 2026-12-29).
 - **Presentation:** renderer, sound, HUD, cameras and launcher in live play; leftovers in the tables below.
 

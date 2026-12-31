@@ -1,6 +1,6 @@
-//! A flat tyre in the cabin's sound (ours, `notes/sound.md` "A flat tyre"). In the recordings a car on a flat tyre sounds
-//! as a whole one while the tyre holds together. Once it has come apart, its rags beat the road with every turn of the
-//! wheel, and on loose ground the bare rim ploughs. Pure.
+//! A flat tyre in the cabin's sound (ours, `notes/sound.md` "A flat tyre"). In the recordings
+//! (`~/rerbr-dev/references/flats`) a car on a flat tyre sounds as a whole one while the tyre holds together. Once it
+//! has come apart, its rags beat the road with every turn of the wheel, and on loose ground the bare rim ploughs. Pure.
 
 use rbr_recording::car;
 use rbr_recording::WHEELS;

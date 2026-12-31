@@ -44,8 +44,8 @@ const GRAVEL_SCRUB: [f32; 5] = [NONE, NONE, -23.0, -22.0, NONE];
 /// speed from [`RAGS_SPEED`] m/s: the recordings have it slow and off the throttle, and at speed the car covers it.
 const RAGS: [f32; 5] = [-14.0, -24.0, -30.0, -45.0, NONE];
 const RAGS_SPEED: f32 = 8.0;
-/// One wheel's studs on tarmac at [`ROAD_SPEED`], dB: two studded rally cabins on winter tarmac have 4 to 7 dB more noise from 500 Hz
-/// to 4 kHz than the tarmac ones.
+/// One wheel's studs on tarmac at [`ROAD_SPEED`], dB: two studded rally cabins on winter tarmac
+/// (`~/rerbr-dev/references/studs`) have 4 to 7 dB more noise from 500 Hz to 4 kHz than the tarmac ones.
 const STUDS: f32 = -32.0;
 /// A wheel's rolling radius, m.
 const RADIUS: f32 = 0.315;
@@ -125,7 +125,7 @@ const PLATE: Metal = Metal {
     top: TOP,
     varied: VARIED,
 };
-/// The exhaust with a bang in it, through the floor: in the recorded cabins loudest at 500 Hz, little under 200 Hz, and
+/// The exhaust with a bang in it, through the floor: in the recorded cabins (`bangs.py`) loudest at 500 Hz, little under 200 Hz, and
 /// gone in 30 to 40 ms.
 const EXHAUST: Metal = Metal {
     rings: [
@@ -148,8 +148,8 @@ const CASING: Metal = Metal {
     top: TOP,
     varied: STEADY,
 };
-/// The suspension and the floor as a wheel is thrown up: in the recorded cabins a big knock is loudest from 500 Hz to
-/// 1 kHz (what their microphones lose under 120 Hz, [`BODY`] adds).
+/// The suspension and the floor as a wheel is thrown up: in the recorded cabins (`thumps.py`) a big knock is loudest
+/// from 500 Hz to 1 kHz (what their microphones lose under 120 Hz, [`BODY`] adds).
 const UNDERBODY: Metal = Metal {
     rings: [(190.0, 0.05, 0.45), (400.0, 0.05, 1.0), (800.0, 0.04, 0.85), (1600.0, 0.028, 0.4), (3200.0, 0.016, 0.16)],
     q: 1.1,
@@ -222,8 +222,8 @@ pub(super) fn size(noise: &mut Noise) -> f32 {
     noise.share().powf(-1.0 / THINNING).min(BIGGEST)
 }
 
-/// Over a stone's size its hits thin out by this power (the recordings': a hit 9 dB louder is ten times rarer), from
-/// the smallest at [`STONE`] dB (its peak) up to [`BIGGEST`] times it.
+/// Over a stone's size its hits thin out by this power (`~/rerbr-dev/references/onboards`, `stones.py`: a hit 9 dB
+/// louder is ten times rarer), from the smallest at [`STONE`] dB (its peak) up to [`BIGGEST`] times it.
 const THINNING: f32 = 2.0;
 const STONE: f32 = -30.5;
 const BIGGEST: f32 = 20.0;
@@ -322,7 +322,7 @@ struct Corner {
 }
 
 /// The side a part plays on without the mixer's stage: a wheel is only a little to its own, as a hit moves 1 to 2 dB to a
-/// side in the stereo recordings (`notes/sound.md`).
+/// side in the stereo recordings (`~/rerbr-dev/references/onboards`, `moves.py`).
 pub(crate) fn side(source: Source) -> f32 {
     match source {
         Source::Wheel(k) if k % 2 == 0 => -0.2,

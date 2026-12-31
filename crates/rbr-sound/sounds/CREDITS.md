@@ -26,7 +26,7 @@ synthesised (seeded NumPy, no source recording) or cut from the ElevenLabs takes
 
 ## ElevenLabs set (`sounds/elevenlabs/`)
 
-ElevenLabs Sound Effects, generated 2026-12-07 (later ones by their date) from the prompts below (`PROMPTS.md` of the source folder,
+ElevenLabs Sound Effects, generated 2026-12-07 (later ones by their date) from the prompts below (the prompts file of the source folder,
 kept outside the repo). Licence: ElevenLabs' paid plans, commercial use included (all takes were made on one, the user
 confirmed on 2026-12-28; a free plan's could not ship). Built by
 `scripts/make-elevenlabs-set.py` from the 48 kHz stereo takes, mixed to mono, one row per file in

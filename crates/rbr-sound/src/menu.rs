@@ -16,7 +16,7 @@ use crate::preview::Preview;
 use crate::rng::Rng;
 use crate::world::{distance_gain, DEFAULT_MAX_DISTANCE};
 
-/// The menus' headroom (ours): the drive's until Sound-5 lowered that one.
+/// The menus' headroom (ours).
 const HEADROOM: f32 = 0.5;
 
 /// The service park's hit kinds, in `CServiceParkSnd`'s state order (`Vf4c` to `Vf5c`).

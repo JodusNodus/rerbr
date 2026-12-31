@@ -126,13 +126,13 @@ pub(super) struct Struck {
     dt: f32,
 }
 
-/// How much one stone differs from the next ([`Metal::varied`]): in 13 gravel cabins neighbouring octaves step by 5 to 8 dB
-/// more or less from one hit to another.
+/// How much one stone differs from the next ([`Metal::varied`]): in 13 gravel cabins (`~/rerbr-dev/references/onboards`,
+/// `tint.py`) neighbouring octaves step by 5 to 8 dB more or less from one hit to another.
 pub(super) const VARIED: (f32, f32) = (1.5, 0.75);
 /// One part of the car, hit where it always is.
 pub(super) const STEADY: (f32, f32) = (0.5, 0.0);
 /// The loudest a thing rings, dB (RMS), and clicks (peak), whatever its bands add up to: past it a hit is another colour, not
-/// louder. Without it one stone in some hundreds stood 14 dB over the ceiling, and the limiter took all the rest down with it.
+/// louder. Without it one stone in some hundreds stands 14 dB over the ceiling, and the limiter takes all the rest down with it.
 const LOUDEST: [f32; 2] = [-17.0, -10.0];
 /// A hit's peak that cannot be heard, dB, and the seconds in which any has rung out.
 const SILENT: f32 = -65.0;

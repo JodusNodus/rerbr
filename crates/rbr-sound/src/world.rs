@@ -1,7 +1,7 @@
-//! The world's sounds around the car (rbr-recomp `notes/marks-sound-ghost.md` section 2, rbr-recomp `notes/sound.md` section 8): the wind
-//! and the birds of `CAmbientSounds::Vf08` (0x4aaf50, `Vf44` 0x4ab1b0, `Vf48` 0x4ab310), the siren of the `.dls`
-//! table-6 spheres (`E31_5d00` 0x4d5d00), and the rain of `E30Rain::Vf08` (0x4d17e0). Also where the car is from the
-//! camera, which the mixer takes the car voices' `SOUNDDEF` distance gains from. Pure: commands per step.
+//! The world's sounds around the car (`rbr-recomp/notes/marks-sound-ghost.md` section 2, `rbr-recomp/notes/sound.md`
+//! section 8): the wind and the birds of `CAmbientSounds::Vf08` (0x4aaf50, `Vf44` 0x4ab1b0, `Vf48` 0x4ab310), the siren
+//! of the `.dls` table-6 spheres (`E31_5d00` 0x4d5d00), and the rain of `E30Rain::Vf08` (0x4d17e0). Also where the car
+//! is from the camera, which the mixer takes the car voices' `SOUNDDEF` distance gains from. Pure: commands per step.
 //!
 //! Positions are the physics frame's (z up), as the car pose and the `.dls` spheres are.
 
@@ -132,8 +132,8 @@ pub struct Scene {
     pub body: [[f32; 3]; 3],
     /// The camera is in the car (`g_8d5338[0x41bb]`).
     pub inside: bool,
-    /// A replay is playing (app state 8 and `E19IsState2`): the birds and the far wind play then. Rust has no
-    /// replay; the offline render's trackside camera stands for its TV cameras.
+    /// A replay is playing (app state 8 and `E19IsState2`): the birds and the far wind play then. The offline render
+    /// has it with its trackside camera, which stands for the TV cameras.
     pub replay: bool,
     /// The active camera's id (app `+1000`) and whether it follows the car (`E12_Classify` -14 or -16).
     pub camera: u32,
@@ -270,7 +270,7 @@ impl World {
         self.wind = gain > 0.0;
 
         // The birds, in a replay with the car far from the camera. Ours: the original keeps the timer in an int
-        // seeded with 5.0's bit pattern, so no bird ever plays (rbr-recomp notes/marks-sound-ghost.md 2.2); this is the timer
+        // seeded with 5.0's bit pattern, so no bird ever plays (`rbr-recomp/notes/marks-sound-ghost.md` 2.2); this is the timer
         // as meant, 5 s and then 2 to 5 s. Ours: while driving they sing from cameras outside the car (the original's
         // are a replay's only), without the 50 m rule, which a chase camera never meets; none by night, in winter or
         // in the rain.

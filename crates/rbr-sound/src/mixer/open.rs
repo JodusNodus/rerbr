@@ -9,12 +9,13 @@ use super::studs::Studs;
 use super::voices::Gain;
 use crate::cabin::{Step, Wheel};
 
-/// The car is as loud as before this near, m (the chase camera's distance); past it its level falls by [`FALL`] of the
+/// The car is at its full level this near, m (the chase camera's distance); past it its level falls by [`FALL`] of the
 /// distance: as a point in the open falls by 1, less for the ground and the trees that throw it back.
 pub(super) const NEAR: f32 = 7.0;
 const FALL: f32 = 0.8;
-/// The road under the car by ground, dB in the mix per band as the cabin's. In the recordings beside a road the engine hides nearly
-/// all of it: gravel alone adds a rumble. How far tarmac lies under the engine is a guess, 5 dB under studs.
+/// The road under the car by ground, dB in the mix per band as the cabin's. In the recordings beside a road
+/// (`~/rerbr-dev/references/trackside`, `exhaust.py`) the engine hides nearly all of it: gravel alone adds a rumble.
+/// How far tarmac lies under the engine is a guess, 5 dB under studs.
 const TARMAC: [f32; 5] = [NONE, -42.0, -37.0, -40.0, NONE];
 const LOOSE: [f32; 5] = [NONE, -30.0, -35.0, -40.0, NONE];
 const SNOW: [f32; 5] = [NONE, -33.0, -34.0, NONE, NONE];

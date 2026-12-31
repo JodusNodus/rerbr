@@ -67,7 +67,7 @@ use voices::{at_rms, balance, seamless, Family, Gain, LoopVoice, OnePole, Playin
 pub(crate) const FULL_SCALE: f32 = 32768.0;
 /// The in-car low-pass of the squeaks, bottoming, driveshaft clunks and the water under the wheels (`E31Mgr::M4870`
 /// 0x4d4870: `SetRate(1000)` with the in-car flag set and the skid flag clear; 1.02 also sets it on the gravel hits).
-/// 1.02 sets it but runs it only on software-mixed voices, so on DirectSound nothing is filtered (`notes/sound.md`);
+/// 1.02 sets it but runs it only on software-mixed voices, so on DirectSound nothing is filtered;
 /// ours runs it, so in the car they come through the floor.
 const CABIN_CUTOFF: f32 = 1000.0;
 /// In the car the body's slide rings the bare shell instead (ours): a low-pass that keeps its scrape but takes off the
@@ -94,11 +94,11 @@ const TYRE_TIME: f32 = 0.1;
 /// `Set440` 0x4cf360 gives is 0). `Vf48` (0x4cf940) and `Vf4c` (0x4cf840) hand a new sound the silent stand-in
 /// (`+0x40`, which `E32Factory::Make3` 0x4db570 deletes) once `[+0x280]+0x106f8` reaches it; `E31Master::Vf08`
 /// (0x4d4980) recounts the sounds playing once a frame, so every request in a frame sees the same count. On XP with
-/// hardware voices every sound played; on current systems the original refuses most one-shots (`notes/sound.md`).
+/// hardware voices every sound played; on current systems the original refuses most one-shots.
 /// Ours is 32, so the stones and pops play much as they did with hardware voices (at 16 about two in three were
 /// refused) while a crash still cannot pile up sounds without end.
 pub const SOUND_LIMIT: usize = 32;
-/// The race's sounds that always count. The harness's live list (`notes/verification.md` "Plugin", `RBR_POPS`) has 11 (the base
+/// The race's sounds that always count. The harness's live list (`RBR_POPS`) has 11 (the base
 /// object, the mono and stereo Ogg streams, the turbo, the four tyres, the transmission, the two reflections and the
 /// exhaust, less the one the count leaves out), but 9 is what gives each caller the original's made and refused
 /// counts at 60 frames a second (rbr-recomp `notes/sound.md` 2.5); the two are open.
@@ -109,7 +109,7 @@ const RACE_SOUNDS: usize = 9;
 /// more than 3 dB off under 3% of them, where at 0.8 it worked nearly all the time and pumped.
 pub(crate) const HEADROOM: f32 = 0.5;
 /// The whole mix at the player's 100 % (ours): 3 dB down, which leaves the hits and the co-driver room over the engine and the
-/// road. Without it the [`limiter`] held every drive down 40 % of the time and ducked 30 to 45 times a minute, now 1 to 2 %
+/// road. Without it the [`limiter`] holds every drive down 40 % of the time and ducks 30 to 45 times a minute, with it 1 to 2 %
 /// and 0 to 3 times.
 const ROOM: f32 = 0.7;
 /// Above this the output bends smoothly toward 1 instead of clipping (ours).

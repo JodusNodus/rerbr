@@ -57,7 +57,7 @@ const QUIET: f32 = 0.001;
 /// splash, 0 in every drive: in a puddle, a swish on the wetness voice (`TIRE::SURFACES SkidWater`)
 /// by its depth and the speed ([`SWISH_GAIN`]), darker on loose ground ([`LOOSE_PITCH`]), brighter with
 /// speed ([`WATER_PITCH`]); it plays at the tyres' distance and, in the car, through the cabin low-pass
-/// (`crate::mixer`). A wet road has no loop of its own (user, 2026-12-14); its wetness only stops the squeal.
+/// (`crate::mixer`). A wet road has no loop of its own (the owner's choice); its wetness only stops the squeal.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Water {
     /// How much of a puddle the standing water is, 0 to 1 (the spray's plume depth: 0 under a wet rut's film).
