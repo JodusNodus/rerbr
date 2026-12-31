@@ -14,11 +14,11 @@ use glam::Vec3;
 /// up; the side axis points inboard (the pack's `vecTopMountDeformSideAxis_RF` points at the car's centre line on all four
 /// wheels).
 pub const TOP_MOUNT_DEFORM: f64 = 0.05;
-/// How much a steering rod shortens at full damage, m (`rbr-physics` `wheel::refresh`, `STEERING_DAMAGE_SCALE`: 0.015 of the
-/// damage word shortens the rod).
+/// How much a steering rod shortens at full damage, m (the game's: `rbr-physics` `wheel::refresh`,
+/// `STEERING_DAMAGE_SCALE`: 0.015 of the damage word shortens the rod).
 pub const STEERING_ROD_SHORTENING: f64 = 0.015;
-/// The largest tilt of a wobbling axle, rad, at a hub damage of one half or more (`rbr-physics` `wheel::axes`,
-/// `WOBBLE_TILT`: `0.07 x clamp(2 x damage, -1, 1)`).
+/// The largest tilt of a wobbling axle, rad, at a hub damage of one half or more (the game's: `rbr-physics`
+/// `wheel::axes`, `WOBBLE_TILT`: `0.07 x clamp(2 x damage, -1, 1)`).
 pub const WOBBLE_TILT: f32 = 0.07;
 /// How far a bent control arm leaves the lower ball joint from its place at full damage, m, back and inboard (G: a wheel
 /// arch's clearance is about 0.15 m, and an arm bent that far has broken).

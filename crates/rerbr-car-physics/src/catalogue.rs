@@ -119,7 +119,7 @@ fn fit(spec: &Car, ty: &Type, surface: &str, setup: Option<&str>, starting: bool
 /// independent of tread width. Round to a nominal inch size and leave an estimated
 /// 15 mm beyond the larger disc on this axle for the barrel and caliper.
 fn pack_rim(spec: &Car, axle: usize, radius: f64, rim_ratio: f64) -> Option<f64> {
-    const HALF_INCH: f64 = 0.0127;
+    const HALF_INCH: f64 = 0.0127; // m, by definition
     let disc = (2 * axle..2 * axle + 2).filter_map(|i| crate::build::disc_radius(spec, i)).reduce(f64::max);
     let minimum = disc.map_or(0.0, |r| ((r + 0.015) / HALF_INCH).ceil());
     let rim = (radius * rim_ratio / HALF_INCH).round().max(minimum) * HALF_INCH;

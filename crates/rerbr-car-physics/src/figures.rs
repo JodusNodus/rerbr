@@ -39,14 +39,14 @@ use rbr_car_spec::Layout;
 use rerbr_car_contract::{CarPhysics, CarPose};
 use std::f32::consts::TAU;
 
-/// The decelerations the ideal brake split is given at, in g.
+/// The decelerations the ideal brake split is given at, in g (a setting).
 pub const BRAKE_DECELERATIONS_G: [f32; 3] = [0.6, 0.8, 1.0];
 
-/// Seconds the car settles on the plane for before the read, and the parts it does so in.
+/// Seconds the car settles on the plane for before the read, and the parts it does so in (settings).
 const SETTLE_SECONDS: f32 = 4.0;
 const SETTLE_RELEASES: usize = 16;
 
-/// Half the central difference over the element's travel for the spring's slope, m.
+/// Half the central difference over the element's travel for the spring's slope, m (a setting).
 const SLOPE_H: f32 = 1.0e-3;
 
 /// One axle's figures (left and right averaged where they differ).

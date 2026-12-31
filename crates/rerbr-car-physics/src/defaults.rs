@@ -7,7 +7,7 @@
 
 use rbr_car_spec::car::GearboxKind;
 
-/// Gravity, m/s² (exact, not a guess).
+/// Gravity, m/s² (the standard value, by definition).
 pub const GRAVITY: f32 = 9.80665;
 
 /// Fallbacks for a car whose core states no strut terms at all (an AC or synthetic car, which carries
@@ -30,9 +30,11 @@ pub const HANDBRAKE_OVER_REAR_SERVICE: f32 = 3.0;
 /// beside them stand inside the wheels (guess).
 pub const SPRING_BASE: f32 = 0.75;
 
-/// Bump-stop rate, N/m along the strut, where the corner gives none.
+/// Bump-stop rate, N/m along the strut, where the corner gives none. Guess: rally stops are hydraulic, and no force
+/// curve of one is held.
 pub const FALLBACK_BUMP_STOP_RATE: f32 = 80_000.0;
-/// Motion ratio at init where the core gives no derived view (see [`FALLBACK_BUMP_STOP_LENGTH`]).
+/// Motion ratio at init where the core gives no derived view, the element taken at the wheel: a setting (see
+/// [`FALLBACK_BUMP_STOP_LENGTH`]).
 pub const FALLBACK_MOTION_RATIO: f32 = 1.0;
 /// Fallbacks at the wheel for a corner whose core gives no spring or damper, and for an axle whose core gives no
 /// anti-roll bar. They are stated at the wheel; the build turns them into the element's rates through the
@@ -66,8 +68,9 @@ pub const ANTI_ROLL_STIFFNESS_TARMAC: f32 = 40_000.0;
 /// `hoosier-2023-gravel-rally-tyre-sizing`, `apracing-2019-brake-calipers`); road MacPherson fronts measure about
 /// 40 kg (`beissbarth-1999-in-situ-shock-absorber-test-patent`). No weighed rally upright found: medium.
 pub const UNSPRUNG_MASS: f32 = 45.0;
-/// The least a hub weighs, kg: a corner's tyre, wheel and brake alone are over 20 kg, and a hub under about 10 kg is too
-/// light for the substeps against its damper and tyre (NaN at 5 kg on the Golf's rates). A guard on a spec's figure.
+/// The least a hub weighs, kg: a corner's tyre, wheel and brake alone are over 20 kg, and a hub under about 10 kg is
+/// too light for the substeps against its damper and tyre (NaN at 5 kg on the Golf's rates). The solver's setting, a
+/// guard on a spec's figure.
 pub const MIN_UNSPRUNG_MASS: f32 = 15.0;
 /// The tyre's vertical damping as a fraction of critical against the hub's mass at the tyre's secant stiffness
 /// (`c = 2 ζ sqrt(k_t m_u)`): 0.05, so about 190 N s/m on a Golf corner. A textbook quarter car carries 1447 N s/m on
@@ -108,11 +111,11 @@ pub const STALL_SPEED_FRACTION: f32 = 0.4;
 /// at once. NGP's engine gives its torque again over the same half of idle (its `wrapper_stall_speed`). Guess.
 pub const PUSH_START_FRACTION: f32 = 0.5;
 /// The starter turns a dead engine over, on the player's ignition, until it reaches this speed, rad/s (250 rpm: D, a
-/// starter spins a petrol engine at 150-250 rpm, `rbr_engine::ecu::FIRE_RPM`'s source `turboford` in
-/// `notes/engine-model.md`), and the engine's own idle control takes it from there (NGP's starter takes the engine
-/// toward 80 rad/s, its own idle band: a cross-check only). Its torque is a share of the engine's peak torque: it has
-/// to beat the compression and friction drag at cranking speed. G (no starter figure; the core has none).
+/// starter spins a petrol engine at 150-250 rpm, turboford.org), and the engine's own idle control takes it from there
+/// (NGP's starter takes the engine toward 80 rad/s, its own idle band: a cross-check only).
 pub const CRANKING_SPEED: f32 = 250.0 * std::f32::consts::TAU / 60.0;
+/// The starter's torque as a share of the engine's peak: it has to beat the compression and friction drag at cranking
+/// speed. Guess (no starter figure; the core has none).
 pub const STARTER_TORQUE_FRACTION: f32 = 0.4;
 /// The starter cranks once the ignition has been held longer than this, s, and while the hold is at most
 /// [`STARTER_HOLD_TO`]: NGP's rule, a game rule not a physical one (`rbr_physics::engine_driveline::starter`'s `WINDOW`,
@@ -135,7 +138,8 @@ pub const SHIFT_BLIP_GAIN: f32 = 0.008;
 pub const FALLBACK_BRAKE_COEFFICIENT: f32 = 0.25;
 pub const FALLBACK_TORQUE_CUT: f32 = 0.5;
 pub const FALLBACK_INLET_AREA: f32 = 0.0018;
-/// Shift times, s, where the core gives none and states no gearbox kind (the packs give all three).
+/// Shift times, s, where the core gives none and states no gearbox kind (the packs give all three). Guess, slower than
+/// a paddle box's 40-110 ms (`notes/vehicle-dynamics-evidence.md`).
 pub const SHIFT_LATENCY: f32 = 0.05;
 pub const GEAR_DISENGAGE: f32 = 0.08;
 pub const GEAR_ENGAGE: f32 = 0.12;
@@ -157,8 +161,8 @@ pub fn shift_phases(kind: Option<GearboxKind>, down: bool) -> [f32; 3] {
         Some(GearboxKind::HPattern) => [0.05, 0.20, 0.15],
     }
 }
-/// A gear the lever selects is the driver's own shift, without the phases above, while the clutch carries less than this
-/// share of its capacity, or, coming out, at this throttle or less (`rbr_input::shifter`'s lift). Ours.
+/// A gear the lever selects is the driver's own shift, without the phases above, while the clutch carries less than
+/// this share of its capacity, or, coming out, at this throttle or less (`rbr_input::shifter`'s lift). Guesses.
 pub const HAND_SHIFT_CLUTCH: f32 = 0.5;
 pub const HAND_SHIFT_THROTTLE: f32 = 0.2;
 /// Where the core states no wheel spin inertia (`tyres[a].spin_inertia`): `WHEEL_FORM_FACTOR × m × R² +
@@ -200,10 +204,11 @@ pub const EFFICIENCY_AWD: f32 = 0.89;
 /// (`notes/tyre-evidence.md` "The experimental profiles' aero", `notes/engine-model.md`). The lift area is the file's
 /// downforce at its reference speed over `0.5 ρ v²`, at this physics' air.
 pub const WING_DRAG: f32 = 0.074;
-/// The share of an NGP file's downforce the real cars have, both axles, the balance kept: their hard straight braking
-/// gains with the dynamic pressure as 1.3-1.5 m² of lift area would give (nine tarmac rallies, the 1.74 m² drag taken
-/// off) where the game's i20 Coupe WRC reads 2.4-3.1 m² with the file's 3.54 (`notes/tyre-evidence.md` "The files'
-/// downforce against these"). Applied only to a downforce an NGP file states; the devices' drag stays on the file's figure.
+/// The share of an NGP file's downforce the real cars have, both axles, the balance kept, inferred from telemetry:
+/// their hard straight braking gains with the dynamic pressure as 1.3-1.5 m² of lift area would give (nine tarmac
+/// rallies, the 1.74 m² drag taken off) where the game's i20 Coupe WRC reads 2.4-3.1 m² with the file's 3.54
+/// (`notes/tyre-evidence.md` "The files' downforce against these"). Applied only to a downforce an NGP file states; the
+/// devices' drag stays on the file's figure.
 pub const NGP_DOWNFORCE_LEVEL: f32 = 0.5;
 /// The loss from engine to road of a four-wheel-drive car, as a share of the engine's torque, where the source is an NGP
 /// file: the real 2017-21 World Rally Cars lose 17-20 % to the road from their sheets' 380 PS (the low end taken, user
@@ -218,7 +223,7 @@ pub const TYRE_WIDTH: f32 = 0.20;
 /// (`viscous_torque`): the silicone thins as it shears. A BMW 325iX centre coupling on a lathe from 30 to 220 rpm: 0.35
 /// after 2.5 s to 0.6 fresh (`r3vlimited-2020-bmw-325ix-viscous-coupler-bench`).
 pub const VISCOUS_EXPONENT: f64 = 0.5;
-/// The speed difference couplings are rated at, 100 rpm, rad/s.
+/// The speed difference couplings are rated at, 100 rpm, rad/s, by definition.
 pub const VISCOUS_RATED_SPEED: f64 = 100.0 * std::f64::consts::TAU / 60.0;
 /// Viscous diff coefficient per unit of (power lock x peak engine torque), s: the coupling torque is
 /// `lock_power x peak_torque x this x (speed difference)`, N·m·s/rad of speed difference. For a core
@@ -241,7 +246,7 @@ pub const BODY_HEIGHT: f32 = 1.40;
 pub const SIDE_CD: f32 = 1.1;
 /// The share of the body box's side (length x height) a car's profile fills: a hatchback's silhouette (roof and
 /// glass tapering, the wheels and sills under the box's floor taken in) against its bounding rectangle, 0.7-0.8.
-/// Grade D, derived from a profile's shape.
+/// Inferred from a profile's shape.
 pub const SIDE_FILL: f32 = 0.75;
 
 #[cfg(test)]

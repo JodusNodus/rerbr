@@ -19,9 +19,10 @@ use crate::{matrix, rotation, MARGIN};
 /// "Body contacts").
 pub const SAMPLE_SPACING: f32 = 0.5;
 
-/// Vertices closer than this are one (m).
+/// Vertices closer than this are one (m; the solver's setting).
 const MERGE: f32 = 1e-5;
-/// How far in front of a face a point must be to see it while the hull is built (m): a point nearer is inside.
+/// How far in front of a face a point must be to see it while the hull is built (m): a point nearer is inside (the
+/// solver's setting).
 const VISIBLE: f64 = 1e-7;
 
 /// A body's shape in the pose's body frame: the hull and the points the ground is tested at.
@@ -288,8 +289,8 @@ impl BodyShape {
     /// How squarely the face `p` (world, on the surface) lies on meets an object that pushes along `n` (1 head-on, 0
     /// edge-on), taking the squarest of an edge's faces, and `p` moved a little onto that face, off its edges.
     pub(crate) fn facing(&self, p: Vec3, n: Vec3) -> (f32, Vec3) {
-        const ON: f32 = 0.02;
-        const INWARDS: f32 = 0.05;
+        const ON: f32 = 0.02; // m, the solver's setting
+        const INWARDS: f32 = 0.05; // m, the solver's setting
         let (l, against) = (self.local(p), -(self.axes.transpose() * n));
         let hull = &self.template.hull;
         let on = |q: Vec3, (m, d): (Vec3, f32), within: f32| (m.dot(q) - d).abs() < within;
@@ -314,7 +315,7 @@ impl BodyShape {
     /// How far the shape goes on from `p` along the unit `way` (world), m; none where that line misses it. `p` may be
     /// outside: less than nothing where the shape ends before it.
     pub(crate) fn goes_on(&self, p: Vec3, way: Vec3) -> Option<f32> {
-        const FAR: f32 = 20.0;
+        const FAR: f32 = 20.0; // m, the solver's setting
         let (at, along) = (self.local(p), self.axes.transpose() * way * (2.0 * FAR));
         let (_, end) = crate::wheel::within(at - along * 0.5, along, self.template.hull.planes.iter().copied())?;
         Some((end - 0.5) * 2.0 * FAR)

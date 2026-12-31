@@ -13,12 +13,13 @@ use crate::find::in_triangle;
 use crate::wheel::{clip, nearest};
 
 /// Two faces turned from each other by less than this angle's cosine are one ground to a tyre (15 degrees: its contact
-/// patch, some 0.15 m of a 0.3 m tyre, covers twice that).
+/// patch, some 0.15 m of a 0.3 m tyre, covers twice that). A guess.
 const TURN: f32 = 0.966;
-/// A face that stands no higher than this over another's plane anywhere is not in front of it, m.
+/// A face that stands no higher than this over another's plane anywhere is not in front of it, m (the solver's
+/// setting).
 const OVER: f32 = 0.002;
-/// The faces that matter to a wheel are within this many times its reach: the plane of a bank of up to 60 degrees, run on
-/// past the bank's end, comes to a wheel that high over it.
+/// The faces that matter to a wheel are within this many times its reach: the plane of a bank of up to 60 degrees, run
+/// on past the bank's end, comes to a wheel that high over it (the solver's setting).
 pub const FAR: f32 = 2.0;
 
 /// A face of the ground: its corners, its unit normal and its bounds.

@@ -18,7 +18,7 @@ const STROKE: f64 = 0.25;
 /// Steps a cycle, and the most cycles to a periodic one.
 const STEPS: usize = 240;
 const CYCLES: usize = 60;
-/// The table's range in ln(capacity) and its intervals: choked throughout below, a constant share above.
+/// The table's range in ln(capacity) and its intervals: choked throughout below, a constant share above (settings).
 const TABLE: (f64, f64, usize) = (-2.0, 7.0, 90);
 
 /// The share of its opening a runner's throttle is worth to a steady flow, at compression ratio `r_c`, over ln(capacity):

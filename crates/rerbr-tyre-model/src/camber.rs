@@ -10,7 +10,8 @@
 //! and the truck's; the tyre's inclination costs a little peak grip either way, so the best static camber keeps the
 //! loaded tyre upright under roll (G: one set).
 
-/// MF 6.1 example, `PDY3`: the lateral peak friction's variation with camber squared. -0.7 % at 3 deg.
+/// MF 6.1 example, `PDY3`: the lateral peak friction's variation with camber squared. -0.7 % at 3 deg; Avon's and
+/// Hoosier's slicks state 3.4-3.8.
 pub const PDY3: f64 = 2.4957;
 /// MF 6.1 example, `PDX3`: the longitudinal peak friction's. -0.26 % at 3 deg.
 pub const PDX3: f64 = 0.94173;

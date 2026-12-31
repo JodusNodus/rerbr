@@ -10,17 +10,18 @@
 /// under 3 %.
 pub const START_C: f32 = 175.0;
 
-/// Grey cast iron's density, kg/m³ (FC250 brake iron, 7220 in published thermal studies).
+/// Grey cast iron's density, kg/m³ (textbook: FC250 brake iron).
 const IRON_DENSITY: f32 = 7220.0;
 /// The ring's inner radius over its outer: AP Racing's CP4542 355 mm disc has a 244 mm eye (`msmotorsport-ap-cp4542-355x32-disc`).
 const INNER_OVER_OUTER: f32 = 0.65;
-/// A vented disc's mean metal thickness, m, where the spec has no mass: the thickness less the vanes' air gap (that
-/// same disc: 32 mm with a 17.5 mm gap, 7.3 kg with its hat, which this ring and thickness give within 20 %).
+/// A vented disc's mean metal thickness, m, where the spec has no mass: the thickness less the vanes' air gap
+/// (`msmotorsport-ap-cp4542-355x32-disc`: 32 mm with a 17.5 mm gap, 7.3 kg with its hat, which this ring and thickness
+/// give within 20 %).
 const MEAN_THICKNESS: f32 = 0.0145;
-/// Air at 20-60 °C: conductivity W/m/K and kinematic viscosity m²/s (textbook values).
+/// Air at 20-60 °C: conductivity W/m/K and kinematic viscosity m²/s (textbook: dry air).
 const AIR_K: f32 = 0.0263;
 const AIR_NU: f32 = 1.6e-5;
-/// Natural convection's floor, W/m²K (standing air on a hot plate: 5-25).
+/// Natural convection's floor, W/m²K (a guess inside the 5-25 of a hot plate in standing air).
 const H_NATURAL: f32 = 10.0;
 /// A cast iron disc's emissivity: measured between 0.15 and 0.9 with the surface (`mdpi-2020-disc-brakes-aero-thermal`).
 const EMISSIVITY: f32 = 0.5;
@@ -28,6 +29,7 @@ const EMISSIVITY: f32 = 0.5;
 /// 60 percent" of the total at high rotor speed, so up to 2-2.5 times the faces alone; 2.0 (D band, the pick G: the
 /// vanes' share is lower at low speed, where the floor of 10 W/m²K rules anyway). Every disc is taken as vented.
 const VENT_FACTOR: f32 = 2.0;
+/// The Stefan-Boltzmann constant, W/(m²·K⁴), by definition.
 const STEFAN_BOLTZMANN: f32 = 5.670_374e-8;
 
 /// The pad's friction against disc temperature, as a share of the spec's `pad_friction`, taken as the maker's

@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-"""Check the physics guides. --write refreshes only the figures derived from repository data; --since REF tells what
-moved in Physical's outcomes since then, and fails when that is without a new version."""
+"""Check the physics guides, and that every number of Physical says what it rests on. --write refreshes only what is
+derived from repository data; --since REF tells what moved in Physical's outcomes since then, and fails when that is
+without a new version."""
 
 import argparse
-from collections import namedtuple
+from collections import Counter, namedtuple
 import csv
 from html import escape
+import json
 from pathlib import Path
 import re
 import subprocess
@@ -15,7 +17,9 @@ ROOT = Path(__file__).resolve().parents[1]
 GUIDE = "docs/experimental-physics.md"
 REGISTER = "notes/physics-decisions.md"
 REALITY = "notes/physical-realism.md"
+NUMBERS = "notes/physics-numbers.md"
 CHART = "docs/images/tyre-grip.svg"
+TYPES = "data/tyres"
 OUTCOMES = "data/physics-outcomes.csv"
 RANGES = "data/tyre-ranges.csv"
 VERSION = "crates/rbr-recording/src/physics.rs"
@@ -26,6 +30,40 @@ GROUNDS = {
     "Tarmac dry": "37", "Tarmac damp": "38", "Tarmac wet": "39", "Gravel dry": "49", "Gravel wet": "51", "Dirt dry": "133",
     "Dirt wet": "135", "Grass dry": "97", "Grass wet": "99", "Rough dry": "129", "Rough wet": "130", "OtherHard dry": "0",
     "OtherHard wet": "157", "Snow": "101", "Ice": "116",
+}
+
+# The code that holds Physical's numbers.
+PARTS = {
+    "Tyres": "crates/rerbr-tyre-model/src/**/*.rs", "Car": "crates/rerbr-car-physics/src/**/*.rs",
+    "Engine": "crates/rbr-engine/src/**/*.rs", "Body hits": "crates/rerbr-contacts/src/**/*.rs",
+    "Damage": "crates/rerbr-car-damage/src/**/*.rs", "Water": "crates/rerbr-water/src/**/*.rs",
+    "Ground": "crates/rbr-world/src/*.rs", "Wheel feel": "crates/rbr-ffb/src/**/*.rs",
+}
+
+CONSTANT = re.compile(r"\s*(?:pub(?:\([a-z: ]+\))? )?const ([A-Z][A-Z_0-9]*): [^=]*\bf(?:32|64)\b[^=]*=(.*)")
+
+# How a comment names a source: a paper's or rule's number, a maker or author with a year or a place in the work, an entry
+# of the reference library, a web address, a textbook, a note with its section.
+SOURCE = re.compile(r"""
+    \b(?:SAE|arXiv|DOT|DOT[ ]HS|NTRS|NASA[ ]TN|ISO|ASTM|EASA[ ]NPA|MF|TRR|US|World[ ]Bank|WRC[ ]Sporting[ ]Regulations)
+      [ ][A-Z]{0,2}-?\d[\w/.,-]*
+    | (?:\b[A-Z][\w'’.-]+[ ](?:(?:&|and|et[ ]al\.?|[A-Z][\w'’.-]+|\d+),?[ ])*)
+      \(?(?:(?:19|20)\d\d\b(?!-)|(?:ch\.|eq\.|eqs\.|fig\.|Fig\.|figs\.|Table|p\.|pp\.|App\.)[ ]?[\w.-]*\w)
+    | \b[A-Z][\w'’-]+(?:[ ](?:&|and)[ ][A-Z][\w'’-]+)?,[ ](?:(?:19|20)\d\d\b(?!-)|(?:ch|eqs?|[Ff]igs?|pp?)\.[ ]?[\w.-]*\w)
+    | `[a-z0-9.]+(?:-[a-z0-9.]+){2,}`
+    | \b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|org|net|uk)\b
+    | textbook:[ ](?:[^.;)]|\.\d)+
+    | [a-z0-9-]+\.md`,?[ ]"[^"]+\"""", re.X)
+
+# What a number can rest on, and how its comment says so: the first that fits, so a guess near a source stays a guess.
+KINDS = {
+    "decision": r"\b(?:user|owner)(?:'s)? decision|\b(?:user|owner),? 20",
+    "guess": r"\b[Gg]uess|\(G\b|\bG\)|\bG:",
+    "set to match": r"\b[Ff]itted (?:to|on|with)\b|\b[Ss]et to match\b",
+    "inferred": r"\b[Ii]nferred\b",
+    "source": SOURCE.pattern,
+    "the game's": r"\bNGP|\b1\.02\b|\b0x[0-9a-f]{6}\b|\b[Tt]he game's\b",
+    "setting": r"\b[Ss]ettings?\b|\bby definition\b",
 }
 
 # The columns of rerbr_car_tests::outcomes::HEAD, which also checks them.
@@ -123,6 +161,94 @@ def reality(rows):
         f"| A decision alone | {len(decided)} |",
         f"| Nothing: it only shows what a change does | {rest} |",
         "", "A reading outside its range is bold.", *tables])
+
+
+def constants(source):
+    """The number constants above a file's tests: names, values, comment and line, those under one comment together."""
+    group, comment = None, []
+    lines = iter(enumerate(source.partition("\n#[cfg(test)]\nmod ")[0].splitlines(), 1))
+    for number, line in lines:
+        text = line.strip()
+        if found := CONSTANT.match(line):
+            value, _, beside = found[2].partition("//")
+            while not value.rstrip().endswith(";"):
+                value += " " + next(lines)[1].partition("//")[0].strip()
+            comment += [beside.strip()] if beside else []
+            if comment or not group:
+                if group:
+                    yield group
+                group = [], [], " ".join(comment), number
+            group[0].append(found[1])
+            group[1].append(value.strip().rstrip(";"))
+            comment = []
+        elif text.startswith("//"):
+            comment.append(text.lstrip("/! "))
+        elif not text.startswith("#["):
+            if group:
+                yield group
+            group, comment = None, []
+    if group:
+        yield group
+
+
+def basis(comment):
+    """The kind of thing a comment says its number rests on, None where it says nothing."""
+    return next((kind for kind, words in KINDS.items() if re.search(words, comment, re.X if kind == "source" else 0)), None)
+
+
+def follows(value):
+    """Whether a value is only worked out from other constants, which say themselves what they rest on."""
+    own = re.findall(r"(?<![\w.])\d[\d_]*\.?\d*(?:e-?\d+)?", value)
+    return set(own) <= {"1.0", "2.0"} and bool(re.search(r"\b[A-Z][A-Z_0-9]+\b", value))
+
+
+def numbers():
+    """Every constant of Physical that states a number of its own: the part, the file, and what `constants` gives."""
+    for part, files in PARTS.items():
+        for path in sorted(str(file.relative_to(ROOT)) for file in ROOT.glob(files)):
+            if not path.endswith("tests.rs"):
+                yield from ((part, path, *group) for group in constants(read(path)) if not all(map(follows, group[1])))
+
+
+def cell(text, most):
+    text = re.sub(r"\[(`[^`]+`)\]", r"\1", text).replace("|", "\\|")
+    return text if len(text) <= most else text[:most].rsplit(" ", 1)[0] + " …"
+
+
+def resting():
+    count, listed = Counter(), {part: [] for part in PARTS}
+    for part, path, names, values, comment, _ in numbers():
+        kind = basis(comment) or "nothing"
+        count.update({(kind, part): len(names), (kind, "All"): len(names)})
+        if kind != "setting":
+            what = re.split(r"[:;.](?: |$)", re.sub(r" \([^()]*\)", "", comment), maxsplit=1)[0]
+            named = dict.fromkeys(m[0].strip("`(, ").replace("(", "") for m in SOURCE.finditer(comment))
+            listed[part].append(f"| {', '.join(f'`{n}`' for n in names)} | {cell('; '.join(values), 60)} | {cell(what, 110)} "
+                                f"| {kind} | {cell('; '.join(named), 160)} | {Path(path).name} |")
+    parts = [*PARTS, "All"]
+    table = [f"| Rests on | {' | '.join(parts)} |", "| --- |" + " ---: |" * len(parts)]
+    for kind in KINDS:
+        table.append(f"| {kind.capitalize()} | {' | '.join(str(count[kind, part]) for part in parts)} |")
+    for part, rows in listed.items():
+        table += ["", f"## {part}", "", "| Number | Value | What it is | Rests on | Named beside it | In |",
+                  "| --- | --- | --- | --- | --- | --- |", *rows]
+    return between(NUMBERS, table)
+
+
+def unsaid():
+    """The numbers nothing is said about."""
+    for _, path, names, _, comment, line in numbers():
+        if basis(comment) is None:
+            yield (f"{path}:{line}: {', '.join(names)}: say in the comment what the number rests on, a named source or "
+                   "that it is a guess (docs/development.md, Physics changes)")
+
+    def keys(value, key):
+        return {k for name, v in value.items() for k in keys(v, name)} if isinstance(value, dict) else {key}
+
+    said = read(f"{TYPES}/SOURCES.md")
+    stated = set().union(*(keys(json.loads(read(f"{TYPES}/{f.name}")), "") for f in (ROOT / TYPES).glob("*.json")))
+    for key in sorted(key for key in stated if not re.search(rf"\b{key}\b", said)):
+        yield f"{TYPES}/SOURCES.md does not say what the types' `{key}` rests on"
 
 
 def since(ref):
@@ -225,7 +351,7 @@ def review():
         yield f"Review {GUIDE} and describe the current PHYSICAL_VERSION under Recent changes"
 
     # The handbook uses ordinary relative links and unique, plain heading fragments.
-    for page in [GUIDE, "docs/tyre-model.md", "docs/physical-reference.md", REGISTER, REALITY]:
+    for page in [GUIDE, "docs/tyre-model.md", "docs/physical-reference.md", REGISTER, REALITY, NUMBERS]:
         for link in re.findall(r"\]\(([^)]+)\)", read(page)):
             if link.startswith(("https://", "http://")):
                 continue
@@ -241,13 +367,14 @@ def review():
 
 def check(write=False):
     rows = outcomes(read(OUTCOMES))
-    for path, content in [(REGISTER, register(rows)), (REALITY, reality(rows)), (CHART, chart(rows))]:
+    for path, content in [(REGISTER, register(rows)), (REALITY, reality(rows)), (NUMBERS, resting()), (CHART, chart(rows))]:
         if (ROOT / path).is_file() and read(path) == content:
             continue
         if write:
             (ROOT / path).write_text(content, encoding="utf-8")
         else:
             yield f"{path} is stale. Run python3 scripts/physics-docs.py --write and review the diff."
+    yield from unsaid()
     yield from review()
 
 

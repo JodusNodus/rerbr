@@ -16,7 +16,7 @@ use glam::Vec3;
 use crate::crush::{stiffness, Objects, EDGE, SAME_HIT_COS};
 use crate::find::{in_triangle, Contact, Source};
 
-/// The force per metre of contact width before a structure yields, N/m.
+/// The force per metre of contact width before a structure yields, N/m (`jsheld-2017-frontal-crush-stiffness-trends`).
 const PRELOAD: f32 = 52.0e3;
 /// The deepest the body gives, m: inside [`crate::find::SHALLOW`], past which a point is no contact. The solver's setting (a real
 /// front gives 0.5 m); the rest of a harder hit is rigid.

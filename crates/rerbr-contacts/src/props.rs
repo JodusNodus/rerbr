@@ -17,12 +17,12 @@ use crate::scenery::{cell, Hull, Placement, Scenery};
 use crate::solve::{solve_pairs, Body, Pair, Push, Solved};
 use crate::{matrix, rotation, MARGIN};
 
-/// Gravity, m/s² (standard).
+/// Gravity, m/s² (the standard value, by definition).
 const GRAVITY: f32 = 9.80665;
 /// The sleep settings of a definition without them: the delay (s), the linear (m/s) and angular (rad/s) speeds
-/// (the solver's settings, under the world's smallest stated ones: 0.75 s, 0.5 m/s, 1 rad/s).
+/// (the solver's setting, under the world's smallest stated ones: 0.75 s, 0.5 m/s, 1 rad/s).
 const SLEEP: [f32; 3] = [0.75, 0.3, 0.5];
-/// A prop this far under its boot height fell out of the world: it is frozen there (m).
+/// A prop this far under its boot height fell out of the world: it is frozen there (m; a setting).
 const LOST_DEPTH: f32 = 30.0;
 
 /// One movable solid as the world placed it.

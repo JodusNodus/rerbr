@@ -2,7 +2,7 @@
 //! our physical car take, and the physical car's torque in the curve's units. NGP's car's version, which reads its
 //! tyres after the step, is `rbr-standalone`'s `ngp_ffb`.
 
-/// The mechanical trail, m, that gives AC EVO's torque by front slip angle on the r40 circle (`notes/ngp.md`):
+/// The mechanical trail, m, set to match AC EVO's torque by front slip angle on the r40 circle (`notes/ngp.md`):
 /// shorter than its fit's 36-45 mm, as our tyres' pneumatic trail is shorter. `--trace-wheels` takes it.
 pub const SUGGESTED_TRAIL: f32 = 0.025;
 

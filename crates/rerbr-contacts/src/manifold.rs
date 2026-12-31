@@ -19,9 +19,9 @@ const RELATIVE: f32 = 0.95;
 /// The absolute slack of that rule and of the choice between the two hulls' faces, m (G).
 const ABSOLUTE: f32 = 1e-4;
 /// Two edges whose cross product is under this sine of the angle between them are parallel: no edge axis (a face axis
-/// covers them).
+/// covers them; the solver's setting).
 const PARALLEL: f32 = 1e-3;
-/// A vertex within this of a plane is on it (as [`Hull::of`] decides it), m.
+/// A vertex within this of a plane is on it (as [`Hull::of`] decides it), m (the solver's setting).
 const ON_PLANE: f32 = 1e-3;
 /// The most points a face contact keeps (Bullet's and ODE's four, G).
 const POINTS: usize = 4;

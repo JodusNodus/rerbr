@@ -4,31 +4,31 @@
 use crate::curve::Curve;
 use libm::{acos, cos, pow, sqrt};
 
-/// The gas constant of air, J/(kg·K).
+/// The gas constant of air, J/(kg·K) (textbook: dry air).
 pub const R: f64 = 287.0;
-/// c_p of air, J/(kg·K).
+/// c_p of air, J/(kg·K) (textbook: dry air).
 pub const CP_AIR: f64 = 1005.0;
-/// (γ − 1)/γ of air, γ = 1.4.
+/// (γ − 1)/γ of air, γ = 1.4 (textbook: dry air).
 pub const KAPPA_AIR: f64 = 0.4 / 1.4;
-/// c_p of exhaust gas, J/(kg·K), and its (γ − 1)/γ, γ = 1.33 (Heywood's burned-gas values).
+/// c_p of exhaust gas, J/(kg·K), and its (γ − 1)/γ, γ = 1.33 (Heywood 1988, burned gas).
 pub const CP_EXHAUST: f64 = 1150.0;
 pub const KAPPA_EXHAUST: f64 = 0.33 / 1.33;
-/// The reference air the calibration runs in: 101325 Pa, 293.15 K.
+/// The reference air the calibration runs in: 101325 Pa, 293.15 K, by definition.
 pub const P_REF: f64 = 101_325.0;
 pub const T_REF: f64 = 293.15;
-/// Gasoline's lower heating value, J/kg, the stoichiometric air-fuel ratio and the full-load λ (generic; λ:
-/// x-engineer; EPA's road engines run 0.73-1.06 there).
+/// Gasoline's lower heating value, J/kg, and stoichiometric air-fuel ratio (textbook: gasoline).
 pub const LHV: f64 = 43.4e6;
 pub const AFR: f64 = 14.7;
+/// The full-load λ (guess: 0.86 gives the most power, x-engineer.org; EPA's road engines run 0.73-1.06 there).
 pub const LAMBDA: f64 = 0.88;
 
-/// The critical pressure ratio (2/(γ+1))^(γ/(γ−1)), γ = 1.4: below it the orifice is choked.
+/// The critical pressure ratio (2/(γ+1))^(γ/(γ−1)), γ = 1.4, by definition: below it the orifice is choked.
 pub const PI_CHOKED: f64 = 0.528_281_787_717_174_2;
-/// Ψ at and below [`PI_CHOKED`].
+/// Ψ at and below [`PI_CHOKED`], by definition.
 pub const PSI_CHOKED: f64 = 0.684_731_456_377_270_5;
 /// Above this ratio Ψ is a line to 0 at Π = 1, so its slope stays finite near equal pressures (inferred).
 const PI_LINEAR: f64 = 0.98;
-/// Ψ(0.98).
+/// Ψ(0.98), by definition.
 const PSI_LINEAR: f64 = 0.197_845_550_570_656;
 /// The closed plate's angle, degrees (US 6591667), and its cosine.
 const THETA_CLOSED: f64 = 7.0;

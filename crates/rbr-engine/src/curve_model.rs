@@ -14,13 +14,13 @@
 
 use crate::{Inputs, Model, Params};
 
-/// The idle governor's gain, N·m per rad/s of speed error (slice 1's figure, kept as the model's).
+/// The idle governor's gain, N·m per rad/s of speed error (guess).
 const IDLE_GAIN: f32 = 2.0;
-/// The idle hold's most torque, as a share of peak torque (slice 1's figure, kept as the model's).
+/// The idle hold's most torque, as a share of peak torque (guess).
 const IDLE_MAX_FRACTION: f32 = 0.35;
-/// The throttle under which the idle hold acts.
+/// The throttle under which the idle hold acts (guess).
 const IDLE_PEDAL: f32 = 0.05;
-/// Friction fades in over this speed, rad/s, as in `realistic` (no stiction at rest).
+/// Friction fades in over this speed, rad/s, as in `realistic` (inferred: no stiction at rest).
 const FRICTION_FADE: f32 = 5.0;
 
 fn positive(v: f32, default: f32) -> f32 {

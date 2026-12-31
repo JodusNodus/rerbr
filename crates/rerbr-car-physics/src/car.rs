@@ -31,7 +31,8 @@ mod step;
 /// the semi-implicit update runs at a tenth of its period).
 const HUB_SUBSTEPS: usize = 4;
 
-/// The length of ground a tyre averages the bumps over, m: twice the catalogue tyres' half contact length at 4 kN.
+/// The length of ground a tyre averages the bumps over, m: twice the catalogue tyres' half contact length at 4 kN
+/// (inferred).
 const PATCH_LENGTH: f32 = 0.14;
 
 /// The ground under a hub, one plane for the step.
@@ -425,7 +426,7 @@ impl Car {
     /// the deflection it takes at that load (a central difference over 1 mm of deflection, one-sided at an unloaded tyre; for
     /// reports).
     pub fn tyre_vertical_stiffness(&self, corner: usize, load: f32) -> f32 {
-        const H: f32 = 0.5e-3;
+        const H: f32 = 0.5e-3; // m, the solver's setting
         let (tyre, radius) = (&self.tyres[corner], self.corners[corner].radius);
         let deflection = radius - tyre.loaded_radius(load.max(0.0), radius);
         let below = (deflection - H).max(0.0);

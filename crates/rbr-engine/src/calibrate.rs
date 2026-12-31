@@ -22,24 +22,27 @@ const PI_ETA_IG: f64 = 0.38;
 const PI_CAP: f64 = 3.5;
 /// The restrictor's flow margin (inferred: the boost target stays just under the restrictor's choke).
 const RESTRICTOR_MARGIN: f64 = 0.95;
-/// The turbine nozzle's search range, m², and the wastegate port in nozzles.
+/// The turbine nozzle's search range, m² (a setting).
 const TURBINE_MIN: f64 = 5e-5;
 const TURBINE_MAX: f64 = 1e-2;
+/// The wastegate's port in nozzles (inferred: one could not hold the target with the smaller turbine, eight gave a
+/// limit cycle).
 const WASTEGATE_PORTS: f64 = 3.0;
 /// The largest exhaust over intake manifold pressure at steady WOT (inferred: matched turbos run 1–2; a smaller
 /// nozzle buys low-rpm boost with back pressure no real turbine is sized for).
 const DRIVE_RATIO_MAX: f64 = 2.0;
-/// A steady WOT boost at least this share of its target is on boost.
+/// A steady WOT boost at least this share of its target is on boost (a setting of the fit).
 const ON_BOOST: f64 = 0.98;
 /// K's grid between the knots, rpm (inferred: the turbo's boost rises faster between knots than K could follow
 /// linearly from the knots alone).
 const GRID: f64 = 250.0;
 /// The implied η_ig·η_v's plausible band (guess).
 const ETA_BAND: (f64, f64) = (0.30, 0.55);
-/// A turbo's friction scale at most: Sandoval's engine itself. NGP's braking (BrakeCoefficient·MaxTorque) grows with the
-/// boosted torque, friction does not: every installed turbo's fit is 2.07–4.39, and at 2 the Rally2's friction and
-/// pumping at 6000 rpm (5.1 bar) were over the 3.8 its restrictor leaves, its closed pedal over EPA's road engines'
-/// (turbos among them) and its friction's growth over the published 2.1–2.7 (`notes/engine-model.md`).
+/// A turbo's friction scale at most: the engine of [`crate::friction`]'s source itself (Sandoval & Heywood, SAE
+/// 2003-01-0725). NGP's braking (BrakeCoefficient·MaxTorque) grows with the boosted torque, friction does not: every
+/// installed turbo's fit is 2.07–4.39, and at 2 the Rally2's friction and pumping at 6000 rpm (5.1 bar) were over the
+/// 3.8 its restrictor leaves, its closed pedal over EPA's road engines' (turbos among them) and its friction's growth
+/// over the published 2.1–2.7 (`notes/engine-model.md`).
 const TURBO_FRICTION_MAX: f64 = 1.0;
 /// The fuel–air cycle's indicated efficiency at φ 1/λ = 1.136: 0.344 at r_c 6, 0.383 at 8, 0.400 at 9.5 and 0.419
 /// at 11 (Heywood fig. 5-9, p_1 1 atm, T_1 388 K, 5 % residual), the most any engine converts.

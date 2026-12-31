@@ -22,10 +22,11 @@ pub struct Params {
     pub power: f32,
 }
 
-// ---- The thermostat (D: 88 °C is a typical OEM rating, fully open 13 K above; the sources above)
-/// The thermostat begins to open, K (88 °C). The warm start's temperature.
+// ---- The thermostat
+/// The thermostat begins to open, K: 88 °C, of makers' ratings of 82, 88 and 92 (autopartspro.co.uk). The warm start's
+/// temperature.
 pub const T_OPEN: f32 = 361.15;
-/// The thermostat is fully open, K (101 °C).
+/// The thermostat is fully open, K: 101 °C, 13 K over the rating where makers state 12 to 15 (autopartspro.co.uk).
 pub const T_FULL: f32 = 374.15;
 /// The cooling fan comes on over 5 K from this (G: the radiator fan's switch sits just under the thermostat's full
 /// opening on road cars, 3 K under here), K.
@@ -36,9 +37,9 @@ const FAN_SPEED: f32 = 3.0;
 
 // ---- Heat in
 /// The share of the fuel's energy that goes to the coolant and the oil (D: 16-35 % over a spread of engines and loads,
-/// 27.2 % calculated for a 1.5 L engine at full load; the sources above). It is applied to the fuel's energy flow whole,
-/// at every load: at low load the share is higher and the fuel less (the heat to the coolant is 2-3 times the brake
-/// power at road loads, Heywood), so the idle is under-heated if anything.
+/// Heywood 1988, pp. 674-675; 27.2 % calculated for a 1.5 L engine at full load). It is applied to the fuel's energy
+/// flow whole, at every load: at low load the share is higher and the fuel less (the heat to the coolant is 2-3 times
+/// the brake power at road loads, Heywood), so the idle is under-heated if anything.
 pub const HEAT_SHARE: f32 = 0.27;
 /// The oil's share of that heat (G: piston cooling and the bearings' film carry a tenth of what the engine gives up;
 /// race engines' oil coolers take 5-10 % of the fuel's power).
@@ -54,21 +55,23 @@ pub const BRAKE_EFFICIENCY: f32 = 0.30;
 /// The engine metal that follows the coolant's temperature, J/K per kW (G: 0.25 kg of block and head per kW, half of
 /// it wet, at 0.8 kJ/kgK for aluminium and iron: a 200 kW engine's 100 kg).
 const METAL_HEAT_CAPACITY: f32 = 200.0;
-/// The coolant, kg per kW (G: 6 L for 200 kW) and its specific heat, J/kgK (D: a 50/50 glycol and water mix, 3.4 kJ/kgK).
+/// The coolant, kg per kW (G: 6 L for 200 kW).
 const COOLANT_MASS: f32 = 0.03;
+/// The coolant's specific heat, J/kgK (textbook: a 50/50 mix of glycol and water).
 const COOLANT_CP: f32 = 3400.0;
-/// The oil, kg per kW (G: 5 kg for 200 kW) and its specific heat, J/kgK (D: 2.0 kJ/kgK at 100 °C); with the sump,
-/// filter and bearing metal that follow it, J/K per kW (G).
+/// The oil, kg per kW (G: 5 kg for 200 kW).
 const OIL_MASS: f32 = 0.025;
+/// The oil's specific heat, J/kgK (textbook: engine oil at 100 °C).
 const OIL_CP: f32 = 2000.0;
+/// The sump, filter and bearing metal that follow the oil, J/K per kW (G).
 const OIL_METAL_HEAT_CAPACITY: f32 = 100.0;
 /// The radiator core's face, m2 per kW (G: 0.4 m2 at 200 kW, a large rally core).
 const RADIATOR_FACE: f32 = 2.0e-3;
-/// The core's NTU at [`DESIGN_FACE_SPEED`] (G: compact crossflow cores run 0.5-1.5, [Kays and London]); its
-/// conductance follows the air's flow to the 0.6 (D: the air side's film coefficient over Re^0.6 on a compact core,
-/// so NTU goes with the flow to the -0.4).
+/// The core's NTU at [`DESIGN_FACE_SPEED`] (G: compact crossflow cores run 0.5-1.5, [Kays and London]).
 const DESIGN_NTU: f32 = 0.75;
 const DESIGN_FACE_SPEED: f32 = 10.0;
+/// The core's conductance follows the air's flow to this power (textbook: the air side's film coefficient over Re^0.6
+/// on a compact core), so NTU goes with the flow to the -0.4.
 const UA_FLOW_EXPONENT: f32 = 0.6;
 /// The ram air at the core is this share of the car's speed (G: a ducted grille takes 0.2-0.5 of it).
 const RAM_RATIO: f32 = 0.3;
@@ -83,24 +86,26 @@ const OIL_COOLER_CONDUCTANCE: f32 = 1.0;
 /// so the oil is not overcooled at light load).
 const OIL_OPEN: f32 = 358.15;
 const OIL_FULL: f32 = 373.15;
+/// The air's density, kg/m³, and specific heat, J/kgK (textbook: dry air at 20 °C).
 const AIR_DENSITY: f32 = 1.2;
 const AIR_CP: f32 = 1005.0;
 
 // ---- Losses
-/// The coolant system's cap, Pa over the air (D: 1.0-1.4 bar caps; a 1.1 bar one).
+/// The coolant system's cap, Pa over the air (a guess among caps of 1.0 to 1.4 bar).
 const CAP_PRESSURE: f32 = 1.1e5;
-/// A radiator hole at the full damage word's area, m2 (G: a 6 mm by 5 mm split), and the coolant's density, kg/m3,
-/// and the orifice's discharge coefficient (D: 0.6, a sharp edge).
+/// A radiator hole at the full damage word's area, m2 (G: a 6 mm by 5 mm split).
 const RADIATOR_HOLE: f32 = 3.0e-5;
 /// The radiator's damage word under which the core is bent, not split, and loses rejection only (the NTU's); over it the
 /// tubes split and the hole's share grows from 0 here to 1 at the word's 1 (G, the product's call: fins and tubes
 /// bent by a moderate hit run hot and hold, as NGP's word does; a split core leaks).
 pub const RADIATOR_SPLIT: f32 = 0.3;
+/// The coolant's density, kg/m3 (textbook: a 50/50 mix of glycol and water).
 const COOLANT_DENSITY: f32 = 1070.0;
+/// The hole's discharge coefficient (textbook: a sharp-edged orifice).
 const DISCHARGE: f32 = 0.6;
-/// The coolant's boiling point at the cap's pressure, K (D: a 50/50 mix at 2.1 bar absolute boils at 129 °C), and what
-/// a kilogram takes to boil off, J/kg (G: water's 2.26 MJ/kg, a little under for the glycol).
+/// The coolant's boiling point at the cap's pressure, K (textbook: a 50/50 mix at 2.1 bar absolute, 129 °C).
 pub const T_BOIL: f32 = 402.15;
+/// What a kilogram of coolant takes to boil off, J/kg (G: water's 2.26 MJ/kg, a little under for the glycol).
 const BOIL_HEAT: f32 = 2.1e6;
 /// The coolant level (a share of the full charge) above which the radiator is full, and under which the pump takes air
 /// and the block is dry (G: the expansion tank holds the top 15 %; the heads are dry at a third).
@@ -128,13 +133,14 @@ const SUPPLY_DRY: f32 = 0.15;
 pub const DRY_FRICTION: f32 = 0.15;
 const DRY_SECONDS: f32 = 60.0;
 
-// ---- The oil pressure gauge (all G: the shape of a gear pump feeding bearings through a relief valve, the numbers a
-// road-based rally engine's rule of thumb, 1 to 1.5 bar at a hot idle and 10 psi per 1000 rpm on the way up)
-/// The pressure the pump makes against the bearings per rad/s of the crank at [`OIL_REFERENCE`], bar: 1.5 per 1000 rpm.
+// ---- The oil pressure gauge: a gear pump feeding bearings through a relief valve
+/// The pressure the pump makes against the bearings per rad/s of the crank at [`OIL_REFERENCE`], bar: 1.5 per 1000 rpm
+/// (G: a rule of thumb gives 1 to 1.5 bar at a hot idle and 10 psi per 1000 rpm on the way up).
 const PUMP_PRESSURE: f32 = 1.5 * 60.0 / (1000.0 * std::f32::consts::TAU);
-/// The relief valve's pressure, bar: a hot engine reaches it a little over 3000 rpm.
+/// The relief valve's pressure, bar: a hot engine reaches it a little over 3000 rpm (G).
 const RELIEF_PRESSURE: f32 = 4.7;
-/// The oil's temperature the pump's pressure is given at, K (95 °C), and the kelvins that thin or thicken it e-fold.
+/// The oil's temperature the pump's pressure is given at, K (95 °C), and the kelvins that thin or thicken it e-fold
+/// (G).
 const OIL_REFERENCE: f32 = 368.15;
 const OIL_THINNING: f32 = 50.0;
 
