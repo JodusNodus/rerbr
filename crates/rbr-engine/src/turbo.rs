@@ -54,9 +54,6 @@ pub fn rotor(w_star: f64, pi_star: f64) -> (f64, f64) {
 /// p. 50 has it spinning, if slowly.
 const LOSS_A: f64 = 0.002;
 const LOSS_B: f64 = 2.5e-6;
-/// The intercooler's effectiveness (a guess). A C3 R5's inlet air stays within 5 °C of the outside air for most of a
-/// stage (`feup-2020-citroen-c3-r5-dynamics`), which would be over 0.9; a road car's small cooler gives less.
-pub const INTERCOOLER: f64 = 0.7;
 /// The restrictor's discharge coefficient and its loss k_r at choke: p_in = p_a·(1 − k_r·(W/W_choke)²) (a guess). At
 /// 0.95 the makers' 210 to 221 kW through 32 mm already takes 34 to 36 % efficiency, so it cannot be much lower. A
 /// venturi recovers most of its throat's drop, but the throat sits within 50 mm of the wheel (`fia-255a-2016`).
@@ -72,7 +69,7 @@ const T_EM_IDLE: f64 = 793.15;
 /// and an i20 R5's exhaust may reach 990 (`scribd-hyundai-i20-r5-user-manual`).
 const T_EM_RATED: f64 = 1223.15;
 /// The most the exhaust reaches, K: 1150 °C (a guess). An i20 R5 stops its anti-lag over 990 °C
-/// (`scribd-hyundai-i20-r5-user-manual`), a DS3 R3T over 950, and a C3 R5 logs at most 975 on a stage
+/// (`scribd-hyundai-i20-r5-user-manual`), a DS3 R3T over 950, and a C3 R5 logs at most 975 on a test road
 /// (`feup-2020-citroen-c3-r5-dynamics`); a thesis has 1100 for World Rally Cars (`vut-wrc-chassis-engine-development`).
 pub const T_EM_MAX: f64 = 1423.15;
 /// What cylinders that pump air without burning it leave it at, K: 300 °C (inferred: EPA's road turbos under the fuel
@@ -225,13 +222,13 @@ pub fn losses(omega: f64) -> f64 {
     LOSS_A * omega + LOSS_B * omega * omega
 }
 
-/// The compressor's outlet temperature after the intercooler, K.
-pub fn intercooled(t_out: f64, t_a: f64) -> f64 {
-    t_out - INTERCOOLER * (t_out - t_a)
+/// The compressor's outlet temperature after an intercooler of `effectiveness`, K.
+pub fn intercooled(effectiveness: f64, t_out: f64, t_a: f64) -> f64 {
+    t_out - effectiveness * (t_out - t_a)
 }
 
 /// The steady compressor outlet temperature at ratio `pi` and efficiency 0.75 after the intercooler, for the
 /// calibration's estimates.
-pub fn intercooled_at(pi: f64, t_a: f64) -> f64 {
-    intercooled(t_a * (1.0 + (pow(pi.max(1.0), KAPPA_AIR) - 1.0) / ETA_C_MAX), t_a)
+pub fn intercooled_at(effectiveness: f64, pi: f64, t_a: f64) -> f64 {
+    intercooled(effectiveness, t_a * (1.0 + (pow(pi.max(1.0), KAPPA_AIR) - 1.0) / ETA_C_MAX), t_a)
 }

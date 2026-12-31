@@ -4,7 +4,7 @@
 use crate::class::{self, Actuation, Class, Idle, Intake};
 use crate::curve::Curve;
 use crate::ecu;
-use crate::engine::{self, Out, Spec, State, Step, ETA_V_TURBO, RPM, V_BOOST};
+use crate::engine::{self, Out, Spec, State, Step, RPM, V_BOOST};
 use crate::gas::{self, AFR, LAMBDA, LHV, PSI_CHOKED, P_REF, R, T_REF};
 use crate::turbo;
 use crate::Params;
@@ -22,8 +22,6 @@ const PER_CYLINDER_BORE: f64 = 0.045;
 /// (at 2.5 it held the Group N, R4, Rally3 and Rally4 cars' boost and their K went over the fuel–air cycle's).
 const PI_ETA_IG: f64 = 0.38;
 const PI_CAP: f64 = 3.5;
-/// The restrictor's flow margin (inferred: the boost target stays just under the restrictor's choke).
-const RESTRICTOR_MARGIN: f64 = 0.95;
 /// The turbine nozzle's search range, m² (a setting).
 const TURBINE_MIN: f64 = 5e-5;
 const TURBINE_MAX: f64 = 1e-2;
@@ -125,7 +123,7 @@ impl Car {
             .filter(|k| k.0.is_finite() && k.1.is_finite() && k.0 >= 0.0)
             .map(|&(w, t)| (f64::from(w) * RPM, f64::from(t).max(0.0) * max_torque))
             .collect();
-        knots.dedup_by(|b, a| b.0 <= a.0);
+        knots.dedup_by(|b, a| b.0 - a.0 < 1.0);
         if knots.is_empty() {
             knots.push((0.0, max_torque));
         }
@@ -136,11 +134,13 @@ impl Car {
         let mut grid: Vec<(f64, f64)> = knots.clone();
         let mut rpm = (first / GRID).floor() * GRID + GRID;
         while rpm < last {
-            grid.push((rpm, table.at(rpm)));
+            // A knot from rad/s lies a hair off its round speed: it is the grid's point there.
+            if knots.iter().all(|k| (k.0 - rpm).abs() >= 1.0) {
+                grid.push((rpm, table.at(rpm)));
+            }
             rpm += GRID;
         }
         grid.sort_by(|a, b| a.0.total_cmp(&b.0));
-        grid.dedup_by(|b, a| b.0 - a.0 < 1.0);
         Self {
             knots,
             grid,
@@ -152,6 +152,11 @@ impl Car {
             inlet: positive(p.inlet_area, 0.0018),
             torque_cut: if p.torque_cut.is_finite() { f64::from(p.torque_cut).clamp(0.0, 1.0) } else { 1.0 },
         }
+    }
+
+    /// Whether `rpm` is idle or above: a knot within the grid's 1 rpm of idle is the one at idle.
+    fn idle_or_above(&self, rpm: f64) -> bool {
+        rpm > self.rpm_idle - 1.0
     }
 }
 
@@ -260,7 +265,7 @@ fn na_eta_v(spec: &Spec, car: &Car) -> Curve {
     Curve(t.iter().map(|&(rpm, v)| (rpm, (v / max).max(0.5))).collect())
 }
 
-/// The boost target at each knot from T_wot with η_ig 0.38 and η_v 0.95, clipped to [1, cap] and by the
+/// The boost target at each knot from T_wot with η_ig 0.38, clipped to [1, cap] and by the
 /// restrictor.
 fn boost_targets(spec: &Spec, car: &Car, w_choke: f64) -> Curve {
     let fuel_mep = P_REF / (R * T_REF) * LHV / (LAMBDA * AFR);
@@ -270,9 +275,9 @@ fn boost_targets(spec: &Spec, car: &Car, w_choke: f64) -> Curve {
             .map(|&(rpm, t_wot)| {
                 let mut pi = 1.0;
                 for _ in 0..6 {
-                    let t_im = turbo::intercooled_at(pi, T_REF);
+                    let t_im = turbo::intercooled_at(spec.class.intercooler(), pi, T_REF);
                     let imep = (t_wot + spec.friction(rpm, 1.0, pi)) / spec.geometry.per_pa();
-                    pi = imep / (fuel_mep * PI_ETA_IG * ETA_V_TURBO) * t_im / T_REF;
+                    pi = imep / (fuel_mep * PI_ETA_IG * spec.eta_v.at(rpm)) * t_im / T_REF;
                 }
                 (rpm, limit_boost(spec, w_choke, rpm, pi))
             })
@@ -284,9 +289,8 @@ fn boost_targets(spec: &Spec, car: &Car, w_choke: f64) -> Curve {
 fn limit_boost(spec: &Spec, w_choke: f64, rpm: f64, pi: f64) -> f64 {
     let mut pi = pi.clamp(1.0, spec.class.boost_cap.unwrap_or(PI_CAP));
     if rpm > 0.0 && w_choke.is_finite() {
-        let t_im = turbo::intercooled_at(pi, T_REF);
-        let w_max = RESTRICTOR_MARGIN * w_choke;
-        pi = pi.min(w_max * 120.0 * R * t_im / (ETA_V_TURBO * P_REF * spec.geometry.v_d * rpm)).max(1.0);
+        let t_im = turbo::intercooled_at(spec.class.intercooler(), pi, T_REF);
+        pi = pi.min(w_choke * 120.0 * R * t_im / (spec.eta_v.at(rpm) * P_REF * spec.geometry.v_d * rpm)).max(1.0);
     }
     pi
 }
@@ -302,7 +306,7 @@ fn retarget(spec: &mut Spec, car: &Car) {
         let (s, out) = bare_wot(spec, rpm);
         (rpm, (t_wot + out.friction + out.pumping) / out.charge.max(1e-12), s.p_boost / P_REF)
     });
-    let mut above: Vec<f64> = k.iter().filter(|k| k.0 >= car.rpm_idle).map(|k| k.1).collect();
+    let mut above: Vec<f64> = k.iter().filter(|k| car.idle_or_above(k.0)).map(|k| k.1).collect();
     if above.is_empty() {
         return;
     }
@@ -324,8 +328,9 @@ fn turbo_spec(spec: &Spec, car: &Car) -> turbo::Spec {
     let pi_max = pi_wot.max();
     let &(rpm_power, _) = car.knots.iter().max_by(|a, b| (a.0 * a.1).total_cmp(&(b.0 * b.1))).expect("a knot");
     let pi_power = pi_wot.at(rpm_power);
-    let t_im = turbo::intercooled_at(pi_power, T_REF);
-    let w_star = (ETA_V_TURBO * pi_power * P_REF * spec.geometry.v_d * rpm_power / (120.0 * R * t_im)).max(1e-3);
+    let t_im = turbo::intercooled_at(spec.class.intercooler(), pi_power, T_REF);
+    let w_star =
+        (spec.eta_v.at(rpm_power) * pi_power * P_REF * spec.geometry.v_d * rpm_power / (120.0 * R * t_im)).max(1e-3);
     let v_boost = V_BOOST * spec.geometry.v_d;
     let (t_em0, t_em_k) = turbo::Spec::exhaust_line(w_star * (1.0 + 1.0 / (LAMBDA * AFR)));
     let mut t = turbo::Spec {
@@ -362,7 +367,7 @@ fn size_turbine(spec: &mut Spec, car: &Car, cal: &mut Calibration, around: Optio
         .grid
         .iter()
         .copied()
-        .filter(|k| k.0 >= car.rpm_idle && (k.0 % 500.0 == 0.0 || car.knots.contains(k)))
+        .filter(|k| car.idle_or_above(k.0) && (k.0 % 500.0 == 0.0 || car.knots.contains(k)))
         .collect();
     let spread = |x: f64| {
         let mut s = spec.clone();
@@ -713,4 +718,20 @@ fn hold_off_boost(spec: &mut Spec, car: &Car, runs: &[(State, Out)]) -> Vec<(f64
         .collect();
     spec.k = Curve(k);
     held
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::samples;
+
+    /// A knot missing from the grid drops out of the turbine's sizing and of the K held off boost.
+    #[test]
+    fn every_knot_of_the_table_is_on_the_grid() {
+        for (name, params) in samples::all() {
+            let car = Car::new(&params);
+            let lost: Vec<f64> = car.knots.iter().filter(|k| !car.grid.contains(k)).map(|k| k.0).collect();
+            assert!(lost.is_empty(), "{name}: {lost:?} rpm");
+        }
+    }
 }

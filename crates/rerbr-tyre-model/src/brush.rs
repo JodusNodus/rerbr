@@ -281,12 +281,10 @@ pub fn low_mu_stiffness_factor(mu: f64) -> f64 {
     }
 }
 
-/// Camber stiffness over cornering stiffness, C_gamma / C_alpha: 0.05. MF 6.1's example set (255/55R20, 260 kPa) has
-/// K_y,gamma0 = Fz (PKY6 + PKY7 dfz) at 0.047-0.052 of K_y,alpha from 2 to 6.75 kN at 2.0-2.6 bar (1.07 Fz per rad at
-/// 4 kN, 2.6 bar); MF 5.2's truck set 0.061. Pacejka's brush gives eps a/(3R) for a parabolic camber deflection, with
-/// the camber reduction factor eps 0.4-0.7 for car and truck tyres (Romano, Timpone, Bruzelius & Jacobson,
-/// Meccanica 2021, as quoted): 0.031-0.055 at a 0.074 m half patch on a 0.315 m wheel. NGP's sliding model takes
-/// 0.1 of the inclination's sine off the slip.
+/// Camber stiffness over cornering stiffness, C_gamma / C_alpha: 0.05, the middle of three measured car tyres' at 0.4 to
+/// 1 of their rated load: 0.045-0.068 (TNO 205/60R15), 0.048 (MF 6.1's 255/55R20) and 0.034-0.056 (Continental
+/// 225/50R18). A brush whose bed takes the leaning wheel's whole bend has a/(3R), of which these tyres have 0.7 to 1.4 at
+/// their own contact lengths and ours 0.8.
 pub const CAMBER_OVER_CORNERING: f64 = 0.05;
 
 /// The camber's share of the lateral slip velocity, m/s, at the inclination's sine `sin` (NGP's sign: negative with

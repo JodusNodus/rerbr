@@ -53,50 +53,50 @@ a dry tarmac tyre on ice: slip at its braking peak; braking at slip 0.45 over it
 a dry tarmac tyre on ice: deg at its side peak; side at 20 deg over it; locked over its braking peak,4.0000; 0.9432; 0.9074,,,,4; 0.57; 0.42,5.5; 0.86; 1,proxy,tested against,road tyres without studs: CRREL TR0713; VTI R875; VTI notat 14-1997; VTI 354 (1990); VTI's trailer 2024
 a 2012 1.6 engine: share of the full torque with 0.2; 0.4; 0.6 of the pedal at 2500 rpm,0.8334; 0.9642; 0.9866,,,,,,,,
 a 2012 1.6 engine: share of the full torque with 0.2; 0.4; 0.6 of the pedal at 5000 rpm,0.3101; 0.7309; 0.9015,,,,,,,,
-a 2012 1.6 engine: bar with the pedal shut at 2000; 4000 rpm,-1.6357; -2.1867,,,,-1.48; -2,-1.08; -1.74,proxy,set from,five road engines with the fuel cut: EPA's maps (engine-model.md)
-a 2012 1.6 engine: bar with the pedal shut at 5000 rpm,-2.5713,,,,-2.5,-2.16,proxy,set from,five road engines with the fuel cut: EPA's maps (engine-model.md)
+a 2012 1.6 engine: bar with the pedal shut at 2000; 4000 rpm,-1.6357; -2.1867,,,,-1.48; -2,-1.27; -1.74,proxy,set from,four road engines with the fuel cut: EPA's maps (engine-model.md)
+a 2012 1.6 engine: bar with the pedal shut at 5000 rpm,-2.5713,,,,-2.4,-2.16,proxy,set from,four road engines with the fuel cut: EPA's maps (engine-model.md)
 a 2012 1.6 engine: kPa in the manifold idling; pulling nothing at 2500 rpm,28.3420; 21.3719,,,,22.3; 18.5,50; 27.2,proxy,tested against,road engines: EPA's maps; tuners' idles (engine-model.md)
 a 2012 1.6 engine: bar at 2500 rpm with 90 kPa in the manifold,8.1998,,,,7.8,9.3,proxy,tested against,three road engines: EPA's maps (engine-model.md)
 a 2012 1.6 engine: share of the fuel's energy on the pistons at 4000 rpm,0.4190,,,,0.32,0.42,proxy,set from,road engines: EPA's maps; the fuel-air cycle at most: Heywood fig 5-9 (engine-model.md)
 a 2012 1.6 engine: bar to turn it over at full pedal at 4000 rpm; 6000 over 2000 rpm,1.6338; 2.5223,,,,1.6; 2.45,2.6; 2.75,proxy,tested against,road engines of 1975-2000: Patton et al. figs 15-19; Heywood eq 13.6
 a 2012 1.6 engine: share of the pistons' work at the crank at full pedal at 2000 rpm; at the most power,0.8915; 0.7926,,,,0.85; 0.7,0.95; 0.8,proxy,tested against,"road engines, typical: Heywood p. 49"
 a 2012 1.6 engine: air at the most power over the air idling,67.9886,,,,30,70,proxy,tested against,road engines: Heywood p. 287
-a 2023 1.6 turbo engine: share of the full torque with 0.2; 0.4; 0.6 of the pedal at 2500 rpm,0.4190; 0.8390; 0.9751,,,,,,,,
-a 2023 1.6 turbo engine: share of the full torque with 0.2; 0.4; 0.6 of the pedal at 5000 rpm,0.1625; 0.5217; 0.8064,,,,-0.04; 0.34; 0.51,0.29; 0.57; 0.94,inferred,set from,"WRC cars' g by pedal over 4000 rpm on 17 rallies, 2017-21, with a shut pedal's pull of 7 % (engine-model.md)"
-a 2023 1.6 turbo engine: bar with the pedal shut at 2000; 4000 rpm,-1.6194; -2.0669,,,,-1.48; -2,-1.08; -1.74,proxy,set from,five road engines with the fuel cut: EPA's maps (engine-model.md)
-a 2023 1.6 turbo engine: bar with the pedal shut at 5000 rpm,-2.3383,,,,-2.5,-2.16,proxy,set from,five road engines with the fuel cut: EPA's maps (engine-model.md)
-a 2023 1.6 turbo engine: kPa in the manifold idling; pulling nothing at 2500 rpm,15.6789; 15.6055,,,,22.3; 18.5,50; 27.2,proxy,tested against,road engines: EPA's maps; tuners' idles (engine-model.md)
-a 2023 1.6 turbo engine: bar at 2500 rpm with 100 kPa in the manifold,14.2629,,,,7.6,9.3,proxy,tested against,four road turbos: EPA's maps (engine-model.md)
-a 2023 1.6 turbo engine: share of the fuel's energy on the pistons at 4000 rpm,0.4707,,,,0.32,0.4,proxy,tested against,road engines: EPA's maps; the fuel-air cycle at most: Heywood fig 5-9 (engine-model.md)
+a 2023 1.6 turbo engine: share of the full torque with 0.2; 0.4; 0.6 of the pedal at 2500 rpm,0.4852; 0.7748; 0.9162,,,,,,,,
+a 2023 1.6 turbo engine: share of the full torque with 0.2; 0.4; 0.6 of the pedal at 5000 rpm,0.1264; 0.4837; 0.7496,,,,-0.04; 0.34; 0.51,0.29; 0.57; 0.94,inferred,set from,"WRC cars' g by pedal over 4000 rpm on 17 rallies, 2017-21, with a shut pedal's pull of 7 % (engine-model.md)"
+a 2023 1.6 turbo engine: bar with the pedal shut at 2000; 4000 rpm,-1.6163; -2.0642,,,,-1.48; -2,-1.27; -1.74,proxy,set from,four road engines with the fuel cut: EPA's maps (engine-model.md)
+a 2023 1.6 turbo engine: bar with the pedal shut at 5000 rpm,-2.3353,,,,-2.4,-2.16,proxy,set from,four road engines with the fuel cut: EPA's maps (engine-model.md)
+a 2023 1.6 turbo engine: kPa in the manifold idling; pulling nothing at 2500 rpm,25.5422; 17.8406,,,,22.3; 18.5,50; 27.2,proxy,tested against,road engines: EPA's maps; tuners' idles (engine-model.md)
+a 2023 1.6 turbo engine: bar at 2500 rpm with 100 kPa in the manifold,13.3018,,,,10,13,inferred,set from,a restricted rally turbo by a balance: a C3 R5's logged boost and the makers' torque (engine-model.md)
+a 2023 1.6 turbo engine: share of the fuel's energy on the pistons at 4000 rpm,0.4058,,,,0.32,0.4,proxy,tested against,road engines: EPA's maps; the fuel-air cycle at most: Heywood fig 5-9 (engine-model.md)
 a 2023 1.6 turbo engine: N m lost opening the pedal to 0.4 in 0.4; 2; 8 s after a lift at 5000 rpm,0.0000; 0.0000; 0.0000,,,,,,,,
-a 2023 1.6 turbo engine: s from 5 bar to 90 % of the full torque at 2000 rpm,0.7361,,,,0.54,1.6,simulation,set from,road turbos in GT-Power: Chalmers (engine-model.md)
-a 2023 1.6 turbo engine: C in the exhaust idling; at the most power,659.5935; 908.3807,,,,296; 828,657; 954,proxy,set from,road engines: EPA's maps (engine-model.md)
-a 2023 1.6 turbo engine: C in the exhaust at 13 bar at 1500 rpm,565.1072,,,,585,732,proxy,set from,four road turbos: EPA's maps (engine-model.md)
-a 2023 1.6 turbo engine: bar at 1500 rpm with 100 kPa in the manifold,15.7354,,,,8.7,11,proxy,tested against,four road turbos: EPA's maps (engine-model.md)
-a 2023 1.6 turbo engine: torque at 2500 rpm with 50 kPa in the manifold over 100 kPa's,0.4306,,,,0.27,0.42,proxy,tested against,two road turbos: EPA's maps (engine-model.md)
+a 2023 1.6 turbo engine: s from 5 bar to 90 % of the full torque at 3000 rpm,0.9917,,,,0.54,1.6,simulation,set from,road turbos in GT-Power: Chalmers (engine-model.md)
+a 2023 1.6 turbo engine: C in the exhaust idling; at the most power,601.7299; 933.2575,,,,296; 828,657; 954,proxy,set from,road engines: EPA's maps (engine-model.md)
+a 2023 1.6 turbo engine: C in the exhaust at 13 bar at 2500 rpm,605.5486,,,,684,811,proxy,set from,four road turbos: EPA's maps (engine-model.md)
+a 2023 1.6 turbo engine: bar at 1500 rpm with 100 kPa in the manifold,9.6339,,,,8.5,12,inferred,set from,a restricted rally turbo by a balance: a C3 R5's logged boost and the makers' torque (engine-model.md)
+a 2023 1.6 turbo engine: torque at 2500 rpm with 50 kPa in the manifold over 100 kPa's,0.4003,,,,0.27,0.42,proxy,tested against,two road turbos: EPA's maps (engine-model.md)
 a 1978 2.0 engine: share of the full torque with 0.2; 0.4; 0.6 of the pedal at 2500 rpm,0.6152; 0.9274; 0.9855,,,,,,,,
 a 1978 2.0 engine: share of the full torque with 0.2; 0.4; 0.6 of the pedal at 5000 rpm,0.3361; 0.6473; 0.8731,,,,,,,,
-a 1978 2.0 engine: bar with the pedal shut at 2000; 4000 rpm,-0.9012; -1.8021,,,,-1.48; -2,-1.08; -1.74,proxy,set from,five road engines with the fuel cut: EPA's maps (engine-model.md)
-a 1978 2.0 engine: bar with the pedal shut at 5000 rpm,-2.2167,,,,-2.5,-2.16,proxy,set from,five road engines with the fuel cut: EPA's maps (engine-model.md)
+a 1978 2.0 engine: bar with the pedal shut at 2500; 4000 rpm,-1.1590; -1.8021,,,,-1.23; -2,-0.73; -1.7,proxy,tested against,a 1963 V8 on Webers lifting off without a fuel cut: kegelman-2017-revs-database (engine-model.md)
+a 1978 2.0 engine: bar with the pedal shut at 5000 rpm,-2.2167,,,,,,,,
 a 1978 2.0 engine: kPa in the manifold idling; pulling nothing at 2500 rpm,24.5047; 21.6762,,,,22.3; 18.5,50; 27.2,proxy,tested against,road engines: EPA's maps; tuners' idles (engine-model.md)
 a 1978 2.0 engine: bar at 2500 rpm with 90 kPa in the manifold,7.8564,,,,7.8,9.3,proxy,tested against,three road engines: EPA's maps (engine-model.md)
 a 1978 2.0 engine: share of the fuel's energy on the pistons at 4000 rpm,0.4135,,,,0.32,0.42,proxy,set from,road engines: EPA's maps; the fuel-air cycle at most: Heywood fig 5-9 (engine-model.md)
 a 1978 2.0 engine: bar to turn it over at full pedal at 4000 rpm; 6000 over 2000 rpm,1.5759; 2.4455,,,,1.6; 2.45,2.6; 2.75,proxy,tested against,road engines of 1975-2000: Patton et al. figs 15-19; Heywood eq 13.6
 a 1978 2.0 engine: share of the pistons' work at the crank at full pedal at 2000 rpm; at the most power,0.8897; 0.8077,,,,0.85; 0.7,0.95; 0.8,proxy,tested against,"road engines, typical: Heywood p. 49"
 a 1978 2.0 engine: air at the most power over the air idling,67.6271,,,,30,70,proxy,tested against,road engines: Heywood p. 287
-a 1993 2.0 turbo engine: share of the full torque with 0.2; 0.4; 0.6 of the pedal at 2500 rpm,0.3480; 0.7978; 0.9477,,,,,,,,
-a 1993 2.0 turbo engine: share of the full torque with 0.2; 0.4; 0.6 of the pedal at 5000 rpm,0.0588; 0.3853; 0.9005,,,,,,,,
-a 1993 2.0 turbo engine: bar with the pedal shut at 2000; 4000 rpm,-1.5895; -2.0545,,,,-1.48; -2,-1.08; -1.74,proxy,set from,five road engines with the fuel cut: EPA's maps (engine-model.md)
-a 1993 2.0 turbo engine: bar with the pedal shut at 5000 rpm,-2.3364,,,,-2.5,-2.16,proxy,set from,five road engines with the fuel cut: EPA's maps (engine-model.md)
-a 1993 2.0 turbo engine: kPa in the manifold idling; pulling nothing at 2500 rpm,25.3266; 18.7160,,,,22.3; 18.5,50; 27.2,proxy,tested against,road engines: EPA's maps; tuners' idles (engine-model.md)
-a 1993 2.0 turbo engine: bar at 2500 rpm with 100 kPa in the manifold,12.5117,,,,7.6,9.3,proxy,tested against,four road turbos: EPA's maps (engine-model.md)
-a 1993 2.0 turbo engine: share of the fuel's energy on the pistons at 4000 rpm,0.3806,,,,0.32,0.4,proxy,tested against,road engines: EPA's maps; the fuel-air cycle at most: Heywood fig 5-9 (engine-model.md)
-a 1993 2.0 turbo engine: N m lost opening the pedal to 0.4 in 0.4; 2; 8 s after a lift at 5000 rpm,0.0000; 0.0000; 0.0167,,,,,,,,
-a 1993 2.0 turbo engine: s from 5 bar to 90 % of the full torque at 3000 rpm,1.3917,,,,0.54,1.6,simulation,set from,road turbos in GT-Power: Chalmers (engine-model.md)
-a 1993 2.0 turbo engine: C in the exhaust idling; at the most power,595.5736; 959.7458,,,,296; 828,657; 954,proxy,set from,road engines: EPA's maps (engine-model.md)
-a 1993 2.0 turbo engine: C in the exhaust at 13 bar at 1500 rpm,586.3571,,,,585,732,proxy,set from,four road turbos: EPA's maps (engine-model.md)
-a 1993 2.0 turbo engine: bar at 1500 rpm with 100 kPa in the manifold,9.6556,,,,8.7,11,proxy,tested against,four road turbos: EPA's maps (engine-model.md)
-a 1993 2.0 turbo engine: torque at 2500 rpm with 50 kPa in the manifold over 100 kPa's,0.3910,,,,0.27,0.42,proxy,tested against,two road turbos: EPA's maps (engine-model.md)
+a 1993 2.0 turbo engine: share of the full torque with 0.2; 0.4; 0.6 of the pedal at 2500 rpm,0.3377; 0.7887; 0.9445,,,,,,,,
+a 1993 2.0 turbo engine: share of the full torque with 0.2; 0.4; 0.6 of the pedal at 5000 rpm,0.0558; 0.4256; 0.8879,,,,,,,,
+a 1993 2.0 turbo engine: bar with the pedal shut at 2000; 4000 rpm,-1.5895; -2.0556,,,,-1.48; -2,-1.27; -1.74,proxy,set from,four road engines with the fuel cut: EPA's maps (engine-model.md)
+a 1993 2.0 turbo engine: bar with the pedal shut at 5000 rpm,-2.3379,,,,-2.4,-2.16,proxy,set from,four road engines with the fuel cut: EPA's maps (engine-model.md)
+a 1993 2.0 turbo engine: kPa in the manifold idling; pulling nothing at 2500 rpm,25.3080; 19.1465,,,,22.3; 18.5,50; 27.2,proxy,tested against,road engines: EPA's maps; tuners' idles (engine-model.md)
+a 1993 2.0 turbo engine: bar at 2500 rpm with 100 kPa in the manifold,11.9664,,,,10,13,inferred,set from,a restricted rally turbo by a balance: a C3 R5's logged boost and the makers' torque (engine-model.md)
+a 1993 2.0 turbo engine: share of the fuel's energy on the pistons at 4000 rpm,0.3815,,,,0.32,0.4,proxy,tested against,road engines: EPA's maps; the fuel-air cycle at most: Heywood fig 5-9 (engine-model.md)
+a 1993 2.0 turbo engine: N m lost opening the pedal to 0.4 in 0.4; 2; 8 s after a lift at 5000 rpm,0.0000; 0.0000; 0.0808,,,,,,,,
+a 1993 2.0 turbo engine: s from 5 bar to 90 % of the full torque at 3000 rpm,1.1569,,,,0.54,1.6,simulation,set from,road turbos in GT-Power: Chalmers (engine-model.md)
+a 1993 2.0 turbo engine: C in the exhaust idling; at the most power,605.4076; 960.1830,,,,296; 828,657; 954,proxy,set from,road engines: EPA's maps (engine-model.md)
+a 1993 2.0 turbo engine: C in the exhaust at 13 bar at 2500 rpm,626.9391,,,,684,811,proxy,set from,four road turbos: EPA's maps (engine-model.md)
+a 1993 2.0 turbo engine: bar at 1500 rpm with 100 kPa in the manifold,9.6774,,,,8.5,12,inferred,set from,a restricted rally turbo by a balance: a C3 R5's logged boost and the makers' torque (engine-model.md)
+a 1993 2.0 turbo engine: torque at 2500 rpm with 50 kPa in the manifold over 100 kPa's,0.3888,,,,0.27,0.42,proxy,tested against,two road turbos: EPA's maps (engine-model.md)
 rally-tarmac-dry on Tarmac dry: side; braking; driving; locked,1.3593; 1.3904; 1.3869; 1.0379,,,,,,,,
 rally-tarmac-dry on Tarmac damp: side; braking; driving; locked,1.1196; 1.1226; 1.1217; 0.7908,,,,,,,,
 rally-tarmac-dry on Tarmac wet: side; braking; driving; locked,1.0223; 1.0208; 1.0189; 0.5941,,,,,,,,
@@ -316,6 +316,8 @@ the Golf on tarmac: yaw after 1 s of handbrake in rad/s,2.5400,,,,,,,,
 the Golf on tarmac: km/h after 5 s rolling from 100,89.2451,,,,,,,,
 the Golf on tarmac: yaw gained 1 s after lifting off in a turn in deg/s,2.3511,,,,,,,,
 the Golf on tarmac: yaw gained 1 s after braking in a turn in deg/s,-3.6789,,,,,,,,
+the Golf on tarmac: swing of a front; rear wheel's load over the road's bumps by its mean,0.0339; 0.0500,,,,,,,,
+the Golf on tarmac: landing from 0.4 m in g; and springing back in m,3.4804; 0.0014,,,,,,,,
 the Golf on gravel: cornering g,0.8563,,,,,,,,
 the Golf on gravel: 0-100 km/h in s,7.7630,,,,,,,,
 the Golf on gravel: 100-0 km/h in m,44.5499,,,,,,,,
@@ -323,6 +325,8 @@ the Golf on gravel: yaw after 1 s of handbrake in rad/s,1.7901,,,,,,,,
 the Golf on gravel: km/h after 5 s rolling from 100,87.6572,,,,,,,,
 the Golf on gravel: yaw gained 1 s after lifting off in a turn in deg/s,3.2712,,,,,,,,
 the Golf on gravel: yaw gained 1 s after braking in a turn in deg/s,1.9775,,,,,,,,
+the Golf on gravel: swing of a front; rear wheel's load over the road's bumps by its mean,0.0785; 0.1155,,,,,,,,
+the Golf on gravel: landing from 0.4 m in g; and springing back in m,2.9793; 0.0018,,,,,,,,
 the Golf on snow: cornering g,0.8152,,,,,,,,
 the Golf on snow: 0-100 km/h in s,8.7150,,,,,,,,
 the Golf on snow: 100-0 km/h in m,48.0382,,,,,,,,

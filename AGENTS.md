@@ -225,7 +225,8 @@ Look here before writing one; extend it when it nearly fits.
   Reuse a worktree for the next task (a new branch from the integration branch in it) rather than making a new one;
   remove worktrees when their line of work ends.
 - The disk is shared and fills: keep run outputs under `/tmp/<worktree>-<what>/` and remove them when the task ends;
-  when a branch merges, clear its worktree's `target/*/incremental` (the largest part of a target, rebuilt on demand).
+  when a branch merges, run `cargo clean` in its worktree: build files can be on another disk (`docs/development.md`),
+  where removing the worktree leaves them.
   `heavy.sh` refuses to start a run below `RBR_HEAVY_MIN_FREE` GB free (default 20, exit 75): free your own space,
   never another session's files.
 

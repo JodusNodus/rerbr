@@ -58,11 +58,11 @@ real ranges for the Fabia, the 037 and the Sierra; the GT86's replay ([gt86-repl
 <!-- outcomes:start -->
 | What stands behind an outcome | Outcomes |
 | --- | --- |
-| Tested against evidence that set none of our numbers | 43 (readings in the real range: 47 of 74) |
-| Beside the evidence a number of ours was set from | 45 (readings in the real range: 54 of 73) |
+| Tested against evidence that set none of our numbers | 40 (readings in the real range: 50 of 72) |
+| Beside the evidence a number of ours was set from | 47 (readings in the real range: 55 of 74) |
 | Grip by ground, inside [its range](../data/tyre-ranges.csv), which most of the levels were set from | 63 |
 | A decision alone | 5 |
-| Nothing: it only shows what a change does | 211 |
+| Nothing: it only shows what a change does | 216 |
 
 A reading outside its range is bold.
 
@@ -96,21 +96,18 @@ A reading outside its range is bold.
 | a 2012 1.6 engine: bar to turn it over at full pedal at 4000 rpm; 6000 over 2000 rpm | 1.634; 2.522 | 1.6 to 2.6; 2.45 to 2.75 | proxy: road engines of 1975-2000: Patton et al. figs 15-19; Heywood eq 13.6 |
 | a 2012 1.6 engine: share of the pistons' work at the crank at full pedal at 2000 rpm; at the most power | 0.8915; 0.7926 | 0.85 to 0.95; 0.7 to 0.8 | proxy: road engines, typical: Heywood p. 49 |
 | a 2012 1.6 engine: air at the most power over the air idling | 67.99 | 30 to 70 | proxy: road engines: Heywood p. 287 |
-| a 2023 1.6 turbo engine: kPa in the manifold idling; pulling nothing at 2500 rpm | **15.68**; **15.61** | 22.3 to 50; 18.5 to 27.2 | proxy: road engines: EPA's maps; tuners' idles (engine-model.md) |
-| a 2023 1.6 turbo engine: bar at 2500 rpm with 100 kPa in the manifold | **14.26** | 7.6 to 9.3 | proxy: four road turbos: EPA's maps (engine-model.md) |
-| a 2023 1.6 turbo engine: share of the fuel's energy on the pistons at 4000 rpm | **0.4707** | 0.32 to 0.4 | proxy: road engines: EPA's maps; the fuel-air cycle at most: Heywood fig 5-9 (engine-model.md) |
-| a 2023 1.6 turbo engine: bar at 1500 rpm with 100 kPa in the manifold | **15.74** | 8.7 to 11 | proxy: four road turbos: EPA's maps (engine-model.md) |
-| a 2023 1.6 turbo engine: torque at 2500 rpm with 50 kPa in the manifold over 100 kPa's | **0.4306** | 0.27 to 0.42 | proxy: two road turbos: EPA's maps (engine-model.md) |
+| a 2023 1.6 turbo engine: kPa in the manifold idling; pulling nothing at 2500 rpm | 25.54; **17.84** | 22.3 to 50; 18.5 to 27.2 | proxy: road engines: EPA's maps; tuners' idles (engine-model.md) |
+| a 2023 1.6 turbo engine: share of the fuel's energy on the pistons at 4000 rpm | **0.4058** | 0.32 to 0.4 | proxy: road engines: EPA's maps; the fuel-air cycle at most: Heywood fig 5-9 (engine-model.md) |
+| a 2023 1.6 turbo engine: torque at 2500 rpm with 50 kPa in the manifold over 100 kPa's | 0.4003 | 0.27 to 0.42 | proxy: two road turbos: EPA's maps (engine-model.md) |
+| a 1978 2.0 engine: bar with the pedal shut at 2500; 4000 rpm | -1.159; -1.802 | -1.23 to -0.73; -2 to -1.7 | proxy: a 1963 V8 on Webers lifting off without a fuel cut: kegelman-2017-revs-database (engine-model.md) |
 | a 1978 2.0 engine: kPa in the manifold idling; pulling nothing at 2500 rpm | 24.5; 21.68 | 22.3 to 50; 18.5 to 27.2 | proxy: road engines: EPA's maps; tuners' idles (engine-model.md) |
 | a 1978 2.0 engine: bar at 2500 rpm with 90 kPa in the manifold | 7.856 | 7.8 to 9.3 | proxy: three road engines: EPA's maps (engine-model.md) |
 | a 1978 2.0 engine: bar to turn it over at full pedal at 4000 rpm; 6000 over 2000 rpm | **1.576**; **2.446** | 1.6 to 2.6; 2.45 to 2.75 | proxy: road engines of 1975-2000: Patton et al. figs 15-19; Heywood eq 13.6 |
 | a 1978 2.0 engine: share of the pistons' work at the crank at full pedal at 2000 rpm; at the most power | 0.8897; **0.8077** | 0.85 to 0.95; 0.7 to 0.8 | proxy: road engines, typical: Heywood p. 49 |
 | a 1978 2.0 engine: air at the most power over the air idling | 67.63 | 30 to 70 | proxy: road engines: Heywood p. 287 |
-| a 1993 2.0 turbo engine: kPa in the manifold idling; pulling nothing at 2500 rpm | 25.33; 18.72 | 22.3 to 50; 18.5 to 27.2 | proxy: road engines: EPA's maps; tuners' idles (engine-model.md) |
-| a 1993 2.0 turbo engine: bar at 2500 rpm with 100 kPa in the manifold | **12.51** | 7.6 to 9.3 | proxy: four road turbos: EPA's maps (engine-model.md) |
-| a 1993 2.0 turbo engine: share of the fuel's energy on the pistons at 4000 rpm | 0.3806 | 0.32 to 0.4 | proxy: road engines: EPA's maps; the fuel-air cycle at most: Heywood fig 5-9 (engine-model.md) |
-| a 1993 2.0 turbo engine: bar at 1500 rpm with 100 kPa in the manifold | 9.656 | 8.7 to 11 | proxy: four road turbos: EPA's maps (engine-model.md) |
-| a 1993 2.0 turbo engine: torque at 2500 rpm with 50 kPa in the manifold over 100 kPa's | 0.391 | 0.27 to 0.42 | proxy: two road turbos: EPA's maps (engine-model.md) |
+| a 1993 2.0 turbo engine: kPa in the manifold idling; pulling nothing at 2500 rpm | 25.31; 19.15 | 22.3 to 50; 18.5 to 27.2 | proxy: road engines: EPA's maps; tuners' idles (engine-model.md) |
+| a 1993 2.0 turbo engine: share of the fuel's energy on the pistons at 4000 rpm | 0.3815 | 0.32 to 0.4 | proxy: road engines: EPA's maps; the fuel-air cycle at most: Heywood fig 5-9 (engine-model.md) |
+| a 1993 2.0 turbo engine: torque at 2500 rpm with 50 kPa in the manifold over 100 kPa's | 0.3888 | 0.27 to 0.42 | proxy: two road turbos: EPA's maps (engine-model.md) |
 | rally-tarmac-dry: braking at slip 0.02; 0.05; 0.1; 0.3 | **0.5905**; 1.142; 1.39; 1.291 | 0.6 to 0.95; 0.92 to 1.3; ?; ? | inferred: crews' braking g by slip, WRC Germany 2019, Spain 2021 and 2022; a GT86 on semi-slicks (tyre-evidence.md, data-hunt.md) |
 | rally-gravel-hard: braking at slip 0.02; 0.05; 0.1; 0.3 | 0.2879; 0.548; 0.7327; 0.8048 | ?; 0.31 to 0.57; 0.44 to 0.75; 0.64 to 0.9 | inferred: crews' median braking g by slip, five gravel rallies of the WRC 2022-23, 0.04 either way for the channels' delay (tyre-evidence.md) |
 
@@ -144,23 +141,25 @@ A reading outside its range is bold.
 | a studded tyre on 30 mm of loose snow over packed snow: side; braking | **0.92**; **0.92** | 0.73 to 0.83; 0.55 to 0.7 | proxy: the same road tyres without studs on both snows: CRREL TR0713 |
 | locked at 50 km/h over braking at slip 0.15: a gravel tyre on thin gravel; a studded tyre on packed snow | **1.114**; 1.101 | 1.12 to 1.59; 1 to 1.18 | proxy: road cars locked and with ABS: NHTSA DOT HS 808 875; Macnabb, ESV 1998; studded road tyres: Ichihara & Mizoguchi, HRB SR 115 |
 | a dry tarmac tyre on ice: cornering; braking stiffness over the load | 5.129; 6.608 | 3.7 to 5.5; 3.6 to 6.7 | proxy: road tyres: CRREL TR0713; Svendenius, Lund 2007, table 7.1 |
-| a 2012 1.6 engine: bar with the pedal shut at 2000; 4000 rpm | **-1.636**; **-2.187** | -1.48 to -1.08; -2 to -1.74 | proxy: five road engines with the fuel cut: EPA's maps (engine-model.md) |
-| a 2012 1.6 engine: bar with the pedal shut at 5000 rpm | **-2.571** | -2.5 to -2.16 | proxy: five road engines with the fuel cut: EPA's maps (engine-model.md) |
+| a 2012 1.6 engine: bar with the pedal shut at 2000; 4000 rpm | **-1.636**; **-2.187** | -1.48 to -1.27; -2 to -1.74 | proxy: four road engines with the fuel cut: EPA's maps (engine-model.md) |
+| a 2012 1.6 engine: bar with the pedal shut at 5000 rpm | **-2.571** | -2.4 to -2.16 | proxy: four road engines with the fuel cut: EPA's maps (engine-model.md) |
 | a 2012 1.6 engine: share of the fuel's energy on the pistons at 4000 rpm | 0.419 | 0.32 to 0.42 | proxy: road engines: EPA's maps; the fuel-air cycle at most: Heywood fig 5-9 (engine-model.md) |
-| a 2023 1.6 turbo engine: share of the full torque with 0.2; 0.4; 0.6 of the pedal at 5000 rpm | 0.1625; 0.5217; 0.8064 | -0.04 to 0.29; 0.34 to 0.57; 0.51 to 0.94 | inferred: WRC cars' g by pedal over 4000 rpm on 17 rallies, 2017-21, with a shut pedal's pull of 7 % (engine-model.md) |
-| a 2023 1.6 turbo engine: bar with the pedal shut at 2000; 4000 rpm | **-1.619**; **-2.067** | -1.48 to -1.08; -2 to -1.74 | proxy: five road engines with the fuel cut: EPA's maps (engine-model.md) |
-| a 2023 1.6 turbo engine: bar with the pedal shut at 5000 rpm | -2.338 | -2.5 to -2.16 | proxy: five road engines with the fuel cut: EPA's maps (engine-model.md) |
-| a 2023 1.6 turbo engine: s from 5 bar to 90 % of the full torque at 2000 rpm | 0.7361 | 0.54 to 1.6 | simulation: road turbos in GT-Power: Chalmers (engine-model.md) |
-| a 2023 1.6 turbo engine: C in the exhaust idling; at the most power | **659.6**; 908.4 | 296 to 657; 828 to 954 | proxy: road engines: EPA's maps (engine-model.md) |
-| a 2023 1.6 turbo engine: C in the exhaust at 13 bar at 1500 rpm | **565.1** | 585 to 732 | proxy: four road turbos: EPA's maps (engine-model.md) |
-| a 1978 2.0 engine: bar with the pedal shut at 2000; 4000 rpm | **-0.9012**; -1.802 | -1.48 to -1.08; -2 to -1.74 | proxy: five road engines with the fuel cut: EPA's maps (engine-model.md) |
-| a 1978 2.0 engine: bar with the pedal shut at 5000 rpm | -2.217 | -2.5 to -2.16 | proxy: five road engines with the fuel cut: EPA's maps (engine-model.md) |
+| a 2023 1.6 turbo engine: share of the full torque with 0.2; 0.4; 0.6 of the pedal at 5000 rpm | 0.1264; 0.4837; 0.7496 | -0.04 to 0.29; 0.34 to 0.57; 0.51 to 0.94 | inferred: WRC cars' g by pedal over 4000 rpm on 17 rallies, 2017-21, with a shut pedal's pull of 7 % (engine-model.md) |
+| a 2023 1.6 turbo engine: bar with the pedal shut at 2000; 4000 rpm | **-1.616**; **-2.064** | -1.48 to -1.27; -2 to -1.74 | proxy: four road engines with the fuel cut: EPA's maps (engine-model.md) |
+| a 2023 1.6 turbo engine: bar with the pedal shut at 5000 rpm | -2.335 | -2.4 to -2.16 | proxy: four road engines with the fuel cut: EPA's maps (engine-model.md) |
+| a 2023 1.6 turbo engine: bar at 2500 rpm with 100 kPa in the manifold | **13.3** | 10 to 13 | inferred: a restricted rally turbo by a balance: a C3 R5's logged boost and the makers' torque (engine-model.md) |
+| a 2023 1.6 turbo engine: s from 5 bar to 90 % of the full torque at 3000 rpm | 0.9917 | 0.54 to 1.6 | simulation: road turbos in GT-Power: Chalmers (engine-model.md) |
+| a 2023 1.6 turbo engine: C in the exhaust idling; at the most power | 601.7; 933.3 | 296 to 657; 828 to 954 | proxy: road engines: EPA's maps (engine-model.md) |
+| a 2023 1.6 turbo engine: C in the exhaust at 13 bar at 2500 rpm | **605.5** | 684 to 811 | proxy: four road turbos: EPA's maps (engine-model.md) |
+| a 2023 1.6 turbo engine: bar at 1500 rpm with 100 kPa in the manifold | 9.634 | 8.5 to 12 | inferred: a restricted rally turbo by a balance: a C3 R5's logged boost and the makers' torque (engine-model.md) |
 | a 1978 2.0 engine: share of the fuel's energy on the pistons at 4000 rpm | 0.4135 | 0.32 to 0.42 | proxy: road engines: EPA's maps; the fuel-air cycle at most: Heywood fig 5-9 (engine-model.md) |
-| a 1993 2.0 turbo engine: bar with the pedal shut at 2000; 4000 rpm | **-1.589**; **-2.054** | -1.48 to -1.08; -2 to -1.74 | proxy: five road engines with the fuel cut: EPA's maps (engine-model.md) |
-| a 1993 2.0 turbo engine: bar with the pedal shut at 5000 rpm | -2.336 | -2.5 to -2.16 | proxy: five road engines with the fuel cut: EPA's maps (engine-model.md) |
-| a 1993 2.0 turbo engine: s from 5 bar to 90 % of the full torque at 3000 rpm | 1.392 | 0.54 to 1.6 | simulation: road turbos in GT-Power: Chalmers (engine-model.md) |
-| a 1993 2.0 turbo engine: C in the exhaust idling; at the most power | 595.6; **959.7** | 296 to 657; 828 to 954 | proxy: road engines: EPA's maps (engine-model.md) |
-| a 1993 2.0 turbo engine: C in the exhaust at 13 bar at 1500 rpm | 586.4 | 585 to 732 | proxy: four road turbos: EPA's maps (engine-model.md) |
+| a 1993 2.0 turbo engine: bar with the pedal shut at 2000; 4000 rpm | **-1.589**; **-2.056** | -1.48 to -1.27; -2 to -1.74 | proxy: four road engines with the fuel cut: EPA's maps (engine-model.md) |
+| a 1993 2.0 turbo engine: bar with the pedal shut at 5000 rpm | -2.338 | -2.4 to -2.16 | proxy: four road engines with the fuel cut: EPA's maps (engine-model.md) |
+| a 1993 2.0 turbo engine: bar at 2500 rpm with 100 kPa in the manifold | 11.97 | 10 to 13 | inferred: a restricted rally turbo by a balance: a C3 R5's logged boost and the makers' torque (engine-model.md) |
+| a 1993 2.0 turbo engine: s from 5 bar to 90 % of the full torque at 3000 rpm | 1.157 | 0.54 to 1.6 | simulation: road turbos in GT-Power: Chalmers (engine-model.md) |
+| a 1993 2.0 turbo engine: C in the exhaust idling; at the most power | 605.4; **960.2** | 296 to 657; 828 to 954 | proxy: road engines: EPA's maps (engine-model.md) |
+| a 1993 2.0 turbo engine: C in the exhaust at 13 bar at 2500 rpm | **626.9** | 684 to 811 | proxy: four road turbos: EPA's maps (engine-model.md) |
+| a 1993 2.0 turbo engine: bar at 1500 rpm with 100 kPa in the manifold | 9.677 | 8.5 to 12 | inferred: a restricted rally turbo by a balance: a C3 R5's logged boost and the makers' torque (engine-model.md) |
 | rally-snow: braking at slip 0.02; 0.05; 0.1; 0.3 | 0.2632; 0.5147; 0.6692; 0.8085 | ?; 0.45 to 0.56; 0.58 to 0.68; 0.73 to 0.81 | inferred: crews' median braking g by slip, WRC Sweden 2022-23, 0.04 either way for the channels' delay (tyre-evidence.md) |
 | the Golf rolling from 60 km/h on tarmac; gravel; snow: resistance over its weight | 0.0102; 0.0182; 0.0148 | 0.007 to 0.0135; 0.015 to 0.025; 0.01 to 0.03 | proxy: road cars on Swedish roads: VTI 748A; CRREL TR-10-11 on rally gravel; VTI 971A and CRREL 95-7 on packed snow, where the range is ours |
 <!-- outcomes:end -->
@@ -443,8 +442,8 @@ pumping, an ECU with cuts and anti-lag, and a turbo, calibrated per car on the c
 the standard full-load temperature correction near 20 °C. Response in extreme cold is uncertain.
 Since 0.1.64 the [turbo intake](engine-model.md#intake-temperature) conserves stored air as temperature
 changes. How fast both volumes heat and cool and how much torque anti-lag retains remain estimates.
-The [misses](#against-the-real-thing) are against road engines: closed-throttle braking slightly strong and a turbo
-engine's part-load torque high at a given manifold pressure. The [WRC acceleration comparison](part-throttle.md#wrc-stage-data) favours a nonlinear
+The [misses](#against-the-real-thing): closed-throttle braking slightly strong against road engines, a modern turbo's
+part-load torque slightly high at a given manifold pressure, and its exhaust about 80 °C cool at middling load. The [WRC acceleration comparison](part-throttle.md#wrc-stage-data) favours a nonlinear
 response at high rpm. Only 14 steady samples below 4000 rpm passed the stage screen in three rallies.
 The 15% pedal comparison previously quoted here had no direct measurement.
 

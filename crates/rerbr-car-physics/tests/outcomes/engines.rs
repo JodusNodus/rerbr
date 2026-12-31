@@ -1,5 +1,6 @@
 //! What the engine model makes of its four samples (`rbr_engine::samples`): how much a pedal gives, how it comes back
 //! after a lift, and its pressures, braking and heat beside road engines'.
+use rbr_engine::class::Idle;
 use rbr_engine::engine::{step, Out, Spec, State, Step, RPM};
 use rbr_engine::gas::{AFR, LAMBDA, LHV};
 use rbr_engine::realistic::Realistic;
@@ -67,10 +68,15 @@ fn sample(name: &str, m: &Realistic, spools: Option<u32>) -> Vec<Row> {
         let what = format!("{name}: share of the full torque with 0.2; 0.4; 0.6 of the pedal at {rpm} rpm");
         row(what, bench::shares(m, f64::from(rpm), [0.2, 0.4, 0.6]))
     };
+    // Without a fuel cut a shut pedal still burns some, and the one engine measured so lifts no lower than 2365 rpm.
+    let slow = if spec.class.idle == Idle::Stop { 2500 } else { 2000 };
     let mut rows = vec![
         share(2500),
         share(5000),
-        is("bar with the pedal shut at 2000; 4000 rpm".into(), &[coasting(spec, 2000.0), coasting(spec, 4000.0)]),
+        is(
+            format!("bar with the pedal shut at {slow}; 4000 rpm"),
+            &[coasting(spec, slow.into()), coasting(spec, 4000.0)],
+        ),
         is("bar with the pedal shut at 5000 rpm".into(), &[coasting(spec, 5000.0)]),
         is(
             "kPa in the manifold idling; pulling nothing at 2500 rpm".into(),
@@ -83,7 +89,7 @@ fn sample(name: &str, m: &Realistic, spools: Option<u32>) -> Vec<Row> {
         let lifted = bench::lifted(m, 5000.0);
         let lost = [0.4, 2.0, 8.0].map(|seconds| bench::pickup(&lifted, 5000.0, seconds).0);
         let celsius = |s: State| s.t_em - 273.15;
-        let laden = pedal_where(|x| bar(spec, calibrate::part(spec, 1500.0, x).1.torque) - 13.0);
+        let laden = pedal_where(|x| bar(spec, calibrate::part(spec, 2500.0, x).1.torque) - 13.0);
         rows.extend([
             is("N m lost opening the pedal to 0.4 in 0.4; 2; 8 s after a lift at 5000 rpm".into(), &lost),
             is(format!("s from 5 bar to 90 % of the full torque at {rpm} rpm"), &[spool(spec, rpm.into())]),
@@ -91,7 +97,7 @@ fn sample(name: &str, m: &Realistic, spools: Option<u32>) -> Vec<Row> {
                 "C in the exhaust idling; at the most power".into(),
                 &[celsius(calibrate::part(spec, spec.rpm_idle, 0.0).0), celsius(hot)],
             ),
-            is("C in the exhaust at 13 bar at 1500 rpm".into(), &[celsius(calibrate::part(spec, 1500.0, laden).0)]),
+            is("C in the exhaust at 13 bar at 2500 rpm".into(), &[celsius(calibrate::part(spec, 2500.0, laden).0)]),
             is("bar at 1500 rpm with 100 kPa in the manifold".into(), &[at(1500.0, 100.0)]),
             is(
                 "torque at 2500 rpm with 50 kPa in the manifold over 100 kPa's".into(),
@@ -117,7 +123,7 @@ fn sample(name: &str, m: &Realistic, spools: Option<u32>) -> Vec<Row> {
 pub fn measure() -> Vec<Row> {
     let names = [
         ("na", "a 2012 1.6 engine", None),
-        ("turbo", "a 2023 1.6 turbo engine", Some(2000)),
+        ("turbo", "a 2023 1.6 turbo engine", Some(3000)),
         ("old", "a 1978 2.0 engine", None),
         ("cable_turbo", "a 1993 2.0 turbo engine", Some(3000)),
     ];

@@ -44,6 +44,14 @@ def front_unloaded_seconds(columns):
     return longest * dt
 
 
+def held(values, columns):
+    """The most of `values` held for 0.1 s. One step's peak moves by a tenth of a g with the last digit of a wheel's
+    load, on a car that drives the same."""
+    steps = round(0.1 / (columns["time"][1] - columns["time"][0]))
+    sums = [0, *itertools.accumulate(values)]
+    return max(b - a for a, b in zip(sums, sums[steps:])) / steps
+
+
 def verdict(directory, rebaseline=False):
     measured = {}
     for course in ("mixed", "tarmac", "smooth", "washboard", "jumps"):
@@ -52,10 +60,9 @@ def verdict(directory, rebaseline=False):
         measured[course, "max_off_line_m"] = max(columns["off"])
         measured[course, "max_speed_mps"] = max(columns["speed"])
         if course in ("mixed", "tarmac"):
-            measured[course, "braking_g"] = max(
-                -g for g, brake in zip(columns["glong"], columns["brk"]) if brake > 0.1
-            )
-            measured[course, "cornering_g"] = max(map(abs, columns["glat"]))
+            braking = [-g if brake > 0.1 else 0 for g, brake in zip(columns["glong"], columns["brk"])]
+            measured[course, "braking_g"] = held(braking, columns)
+            measured[course, "cornering_g"] = held(map(abs, columns["glat"]), columns)
         if course in ("smooth", "washboard"):
             measured[course, "front_load_sd_n"] = suspension_load(columns)
         if course == "jumps":
