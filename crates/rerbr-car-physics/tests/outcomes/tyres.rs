@@ -146,11 +146,11 @@ fn loose() -> Vec<Row> {
             [5.0, 10.0].map(|deg| thin.at(deg, 0.0)[0] / thin.at(20.0, 0.0)[0]),
         ),
         row(
-            "a gravel tyre at walking pace on thin gravel: side left braking at slip 0.2 at 5; 10; 20 deg",
+            "a gravel tyre at walking pace on thin gravel: side left braking with the rim 0.2 under the travel speed at 5; 10; 20 deg",
             left(-0.2),
         ),
         row(
-            "a gravel tyre at walking pace on thin gravel: side left driving at slip 0.2 at 5; 10; 20 deg",
+            "a gravel tyre at walking pace on thin gravel: side left driving with the travel speed 0.2 under the rim at 5; 10; 20 deg",
             left(0.2),
         ),
         row(

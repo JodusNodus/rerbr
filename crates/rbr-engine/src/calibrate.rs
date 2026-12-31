@@ -403,8 +403,9 @@ fn turbo_spec(spec: &Spec, car: &Car) -> turbo::Spec {
 /// efficiency per kg of air, nearly constant over rpm, so the boost (not K) should carry the table's shape. Minimises
 /// the variance of ln K over the revs from idle to the limit, each grid point from a fresh engine's tip-in, with the
 /// exhaust manifold at most [`DRIVE_RATIO_MAX`] times the intake's; a scan over the nozzle's logarithm, then
-/// golden-section around the best. Every rev counts the same: K is as constant at one speed as at another, and no part
-/// of the curve is known better, as a dyno reads it at even steps of speed.
+/// golden-section around the best. That every rev counts the same is an assumption. It leans on the torque under 2500 rpm,
+/// for which no car file has a source: without it 34 of 66 turbos move by over 10 N·m at 30 % pedal, and the R5s' nozzles,
+/// which otherwise end on [`DRIVE_RATIO_MAX`], double.
 ///
 /// The nozzle must hold the target at the speed of most power, which the compressor is sized at. Without boost K has
 /// the table's shape, flat too on a flat table, but at twice what the fuel holds. The wastegate port is 3 nozzles

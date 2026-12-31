@@ -344,7 +344,7 @@ fits, in rounds, what the car does not state:
 - K(n) from the table's torque plus friction and pumping, then the idle's air and gains.
 
 The table is read as the curve it draws from idle to the limit, each rev weighing the same. More rows on the same lines, or
-rows past the limiter, change nothing (`part_load --knots`).
+after the first one past the limiter, change nothing (`part_load --knots`).
 
 So **full pedal gives the car's torque table back whatever the constants before K are**. A change to throttle, filling,
 turbo or friction cannot be judged at full pedal. Look at part pedal, manifold pressure, engine braking and spool. Two

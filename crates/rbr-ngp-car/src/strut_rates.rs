@@ -194,8 +194,8 @@ pub fn convert(car: &mut Car, pack: &[PackFile], to_core: bool) -> Result<(), St
 /// Shortens (`to_core`) or lengthens each main spring by what the hub's weight presses it together, `m g MR / k` at the
 /// core's rate. NGP moves a wheel by the tyre's force and the strut's alone (`rbr_physics::wheel`'s step), so at rest its
 /// spring carries the whole wheel load. The physical car's carries that less the hub, as real ones do
-/// (`scribd-skoda-fabia-r5-evo-user-manual`, `scribd-vw-polo-gti-r5-user-manual`: 3.1 to 3.4 kN in front of about 3.9 on
-/// the wheel), and on the pack's own free length the car stood 4 to 21 mm further out of its struts than its author set it
+/// (3.1 to 3.6 kN in front of about 3.9 on the wheel, worked out from the free lengths and platform heights of
+/// `scribd-skoda-fabia-r5-evo-user-manual` and `scribd-vw-polo-gti-r5-user-manual`), and on the pack's own free length the car stood 4 to 21 mm further out of its struts than its author set it
 /// (102 packs of RSF). What a maker sets is the ride height, got by moving the spring's seat for each spring (the Škoda
 /// manual, 8.1.4), so the import keeps the height and moves the seat. This holds where the helper spring is closed at
 /// rest, as in all of them.

@@ -35,8 +35,8 @@ a gravel tyre at walking pace on 25 mm of stones: deg at 90 % of its side peak,1
 a gravel tyre at walking pace on 25 mm of stones: cornering stiffness over the load,6.6179,,,,2.8,7,proxy,set from,"an all-terrain road tyre: SAE 2010-01-0374 fig 15, 7 for a stiffer rally tyre ours"
 a gravel tyre at walking pace on 25 mm of stones: a locked wheel's side at 20; 30 deg over a rolling one's,0.3817; 0.5395,,,,0.42; 0.42,0.7; 0.7,proxy,tested against,"an all-terrain road tyre: SAE 2010-01-0374 figs 15-16, pea stone"
 a gravel tyre at walking pace on thin gravel: side at 5; 10 deg over 20 deg's,0.7269; 0.9294,,,,0.68; 0.8,0.8; 0.95,proxy,tested against,"a small block tyre on 8 mm of loose gravel over concrete: Sato & Tajiri 2006; an SUV on dry gravel: Acosta, Ilmenau 2020"
-a gravel tyre at walking pace on thin gravel: side left braking at slip 0.2 at 5; 10; 20 deg,0.4621; 0.6296; 0.8333,,,,0.51; 0.69; 0.91,0.61; 0.79; 1,proxy,tested against,a small block tyre on 8 mm of loose gravel over concrete: Sato & Tajiri 2006
-a gravel tyre at walking pace on thin gravel: side left driving at slip 0.2 at 5; 10; 20 deg,0.3730; 0.5330; 0.7665,,,,0.3; 0.46; 0.63,0.4; 0.56; 0.73,proxy,tested against,a small block tyre on 8 mm of loose gravel over concrete: Sato & Tajiri 2006
+a gravel tyre at walking pace on thin gravel: side left braking with the rim 0.2 under the travel speed at 5; 10; 20 deg,0.4621; 0.6296; 0.8333,,,,0.51; 0.69; 0.91,0.61; 0.79; 1,proxy,tested against,"a small off-road block tyre on 8 mm of loose gravel over concrete, which brakes harder than it corners: Sato & Tajiri 2006"
+a gravel tyre at walking pace on thin gravel: side left driving with the travel speed 0.2 under the rim at 5; 10; 20 deg,0.3730; 0.5330; 0.7665,,,,0.3; 0.46; 0.63,0.4; 0.56; 0.73,proxy,tested against,"a small off-road block tyre on 8 mm of loose gravel over concrete: Sato & Tajiri 2006; it brakes harder than it corners and its drive falls past a peak, ours does neither, and the two offset"
 a gravel tyre on wet gravel at 72 km/h: deg at 90 % of its side peak,16.7500,,,,9,22,measured,tested against,"a WRC car's rear tyres on a wet stage: Croft-White, Cranfield 2006, figs 4.32-4.33"
 a gravel tyre at walking pace on 25 mm of stones: locked over its side peak; over its driving peak,1.0433; 1.1506,,,,1.45; 1.25,1.6; 1.47,proxy,tested against,"the same tyre, one locked test on pea stone: SAE 2010-01-0374"
 a gravel tyre from 2 to 6 kN: power of the load in its cornering stiffness,0.6160,,,,0.47,0.81,inferred,set from,"an ATV tyre on 25-50 mm of loose limestone: Krueger, Auburn 2007, fig 3.32"
@@ -69,7 +69,7 @@ a 2023 1.6 turbo engine: kPa in the manifold idling; pulling nothing at 2500 rpm
 a 2023 1.6 turbo engine: bar at 2500 rpm with 100 kPa in the manifold,13.3015,,,,10,13,inferred,set from,a restricted rally turbo by a balance: a C3 R5's logged boost (feup-2020-citroen-c3-r5-dynamics) and the makers' torque
 a 2023 1.6 turbo engine: share of the fuel's energy on the pistons at 4000 rpm,0.4058,,,,0.32,0.4,proxy,tested against,road engines: EPA's maps; the fuel-air cycle at most: Heywood fig 5-9
 a 2023 1.6 turbo engine: N m lost opening the pedal to 0.4 in 0.4; 2; 8 s after a lift at 5000 rpm,0.0097; 0.0097; 0.0097,,,,,,,,
-a 2023 1.6 turbo engine: s from 5 bar to 90 % of the full torque at 3000 rpm,1.2708,,,,0.54,1.6,simulation,set from,road turbos in GT-Power: chalmers-turbo
+a 2023 1.6 turbo engine: s from 5 bar to 90 % of the full torque at 3000 rpm,1.2708,,,,0.54,1.98,simulation,set from,road turbos in GT-Power where they first make boost: chalmers-turbo tables 13 to 17
 a 2023 1.6 turbo engine: share of the turbo's speed left 0.5; 1 s after anti-lag is switched off,0.6161; 0.3953,,,,0.65; 0.48,0.81; 0.65,proxy,set from,a C3 R5's log read off plots: feup-2020-citroen-c3-r5-dynamics; another turbo of the class may be of another size
 a 2023 1.6 turbo engine: s flat out from 3000 rpm for the turbo to go from 43 to 92 % of its speed,0.7639,,,,0.8,1.15,proxy,set from,a C3 R5's log read off plots: feup-2020-citroen-c3-r5-dynamics; another turbo of the class may be of another size
 a 2023 1.6 turbo engine: bar in the manifold 1 s after a lift at 4000; 5000 rpm,1.7964; 1.6152,,,,1.4; 1.1,1.75; 1.45,proxy,tested against,a C3 R5's log read off plots: feup-2020-citroen-c3-r5-dynamics; another turbo of the class may be of another size
@@ -95,7 +95,7 @@ a 1993 2.0 turbo engine: kPa in the manifold idling; pulling nothing at 2500 rpm
 a 1993 2.0 turbo engine: bar at 2500 rpm with 100 kPa in the manifold,11.9694,,,,10,13,inferred,set from,a restricted rally turbo by a balance: a C3 R5's logged boost (feup-2020-citroen-c3-r5-dynamics) and the makers' torque
 a 1993 2.0 turbo engine: share of the fuel's energy on the pistons at 4000 rpm,0.3815,,,,0.32,0.4,proxy,tested against,road engines: EPA's maps; the fuel-air cycle at most: Heywood fig 5-9
 a 1993 2.0 turbo engine: N m lost opening the pedal to 0.4 in 0.4; 2; 8 s after a lift at 5000 rpm,0.0000; 0.0000; 0.1941,,,,,,,,
-a 1993 2.0 turbo engine: s from 5 bar to 90 % of the full torque at 3000 rpm,1.5236,,,,0.54,1.6,simulation,set from,road turbos in GT-Power: chalmers-turbo
+a 1993 2.0 turbo engine: s from 5 bar to 90 % of the full torque at 3000 rpm,1.5236,,,,0.54,1.98,simulation,set from,road turbos in GT-Power where they first make boost: chalmers-turbo tables 13 to 17
 a 1993 2.0 turbo engine: share of the turbo's speed left 0.5; 1 s after anti-lag is switched off,0.5407; 0.3267,,,,,,,,
 a 1993 2.0 turbo engine: s flat out from 3000 rpm for the turbo to go from 43 to 92 % of its speed,0.8583,,,,,,,,
 a 1993 2.0 turbo engine: bar in the manifold 1 s after a lift at 4000; 5000 rpm,1.4083; 1.1879,,,,,,,,
@@ -340,7 +340,7 @@ the Golf on snow: yaw after 1 s of handbrake in rad/s,1.8640,,,,,,,,
 the Golf on snow: km/h after 5 s rolling from 100,88.2656,,,,,,,,
 the Golf on snow: yaw gained 1 s after lifting off in a turn in deg/s,2.6310,,,,,,,,
 the Golf on snow: yaw gained 1 s after braking in a turn in deg/s,0.0562,,,,,,,,
-the Golf rolling from 60 km/h on tarmac; gravel; snow: resistance over its weight,0.0102; 0.0182; 0.0148,,,,0.007; 0.015; 0.01,0.0135; 0.025; 0.03,proxy,set from,"road cars on Swedish roads: VTI 748A; CRREL TR-10-11 on rally gravel; VTI 971A and CRREL 95-7 on packed snow, where the range is ours"
+the Golf rolling from 60 km/h on tarmac; gravel; snow: resistance over its weight,0.0102; 0.0182; 0.0148,,,,0.009; 0.015; 0.01,0.017; 0.025; 0.03,proxy,set from,"road cars on Swedish roads: VTI 748A with 24 to 40 N of its transmission's and bearings' (TNO 2016 and VTI); CRREL TR-10-11 on rally gravel; VTI 971A and CRREL 95-7 on packed snow, where the range is ours"
 a made four-wheel-drive car on tarmac: cornering g,1.3184,,,,,,,,
 a made four-wheel-drive car on tarmac: 0-100 km/h in s,3.8150,,,,,,,,
 a made four-wheel-drive car on tarmac: 100-0 km/h in m,31.5564,,,,,,,,

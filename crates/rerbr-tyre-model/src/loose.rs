@@ -56,9 +56,10 @@
 //!   Fig. 6.40). At slip 0.2 a block tyre on 8 mm of loose gravel over concrete keeps 0.56/0.74/0.96 of its side force
 //!   braking and 0.35/0.51/0.68 driving at 5/10/20° (`sato-tajiri-2006-gravel-tyre`, 2.6 kN, 0.135 m/s); at that tyre's
 //!   straight-on forces this law gives 0.55/0.75/0.95 and 0.38/0.53/0.71. At slip 0.1 it leaves up to 0.05 too little
-//!   braking and 0.11 too much driving. Braking keeps more by the measure of slip alone, the rim's speed against the
-//!   travel speed over the greater of the two: 0.2 slides the patch by 0.2 of the travel speed braking and 0.25
-//!   driving, and at 20° a freely rolling wheel already reads -0.06. On packed snow one friction serves both axes
+//!   braking and 0.11 too much driving. Over half of what braking keeps more is the measure of slip, the rim's speed
+//!   against the travel speed over the greater of the two: 0.2 slides the patch by 0.2 of the travel speed braking and
+//!   0.25 driving. The rest is that tyre's drive, past its peak at this slip (0.42 to 0.39 of the load; 0.465 braking). Its
+//!   side force without slip is interpolated: the rig held no wheel that rolls freely at an angle. On packed snow one friction serves both axes
 //!   (Bruzelius, Hjort & Svendenius, Proc. IMechE D 228, 2014, Fig. 7).
 //!
 //! Ours: the smoothstep and its start at a braking slip of 0.8, no berm when driving, and the berm independent of speed
@@ -616,7 +617,7 @@ pub(crate) mod tests {
     #[test]
     fn at_the_thin_gravel_tyres_own_levels_braking_and_driving_leave_the_side_force_it_had() {
         // Sato & Tajiri 2006, Tables 2-3: the side's level fitted to 2-20 deg without slip; straight on at slip 0.2, 0.465
-        // braking and 0.39 driving.
+        // braking and 0.39 driving, there past its peak of 0.42, a fall this law does not have.
         let mut c = loose();
         c.cal.fz0 = 2638.0;
         c.levels = Levels { load: vec![2638.0], lateral: vec![0.44], longitudinal: vec![0.465] };

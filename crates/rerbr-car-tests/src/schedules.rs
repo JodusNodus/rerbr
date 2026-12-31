@@ -157,7 +157,7 @@ pub enum StraightMode {
     FlatOut,
     /// Brake declutched from `kmh`: full pedal (`Locked`) or threshold at slip `k`.
     Brake { kmh: f64, threshold: Option<f32> },
-    /// Coast out of gear, as real coast-downs do, from `kmh` to 10 km/h or the pad's edge.
+    /// Coast out of gear, as real coast-downs do (`coast_test.py` stays in gear), from `kmh` to 10 km/h or the pad's edge.
     Coast { kmh: f64 },
 }
 

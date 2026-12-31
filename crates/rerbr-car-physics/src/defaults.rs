@@ -205,22 +205,24 @@ pub const EFFICIENCY_RWD: f32 = 0.92;
 pub const EFFICIENCY_AWD: f32 = 0.89;
 
 /// What turns without a torque through it drags in its oil, bearings and seals, N m at rest and per rad/s. It is part of
-/// the loss above, which is the whole loss at the engine's most torque (`Step::solve`).
+/// the loss above, which is the whole loss at the engine's most torque (`Step::solve`): so for a loss read from power at the
+/// wheels, and up to 0.3 % too little for the defaults, whose benches had no wheel bearings or pads.
 ///
 /// A gearbox in gear, at its input: what a five-speed's loss at 54 and 108 N m comes to at none, 1.6-1.8 N m at 3500 rpm
 /// and 80-100 °C, its rise with speed read off fig. 9 (`yan-2019-manual-transmission-efficiency-torque`). With a final
-/// drive it gives 1.8 N m where a transaxle for 320 N m measured 1.7
-/// (`michaelis-hoehn-2011-gearbox-power-loss-factors`, fig. 24), so it does not grow with the torque a box is made for.
+/// drive it gives 1.8 N m where a transaxle for 320 N m is calculated at 1.7
+/// (`michaelis-hoehn-2011-gearbox-power-loss-factors`, fig. 24). That it does not grow with the torque a box is made for
+/// is an assumption on those two.
 pub const GEARBOX_DRAG: [f32; 2] = [0.8, 0.0026];
 /// A final drive with its differential, at the wheels' speed: a car's hypoid axle running down in warm oil, 1.5, 2.9, 4.4
 /// and 6.7 N m at 100, 500, 1000 and 2000 rpm (`kakavas-2016-hypoid-axle-efficiency`, fig. 12, 22 cSt; 1.2-1.4 times as
 /// much at 48). A front-drive car's driven axle takes 4.8 over a free one out of gear
 /// (`tno-2016-wltp-correction-algorithms`, 6.2).
 pub const FINAL_DRIVE_DRAG: [f32; 2] = [1.4, 0.026];
-/// A wheel's bearings, seals and rubbing brake pads, N m: a guess between 0.7 of a free wheel of one car
-/// (`tno-2016-wltp-correction-algorithms`, 6.2), 1.9 of road cars' coast-downs (Control-Tec 2015, CARB 13-313, fig. 1)
-/// and 2.8 (`michelin-2003-tyre-rolling-resistance`, 50 N a car with the differential, at any speed). No reading of a rally
-/// car's pads was found.
+/// A wheel's bearings, seals and rubbing brake pads, N m: a guess, the middle of 0.7, an estimate of a free wheel
+/// (`tno-2016-wltp-correction-algorithms`, 6.2), and 2.8, a typical value (`michelin-2003-tyre-rolling-resistance`, 50 N a
+/// car with the differential, at any speed). EPA's front-drive cars leave room for 1.1 to 1.7, its others and the
+/// replayed GT86 for more. No reading of a rally car's pads was found.
 pub const WHEEL_DRAG: f32 = 1.7;
 
 /// Drag area of the downforce devices per square metre of lift area squared, 1/m²: the form of induced drag, `Cd·A_dev =
@@ -243,9 +245,10 @@ pub const NGP_DOWNFORCE_LEVEL: f32 = 0.5;
 /// The loss from engine to road of a four-wheel-drive car, as a share of the engine's torque, where the source is an
 /// NGP file: the real 2017-21 World Rally Cars put 218-231 kW on the road (webappsdata.wrc.com, eight tarmac rallies,
 /// 6500-7500 rpm) of their sheets' 380 PS (280 kW), 17-22 % less, the low end by the owner's decision, where the files'
-/// `DriveTrainLoss_NGP` is 12 %. Part of it is thin air, which our engines lose to by themselves ([`crate::air`]): in sea
-/// level's air it is 231-241 kW, 14-17 % less, median 14.5 (`harness/rally_wot.py fit`). The efficiency is the file's or
-/// this, the lower; two-wheel-drive files keep theirs (8-10 %, no telemetry of one).
+/// `DriveTrainLoss_NGP` is 12 %. Part of it is the thin air they were driven in: in sea level's it is 231-241 kW, 14-17 %
+/// less, median 14.5 (`harness/rally_wot.py fit`). Most of our stages stand near sea level ([`crate::air`]), where this gives
+/// the power those rallies had. The efficiency is the file's or this, the lower; two-wheel-drive files keep theirs (8-10 %,
+/// no telemetry of one).
 pub const AWD_LOSS: f32 = 0.17;
 
 /// Tread width, m, where a car's core states no tyre width. A guess: rally tyres have 0.14-0.185 m of tread on gravel
