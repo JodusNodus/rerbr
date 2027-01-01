@@ -118,7 +118,7 @@ pub fn yaw_moments(wheels: &[WheelRead; 4], cg: [f32; 3]) -> ([f32; 5], [f32; 4]
         let r = [centre[0] - cg[0], centre[1] - cg[1]];
         // Rolling direction: the axle turned into the body plane, flipped to point forward (-Y).
         let mut u = [w.pose.axle[1], -w.pose.axle[0]];
-        let n = u[0].hypot(u[1]);
+        let n = libm::hypotf(u[0], u[1]);
         if n < 1e-6 {
             continue;
         }
@@ -127,7 +127,7 @@ pub fn yaw_moments(wheels: &[WheelRead; 4], cg: [f32; 3]) -> ([f32; 5], [f32; 4]
             u = [-u[0], -u[1]];
         }
         let left = [-u[1], u[0]];
-        steer[i] = u[0].atan2(-u[1]).to_degrees();
+        steer[i] = libm::atan2f(u[0], -u[1]).to_degrees();
         let base = if i < 2 { 0 } else { 2 };
         let lat = [w.lateral_force * left[0], w.lateral_force * left[1]];
         let lon = [w.longitudinal_force * u[0], w.longitudinal_force * u[1]];
@@ -172,7 +172,7 @@ pub struct Sample {
 
 fn slip_deg(pose: rerbr_car_contract::CarPose, at: [f32; 3], omega: [f32; 3], f: [f32; 3]) -> Option<f32> {
     let [vx, vy, _] = pose.at_point(at, omega).velocity;
-    (vx.hypot(vy) > 3.).then(|| (f[1] * vx - f[0] * vy).atan2(f[0] * vx + f[1] * vy).to_degrees())
+    (libm::hypotf(vx, vy) > 3.).then(|| libm::atan2f(f[1] * vx - f[0] * vy, f[0] * vx + f[1] * vy).to_degrees())
 }
 
 fn take_sample(

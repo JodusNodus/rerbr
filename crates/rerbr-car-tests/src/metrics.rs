@@ -275,10 +275,11 @@ fn coast_pieces(trace: &Trace, from_kmh: f64, to: f64) -> Result<Vec<Piece>, Str
         }
         let (a, m, b) = (&all[i], &all[(i + j) / 2], &all[j]);
         let turn = {
-            let raw = (f64::from(b.pose.position[1]) - f64::from(m.pose.position[1]))
-                .atan2(f64::from(b.pose.position[0]) - f64::from(m.pose.position[0]))
-                - (f64::from(m.pose.position[1]) - f64::from(a.pose.position[1]))
-                    .atan2(f64::from(m.pose.position[0]) - f64::from(a.pose.position[0]));
+            let heading = |from: &crate::trace::Sample, to: &crate::trace::Sample| {
+                let along = |i: usize| f64::from(to.pose.position[i]) - f64::from(from.pose.position[i]);
+                libm::atan2(along(1), along(0))
+            };
+            let raw = heading(m, b) - heading(a, m);
             (raw + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI
         };
         let v = s / (b.t - a.t);
@@ -579,7 +580,7 @@ fn path_rate(samples: &[crate::trace::Sample]) -> Option<f64> {
             return None;
         }
         if let Some((u, v)) = previous {
-            angle += (u * y - v * x).atan2(u * x + v * y);
+            angle += libm::atan2(u * y - v * x, u * x + v * y);
         }
         previous = Some((x, y));
     }

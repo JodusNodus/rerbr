@@ -111,7 +111,7 @@ pub fn run_pad(car: &mut dyn CarPhysics, world: &mut dyn WorldQuery, dt: f32, ma
             let f = s.pose.forward();
             let [vx, vy, _] = s.pose.velocity;
             let beta = if s.pose.speed() > 3.0 && (vx * vx + vy * vy).sqrt() > 0.5 {
-                (f[0] * vy - f[1] * vx).atan2(f[0] * vx + f[1] * vy).abs()
+                libm::atan2f(f[0] * vy - f[1] * vx, f[0] * vx + f[1] * vy).abs()
             } else {
                 0.0
             };
@@ -249,7 +249,7 @@ impl Straight {
     fn hold_steer(&mut self, car: &dyn CarPhysics) -> f32 {
         let pose = cg_pose(car);
         let f = pose.forward();
-        let yaw = f[1].atan2(f[0]);
+        let yaw = libm::atan2f(f[1], f[0]);
         let start = *self.start_yaw.get_or_insert(yaw);
         let omega_z = car.body().angular_velocity[2];
         (-wrap(start - yaw) * 1.5 + omega_z * 0.15).clamp(-1.0, 1.0)
@@ -547,14 +547,14 @@ fn pad_dump_row(w: &mut impl std::io::Write, car: &dyn CarPhysics, t: f64, since
     let (p, d, wh) = (cg_pose(car), car.drive(), car.wheels());
     let f = p.forward();
     let [vx, vy, _] = p.velocity;
-    let beta = (f[0] * vy - f[1] * vx).atan2(f[0] * vx + f[1] * vy).to_degrees();
+    let beta = libm::atan2f(f[0] * vy - f[1] * vx, f[0] * vx + f[1] * vy).to_degrees();
     let mut row = format!(
         "{t:.4},{:.4},{:.3},{:.3},{:.4},{:.5},{:.4},{beta:.3},{},{:.2},{:.3},{:.3},{:.3},{:.4},{:.5}",
         since.unwrap_or(-1.0),
         p.position[0],
         p.position[1],
         p.position[2],
-        f[1].atan2(f[0]),
+        libm::atan2f(f[1], f[0]),
         p.speed(),
         d.gear,
         d.engine_speed,
@@ -565,7 +565,7 @@ fn pad_dump_row(w: &mut impl std::io::Write, car: &dyn CarPhysics, t: f64, since
         car.body().angular_velocity[2],
     );
     let (left, up) = (p.rotate([1.0, 0.0, 0.0]), p.rotate([0.0, 0.0, 1.0]));
-    row.push_str(&format!(",{:.6},{:.6}", left[2].atan2(up[2]), f[2].asin()));
+    row.push_str(&format!(",{:.6},{:.6}", libm::atan2f(left[2], up[2]), libm::asinf(f[2])));
     let cols: [fn(&rerbr_car_contract::WheelRead) -> f32; 6] = [
         |w| w.load,
         |w| w.rim_speed,
@@ -621,8 +621,8 @@ fn dump_row(w: &mut impl std::io::Write, car: &dyn CarPhysics, t: f64, c: &CarCo
         wh[1].spin,
         wh[2].spin,
         wh[3].spin,
-        f[2].asin(),
-        left[2].atan2(up[2]),
+        libm::asinf(f[2]),
+        libm::atan2f(left[2], up[2]),
         wh[0].pose.strut_travel,
         wh[1].pose.strut_travel,
         wh[2].pose.strut_travel,
@@ -670,8 +670,8 @@ fn rest_dump(car: &dyn CarPhysics, world: &dyn WorldQuery) {
         body.cg[0],
         body.cg[1],
         body.cg[2],
-        left[2].atan2(up[2]),
-        f[2].asin(),
+        libm::atan2f(left[2], up[2]),
+        libm::asinf(f[2]),
         body.mass
     );
     let _ = writeln!(w, "wheel,k,cx,cy,cz,z_centre,h_centre,patch_x,patch_y,camber,toe,travel,load");
@@ -691,8 +691,8 @@ fn rest_dump(car: &dyn CarPhysics, world: &dyn WorldQuery) {
             world_c[2] - ground(world_c),
             patch.map_or(f32::NAN, |h| h[0]),
             patch.map_or(f32::NAN, |h| h[1]),
-            (-a[2]).atan2(a[0].abs().hypot(a[1])).to_degrees(),
-            (-a[1] * side).atan2(a[0].abs()).to_degrees(),
+            libm::atan2f(-a[2], libm::hypotf(a[0].abs(), a[1])).to_degrees(),
+            libm::atan2f(-a[1] * side, a[0].abs()).to_degrees(),
             x.pose.strut_travel,
             x.load
         );

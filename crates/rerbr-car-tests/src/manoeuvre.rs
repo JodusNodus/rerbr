@@ -252,7 +252,7 @@ impl Pad {
                 ((a * t).min(self.man.extra.min(1.0)), (self.man.extra.min(1.0) / a + 1.0).min(RAMP_RUN))
             }
             Kind::StepSteer => (a * (t / STEP_RAMP).min(1.0), RUN),
-            Kind::SineSteer => (a * (std::f32::consts::TAU * self.man.extra * t).sin(), SINE_RUN),
+            Kind::SineSteer => (a * libm::sinf(std::f32::consts::TAU * self.man.extra * t), SINE_RUN),
             Kind::SineDwell | Kind::Catch => {
                 let period = 1.0 / SINE_HZ;
                 let phase = if t < 0.75 * period {
@@ -264,7 +264,7 @@ impl Pad {
                 };
                 let sine = 1.0 / SINE_HZ + DWELL + 1.75 + 0.5;
                 let length = if self.man.kind == Kind::Catch { CATCH_FROM + CATCH_RUN } else { sine };
-                (a * (std::f32::consts::TAU * SINE_HZ * phase).sin(), length)
+                (a * libm::sinf(std::f32::consts::TAU * SINE_HZ * phase), length)
             }
             _ => (a, RUN),
         }
@@ -290,7 +290,7 @@ impl Pad {
         let gap = steps(SHIFT_GAP);
         let speed = sense.pose.speed();
         let f = sense.pose.forward();
-        let yaw = f[1].atan2(f[0]);
+        let yaw = libm::atan2f(f[1], f[0]);
         let heading = *self.heading.get_or_insert(yaw);
         let error = self.man.speed - speed;
         // The speed controller.
@@ -362,7 +362,7 @@ impl Pad {
                 }
                 if kind == Kind::Catch {
                     let v = sense.pose.velocity;
-                    let travel = if speed > MOVING { wrap(v[1].atan2(v[0]) - yaw) } else { 0.0 };
+                    let travel = if speed > MOVING { wrap(libm::atan2f(v[1], v[0]) - yaw) } else { 0.0 };
                     let (delay, window) = ((self.man.extra / dt).round() as usize, (SEEN_RATE / dt).round() as usize);
                     self.seen.push_back(travel);
                     if self.seen.len() > delay + window + 1 {
