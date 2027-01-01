@@ -8,13 +8,12 @@ sideslip logged. Springs, CG height, tyres and suspension points are not publish
 What it gives:
 
 - The two disagree on steering give: with rigid mounts the 250 LM understeers too little below 0.8 g (front less rear axle
-  slip 0.36 deg against 1.28 at 0.8 g), the Corvette slightly too much (0.74 against 0.54). So the physics has no general one.
+  slip 0.35 deg against 1.28 at 0.8 g), the Corvette slightly too much (0.77 against 0.54). So the physics has no general one.
 - Front side force over load at 4, 6 and 8 deg: the Corvette 0.96, 1.07 and 1.14, ours 0.94, 1.05 and 1.07; the 250 LM 0.79,
   0.92 and 1.00, ours 0.99, 1.11 and 1.14. The real race tyres are not named, so this moves no grip.
 - The answer to the wheel at 0.8-1.3 Hz takes 60-100 ms in both cars and in the GT86, ours within about 20 ms of each.
 - The yaw error is no judge here: the car spins where the driver caught it.
-- `--thermal`: a tenth of the road's heat conduction takes the warm Corvette from 77 to 117 spins. The logs hold neither tyre
-  pressure nor temperature.
+- `--thermal`: a tenth of the road's heat conduction beside all of it. The logs hold neither tyre pressure nor temperature.
 
     cargo build --release -p rerbr-car-physics --example replay
     python3 harness/revs_replay.py                          # needs numpy and scipy
@@ -126,8 +125,14 @@ def load(path, *, powertrain=False):
                 "linkage": read("throttle") / 100, "brake": read("brake") / 100}
     last = np.maximum.accumulate(np.where(known > 0, np.arange(len(t)), 0))
     slowing = np.clip(-read("axCG") / G, 0, 1)
+    throttle = np.clip(read("throttle") / 100, 0, 1)
+    braked = read("brake") > 3
+    # The channel is dead in the February 2013 Corvette and some 21 February 2014 250 LM outings: nothing on it while the car
+    # slows by over .4 g. There a shut throttle and more slowing than engine and air give (.15 g) is the brake.
+    if np.median(braked[slowing > 0.4]) < 1:
+        braked = (throttle < 0.12) & (slowing > 0.15)
     return {"id": path.stem, "t": t - t[0], "v": v, "road": -road, "steer": -road * COMMON["steering_ratio"],
-            "yaw": -yaw, "lat": -lat, "gear": np.maximum(known[last], 1), "throttle": np.clip(read("throttle") / 100, 0, 1), "brake": np.where(read("brake") > 3, slowing / 1.3, 0),
+            "yaw": -yaw, "lat": -lat, "gear": np.maximum(known[last], 1), "throttle": throttle, "brake": np.where(braked, slowing / 1.3, 0),
             "beta_rear": -np.arctan2(read("vyCG") - p("wheelbaseRear_b") * yaw, np.maximum(v, 3))}
 
 

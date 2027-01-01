@@ -225,6 +225,8 @@ pub struct Car {
     drive_state: DriveState,
     /// The day's air temperature, °C ([`Car::set_air`]).
     air_c: f32,
+    /// How high over the sea the world's zero lies, m ([`Car::set_altitude`]).
+    altitude: f32,
     aero: Aero,
     /// Rack travel at full lock, m (the corners' kinematics turn the wheels by it).
     rack_full: f32,
@@ -469,9 +471,14 @@ impl Car {
         self.air_c = air_c;
     }
 
+    /// How high over the sea the world's zero lies, m. No stage states it, so it is 0 but in a replay of a real car's drive.
+    pub fn set_altitude(&mut self, height: f32) {
+        self.altitude = height;
+    }
+
     /// The air at the car now.
     pub fn air(&self) -> Air {
-        Air::at(self.pos_cg.z as f32, self.air_c)
+        Air::at(self.pos_cg.z as f32 + self.altitude, self.air_c)
     }
 
     /// The cooling parts' damage from now on ([`crate::driveline::heat::Cooling`]).
@@ -732,6 +739,7 @@ impl Car {
             driveline,
             drive_state: DriveState::new(engine_model, peak_power),
             air_c: AMBIENT_C,
+            altitude: 0.0,
             aero,
             rack_full,
             rack_per_turn,

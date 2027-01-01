@@ -49,6 +49,7 @@ import os
 import subprocess
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import numpy as np
@@ -288,11 +289,33 @@ def calibrated(changes):
         "steering_ratio": 15.1,
         # D gt86_calibration.py from the Fuji pots, 33 and 63 N of lift, under the wheel rates and drag height assumed above.
         "aero": FIXED["aero"] | {"downforce": {"front": -35., "rear": -65., "reference_speed": 27.78}},
-        "engine": FIXED["engine"] | {"inlet_area": math.pi * .0325**2},  # S nominal 65 mm, gt86_pressure.py
-        # D 6900 N m at 100 bar from the wheel speeds. What the pedals miss of the log's braking is least at 6200 to 6800.
-        # The share is G and off: the wheel speeds say 0.60 to 0.65 up to 50 bar and a rear let off at 4.5 to 5 % of slip above.
-        # With that (`rear_slip=0.045` of the replay) our yaw error under braking grows by 3 to 5 points, which 0.76 hides.
-        "brakes": FIXED["brakes"] | {"total_torque": 6900.0, "front_share": .76},
+        "engine": FIXED["engine"] | {
+            "inlet_area": math.pi * .0325**2,  # S nominal 65 mm, gt86_pressure.py
+            # M: at full pedal it pulls to 7500-7750 rpm and its log of 2025-11-01 reads 8088 once. Ours cuts over the 200 rpm under
+            # its limit, so 7450 took the top of fourth and fifth away.
+            "rev_limit_rpm": 8100.,
+            # D: the standard FA20 flywheel alone is 0.124 (Cusco's 1242.6, read as kg cm2), the rest of a road 1.4's crank 0.057
+            # (`mrda-2018-engine-inertia-estimation`, table 3).
+            "inertia": .19,
+            # Keeps the drag of a shut pedal at the fallback's, 43 N m at 6000 rpm: it follows the limit above and the peak below.
+            # Coasting on straights the real car slows by a fifth more. 0.5 here would close that, over any road engine's 0.27
+            # (`FALLBACK_BRAKE_COEFFICIENT`).
+            "brake_coefficient": .29},
+        # D 0.94 of the book's in the day's air (`air`), from full pedal on the development days' straights: 0.942 by time, 0.945 by
+        # day, the days' sd 0.035; 0.93 on the validation days. Every gear asks for the same. It holds the mass, a guess which cannot
+        # be told from it, and what of EPA's road load `aero` leaves out. The mean of a year: what is left follows the heat, 0.27 % more
+        # of ours over the real pull per degree, 4 % less at 8 C and 5 % more at 34 C. Past 7450 rpm G.
+        "torque": [[n, .94 * t] for n, t in (*TORQUE, (8000, 160))],
+        # D from the four wheels' slips, our tyre's force at them and the braking they have to add up to, on `DEVELOPMENT`'s days: the
+        # front's 4900 and the rear's 3500 N m at 100 bar before the unit lets off. The share is not known closer than .56 to .66 (the
+        # pistons' sizes as owners give them make .64 to .66), and our yaw error does not see it: under 0.1 points between .58 and .65.
+        "brakes": FIXED["brakes"] | {"total_torque": 8400.0, "front_share": 0.583},
+        # D, the same, chosen on the wheels' forces alone. The real rear takes little over 3 kN however hard the pedal (at 0.9 g along
+        # the front has .72 of it), and in a turn less slip still, so that its inner wheel does next to nothing and the front's outer one
+        # most: 1.4 to 3 kN m against the turn at over 45 bar and 0.55 g. That Toyota's unit does this is in its manuals (electronic distribution
+        # between front and rear, and right and left while cornering); by what rule is G, a slip limit for each wheel.
+        # `rear_turn` is 0.020 on the development days; the validation days' wheel forces ask for 0.026.
+        "brake_unit": {"front_slip": 0.065, "rear_slip": 0.035, "rear_turn": 0.020},
         # G 255/40 R17 at 2 bar, from similar tyres: a narrower 225/45 R17 has 204 kN/m (doi.org/10.3390/electronics10111359,
         # equation 5). The pots and the roll gyro of the Fuji session together give 190-220 kN/m, and with it 0.60-0.62 of the load
         # transfer on the front axle for this car's 0.64.
@@ -353,7 +376,35 @@ def sessions(logs, first, last, grip, *, extra=()):
              if first <= f.stem[:10] <= last and f.stem not in wet and f.stem[:10] != "2025-11-01"]
     with ThreadPoolExecutor(8) as pool:
         read = pool.map(lambda f: load(f, tyre.get(f.stem) or "?", extra), files)
-    return [s for s in read if s and np.percentile(np.abs(s["lat"][s["v"] > 12]), 99) > grip]
+    return [s | {"air": air(logs, s["id"])} for s in read if s and np.percentile(np.abs(s["lat"][s["v"] > 12]), 99) > grip]
+
+
+def weather(logs, session, *fields):
+    """The circuit's weather in the hour nearest the session's start, None for a circuit without."""
+    import duckdb
+
+    start = datetime.strptime(session[:17], "%Y-%m-%d_%H%M%S") - timedelta(hours=9)  # the id's clock is Japan's
+    track = next((t for t in ("fuji", "sodegaura", "tsukuba_2000", "motegi") if t[:7] in session), None)
+    if track is None:
+        return None
+    hour = (start + timedelta(minutes=30)).strftime("%Y-%m-%dT%H:00")
+    file = logs / f"data/tire_dataset/weather_hourly/{track}/{start.year}.parquet"
+    return duckdb.connect().execute(
+        f"select {', '.join(fields)} from read_parquet(?) where ts_utc = ?", [str(file), hour]).fetchone()
+
+
+def air(logs, session):
+    """The air our engine breathes, as the replay takes it: its temperature (°C), and the height (m) where the standard pressure is
+    the dry air's of the day, water vapour burning nothing. The circuits lie up to 600 m high and the days reach 36 °C: our engine
+    gets 0.89 to 1.00 of what it gets at the sea and 20 °C. What a car at the sea pulled too much at full pedal follows it over the 14
+    scored days, 1.2 (sd 0.24) for each 1 (r 0.83). On 2025-11-01 the car's barometer agrees within 5 hPa; its outside thermometer
+    reads 11 K less. At the sea where the circuit has no weather."""
+    hour = weather(logs, session, "temperature_2m", "relative_humidity_2m", "surface_pressure")
+    if hour is None:
+        return {}
+    celsius, humidity, hpa = hour
+    dry = hpa - humidity / 100 * 6.112 * math.exp(17.62 * celsius / (243.12 + celsius))  # Magnus
+    return {"outside": celsius, "altitude": (1 - (dry / 1013.25) ** (1 / 5.25588)) / 2.25577e-5}  # ISO 2533, as the crate's `Air`
 
 
 def load(path, tyre, extra=()):
@@ -568,7 +619,8 @@ def drive(logs, p, *, bushings=False, **options):
         spec.write_text(json.dumps(car(p, bushings=bushings)))
         with ThreadPoolExecutor(os.cpu_count()) as pool:
             return list(pool.map(lambda s: replay(
-                s, spec, folder, grip=p["grip"], compliance=given, **options, **s.get("conditions", {})), logs))
+                s, spec, folder, grip=p["grip"], compliance=given, **p.get("brake_unit", {}), **options, **s.get("air", {}),
+                **s.get("conditions", {})), logs))
 
 
 # s, the GPS's course behind the gyro, known to 0.01-0.02 s: 0.01 s moves the real surplus at 3-5 deg by 0.03 at either axle, the
@@ -683,6 +735,25 @@ def axle_forces(logs, out):
         rows[f"side force over load, {axle}, slides"] = (round(ours / load, 3), round(real / load, 3), len(x))
         rows[f"side force error, {axle}, slides, %"] = (round(100 * math.sqrt(error / total), 2), "", len(x))
     return rows
+
+
+def on_the_pedal(logs):
+    """The logs with our car kept on the real yaw rate and, in a drive with `hold="force"`, on the logged pedals: the pull alone."""
+    return [s | {"id": s["id"] + "-pedal", "hold": np.c_[mean_over(s["yaw"], 5), np.full(len(s["t"]), np.nan)]} for s in logs]
+
+
+def pull(logs, out, mass):
+    """How much harder our car pulls than the real one at full pedal on straights, g over its weight by gear (`out`, the drives of
+    `on_the_pedal(logs)`): what the force that holds the log's speed takes off. From 0.7 s after the gear or the pedal changed to 0.5 s
+    before it does again. The other drives trim the pedal to the speed, which hides a wrong engine from every other score."""
+    by = {}
+    for s, o in zip(logs, out, strict=True):
+        late = np.interp(s["t"] - PULL_LAG, s["t"], s["throttle"])
+        full = (np.minimum(late, s["throttle"]) > .95) & (s["brake"] < .005) & (np.abs(s["lat"]) < .15) & (o["stopped"] == 0)
+        for gear in (3, 4, 5):
+            for a, b in spans(full & (s["gear"] == gear)):
+                by.setdefault(gear, []).append(-o["hold_force"][a + 35:b - 25] / (mass * G))
+    return {gear: float(np.mean(np.concatenate(x))) for gear, x in sorted(by.items())}
 
 
 PEDALS = ("braking", "coasting", "part pedal", "full pedal")
@@ -890,11 +961,13 @@ def check(logs, write):
     logs = [s for s in logs if s["id"][:10] in VALIDATION]
     n, out = len(logs), run(logs + let_go(logs) + held, {})
     free, after, out = out[:n], let_go_score(logs, out[n:3 * n]), out[3 * n:]
+    pulls = pull(logs, run(on_the_pedal(logs), {}, hold="force"), calibrated({})["mass"])
     # Ours, the real car's where there is one, and the corners or slides behind it.
     now = {f"yaw error, {k}, %": (round(e, 2), "", "") for k, (e, _) in score(logs, [p["yaw_rate"] for p in free]).items()}
     now |= {name: (n, "", "") for name, n in zip(("spins", "speed losses"), stops(free))}
     now |= {f"let go, {part}, %": (round(size, 2), "", "") for part, (size, _) in after.items()}
     now |= {f"let go, turned in too far, {part}, %": (round(after[part][1], 2), 0., "") for part in PEDALS}
+    now |= {f"pull over the real car's, full pedal, gear {gear}, g": (round(x, 4), 0., "") for gear, x in pulls.items()}
     now |= axle_forces(held, out)
     kept = {name: row for name, *row in list(csv.reader(SCORES.open(newline="")))[1:]} if SCORES.exists() else {}
     off = lambda row: abs(float(row[0]) - float(row[1] or 0))  # how far from the real car
@@ -904,6 +977,7 @@ def check(logs, write):
              "let go, all, %": .05}
     slack |= {name: .5 if name.endswith("%") else .01 for name, (_, _, corners) in now.items()
               if name.startswith("side force") and ("slides" in name or corners >= 100)}
+    slack |= {name: .005 for name in now if name.startswith("pull")}  # g, over the 0.003 its mean over seven days is known to
     worse = []
     for name, row in now.items():
         ours, real, corners = row
