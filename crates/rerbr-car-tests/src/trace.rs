@@ -85,16 +85,16 @@ impl Sample {
     fn from_raw(raw: &RawSample, before: Option<&CarPose>, dt: f64) -> Self {
         let pose = raw.pose;
         let f = pose.forward();
-        let yaw = f64::from(f[1].atan2(f[0]));
+        let yaw = f64::from(libm::atan2f(f[1], f[0]));
         let v = f64::from(pose.speed());
         // The body sideslip (rad, counter-clockwise positive from the nose to the ground velocity),
         // 0 under 0.5 m/s ground speed, as the trace writes it; the series negates it.
         let [vx, vy, _] = pose.velocity;
-        let beta_ccw = if f64::from(vx).hypot(f64::from(vy)) < 0.5 {
+        let beta_ccw = if libm::hypot(f64::from(vx), f64::from(vy)) < 0.5 {
             0.0
         } else {
             let (fx, fy) = (f64::from(f[0]), f64::from(f[1]));
-            (fx * f64::from(vy) - fy * f64::from(vx)).atan2(fx * f64::from(vx) + fy * f64::from(vy))
+            libm::atan2(fx * f64::from(vy) - fy * f64::from(vx), fx * f64::from(vx) + fy * f64::from(vy))
         };
         let (gl, g) = match before {
             None => (0.0, 0.0),
@@ -358,7 +358,7 @@ impl Trace {
     pub fn roll_pitch(s: &Sample) -> (f64, f64) {
         let left = s.pose.rotate([1.0, 0.0, 0.0]);
         let forward = s.pose.forward();
-        (f64::from(left[2].asin()), f64::from(forward[2].asin()))
+        (f64::from(libm::asinf(left[2])), f64::from(libm::asinf(forward[2])))
     }
 }
 

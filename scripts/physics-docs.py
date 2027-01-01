@@ -314,12 +314,18 @@ def unexplained(ref):
                 yield f"{path}: {', '.join(moved)} changed and {SOURCES} did not: say there what the new value rests on"
 
 
+def same(was, now):
+    """Whether two of the file's values differ by no more than a step of their last digit, which is rounding."""
+    was, now = ([float(v) for v in text.split(";")] for text in (was, now))
+    return len(was) == len(now) and all(abs(a - b) < 1.5e-4 for a, b in zip(was, now))
+
+
 def since(ref):
     """What moved since `ref`, scored by today's ranges, so that a changed range cannot pass for better physics."""
     now, before = outcomes(read(OUTCOMES)), list(csv.DictReader(git("show", f"{ref}:{OUTCOMES}").splitlines()))
     was = {row["outcome"]: row for row in before}
     versions = [version(text) for text in (git("show", f"{ref}:{VERSION}"), read(VERSION))]
-    moved = [name for name in was if name not in now or now[name].value != was[name]["value"]]
+    moved = [name for name in was if name not in now or not same(was[name]["value"], now[name].value)]
     print(f"Physical {versions[0]} -> {versions[1]}: {len(moved)} of {len(was)} outcomes moved, {len(now.keys() - was)} new")
     for name in moved:
         row = now.get(name)

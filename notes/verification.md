@@ -22,11 +22,12 @@ runs with every merge that touches it. Physical is held by its [locked outcomes]
 
 `data/physics-outcomes.csv` holds what Physical gives: every catalogue tyre's side, braking, driving and locked grip on
 every ground, how five tyres' force builds with slip, load, speed, lean, pressure, heat and wear, what four made engines
-give by the pedal and after a lift, and what the checks' car (on tarmac, gravel and snow) and a made four-wheel-drive car
-do at their limits. The checks' car also rolls over tarmac's and gravel's own bumps and lands from 0.4 m, because a flat road
-hides the dampers, the tyre's stiffness and the travel stops. rerbr-cars holds its cars the same way (`checks/outcomes.csv`).
-The physics gives the same bits on every system, so `crates/rerbr-car-physics/tests/outcomes.rs` (5 s) fails on any
-difference and lists each outcome's old and new value. `rust-check.sh` runs it at every merge. For a change that is meant:
+give by the pedal and after a lift, and what the checks' car (on tarmac, gravel and snow) and a made four-wheel-drive
+car do at their limits. The checks' car also rolls over tarmac's and gravel's own bumps and lands from 0.4 m, because a
+flat road hides the dampers, the tyre's stiffness and the travel stops. rerbr-cars holds its cars the same way
+(`checks/outcomes.csv`). The physics and the drivers of these runs give the same bits on every system, so
+`crates/rerbr-car-physics/tests/outcomes.rs` (5 s) fails on any difference and lists each outcome's old and new value.
+`rust-check.sh` runs it at every merge. For a change that is meant:
 
 1. Raise `PHYSICAL_VERSION` (`crates/rbr-recording/src/physics.rs`): `rust-check.sh` fails when an outcome differs from
    main's under main's version, also when two branches took the same number.

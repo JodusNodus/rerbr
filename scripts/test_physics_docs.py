@@ -112,6 +112,10 @@ class PhysicsDocs(unittest.TestCase):
             self.assertEqual(len(self.told("grip,1.5,,,,,,,,\n", now, ("1", "1"))[1]), 1)
             self.assertEqual(self.told("grip,1.5,,,,,,,,\n", now)[1], [])
 
+    def test_a_step_of_the_last_digit_is_rounding_and_two_are_not(self):
+        for now, errors in (("0.9000; 1.5001", 0), ("0.9000; 1.5002", 1), ("0.9000", 1)):
+            self.assertEqual(len(self.told("grip,0.9000; 1.5000,,,,,,,,\n", f"grip,{now},,,,,,,,\n", ("1", "1"))[1]), errors)
+
     def test_stale_graph_is_caught_even_if_the_result_stays_in_range(self):
         changed = re.sub(r"(rally-tarmac-dry on Tarmac dry:[^,]+,)[\d.]+", r"\g<1>1.2345", docs.read(docs.OUTCOMES))
         self.assertTrue(any(docs.CHART in error for error in self.errors_with(docs.OUTCOMES, changed)))

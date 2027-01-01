@@ -6,6 +6,9 @@ description = "The closeness tests (ours): pad manoeuvres and metrics over the w
 license = "GPL-3.0-or-later"
 
 [dependencies]
+# The drivers' and the readings' maths: the same bits on every system, as the physics's own. The system libm behind f32::atan2
+# steers them a bit apart, and near the limit that is another outcome in the fourth decimal.
+libm = "0.2.16"
 rbr-formats = { path = "../rbr-formats" }
 rbr-world = { path = "../rbr-world" }
 rerbr-car-contract = { path = "../rerbr-car-contract" }
