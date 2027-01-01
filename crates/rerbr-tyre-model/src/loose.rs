@@ -24,8 +24,9 @@
 //!   load exponent is the brush's (0.6 lateral, where a tyre on loose limestone measured 0.65, 0.47-0.81 by speed and
 //!   pressure, `krueger-2007-auburn`, Fig. 3.32, and Metz's curves give 0.68, `metz-1993`) and not the level's ~0.87,
 //!   with which a front-heavy car understeers too little and a rear-heavy one too much. The longitudinal side
-//!   takes the same law with the brush's Cx/Cy ([`KX_OVER_KY`]) at the axes' levels, so the braking force keeps
-//!   rising past NGP's peak slip (peak κ 0.58 on the 0-0.8 grid). Only NGP's gravel materials (surface class
+//!   takes the same law with the brush's Cx/Cy ([`KX_OVER_KY`], a hard road's; the one tyre measured both ways on loose
+//!   stone allows 1.05 to 1.45, by the form fitted to it, `sato-tajiri-2006-gravel-tyre`) at the axes' levels, so the braking
+//!   force keeps rising past NGP's peak slip (peak κ 0.58 on the 0-0.8 grid). Only NGP's gravel materials (surface class
 //!   [`GRAVEL_CLASS`], `Gravel_*`).
 //! - Shape, snow and the other soils: the brush's patch with a flat friction: the brush's peak is the level times Fz
 //!   exactly. Packed snow rises faster (Coutermarsh Fig. 8: 90 % by 7-9°; α0 3.6° at a slope NGP's level doubles) and

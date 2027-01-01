@@ -16,7 +16,6 @@ What it gives on 27 drives of ten minutes or more, 13 of them from cold tyres, s
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta
 from pathlib import Path
 
 import numpy as np
@@ -31,14 +30,7 @@ KAPPA = 0.03 / (200 / 3.6) ** 2
 
 def weather(logs, session):
     """The air's temperature and the road's (the logs' own rule: up to 10 K over the air by the clear share of the sky)."""
-    import duckdb
-
-    start = datetime.strptime(session[:17], "%Y-%m-%d_%H%M%S") - timedelta(hours=9)  # the id's clock is Japan's
-    track = next(t for t in ("fuji", "sodegaura", "tsukuba_2000", "motegi") if t[:7] in session)
-    hour = (start + timedelta(minutes=30)).strftime("%Y-%m-%dT%H:00")
-    file = logs / f"data/tire_dataset/weather_hourly/{track}/{start.year}.parquet"
-    air, cloud = duckdb.connect().execute(
-        "select temperature_2m, cloud_cover from read_parquet(?) where ts_utc = ?", [str(file), hour]).fetchone()
+    air, cloud = gt86.weather(logs, session, "temperature_2m", "cloud_cover")
     return air, air + 10 * (1 - cloud / 100)
 
 

@@ -7,7 +7,7 @@
 //! sliding speed, as the law was fitted: a bristle without mass whose friction falls with its own speed has no single answer.
 //!
 //! What the tyre leaves out is known and measured here: a tip slides against its own force, where the tyre has the whole
-//! patch slide along the wheel's slip; the patch builds its force over its own length too; and a turning patch also pushes
+//! patch slide along the tread's slip; the patch builds its force over its own length too; and a turning patch also pushes
 //! sideways, out of the bend, 444 N at 4 kN on a 5 m bend without slip. Tried in the tyre, that push changed no circle of
 //! the Golf's by more than 0.05 m of radius, so it stays out.
 
@@ -108,6 +108,14 @@ impl Wheel {
         }
     }
 
+    /// Its bristles' forces once every one has entered at this slip, on a belt that the slip angle turns: as far as the
+    /// bristles that hold say, whose share the trail goes as, and nearly the side force over the slip.
+    fn on_a_belt(&self, rows: usize, s: Slip) -> Patch {
+        let [cx, cy] = self.bristles(1, 1).slip_stiffness;
+        let held = self.bed(rows, Tips::TheTreads(1.0), s).holding;
+        self.bed(rows, Tips::TheTreads(1.0 - brush::belt_turn(cx, cy) * held * held), s)
+    }
+
     /// Its bristles' forces once every one has entered at this slip.
     fn bed(&self, rows: usize, tips: Tips, s: Slip) -> Patch {
         let (mut bed, friction) = (Bristles { tips, ..self.bristles(rows, 1) }, self.friction(s));
@@ -126,11 +134,12 @@ fn tyres() -> [(&'static str, BrushCompound); 2] {
     [("built-in", default_compound()), (&dry.name, dry.build(&dry.reference_size()).compound)]
 }
 
-/// Which way a tip slides: against its own force, or with the whole patch along the wheel's slip (Svendenius, the tyre's).
+/// Which way a tip slides: against its own force, or with the whole patch along the tread's slip (the tyre's), which has
+/// this share of the wheel's slip across.
 #[derive(Clone, Copy, PartialEq)]
 enum Tips {
     OwnWay,
-    TheWheels,
+    TheTreads(f64),
 }
 
 struct Bristles {
@@ -192,7 +201,7 @@ impl Bristles {
                 let pulled = [0, 1].map(|k| u[k] + v[k] * lived);
                 let slid = match self.tips {
                     Tips::OwnWay => own_way(pulled, self.stiffness, hold),
-                    Tips::TheWheels => the_wheels_way(pulled, self.stiffness, hold, along),
+                    Tips::TheTreads(left) => the_treads_way(pulled, self.stiffness, hold, along, left),
                 };
                 *u = slid.unwrap_or(pulled);
                 out.holding += f64::from(slid.is_none()) / count;
@@ -242,10 +251,12 @@ fn own_way(pulled: [f64; 2], c: [f64; 2], hold: [f64; 2]) -> Option<[f64; 2]> {
     Some([m * e[0] / c[0], m * e[1] / c[1]])
 }
 
-fn the_wheels_way(pulled: [f64; 2], c: [f64; 2], hold: [f64; 2], along: [f64; 2]) -> Option<[f64; 2]> {
-    let e = unit(along);
+/// A tip lets go at the friction along the wheel's slip `along`, and slides along the tread's, with `left` of it across.
+fn the_treads_way(pulled: [f64; 2], c: [f64; 2], hold: [f64; 2], along: [f64; 2], left: f64) -> Option<[f64; 2]> {
+    let e = unit([along[0], left * along[1]]);
     let m = towards(e, hold);
-    ((pulled[0] * c[0]).hypot(pulled[1] * c[1]) > m).then(|| [m * e[0] / c[0], m * e[1] / c[1]])
+    ((pulled[0] * c[0]).hypot(pulled[1] * c[1]) > towards(unit(along), hold))
+        .then(|| [m * e[0] / c[0], m * e[1] / c[1]])
 }
 
 /// Slip angles in degrees with the wheel's slip along: steering, braking, driving and both at once, to a sliding wheel.
@@ -280,22 +291,23 @@ fn the_forces_and_the_moment_are_the_bristles() {
     for (name, compound) in tyres() {
         for load in [1000.0, 2000.0, 4000.0, 7000.0] {
             let wheel = Wheel { compound, load };
-            let first = wheel.bed(ROWS, Tips::TheWheels, Slip::of(8.0, 0.002, 0.0));
+            let first = wheel.bed(ROWS, Tips::TheTreads(1.0), Slip::of(8.0, 0.002, 0.0));
             // The bristles stand on a carcass that does not bend, which the tyre's does.
             let bend = 3.0 * brush::TRAIL_OVER_HALF_LENGTH * (load / compound.calibration.fz0).powf(brush::M_TRAIL);
             let trail = -first.moment / first.force[1] * bend;
             for (speed, (angle, kappa)) in [8.0, 25.0, -8.0].iter().flat_map(|v| SLIPS.map(|s| (*v, s))) {
                 let s = Slip::of(speed, angle, kappa);
-                let (ours, bed) = (wheel.settled(s, 0.0, 0.0), wheel.bed(ROWS, Tips::TheWheels, s));
+                let (ours, bed) = (wheel.settled(s, 0.0, 0.0), wheel.on_a_belt(ROWS, s));
                 let line = -trail * bed.holding * bed.force[1] * speed.signum();
                 let b = wheel.bristles(1, 1);
                 let ([cx, cy], [mx, my], [x, y]) = (b.slip_stiffness, wheel.friction(s), s.sliding());
                 let roll = s.rolling.abs();
                 let own = brush::patch(load, b.half, cx, cy, mx, my, x / roll, y / roll).mz * speed.signum();
+                let alone = wheel.bed(ROWS, Tips::TheTreads(1.0), s).moment;
                 let off = [
                     (f64::from(ours.forward) - bed.force[0]) / load,
                     (f64::from(ours.left) - bed.force[1]) / load,
-                    (own - bed.moment) / (load * b.half),
+                    (own - alone) / (load * b.half),
                     (f64::from(ours.moment_up) - line) / (load * b.half),
                     f64::from(ours.slide.min(1.0)) - (1.0 - bed.holding),
                 ];
