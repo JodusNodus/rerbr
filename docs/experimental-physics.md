@@ -181,13 +181,14 @@ surface, temperature and speed make a comparison much more useful.
 
 ## Recent changes
 
-### Physical 0.1.74
+### Physical 0.1.75
 
-- A tyre that already works hard takes up a change sooner, as real ones do. Mid-corner the car answers the wheel a little
-  quicker, and most cars turn in slightly less when you brake or lift in a turn on tarmac.
+- On tarmac, a tyre that brakes or drives while it corners gives up a little more of its side grip. You will hardly notice
+  it: braking in a turn changes how fast the car turns by at most 0.2° per second.
 
 | Earlier version | What changed for the driver |
 | --- | --- |
+| 0.1.74 | A tyre that already works hard takes up a change sooner. Mid-corner the car answers the wheel a little quicker, and most cars turn in slightly less when you brake or lift in a turn on tarmac. |
 | 0.1.73 | Cars roll less freely: 0.5 to 0.7 km/h more is lost in the first five seconds out of gear from 100 km/h. A lengthwise engine leans the car on the throttle and the brakes. Turbos take longer to spin up at low revs, and older turbo cars from NGP packs pull less at part throttle. Cars from NGP packs stand 5 to 24 mm lower, at the height their pack states. |
 | 0.1.72 | Launch control holds the engine at 78% of the rev limit, up from 60%, until one second after you pass 10 km/h. The engines of the Golf, the Volvo and the Lancia 037 lose and regain their pull a little more slowly. Solid brake discs run about 100 °C hotter on a long stage. |
 | 0.1.71 | The steering pulls back to straight about 5% harder. Peak side grip on gravel is about 1% lower. |

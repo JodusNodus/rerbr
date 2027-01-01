@@ -574,7 +574,8 @@ pub struct EvalOutput {
 /// sqrt((theta_x sx)^2 + (theta_y sy)^2); the adhering part of the patch
 /// gives F_a,i = -C_i s_i (1 - psi)^2, along the stiffness-weighted slip, the
 /// sliding part F_s = mu Fz psi^2 (3 - 2 psi) against the sliding velocity
-/// (the direction of (sx, sy)); from psi = 1 the patch slides whole, mu Fz.
+/// (the direction of (sx, sy), on hard ground of the tread's own slip,
+/// [`belt_turn`]); from psi = 1 the patch slides whole, mu Fz.
 /// For pure slip the sum is Pacejka's mu Fz (3 psi - 3 psi^2 + psi^3). The
 /// friction ellipse gives the directional mu along the sliding velocity e,
 /// mu_dir = 1/sqrt((ex/mu_x)^2 + (ey/mu_y)^2) (Svendenius's collinear slide
@@ -634,7 +635,16 @@ pub fn eval_slip(x: &EvalInput, sx: f64, sy: f64, vr: f64, cal: &Calibration) ->
         wet,
         cal,
     );
-    affine_trail(patch(x.fz, x.half_length, cx, cy, mu_x, mu_y, sx, sy), x.half_length)
+    affine_trail(patch_on_belt(x.fz, x.half_length, cx, cy, mu_x, mu_y, sx, sy, belt_turn(cx, cy)), x.half_length)
+}
+
+/// The share of the slip angle a belt takes off the tread at small slip, from the tyre's slip stiffnesses: 1 - Cy/Cx. The
+/// tread itself is as stiff across as along, and the whole ratio of the two is the carcass's, which yields sideways to
+/// the slip and not along it (Pacejka, Tyre and Vehicle Dynamics, 2nd ed., ch. 3.3, the TreadSim program's brush, one
+/// c_p both ways; Svendenius, PhD, Lund 2007, ch. 4.3, c_py = c_px "a realistic assumption"). None where the tyre is
+/// stiffer across (a light load).
+pub fn belt_turn(cx: f64, cy: f64) -> f64 {
+    (1.0 - cy / cx).max(0.0)
 }
 
 /// The aligning moment on a hard surface with the affine trail Hsu & Gerdes take (Y.-H. J. Hsu, PhD Stanford 2009,
@@ -655,26 +665,54 @@ pub fn affine_trail(out: EvalOutput, half_length: f64) -> EvalOutput {
 /// aligning moment and the secant stiffnesses. [`crate::loose`] takes it with its own frictions.
 #[allow(clippy::too_many_arguments)]
 pub fn patch(fz: f64, half_length: f64, cx: f64, cy: f64, mu_x: f64, mu_y: f64, sx: f64, sy: f64) -> EvalOutput {
+    patch_on_belt(fz, half_length, cx, cy, mu_x, mu_y, sx, sy, 0.0)
+}
+
+/// [`patch`] on a belt that the aligning moment turns with the slip angle, which takes the share `turn` of the angle off
+/// the tread at small slip ([`belt_turn`]). The tread slides along its own slip, not along the wheel's, so the sliding
+/// part of a braked or driven tyre points more along the wheel. The moment is the side force, 1 - psi + psi^2/3 of Cy
+/// sy, times the trail, 1 - psi of its first ([`affine_trail`]); taken as (1 - psi)^2 (ours: 0.25 for 0.29 at psi 0.5, and
+/// smooth where the patch lets go), so what is left of sy to the tread is 1 - turn (1 - psi)^2: whole from psi = 1, where the
+/// patch slides along the wheel's slip and carries no moment. The friction is the ellipse's along the sliding. Pure side
+/// slip and pure braking are as without the belt, and a locked wheel too. It rests on published combined runs, side force
+/// kept at a quarter to 0.7 of the braking or driving peak, each tyre predicted from its own pure curves: nine it was chosen on
+/// (`.tir` sets of road, truck and race tyres, the road tyres of SAE 2020-01-0896 and 2006-01-0559 and of Pacejka's Fig. 4.28) miss
+/// by 0.049 rms where the wheel's slip gives 0.059, seven others by 0.098 against 0.111; 12 of the 16 come nearer. That the belt is
+/// the cause is a model: a numerical brush on a belt that turns and bends lies between the two. Left out is the braking force's
+/// own moment on a patch moved sideways, on whose sign the tyres do not agree.
+#[allow(clippy::too_many_arguments)]
+fn patch_on_belt(
+    fz: f64,
+    half_length: f64,
+    cx: f64,
+    cy: f64,
+    mu_x: f64,
+    mu_y: f64,
+    sx: f64,
+    sy: f64,
+    turn: f64,
+) -> EvalOutput {
     let s_abs = (sx * sx + sy * sy).sqrt();
-    // Friction ellipse along the theoretical-slip direction.
-    let mu = if s_abs > 0.0 {
-        let (ex, ey) = (sx / s_abs / mu_x, sy / s_abs / mu_y);
+    // Friction ellipse along a slip of the size `s`.
+    let along = |sx: f64, sy: f64, s: f64| {
+        let (ex, ey) = (sx / s / mu_x, sy / s / mu_y);
         1.0 / (ex * ex + ey * ey).sqrt()
-    } else {
-        mu_y
     };
+    let mu = if s_abs > 0.0 { along(sx, sy, s_abs) } else { mu_y };
     let theta_x = cx / (3.0 * mu * fz);
     let theta_y = cy / (3.0 * mu * fz);
     let (px, py) = (theta_x * sx, theta_y * sy);
     let psi = (px * px + py * py).sqrt();
-    // Adhesion along the stiffness-weighted slip, C_i s_i (1 - psi)^2; sliding along the sliding velocity (the
-    // direction of (sx, sy)), mu Fz psi^2 (3 - 2 psi); both 0 and mu Fz from psi = 1.
+    // Adhesion along the stiffness-weighted slip, C_i s_i (1 - psi)^2; sliding along the tread's own slip (sx, own sy),
+    // mu Fz psi^2 (3 - 2 psi); both 0 and mu Fz from psi = 1.
     let adhesion = if psi < 1.0 { (1.0 - psi) * (1.0 - psi) } else { 0.0 };
-    let sliding = if psi < 1.0 { mu * fz * psi * psi * (3.0 - 2.0 * psi) } else { mu * fz };
-    let per_s = if s_abs > 0.0 { sliding / s_abs } else { 0.0 };
+    let slid = if psi < 1.0 { psi * psi * (3.0 - 2.0 * psi) } else { 1.0 };
+    let own = 1.0 - turn * adhesion;
+    let s_own = (sx * sx + own * sy * own * sy).sqrt();
+    let per_s = if s_own > 0.0 { along(sx, own * sy, s_own) * fz * slid / s_own } else { 0.0 };
     // The secant slip stiffnesses -F_i/s_i: C_i at zero slip.
     let kx = cx * adhesion + per_s;
-    let ky = cy * adhesion + per_s;
+    let ky = cy * adhesion + per_s * own;
     let (fx, fy) = (-kx * sx, -ky * sy);
     // Aligning moment of each part (Svendenius eqs. 4.33-4.35, M'_z only): adhesion mu Fz a theta_y sy (1 - psi)^2
     // (1 - 4 psi), sliding 3 mu Fz a psi^2 (1 - psi)^2 times its lateral share sy/|s|.
@@ -987,6 +1025,28 @@ mod tests {
             let mz = x.half_length / 3.0 * (1.0 - p) * f;
             assert!((-o.fy / f - 1.0).abs() < 1e-12 && o.fx.abs() < 1e-9, "{deg} {o:?} {f}");
             assert!((o.mz - mz).abs() < 1e-9, "{deg} {o:?} {mz}");
+        }
+    }
+
+    /// A belt's turn that reached the pure curves would move every level the catalogue solves from them, and a sliding
+    /// part turned towards the better axis could hold more than the ground does.
+    #[test]
+    fn a_turning_belt_changes_combined_slip_only_and_stays_on_the_ellipse() {
+        let (fz, a, cx, cy, mx, my) = (5000.0, 0.07, 140e3, 80e3, 1.2, 1.35);
+        let turn = belt_turn(cx, cy);
+        for i in 1..60 {
+            let s = f64::from(i) * 0.005;
+            for (sx, sy) in [(s, 0.0), (0.0, -s), (0.02, s), (-0.05, 0.5 * s), (s, 0.1)] {
+                let (rigid, belt) =
+                    (patch(fz, a, cx, cy, mx, my, sx, sy), patch_on_belt(fz, a, cx, cy, mx, my, sx, sy, turn));
+                let moved = (rigid.fx - belt.fx).abs() + (rigid.fy - belt.fy).abs();
+                if sx == 0.0 || sy == 0.0 || rigid.psi >= 1.0 {
+                    assert!(moved < 1e-9, "{sx} {sy}: {moved}");
+                } else {
+                    assert!((belt.fy / belt.fx).abs() < (rigid.fy / rigid.fx).abs(), "{sx} {sy}");
+                }
+                assert!((belt.fx / mx).hypot(belt.fy / my) < fz * (1.0 + 1e-12), "{sx} {sy}: {belt:?}");
+            }
         }
     }
 
