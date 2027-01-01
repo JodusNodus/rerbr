@@ -10,7 +10,7 @@ what data and how to run it.
 | `pad_start.py` | flat-out standing starts per car, surface and physics |
 | `pad_drive.py` | a flat pad driven by hand with the launcher's saved car and settings |
 | `handling.py` | handling manoeuvres on a pad: ramp and step steer, sine dwell, lift, brake and power in a turn, and the slide caught by a driver with a reaction time |
-| `brake_turn.py` | braking in a turn on a pad, and real rally cars doing it |
+| `brake_turn.py` | braking in a turn on a pad |
 | `limit_recovery.py` | past the limit on a circle, then a lift or full throttle: the g kept, the way back |
 | `limit_pace.py` | the autopilot at each car's limits on a stage: the fastest clean run |
 | `corner_limit.py` | lateral g and speed in each corner of a stage against real drives of the same road |
@@ -27,6 +27,7 @@ what data and how to run it.
 | `gt86_calibration.py`, `gt86_trials.py` | what that car's numbers rest on, and trials of one change at a time |
 | `gt86_heat.py`, `gt86_pressure.py` | the same logs' tyre temperatures; the intake's pressure against the pedal and the plate |
 | `revs_replay.py` | two historic race cars' logs the same way: which axle gives, `classic-tarmac`'s level |
+| `rally_replay.py` | real rally drives on the physical car, along the same path at the same speed: the nose's angle into the turn by the pedals, and the wheels' slip |
 | `session.py` | RSS1 session files: read, summarise, strip for published bundles ([verification.md](../notes/verification.md#rsf-sessions)) |
 | `telemetry_udp.py` | NGP's UDP telemetry off the wire: capture, compare with ours, field by field ([ngp.md](../notes/ngp.md#udp-telemetry)) |
 | `ffb_trace.sh`, `.c`, `.py` | the wheel's force feedback at its evdev device: NGP's calls beside ours |

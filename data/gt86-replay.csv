@@ -1,20 +1,38 @@
 score,ours,real,corners
-"yaw error, gentle, %",14.84,,
-"yaw error, medium, %",9.21,,
-"yaw error, near limit, %",14.95,,
-"yaw error, direction change, %",17.13,,
-"yaw error, slide, %",46.77,,
-"yaw error, all but slides, %",15.6,,
-"yaw error, all, %",21.85,,
+"yaw error, gentle, %",14.34,,
+"yaw error, medium, %",8.94,,
+"yaw error, near limit, %",13.85,,
+"yaw error, direction change, %",16.29,,
+"yaw error, slide, %",45.59,,
+"yaw error, all but slides, %",14.64,,
+"yaw error, all, %",20.94,,
 spins,1,,
-speed losses,3,,
-"side force over load, front, 3-5 deg",1.081,1.023,773
-"side force over load, front, 5-7 deg",1.235,1.14,571
-"side force over load, front, 7-9 deg",1.305,1.149,199
-"side force over load, rear, 3-5 deg",1.187,1.054,1048
-"side force over load, rear, 5-7 deg",1.333,1.116,204
-"side force over load, rear, 7-9 deg",1.375,1.158,7
-"side force over load, front, slides",0.952,0.845,30
-"side force error, front, slides, %",32.52,,30
-"side force over load, rear, slides",1.168,0.982,30
-"side force error, rear, slides, %",28.85,,30
+speed losses,0,,
+"let go, gentle, %",8.87,,
+"let go, medium, %",7.22,,
+"let go, near limit, %",9.26,,
+"let go, direction change, %",10.33,,
+"let go, slide, %",21.71,,
+"let go, before the catch, %",14.15,,
+"let go, after the catch, %",23.72,,
+"let go, all, %",10.87,,
+"let go, braking, %",11.45,,
+"let go, coasting, %",8.63,,
+"let go, part pedal, %",10.67,,
+"let go, full pedal, %",11.79,,
+"let go, turned in too far, braking, %",3.38,0.0,
+"let go, turned in too far, coasting, %",-0.64,0.0,
+"let go, turned in too far, part pedal, %",-5.54,0.0,
+"let go, turned in too far, full pedal, %",-4.46,0.0,
+"side force over load, front, 3-5 deg",1.088,1.011,710
+"side force over load, front, 5-7 deg",1.243,1.132,579
+"side force over load, front, 7-9 deg",1.307,1.15,195
+"side force over load, rear, 3-5 deg",1.187,1.067,1012
+"side force over load, rear, 5-7 deg",1.337,1.145,179
+"side force over load, rear, 7-9 deg",1.373,1.162,3
+"side force over load gained on the brakes, front",0.008,-0.058,1740
+"side force over load gained on the brakes, rear",0.191,0.153,1739
+"side force over load, front, slides",0.959,0.84,32
+"side force error, front, slides, %",28.99,,32
+"side force over load, rear, slides",1.183,1.011,32
+"side force error, rear, slides, %",27.61,,32

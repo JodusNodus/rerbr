@@ -1,5 +1,8 @@
 """GT86 replay checks with synthetic inputs. The driving check needs the release replay example."""
+import tempfile
 import unittest
+from pathlib import Path
+from unittest import mock
 
 import numpy as np
 
@@ -67,6 +70,35 @@ class ReplayTest(unittest.TestCase):
         for axle in ("front", "rear"):
             np.testing.assert_allclose(out["push_" + axle][steady], -out["side_" + axle][steady], atol=.03 * force.min())
 
+    def test_a_car_let_go_drives_on_like_itself_and_a_livelier_one_turns_in(self):
+        # The car's own free drive, its wheel turned to and fro, stands for the real one.
+        log = self.log(20, 25, 3, 30)
+        log["steer"] = np.radians(30) * np.clip(1.5 * np.sin(log["t"]), -1, 1)
+        drive, = gt.run([log], {})
+        log |= dict(yaw=drive["yaw_rate"], lat=drive["lat_g"])
+        scores = [gt.let_go_score([log], gt.run(gt.let_go([log]), {"steering_ratio": x}))["all"] for x in (15.1, 14., 16.2)]
+        (own, _), (_, lively), (_, lazy) = scores
+        self.assertLess(own, 1)
+        self.assertGreater(lively, 3)
+        self.assertLess(lazy, -3)
+
+    def test_a_surplus_off_the_brakes_is_not_read_as_gained_on_them(self):
+        # Two corners at 0.4 g, the second braked. Ours has 0.1 of the load too much in both, and the brakes take 0.2 from each car.
+        t = np.arange(0., 20., .02)
+        turning, braked = (t % 10 > 3) & (t % 10 < 8), t > 10
+        real, load = np.where(turning, .4 - .2 * braked, 0.) * 7000, np.full_like(t, 7000.)
+        log = dict(t=t, v=np.full_like(t, 25.), lat=.4 * turning, yaw=.157 * turning, steer=np.zeros_like(t), throttle=np.zeros_like(t),
+                   brake=.5 * (turning & braked), hold=np.zeros((len(t), 2)))
+        out = dict(held=np.ones_like(t), stopped=np.zeros_like(t))
+        for axle in ("front", "rear"):
+            out |= {"side_" + axle: real + 700 * turning, "push_" + axle: -700. * turning, "load_" + axle: load, "drive_" + axle: 0 * t}
+        rows = gt.axle_forces([log], [out])
+        for axle in ("front", "rear"):
+            ours, was, corners = rows["side force over load gained on the brakes, " + axle]
+            self.assertAlmostEqual(ours, -.2, places=2)
+            self.assertAlmostEqual(was, -.2, places=2)
+            self.assertEqual(corners, 1)
+
     def test_sideslip_comes_back_from_the_gps_course(self):
         # The tail out by 6 degrees in a right turn, the GPS ahead of the rear axle and late, the gyro 3 % off.
         t = np.arange(0., 30., .02)
@@ -81,22 +113,33 @@ class ReplayTest(unittest.TestCase):
         s["gps_yaw_rate_dps"][600] = 4500.
         self.assertTrue(np.isnan(gt.on_real_motion(s)["hold"][between, 1]).all())
 
-    def test_a_banked_road_is_not_taken_for_grip(self):
-        # Our own free drive as the real one, on a road leaning 2 degrees into the turn, felt by a box mounted 1 degree askew.
-        log = self.log(9, 29, 3, 60)
-        log["v"] -= np.clip(log["t"] - 3, 0, None)
-        free, = gt.run([log], {})
-        turning, bank = (free["side_front"] + free["side_rear"]) / 1300 / gt.G, np.radians(2.) * np.clip((log["t"] - 3) / 3, 0, 1)
-        side, load = turning - bank, 1 + turning * bank
-        askew = np.radians(1.) + .0297 * side  # the body leans 1.7 degrees per g
-        log |= dict(yaw=free["yaw_rate"], gps_yaw_rate_dps=np.degrees(free["yaw_rate"]),
-                    lat=side * np.cos(askew) + load * np.sin(askew), vert_g=side * np.sin(askew) - load * np.cos(askew))
-        log |= gt.on_real_motion(log) | {"hold": np.c_[free["yaw_rate"], free["beta"]]}
-        rows = gt.axle_forces([log], gt.run([log], {}))
-        for axle in ("front", "rear"):
-            ours, real, corners = rows[f"side force over load, {axle}, 3-5 deg"]
-            self.assertEqual(corners, 1)
-            self.assertAlmostEqual(real, np.tan(np.arctan(ours) - np.radians(2.)), delta=.01)
+    def test_the_ground_leans_and_presses_the_car(self):
+        # Kept straight on a road falling 10 % to the right and rising 5 %, in a dip that weighs a fifth more.
+        log = self.log(12, 20, 3, 0)
+        log |= dict(hold=np.zeros((len(log["t"]), 2)), ground=np.tile((.1, .05, 1.2), (len(log["t"]), 1)))
+        level = log | dict(id="level", ground=np.tile(gt.FLAT, (len(log["t"]), 1)))
+        here, there = gt.run([log, level], {})
+        weight = gt.calibrated({})["mass"] * gt.G
+        gain = lambda x: sum(np.mean((here[f"{x}_{axle}"] - there[f"{x}_{axle}"])[log["t"] > 8]) for axle in ("front", "rear")) / weight
+        self.assertAlmostEqual(gain("push") + gain("side"), -.1, delta=.002)  # the tyres hold it to the left
+        held = np.mean((here["hold_force"] - there["hold_force"])[log["t"] > 8]) / weight
+        self.assertAlmostEqual(gain("drive") + held, .05, delta=.004)  # the pedals are the log's on both roads
+        self.assertAlmostEqual(gain("load"), .2, delta=.004)
+
+    def test_a_road_banked_into_a_right_turn_pulls_to_the_right(self):
+        # A clockwise circle of 100 m, its left edge 5 % up and the way round 2 % up, driven 3 m outside its line.
+        around = np.arange(0, 2 * np.pi, .01)
+        metre = 1 / 111_320 / np.array([1, np.cos(np.radians(35))])
+        at = lambda r: np.array([35, 139]) + r * np.c_[np.sin(around), -np.cos(around)] * metre
+        surface = np.tile([.01, .02, 0, .05, 7, 7, 0, 0], (len(around), 1))
+        gps = np.zeros((len(around), 3, 2))
+        gps[:, :2, 0], gps[:, :2, 1] = at(100), at(101) - at(100)
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(gt, "SURVEY", Path(folder)):
+            np.savez(Path(folder) / "fuji_gp.npz", surface=surface, gps=gps, ds=1., scale=1.)
+            ground = gt.on_the_ground("fuji", np.full(len(around), 30.), *at(103).T)[20:-20]
+        np.testing.assert_allclose(ground[:, 0], .05, atol=.001)
+        np.testing.assert_allclose(ground[:, 1], .02 / 1.03, atol=.001)
+        np.testing.assert_allclose(ground[:, 2], 1 + 900 * .01 * .05 / gt.G, atol=.003)
 
     def test_slow_circles_recover_steering_despite_different_rolling_radii(self):
         # The front wheels trace concentric circles around a point on the rear axle line.

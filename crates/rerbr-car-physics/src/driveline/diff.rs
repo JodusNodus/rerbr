@@ -4,8 +4,10 @@
 //! A plate differential holds the larger of its preload and its ramps' share of the input torque, not their sum
 //! (`gadola-chindamo-lenzo-2021-revisiting-mechanical-lsd`, eqs. 36-38, figs. 14-15). The core states the preload as the
 //! torque that passes between the outputs and the ramps' share as the difference it holds between them, so the share
-//! counts by half. A helical one is the same without preload. A touring car's plate differential measures 350 N m and
-//! 0.55 of the input (`rouelle-kloppenborg-2010-optimumg-differential-behavior`).
+//! counts by half. That is a cone spring, which the ramps push against; a coil spring pushes with them, and that unit holds
+//! the sum (both are sold, `cusco-lsd-guide`, "Initial Torque"). We have the first alone. The one envelope measured on a car
+//! follows the sum: 350 N m and 0.55 of the input, both as differences of the two wheels' torques
+//! (`rouelle-kloppenborg-2010-optimumg-differential-behavior`, fig. 6). A helical one is the same without preload.
 
 use crate::defaults;
 use rbr_car_spec::parts::{Diff as SpecDiff, DiffKind};

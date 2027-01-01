@@ -181,20 +181,14 @@ surface, temperature and speed make a comparison much more useful.
 
 ## Recent changes
 
-### Physical 0.1.73
+### Physical 0.1.74
 
-- Cars roll less freely. The gearbox, the axles and the brake pads now drag when no power goes through them. Out of gear
-  you lose 0.5 to 0.7 km/h more in the first five seconds from 100 km/h, and 0 to 100 km/h takes up to 0.06 seconds
-  longer.
-- An engine mounted lengthwise leans the car on the throttle and the brakes, which shows most in a jump. The Sierra and the
-  Alpine get theirs with their next update.
-- Turbos take longer to spin up at low revs: about a quarter longer in Group A cars, a twentieth in Rally2 cars.
-- Older turbo cars from NGP packs pull less at part throttle, some by a third.
-- Cars from NGP packs stand at the ride height their pack states. That is 7 to 24 mm lower on gravel and 5 to 11 mm lower
-  on tarmac. A setup you saved with its own ride height keeps it.
+- A tyre that already works hard takes up a change sooner, as real ones do. Mid-corner the car answers the wheel a little
+  quicker, and most cars turn in slightly less when you brake or lift in a turn on tarmac.
 
 | Earlier version | What changed for the driver |
 | --- | --- |
+| 0.1.73 | Cars roll less freely: 0.5 to 0.7 km/h more is lost in the first five seconds out of gear from 100 km/h. A lengthwise engine leans the car on the throttle and the brakes. Turbos take longer to spin up at low revs, and older turbo cars from NGP packs pull less at part throttle. Cars from NGP packs stand 5 to 24 mm lower, at the height their pack states. |
 | 0.1.72 | Launch control holds the engine at 78% of the rev limit, up from 60%, until one second after you pass 10 km/h. The engines of the Golf, the Volvo and the Lancia 037 lose and regain their pull a little more slowly. Solid brake discs run about 100 °C hotter on a long stage. |
 | 0.1.71 | The steering pulls back to straight about 5% harder. Peak side grip on gravel is about 1% lower. |
 | 0.1.70 | Turbo cars wait about a tenth longer for full boost once it is gone. At part throttle the Rally2, R5 and later World Rally Cars pull a little less. |

@@ -3,23 +3,38 @@
 The logs (`--logs`, by default the reference library's `m3rlin45-gt86-track-logs-2025-26`, MIT licence, from
 https://github.com/m3rlin45/motorsports_data_notebook) are 125 sessions of one road car on Japanese circuits. Scored are 41
 dry ones: 14 days from 2025-06 to 2026-01, 4,128 turns, one engine. The car ran track tyres (Yokohama A052 and A050,
-Bridgestone RE-71RS, NS-4A, some unnamed), ours runs the catalogue's `rally-tarmac-dry` in 255/40 R17 on a flat plane. So the
+Bridgestone RE-71RS, NS-4A, some unnamed), ours runs the catalogue's `rally-tarmac-dry` in 255/40 R17. So the
 logs judge how force builds and falls and one axle against the other, which share a tyre. They say nothing of a rally tyre's
 grip level, its best temperature or loose ground.
 
-The free drive: steering, pedals and gears drive `examples/replay.rs`, the pedals hold the logged speed, and the car's yaw
-rate is scored against the gyro in the turns, 100 sqrt(sum of squared error / sum of squared yaw), as the logs' own project
-scores its models. Nobody catches a car that drives freely, so this score favours a rear that grips too well: in one trial 5 %
-less rear side grip took it from 4 spins to 367. It does not see the grip level either: `grip` 0.9 to 1.1 leaves the error outside
-slides between 15.3 and 17.4 %, and no guess of the physics at either end of its range moves it by 0.15.
+The free drive: steering, pedals and gears drive `examples/replay.rs`, which trims the pedals to the logged speed, and the car's
+yaw rate is scored against the gyro in the turns, 100 sqrt(sum of squared error / sum of squared yaw), as the logs' own
+project scores its models. Nobody catches a car that drives freely, so this score favours a rear that grips too well: in one trial 5 %
+less rear side grip took it from 4 spins to 367. It does not see the grip level either: `grip` 0.95 to 1.1 leaves the error outside
+slides between 14.7 and 14.9 % (16.0 at 0.9), and on a flat plane no guess of the physics at either end of its range moves it by 0.15.
 
-The held drive (`--check`, both kept in data/gt86-replay.csv): the car is kept on the real yaw rate and sideslip by side
+All drives stand on the circuit's surveyed slopes (`on_the_ground`). Near the limit on the held-out days our car turned 6.7 % less
+than the real one on a flat plane and turns 3.3 % less on these. They take 0.9 off the plane's 15.6 % outside slides. The same
+slopes at wrong places of the lap move it by -0.1 to +0.3 (ten such roads). One gentle turn on 2026-01-05 begins in a slide of our
+own: with it that class stands anywhere from 13.5 to 27.6 %, without it at 15.0.
+
+Let go (`--check` and the report): the car is held on the real yaw rate alone, let go and scored over the next second (`let_go`,
+`let_go_score`), so neither a slide of its own nor the driver's answer to the real one lasts. Artificial logs say what it can tell:
+our own car with four known faults at once, driven round the logged speeds by a driver who corrects it, over a road whose unknown
+unevenness is a guess. In six such worlds, the faults mended one by one in every order, this score falls in 24 to 32 of 32 steps
+and the free drive's in 14 to 28. It reads the rear grip, the front brake share, the steering ratio and the form of a tyre's law.
+Never choose the grip level or the yaw inertia by it: it leans to less grip, and with jolts as large as the real side g's at 2 to 4 Hz
+a car too slow in yaw by a third beats the true one. A car exactly right then scores 6.5 to 8 %, and turns in too far by 1.4 %
+at most under any pedal; ours against the real one scores 11. A change is judged first by the part it acts on, a brake by
+`braking`: over all turns another fault can stand in for it.
+
+The held drive (`--check`, all three kept in data/gt86-replay.csv): the car is kept on the real yaw rate and sideslip by side
 forces at its axles, and what they have to be is our error in axle force (`axle_forces`). It judges the rear and the slides.
-Our own drive put in as the real one comes back within 0.01, and 5 to 10 % less grip of ours moves the real rows by 0.006 at
-most. `calibrated` says what the car's numbers rest on.
+Our own drive put in as the real one comes back within 0.01, and 5 to 10 % more or less grip of ours moves the real rows with
+over 100 corners by 0.009 at most. `calibrated` says what the car's numbers rest on.
 
     cargo build --release -p rerbr-car-physics --example replay
-    ./dev gt86                                              # --check: both drives beside the scores kept in data/gt86-replay.csv
+    ./dev gt86                                              # --check: all drives beside the scores kept in data/gt86-replay.csv
     python3 harness/gt86_replay.py                          # calibrated GT86, needs harness/requirements.txt
     scripts/heavy.sh python3 harness/gt86_replay.py --compare  # compare with the earlier bushing trial on held-out days
     python3 harness/gt86_replay.py --set grip=0.9 --set mass=1400
@@ -41,6 +56,12 @@ import numpy as np
 ROOT = Path(__file__).resolve().parent.parent
 REPLAY = ROOT / "target/release/examples/replay"
 LOGS = Path.home() / "rerbr-dev/references/datasets/m3rlin45-gt86-track-logs-2025-26"
+# The circuits' slopes, made by the logs' project from public laser and elevation data (its notes beside the survey at commit
+# c9cc011; VIRTUAL SHIZUOKA 2019, Shizuoka Prefecture, CC BY 4.0, and GSI's elevation tiles). No slope in them is from a lap: laps
+# only led the search for the edges at Sodegaura, Motegi and Tsukuba.
+SURVEY = Path(os.environ.get("GT86_SURVEY", LOGS / "data/lapsim/survey"))
+LAYOUTS = {"sodegaura": "sodegaura", "fuji": "fuji_gp", "motegi": "motegi_full", "tsukuba-2000": "tsukuba_2000"}
+FLAT = (0., 0., 1.)  # down to the right of the path, up along it, the weight on the ground over the car's own
 SCORES = ROOT / "data/gt86-replay.csv"
 G = 9.80665
 
@@ -67,7 +88,14 @@ VALUES = {
     "toe_rear": (0.10, 0.0, 0.25),  # deg a wheel, in. G
     "rear_rod_dz": (0., -.00412, .00412),  # m, sensitivity of toe in bump to the rear track rod height
     "steering_ratio": (13.1, 12.8, 15.6),  # S overall 13.1 (Toyota UK 2020 pack). Effective ratio below.
-    "lock_power": (0.30, 0.0, 0.6),  # G: the road car's Torsen or a plate type; the log says a limited slip
+    # G: the logs' notes call it a limited slip, of no stated make. D on the development days, held on the real motion, from the
+    # rear wheels' speed difference in steady turns: what the two wheels' drive may differ by is all of it on power and 0 to 0.3
+    # of it coasting, over a preload of 20 to 35 N m. That is a plate differential with ramps for drive alone (Cusco sells 55/0
+    # and 45/0 degrees and 29 to 147 N m, `cusco-lsd-guide`); a helical one's share, 0.6 at most (`jtekt-torsen-faq`), fits worse.
+    # Full throttle says nothing: the axle is then locked with 0.3 already.
+    "preload": (35., 20., 50.),
+    "lock_power": (1.0, 0.6, 1.0),
+    "lock_coast": (0.15, 0.0, 0.3),
     "damping": (0.6, 0.35, 0.9),  # of critical, G
     "grip": (1.0, 0.9, 1.1),  # G: tyre and road together, over the catalogue's rally-tarmac-dry on the checks' flat plane
     "toe_stiffness": (0., 20e3, 60e3),  # N m/rad, zero omits the hub yaw mode
@@ -88,8 +116,10 @@ FIXED = {
     "unsprung": (42.0, 40.0),  # kg a corner, G
     "roll_pitch_inertia": (475.0, 1980.0),  # D, Allen 2003
     "steering_lock": 7.8,  # rad of steering wheel
-    # Cd S, area G. Historical lift estimate from damper travel against speed alone.
-    "aero": {"drag_coefficient": 0.27, "frontal_area": 1.97, "downforce": {"front": -190.0, "rear": 0.0, "reference_speed": 27.78}},
+    # Area G. Cd from the v2 term of EPA's coast-down of the manual BRZ (`epa-2013-2014-test-car-list-road-load`: 0.0160 and 0.0167
+    # lbf/mph2, Cd A 0.61-0.62 m2); Toyota's sheet says 0.27 for the body in the tunnel. Full throttle on the logs' straights, gear against
+    # gear, reads 0.55 and 0.62 m2, each to 0.05. Historical lift estimate from damper travel against speed alone.
+    "aero": {"drag_coefficient": 0.31, "frontal_area": 1.97, "downforce": {"front": -190.0, "rear": 0.0, "reference_speed": 27.78}},
     "torque": TORQUE, "engine": {"idle_rpm": 800.0, "rev_limit_rpm": 7450.0, "inertia": 0.15, "displacement": 0.001998},
     # Ratios S; the 4.3 final drive is stated by the logs' project.
     "gears": {"gear_ratios": [3.626, 2.188, 1.541, 1.213, 1.0, 0.767], "reverse_ratio": 3.437, "final_drive": 4.3},
@@ -217,8 +247,8 @@ def car(p, *, bushings=False):
             "x": {"name": "engine speed", "unit": "rpm"}, "y": {"name": "torque", "unit": "N m"}, "points": p["torque"]}},
         "driveline": p["gears"] | {
             "layout": "rwd", "efficiency": 0.88, "gearbox_kind": "h_pattern", "gear_engagement": "synchro",
-            "diffs": {"rear": {"kind": "torque_biasing", "preload_torque": 40.0, "lock_power": p["lock_power"],
-                               "lock_coast": p["lock_power"] / 2}}},
+            "diffs": {"rear": {"kind": "torque_biasing", "preload_torque": p["preload"], "lock_power": p["lock_power"],
+                               "lock_coast": p["lock_coast"]}}},
         "brakes": p["brakes"] | {"wheels": [{}, {}, {}, {}], "max_pressure": [None, None]},
         "steering": {"steering_wheel_lock_rad": p["steering_lock"], "ratio": p["steering_ratio"],
                      "rack_travel_per_turn": 2 * math.pi * f["arm"] / p["steering_ratio"],
@@ -259,13 +289,18 @@ def calibrated(changes):
         # D gt86_calibration.py from the Fuji pots, 33 and 63 N of lift, under the wheel rates and drag height assumed above.
         "aero": FIXED["aero"] | {"downforce": {"front": -35., "rear": -65., "reference_speed": 27.78}},
         "engine": FIXED["engine"] | {"inlet_area": math.pi * .0325**2},  # S nominal 65 mm, gt86_pressure.py
-        # G effective split in hard braking including rear pressure relief: near 1.15 g the front carries about 72 % of the
-        # weight, the engine brakes the rear, and Toyota's electronic distribution varies the split.
-        "brakes": FIXED["brakes"] | {"front_share": .76},
+        # D 6900 N m at 100 bar from the wheel speeds. What the pedals miss of the log's braking is least at 6200 to 6800.
+        # The share is G and off: the wheel speeds say 0.60 to 0.65 up to 50 bar and a rear let off at 4.5 to 5 % of slip above.
+        # With that (`rear_slip=0.045` of the replay) our yaw error under braking grows by 3 to 5 points, which 0.76 hides.
+        "brakes": FIXED["brakes"] | {"total_torque": 6900.0, "front_share": .76},
         # G 255/40 R17 at 2 bar, from similar tyres: a narrower 225/45 R17 has 204 kN/m (doi.org/10.3390/electronics10111359,
-        # equation 5).
+        # equation 5). The pots and the roll gyro of the Fuji session together give 190-220 kN/m, and with it 0.60-0.62 of the load
+        # transfer on the front axle for this car's 0.64.
         "tyre_rate": 230e3,
         "cg_height": .43, "yaw_inertia": 2300.,  # G lowered track car, within the regression uncertainty
+        # D from 11 mm/g of dive at the Fuji pots, the front having no anti-dive: -3.5 % in the maker's CAD as read by FDF Raceshop,
+        # fdfraceshop.com/blogs/news/brz-gr86-track-and-drift-suspension-guide.
+        "spring_front": 97e3,
         # G effective torsional stiffness at each front hub. A separate input loss replaces it. It brings the gentle and medium
         # turns' error down from a rigid front's 27.1 and 11.1 % to 15.0 and 9.2 % and stands for no single rubber's rate.
         "toe_stiffness": 0. if changes.get("compliance") else 30e3,
@@ -314,15 +349,14 @@ def sessions(logs, first, last, grip, *, extra=()):
         "select session_id, tire_compound_fl, track_condition from read_parquet(?)",
         [str(logs / "data/tire_dataset/notes_matches.parquet")]).fetchall()
     tyre, wet = {n[0]: n[1] for n in notes}, {n[0] for n in notes if n[2] in ("wet", "damp", "snow")}
-    laps = full_laps(logs)
     files = [f for f in sorted(logs.glob("data/tire_dataset/timeseries/*/*_Inferno-86_*.parquet"))
              if first <= f.stem[:10] <= last and f.stem not in wet and f.stem[:10] != "2025-11-01"]
     with ThreadPoolExecutor(8) as pool:
-        read = pool.map(lambda f: load(f, laps.get(f.stem, []), tyre.get(f.stem) or "?", extra), files)
+        read = pool.map(lambda f: load(f, tyre.get(f.stem) or "?", extra), files)
     return [s for s in read if s and np.percentile(np.abs(s["lat"][s["v"] > 12]), 99) > grip]
 
 
-def load(path, laps, tyre, extra=()):
+def load(path, tyre, extra=()):
     """A log on one 50 Hz clock: SI, to the right."""
     import duckdb
 
@@ -339,23 +373,59 @@ def load(path, laps, tyre, extra=()):
         return a[:, 0], mean_over(a[:, 1], n)
 
     raw = {k: channel(k, w) for k, w in (("speed_ms", 0), ("steer_deg", 0), ("throttle_pct", 0), ("brake_bar", 0),
-                                         ("gear", 0), ("lat_g", 0.1), ("yaw_rate_dps", 0.1))}
-    raw.update({name: channel(name) for name in extra})
+                                         ("gear", 0), ("lat_g", 0.1), ("yaw_rate_dps", 0.1), ("gps_yaw_rate_dps", 0))}
+    raw.update({name: channel(name) for name in ("gps_lat", "gps_lon", *extra)})
     if any(v is None for v in raw.values()):
         return None
     t = np.arange(raw["speed_ms"][0][0], raw["speed_ms"][0][-1], 0.02)
     on = {k: np.interp(t, *v) for k, v in raw.items()}
     gear = raw["gear"][1][np.clip(np.searchsorted(raw["gear"][0], t, "right") - 1, 0, None)]
     s = {"id": path.stem, "tyre": tyre, "t": t, "v": on["speed_ms"], "lat": on["lat_g"], "gear": gear,
-         "throttle": np.clip(on["throttle_pct"] / 100, 0, 1), "brake": np.clip(on["brake_bar"] / 100, 0, 1)}
+         "throttle": np.clip(on["throttle_pct"] / 100, 0, 1), "brake": np.clip(on["brake_bar"] / 100, 0, 1),
+         "gps_yaw_rate_dps": on["gps_yaw_rate_dps"]}
     s.update({name: on[name] for name in extra})
-    # A lap turns the car once round: the gyro's scale, whatever the road's banking does to the accelerometer.
-    turned = [np.trapezoid(on["yaw_rate_dps"][m], t[m]) / 360 for a, b in laps if (m := (t >= a) & (t < b)).sum() > 500]
-    s["turned"] = [abs(x) for x in turned if 0.8 < abs(x) < 1.15]
+    s["ground"] = on_the_ground(path.stem.split("_")[3], on["speed_ms"], on["gps_lat"], on["gps_lon"])
     s["gyro"] = np.radians(on["yaw_rate_dps"])
     straight = (s["v"] > 12) & (np.abs(s["lat"]) < 0.05)
     s["steer"] = np.radians(on["steer_deg"] - np.median(on["steer_deg"][straight])) if straight.sum() > 200 else None
     return s if s["steer"] is not None else None
+
+
+def on_the_ground(track, v, lat, lon):
+    """The circuit under each GPS fix of a log, as the replay takes it (`FLAT`'s three): the survey's side slope and grade turned to
+    the path, and the weight with what crests, dips and a banked turn add at the speed. Off the circuit it is flat.
+
+    On 24 cross-sections Tsukuba's operator prints (tsukuba-circuit.jp/guide/img/course-spec_2000.pdf) up to 9.7 %, the survey's side
+    slope is within 0.5 points in the middle and 2.5 at most. The logs' accelerometers, which it does not know, read 1.02 (Sodegaura),
+    1.09 (Fuji), 1.05 (Motegi) and 1.18 times it in the turns (Tsukuba, whose 5 m grid blunts the hairpins)."""
+    from scipy.spatial import cKDTree
+
+    ground = np.tile(FLAT, (len(v), 1))
+    if track not in LAYOUTS:
+        return ground
+    path = SURVEY / f"{LAYOUTS[track]}.npz"
+    if not path.exists():
+        raise SystemExit(f"no survey of the road: put {path.name} of github.com/m3rlin45/motorsports_data_notebook, "
+                         f"data/lapsim/survey, into {path.parent}")
+    with np.load(path, allow_pickle=False) as z:
+        (curvature, grade, sag, side, _, _, _, twist), gps, ds = z["surface"].T, z["gps"], float(z["ds"])
+    metres = 111_320 * np.array([1, np.cos(np.radians(gps[0, 0, 0]))])
+    line, fix = (gps[:, :2, 0] - gps[0, :2, 0]) * metres, (np.c_[lat, lon] - gps[0, :2, 0]) * metres
+    unit = lambda x: x / np.maximum(np.hypot(*x.T), 1e-9)[:, None]
+    ahead = unit(np.roll(line, -1, 0) - np.roll(line, 1, 0))
+    way = unit(np.c_[[mean_over(x, 11) for x in np.gradient(fix, axis=0).T]].T)
+    i = cKDTree(np.c_[line, 30 * ahead]).query(np.c_[fix, 30 * way])[1]  # a radian of heading counts as 30 m: a hairpin's two legs
+    for _ in range(5):  # along the line until the fix is square to it
+        i = (i + np.rint(np.clip(((fix - line[i]) * ahead[i]).sum(1) / ds, -5, 5)).astype(int)) % len(line)
+    off = fix - line[i]
+    left = ahead[i, 0] * -off[:, 1] + ahead[i, 1] * off[:, 0]  # north and east, so this is m to the left
+    # The path's turn to the left of the line.
+    across = np.arctan2(ahead[i, 1] * way[:, 0] - ahead[i, 0] * way[:, 1], (ahead[i] * way).sum(1))
+    rise = (grade[i] + twist[i] * left) / (1 + curvature[i] * left)
+    down, up = side[i] * np.cos(across) - rise * np.sin(across), rise * np.cos(across) + side[i] * np.sin(across)
+    on = (np.abs(left) < 15) & (np.abs((off * ahead[i]).sum(1)) < 2 * ds) & (np.abs(across) < .6)
+    ground[on] = np.c_[down, up, 1 / np.sqrt(1 + down**2 + up**2) + v**2 * (sag[i] + curvature[i] * down) / G][on]
+    return ground
 
 
 def countersteering(s):
@@ -391,12 +461,14 @@ OUT = ("v", "yaw_rate", "lat_g", "beta", "roll_front", "roll_rear", "stopped")
 OUT += tuple(f"{layer}_{wheel}" for wheel in WHEELS for layer in ("skin", "tread", "carcass"))
 OUT += tuple(f"kpa_{wheel}" for wheel in WHEELS)
 OUT += tuple(f"{x}_{axle}" for x in ("push", "side", "load", "drive") for axle in ("front", "rear")) + ("held",)
+OUT += tuple(f"rim_{wheel}" for wheel in WHEELS) + ("hold_force",)
 
 
 def replay(s, spec, folder, **options):
     log, out = Path(folder) / f"{s['id']}.in", Path(folder) / f"{s['id']}.out"
     real = s.get("hold", np.full((len(s["t"]), 2), np.nan))  # nothing to hold the car on
-    np.c_[s["t"], s["v"], s["steer"], s["throttle"], s["brake"], s["gear"], real].astype("<f4").tofile(log)
+    ground = s.get("ground", np.tile(FLAT, (len(s["t"]), 1)))
+    np.c_[s["t"], s["v"], s["steer"], s["throttle"], s["brake"], s["gear"], real, ground].astype("<f4").tofile(log)
     subprocess.run([REPLAY, spec, log, out, *(f"{k}={x}" for k, x in options.items())], check=True)
     return dict(zip(OUT, np.fromfile(out, "<f4").reshape(len(s["t"]), len(OUT)).T.astype(float), strict=True))
 
@@ -471,14 +543,22 @@ def shift_requests(gear, dt):
     return request
 
 
+# s, the car's pull behind its pedal (the throttle body, the engine, the driveline), which our engine does not have: half of the
+# change in longitudinal g comes 0.18-0.22 s after half of the pedal's. What our pull misses of the log's says the same: it is least
+# with the pull 0.15 s late after a lift and 0.25 s after the pedal goes down. The brakes' pressure is measured and has none.
+PULL_LAG = .2
+
+
 def track_drive(logs, params, *, bushings=False, **options):
-    """Match shift requests to the logger and tighten the speed hold. The steering samples stay untouched."""
-    inputs = [s | {"gear": shift_requests(s["gear"], s["t"][1] - s["t"][0])} for s in logs]
+    """Match shift requests and the throttle to what the car did with them, and tighten the speed hold. The steering samples stay
+    untouched."""
+    inputs = [s | {"gear": shift_requests(s["gear"], s["t"][1] - s["t"][0]),
+                   "throttle": np.interp(s["t"] - PULL_LAG, s["t"], s["throttle"])} for s in logs]
     return drive(inputs, params, bushings=bushings, kp=.8, ki=.25, **options)
 
 
-def run(logs, changes):
-    return track_drive(logs, calibrated(changes))
+def run(logs, changes, **options):
+    return track_drive(logs, calibrated(changes), **options)
 
 
 def drive(logs, p, *, bushings=False, **options):
@@ -502,13 +582,7 @@ def on_real_motion(s):
     course less the gyro's heading, less what the turning adds at the antenna. Both straights a corner lies between set it
     to zero; it is unknown (NaN) where they are 25 s apart, the GPS lost its course, or the two disagree by 6 % of the turn.
     The id is its own: a session's free and held drive share a folder. On the Revs cars, whose sideslip was measured
-    (revs_replay.py), this reading is within 0.5 and 0.7 deg 90 % of the time, up to 7 deg.
-
-    `grip` is what the real tyres gave, as an angle: the direction of the force the accelerometer feels is their side force over
-    their load on any road, banked or over a crest, once the body's lean is off. The box's own tilt drifts, so each log's
-    straights set it to zero. These circuits lean into their turns by 1.5 deg in the middle (10/90 %: -0.3 to 4.0), which on a
-    flat plane reads as 0.05-0.07 too much side force. Between passes of the same place at different speeds the reading grows
-    by 1.030 of the path's side acceleration, as the lean alone gives."""
+    (revs_replay.py), this reading is within 0.5 and 0.7 deg 90 % of the time, up to 7 deg."""
     t, yaw, v, course = s["t"], s["yaw"], s["v"], s["gps_yaw_rate_dps"]
     lost = np.abs(course) >= 75  # a lost fix reads up to thousands
     course = np.radians(np.interp(t + COURSE_LAG, t[~lost], course[~lost]))
@@ -526,41 +600,58 @@ def on_real_motion(s):
         if abs(left) <= most:
             slip[a:b] = way - heading - left * part
     slip = mean_over(slip - np.arctan(ANTENNA * yaw / np.maximum(v, 5)), 7)
-    p, lat = calibrated({}), mean_over(s["lat"], 5)
-    lean = math.radians(p["roll_front"]) + 2 * roll_stiffness(p)[1] * p["mass"] * G * p["cg_height"] / (p["tyre_rate"] * p["track"][0] ** 2)
-    felt = np.arctan2(lat, -mean_over(s["vert_g"], 5)) - lean * lat
-    return s | {"id": s["id"] + "-held", "hold": np.c_[mean_over(yaw, 5), slip], "grip": felt - np.median(felt[straight])}
+    hold = np.c_[mean_over(yaw, 5), slip]
+    hold[np.isnan(slip)] = np.nan
+    return s | {"id": s["id"] + "-held", "hold": hold}
+
+
+STRETCH = 50  # samples: our car is held for 1 s and then let go for 1 s
+
+
+def let_go(logs):
+    """The logs with our car held on the real yaw rate alone for a `STRETCH` and let go for the next, over and over; then the logs once
+    more, let go where the first hold, so that the two together score every moment once. Held so, the car takes the sideslip its own
+    tyres need to go round, and a right car has nothing to settle when it is let go. Put on the real sideslip too it would start half
+    a degree off, the reading's error, which weighs more than the faults looked for."""
+    def phase(s, first):
+        held = (np.arange(len(s["t"])) // STRETCH + first) % 2 == 0
+        yaw = np.where(held, mean_over(s["yaw"], 5), np.nan)
+        return s | {"id": f"{s['id']}-let-go-{first}", "hold": np.c_[yaw, np.full(len(yaw), np.nan)]}
+    return [phase(s, first) for first in (0, 1) for s in logs]
 
 
 SLIPS = ((3, 5), (5, 7), (7, 9))  # deg; the real axles level off in the last
+SIDEWAYS = ((.3, .5), (.5, .7), (.7, .9), (.9, 1.3))  # g
 
 
 def axle_forces(logs, out):
     """The held car's side force over load at each axle, (ours, the real car's, how many corners or slides it rests on). The
-    real one is ours with the holding force, the car's motion being the real one, less the road's slope: the held car stands on
-    a flat plane, so what its axles together have over the real `grip` is not the tyres' but the road's.
+    real one is ours with the holding force, the car's motion and the road under it being the real ones.
 
     Steady and coasting: the brakes off, both axles' drive under 0.12 of their load, the slip changing by less than 3 deg/s, for
     0.1 s of the corner or more. A figure is the median over the corners of each one's own median, so a long corner counts once.
+    Gained on the brakes: with over 30 bar less without any, at the same side acceleration, the throttle shut. Side acceleration
+    is measured; picking braked samples by slip angle instead picks the errors of that reading where ours comes out too strong.
     In the slides every sample within 0.25 s of countersteering counts, the rest of those turns being ordinary driving, and the
     error is against the real force as the yaw error's is."""
     p, corners = calibrated({}), {(axle, band): [] for axle in ("front", "rear") for band in SLIPS}
     slides = {"front": [], "rear": []}
+    pedal = {(axle, band): ([], []) for axle in slides for band in SIDEWAYS}  # off the brakes, on them
     for s, o in zip(logs, out, strict=True):
         yaw, slip = s["hold"].T
         turn = np.sign(mean_over(s["lat"], 25))
         steer = s["steer"] / p["steering_ratio"] - p["wheelbase"] * yaw / np.maximum(s["v"], 5)
         at_axle = {axle: [mean_over(o[f"{x}_{axle}"], 5) for x in ("push", "side", "load", "drive")] for axle in slides}
-        slope = np.arctan(sum(push + side for push, side, *_ in at_axle.values()) / (p["mass"] * G)) - s["grip"]
         known = (o["held"] > .6) & (o["stopped"] == 0) & (s["v"] > 13)
         steady = (np.abs(np.gradient(yaw, .02)) < .6) & (s["brake"] < .02)
         for _, _, load, drive in at_axle.values():
             steady &= np.abs(drive) < .12 * load
         catching = mean_over(countersteering(s), 25) > 0
+        sideways, lifted = np.abs(mean_over(s["lat"], 9)), known & ~catching & (s["throttle"] < .2)
         for axle, angle in (("front", np.degrees(steer - slip) * turn), ("rear", -np.degrees(slip) * turn)):
             push, ours, load, _ = at_axle[axle]
             tyre = known & (np.abs(push) < load)  # a larger push is a jump in the log
-            real = load * np.tan(np.arctan2(ours + push, load) - slope)
+            real = ours + push
             force, still = np.array([ours, real]) * turn, np.abs(np.gradient(angle, .02)) < 3
             for a, b in spans(np.abs(mean_over(s["lat"], 5)) > .3):
                 coasting = a + np.flatnonzero((tyre & steady & still)[a:b])
@@ -568,12 +659,23 @@ def axle_forces(logs, out):
                     at = coasting[(angle[coasting] >= low) & (angle[coasting] < high)]
                     if len(at) >= 5:
                         corners[axle, (low, high)].append(np.median(force[:, at] / load[at], axis=1))
+                for low, high in SIDEWAYS:
+                    alike = (tyre & lifted & (sideways >= low) & (sideways < high))[a:b]
+                    for found, brake in zip(pedal[axle, (low, high)], (s["brake"] < .01, s["brake"] > .3)):
+                        at = a + np.flatnonzero(alike & brake[a:b])
+                        if len(at) >= 5:
+                            found.append(np.median(force[:, at] / load[at], axis=1))
             for w, kind in turns(s):
                 at = w.start + np.flatnonzero((tyre & catching)[w])
                 if kind == "slide" and len(at):
                     slides[axle].append((*force[:, at].sum(1), load[at].sum(), np.sum((real - ours)[at] ** 2), np.sum(real[at] ** 2)))
     rows = {f"side force over load, {axle}, {low}-{high} deg": (*np.median(x, axis=0).round(3), len(x))
             for (axle, (low, high)), x in corners.items() if x}
+    for axle in slides:
+        bands = [(np.median(on, axis=0) - np.median(off, axis=0), len(on)) for off, on in (pedal[axle, b] for b in SIDEWAYS) if off and on]
+        if bands:
+            gained, count = zip(*bands)
+            rows[f"side force over load gained on the brakes, {axle}"] = (*np.average(gained, axis=0, weights=count).round(3), sum(count))
     for axle, x in slides.items():
         if not x:
             continue
@@ -581,6 +683,41 @@ def axle_forces(logs, out):
         rows[f"side force over load, {axle}, slides"] = (round(ours / load, 3), round(real / load, 3), len(x))
         rows[f"side force error, {axle}, slides, %"] = (round(100 * math.sqrt(error / total), 2), "", len(x))
     return rows
+
+
+PEDALS = ("braking", "coasting", "part pedal", "full pedal")
+
+
+def driving(s):
+    """The samples of the turns by kind of turn, by pedal, and before and after the driver first catches the car in one. Only the log
+    decides, so every car is scored on the same ones."""
+    parts = {name: np.zeros(len(s["t"]), bool) for name in (*KINDS, "before the catch", "after the catch", "all")}
+    catching = countersteering(s)
+    for w, kind in turns(s):
+        parts[kind][w] = parts["all"][w] = True
+        if catching[w].any():
+            first = w.start + np.argmax(catching[w])
+            parts["before the catch"][w.start:first] = parts["after the catch"][first:w.stop] = True
+    brake, coast, full = s["brake"] >= .03, s["throttle"] < .05, s["throttle"] >= .8
+    pedals = brake, ~brake & coast, ~(brake | coast | full), ~brake & full
+    return parts | {name: parts["all"] & pedal for name, pedal in zip(PEDALS, pedals)}
+
+
+def let_go_score(logs, out):
+    """What our car's yaw rate is off within the second after it is let go (`out`, the drives of `let_go(logs)`), in % of the real one,
+    by `driving`'s parts: (the error's mean size, how much of it turns the car in too far). Sizes and not squares, which a few slides
+    would settle. Nothing is scored where the log went under 12 m/s in the second before."""
+    sums = {}
+    for s, first, second in zip(logs, out[:len(logs)], out[len(logs):], strict=True):
+        stretch = np.arange(len(s["t"])) // STRETCH
+        ours = np.where(stretch % 2 == 1, first["yaw_rate"], second["yaw_rate"])
+        slow = np.bincount(stretch, s["v"] <= 12) > 0
+        held = ~np.r_[True, slow][stretch]
+        for name, part in driving(s).items():
+            real = s["yaw"][part & held]
+            off = ours[part & held] - real
+            sums[name] = sums.get(name, 0) + np.array([np.abs(off).sum(), (off * np.sign(real)).sum(), np.abs(real).sum()])
+    return {name: (100 * size / total, 100 * lean / total) for name, (size, lean, total) in sums.items() if total}
 
 
 def main():
@@ -606,7 +743,7 @@ def main():
     if o.spec:
         params = values(changes) if o.bushing_trial else calibrated(changes)
         return print(json.dumps(car(params, bushings=o.bushing_trial), indent=1))
-    logs = sessions(o.logs, o.first, o.last, o.least_grip, extra=("gps_yaw_rate_dps", "vert_g") if o.check else ())[:: o.every]
+    logs = sessions(o.logs, o.first, o.last, o.least_grip)[:: o.every]
     calibrate_gyro(logs)
     if o.check:
         return check(logs, o.write)
@@ -619,14 +756,28 @@ def main():
         sweep(logs, changes)
 
 
+def gyro_line(s):
+    """The gyro against the GPS's course rate: (its scale, what it reads (rad/s) going straight for the scale given)."""
+    from scipy.signal import butter, sosfiltfilt
+
+    low, t, course = butter(2, .5, fs=50, output="sos"), s["t"], s["gps_yaw_rate_dps"]
+    lost = np.abs(course) >= 75  # a lost fix reads up to thousands
+    there = (mean_over((np.interp(t + COURSE_LAG, t, lost) > 0).astype(float), 201) == 0) & (s["v"] > 12)
+    course = sosfiltfilt(low, np.radians(np.interp(t + COURSE_LAG, t[~lost], course[~lost])))
+    gyro, straight = sosfiltfilt(low, s["gyro"]), there & (np.abs(course) < math.radians(1))
+    return np.polyfit(course[there], gyro[there], 1)[0], lambda scale: np.median((gyro - scale * course)[straight])
+
+
 def calibrate_gyro(logs):
-    if not any(s["turned"] for s in logs):
-        raise SystemExit("no complete laps for gyro calibration")
-    scale = np.median(np.concatenate([s["turned"] for s in logs]))
-    for s in logs:
-        s["yaw"] = s["gyro"] / scale
-    print(f"{len(logs)} sessions, {len({s['id'][:10] for s in logs})} days; gyro scale {scale:.4f} from "
-          f"{sum(len(s['turned']) for s in logs)} laps")
+    """One scale for the sessions, which share a mounting: 0.875, sd 0.002 over the 41 scored. The zero is each session's own,
+    -0.17 to +0.17 deg/s. Over a lap of 130 s that is up to 6 % of its 360 deg, so laps alone would mix it with the scale."""
+    lines = [gyro_line(s) for s in logs]
+    scale = np.median([x for x, _ in lines])
+    zeros = [zero(scale) for _, zero in lines]
+    for s, zero in zip(logs, zeros, strict=True):
+        s["yaw"] = (s["gyro"] - zero) / scale
+    print(f"{len(logs)} sessions, {len({s['id'][:10] for s in logs})} days; gyro scale {scale:.4f}, sd "
+          f"{np.std([x for x, _ in lines]):.4f}, zero {np.degrees(min(zeros)):+.2f} to {np.degrees(max(zeros)):+.2f} deg/s")
 
 
 def sweep(logs, changes):
@@ -732,21 +883,25 @@ def compare_results(logs, names, results):
 
 
 def check(logs, write):
-    """Hold the calibrated car to the scores kept with the code: driving freely on the held-out days, and held on the real
-    motion on all days. The held-out days have only 95 of the 200 corners behind the rear at 5-7 deg and 16 of the 30 slides whose
-    sideslip is known, and bins and axles compare only over the same days."""
+    """Hold the calibrated car to the scores kept with the code: driving freely and let go from the real yaw rate on the held-out
+    days, and held on the real motion on all days. The held-out days have only 95 of the 200 corners behind the rear at 5-7 deg and 16
+    of the 30 slides whose sideslip is known, and bins and axles compare only over the same days."""
     held = [on_real_motion(s) for s in logs]
     logs = [s for s in logs if s["id"][:10] in VALIDATION]
-    out = run(logs + held, {})
-    free, out = out[:len(logs)], out[len(logs):]
+    n, out = len(logs), run(logs + let_go(logs) + held, {})
+    free, after, out = out[:n], let_go_score(logs, out[n:3 * n]), out[3 * n:]
     # Ours, the real car's where there is one, and the corners or slides behind it.
     now = {f"yaw error, {k}, %": (round(e, 2), "", "") for k, (e, _) in score(logs, [p["yaw_rate"] for p in free]).items()}
-    now |= {name: (n, "", "") for name, n in zip(("spins", "speed losses"), stops(free))} | axle_forces(held, out)
+    now |= {name: (n, "", "") for name, n in zip(("spins", "speed losses"), stops(free))}
+    now |= {f"let go, {part}, %": (round(size, 2), "", "") for part, (size, _) in after.items()}
+    now |= {f"let go, turned in too far, {part}, %": (round(after[part][1], 2), 0., "") for part in PEDALS}
+    now |= axle_forces(held, out)
     kept = {name: row for name, *row in list(csv.reader(SCORES.open(newline="")))[1:]} if SCORES.exists() else {}
     off = lambda row: abs(float(row[0]) - float(row[1] or 0))  # how far from the real car
     # What must not get worse, and by how much it may: under every difference between cars that the note draws a conclusion
     # from, and for the held car over what the hold's own quickness moves. A slip bin on fewer than 100 corners is only shown.
-    slack = {"yaw error, all but slides, %": .1, "yaw error, all, %": .1, "spins": 0, "speed losses": 0}
+    slack = {"yaw error, all but slides, %": .1, "yaw error, all, %": .1, "spins": 0, "speed losses": 0,
+             "let go, all, %": .05}
     slack |= {name: .5 if name.endswith("%") else .01 for name, (_, _, corners) in now.items()
               if name.startswith("side force") and ("slides" in name or corners >= 100)}
     worse = []
@@ -814,6 +969,11 @@ def report(logs, changes):
     lags = {lag: score(logs, [shifted(y, lag) for y in yaw])["all but slides"][0] for lag in range(-10, 11, 2)}
     best = min(lags, key=lags.get)
     print(f"best clock: the car {-best * 20} ms ahead of the log, {lags[best]:.2f} %")
+    sets = [[s for s in logs if s["id"][:10] in days] for days in (DEVELOPMENT, VALIDATION)]
+    after = [let_go_score(chosen, run(let_go(chosen), changes)) for chosen in sets if chosen]
+    print("let go from the real yaw rate, error % (turned in too far), development and validation days:")
+    for part in after[0]:
+        print(f"  {part:18s}" + "".join(f"{a[part][0]:7.2f} ({a[part][1]:+6.2f})" for a in after if part in a))
     spun, off = stops(out)
     print(f"spun {spun} times, fell off the log's speed {off} times")
     ours, real = balance(logs, yaw, [p["lat_g"] for p in out]), balance(logs, [s["yaw"] for s in logs], [s["lat"] for s in logs])
