@@ -1,6 +1,7 @@
 #!/bin/bash
 # The checks of every merge, in one run: the guide's rules (guide-check.sh), fmt --check, clippy -D warnings for the
-# crates this change touches and the crates that depend on them, and the touched crates' tests. The dependents' tests
+# crates this change touches and the crates that depend on them, and the touched crates' tests; a real car's track drives
+# (gt86-check.sh) when it touches the physical car. The dependents' tests
 # and the driving gate are the daily check's (daily-check.sh), whose last result on main ends this one's output. Niced,
 # RUST_CHECK_JOBS cargo jobs (default three quarters of the CPUs, at least 4; memory, not the CPUs, bounds it: the run's
 # scope is capped, scripts/heavy.sh). The
@@ -170,6 +171,11 @@ check no-namespaces no_namespaces
 check physics-outcomes physics_outcomes
 python3 scripts/physics-docs.py --since "$base" || fail=1 # says what moved, on a PASS too
 check no-rbr-physics-in-glue no_rbr_physics_in_glue
+# A real car's track drives when the change can alter how the car drives on tarmac. The daily check runs them on its own.
+if [ "${RUST_CHECK_ALL:-0}" != 1 ] && ! git diff --quiet "$base" -- crates/rerbr-car-physics crates/rerbr-tyre-model crates/rbr-engine \
+    crates/rbr-math data/tyres data/gt86-replay.csv harness/gt86_replay.py; then
+    check gt86 scripts/gt86-check.sh
+fi
 input_sessions() {
     cargo build -j "$jobs" --profile gate -q -p rbr-input --bin input_check || return 1
     find "$RBR_RECORDINGS"/rsf -mindepth 1 -maxdepth 1 -type d -print0 |

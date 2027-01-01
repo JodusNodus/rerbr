@@ -186,15 +186,15 @@ scripts/daily-check.sh   # once a day on main, and on a release's commit
 ```
 
 `rust-check.sh` runs the guide's rules over the added lines (`scripts/guide-check.sh`), `cargo fmt --check`, clippy with
-`-D warnings` for the crates the change touches and the crates that depend on them, the touched crates' tests, and
-Physical's [locked outcomes](../notes/verification.md#locked-outcomes), then
-prints PASS or FAIL and how main did in its last daily check. `--direct` leaves the dependents out of clippy too.
-`daily-check.sh` runs every crate's clippy and tests, the NGP gate, the driving gate and the real track drives, keeps the result for every
+`-D warnings` for the crates the change touches and the crates that depend on them, the touched crates' tests,
+Physical's [locked outcomes](../notes/verification.md#locked-outcomes) and, when the change touches the physical car, the real
+track drives, then prints PASS or FAIL and how main did in its last daily check. `--direct` leaves the dependents out of clippy too.
+`daily-check.sh` runs every crate's clippy and tests, also those that need the installed game, the NGP gate, the driving gate and the real track drives, keeps the result for every
 worktree and, on a failure, lists the merges since the last pass. `rust-check.sh` uses three quarters of the CPUs (`RUST_CHECK_JOBS` sets the
 cargo jobs) and runs the test binaries side by side through `scripts/test.sh`, which also runs one crate's tests that
 way. Pass `scripts/test.sh -p <crate> [-- <filter>]` for core tests or add `--compat` before the crate arguments
-to load installed data. `scripts/compat-check.sh` runs the whole workspace with the configured data and checks
-published RSF input sessions when present. Use `scripts/rust-check.sh --compat` for the changed crates. When the change touches `rbr-physics` or a crate it builds on, `rust-check.sh` also runs the NGP gate,
+to load installed data. `scripts/compat-check.sh`, the daily check's first part, runs the whole workspace with the configured
+data and checks published RSF input sessions when present. Use `scripts/rust-check.sh --compat` for the changed crates. When the change touches `rbr-physics` or a crate it builds on, `rust-check.sh` also runs the NGP gate,
 or says it skipped it when `dev.env` sets no `RBR_NGP_PHYSICS` or `RBR_RSF`.
 
 `rust-check.sh`, `daily-check.sh`, `gate.sh` and `test.sh` queue machine-wide on `scripts/heavy.sh`'s lock, one run at a time in a
@@ -254,13 +254,18 @@ world too. How it works is in the [reference](physical-reference.md).
    range it may lie in into `data/physics-guesses.csv`. A new value needs a new reason, so the comment changes with it. A
    tyre type's values say it in `data/tyres/SOURCES.md`.
 6. **Keep what tests apart from what tunes.** Hold some of the data back before choosing a number on it. What chose the
-   number no longer tests it: its rows turn to `set from`.
+   number no longer tests it: its rows turn to `set from`. Beside a fit, say how many points it rests on, which were left out
+   and why, and how far off it still is.
 
 **After the edit**
 
 7. **Compare with step 3 and with the real thing.** An outcome that moved unforeseen is a finding: explain it before going
    on. Follow the [outcome rules](../notes/verification.md#locked-outcomes); what gets less real is the owner's choice. For
    steering, tyres and chassis also run `./dev gt86`, the real track drives.
+   - **Someone else tries to refute it** before it is merged: opens the source, compares what it says with what the comment
+     claims, and runs the numbers again. Agents overstate what a paper shows more often than they get the code wrong.
+   - **Changes that join are one change.** Pieces that each passed can break each other: read their joint diff, and take the
+     outcomes, the gate and `./dev gt86` from the joint state.
 8. **Put each fact in its one place** (`AGENTS.md`, "Where a fact goes") and take out what the change made untrue.
    - Why it is so, and what was tried and dropped: a row in the [decisions](../notes/physics-decisions.md).
    - A gap opened or closed: [what would settle it](../notes/physical-realism.md#what-would-settle-it).
@@ -367,6 +372,9 @@ the popup opens the release's page. So, once the draft has its packages and befo
 ```sh
 scripts/sign-release.sh v<version>   # downloads the draft's two files, writes dist/update.txt, prints the upload command
 ```
+
+Cars whose numbers changed since their packs go out with the release that was checked with them (`rerbr-cars/docs/process.md`,
+Publishing).
 
 To try an update before publishing, start an older package on Windows or Linux with `RERBR_RELEASES` set to the address of a
 list of your own: `[{"tag_name": "v…", "body": "…", "assets": [{"name": "…", "browser_download_url": "…"}]}]`, with the
