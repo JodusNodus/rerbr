@@ -642,7 +642,7 @@ pub fn eval_slip(x: &EvalInput, sx: f64, sy: f64, vr: f64, cal: &Calibration) ->
 /// tread itself is as stiff across as along, and the whole ratio of the two is the carcass's, which yields sideways to
 /// the slip and not along it (Pacejka, Tyre and Vehicle Dynamics, 2nd ed., ch. 3.3, the TreadSim program's brush, one
 /// c_p both ways; Svendenius, PhD, Lund 2007, ch. 4.3, c_py = c_px "a realistic assumption"). None where the tyre is
-/// stiffer across (a light load).
+/// stiffer across (a light load). Against sixteen measured tyres: the library's `hunt-2027-01/combined-slip`.
 pub fn belt_turn(cx: f64, cy: f64) -> f64 {
     (1.0 - cy / cx).max(0.0)
 }
