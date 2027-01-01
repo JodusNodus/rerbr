@@ -53,9 +53,10 @@ fn tarmac() -> Vec<Row> {
     let laden = t.clone().load(4415.0);
     let most_side = laden.at(8.0, 0.0)[0];
     let arm = |[side, _, moment]: [f32; 3]| 1000.0 * moment.abs() / (side * laden.x.load);
-    let leaned = |way: f32| {
+    // The rig slips to the left, so its force points right, and a top leaned right (`camber_sin` under 0) leans into it.
+    let leaned = |into: f32| {
         let mut lean = laden.clone();
-        lean.x.camber_sin = way * 3f32.to_radians().sin();
+        lean.x.camber_sin = -into * 3f32.to_radians().sin();
         lean.at(7.0, 0.0)[0]
     };
     let [light, heavy] = [2000.0, 6000.0].map(|n| aligning(&t.clone().load(n))[0]);
@@ -76,7 +77,7 @@ fn tarmac() -> Vec<Row> {
         ),
         row(
             "a dry tarmac tyre at 4.4 kN leaned 3 deg: side at 7 deg into the lean; away from it over upright",
-            [1.0, -1.0].map(|way| leaned(way) / laden.at(7.0, 0.0)[0]),
+            [1.0, -1.0].map(|into| leaned(into) / laden.at(7.0, 0.0)[0]),
         ),
         row(
             "a dry tarmac tyre from 2 to 6 kN: power of the load in its greatest aligning moment",
