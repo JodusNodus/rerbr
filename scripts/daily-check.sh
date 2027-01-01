@@ -1,5 +1,6 @@
 #!/bin/bash
-# The checks too slow for every merge, once a day on main and before a release: every crate's clippy and tests, the NGP
+# The checks too slow for every merge, once a day on main and before a release: every crate's clippy and tests, those that
+# need the installed game too (--compat names what dev.env leaves unset), the NGP
 # gate (rust-check.sh, RUST_CHECK_ALL=1), the physical car's driving gate (gate.sh) and a real car's track drives
 # (gt86-check.sh, skipped where its logs are not). A merge runs rust-check.sh only,
 # so this is where a driving regression or a dependent crate's broken test shows.
@@ -40,7 +41,7 @@ esac
 commit=$(git rev-parse HEAD)
 read -r passed _ 2>/dev/null <"$kept.pass" || passed=
 fail=0
-RUST_CHECK_ALL=1 RUST_CHECK_BASE=${RUST_CHECK_BASE:-$passed} scripts/rust-check.sh || fail=1
+RUST_CHECK_ALL=1 RUST_CHECK_BASE=${RUST_CHECK_BASE:-$passed} scripts/rust-check.sh --compat || fail=1
 scripts/gate.sh || fail=1
 scripts/gt86-check.sh || fail=1
 if [ "$(git rev-parse HEAD)" != "$commit" ] || [ -n "$(git status --porcelain)" ]; then
