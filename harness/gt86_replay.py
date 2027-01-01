@@ -33,6 +33,14 @@ forces at its axles, and what they have to be is our error in axle force (`axle_
 Our own drive put in as the real one comes back within 0.01, and 5 to 10 % more or less grip of ours moves the real rows with
 over 100 corners by 0.009 at most. `calibrated` says what the car's numbers rest on.
 
+The other 33 sessions judged the numbers once, when all were chosen, against the car of Physical 0.1.73 (free) and 0.1.74 (let go). On the
+14 scored days the two errors had gone from 15.4 to 14.1 % and from 10.9 to 10.2, nearer on all 14. On 8 days of 2025-03 to 05 they went
+from 15.8 to 15.3 and 11.6 to 11.3, nearer on 7 and on 5: about half of the gain or less is the car's, the rest those 14 days' own. On
+5 days from 2026-06 on they went from 15.1 to 15.6 and 13.4 to 14.0, nearer on 1 and on none. That is another car, rebuilt after a crash:
+at 0.4-0.7 g it turns 10 to 15 % less than ours for the same steering and a quarter less on full throttle, and its inner rear wheel
+runs ahead of the outer one there, where the two were locked. Other differentials in ours do not mend it. So the numbers stand for
+the car up to 2026-04 only, and no unseen day of it is left. The library's `hunt-2027-01/gt86-final-test`.
+
     cargo build --release -p rerbr-car-physics --example replay
     ./dev gt86                                              # --check: all drives beside the scores kept in data/gt86-replay.csv
     python3 harness/gt86_replay.py                          # calibrated GT86, needs harness/requirements.txt
