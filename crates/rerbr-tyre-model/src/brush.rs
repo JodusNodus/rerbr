@@ -729,15 +729,39 @@ pub struct TransState {
     pub uy: f64,
 }
 
+/// The brush curve's chord from the force the carcass holds (its share along the steady one) to the steady one, over the
+/// steady force's secant. The curve is g = psi (3 - 3 psi + psi^2) of the friction at the combined slip psi, 1 from the full
+/// slide on; a small step's chord is its slope, the first one's from no force its secant.
+fn chord_over_secant(st: &TransState, steady: &EvalOutput, steady_force: f64, k_x: f64, k_y: f64, limit: f64) -> f64 {
+    let over_psi = |psi: f64| if psi < 1.0 { 3.0 - 3.0 * psi + psi * psi } else { 1.0 / psi };
+    let (psi, g) = (steady.psi, steady.psi * over_psi(steady.psi));
+    let held = if steady_force > 0.0 {
+        -(k_x * st.ux * steady.fx + k_y * st.uy * steady.fy) / steady_force * g / steady_force
+    } else {
+        libm::hypot(k_x * st.ux, k_y * st.uy) / limit
+    };
+    let held = held.clamp(-1.0, 1.0);
+    let from = (1.0 - libm::cbrt(1.0 - held.abs())).copysign(held);
+    let slope = if (psi - from).abs() > 1e-6 {
+        (g - held) / (psi - from)
+    } else {
+        3.0 * (1.0 - psi.min(1.0)) * (1.0 - psi.min(1.0))
+    };
+    (slope / over_psi(psi)).max(0.0)
+}
+
 /// One step of first-order tyre dynamics (Rill, Vehicle Dynamics 2009, section 3.4.2, eqs. 3.164-3.172): per axis
-/// the force is F_D = c u + d u', with the deflection u following (v d + f) u' = f v_N s - v c u, where s is the
+/// the force is F_D = c u + d u', with the deflection u following (v d + k) u' = f v s - v c u, where s is the
 /// theoretical slip of the steady brush `steady`, made with the rolling speed floored at [`V_MIN`] (v_N, Rill's
-/// modified slip), f = F_S/s its secant (`kx`, `ky`), c the carcass stiffness (`k_x`, `k_y`), d the damping
-/// ([`DAMPING_X`], [`DAMPING_Y`]) and v the rolling speed `vr` itself (Rill's eqs. 4.20-4.21: the transport speed
-/// restored, so a locked wheel's deflection follows the sliding, u' = -v_s, and at standstill it holds, u' = 0). The
-/// relaxation length is then v d/c + f/c: the stretched string's C/c at small slip (Pacejka, ch. 5), falling as the
-/// patch slides, as the measured lateral relaxation length does (Rill's Fig. 3.43: about 0.6 m at 0° to 0.1 m at 10°,
-/// 4 kN). The linear decay is integrated with its exact exponential over `dt` (stable for any length), and the
+/// modified slip), f = F_S/s its secant (`kx`, `ky`), k how the steady force changes with the slip on the way there
+/// ([`chord_over_secant`]; Rill's derivative in eqs. 3.158-3.159, for which he then takes f), c the carcass stiffness
+/// (`k_x`, `k_y`), d the damping ([`DAMPING_X`], [`DAMPING_Y`]) and v the rolling speed `vr` itself (Rill's eqs.
+/// 4.20-4.21: the transport speed restored, so a locked wheel's deflection follows the sliding, u' = -v_s, and at
+/// standstill it holds, u' = 0). The force then lags the slip by k/c of the way rolled at any speed (the damping slows
+/// the deflection and leads the force by as much): the stretched string's C/c at small slip, and as much less at a
+/// greater one as the curve is flatter, as Higuchi measured (205/60R15, Pacejka 2nd ed., Figs. 7.7 and 7.8: 0.62 m at
+/// 0.5°, 0.12 m at 3°, 4 kN) and the bristles on this carcass give (tests/validation_bristles.rs). Their own 0.03 to 0.05 m
+/// is left out. The linear decay is integrated with its exact exponential over `dt` (stable for any length), and the
 /// combined force is limited to the steady friction mu Fz (`limit`), the deflections with it, as Rill limits them
 /// (eq. 4.22: "supplemented by appropriate if statements"). Gives the longitudinal and lateral forces in NGP's signs
 /// (they oppose the sliding).
@@ -752,10 +776,16 @@ pub fn step_dynamic(
 ) -> (f64, f64) {
     let vr = vr.abs();
     let vn = vr.max(V_MIN);
+    let steady_force = libm::hypot(steady.fx, steady.fy);
+    let chord = chord_over_secant(st, steady, steady_force, k_x, k_y, limit);
+    let slip = libm::hypot(steady.sx, steady.sy);
     let axis = |u: &mut f64, f: f64, s: f64, c: f64, d: f64| {
-        // u' = drive - rate u, with drive = f v_N s / (v d + f).
-        let den = vr * d + f;
-        let (rate, drive) = if den > 0.0 { (vr * c / den, f * vn * s / den) } else { (0.0, 0.0) };
+        // The chord along the slip; across it the force only turns, by the secant.
+        let along = if slip > 0.0 { (s / slip) * (s / slip) } else { 1.0 };
+        let k = f * (1.0 - along * (1.0 - chord));
+        // u' = drive - rate u, with drive = (f v + k (v_N - v)) s / (v d + k).
+        let den = vr * d + k;
+        let (rate, drive) = if den > 0.0 { (vr * c / den, (f * vr + k * (vn - vr)) * s / den) } else { (0.0, 0.0) };
         let x = rate * dt;
         // The exact solution over dt: u e^-x + drive (1 - e^-x)/rate, the last term tending to drive dt as rate -> 0.
         let held = if x > 1e-12 { -libm::expm1(-x) / rate } else { dt };
@@ -767,7 +797,6 @@ pub fn step_dynamic(
     let fx = axis(&mut st.ux, steady.kx, steady.sx, k_x, DAMPING_X);
     let fy = axis(&mut st.uy, steady.ky, steady.sy, k_y, DAMPING_Y);
     let elastic = libm::hypot(k_x * st.ux, k_y * st.uy);
-    let steady_force = libm::hypot(steady.fx, steady.fy);
     if elastic > limit && steady_force > 0.0 {
         // Sliding at the limit: the carcass holds the steady force's direction (the friction's, against the sliding
         // velocity). Scaling the deflections alone would keep the direction their integration took, weighted by the

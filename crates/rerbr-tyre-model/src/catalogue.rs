@@ -33,8 +33,8 @@ pub const PATCH_FILL: f64 = 0.8;
 /// The lateral carcass relaxation length over the outer radius, `σ = 1.5 R` (0.48 m on the tarmac size). A guess: three
 /// MF-Swift sets give 0.9 to 1.8 at the reference load, six summer tyres 0.25 to 0.42 m at 3 kN and 0.47 to 0.83 at 6
 /// (`lboro-2024-utane-tyre-fingerprinting`, Fig. 7.52). Higuchi's 205/60R15 has 0.62 m at 4 kN and 0.5° of slip,
-/// falling to 0.07 at 4° (Pacejka, Fig. 7.8). A passenger tyre's grows by 0.021 m for each m/s, 0.68 m at 15 m/s and
-/// 4 kN (`vera-2022-sensors`, eq. 6), which the brush leaves out.
+/// falling to 0.07 at 4° (Pacejka, Fig. 7.8). The one set that grows with speed, 0.021 m for each m/s (`vera-2022-sensors`,
+/// eq. 6), is 0.41 m and 18 ms at every speed from 30 to 70 km/h, a delay its rig's filter would also give; the brush has none.
 pub const SIGMA_OVER_RADIUS: f64 = 1.5;
 
 /// The longitudinal over cornering slip stiffness at fz0: the mean of the MF and TMeasy sets' 1.62 and 1.15 (D),

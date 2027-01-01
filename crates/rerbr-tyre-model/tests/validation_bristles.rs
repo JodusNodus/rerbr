@@ -336,9 +336,11 @@ fn a_tip_that_slides_its_own_way_turns_the_combined_force_a_little() {
     }
 }
 
+/// Steps of the bristles in one of the car's.
+const FINE: usize = 20;
+
 /// The tyre and its bristles on the carcass through the same `steps` car steps of the slips `at` a time, s.
 fn drive(wheel: &Wheel, steps: usize, carcass: bool, at: impl Fn(f64) -> Slip) -> Vec<(Force, Patch)> {
-    const FINE: usize = 20;
     let mut tyre = Brush::new(wheel.compound);
     let mut bed = wheel.bristles(60, 1);
     let (springs, dampers) = ([brush::CARCASS_X, wheel.compound.carcass_y], [brush::DAMPING_X, brush::DAMPING_Y]);
@@ -376,6 +378,30 @@ fn the_force_builds_over_the_carcass_length() {
                     "{name} {load} N {speed} m/s: {ours} + {own}, {whole}"
                 );
             }
+        }
+    }
+}
+
+/// Turned half a degree further from a slip it has settled at, the tyre's force follows over the way its bristles' takes on
+/// the carcass, less their own. It shortens as the patch slides, as measured (Higuchi in Pacejka's Figs. 7.7 and 7.8).
+#[test]
+fn the_way_to_the_next_force_shortens_with_the_slip() {
+    const TURN: usize = 360;
+    for (name, compound) in tyres() {
+        let wheel = Wheel { compound, load: 4000.0 };
+        // One of the 60 rows enters in each of the bristles' steps, so that their force is smooth.
+        let speed = 2.0 * wheel.bristles(60, 1).half / 60.0 * FINE as f64 / DT;
+        for from in [0.0, 2.0, 4.0] {
+            let turn = |t: f64| Slip::of(speed, if t < TURN as f64 * DT { from } else { from + 0.5 }, 0.0);
+            let lag = |f: &dyn Fn(&(Force, Patch)) -> f64, run: &[(Force, Patch)]| {
+                let (was, end) = (f(&run[TURN - 1]), f(&run[run.len() - 1]));
+                (run[TURN..].iter().map(|r| 1.0 - (f(r) - was) / (end - was)).sum::<f64>() + 0.5) * DT * speed
+            };
+            let bed = |r: &(Force, Patch)| r.1.force[1];
+            let (run, held) = (drive(&wheel, 2 * TURN, true, turn), drive(&wheel, 2 * TURN, false, turn));
+            let (ours, whole, own) = (lag(&|r| f64::from(r.0.left), &run), lag(&bed, &run), lag(&bed, &held));
+            eprintln!("{name} from {from} deg: ours {ours:.3} m, bristles {whole:.3}, {own:.3} their own");
+            assert!((ours + own - whole).abs() < 0.03, "{name} from {from} deg: {ours} + {own}, {whole}");
         }
     }
 }
