@@ -227,6 +227,46 @@ fn every_surface_s_rest_pose_closes_on_its_own_links_and_stops() {
     }
 }
 
+/// An imported car stands as high on its springs as its pack does on NGP, whose springs carry the hubs too: left at the
+/// pack's free length, it hung up to 21 mm further out of its struts.
+#[test]
+fn an_imported_car_stands_on_its_struts_where_its_pack_does() {
+    let Some(packs) = pack_folders() else {
+        eprintln!("RBR_CAR_PACKS unset: skipped");
+        return;
+    };
+    for (name, pack) in &packs {
+        let spec = import(name, pack).unwrap().car;
+        let (factors, ratios) =
+            (rbr_ngp_car::strut_rates::factors(pack), rbr_ngp_car::strut_rates::motion_ratios(pack));
+        for surface in SURFACES {
+            let car = spec.resolve(spec.variant_for(surface), spec.default_setup_for(surface)).unwrap();
+            let read = |file: &str, blocks: &[&str], key: &str| {
+                let file = pack.iter().find(|f| f.name.eq_ignore_ascii_case(file)).unwrap();
+                let lsp = rbr_ngp_car::lsp_patch::Lsp::new(String::from_utf8_lossy(&file.bytes).into_owned());
+                atof(&lsp.get(blocks, key).unwrap_or_else(|e| panic!("{name} {surface}: {e}"))) as f64
+            };
+            for (rear, w, wheel) in [(false, 0, "LF"), (true, 2, "LB")] {
+                let setup = |block: String, key: &str| read(&format!("setups/d_{surface}.lsp"), &[&block], key);
+                let spring = |key: &str| setup(format!("SpringDamper{wheel}"), key);
+                let front = car.cg.unwrap()[0] / car.wheelbase.unwrap();
+                let load = 9.81 * car.mass.unwrap() * if rear { 1.0 - front } else { front } / 2.0;
+                let ratio = ratios[surface][w];
+                let along = load * ratio / factors[surface][w];
+                let strut =
+                    spring("SpringLength") + spring("HelperSpringMinLength") - along / spring("SpringStiffness");
+                let stop =
+                    |key: &str| read(&format!("{surface}.lsp"), &[&format!("CAR_WHEEL_{wheel}"), "SpringDamper"], key);
+                // The pose at init hangs the wheel at this blend of the stops (`derive::rest_travel`).
+                let hanging = 0.67 * stop("OuterBumpRubberPos") + 0.33 * stop("InnerBumpRubberPos");
+                let height = car.suspension[w].at_init.as_ref().unwrap().hub[2] + ratio * (hanging - strut);
+                let ours = rbr_ngp_car::geometry::stance(&car, rear).unwrap().height;
+                assert!((ours - height).abs() < 1e-3, "{name} {surface} {wheel}: hub at {ours} m, {height} on NGP");
+            }
+        }
+    }
+}
+
 /// The tilt and the tie rod of a wheel in a saved setup move its rest pose as the same change in the pack's own setup
 /// file does, that wheel's alone; a saved setup that already carries the pose gives it once.
 #[test]

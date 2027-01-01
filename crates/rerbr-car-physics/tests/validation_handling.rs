@@ -163,12 +163,14 @@ fn effective_delta(car: &rerbr_car_physics::Car, q: [f32; 4], rack: f32, n: glam
 }
 
 /// The effective angle at the rolled travels the steady lateral acceleration `ay` (magnitude, m/s^2) predicts:
-/// the roll angle from the roll stiffnesses (H1's formula), each axle's load transfer `K phi / t` deflecting
+/// the roll angle about the roll axis (S3's formula), each axle's load transfer `K phi / t` deflecting
 /// its suspension by that over the wheel and bar rates, turned into element travel by the Jacobian's vertical
 /// part, and the road normal tilted by the roll. Returns (angle magnitude in the turn direction, roll, travels).
 fn predicted_delta(car: &rerbr_car_physics::Car, p: &Params, q0: [f32; 4], rack: f32, ay: f64) -> (f64, f64, [f32; 4]) {
     let (kf, kr) = (roll_stiffness(p, 0), roll_stiffness(p, 1));
-    let phi = p.mass * ay * p.cg_height / (kf + kr - p.mass * G * p.cg_height);
+    let axis = p.roll_centre[1] + (p.roll_centre[0] - p.roll_centre[1]) * (p.b / p.wheelbase);
+    let arm = p.sprung_h - axis;
+    let phi = p.sprung_mass * ay * arm / (kf + kr - p.sprung_mass * G * arm);
     // Rack travel positive is rightward: a right turn's outer side is the left wheels (even indices).
     let outer_left = rack > 0.0;
     let to_left = if outer_left { -1.0 } else { 1.0 };
@@ -394,9 +396,9 @@ fn h2_step_steer_yaw_response() {
     );
     let (tf, tr) = (-c.cmf / c.cf, -c.cmr / c.cr);
     assert!((0.003..0.08).contains(&tf) && (0.003..0.08).contains(&tr), "pneumatic trails {tf} {tr} m");
-    // The rolled headings: the beam's roll steer takes some of the steer angle back, never all of it.
+    // The rolled headings: the beam steers the rear axle in or out by where its shear centre is, a part of the steer angle.
     assert!(
-        c.delta_pred < c.delta_rest && c.delta_pred > 0.5 * c.delta_rest,
+        (0.5..1.5).contains(&(c.delta_pred / c.delta_rest)),
         "predicted delta {} against rest {}",
         c.delta_pred.to_degrees(),
         c.delta_rest.to_degrees()

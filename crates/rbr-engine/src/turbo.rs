@@ -39,16 +39,17 @@ pub const INERTIA: f64 = 1.7e-5;
 /// The pressure ratio the reference rotor's design point is stated at (a setting of ours).
 const PI_REF: f64 = 2.0;
 /// The flow of a 52 mm compressor at [`PI_REF`], kg/s (a guess: flow ∝ D²). The 65 to 69 mm wheels of the World Rally
-/// Cars' FIA forms come to 0.09 to 0.11, and a C3 R5's logged turbo picks up, runs down and turns at full pedal as at
-/// 0.10 to 0.12 (`feup-2020-citroen-c3-r5-dynamics`). A road car's GT1548 is best at about 0.15 (Guarda 2020, fig. 2),
-/// and under 0.12 a 1990s Group A sample waits longer for its boost than any road turbo simulated.
-const W_REF: f64 = 0.12;
+/// Cars' FIA forms come to 0.09 to 0.11. A C3 R5's logged turbo turns at full pedal as at 0.10 to 0.12, runs down as at 0.104
+/// and picks up as at 0.10 (`feup-2020-citroen-c3-r5-dynamics`). A road car's GT1548 is best at about 0.15 (Guarda 2020,
+/// fig. 2). At 3000 rpm the packs of three Group A cars wait 2.2 to 2.5 s for their boost, longer than any road turbo
+/// simulated (1.98 s, `chalmers-turbo`, table 14): no log of such an engine is public.
+const W_REF: f64 = 0.105;
 
 /// A rotor's inertia (kg·m²) and design speed (rad/s) for the design flow `w_star` (kg/s) and ratio `pi_star`, by
 /// similarity from the reference rotor: the tip speed u ∝ √(Π*^((κ−1)/κ) − 1) (Euler, one work coefficient), the
 /// diameter d ∝ √(W*/u) (one flow coefficient), the inertia ∝ d⁵ (Watson 1981 in Frontiers 2016) and the speed
-/// ∝ u/d. The spool's energy ½Jω² goes with W*^1.5·u^0.5. The mass flow sizes it: sized on the larger volume behind a
-/// restrictor, a 1990s Group A sample spools slower than any road turbo simulated.
+/// ∝ u/d. The spool's energy ½Jω² goes with W*^1.5·u^0.5. The mass flow sizes it (a guess): sized on the larger volume
+/// behind a restrictor, a 1990s Group A sample spools slower than the slowest road turbo simulated, 1.98 s.
 pub fn rotor(w_star: f64, pi_star: f64) -> (f64, f64) {
     let rise = |pi: f64| pow(pi, KAPPA_AIR) - 1.0;
     let u = sqrt(rise(pi_star.max(1.1)) / rise(PI_REF));
@@ -70,12 +71,15 @@ const RESTRICTOR_LOSS: f64 = 0.2;
 /// The exhaust temperature's lag, s, first order (a guess). A C3 R5's sensor climbs for about 2 s after a lift
 /// (`feup-2020-citroen-c3-r5-dynamics`), its own lag and the manifold's heat included, so the gas is faster.
 pub const TAU_EXHAUST: f64 = 0.3;
-/// The exhaust's temperature at no flow, K, from which it rises in line with the flow: 520 °C (inferred: EPA's four
-/// road turbos, 849 fired points, 520 °C at no flow and 940 °C at the most, rms 85 K).
-const T_EM_IDLE: f64 = 793.15;
-/// The exhaust's temperature at the rated flow, K: 950 °C (a guess). EPA's four road turbos read 940 at the most flow,
-/// and an i20 R5's exhaust may reach 990 (`scribd-hyundai-i20-r5-user-manual`).
-const T_EM_RATED: f64 = 1223.15;
+/// The exhaust's heat loss ([`exhaust`]): the gas leaves firing cylinders at 1022 °C, walls at 398 °C cool it, K, and at
+/// this flow, g/s per litre of displacement, it loses half the difference. All three inferred, in one fit to EPA's four road
+/// turbos at the turbine's inlet, each engine weighing the same: 1891 steady points at λ over 0.8, without the 113 under
+/// 0.3 bar with under 25° of spark, whose heat is [`RETARD_EXHAUST`]'s. The fit misses them by 57 K (rms), an engine left
+/// out of it by 51 to 89. They ran at λ near 1, and 0.1 richer, as ours are, is about 40 K cooler. Their flow ends at 83 g/s
+/// per litre. A rally engine reaches 102 to 174, where this gives 912 to 953 °C, and 40 K either way by the engine left out.
+const T_EM_CYLINDER: f64 = 1295.15;
+const T_EM_WALL: f64 = 671.15;
+const EM_LOSS: f64 = 21.8;
 /// The most the exhaust reaches, K: 1150 °C (a guess). An i20 R5 stops its anti-lag over 990 °C
 /// (`scribd-hyundai-i20-r5-user-manual`), a DS3 R3T over 950, and a C3 R5 logs at most 975 on a test road
 /// (`feup-2020-citroen-c3-r5-dynamics`); a thesis has 1100 for World Rally Cars (`vut-wrc-chassis-engine-development`).
@@ -140,9 +144,6 @@ pub struct Spec {
     pub w_choke: f64,
     /// The boost pipe's volume, m³ (2·V_d).
     pub v_boost: f64,
-    /// Exhaust temperature T0 + k·W (K, K·s/kg).
-    pub t_em0: f64,
-    pub t_em_k: f64,
 }
 
 impl Spec {
@@ -152,11 +153,6 @@ impl Spec {
             Some(d) => RESTRICTOR_CD * std::f64::consts::PI / 4.0 * d * d * P_REF / sqrt(R * T_REF) * PSI_CHOKED,
             None => f64::INFINITY,
         }
-    }
-
-    /// The exhaust temperature line through 520 °C at no flow and 950 °C at `w_rated` kg/s.
-    pub fn exhaust_line(w_rated: f64) -> (f64, f64) {
-        (T_EM_IDLE, (T_EM_RATED - T_EM_IDLE) / w_rated.max(1e-6))
     }
 
     /// The blow-off valve's area: it empties the pipe (`v_boost` at π_max) in [`BOV_EMPTY`].
@@ -226,6 +222,16 @@ impl Spec {
         let power = ETA_T * w_t * CP_EXHAUST * t_em * (1.0 - pow(p_a / p_em, KAPPA_EXHAUST));
         (p_em, power.max(0.0))
     }
+}
+
+/// The temperature at which `w` kg/s of exhaust from firing cylinders of `v_d` m³ reaches the turbine, K: the ports and the
+/// manifold take heat through a fixed conductance, so a kilogram loses less the more of them flow. The form is chosen. A
+/// logarithm or a power of the flow fits the road engines as well; this one levels off near the 900 to 925 °C a C3 R5 logs
+/// at full pedal (`feup-2020-citroen-c3-r5-dynamics`, figs. 42 and 47), which is therefore no test of it. That the flow
+/// counts per displacement (speed times charge density), not as a share of the rated flow, which a restrictor or a boost
+/// limit sets, is assumed: the four engines' rated flows per litre are too alike to tell.
+pub fn exhaust(w: f64, v_d: f64) -> f64 {
+    T_EM_CYLINDER - (T_EM_CYLINDER - T_EM_WALL) / (1.0 + w / (EM_LOSS * v_d))
 }
 
 /// The reference rotor's bearing losses at `omega`, W. A rotor of another size loses what the reference does at the

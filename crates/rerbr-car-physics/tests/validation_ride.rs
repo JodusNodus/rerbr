@@ -3,10 +3,9 @@
 //! and 8 (ride rate, natural frequency, damping ratio) and the two-degree-of-freedom heave and pitch model of Milliken
 //! & Milliken, Race Car Vehicle Dynamics, ch. 16-17 (Olley's "flat ride" is the case where the modes decouple), on the
 //! sprung body (the car less its hubs, the centre of gravity and pitch inertia of what is left). R1 checks the
-//! frequencies, R2 the damping and the step's own, D1 a damper's curve. Each wheel is the quarter car's hub: the
-//! dynamic stiffness at a wheel is `(kw + c s)(mu s² + kt) / (mu s² + kw + c s + kt)`, the wheel's spring and damper
-//! carrying the body against the hub, which the tyre holds to the ground (Gillespie ch. 5, 8), and the characteristic
-//! equation is solved for its complex roots near the body's two modes.
+//! frequencies, R2 the damping and the step's own, D1 a damper's curve. Each wheel is the quarter car's hub: its spring and
+//! damper carry the body against the hub, which the tyre holds to the ground (Gillespie ch. 5, 8). The theory swings from
+//! the car's own kick and is read as the car is: the two modes lie close and beat, which a reading of either alone feels.
 
 use crate::validation_support;
 use validation_support::*;
@@ -42,39 +41,30 @@ impl Model {
         }
     }
 
-    /// The axle's dynamic stiffness (both wheels) at `s`.
-    fn axle(&self, ax: usize, s: C) -> C {
-        let cs = C::re(self.c[ax]).mul(s);
-        let mus2 = C::re(self.mu[ax]).mul(s).mul(s);
-        let spring = C::re(self.kw[ax]).add(cs);
-        let num = spring.mul(mus2.add(C::re(self.kt[ax])));
-        let den = mus2.add(C::re(self.kt[ax])).add(spring);
-        C::re(2.0).mul(num.div(den))
-    }
-
-    /// det of `M s^2 + K(s)` with x = (z, theta nose up).
-    fn det(&self, s: C) -> C {
-        let (kf, kr) = (self.axle(0, s), self.axle(1, s));
-        let s2 = s.mul(s);
-        let a11 = C::re(self.m).mul(s2).add(kf).add(kr);
-        let a12 = kf.mul(C::re(self.a)).sub(kr.mul(C::re(self.b)));
-        let a22 = C::re(self.iy).mul(s2).add(kf.mul(C::re(self.a * self.a))).add(kr.mul(C::re(self.b * self.b)));
-        a11.mul(a22).sub(a12.mul(a12))
-    }
-
-    /// The root near `s0` by the secant method.
-    fn root(&self, s0: C) -> C {
-        let (mut x0, mut x1) = (s0, s0.add(C(0.01, 0.01)));
-        let (mut f0, mut f1) = (self.det(x0), self.det(x1));
-        for _ in 0..80 {
-            if f1.0.hypot(f1.1) < 1e-6 || (f1.sub(f0)).0.hypot((f1.sub(f0)).1) == 0.0 {
-                break;
+    /// Its free swing from `z` and `theta` off rest at the rates `vz` and `w`: `(z, theta)` each `dt` for `steps`.
+    fn swing(&self, [z, theta]: [f64; 2], [vz, w]: [f64; 2], dt: f64, steps: usize) -> Vec<(f64, f64)> {
+        const FINE: usize = 100;
+        let h = dt / FINE as f64;
+        let (mut x, mut v) = ([z, theta, 0.0, 0.0], [vz, w, 0.0, 0.0]);
+        let arms = [self.a, -self.b];
+        let mut out = Vec::new();
+        for _ in 0..steps {
+            out.push((x[0], x[1]));
+            for _ in 0..FINE {
+                // Both wheels' push on the body at each axle.
+                let push: [f64; 2] = std::array::from_fn(|k| {
+                    let (up, rate) = (x[2 + k] - x[0] - arms[k] * x[1], v[2 + k] - v[0] - arms[k] * v[1]);
+                    2.0 * (self.kw[k] * up + self.c[k] * rate)
+                });
+                v[0] += h * (push[0] + push[1]) / self.m;
+                v[1] += h * (arms[0] * push[0] + arms[1] * push[1]) / self.iy;
+                for k in 0..2 {
+                    v[2 + k] += h * (-2.0 * self.kt[k] * x[2 + k] - push[k]) / (2.0 * self.mu[k]);
+                }
+                (0..4).for_each(|i| x[i] += h * v[i]);
             }
-            let x2 = x1.sub(f1.mul(x1.sub(x0)).div(f1.sub(f0)));
-            (x0, f0) = (x1, f1);
-            (x1, f1) = (x2, self.det(x2));
         }
-        x1
+        out
     }
 
     /// The undamped frequencies (rad/s) and mode shapes (theta per unit z) at the static stiffness: the rates the
@@ -92,15 +82,6 @@ impl Model {
     }
 }
 
-/// The damped modes of the theory: `(frequency Hz, damping ratio, shape theta/z)`, low then high.
-fn theory(p: &Params) -> [(f64, f64, f64); 2] {
-    let m = Model::new(p);
-    m.undamped().map(|(w, shape)| {
-        let s = m.root(C(-0.1 * w, w));
-        (s.1 / std::f64::consts::TAU, -s.0 / (s.0 * s.0 + s.1 * s.1).sqrt(), shape)
-    })
-}
-
 /// Kick the body (a heave velocity and a pitch rate) and record `(z of the CG, theta nose up)` per step.
 fn free_vibration(mut car: rerbr_car_physics::Car, seconds: f32, dt: f32) -> Vec<(f64, f64)> {
     // Placed at the stock car's rest height (a car dropped from the init pose rings at centimetres for seconds, and
@@ -110,16 +91,27 @@ fn free_vibration(mut car: rerbr_car_physics::Car, seconds: f32, dt: f32) -> Vec
     let mut pose = placed_pose(&car);
     pose.position[2] = stock.pose().position[2];
     car.place(pose);
-    settle_steps(&mut car, dt, 1.0, &mut FlatPlane);
     let m = car.body().mass;
+    // Pushed along at a crawl: at rest what drags on the wheels would hold them, and the body pitch against the road; at
+    // speed the tyres would no longer hold the car sideways.
+    let step = |car: &mut rerbr_car_physics::Car| {
+        let (pose, cg) = (car.pose(), car.collision_body().cg);
+        let push = 2.0 * m * (0.2 - pose.speed()) * dt;
+        car.apply_impulse(pose.to_world(cg), pose.forward().map(|f| push * f));
+        car.step(dt, &CarControl::default(), &mut FlatPlane);
+    };
+    for _ in 0..(1.0 / dt) as usize {
+        step(&mut car);
+    }
     let at = car.pose().to_world(car.collision_body().cg);
     car.apply_impulse(at, [0.0, 0.0, m * 0.05]);
-    // A vertical impulse a metre ahead of the CG pitches the nose up.
-    let ahead = [at[0], at[1] - 1.0, at[2]];
-    car.apply_impulse(ahead, [0.0, 0.0, m * 0.03]);
+    // One up a metre ahead of the CG and one down a metre behind it pitch the nose up.
+    for ahead in [1.0, -1.0] {
+        car.apply_impulse([at[0], at[1] - ahead, at[2]], [0.0, 0.0, ahead * m * 0.04]);
+    }
     let mut out = Vec::new();
     for _ in 0..(seconds / dt) as usize {
-        car.step(dt, &CarControl::default(), &mut FlatPlane);
+        step(&mut car);
         out.push((f64::from(car.pose().to_world(car.collision_body().cg)[2]), -attitude(&car).0));
     }
     out
@@ -138,50 +130,50 @@ fn peaks(x: &[f64], dt: f32) -> Vec<(f64, f64)> {
     out
 }
 
-/// What the free vibration measures per mode: `(frequency Hz, damping ratio)`, the modal coordinate
-/// `q = m z + I phi theta` of each mode (orthogonality under M) isolating it from the other.
-type Modes = (Vec<(f64, f64)>, [(f64, f64, f64); 2]);
-
-fn measure(scale: f64, dt: f32) -> Modes {
-    let (spec, mut car) = golf_damped(scale);
-    let p = params_of(&mut car, spec);
-    let modes = theory(&p);
-    let trace = free_vibration(golf_damped(scale).1, 8.0, dt);
+/// The heave and the pitch mode of a free vibration about its last place, `(frequency Hz, damping ratio)`: the modal
+/// coordinate `q = m z + I phi theta` of each mode (orthogonality under M) isolates it from the other.
+fn read(trace: &[(f64, f64)], model: &Model, dt: f32) -> [(f64, f64); 2] {
     let (zr, tr) = trace[trace.len() - 1];
-    let got = modes
-        .iter()
-        .map(|(_, _, shape)| {
-            let q: Vec<f64> =
-                trace.iter().map(|(z, t)| p.sprung_mass * (z - zr) + p.sprung_iy * shape * (t - tr)).collect();
-            // The final sample can still be oscillating. Measure each swing
-            // peak to following trough so a constant offset cancels in the
-            // logarithmic decrement, even at very low damping.
-            let inverted: Vec<_> = q.iter().map(|v| -v).collect();
-            let lows = peaks(&inverted, dt);
-            let mut lows = lows.into_iter().peekable();
-            let mut pk: Vec<_> = peaks(&q, dt)
-                .into_iter()
-                .filter_map(|(t, y)| {
-                    while lows.peek().is_some_and(|p| p.0 < t) {
-                        lows.next();
-                    }
-                    lows.next().map(|(_, depth)| (t, y + depth))
-                })
-                .collect();
-            // Only the swings well above the step's noise (a twentieth of the first).
-            let first = pk.iter().map(|p| p.1).fold(0.0, f64::max);
-            pk.retain(|p| p.1 > 0.05 * first);
-            assert!(pk.len() >= 4, "only {} peaks", pk.len());
-            let cycles = (pk.len() - 1) as f64;
-            let period = (pk[pk.len() - 1].0 - pk[0].0) / cycles;
-            let delta = (pk[0].1 / pk[pk.len() - 1].1).ln() / cycles;
-            (1.0 / period, delta / (4.0 * std::f64::consts::PI.powi(2) + delta * delta).sqrt())
-        })
-        .collect();
-    (got, modes)
+    model.undamped().map(|(_, shape)| {
+        let q: Vec<f64> = trace.iter().map(|(z, t)| model.m * (z - zr) + model.iy * shape * (t - tr)).collect();
+        // The final sample can still be oscillating. Measure each swing
+        // peak to following trough so a constant offset cancels in the
+        // logarithmic decrement, even at very low damping.
+        let inverted: Vec<_> = q.iter().map(|v| -v).collect();
+        let mut lows = peaks(&inverted, dt).into_iter().peekable();
+        let mut pk: Vec<_> = peaks(&q, dt)
+            .into_iter()
+            .filter_map(|(t, y)| {
+                while lows.peek().is_some_and(|p| p.0 < t) {
+                    lows.next();
+                }
+                lows.next().map(|(_, depth)| (t, y + depth))
+            })
+            .collect();
+        // Only the swings well above the step's noise (a twentieth of the first).
+        let first = pk.iter().map(|p| p.1).fold(0.0, f64::max);
+        pk.retain(|p| p.1 > 0.05 * first);
+        assert!(pk.len() >= 4, "only {} peaks", pk.len());
+        let cycles = (pk.len() - 1) as f64;
+        let period = (pk[pk.len() - 1].0 - pk[0].0) / cycles;
+        let delta = (pk[0].1 / pk[pk.len() - 1].1).ln() / cycles;
+        (1.0 / period, delta / (4.0 * std::f64::consts::PI.powi(2) + delta * delta).sqrt())
+    })
 }
 
-/// R1: the heave and pitch natural frequencies against the two-degree-of-freedom theory, within 3 % (the pitch mode 6 %, see the assert). The stock
+/// The modes of the Golf on `scale` of its dampers at the step `dt`, and of the theory kicked as it was.
+fn measure(scale: f64, dt: f32) -> [[(f64, f64); 2]; 2] {
+    let (spec, mut car) = golf_damped(scale);
+    let model = Model::new(&params_of(&mut car, spec));
+    let trace = free_vibration(golf_damped(scale).1, 8.0, dt);
+    let (rest, step) = (trace[trace.len() - 1], f64::from(dt));
+    let off = |i: usize| [trace[i].0 - rest.0, trace[i].1 - rest.1];
+    let rate = [0, 1].map(|k| (off(1)[k] - off(0)[k]) / step);
+    let theory = model.swing(off(0), rate, step, trace.len());
+    [&trace, &theory].map(|t| read(t, &model, dt))
+}
+
+/// R1: the heave and pitch natural frequencies against the two-degree-of-freedom theory, within 3 %. The stock
 /// dampers are near critical (zeta about 0.8, the spec's guessed rally dampers): too heavy to see an oscillation in,
 /// so the same car on a tenth of the damping.
 #[test]
@@ -189,13 +181,10 @@ fn r1_heave_and_pitch_frequencies() {
     if no_car() {
         return;
     }
-    let (got, theory) = measure(0.1, DT);
-    for (n, ((f, _), (f_th, _, shape))) in got.iter().zip(theory).enumerate() {
-        eprintln!("R1 mode {n}: {f:.3} Hz, theory {f_th:.3} Hz (shape {shape:.3} rad/m)");
-        // Within 3 %; the pitch mode 6 %: the Golf's rear arms turn about angled axes (the sourced geometry), a path the
-        // linear theory (a vertical wheel path at a constant rate) does not follow, 5 % over it; 0.2 % with a lateral axis.
-        let bar = if n == 1 { 0.06 } else { 0.03 };
-        assert!(((f - f_th) / f_th).abs() < bar, "mode {n}: {f} Hz against {f_th} Hz");
+    let [got, theory] = measure(0.1, DT);
+    for (n, ((f, _), (f_th, _))) in got.into_iter().zip(theory).enumerate() {
+        eprintln!("R1 mode {n}: {f:.3} Hz, theory {f_th:.3} Hz");
+        assert!(((f - f_th) / f_th).abs() < 0.03, "mode {n}: {f} Hz against {f_th} Hz");
     }
 }
 
@@ -206,19 +195,15 @@ fn r2_heave_and_pitch_damping_ratios() {
     if no_car() {
         return;
     }
-    let (got, theory) = measure(0.1, 0.00175);
-    for (n, ((_, z), (_, z_th, _))) in got.iter().zip(&theory).enumerate() {
+    let [got, theory] = measure(0.1, 0.00175);
+    for (n, ((_, z), (_, z_th))) in got.into_iter().zip(theory).enumerate() {
         eprintln!("R2 mode {n} at 1.75 ms: zeta {z:.4}, theory {z_th:.4} ({:+.1} %)", 100.0 * (z / z_th - 1.0));
-        // Within 15 %; the pitch mode 20 %: its ratio comes from the decay of a few swings of a mode the rear arms'
-        // angled axes couple to heave, and moves by up to 12 points for a 0.3 % change of the pitch inertia (-11.2, -4.9,
-        // -16.5 % over the Golf's track and inertia revisions).
-        let bar = if n == 1 { 0.20 } else { 0.15 };
-        assert!(((z - z_th) / z_th).abs() < bar, "mode {n}: zeta {z} against {z_th}");
+        assert!(((z - z_th) / z_th).abs() < 0.10, "mode {n}: zeta {z} against {z_th}");
     }
-    let (floor, _) = measure(0.001, DT);
-    for (n, (_, z)) in floor.iter().enumerate() {
+    let [floor, _] = measure(0.001, DT);
+    for (n, (_, z)) in floor.into_iter().enumerate() {
         eprintln!("R2 numerical damping at 7 ms, mode {n}: zeta {z:.4}");
-        assert!(*z < 0.03, "mode {n}: floor {z}");
+        assert!(z < 0.03, "mode {n}: floor {z}");
     }
 }
 

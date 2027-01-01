@@ -64,6 +64,10 @@ inertia, engine, driveline, suspension, tyres, brakes, aero, setups) and `lights
 `driveline.gear_engagement` (`synchro` or `dog`). Realistic shifting uses that gearbox; the player does not pick one.
 A `synchro` box's gear whine is quiet; any other's is a straight-cut box's.
 
+`engine.crank` says how the engine lies, which decides whether the throttle lifts the nose or leans the car: `across`
+(gearbox on the left), `across_reversed` (gearbox on the right), `along` (gearbox behind the engine) or `along_reversed`
+(gearbox ahead of it). Without it the engine lies across the car, or along it with rear wheel drive.
+
 `tyre_set` is the tyres the car starts on in the launcher, `pro` (the default) or `classic`. State `classic` for a car whose
 class ran on the rally tyres of the 1970s and 80s. The player can pick the other set.
 

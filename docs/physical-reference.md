@@ -35,7 +35,7 @@ order below follows [`Car::advance`](../crates/rerbr-car-physics/src/car/step.rs
 | 1 | Advance leaks, move the rack, sample air and retain the opening pose and wheel travels. | [Air](../crates/rerbr-car-physics/src/air.rs), [flat tyres](../crates/rerbr-car-physics/tests/flat_tyre.rs) |
 | 2 | Find ground and obstacles. Advance the hubs in four substeps, then evaluate geometry and loads at the new travel. | [Hubs](../crates/rerbr-car-physics/src/car.rs), [obstacles](../crates/rerbr-car-physics/src/obstacle.rs), [ride tests](../crates/rerbr-car-physics/tests/validation_ride.rs) |
 | 3 | Resolve each tyre's contact velocity, spin and load into forces and moments. | [Wheel](../crates/rerbr-tyre-model/src/wheel.rs), [tyre tests](../crates/rerbr-car-physics/tests/validation_tyre.rs) |
-| 4 | Solve the driveline, brakes and wheel spins with those forces. Include the wheels' reaction torque this step. | [Solve](../crates/rerbr-car-physics/src/driveline/state/solve.rs), [angular momentum](../crates/rerbr-car-physics/tests/wheel_momentum.rs) |
+| 4 | Solve the driveline, brakes and wheel spins with those forces. Include the wheels' and the crank's reaction torque this step. | [Solve](../crates/rerbr-car-physics/src/driveline/state/solve.rs), [angular momentum](../crates/rerbr-car-physics/tests/wheel_momentum.rs) |
 | 5 | Sum body loads and moments, then advance the body. [Contacts and damage](#a-game-step) follow outside the car. | [Conservation](../crates/rerbr-car-physics/tests/validation_conservation.rs) |
 
 ## In the game
@@ -246,15 +246,16 @@ a kind of suspension is whatever fills it (`Kinematics::strut` and its neighbour
 | Straight path | The wheel's place and motion ratio. In front the steering arm or `road_wheel_lock_rad`, and caster, kingpin inclination and scrub if stated | The wheel goes straight up the body. Both front wheels steer by the same angle about the stated line | No camber gain, bump steer or Ackermann. The roll centre lies on the ground |
 | Double wishbone | `axle_geometry[a]`: `hardpoints` with the upper arm, `hardpoints_origin`, `track` | The spring sits on the lower arm, which steering leaves where it is. So the wheel rises or drops as the kingpin leans | With its arms or tie rod nearly in line the path steepens without end. Over 1.6 m per metre it goes straight on |
 | [Multilink](cars.md#multilink-suspension-in-physical) | `axle_geometry[a]`: `wheel_links`, `hardpoints_origin`, `track` | Five fixed lengths place the carrier. The steering line moves with travel and rack, so a steered axle keeps three times the rack steps | Steering holds the first lower link's outer height, a guess that the spring sits there. Damage moves the lower pair or the upper pair of links as one, a guess |
-| Twist beam | `suspension[w]`: the arm's bush and axis. `axle_geometry[1]`: `beam_shear_centre`, `beam_torsional_stiffness` | Each wheel swings about its bush. The beam's twist is an anti-roll bar of K/track² at the wheels. A difference in travel yaws both wheels alike: roll steer | The bushes are rigid, so side force does not steer the axle. [Which way roll steers it](../notes/physical-realism.md#misses-no-row-holds) is in doubt |
+| Twist beam | `suspension[w]`: `lower_arm_pivot`, the arm's bush. `axle_geometry[1]`: `beam_shear_centre`, `beam_torsional_stiffness` K | Both wheels up alike turn the axle about its bushes. In roll each side turns about the line from its bush to the beam's shear centre. With that point over the bushes the axle steers into the turn, under them out of it. A force on one wheel moves both. The beam's twist is an anti-roll bar of K/track² at the wheels | The bushes are rigid, so side force does not steer the axle |
 | Swing axle | `suspension[w]`: `lower_arm_pivot` and `_axis`, the line through the joint at the final drive and the radius arm's mount | The wheel stays square to its half axle, so camber follows ride height. Side force lifts the car by the joint's height over the half axle's length | `path_ratio` may not be held above zero: a floor of half the wheel's load takes that lift away |
 | Semi-trailing arm | The same two fields, the line through the arm's two bushes | The line's sweep sets the camber and toe gained in bump, its fall towards the middle the roll centre | Compliance only as a whole wheel's, not a bush at a time |
 | Live axle, rear only | `axle_geometry[1]`: `axle_links`, `track`, `hardpoints_origin`, `spring_base` | One rigid piece. The two travels set its height and lean, the links' lengths the rest, by least squares. A force on one wheel moves both. Springs stand `spring_base` b apart: roll stiffness k b²/2. The final drive's reaction works on the links, the propeller shaft's torque presses the left wheel down | Links that miss a joint by over 15 mm are refused. No steered live axle, no wind-up or side give of leaf springs, no roll stiffness from bushes, no bent links. Its mass sits at the wheels, so it is a little lazy in roll |
 
-[`validation_multibody.rs`](../crates/rerbr-car-physics/tests/validation_multibody.rs) drives each kind but the straight path beside
+[`validation_multibody.rs`](../crates/rerbr-car-physics/tests/validation_multibody.rs) drives each kind but the straight path and the twist beam beside
 the same car as free bodies held by joints, and says what it cannot see. [`benchmarks.rs`](../crates/rerbr-car-physics/tests/multilink/benchmarks.rs)
 holds multilinks to published ones, [`wishbone.rs`](../crates/rerbr-car-physics/tests/wishbone.rs) double wishbones to a second solver,
-[`live_axle.rs`](../crates/rerbr-car-physics/tests/live_axle.rs) live axles to textbook mechanics, and the unit tests beside the table the one-arm axles.
+[`live_axle.rs`](../crates/rerbr-car-physics/tests/live_axle.rs) live axles to textbook mechanics, and the unit tests beside the table the one-arm axles and
+the twist beam, that one to a measured axle.
 After a change, look at the car's own figures: `cargo run -p rerbr-car-physics --example handling_probe -- car.json figures`.
 
 ### What each setup key does
@@ -304,9 +305,11 @@ One [step](../crates/rbr-engine/src/engine.rs) goes in this order.
    [throttle per cylinder](../crates/rbr-engine/src/runner.rs) each cylinder draws through its own bore in its own stroke, a
    quarter of the cycle, so a part opening passes less than the same area before a plenum.
 4. **Turbo** ([`turbo.rs`](../crates/rbr-engine/src/turbo.rs)). Compressor behind the restrictor, intercooler, boost pipe,
-   throttle, manifold; turbine and wastegate behind the engine; the shaft's energy between them. A pipe and manifold share one
-   charge temperature, and when it changes the stored air keeps its mass. An electronic gate aims at less boost at part
-   pedal, a spring gate at the full-load boost at any pedal, so a cable turbo kicks.
+   throttle, manifold; turbine and wastegate behind the engine; the shaft's energy between them. The exhaust is the hotter
+   the more of it flows per litre of engine: about 450 °C at an idle's flow and 920 at a Rally2's full power. Late spark and fuel
+   that burns in the manifold add to that. A pipe and manifold share one charge temperature, and when it changes the stored
+   air keeps its mass. An electronic gate aims at less boost at part pedal, a spring gate at the full-load boost at any
+   pedal, so a cable turbo kicks.
 5. **Charge.** Manifold pressure × displacement / (R T) × volumetric efficiency, less the burnt gas that stays behind, more of
    it at low manifold pressure. Without a turbo the charge goes with 1/√T at fixed pressure; with one the intercooler has
    set the temperature.
@@ -340,8 +343,11 @@ fits, in rounds, what the car does not state:
   published law at most: friction does not grow with boost;
 - without a turbo, the volumetric efficiency over rpm from the table's shape;
 - with one, the turbine's nozzle and each speed's boost, so that one K makes the whole table under the class's boost cap and
-  through its restrictor;
+  through its restrictor. The nozzle must hold the boost at the most power;
 - K(n) from the table's torque plus friction and pumping, then the idle's air and gains.
+
+The table is read as the curve it draws from idle to the limit, each rev weighing the same. More rows on the same lines, or
+after the first one past the limiter, change nothing (`part_load --knots`).
 
 So **full pedal gives the car's torque table back whatever the constants before K are**. A change to throttle, filling,
 turbo or friction cannot be judged at full pedal. Look at part pedal, manifold pressure, engine braking and spool. Two
@@ -364,8 +370,10 @@ What can hold, holds rigidly. There are no springy shafts.
 
 - **Clutch.** Capacity from the core, else 1.6 × the peak torque, by the pedal's
   [bite curve](../crates/rerbr-car-physics/src/driveline/clutch.rs): none until 55 % released, full at 85 %.
-- **Loss.** A share of the torque, on the side the power comes from. Without torque there is none: oil and bearings
-  that drag in neutral are missing.
+- **Loss.** Two parts. [Oil, bearings, seals and rubbing pads](../crates/rerbr-car-physics/src/defaults.rs) drag on what
+  turns whatever the torque: each wheel, each final drive with its wheels' speed, and in gear the gearbox. That slows a car
+  out of gear and holds a standing one against a light push. The rest is a share of the torque, on the side the power comes
+  from. The loss a car states is both together at the engine's most torque.
 - **Centre.** The gearbox turns at the axles' speeds weighted by their share of the torque. The handbrake opens it where the core
   says so.
 - **[Differentials](../crates/rerbr-car-physics/src/driveline/diff.rs)**: open; locked; plate or helical, the larger of
@@ -377,6 +385,9 @@ What can hold, holds rigidly. There are no springy shafts.
   driver who declutches or lifts for a gear on the lever has none of these times. Nothing refuses a downshift that
   over-revs the engine, as a paddle box's control unit does (`tudelft-2015-paddle-shift-gearbox`, 2.2.2.2). The options
   gear guard and neutral lock reach NGP's car only.
+- **What it does to the body.** As the wheels and the crank gain spin the body turns the other way, on the road and in the
+  air. The gearbox's input counts with the crank. The shafts behind it do not: no car states their axes. How the crank
+  lies is `engine.crank`; a car that leaves it out has it across the car, or along it with rear wheel drive.
 - **Stall and start.** The clutch kills an engine under 0.4 of its idle. The starter or wheels turning it over half its idle bring it
   back. Its [heat](../crates/rerbr-car-physics/src/driveline/heat.rs) sets the oil's friction and can end it.
 

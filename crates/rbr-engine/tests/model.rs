@@ -309,8 +309,9 @@ fn the_turbo_spools_like_gt_power_and_anti_lag_keeps_it() {
         assert!(t <= 1.2, "{name}: 5 bar BMEP to 90 % at 1000 rpm in {t:.2} s");
         let n = (2..).map(|i| f64::from(i) * 500.0).find(|&n| calibrate::wot(m.spec(), n).0.p_boost >= 1.75e5).unwrap();
         let t = spool_at(m, n);
-        // Up to Chalmers' slowest case, 1.60 s (Table 15): the cable_turbo sample's rotor is 2.55e-5 kg·m².
-        assert!((0.4..=1.6).contains(&t), "{name}: 5 bar BMEP to 90 % at {n:.0} rpm in {t:.2} s");
+        // Up to Chalmers' slowest case, 1.98 s (Table 14), a T50 at 1600 rpm on a rotor of 2.17e-5 kg·m² (Table 18): the
+        // cable_turbo sample's is 2.55e-5.
+        assert!((0.4..=1.98).contains(&t), "{name}: 5 bar BMEP to 90 % at {n:.0} rpm in {t:.2} s");
         if m.calibration().class.unwrap().anti_lag {
             let mut s = m.clone();
             let program = |t: f64| if (3.0..4.0).contains(&t) { 0.0 } else { 1.0 };

@@ -190,11 +190,11 @@ pub fn build_core(spec: &SpecCar, options: BuildOptions, loose: bool) -> Result<
                 made(Kinematics::live_axle(&p, (spread(q_range.0, q_range.1), spread(q_range.1, q_range.0))))
             });
             let beam = beam_points(spec, i, centre, spin_toed).and_then(|p| {
-                let kin = made(Kinematics::twist_beam(p, q_range, i % 2 == 0))?;
+                let kin = made(Kinematics::twist_beam(p, q_range))?;
                 let Some(ratio) = stated else { return Some(kin) };
                 let scale = f64::from(kin.at(0.0, 0.0).j.z) / ratio;
                 let range = ((f64::from(q_range.0) / scale) as f32, (f64::from(q_range.1) / scale) as f32);
-                Some(made(Kinematics::twist_beam(p, range, i % 2 == 0))?.with_travel_scale(scale))
+                Some(made(Kinematics::twist_beam(p, range))?.with_travel_scale(scale))
             });
             let arm = arm_points(spec, i, centre, spin_toed).and_then(|(p, turned)| {
                 let kin = made(turned(p, q_range))?;
@@ -546,8 +546,8 @@ fn wheel_at_rest(spec: &SpecCar, i: usize, origin: DVec3) -> Option<(DVec3, DVec
     Some((centre * mirror, spin * mirror))
 }
 
-/// A twist-beam corner's points from the core: the trailing arm's pivot axis (`lower_arm_pivot`, `lower_arm_axis`) and
-/// the axle's shear-centre line. `None` for a corner the core does not describe as a twist-beam arm that far.
+/// A twist-beam corner's points from the core: the trailing arm's bush (`lower_arm_pivot`) and the beam's shear centre.
+/// `None` for a corner the core does not describe as a twist-beam arm that far.
 fn beam_points(spec: &SpecCar, i: usize, centre: DVec3, spin: DVec3) -> Option<BeamPoints> {
     let s = &spec.suspension[i];
     if s.kind? != SuspensionKind::TwistBeam {
@@ -555,8 +555,7 @@ fn beam_points(spec: &SpecCar, i: usize, centre: DVec3, spin: DVec3) -> Option<B
     }
     let v = |p: [f64; 3]| DVec3::from_array(p);
     Some(BeamPoints {
-        arm_pivot: v(s.lower_arm_pivot?),
-        arm_axis: v(s.lower_arm_axis?).normalize(),
+        bush: v(s.lower_arm_pivot?),
         shear_centre: v(spec.axle_geometry[i / 2].beam_shear_centre?),
         centre,
         spin_axis: spin,

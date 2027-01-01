@@ -89,23 +89,31 @@ pub struct Params {
     pub patch_rate: [f64; 4],
 }
 
-/// A corner's contact-point velocity per metre of element travel at its travel `q` (the knuckle's turn carries the
-/// patch under the wheel centre, `suspension.rs` `probe`), for the virtual work of a tyre force: `J + w x (0, 0, -R)`.
-pub fn contact_jacobian(car: &Car, i: usize, q: f32, other: f32, radius: f32) -> Vec3 {
-    contact_at(car.kinematics(i).at(q, other), radius)
+/// The pose's slopes with the axle's other wheel moving `by` metres for each of this one's: 1 in heave and pitch, -1 in
+/// roll. A front wheel's are its own.
+pub fn paired(pose: Pose, by: f32) -> Pose {
+    let other = pose.other;
+    Pose {
+        j: pose.j + by * other.j,
+        spin_rate: pose.spin_rate + by * other.spin_rate,
+        spin_turn: pose.spin_turn + by * other.spin_turn,
+        ..pose
+    }
 }
 
-fn contact_at(pose: Pose, radius: f32) -> Vec3 {
+/// A corner's contact-point velocity per metre of element travel (the knuckle's turn carries the patch under the wheel
+/// centre, `suspension.rs` `probe`), for the virtual work of a tyre force: `J + w x (0, 0, -R)`.
+pub fn contact_at(pose: Pose, radius: f32) -> Vec3 {
     pose.j + pose.spin_axis.cross(pose.spin_rate).cross(Vec3::new(0.0, 0.0, -radius))
 }
 
-/// An axle's roll centre height above the ground at the car's rest travel, m: `y J_cy / J_z` of the left wheel (the
-/// swing centre of the contact point in the front view, Milliken, RCVD ch. 17).
+/// An axle's roll centre height above the ground at the car's rest travel, m: `y J_cy / J_z` of the left wheel as the right
+/// one falls (the swing centre of the contact point in the front view, Milliken, RCVD ch. 17).
 pub fn roll_centre(car: &Car, axle: usize, radius: f32) -> f64 {
     let (l, r) = (2 * axle, 2 * axle + 1);
     let (ql, qr) = (car.wheels()[l].pose.strut_travel, car.wheels()[r].pose.strut_travel);
     let other = if axle == 0 { 0.0 } else { qr };
-    let pose = car.kinematics(l).at(ql, other);
+    let pose = paired(car.kinematics(l).at(ql, other), -1.0);
     roll_centre_at(pose, f64::from(pose.centre.y), radius)
 }
 
@@ -131,11 +139,11 @@ pub fn params_of(car: &mut Car, spec: SpecCar) -> Params {
     // The patch holds the wheel to the ground sideways and fore and aft at rest, and the path of the contact point
     // moves it that way as the wheel rises (camber gain, the arm's swing): the brush's carcass spring (`carcass_y`,
     // 180 kN/m, taken for both directions) acts in parallel with the spring, `k (J_cy^2 + J_cx^2) / J_z^2` at the wheel,
-    // for the small swings at rest (`patch_rate`; under a sustained force the patch slides and holds nothing).
+    // in heave and pitch, for the small swings at rest (`patch_rate`; under a sustained force the patch slides and holds nothing).
     let radius_f = spec.tyres[0].radius.unwrap() as f32;
     let patch = |i: usize| {
         let other = if i < 2 { 0.0 } else { q[i ^ 1] };
-        let jc = contact_jacobian(car, i, q[i], other, radius_f);
+        let jc = contact_at(paired(car.kinematics(i).at(q[i], other), 1.0), radius_f);
         180_000.0 * f64::from(jc.x * jc.x + jc.y * jc.y) / (jz[i] * jz[i])
     };
     let wheel_rate = std::array::from_fn(|i| k(i) / (jz[i] * jz[i]));

@@ -110,6 +110,13 @@ fn loose() -> Vec<Row> {
     slow.x.surface.soil_depth = [0.025; 2];
     let peak = slow.side();
     let thin = g.clone().load(2638.0).kmh(5.4);
+    // Sato & Tajiri's slip (eqs. 1-2) is the rim's speed against the whole travel speed, not its part along the wheel: at
+    // 20 deg a wheel at their zero is driven by 0.06.
+    let at_theirs = |deg: f32, slip: f32| {
+        let rim = if slip < 0.0 { 1.0 + slip } else { 1.0 / (1.0 - slip) };
+        thin.at(deg, rim / libm::cosf(deg.to_radians()) - 1.0)[0]
+    };
+    let left = |slip| [5.0, 10.0, 20.0].map(|deg| at_theirs(deg, slip) / at_theirs(deg, 0.0));
     let (free, [sin, cos]) = (g.at(6.0, 0.0)[0], [6f32.to_radians().sin(), 6f32.to_radians().cos()]);
     let turning = (side_left(&g, 6.0, 0.57 * free) * cos - 0.57 * sin) / cos;
     let s = rig("rally-snow", SNOW);
@@ -139,12 +146,12 @@ fn loose() -> Vec<Row> {
             [5.0, 10.0].map(|deg| thin.at(deg, 0.0)[0] / thin.at(20.0, 0.0)[0]),
         ),
         row(
-            "a gravel tyre at walking pace on thin gravel: side left braking at slip 0.2 at 5; 10; 20 deg",
-            [5.0, 10.0, 20.0].map(|deg| thin.at(deg, -0.2)[0] / thin.at(deg, 0.0)[0]),
+            "a gravel tyre at walking pace on thin gravel: side left braking with the rim 0.2 under the travel speed at 5; 10; 20 deg",
+            left(-0.2),
         ),
         row(
-            "a gravel tyre at walking pace on thin gravel: side left driving at slip 0.2 at 5; 10; 20 deg",
-            [5.0, 10.0, 20.0].map(|deg| thin.at(deg, 0.25)[0] / thin.at(deg, 0.0)[0]),
+            "a gravel tyre at walking pace on thin gravel: side left driving with the travel speed 0.2 under the rim at 5; 10; 20 deg",
+            left(0.2),
         ),
         row(
             "a gravel tyre on wet gravel at 72 km/h: deg at 90 % of its side peak",

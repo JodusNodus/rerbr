@@ -20,6 +20,7 @@ crates/rerbr-car-physics/src/brakes.rs,START_C,60,250,,both,"always, the first o
 crates/rbr-engine/src/gas.rs,LAMBDA,0.75,0.95,,evidence,"always, every load","stage time -0.2 % (gravel, turbo)",+17 % a 1993 2.0 turbo engine: s from 5 bar to 90 % of the full torque at 3000 rpm
 crates/rerbr-car-physics/src/defaults.rs,STEERING_ARM,0.067,0.13,,both,a car stating neither linkage nor lock,,-25 % a made four-wheel-drive car on tarmac: yaw gained 1 s after lifting off in a turn in deg/s
 crates/rbr-engine/src/ecu.rs,START_RPM,0.65,0.95,,evidence,"anti-lag cars, standing start",not run,
+crates/rerbr-car-physics/src/defaults.rs,WHEEL_DRAG,0.7,2.8,,evidence,always,not run,+22 % the Golf rolling from 60 km/h on tarmac; gravel; snow: resistance over its weight
 crates/rbr-engine/src/class.rs,INTERCOOLER,0.55,0.95,,both,"turbo cars, always","pull g -2.7 % (gravel, turbo)",-6.5 % a 2023 1.6 turbo engine: share of the fuel's energy on the pistons at 4000 rpm
 crates/rbr-engine/src/class.rs,INTERCOOLER_R5,0.8,0.97,,evidence,"turbo cars under a 2.5 bar limit, always",not run,not run
 crates/rbr-engine/src/turbo.rs,ETA_C_MAX,0.7,0.78,,evidence,"turbo cars, always","pull g -2.9 % (gravel, turbo)",-4.3 % a 2023 1.6 turbo engine: s from 5 bar to 90 % of the full torque at 2000 rpm
@@ -37,7 +38,6 @@ crates/rbr-engine/src/calibrate.rs,PER_CYLINDER_BORE,0.04,0.05,,both,NA per-cyli
 crates/rbr-engine/src/engine.rs,C_D_PER_CYLINDER,0.7,1,,evidence,"per-cylinder throttle cars, part throttle",,-9.0 % a 1978 2.0 engine: share of the full torque with 0.2; 0.4; 0.6 of the pedal at 5000 rpm
 crates/rbr-engine/src/engine.rs,V_IM_TURBO,0.8,2.5,,both,"turbo cars, every pedal move","cornering g +0.5 % (gravel, turbo)",+6.4 % a 1993 2.0 turbo engine: s from 5 bar to 90 % of the full torque at 3000 rpm
 crates/rbr-engine/src/turbo.rs,SPRING_BAND,2e+04,8e+04,,both,"cable-throttle turbo cars, at full boost",,+7.5 % a 1993 2.0 turbo engine: s from 5 bar to 90 % of the full torque at 3000 rpm
-crates/rbr-engine/src/turbo.rs,T_EM_RATED,1173,1263,,evidence,"turbo cars, high flow",,+6.9 % a 1993 2.0 turbo engine: s from 5 bar to 90 % of the full torque at 3000 rpm
 crates/rbr-engine/src/turbo.rs,RESTRICTOR_CD,0.9,0.99,,both,"restricted cars, high flow","throttle used -0.3 % (gravel, turbo)",-5.7 % a 2023 1.6 turbo engine: s from 5 bar to 90 % of the full torque at 2000 rpm
 crates/rbr-engine/src/ecu.rs,ALS_TIMEOUT,2,12,,both,"anti-lag cars, lifts over 3 s","braking g +1.3 % (gravel, turbo)",
 crates/rbr-engine/src/ecu.rs,ALS_AREA,0.1,0.3,,both,"anti-lag cars, off the pedal","stage time +0.2 % (gravel, turbo)",

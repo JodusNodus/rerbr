@@ -508,16 +508,16 @@ pub fn step(spec: &Spec, s: &mut State, x: &Step) -> Out {
     let w_fuel = if fuel { w_cyl * trim / (LAMBDA * AFR) } else { 0.0 };
     let w_exhaust = if backwards { 0.0 } else { w_cyl + w_fuel };
     if let Some(t) = &spec.turbo {
-        // The cylinders that fire leave the line's temperature, and the work their retard takes partly heats the
-        // exhaust; those that do not leave the air motored, and their fuel partly burns in the manifold (anti-lag,
+        // The cylinders that fire heat the exhaust by its flow ([`turbo::exhaust`]), and part of the work their retard
+        // takes; those that do not leave the air motored, and their fuel partly burns in the manifold (anti-lag,
         // the cuts, the start limiter's).
         let burnt = if combustion { fired } else { 0.0 };
         let heat = |power: f64| if w_exhaust > 0.0 { power / (w_exhaust * crate::gas::CP_EXHAUST) } else { 0.0 };
         let retard_heat = heat(burnt * (1.0 - spark) * spec.k.at(rpm) * w_cyl * turbo::RETARD_EXHAUST);
         let unburnt = heat((1.0 - burnt) * w_fuel * LHV * ecu::ALS_BURN);
-        let line = t.t_em0 + t.t_em_k * w_exhaust;
+        let firing = turbo::exhaust(w_exhaust, spec.geometry.v_d);
         let t_ss =
-            (turbo::T_EM_MOTORED + burnt * (line - turbo::T_EM_MOTORED) + retard_heat + unburnt).min(turbo::T_EM_MAX);
+            (turbo::T_EM_MOTORED + burnt * (firing - turbo::T_EM_MOTORED) + retard_heat + unburnt).min(turbo::T_EM_MAX);
         s.t_em += (t_ss - s.t_em) * (1.0 - exp(-dt / turbo::TAU_EXHAUST));
         // The electronic gate's aim rises linearly with the throttle's aim position to the WOT boost at the position
         // where the plate stops controlling the air (`aim_open`), as race ECUs' boost aim tables over rpm and throttle

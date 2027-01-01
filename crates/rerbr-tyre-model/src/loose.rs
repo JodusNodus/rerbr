@@ -53,8 +53,14 @@
 //!   locked tyre's side force is its locked level times sin α, linear in the slip angle and below free rolling at every angle
 //!   (Coutermarsh, Fig. 16, fig ±0.02: 0.72 sin α against a free rolling 0.55; here 0.71-0.73 sin α at that tyre's levels).
 //!   Braking at 57 % of the side force leaves 0.85 of it, soft soil's curves about 0.86 (`el-razaz-1988-leeds`,
-//!   Fig. 6.40). On packed snow one friction serves both axes (Bruzelius, Hjort & Svendenius, Proc. IMechE
-//!   D 228, 2014, Fig. 7).
+//!   Fig. 6.40). At slip 0.2 a block tyre on 8 mm of loose gravel over concrete keeps 0.56/0.74/0.96 of its side force
+//!   braking and 0.35/0.51/0.68 driving at 5/10/20° (`sato-tajiri-2006-gravel-tyre`, 2.6 kN, 0.135 m/s); at that tyre's
+//!   straight-on forces this law gives 0.55/0.75/0.95 and 0.38/0.53/0.71. At slip 0.1 it leaves up to 0.05 too little
+//!   braking and 0.11 too much driving. Over half of what braking keeps more is the measure of slip, the rim's speed
+//!   against the travel speed over the greater of the two: 0.2 slides the patch by 0.2 of the travel speed braking and
+//!   0.25 driving. The rest is that tyre's drive, past its peak at this slip (0.42 to 0.39 of the load; 0.465 braking). Its
+//!   side force without slip is interpolated: the rig held no wheel that rolls freely at an angle. On packed snow one friction serves both axes
+//!   (Bruzelius, Hjort & Svendenius, Proc. IMechE D 228, 2014, Fig. 7).
 //!
 //! Ours: the smoothstep and its start at a braking slip of 0.8, no berm when driving, and the berm independent of speed
 //! (no speed trend in the locked-wheel data, 40-80 km/h).
@@ -602,6 +608,31 @@ pub(crate) mod tests {
         for (deg, measured, error) in [(20.0, 0.45, 0.03), (30.0, 0.655, 0.04)] {
             let ours = side(deg, 0.0) / side(deg, 1.0);
             assert!((ours - measured).abs() < error, "{deg}: {ours}");
+        }
+    }
+
+    /// The fault: the sharing of the force between the axes bent to mend a rally tyre's miss on thin gravel. That tyre
+    /// grips harder sideways than braking and the test's the other way round, so the law is judged at the test tyre's own
+    /// levels, and at its slip, which is the rim's speed against the travel speed.
+    #[test]
+    fn at_the_thin_gravel_tyres_own_levels_braking_and_driving_leave_the_side_force_it_had() {
+        // Sato & Tajiri 2006, Tables 2-3: the side's level fitted to 2-20 deg without slip; straight on at slip 0.2, 0.465
+        // braking and 0.39 driving, there past its peak of 0.42, a fall this law does not have.
+        let mut c = loose();
+        c.cal.fz0 = 2638.0;
+        c.levels = Levels { load: vec![2638.0], lateral: vec![0.44], longitudinal: vec![0.465] };
+        let grip = Grip { drive: 0.39 / 0.465, ..GROUND };
+        let side = |deg: f64, rim: f64| {
+            let free = cal_input(&c.cal, 1.65, deg.to_radians());
+            let x = EvalInput { spin: rim * 1.65, ..free };
+            physical(&x, &c, Soil::Gravel { depth: 0.008 }, &grip).fy.abs()
+        };
+        // The side force at slip 0.2 over that at none, braking and driving.
+        for (deg, braking, driving) in [(5.0, 0.56, 0.35), (10.0, 0.74, 0.51), (15.0, 0.89, 0.64), (20.0, 0.96, 0.68)] {
+            for (rim, measured) in [(0.8, braking), (1.25, driving)] {
+                let ours = side(deg, rim) / side(deg, 1.0);
+                assert!((ours - measured).abs() < 0.05, "{deg} {rim}: {ours}");
+            }
         }
     }
 

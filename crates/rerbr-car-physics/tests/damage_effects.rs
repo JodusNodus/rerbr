@@ -420,6 +420,28 @@ fn a_bent_trailing_arm_sets_its_wheel_back_and_out_and_the_car_drifts() {
     assert_eq!(at(&car, 2), whole);
 }
 
+/// A mount's rise told to its own wheel alone would lean both as if one had risen.
+#[test]
+fn a_twist_beam_s_raised_mounts_set_both_its_wheels() {
+    if validation_support::no_car() {
+        return;
+    }
+    let (whole, mut car) = (golf(), golf());
+    for raised in [[1.0, 1.0], [1.0, 0.0]] {
+        let mut fx = Effects::NONE;
+        (fx.top_mount[2][0], fx.top_mount[3][0]) = (raised[0], raised[1]);
+        car.set_damage_effects(fx).expect("the twist beam's mounts rise");
+        // The mounts' 5 cm as travel of the springs.
+        let rise = whole.kinematics(2).at(0.0, 0.0).j.z;
+        let [left, right] = raised.map(|share| share * 0.05 / rise);
+        for (w, own, other) in [(2, left, right), (3, right, left)] {
+            let (is, stands) = (car.kinematics(w).at(0.0, 0.0), whole.kinematics(w).at(own, other));
+            let off = (is.spin_axis - stands.spin_axis).length();
+            assert!(off < 1e-4, "mounts at {raised:?}, wheel {w}: {:?} against {:?}", is.spin_axis, stands.spin_axis);
+        }
+    }
+}
+
 #[test]
 fn a_part_with_no_points_to_move_reports_it_and_the_rest_still_applies() {
     // The synthetic car's corners are straight tables: no strut to rebuild.

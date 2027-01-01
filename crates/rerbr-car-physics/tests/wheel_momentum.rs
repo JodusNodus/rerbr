@@ -1,13 +1,14 @@
 //! Wheel spin and body rotation in flight, measured through the public car contract.
 use crate::validation_support;
 use glam::Vec3;
+use rbr_car_spec::car::Crank;
 use rerbr_car_contract::worlds::Empty;
 use rerbr_car_contract::{CarControl, CarPhysics};
 use rerbr_car_physics::{
     support::{placed_pose, FlatPlane},
     Car,
 };
-use validation_support::{golf, DT};
+use validation_support::{golf, golf_resolved, DT};
 
 fn rolling(dt: f32) -> Car {
     let mut car = golf();
@@ -82,6 +83,50 @@ fn accelerating_the_driven_wheels_raises_the_nose_in_flight() {
         let spin = momenta(&car).1.length();
         let pitch = car.body().angular_velocity[0] - coast.body().angular_velocity[0];
         assert!(spin > 30. && pitch < -0.02, "{dt}: spin {spin}, pitch {pitch}");
+    }
+}
+
+/// What the body's turn rate gains in the air, rad/s `[nose up, right side down]`, in `seconds` of `throttle` after a second
+/// of `before`, in neutral with the engine lying as `crank`.
+fn gained(crank: Crank, before: f32, throttle: f32, seconds: f32) -> [f32; 2] {
+    let mut spec = golf_resolved();
+    spec.engine.crank = Some(crank);
+    let mut car = rerbr_car_physics::build(&spec).expect("builds");
+    car.place(placed_pose(&car));
+    let mut run = |throttle: f32, seconds: f32| {
+        for _ in 0..(seconds / DT) as usize {
+            car.step(DT, &CarControl { throttle, ..Default::default() }, &mut Empty);
+        }
+        car.body().angular_velocity
+    };
+    let (from, to) = (run(before, 1.0), run(throttle, seconds));
+    // About the body's axes: x to the left, y to the rear.
+    [from[0] - to[0], from[1] - to[1]]
+}
+
+/// In neutral the wheels take nothing: what turns the body is the crank alone. One that turns as the wheels do lifts the
+/// nose as it speeds up and drops it on a lift; one along the car, its clutch behind, leans the car right and back.
+#[test]
+fn revving_and_lifting_in_flight_turn_the_body_by_how_the_engine_lies() {
+    if validation_support::no_car() {
+        return;
+    }
+    for (crank, way) in [
+        (Crank::Across, [1.0, 0.0]),
+        (Crank::AcrossReversed, [-1.0, 0.0]),
+        (Crank::Along, [0.0, 1.0]),
+        (Crank::AlongReversed, [0.0, -1.0]),
+    ] {
+        let (revved, lifted) = (gained(crank, 0.0, 1.0, 0.3), gained(crank, 1.0, 0.0, 0.5));
+        for axis in 0..2 {
+            let (up, down) = (revved[axis], lifted[axis]);
+            if way[axis] == 0.0 {
+                assert!(up.abs() < 0.001 && down.abs() < 0.001, "{crank:?}: revved {revved:?}, lifted {lifted:?}");
+            } else {
+                assert!(up * way[axis] > 0.02, "{crank:?}: revved {revved:?}");
+                assert!(down * way[axis] < -0.01, "{crank:?}: lifted {lifted:?}");
+            }
+        }
     }
 }
 
@@ -176,12 +221,13 @@ fn stopping_a_free_rear_wheel_heats_the_disc_by_its_kinetic_energy() {
         let energy = 0.5 * car.corner(2).wheel_inertia * spin * spin;
         assert!(energy > 0.5);
         let mut expected = car.corner(2).disc;
-        expected.step(DT, energy / DT, 1., car.pose().speed(), 20.);
         let pedal = CarControl { brake, ..Default::default() };
         car.step(DT, &pedal, &mut Empty);
         assert_eq!(car.wheels()[2].spin, 0.);
         let work = car.brake_work().unwrap()[2];
-        assert!((work - energy).abs() < 1e-4, "{brake}: {work} J vs {energy} J");
+        // All of it but the bearings' part, their drag beside the brake's hundreds of N m.
+        assert!((0.0..0.01 * energy).contains(&(energy - work)), "{brake}: {work} J vs {energy} J");
+        expected.step(DT, work / DT, 1., car.pose().speed(), 20.);
         assert!((car.corner(2).disc.temp - expected.temp).abs() < 1e-5);
         car.step(DT, &pedal, &mut Empty);
         assert_eq!(car.brake_work().unwrap()[2], 0.);

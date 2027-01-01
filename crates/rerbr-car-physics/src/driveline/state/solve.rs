@@ -216,15 +216,29 @@ impl Wheels {
 }
 
 impl Step<'_> {
+    /// The most its brake can hold wheel `i` with, N m.
+    fn brake(&self, i: usize) -> f32 {
+        wheel_brake_torque(i, self.pedals.brake, self.pedals.hand, self.brake_max[i], self.handbrake_rear)
+            .max(if self.d.fx.rubs[i] { ARCH_RUB } else { 0.0 })
+    }
+
+    /// What the gearbox in `ratio` and the final drives take from the shaft to the axles without a torque through them, N m.
+    fn drag(&self, ratio: f64) -> f64 {
+        let turning = |[still, rising]: [f32; 2], speed: f64| f64::from(still) + f64::from(rising) * speed.abs();
+        let ends = self.ends.map(f64::from);
+        let axles = (0..2).filter(|k| self.d.drives(2 * k));
+        let finals: f64 = axles.map(|k| turning(self.d.drag.final_drive, 0.5 * (ends[2 * k] + ends[2 * k + 1]))).sum();
+        finals + ratio.abs() * turning(self.d.drag.gearbox, ratio * carrier_speed(self.rear, ends))
+    }
+
     /// Wheel `i` before the drive: its momentum with the road's torque over the step, its inertia and the most impulse of
-    /// its brake.
+    /// its brake, bearings and pads.
     fn wheel(&self, i: usize) -> [f64; 3] {
         let dt = f64::from(self.dt);
         let inertia = f64::from(self.wheel_inertias[i]);
         let momentum = inertia * f64::from(self.spins[i])
             + dt * f64::from(self.rolling_moments[i] - self.radii[i] * self.forward_forces[i]);
-        let brake = wheel_brake_torque(i, self.pedals.brake, self.pedals.hand, self.brake_max[i], self.handbrake_rear);
-        [momentum, inertia, dt * f64::from(brake.max(if self.d.fx.rubs[i] { ARCH_RUB } else { 0.0 }))]
+        [momentum, inertia, dt * f64::from(self.brake(i) + self.d.drag.wheel)]
     }
 
     /// What the differentials turn: the wheels, or the stub of a broken driveshaft.
@@ -256,36 +270,33 @@ impl Step<'_> {
     }
 
     /// The wheels under the clutch's impulse `j` through the gears, and the speed they turn the gearbox input at. The
-    /// gears lose torque on the side the power comes from: the wheels get the share `efficiency` of the crank's while
-    /// `j` drives the input the way it turns, and 1/`efficiency` of it where the wheels turn the input against it (the
-    /// overrun, a car rolling back on a slipping clutch). Between the two the gears' friction holds the input still.
-    fn geared(&self, wheels: &Wheels, ratio: f64, efficiency: f64, j: f64) -> (f64, ([f64; 4], [Brake; 4])) {
+    /// gears lose torque on the side the power comes from: the axles get the share `efficiency` of the crank's while `j`
+    /// drives them the way they turn, and 1/`efficiency` of it where they turn against it (the overrun, a car rolling back
+    /// on a slipping clutch). `drag` goes against their turning whatever `j`. Between the two ways the gears' friction
+    /// holds them still.
+    fn geared(&self, wheels: &Wheels, ratio: f64, efficiency: f64, drag: f64, j: f64) -> (f64, ([f64; 4], [Brake; 4])) {
         let at = |shaft: f64| {
             let out = wheels.solve(shaft, self.rear);
-            (ratio * carrier_speed(self.rear, out.0), out)
+            (carrier_speed(self.rear, out.0), out)
         };
         let (driving, driven) = (j * ratio * efficiency, j * ratio / efficiency);
-        let opening = ratio * carrier_speed(self.rear, self.ends.map(f64::from));
-        // The side the opening speed says, first: it nearly always holds.
-        if j * opening < 0.0 {
-            let back = at(driven);
-            if j * back.0 <= 0.0 {
-                return back;
-            }
+        // The axles' impulse if they turn forwards and if they turn backwards.
+        let (forth, back) = (driving.min(driven) - drag, driving.max(driven) + drag);
+        let turned = |shaft: f64, way: f64| Some(at(shaft)).filter(|out| out.0 * way >= 0.0);
+        // The way they turned before, first: it nearly always holds.
+        let (speed, out) = if carrier_speed(self.rear, self.ends.map(f64::from)) < 0.0 {
+            turned(back, -1.0).or_else(|| turned(forth, 1.0))
+        } else {
+            turned(forth, 1.0).or_else(|| turned(back, -1.0))
         }
-        let forth = at(driving);
-        if j * forth.0 >= 0.0 {
-            return forth;
-        }
-        let back = at(driven);
-        if j * back.0 <= 0.0 {
-            return back;
-        }
-        constrain((driven - driving).abs(), |x| {
-            let held = at(driving + x * ratio.signum());
-            (-held.0, held)
-        })
-        .1
+        .unwrap_or_else(|| {
+            constrain(back - forth, |x| {
+                let held = at(forth + x);
+                (-held.0, held)
+            })
+            .1
+        });
+        (ratio * speed, out)
     }
 
     pub(super) fn solve(&self, ratio: f32, crank: Crank, shift: f32) -> Solution {
@@ -299,14 +310,17 @@ impl Step<'_> {
             speed - speed.clamp(-drag, drag)
         };
         let ratio = f64::from(ratio);
-        let efficiency = f64::from(d.efficiency);
-        let capacity = if ratio == 0.0 || efficiency == 0.0 {
+        // The stated loss is the whole of it at the engine's most torque, so the share leaves out what drags without any.
+        let drag = self.drag(ratio);
+        let dragged = drag + d.live().count() as f64 * f64::from(d.drag.wheel);
+        let efficiency = (f64::from(d.efficiency) + dragged / (f64::from(d.peak_torque) * ratio.abs())).min(1.0);
+        let capacity = if ratio == 0.0 || d.efficiency == 0.0 {
             0.0
         } else {
             f64::from(d.clutch_capacity * d.fx.clutch * shift * bite_fraction(self.control.clutch)) * f64::from(self.dt)
         };
         let (j, (ends, mut brakes)) = constrain(capacity, |j| {
-            let (input, out) = self.geared(&wheels, ratio, efficiency, j);
+            let (input, out) = self.geared(&wheels, ratio, efficiency, drag * f64::from(self.dt), j);
             (engine(j) - input, out)
         });
         // A wheel off its shaft turns under the road and its brake alone.
@@ -315,6 +329,12 @@ impl Step<'_> {
             let [momentum, inertia, brake] = self.wheel(i);
             spins[i] = braked(momentum, brake, inertia);
             brakes[i] = brake_done(momentum, brake, f64::from(self.spins[i]), spins[i]);
+        }
+        // The brakes' part of what held the wheels.
+        for (i, b) in brakes.iter_mut().enumerate() {
+            let brake = self.brake(i);
+            let share = if brake > 0.0 { f64::from(brake / (brake + d.drag.wheel)) } else { 0.0 };
+            (b.impulse, b.work) = (b.impulse * share, b.work * share);
         }
         Solution {
             spins: spins.map(|x| x as f32),

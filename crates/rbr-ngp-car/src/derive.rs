@@ -3,7 +3,7 @@
 use crate::scan::Entry;
 use crate::slots::{file_rank, file_role, Role};
 use crate::{insert_patch, PatchDest, SURFACES};
-use rbr_car_spec::car::{Car, Source, WHEELS};
+use rbr_car_spec::car::{Car, Crank, Source, WHEELS};
 use rbr_car_spec::parts::{DiffKind, InitPose, Reference};
 use rbr_car_spec::Layout;
 use rbr_physics::fpu::Precision;
@@ -83,6 +83,32 @@ pub fn final_drive_choices(view: &View) -> Vec<f64> {
     out
 }
 
+/// How the crank lies in the packs' cars, by the start of the folder's name, where it is not what the driven wheels
+/// suggest (across the car, along it with rear wheel drive): no key of a pack says it. Which way the engines lie is common
+/// knowledge, as is the end their gearbox stands at, but for the sources named. A pack of another name follows its wheels.
+const CRANKS: [(&str, Crank); 11] = [
+    // Four and front wheel drive with the engine along the car (Wikipedia; the Impreza's is form A-5480, item 301).
+    ("Audi_", Crank::Along),
+    ("Ford_Escort_Mk_V_", Crank::Along),
+    ("Subaru_", Crank::Along),
+    ("Wartburg_353", Crank::Along),
+    // Behind the rear axle, the gearbox ahead of the engine.
+    ("Fiat_126", Crank::AlongReversed),
+    ("Porsche_911", Crank::AlongReversed),
+    ("Skoda_130", Crank::AlongReversed),
+    // Rear wheel drive with the engine across, ahead of the rear axle.
+    ("Alpine_A110_Rally_RGT", Crank::Across),
+    ("Lancia_Stratos", Crank::Across),
+    ("Lotus_Exige", Crank::Across),
+    // Up to the third Evolution the engine stands left and the gearbox right, with a third shaft to turn the drive round
+    // (web.motormagazine.co.jp 17247167).
+    ("Mitsubishi_Lancer_Evo_II", Crank::AcrossReversed),
+];
+
+fn crank_of(folder: &str) -> Option<Crank> {
+    CRANKS.iter().find(|(start, _)| folder.starts_with(start)).map(|(_, crank)| *crank)
+}
+
 pub fn fill(view: &View, car: &mut Car) {
     let derived = |car: &mut Car, field: &str, rule: &str| {
         car.provenance.insert(field.to_owned(), Source::Derived(rule.to_owned()));
@@ -109,6 +135,10 @@ pub fn fill(view: &View, car: &mut Car) {
             _ => None,
         };
         derived(car, "driveline.layout", "drivetrain type, the low nibble of Features_NGP");
+    }
+    if let Some(crank) = crank_of(&car.name) {
+        car.engine.crank = Some(crank);
+        derived(car, "engine.crank", "the car, by its folder (`CRANKS`)");
     }
     let views = surface_views(view, car);
     if !views.gear_ratios.is_empty() {
@@ -428,6 +458,25 @@ fn patch_surface_poses(view: &View, car: &mut Car, radius: f64) {
             if ratio.is_some() && ratio != car.suspension[w].motion_ratio_at_init {
                 insert_patch(car, &dest, &format!("suspension.{name}.motion_ratio_at_init"), serde_json::json!(ratio));
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_pack_whose_engine_lies_unlike_its_drives_usual_way_is_known_by_its_folder() {
+        for (folder, crank) in [
+            ("Subaru_Impreza_N14_N4_ngp6", Some(Crank::Along)),
+            ("Porsche_911_SC_RS_GrpB_ngp6.zip", Some(Crank::AlongReversed)),
+            ("Mitsubishi_Lancer_Evo_II_GrpA_ngp6", Some(Crank::AcrossReversed)),
+            ("Mitsubishi_Lancer_Evo_IX_N4_ngp6", None),
+            ("Ford_Escort_Mk_II_RS_Grp4_ngp6", None),
+            ("Peugeot_205_T16_GrpB_ngp6", None),
+        ] {
+            assert_eq!(crank_of(folder), crank, "{folder}");
         }
     }
 }

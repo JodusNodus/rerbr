@@ -438,6 +438,15 @@ impl Car {
         self.drive_state.clutch_torque
     }
 
+    /// The crank's angular momentum, the gearbox's input with it, N m s in the car's axes (as [`CarPhysics::body`]'s).
+    pub fn crank_momentum(&self) -> [f32; 3] {
+        crate::support::iso_to_body(self.crank_momentum_iso()).to_array()
+    }
+
+    fn crank_momentum_iso(&self) -> Vec3 {
+        self.driveline.crank_axis * (self.driveline.engine_inertia * self.drive_state.engine_speed)
+    }
+
     /// Arm launch control for one standing start, or clear it. Driving off ends it, and placing the car clears it.
     pub fn set_launch_armed(&mut self, armed: bool) {
         self.drive_state.set_launch_armed(armed);
@@ -647,7 +656,10 @@ impl Car {
         }
         let mut failed = Vec::new();
         for i in 0..4 {
-            let want = fx.strut(i, self.corners[i].side);
+            let mut want = fx.strut(i, self.corners[i].side);
+            if self.corners[i].kin.is_twist_beam() {
+                want.other_mount_rise = fx.strut(i ^ 1, self.corners[i ^ 1].side).top_mount_move[2];
+            }
             if want == self.strut_fx[i] {
                 continue;
             }
@@ -865,10 +877,11 @@ impl Car {
     /// through the path's `J`, and the brake's torque on the knuckle through its turn about the axle, over the generalised
     /// mass `m_u |J|^2`. Returns the tyre's and the element's mean forces.
     ///
-    /// On a live axle each wheel moves with both travels ([`crate::kinematics::Pose::other`]), so each of these works on the
-    /// other hub's travel too and the two accelerations are solved together. The axle carries the final drive: its housing
-    /// takes the drive's reaction on the wheels as it does the brakes', and the propeller shaft's torque leans it against
-    /// the body, pressing the left wheel down under power (an engine turning clockwise seen from the front; Gillespie ch. 2).
+    /// On a live axle and a twist beam each wheel moves with both travels ([`crate::kinematics::Pose::other`]), so each of
+    /// these works on the other hub's travel too and the two accelerations are solved together. A live axle carries the final
+    /// drive: its housing takes the drive's reaction on the wheels as it does the brakes', and the propeller shaft's torque
+    /// leans it against the body, pressing the left wheel down under power (an engine turning clockwise seen from the
+    /// front; Gillespie ch. 2).
     ///
     /// An obstacle beside the ground (`obstacles`, about the sprung centre) pushes a wheel as the ground does, off its own
     /// point and with friction; what its push asks of the arms across the car past their strength moves the wheel back

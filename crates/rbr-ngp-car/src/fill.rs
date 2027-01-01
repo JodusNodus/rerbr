@@ -723,8 +723,8 @@ fn source_rates(source: &Car) -> Vec<String> {
 
 /// The imported car gains the source core's values the pack text could not carry back: the fields no slot owns
 /// (hardpoints, tyre sizes, discs, the brake torque total and shares, the steering ratio, static camber, the
-/// engine's mass) and any slot value the import left unclaimed. A claimed value (read back from the written text)
-/// stays the import's, so the round trip through text is the old adapter's.
+/// engine's mass and how its crank lies) and any slot value the import left unclaimed. A claimed value (read back from
+/// the written text) stays the import's, so the round trip through text is the old adapter's.
 fn overlay(out: &mut Car, source: &Car) {
     if out.mass.is_none() {
         out.mass = source.mass;
@@ -760,6 +760,7 @@ fn overlay(out: &mut Car, source: &Car) {
         out.engine.displacement = source.engine.displacement;
     }
     out.engine.mass = source.engine.mass;
+    out.engine.crank = source.engine.crank;
     if out.driveline.layout.is_none() {
         out.driveline.layout = source.driveline.layout;
     }

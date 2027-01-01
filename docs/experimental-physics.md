@@ -44,7 +44,7 @@ NGP's pedal scales the torque curve at once. In Physical the throttle opens, the
 time to spin up. At full throttle, at sea level and 20 °C, the engine gives the car's own torque curve. High stages cost
 power. Cold air adds some, less than its temperature suggests because it warms up on the way into the cylinders.
 
-![Torque after the pedal goes to the floor at a held speed. The engine without a turbo follows at once. The turbo engine starts at 160 to 170 N·m and needs under a second for the rest at 5000 rpm, two seconds at 3000 and longer at 2500. NGP's torque jumps.](images/engine-model/tip-in.png)
+![Torque after the pedal goes to the floor at a held speed. The engine without a turbo follows at once. The turbo engine starts at 150 to 170 N·m and needs under a second for the rest at 5000 rpm, two seconds at 3000 and longer at 2500. NGP's torque jumps.](images/engine-model/tip-in.png)
 
 Both engines start from no boost here. Keep a turbo engine above 4000 rpm and its pull comes back soonest.
 
@@ -67,6 +67,11 @@ have rigid mounts.
 
 On a bumpy exit the inside wheel can go light and spin, and the differential decides how much torque the other wheel can
 use. Cold brake pads bite less, repeated braking warms the discs, and too much heat causes fade.
+
+In a jump the pedals still turn the car. Take off in second at about 50 km/h, and 0.7 seconds of full throttle lifts the
+nose of our cars by 1 to 4 degrees, while the brakes drop it by 4 to 9. An engine mounted lengthwise also leans the car by
+4 to 8 degrees, to the right on the throttle and to the left on the brakes. The Alpine's engine points the other way, so
+it leans the other way. Press the clutch as you brake and the car leans only 1 or 2 degrees, as it does when you lift.
 
 A car from an NGP pack drives with half the downforce its pack states and with our drivetrain losses.
 [Why](../notes/physics-decisions.md#power-and-air)
@@ -176,15 +181,21 @@ surface, temperature and speed make a comparison much more useful.
 
 ## Recent changes
 
-### Physical 0.1.72
+### Physical 0.1.73
 
-Launch control holds the engine at 78% of the rev limit, up from 60%, until one second after you pass 10 km/h. The
-engines of the Golf, the Volvo and the Lancia 037 lose and regain their pull a little more slowly on the throttle. Solid
-brake discs run about 100 °C hotter than before on a long stage. They are on the Golf, Escort, Volvo and Saxo at the rear
-and on the Alpine at both ends.
+- Cars roll less freely. The gearbox, the axles and the brake pads now drag when no power goes through them. Out of gear
+  you lose 0.5 to 0.7 km/h more in the first five seconds from 100 km/h, and 0 to 100 km/h takes up to 0.06 seconds
+  longer.
+- An engine mounted lengthwise leans the car on the throttle and the brakes, which shows most in a jump. The Sierra and the
+  Alpine get theirs with their next update.
+- Turbos take longer to spin up at low revs: about a quarter longer in Group A cars, a twentieth in Rally2 cars.
+- Older turbo cars from NGP packs pull less at part throttle, some by a third.
+- Cars from NGP packs stand at the ride height their pack states. That is 7 to 24 mm lower on gravel and 5 to 11 mm lower
+  on tarmac. A setup you saved with its own ride height keeps it.
 
 | Earlier version | What changed for the driver |
 | --- | --- |
+| 0.1.72 | Launch control holds the engine at 78% of the rev limit, up from 60%, until one second after you pass 10 km/h. The engines of the Golf, the Volvo and the Lancia 037 lose and regain their pull a little more slowly. Solid brake discs run about 100 °C hotter on a long stage. |
 | 0.1.71 | The steering pulls back to straight about 5% harder. Peak side grip on gravel is about 1% lower. |
 | 0.1.70 | Turbo cars wait about a tenth longer for full boost once it is gone. At part throttle the Rally2, R5 and later World Rally Cars pull a little less. |
 | 0.1.69 | The Lancia 037 pulls much harder in the first half of the pedal. |
