@@ -34,14 +34,19 @@ fn launch(live: &mut Live, gear: u8) -> ([f32; 3], i32, Option<f32>) {
     let (start, reverse_speed) = (rest.position, rest.driveline.ratios.engine_speed(0));
     let clutch = Input { clutch: 1.0, ..idle };
     step(live, Input { flags: 0x04, gear, ..clutch });
-    let mut seen = step(live, clutch);
-    let mut engaged = 0;
-    for k in 0..1000 {
-        let clutch = if k < 150 { 1.0 } else { (1.0 - (k - 150) as f32 / 300.0).max(0.0) };
-        seen = step(live, Input { clutch, throttle: 1.0, ..idle });
-        if k == 100 {
-            engaged = seen.driveline.gear;
+    // NGP's gearbox takes two seconds to take a gear at rest, ours a fraction of one.
+    let held = Input { clutch: 1.0, throttle: 1.0, ..idle };
+    let mut seen = step(live, held);
+    for _ in 0..600 {
+        if seen.driveline.gear == i32::from(gear) {
+            break;
         }
+        seen = step(live, held);
+    }
+    let engaged = seen.driveline.gear;
+    for k in 0..850 {
+        let clutch = (1.0 - k as f32 / 300.0).max(0.0);
+        seen = step(live, Input { clutch, throttle: 1.0, ..idle });
     }
     let speed = seen.driveline.ratios.drive_speed;
     assert!(if gear == 0 { speed < -0.5 } else { speed > 0.5 }, "gear word {gear}: drive speed {speed}");
