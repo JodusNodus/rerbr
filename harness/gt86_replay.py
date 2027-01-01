@@ -307,21 +307,26 @@ def calibrated(changes):
         # of ours over the real pull per degree, 4 % less at 8 C and 5 % more at 34 C. Past 7450 rpm G.
         # The library's `hunt-2027-01/gt86-pull`, final.py.
         "torque": [[n, .94 * t] for n, t in (*TORQUE, (8000, 160))],
-        # D from the four wheels' slips, our tyre's force at them and the braking they have to add up to, on `DEVELOPMENT`'s days: the
-        # front's 4900 and the rear's 3500 N m at 100 bar before the unit lets off. The share is not known closer than .56 to .66 (the
-        # pistons' sizes as owners give them make .64 to .66), and our yaw error does not see it: under 0.1 points between .58 and .65.
+        # D from the four wheels' slips, our tyre's force at them and the braking they have to add up to, on `DEVELOPMENT`'s days. The
+        # share is not known closer than .56 to .66: .61 (.59 to .62, a day left out at a time) where the rear wheels' zero is read off our
+        # own tyre, .57 where it is fitted to each session, .64 to .66 by the pistons' sizes as owners give them. The speed alone asks for
+        # 7500 N m at 100 bar, 6500 to 8400 by the day, and the speed hold trims the pedal to it: 8400 leaves it room on every day.
         "brakes": FIXED["brakes"] | {"total_torque": 8400.0, "front_share": 0.583},
         # D, the same, chosen on the wheels' forces alone. The real rear takes little over 3 kN however hard the pedal (at 0.9 g along
         # the front has .72 of it), and in a turn less slip still, so that its inner wheel does next to nothing and the front's outer one
-        # most: 1.4 to 3 kN m against the turn at over 45 bar and 0.55 g. That Toyota's unit does this is in its manuals (electronic distribution
-        # between front and rear, and right and left while cornering); by what rule is G, a slip limit for each wheel.
-        # `rear_turn` is 0.020 on the development days; the validation days' wheel forces ask for 0.026.
-        # The library's `hunt-2027-01/gt86-brakes`, c2_share.py and c3_turn.py.
-        "brake_unit": {"front_slip": 0.065, "rear_slip": 0.035, "rear_turn": 0.020},
+        # most: 1.3 to 2.9 kN m against the turn at over 45 bar and 0.55 g. That Toyota's unit does this is in its manuals (electronic
+        # distribution between front and rear, and right and left while cornering); by what rule is G, a slip limit for each wheel that
+        # falls with the side g at the rear. A limit on the pressure beside it fits the wheels' forces better still (193 N off for 226).
+        # A day left out at a time, the front's is 0.056 to 0.065, the rear's 0.031 to 0.035 less 0.016 to 0.019 for each g.
+        # The library's `hunt-2027-01/gt86-brakes`, its round4 folder.
+        "brake_unit": {"front_slip": 0.065, "rear_slip": 0.033, "rear_turn": 0.018},
         # G 255/40 R17 at 2 bar, from similar tyres: a narrower 225/45 R17 has 204 kN/m (doi.org/10.3390/electronics10111359,
-        # equation 5). The pots and the roll gyro of the Fuji session together give 190-220 kN/m, and with it 0.60-0.62 of the load
-        # transfer on the front axle for this car's 0.64.
+        # equation 5), and a 255/40 R17 on a rig 216-293 (`kktse-2021-re71r-tire-vertical-stiffness`).
         "tyre_rate": 230e3,
+        # D gt86_calibration.py from the Fuji log: the front axle leans on its tyres by 0.80 deg/g and the rear by 0.50, which is
+        # this share of the load transfer with the same tyre at both ends. Known to 0.57-0.66: one day, the roll gyro's scale and the
+        # rear pots' motion ratio (5 % of it is 0.03) deciding. So the 0.64 of the tyre rate and the pots' roll alone is not ruled out.
+        "front_transfer": .61,
         "cg_height": .43, "yaw_inertia": 2300.,  # G lowered track car, within the regression uncertainty
         # D from 11 mm/g of dive at the Fuji pots, the front having no anti-dive: -3.5 % in the maker's CAD as read by FDF Raceshop,
         # fdfraceshop.com/blogs/news/brz-gr86-track-and-drift-suspension-guide.
@@ -673,8 +678,9 @@ def let_go(logs):
     return [phase(s, first) for first in (0, 1) for s in logs]
 
 
-SLIPS = ((3, 5), (5, 7), (7, 9))  # deg; the real axles level off in the last
+SLIPS = ((3, 5), (5, 7), (7, 9))  # deg
 SIDEWAYS = ((.3, .5), (.5, .7), (.7, .9), (.9, 1.3))  # g
+CORNERING = (1.0, 1.2)  # g
 
 
 def axle_forces(logs, out):
@@ -683,13 +689,22 @@ def axle_forces(logs, out):
 
     Steady and coasting: the brakes off, both axles' drive under 0.12 of their load, the slip changing by less than 3 deg/s, for
     0.1 s of the corner or more. A figure is the median over the corners of each one's own median, so a long corner counts once.
+    One axle against the other, and the level of both: the rows at the same side acceleration, both axles in the same moments. Not by
+    the rows at a slip angle: the rear comes to 5-7 deg mostly where the road gives less, and the slip itself is known to 0.7 deg at best.
+    Artificial logs of our own car with 0.9 of its side grip at both axles and a driver who corrects it (two of 17 h, their road's
+    unevenness a guess) read our rear 0.07 too strong against our front there, and 0.01 too weak at the same side acceleration (0.04
+    on a road twice as uneven), where 5 % less grip of the rear alone reads 0.02. Their side force seems to level off past 7 deg
+    as the real one's does, though their tyre's curve is ours and rises on.
     Gained on the brakes: with over 30 bar less without any, at the same side acceleration, the throttle shut. Side acceleration
     is measured; picking braked samples by slip angle instead picks the errors of that reading where ours comes out too strong.
     In the slides every sample within 0.25 s of countersteering counts, the rest of those turns being ordinary driving, and the
-    error is against the real force as the yaw error's is."""
+    error is against the real force as the yaw error's is. The push also makes up for brakes that turn our car otherwise than the real
+    one's: put right with the real wheels' forces, the real rear gains 0.02 to 0.05 less on the brakes than it reads without the test
+    car's `brake_unit`, and up to 0.02 more than it reads with it."""
     p, corners = calibrated({}), {(axle, band): [] for axle in ("front", "rear") for band in SLIPS}
     slides = {"front": [], "rear": []}
     pedal = {(axle, band): ([], []) for axle in slides for band in SIDEWAYS}  # off the brakes, on them
+    alike = {"front": [], "rear": []}  # at the same side acceleration, in the same moments
     for s, o in zip(logs, out, strict=True):
         yaw, slip = s["hold"].T
         turn = np.sign(mean_over(s["lat"], 25))
@@ -701,21 +716,27 @@ def axle_forces(logs, out):
             steady &= np.abs(drive) < .12 * load
         catching = mean_over(countersteering(s), 25) > 0
         sideways, lifted = np.abs(mean_over(s["lat"], 9)), known & ~catching & (s["throttle"] < .2)
-        for axle, angle in (("front", np.degrees(steer - slip) * turn), ("rear", -np.degrees(slip) * turn)):
+        angles = {"front": np.degrees(steer - slip) * turn, "rear": -np.degrees(slip) * turn}
+        tyres = {axle: known & (np.abs(push) < load) for axle, (push, _, load, _) in at_axle.items()}  # a larger push is a jump in the log
+        calm = {axle: tyres[axle] & steady & (np.abs(np.gradient(angle, .02)) < 3) for axle, angle in angles.items()}
+        cornering = calm["front"] & calm["rear"] & (sideways >= CORNERING[0]) & (sideways < CORNERING[1])
+        for axle, angle in angles.items():
             push, ours, load, _ = at_axle[axle]
-            tyre = known & (np.abs(push) < load)  # a larger push is a jump in the log
-            real = ours + push
-            force, still = np.array([ours, real]) * turn, np.abs(np.gradient(angle, .02)) < 3
+            tyre, real = tyres[axle], ours + push
+            force = np.array([ours, real]) * turn
             for a, b in spans(np.abs(mean_over(s["lat"], 5)) > .3):
-                coasting = a + np.flatnonzero((tyre & steady & still)[a:b])
+                coasting = a + np.flatnonzero(calm[axle][a:b])
                 for low, high in SLIPS:
                     at = coasting[(angle[coasting] >= low) & (angle[coasting] < high)]
                     if len(at) >= 5:
                         corners[axle, (low, high)].append(np.median(force[:, at] / load[at], axis=1))
+                at = a + np.flatnonzero(cornering[a:b])
+                if len(at) >= 5:
+                    alike[axle].append(np.median(force[:, at] / load[at], axis=1))
                 for low, high in SIDEWAYS:
-                    alike = (tyre & lifted & (sideways >= low) & (sideways < high))[a:b]
+                    off = (tyre & lifted & (sideways >= low) & (sideways < high))[a:b]
                     for found, brake in zip(pedal[axle, (low, high)], (s["brake"] < .01, s["brake"] > .3)):
-                        at = a + np.flatnonzero(alike & brake[a:b])
+                        at = a + np.flatnonzero(off & brake[a:b])
                         if len(at) >= 5:
                             found.append(np.median(force[:, at] / load[at], axis=1))
             for w, kind in turns(s):
@@ -724,6 +745,8 @@ def axle_forces(logs, out):
                     slides[axle].append((*force[:, at].sum(1), load[at].sum(), np.sum((real - ours)[at] ** 2), np.sum(real[at] ** 2)))
     rows = {f"side force over load, {axle}, {low}-{high} deg": (*np.median(x, axis=0).round(3), len(x))
             for (axle, (low, high)), x in corners.items() if x}
+    rows |= {f"side force over load, {axle}, {CORNERING[0]}-{CORNERING[1]} g": (*np.median(x, axis=0).round(3), len(x))
+             for axle, x in alike.items() if x}
     for axle in slides:
         bands = [(np.median(on, axis=0) - np.median(off, axis=0), len(on)) for off, on in (pedal[axle, b] for b in SIDEWAYS) if off and on]
         if bands:

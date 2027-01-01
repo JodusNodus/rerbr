@@ -227,6 +227,8 @@ pub struct Car {
     air_c: f32,
     /// How high over the sea the world's zero lies, m ([`Car::set_altitude`]).
     altitude: f32,
+    /// What a brake unit leaves of each wheel's service brake ([`Car::set_brake_unit`]).
+    brake_unit: [f32; 4],
     aero: Aero,
     /// Rack travel at full lock, m (the corners' kinematics turn the wheels by it).
     rack_full: f32,
@@ -474,6 +476,12 @@ impl Car {
     /// How high over the sea the world's zero lies, m. No stage states it, so it is 0 but in a replay of a real car's drive.
     pub fn set_altitude(&mut self, height: f32) {
         self.altitude = height;
+    }
+
+    /// What an anti-lock and brake distribution unit leaves of each wheel's service brake, 0 to 1. Our cars have none, so it is 1 but in
+    /// a replay of a real car's drive.
+    pub fn set_brake_unit(&mut self, left: [f32; 4]) {
+        self.brake_unit = left;
     }
 
     /// The air at the car now.
@@ -740,6 +748,7 @@ impl Car {
             drive_state: DriveState::new(engine_model, peak_power),
             air_c: AMBIENT_C,
             altitude: 0.0,
+            brake_unit: [1.0; 4],
             aero,
             rack_full,
             rack_per_turn,

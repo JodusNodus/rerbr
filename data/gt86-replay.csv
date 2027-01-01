@@ -1,41 +1,43 @@
 score,ours,real,corners
-"yaw error, gentle, %",15.68,,
-"yaw error, medium, %",8.58,,
-"yaw error, near limit, %",13.61,,
-"yaw error, direction change, %",16.11,,
+"yaw error, gentle, %",12.73,,
+"yaw error, medium, %",8.64,,
+"yaw error, near limit, %",13.35,,
+"yaw error, direction change, %",15.67,,
 "yaw error, slide, %",45.33,,
-"yaw error, all but slides, %",14.43,,
-"yaw error, all, %",20.74,,
+"yaw error, all but slides, %",14.09,,
+"yaw error, all, %",20.54,,
 spins,1,,
 speed losses,0,,
-"let go, gentle, %",8.97,,
-"let go, medium, %",7.15,,
-"let go, near limit, %",9.11,,
-"let go, direction change, %",10.24,,
-"let go, slide, %",21.72,,
-"let go, before the catch, %",14.19,,
-"let go, after the catch, %",23.62,,
-"let go, all, %",10.77,,
-"let go, braking, %",10.91,,
-"let go, coasting, %",8.7,,
-"let go, part pedal, %",10.6,,
-"let go, full pedal, %",11.79,,
-"let go, turned in too far, braking, %",0.33,0.0,
-"let go, turned in too far, coasting, %",-0.96,0.0,
-"let go, turned in too far, part pedal, %",-5.93,0.0,
-"let go, turned in too far, full pedal, %",-4.61,0.0,
+"let go, gentle, %",9.18,,
+"let go, medium, %",7.22,,
+"let go, near limit, %",8.84,,
+"let go, direction change, %",9.73,,
+"let go, slide, %",21.06,,
+"let go, before the catch, %",13.45,,
+"let go, after the catch, %",23.0,,
+"let go, all, %",10.4,,
+"let go, braking, %",10.71,,
+"let go, coasting, %",8.59,,
+"let go, part pedal, %",10.07,,
+"let go, full pedal, %",11.44,,
+"let go, turned in too far, braking, %",-0.33,0.0,
+"let go, turned in too far, coasting, %",-0.07,0.0,
+"let go, turned in too far, part pedal, %",-4.25,0.0,
+"let go, turned in too far, full pedal, %",-2.89,0.0,
 "pull over the real car's, full pedal, gear 3, g",0.0014,0.0,
 "pull over the real car's, full pedal, gear 4, g",0.0029,0.0,
 "pull over the real car's, full pedal, gear 5, g",0.0008,0.0,
-"side force over load, front, 3-5 deg",1.092,1.025,714
-"side force over load, front, 5-7 deg",1.243,1.139,621
-"side force over load, front, 7-9 deg",1.307,1.165,217
-"side force over load, rear, 3-5 deg",1.186,1.071,1027
-"side force over load, rear, 5-7 deg",1.337,1.14,219
-"side force over load, rear, 7-9 deg",1.368,1.196,6
-"side force over load gained on the brakes, front",0.022,-0.03,1740
-"side force over load gained on the brakes, rear",0.201,0.102,1739
-"side force over load, front, slides",0.964,0.849,32
-"side force error, front, slides, %",28.43,,32
-"side force over load, rear, slides",1.188,1.001,32
-"side force error, rear, slides, %",28.1,,32
+"side force over load, front, 3-5 deg",1.1,1.025,719
+"side force over load, front, 5-7 deg",1.251,1.139,637
+"side force over load, front, 7-9 deg",1.31,1.161,228
+"side force over load, rear, 3-5 deg",1.181,1.073,1042
+"side force over load, rear, 5-7 deg",1.332,1.154,242
+"side force over load, rear, 7-9 deg",1.365,1.227,10
+"side force over load, front, 1.0-1.2 g",1.188,1.088,797
+"side force over load, rear, 1.0-1.2 g",1.145,1.037,797
+"side force over load gained on the brakes, front",0.014,-0.03,1740
+"side force over load gained on the brakes, rear",0.2,0.103,1739
+"side force over load, front, slides",0.966,0.847,32
+"side force error, front, slides, %",28.62,,32
+"side force over load, rear, slides",1.187,1.004,32
+"side force error, rear, slides, %",27.73,,32

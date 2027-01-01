@@ -387,7 +387,7 @@ impl Car {
             if i < 2 && self.effects.front_brake_circuit_gone {
                 0.0
             } else {
-                self.corners[i].brake_max_torque * self.corners[i].disc.mu_scale()
+                self.corners[i].brake_max_torque * self.corners[i].disc.mu_scale() * self.brake_unit[i]
             }
         });
         let mut inertias: [f32; 4] = std::array::from_fn(|i| self.corners[i].wheel_inertia);
