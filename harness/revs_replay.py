@@ -59,7 +59,8 @@ CARS = {
     },
 }
 COMMON = {"front": "wishbone", "damper_per_wheel": (1.0, 1.0), "unsprung": (40.0, 45.0), "steering_lock": 7.0,
-          "steering_ratio": 13.5}  # of no effect: the road wheels' measured angle goes in
+          "steering_ratio": 13.5,  # of no effect: the road wheels' measured angle goes in
+          "preload": 40.0, "lock_coast": 0.15}  # G, as lock_power
 FIXED = {
     "Corvette Grand Sport": COMMON | {
         "files": "*grandsport", "name": "Corvette Grand Sport (test)", "wheelbase": 2.49, "track": (1.45, 1.45),

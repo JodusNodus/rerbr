@@ -291,9 +291,9 @@ pub struct Diff {
     /// The torque below which it stays locked (its preload), N·m, as the setup has it. A preload for every kind: the
     /// torque a torque-biasing diff floors its transfer at, a viscous diff's static term. A centre's is taken as at the
     /// wheels, though `viscous_torque` goes through the final drive. Plate diffs are sold with 29 to 147 N·m
-    /// (`cusco-lsd-guide`); a racing saloon's measured 350 to 400
-    /// (`rouelle-kloppenborg-2010-optimumg-differential-behavior`, and as read off its plot by
-    /// `gadola-chindamo-lenzo-2021-revisiting-mechanical-lsd`).
+    /// (`cusco-lsd-guide`); a racing saloon's measured 175 to 200, its source's 350 to 400
+    /// being the difference of the two wheels' torques (`rouelle-kloppenborg-2010-optimumg-differential-behavior`, and as read
+    /// off its plot by `gadola-chindamo-lenzo-2021-revisiting-mechanical-lsd`).
     pub preload_torque: Option<f64>,
     /// A mapped diff's scale torque, N·m: its lock fraction (from the maps below) times this torque is the locking
     /// torque it can pass. Its own field, not the preload read differently by kind. No rally car's active centre is
