@@ -152,11 +152,11 @@ What the replays of real drives show and a locked outcome cannot. The car is a G
 
 | What | Ours | The real car | What is known of the cause |
 | --- | --- | --- | --- |
-| Yaw rate from the driver's steering, days not fitted on | 15.6 % off outside slides, 46.8 % in them | | Boosted trees on the same inputs still miss by 10.8 %, so about a third can be won. In slides nobody catches our car |
-| Front side force over load at 3-5, 5-7 and 7-9° | 1.08, 1.24, 1.30 | 1.02, 1.14, 1.15 | Its track tyre may grip less than our rally tyre, at both ends alike |
-| Rear side force over load at 3-5 and 5-7° | 1.19, 1.33 | 1.06, 1.12 | More than the front's surplus. Open between a track tyre that loses less grip with load than ours and several small errors in the car's guessed numbers. Stiffness laws tried for it failed `./dev gt86` |
-| The same while countersteering, front and rear | 0.95, 1.17 | 0.84, 0.98 | The force is 33 and 29 % off. Sideslip is known in 30 of 115 slides |
-| Front side force under hard braking | 0.2 low | | Few corners, on a guessed brake balance |
+| Yaw rate from the driver's steering, days not fitted on | 14.7 % off outside slides, 46.1 % in them | | Boosted trees on the same inputs still miss by 10.8 %, so about a third can be won. In slides nobody catches our car |
+| Front side force over load at 3-5, 5-7 and 7-9° | 1.08, 1.24, 1.31 | 1.03, 1.15, 1.16 | Its track tyre may grip less than our rally tyre, at both ends alike |
+| Rear side force over load at 3-5 and 5-7° | 1.18, 1.33 | 1.06, 1.12 | More than the front's surplus. Open between a track tyre that loses less grip with load than ours and several small errors in the car's guessed numbers. Stiffness laws tried for it failed `./dev gt86` |
+| The same while countersteering, front and rear | 0.96, 1.18 | 0.85, 1.01 | The force is 30 and 27 % off. Sideslip is known in 30 of 115 slides |
+| Side force over load in turns with over 30 bar of brake, front and rear | 0.63-0.69, 0.75-0.85 | 0.45-0.48, 0.59-0.61 | Not the brake balance: with the one the wheel speeds give it moves by 0.03 at most. 0.02 s of the GPS's delay moves ours by 0.07 |
 | Extra steering at 0.6 g | 3.5° of wheel on rigid mounts | 7.2° | Bushes give. [Two other cars](../harness/revs_replay.py) disagree on how much, so compliance stays experimental |
 | Slowing after a lift in 3rd and 4th, 58-145 km/h | 11 and 14 % less | | The engine's own drag, next row, and tyres. The logs hold no roll out of gear longer than 1 s |
 | Crank drag with the pedal shut at 3000, 4000, 5000 and 6000 rpm (`m3rlin45-gt86-track-logs-2025-26`, 464 s in 68 sessions) | 35, 40, 46, 52 N·m | 40, 44, 49, 62; a second engine 41, 42, 52, 58 | The gears' loss is in both. Track tyres that roll 0.008 harder than the road car's would take 5-6 N·m off. `FALLBACK_BRAKE_COEFFICIENT` 0.25 would have to be about 0.28-0.30 at 6000 |

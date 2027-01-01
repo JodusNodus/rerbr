@@ -136,9 +136,12 @@ pub const BREAKAWAY_SPEED: f32 = 5.0;
 /// 0.002-0.003 in a Ferrari 250 LM (`revs-hd122pw0365`), 0.008-0.012 in a Corvette Grand Sport (`revs-tt103jr6546`)
 /// and 0.011-0.012 in a GT86 (`libxrk-toyota-86-fuji-2025`).
 pub const SHIFT_BLIP_GAIN: f32 = 0.008;
-/// Fallbacks for an engine whose core lacks the figures (an AC or synthetic car; every NGP import gives
-/// them): closed-throttle braking at the rev limit as a share of peak torque (the packs run 0.20-0.30),
-/// the share of torque kept during a shift cut and the throttle's inlet area, m² (the packs run
+/// Fallbacks for an engine whose core lacks the figures (an AC or synthetic car and our own cars; every NGP import gives
+/// them). Closed-throttle braking at the rev limit as a share of peak torque: the packs run 0.20-0.30. Three naturally
+/// aspirated engines with the fuel cut (Mazda 2.0 and 2.5, Toyota 2.5, EPA's NCAT test data packages) brake with 0.18-0.21
+/// at 4500-5800 rpm, which Sandoval's friction carries to 0.22-0.23 at their limits and the growth of their own last points
+/// to 0.26-0.27. That friction follows the torque is the packs' form, not a measurement: on our cars it comes to 0.92-1.26
+/// of Sandoval's. Then the share of torque kept during a shift cut and the throttle's inlet area, m² (the packs run
 /// 0.0011-0.0022).
 pub const FALLBACK_BRAKE_COEFFICIENT: f32 = 0.25;
 pub const FALLBACK_TORQUE_CUT: f32 = 0.5;
