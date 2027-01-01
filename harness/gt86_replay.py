@@ -84,6 +84,7 @@ VALUES = {
     "spring_rear": (40e3, 30e3, 50e3),  # N/m at the wheel. D: under the rear's measured roll stiffness
     "rc_front": (0.060, 0.02, 0.09),  # m. G: owners' models 0.053-0.080
     "rc_rear": (0.095, 0.05, 0.13),  # m. G: owners' model 0.097
+    "anti_squat": (0.0, 0.0, 0.57),  # of the load that power moves to the rear, what the rear's links carry past its springs
     "camber_front": (-3.0, -4.0, -2.0),  # deg, G: a track car's
     "camber_rear": (-2.0, -3.0, -1.0),  # deg, G
     "toe_rear": (0.10, 0.0, 0.25),  # deg a wheel, in. G
@@ -173,16 +174,19 @@ def strut_points(p):
     return dict(ball=ball, top=top, pivot=(x + 0.015, 0.36, z), inner=(outer[0], inner_y, inner_z), outer=outer, axis=unit, arm=arm)
 
 
-def wishbone_points(half, rc):
+def wishbone_points(half, rc, lean=0.0):
     """A double wishbone (G; the GT86's rear stands for its multilink): a 2.2 m swing arm, the roll centre at `rc`, no toe
-    with travel, the rod behind the axle and level with its ball joint: as a steering arm it is 0.15 m."""
+    with travel, the rod behind the axle and level with its ball joint: as a steering arm it is 0.15 m. The wheel goes back by
+    `lean` of its bump: both arms' axes rise forward by it. The rod still points at the swing arm's centre from lower down, which
+    takes out the steer that camber gives about a leant axis."""
     ic = np.array([half - 2.2, rc * 2.2 / half])
     on = lambda outer, y: [y, outer[1] + (ic[1] - outer[1]) * (y - outer[0]) / (ic[0] - outer[0])]
-    low, high, link = (half - 0.08, 0.17), (half - 0.11, 0.46), (half - 0.09, 0.20)
+    leant = lambda x, y, z: [x, y, z + lean * x]
+    low, high, link = (half - 0.08, 0.17), (half - 0.11, 0.46), (half - 0.09, 0.20 - 0.15 * lean)
     return {
-        "lower_pivots": [[x, *on(low, 0.30)] for x in (0.17, -0.10)],
+        "lower_pivots": [leant(x, *on(low, 0.30)) for x in (0.17, -0.10)],
         "lower_ball_joint": [0.0, *low],
-        "upper": {"pivots": [[x, *on(high, 0.40)] for x in (0.12, -0.10)], "ball_joint": [0.0, *high]},
+        "upper": {"pivots": [leant(x, *on(high, 0.40)) for x in (0.12, -0.10)], "ball_joint": [0.0, *high]},
         "track_rod": {"inner": [-0.15, *on(link, 0.30)], "outer": [-0.15, *link]},
     }
 
@@ -237,8 +241,8 @@ def car(p, *, bushings=False):
                   "top_mount_choice": 0, "rack_end": m(f["inner"]), "rack_axis": [0.0, 1.0, 0.0]}
             s["at_init"] |= {"lower_ball_joint": m(f["ball"]), "strut_slide_axis": m(f["axis"]), "tie_rod_outer": m(f["outer"])}
         suspension.append(s)
-    wishbones = lambda a, rc: {"kind": "double_wishbone", "track": track[a], "hardpoints_origin": [(1 - a) * wheelbase, 0.0, 0.0],
-                               "hardpoints": wishbone_points(track[a] / 2, rc)}
+    wishbones = lambda a, rc, lean=0.0: {"kind": "double_wishbone", "track": track[a], "hardpoints_origin": [(1 - a) * wheelbase, 0.0, 0.0],
+                                         "hardpoints": wishbone_points(track[a] / 2, rc, lean)}
     spec = {
         "version": 5, "name": p["name"], "source": "guess", "mass": p["mass"],
         "inertia": [*p["roll_pitch_inertia"], p["yaw_inertia"]],
@@ -256,7 +260,8 @@ def car(p, *, bushings=False):
                      "road_wheel_lock_rad": p["steering_lock"] / p["steering_ratio"]},
         "corners": corners, "suspension": suspension, "axles": axles,
         "tyres": [t | {"spin_inertia": 1.15, "vertical_stiffness": p["tyre_rate"]} for t in tyres],
-        "axle_geometry": [{"kind": "strut", "track": track[0]} if strut else wishbones(0, p["rc_front"]), wishbones(1, p["rc_rear"])],
+        "axle_geometry": [{"kind": "strut", "track": track[0]} if strut else wishbones(0, p["rc_front"]),
+                          wishbones(1, p["rc_rear"], p["anti_squat"] * p["cg_height"] / wheelbase)],
     }
     spec["axle_geometry"][1]["hardpoints"]["track_rod"]["inner"][2] += p.get("rear_rod_dz", 0.)
     if bushings:
@@ -331,6 +336,16 @@ def calibrated(changes):
         # D from 11 mm/g of dive at the Fuji pots, the front having no anti-dive: -3.5 % in the maker's CAD as read by FDF Raceshop,
         # fdfraceshop.com/blogs/news/brz-gr86-track-and-drift-suspension-guide.
         "spring_front": 97e3,
+        # S 0.57 at the GR86's stock height, 0.31 lowered 25 mm, the same reading of the maker's CAD; this car's height is not known.
+        # The Fuji pots take the first: over means of 1 s, off the brakes, the real rear squats by 9.5 mm for each g of pull, ours by 19
+        # without, 14 with 0.31 and 10 with 0.57. One day. The pitch gyro does not decide: from the pedal on, the real nose comes up
+        # as far as ours with 0 to 0.31.
+        "anti_squat": 0.57,
+        # G, the end of its range, which the pitch and roll gyros on `DEVELOPMENT`'s days lean to: on every one of them ours follows both
+        # nearer than at 0.6. Between 0.3 and 4 Hz ours rolls 1.5 times as fast as the roll gyro reads at 0.6, 1.2 times at 0.9, and 1.3
+        # and 1.1 times if that gyro reads 0.875 as the yaw gyro does. A car of ours with 0.9, read the same way, is found at 0.9 to 1.2
+        # and some 40 ms late in roll, so neither the wish for more damping nor most of ours' 50 to 70 ms lag says anything of the car.
+        "damping": 0.9,
         # G effective torsional stiffness at each front hub. A separate input loss replaces it. It brings the gentle and medium
         # turns' error down from a rigid front's 27.1 and 11.1 % to 15.0 and 9.2 % and stands for no single rubber's rate.
         "toe_stiffness": 0. if changes.get("compliance") else 30e3,
@@ -600,10 +615,12 @@ def shift_requests(gear, dt):
     return request
 
 
-# s, the car's pull behind its pedal (the throttle body, the engine, the driveline), which our engine does not have: half of the
-# change in longitudinal g comes 0.18-0.22 s after half of the pedal's. What our pull misses of the log's says the same: it is least
-# with the pull 0.15 s late after a lift and 0.25 s after the pedal goes down. The brakes' pressure is measured and has none.
-PULL_LAG = .2
+# s, the car's pull behind its pedal (the throttle body, the engine, the driveline), beyond what our engine has. Chosen on the
+# development days by the pull alone: over 786 openings and 136 lifts with the brake off and in one gear, the box's longitudinal g and
+# our car's differ least with 0.14 s at the openings (0.069 g rms over 0.9 s; 0.077 with 0.20 s, 0.077 with 0.08 s) and with 0.12 s at
+# the lifts (0.049 g; 0.070 with 0.20 s). The real pull is a ramp from 0.13 to 0.36 s, ours a sharper one from 0.18 s.
+# The brakes' pressure is measured and has none.
+PULL_LAG = .14
 
 
 def track_drive(logs, params, *, bushings=False, **options):
