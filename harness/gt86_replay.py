@@ -56,11 +56,11 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parent.parent
 REPLAY = ROOT / "target/release/examples/replay"
-LOGS = Path.home() / "rerbr-dev/references/datasets/m3rlin45-gt86-track-logs-2025-26"
+LOGS = Path(os.environ.get("RBR_DEV", Path.home() / "rerbr-dev")) / "references/datasets/m3rlin45-gt86-track-logs-2025-26"
 # The circuits' slopes, made by the logs' project from public laser and elevation data (its notes beside the survey at commit
 # c9cc011; VIRTUAL SHIZUOKA 2019, Shizuoka Prefecture, CC BY 4.0, and GSI's elevation tiles). No slope in them is from a lap: laps
 # only led the search for the edges at Sodegaura, Motegi and Tsukuba.
-SURVEY = Path(os.environ.get("GT86_SURVEY", LOGS / "data/lapsim/survey"))
+SURVEY = LOGS / "data/lapsim/survey"
 LAYOUTS = {"sodegaura": "sodegaura", "fuji": "fuji_gp", "motegi": "motegi_full", "tsukuba-2000": "tsukuba_2000"}
 FLAT = (0., 0., 1.)  # down to the right of the path, up along it, the weight on the ground over the car's own
 SCORES = ROOT / "data/gt86-replay.csv"
@@ -458,8 +458,7 @@ def on_the_ground(track, v, lat, lon):
         return ground
     path = SURVEY / f"{LAYOUTS[track]}.npz"
     if not path.exists():
-        raise SystemExit(f"no survey of the road: put {path.name} of github.com/m3rlin45/motorsports_data_notebook, "
-                         f"data/lapsim/survey, into {path.parent}")
+        raise SystemExit(f"no survey of the road, {path}: scripts/gt86-logs.sh fetches it with the logs")
     with np.load(path, allow_pickle=False) as z:
         (curvature, grade, sag, side, _, _, _, twist), gps, ds = z["surface"].T, z["gps"], float(z["ds"])
     metres = 111_320 * np.array([1, np.cos(np.radians(gps[0, 0, 0]))])

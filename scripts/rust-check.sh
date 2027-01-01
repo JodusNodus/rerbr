@@ -173,7 +173,7 @@ python3 scripts/physics-docs.py --since "$base" || fail=1 # says what moved, on 
 check no-rbr-physics-in-glue no_rbr_physics_in_glue
 # A real car's track drives when the change can alter how the car drives on tarmac. The daily check runs them on its own.
 if [ "${RUST_CHECK_ALL:-0}" != 1 ] && ! git diff --quiet "$base" -- crates/rerbr-car-physics crates/rerbr-tyre-model crates/rbr-engine \
-    crates/rbr-math data/tyres data/gt86-replay.csv harness/gt86_replay.py; then
+    crates/rbr-math data/tyres data/gt86-replay.csv harness/gt86_replay.py scripts/gt86-logs.sh; then
     check gt86 scripts/gt86-check.sh
 fi
 input_sessions() {

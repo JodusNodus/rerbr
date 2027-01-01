@@ -2,8 +2,8 @@
 # The checks too slow for every merge, once a day on main and before a release: every crate's clippy and tests, those that
 # need the installed game too (--compat names what dev.env leaves unset), the NGP
 # gate (rust-check.sh, RUST_CHECK_ALL=1), the physical car's driving gate (gate.sh) and a real car's track drives
-# (gt86-check.sh, skipped where its logs are not). A merge runs rust-check.sh only,
-# so this is where a driving regression or a dependent crate's broken test shows.
+# (gt86-check.sh). A merge runs rust-check.sh only, so this is where a driving regression or a dependent crate's broken
+# test shows.
 # Its result on main is kept in the git folder every worktree shares, and rust-check.sh ends with it: whoever merges
 # sees that main is broken, or that the check is due. A failure lists the merges since the last pass.
 # Run it in the main checkout, whose build it reuses, with no uncommitted changes. A merge that lands while it runs
