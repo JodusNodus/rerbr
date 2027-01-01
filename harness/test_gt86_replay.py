@@ -99,6 +99,22 @@ class ReplayTest(unittest.TestCase):
             self.assertAlmostEqual(was, -.2, places=2)
             self.assertEqual(corners, 1)
 
+    def test_a_rear_that_slips_only_where_the_road_gives_less_is_not_read_as_weaker(self):
+        # Two corners at 1.1 g. On the second's poorer road ours has 0.1 of the load too much at both axles, and only there is
+        # the rear past 5 deg.
+        t = np.arange(0., 20., .02)
+        turning, poor = (t % 10 > 3) & (t % 10 < 8), t > 10
+        slip = -np.radians(np.where(poor, 6., 3.)) * turning
+        steer = (np.radians(6.) * turning + slip) * gt.calibrated({})["steering_ratio"]
+        log = dict(t=t, v=np.full_like(t, 25.), lat=1.1 * turning, yaw=0 * t, steer=steer, throttle=0 * t, brake=0 * t, hold=np.c_[0 * t, slip])
+        out, over = dict(held=np.ones_like(t), stopped=np.zeros_like(t)), 700. * (turning & poor)
+        for axle in ("front", "rear"):
+            out |= {"side_" + axle: 7700. * turning + over, "push_" + axle: -over, "load_" + axle: np.full_like(t, 7000.), "drive_" + axle: 0 * t}
+        rows = gt.axle_forces([log], [out])
+        surplus = lambda axle, at: np.subtract(*rows[f"side force over load, {axle}, {at}"][:2])
+        self.assertAlmostEqual(surplus("rear", "5-7 deg") - surplus("front", "5-7 deg"), .05, places=3)
+        self.assertAlmostEqual(surplus("rear", "1.0-1.2 g"), surplus("front", "1.0-1.2 g"), places=3)
+
     def test_sideslip_comes_back_from_the_gps_course(self):
         # The tail out by 6 degrees in a right turn, the GPS ahead of the rear axle and late, the gyro 3 % off.
         t = np.arange(0., 30., .02)

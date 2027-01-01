@@ -1,9 +1,11 @@
-"""Estimate three inputs of `gt86_replay.py`'s calibrated car from the logs, without using yaw error.
+"""Estimate four inputs of `gt86_replay.py`'s calibrated car from the logs, without using yaw error.
 
 - Steering: the median effective ratio over 18 sessions before the scored ones (2025-03 to 2025-05) is 15.12, middle half
   14.87 to 15.56. It includes tyre scrub and steering geometry; no column stiffness or steering delay can be told apart.
 - Lift at 100 km/h: 33 N in front and 63 behind over 14 flying laps at Fuji (odd laps 30/61, even 36/66), from the damper
   travel of the log `fuji_a_2248.csv` in https://github.com/m3rlin45/libxrk's test data.
+- Front share of the load transfer: 0.61 from that log's pots and roll gyro, 0.60 to 0.62 over filters and laps. The gyro's scale
+  is the yaw gyro's, a guess: 0.80 and 1.0 for its 0.877 move it to 0.59 and 0.66.
 - Gear reports: engine and driven wheels agree a median 0.46 s before the logger names a higher gear (1,677 changes) and
   0.56 s before a lower one (1,200).
 
@@ -68,6 +70,46 @@ def lift(path):
         yield label, 2 * compression * [p["spring_front"], p["spring_rear"]]
 
 
+def tyre_lean(path, scale):
+    """Each axle's lean on its tyres (deg per g), from the same log's roll gyro of this `scale` less the body's lean on the pots, and
+    the front's share of the load transfer if all four tyres are as stiff. What the road leans by is taken out place by place."""
+    from scipy.signal import butter, sosfiltfilt
+    from scipy.spatial import cKDTree
+
+    marks, (t, speed, lateral, rolling, yawing, lat, lon, *pots) = gt.fuji_channels(
+        path, "Time", "GPS Speed", "LateralAcc", "RollRate", "YawRate", "GPS Latitude", "GPS Longitude",
+        "LF Shock Pot", "RF Shock Pot", "LR Shock Pot", "RR Shock Pot")
+    smooth = lambda x: sosfiltfilt(butter(2, 1., fs=20, output="sos"), x)
+    now = lambda x: np.interp(t + .08, t, x)  # the GPS is late
+    at, v = np.c_[now(lon) * np.cos(np.radians(lat[0])), now(lat)] * 111_320, now(speed) / 3.6
+    lap = np.searchsorted(marks, t)
+    line = at[lap == 5]
+    along = np.r_[0, np.cumsum(np.hypot(*np.diff(line, axis=0).T))]
+    line = np.c_[[np.interp(np.arange(0, along[-1], 5.), along, x) for x in line.T]].T
+    off, place = cKDTree(line).query(at)
+    use = (v > 12) & (lap > 0) & (lap < len(marks) - 1) & (off < 12)
+    place, seen = place[use], np.maximum(np.bincount(place[use]), 1)
+
+    def by_place(x):  # the road's bank per metre is the same each lap
+        x = x[use] / v[use]
+        return x - (np.bincount(place, x) / seen)[place]
+
+    p = gt.values({})
+    causes = np.column_stack([by_place(x) for x in (np.gradient(smooth(lateral), t), smooth(yawing), np.ones_like(t))])
+    leans = []
+    for left, right, ratio, track in zip(pots[::2], pots[1::2], p["damper_per_wheel"], p["track"]):
+        body = np.degrees(np.arctan((left - right) / 1000 / ratio / track))
+        rest = by_place(-smooth(rolling) / scale - np.gradient(smooth(body), t))
+        kept = np.ones(len(rest), bool)
+        for _ in range(4):
+            fit = np.linalg.lstsq(causes[kept], rest[kept], rcond=None)[0]
+            error = np.abs(rest - causes @ fit)
+            kept = error < 6 * np.median(error)
+        leans.append(fit[0])
+    front, rear = leans * np.square(p["track"])
+    return *leans, front / (front + rear)
+
+
 def gear_delays(s):
     """Time at the new ratio before the logger names it. Rear wheel speed includes driven slip."""
     t, rpm, gear = s["t"], s["engine_rpm"], s["gear"].astype(int)
@@ -100,8 +142,12 @@ def main():
         parser.error("no qualifying low-speed turns")
     lo, mid, hi = np.percentile(ratios, [25, 50, 75])
     print(f"Effective steering ratio over {len(ratios)} sessions {mid:.2f} (middle half {lo:.2f}–{hi:.2f})")
-    for laps, (front, rear) in lift(args.fuji or args.logs.parent / "libxrk-toyota-86-fuji-2025/fuji_a_2248.csv"):
+    fuji = args.fuji or args.logs.parent / "libxrk-toyota-86-fuji-2025/fuji_a_2248.csv"
+    for laps, (front, rear) in lift(fuji):
         print(f"Fuji {laps:4s} laps at 100 km/h   front {front:+.1f} N   rear {rear:+.1f} N")
+    for scale in (.8, .877, 1.):
+        front, rear, share = tyre_lean(fuji, scale)
+        print(f"Lean on the tyres, gyro scale {scale:<5}  front {front:.2f}   rear {rear:.2f} deg/g   front's share of the transfer {share:.3f}")
 
     channels = ("engine_rpm", "wheel_speed_rl_kmh", "wheel_speed_rr_kmh")
     logs = gt.sessions(args.logs, min(gt.DEVELOPMENT), max(gt.DEVELOPMENT), 1.2, extra=channels)
