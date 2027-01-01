@@ -152,7 +152,7 @@ What the replays of real drives show and a locked outcome cannot. The car is a G
 
 | What | Ours | The real car | What is known of the cause |
 | --- | --- | --- | --- |
-| Yaw rate from the driver's steering, days not fitted on | 15.5 % off outside slides, 46.6 % in them | | Boosted trees on the same inputs still miss by 10.8 %, so about a third can be won. In slides nobody catches our car |
+| Yaw rate from the driver's steering, days not fitted on | 15.6 % off outside slides, 46.8 % in them | | Boosted trees on the same inputs still miss by 10.8 %, so about a third can be won. In slides nobody catches our car |
 | Front side force over load at 3-5, 5-7 and 7-9° | 1.08, 1.24, 1.30 | 1.02, 1.14, 1.15 | Its track tyre may grip less than our rally tyre, at both ends alike |
 | Rear side force over load at 3-5 and 5-7° | 1.19, 1.33 | 1.06, 1.12 | More than the front's surplus. Open between a track tyre that loses less grip with load than ours and several small errors in the car's guessed numbers. Stiffness laws tried for it failed `./dev gt86` |
 | The same while countersteering, front and rear | 0.95, 1.17 | 0.84, 0.98 | The force is 33 and 29 % off. Sideslip is known in 30 of 115 slides |

@@ -1,20 +1,20 @@
 score,ours,real,corners
-"yaw error, gentle, %",14.85,,
-"yaw error, medium, %",9.15,,
-"yaw error, near limit, %",14.83,,
-"yaw error, direction change, %",17.04,,
-"yaw error, slide, %",46.61,,
-"yaw error, all but slides, %",15.5,,
-"yaw error, all, %",21.74,,
+"yaw error, gentle, %",14.84,,
+"yaw error, medium, %",9.21,,
+"yaw error, near limit, %",14.95,,
+"yaw error, direction change, %",17.13,,
+"yaw error, slide, %",46.77,,
+"yaw error, all but slides, %",15.6,,
+"yaw error, all, %",21.85,,
 spins,1,,
-speed losses,2,,
-"side force over load, front, 3-5 deg",1.079,1.022,775
-"side force over load, front, 5-7 deg",1.236,1.138,572
-"side force over load, front, 7-9 deg",1.304,1.15,201
-"side force over load, rear, 3-5 deg",1.185,1.057,1045
-"side force over load, rear, 5-7 deg",1.333,1.119,199
-"side force over load, rear, 7-9 deg",1.376,1.161,7
-"side force over load, front, slides",0.953,0.844,30
-"side force error, front, slides, %",32.51,,30
-"side force over load, rear, slides",1.169,0.984,30
-"side force error, rear, slides, %",28.78,,30
+speed losses,3,,
+"side force over load, front, 3-5 deg",1.081,1.023,773
+"side force over load, front, 5-7 deg",1.235,1.14,571
+"side force over load, front, 7-9 deg",1.305,1.149,199
+"side force over load, rear, 3-5 deg",1.187,1.054,1048
+"side force over load, rear, 5-7 deg",1.333,1.116,204
+"side force over load, rear, 7-9 deg",1.375,1.158,7
+"side force over load, front, slides",0.952,0.845,30
+"side force error, front, slides, %",32.52,,30
+"side force over load, rear, slides",1.168,0.982,30
+"side force error, rear, slides, %",28.85,,30
